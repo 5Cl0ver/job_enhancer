@@ -7,7 +7,11 @@ import { Logo } from "@/App";
 type Connect =
   | { state: "idle" }
   | { state: "waiting"; code: string; deadline: number }
-  | { state: "expired" | "cancelled" };
+  | { state: "expired" | "cancelled" | "failed" };
+
+// Job Enhancer's server sleeps when nobody uses it; the first press can take
+// a minute while it wakes. Said after a few seconds of waiting.
+const WAKING_AFTER_MS = 4000;
 
 /**
  * Signed out: "Connect to Job Enhancer" first (one press, approve in the app,
@@ -16,7 +20,10 @@ type Connect =
 export function SignIn() {
   const { refreshAuth } = usePanel();
   const [connect, setConnect] = React.useState<Connect>({ state: "idle" });
+  const waitingRef = React.useRef(false);
+  waitingRef.current = connect.state === "waiting";
   const [starting, setStarting] = React.useState(false);
+  const [waking, setWaking] = React.useState(false);
   const [error, setError] = React.useState("");
   const [withPassword, setWithPassword] = React.useState(false);
 
@@ -25,12 +32,18 @@ export function SignIn() {
   // "connectChanged" / "authChanged". Nothing runs while just signed out.
   const check = React.useCallback(async () => {
     const res = await send({ type: "connectStatus" });
-    if (!res) return;
+    if (!res) return null;
     if (res.state === "waiting") setConnect({ state: "waiting", code: res.code, deadline: res.deadline });
-    else if (res.state === "expired" || res.state === "cancelled") {
+    else if (res.state === "expired" || res.state === "cancelled" || res.state === "failed") {
       setConnect((c) => (c.state === "waiting" ? { state: res.state } : c));
-    } else setConnect((c) => (c.state === "waiting" ? { state: "idle" } : c));
-  }, []);
+    } else if (waitingRef.current) {
+      // The wait ended with no word: most likely just connected. Ask, so the
+      // panel signs in rather than showing the Connect button again.
+      refreshAuth();
+      setConnect({ state: "idle" });
+    }
+    return res;
+  }, [refreshAuth]);
 
   React.useEffect(() => {
     check();
@@ -53,10 +66,20 @@ export function SignIn() {
   async function start() {
     setStarting(true);
     setError("");
-    const res = await send({ type: "connectStart" });
+    const slow = setTimeout(() => setWaking(true), WAKING_AFTER_MS);
+    let res = await send({ type: "connectStart" });
+    // No answer at all: Chrome stopped Job Catcher's worker while the server
+    // woke up. If it got as far as a code, show it; otherwise ask once more
+    // (the server is awake by now) instead of going quiet.
+    if (!res) {
+      const now = await check();
+      res = now?.state === "waiting" ? { ok: true, code: now.code, deadline: now.deadline } : await send({ type: "connectStart" });
+    }
+    clearTimeout(slow);
     setStarting(false);
+    setWaking(false);
     if (res?.ok) setConnect({ state: "waiting", code: res.code, deadline: res.deadline });
-    else setError(res?.error || "Couldn't start connecting. Try again.");
+    else setError(res?.error || "Couldn't reach Job Enhancer. It may be waking up; press Connect again in a minute.");
   }
 
   async function cancel() {
@@ -93,10 +116,15 @@ export function SignIn() {
           <>
             {connect.state === "expired" && <Alert tone="warning">That took too long. Try again.</Alert>}
             {connect.state === "cancelled" && <Alert tone="info">Cancelled. Nothing was connected.</Alert>}
+            {connect.state === "failed" && <Alert tone="warning">Couldn't finish connecting. Try again.</Alert>}
             <Button onClick={start} busy={starting} className="w-full">
               Connect to Job Enhancer
             </Button>
-            <Muted className="text-center">Opens Job Enhancer, where you press Connect. No password needed.</Muted>
+            <Muted className="text-center" aria-live="polite">
+              {waking
+                ? "Waking up Job Enhancer. This can take a minute…"
+                : "Opens Job Enhancer, where you press Connect. No password needed."}
+            </Muted>
           </>
         )}
         {error && <Alert tone="error">{error}</Alert>}

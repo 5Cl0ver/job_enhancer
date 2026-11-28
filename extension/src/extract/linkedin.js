@@ -50,7 +50,40 @@ export function descriptionFrom(doc) {
   return desc.slice(0, 12000);
 }
 
+// A results heading ("641 Platform Engineer Jobs in Springfield") is a list, never a job.
+const SEARCH_HEADING = /^\d[\d,]*\+?\s.*\bjobs\b/i;
+
+/**
+ * The job a LinkedIn list page (search, collections, recommended) has open in
+ * its details pane: ?currentJobId=… names it. Null on a /jobs/view/ page.
+ */
+export function selectedJobId(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  if (/\/jobs\/view\//.test(u.pathname)) return null;
+  const id = u.searchParams.get("currentJobId") || "";
+  return /^\d{6,}$/.test(id) ? id : null;
+}
+
+/**
+ * A list page's details pane: the selected job's title is a link to its own
+ * /jobs/view/<id>/ inside a heading. The result cards link there too, but sit
+ * in the list's <li>s — so a heading outside the list wins, then any link
+ * outside the list. Returns the title link, or null.
+ */
+function paneTitleLink(doc, id) {
+  const links = [...doc.querySelectorAll(`a[href*="/jobs/view/${id}"]`)];
+  const outside = links.filter((a) => !a.closest("li") && clean(a.textContent));
+  return outside.find((a) => a.closest("h1, h2, h3")) || outside[0] || null;
+}
+
 export function extractLinkedIn(doc, url) {
+  const id = selectedJobId(url);
+  if (id) return extractSelected(doc, id);
   const { title: docTitle, company: docCompany } = titleFromDocTitle(
     doc.querySelector("title")?.textContent || "",
   );
@@ -58,25 +91,10 @@ export function extractLinkedIn(doc, url) {
   // Title/company: the <title> is authoritative; fall back to markup-independent
   // anchors (never the hashed classes).
   let title = docTitle || clean(textFrom(doc, ["h1"]));
-  let company = docCompany;
-  if (!company) {
-    const org = doc.querySelector('a[href*="/company/"]');
-    company = clean(org?.textContent || "");
-  }
-
-  // Location: scope a "City, ST" search to the top card around the company link
-  // (a full-page search would match unrelated text). Best-effort — the save only
-  // needs title + company, so a miss here is harmless.
-  let location = "";
+  if (SEARCH_HEADING.test(title)) title = "";
   const org = doc.querySelector('a[href*="/company/"]');
-  let box = org;
-  for (let i = 0; i < 4 && box; i++) box = box.parentElement;
-  // Drop the company name first so "Initech, Inc." can't be read as the location.
-  let near = clean(box?.textContent || "");
-  if (company) near = near.split(company).join(" ");
-  const loc = near.match(/([A-Z][A-Za-z.'-]+(?:\s[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/);
-  if (loc) location = loc[1];
-
+  const company = docCompany || clean(org?.textContent || "");
+  const location = locationNear(org, company);
   const body = doc.body?.textContent || "";
   return {
     title,
@@ -86,4 +104,47 @@ export function extractLinkedIn(doc, url) {
     is_remote: looksRemote(location, title, body),
     url,
   };
+}
+
+/**
+ * A search / collections page: the tab's <title> and <h1> describe the RESULTS
+ * ("641 Platform Engineer Jobs in Springfield"), so read the open posting's details pane
+ * instead, and save its own /jobs/view/ address rather than the search's.
+ * Nothing found means nothing (the user fills it in) — never the heading.
+ */
+function extractSelected(doc, id) {
+  const link = paneTitleLink(doc, id);
+  let title = clean(link?.textContent || "").replace(/\s+with verification$/i, "");
+  if (SEARCH_HEADING.test(title)) title = "";
+  // The pane: the nearest box around the title that also holds the company link.
+  let pane = link;
+  for (let i = 0; i < 8 && pane && !pane.querySelector('a[href*="/company/"]'); i++) pane = pane.parentElement;
+  const org = pane?.querySelector('a[href*="/company/"]') || null;
+  const company = clean(org?.textContent || "");
+  const location = locationNear(org, company);
+  return {
+    title,
+    company,
+    location,
+    description: link ? descriptionFrom(doc) : "",
+    is_remote: looksRemote(location, title),
+    url: `https://www.linkedin.com/jobs/view/${id}/`,
+  };
+}
+
+/**
+ * Location: scope a "City, ST" search to the top card around the company link
+ * (a full-page search would match unrelated text). Best-effort — the save only
+ * needs title + company, so a miss here is harmless.
+ */
+function locationNear(org, company) {
+  let location = "";
+  let box = org;
+  for (let i = 0; i < 4 && box; i++) box = box.parentElement;
+  // Drop the company name first so "Initech, Inc." can't be read as the location.
+  let near = clean(box?.textContent || "");
+  if (company) near = near.split(company).join(" ");
+  const loc = near.match(/([A-Z][A-Za-z.'-]+(?:\s[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/);
+  if (loc) location = loc[1];
+  return location;
 }

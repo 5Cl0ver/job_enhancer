@@ -40,12 +40,16 @@ export function useJobCatcherInstalls(enabled = true) {
 }
 
 /** The Job Catcher in this very browser, asked directly (spec 040); null
- * when there's none here or it's too old to say. */
+ * when there's none here or it's too old to say. Asked again on coming back
+ * to the tab: someone who just removed an old copy and loaded a new one sees
+ * the new version, not the old one for minutes (spec 041). It's a local
+ * question, never the server. */
 export function useJobCatcherHere() {
   return useQuery<HereJobCatcher | null>({
     queryKey: ["job-catcher", "here"],
     queryFn: () => askHere(),
-    staleTime: 5 * 60_000,
+    staleTime: 10_000,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 }

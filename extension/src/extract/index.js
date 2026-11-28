@@ -12,7 +12,7 @@
 import { extractFromJsonLd } from "./jsonld.js";
 import { extractIndeedEmbedded, canonicalIndeedUrl } from "./indeed-embedded.js";
 import { extractIndeed, extractIndeedApply } from "./indeed.js";
-import { extractLinkedIn } from "./linkedin.js";
+import { extractLinkedIn, selectedJobId } from "./linkedin.js";
 import { extractZipRecruiter } from "./ziprecruiter.js";
 import { extractGeneric } from "./generic.js";
 import { extractWorkday, isWorkday } from "./workday.js";
@@ -67,7 +67,10 @@ export function extractJob(doc, url) {
   const site = siteExtractor(url);
   if (site) candidates.push({ via: site.via, data: site.fn(doc, url) });
 
-  candidates.push({ via: "generic", data: extractGeneric(doc, url) });
+  // A LinkedIn list page's headings are the results' ("Top job picks for
+  // you"): only its details pane names the open job, so no generic guess.
+  const linkedInList = hostOf(url).includes("linkedin.") && selectedJobId(url);
+  if (!linkedInList) candidates.push({ via: "generic", data: extractGeneric(doc, url) });
 
   const result = mergeJob(candidates, url);
 

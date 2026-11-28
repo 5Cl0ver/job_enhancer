@@ -79,9 +79,9 @@ interface ApplyButtonProps extends Pick<ButtonProps, "size" | "variant"> {
  * back to this tab mid-application. Job Catcher moves the job to Applied by
  * itself when it sees the confirmation page; then nothing is asked. A site
  * that cuts the link to its tab at once (Cross-Origin-Opener-Policy) can't
- * be watched: nothing is asked. Until then a quiet "I applied" sits by the
- * button (where Applied isn't already one tap away). Status is NEVER changed
- * without confirmation.
+ * be watched: nothing is asked. Until it's marked a quiet "I applied" sits
+ * by the button (where Applied isn't already one tap away), also after "Not
+ * yet". Status is NEVER changed without confirmation.
  */
 export function ApplyButton({ job, className, size, variant, fromEmail, showApplied = true }: ApplyButtonProps) {
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -180,13 +180,8 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
             </DialogDescription>
           </DialogHeader>
           <DialogFooter className="gap-2">
-            <Button
-              variant="ghost"
-              onClick={() => {
-                setConfirmOpen(false);
-                setPending(false);
-              }}
-            >
+            {/* Not yet: the quiet "I applied" stays, to mark it later. */}
+            <Button variant="ghost" onClick={() => setConfirmOpen(false)}>
               Not yet
             </Button>
             <Button onClick={markApplied} disabled={busy || !appliedStage}>

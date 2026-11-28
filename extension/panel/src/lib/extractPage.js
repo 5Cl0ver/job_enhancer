@@ -118,7 +118,24 @@ export function extractJobFromPage() {
   // the things that DON'T change: the <title>, a lone "City, ST" span, and the
   // "About the job" heading. (The generic body-dump below would grab nav + the
   // Premium upsell instead, so we skip it for LinkedIn.)
-  if (isLinkedIn) {
+  // A list page (search, collections): ?currentJobId= names the open job, and
+  // the tab title / first <h1> are the RESULTS heading. Read the details pane:
+  // its title links to the job's own /jobs/view/<id>/, outside the result <li>s.
+  const listId = isLinkedIn && !/\/jobs\/view\//.test(location.pathname)
+    ? (/^\d{6,}$/.exec(new URLSearchParams(location.search).get("currentJobId") || "") || [""])[0]
+    : "";
+  if (listId) {
+    const links = [...document.querySelectorAll(`a[href*="/jobs/view/${listId}"]`)].filter(
+      (a) => !a.closest("li") && clean(a.textContent),
+    );
+    const link = links.find((a) => a.closest("h1, h2, h3")) || links[0];
+    let pane = link;
+    for (let i = 0; i < 8 && pane && !pane.querySelector('a[href*="/company/"]'); i++) pane = pane.parentElement;
+    out.title = clean(link?.textContent).replace(/\s+with verification$/i, "");
+    out.company = clean(pane?.querySelector('a[href*="/company/"]')?.textContent);
+    out.url = `https://www.linkedin.com/jobs/view/${listId}/`;
+  }
+  if (isLinkedIn && !listId) {
     const parts = clean(document.title)
       .split("|")
       .map((p) => clean(p).replace(/^\(\d+\)\s*/, "")) // drop "(3) " unread badge
@@ -127,6 +144,8 @@ export function extractJobFromPage() {
       if (!out.title) out.title = parts[0];
       if (!out.company || out.company === "linkedin") out.company = parts[1];
     }
+  }
+  if (isLinkedIn) {
     // Location: the top card shows it as a standalone "City, ST" span.
     const CITY_ST = /^[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2}$/;
     for (const el of document.querySelectorAll("span")) {
@@ -156,13 +175,18 @@ export function extractJobFromPage() {
     }
   }
 
-  // 3) Headings / site name fallbacks.
-  if (!out.title)
+  // A results heading ("641 Platform Engineer Jobs in Springfield") is never a job title.
+  const resultsHeading = (t) => /^\d[\d,]*\+?\s.*\bjobs\b/i.test(t.replace(/^\(\d+\)\s*/, ""));
+  if (resultsHeading(out.title)) out.title = "";
+
+  // 3) Headings / site name fallbacks (never on a LinkedIn list page, whose
+  // headings are the results').
+  if (!out.title && !listId)
     out.title =
-      clean(document.querySelector("h1, .posting-headline h2, h2")?.innerText) ||
-      ogTitle ||
-      clean(document.title);
-  if (!out.company) {
+      [clean(document.querySelector("h1, .posting-headline h2, h2")?.innerText), ogTitle, clean(document.title)].find(
+        (t) => t && !resultsHeading(t),
+      ) || "";
+  if (!out.company && !listId) {
     const hn = location.hostname;
     if (/lever\.co$/.test(hn) || /greenhouse\.io$/.test(hn) || /ashbyhq\.com$/.test(hn)) {
       out.company = clean(location.pathname.split("/").filter(Boolean)[0]);

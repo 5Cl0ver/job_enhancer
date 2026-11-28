@@ -148,7 +148,7 @@ async function storePass(token, email) {
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
 }
 
-const connect = createConnect({ cfg, onConnected: storePass, fetchFn: (url, opts) => wakeFetch(url, opts) });
+const connect = createConnect({ cfg, onConnected: storePass, fetchFn: (url, opts) => wakeFetch(url, opts, 25_000) });
 
 // Only the app's /connect page may ask (externally_connectable lists only the
 // app's address), and only gets the proof for the code we're waiting on.
@@ -1327,11 +1327,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   }
 }
 
-async function wakeFetch(url, options) {
+// `timeoutMs`: each try's limit. Connect uses 25 s: Chrome stops a worker
+// whose fetch waits 30 s, losing the press (spec 041).
+async function wakeFetch(url, options, timeoutMs = 30000) {
   let lastErr;
   for (let attempt = 0; attempt <= _WAKE_BACKOFF_MS.length; attempt++) {
     try {
-      const res = await fetchWithTimeout(url, options);
+      const res = await fetchWithTimeout(url, options, timeoutMs);
       // 502/503/504 = still waking; anything else (200/401/404/4xx) is a real
       // answer, so return it and stop retrying.
       if (res.status !== 502 && res.status !== 503 && res.status !== 504) return res;

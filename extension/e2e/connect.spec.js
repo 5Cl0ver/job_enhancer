@@ -236,3 +236,43 @@ test("a dead refresh token is forgotten instead of retried forever", async () =>
   expect(left).toEqual({});
   await panel.close();
 });
+
+// Report cd777a4f (spec 041): the first press while the server was asleep spun,
+// then went quiet; the second worked. Chrome stops a worker whose fetch waits
+// 30 s, so the panel's question went unanswered. Now the panel says it's
+// waking the server, and asks again when the worker was stopped. (Last in this
+// file: it stops the worker the other tests hold.)
+test("a first press on a sleeping server: the worker is stopped, the panel asks again and connects", async () => {
+  let starts = 0;
+  api.override("/v1/extension/connect/start", async (b) => {
+    starts++;
+    if (starts === 1) {
+      // A cold start: no answer for a long time.
+      await new Promise((r) => setTimeout(r, 20_000));
+      return { status: 503, body: { detail: "waking" } };
+    }
+    api.state.connect = {
+      code: "K7QM-3XPD",
+      pollToken: `poll-${starts}-${"p".repeat(20)}`,
+      proofHash: String(b?.proof_hash || ""),
+      status: "pending",
+    };
+    return { body: { code: "K7QM-3XPD", poll_token: api.state.connect.pollToken, expires_in: 300 } };
+  });
+  const { panel } = await openPanel();
+  await panel.getByRole("button", { name: "Connect to Job Enhancer" }).click();
+  await expect(panel.getByText("Waking up Job Enhancer. This can take a minute…")).toBeVisible({ timeout: 8_000 });
+  await expect.poll(() => starts).toBe(1);
+
+  // Chrome stops the waiting worker (what a 30 s fetch does).
+  const cdp = await ext.context.newCDPSession(panel);
+  await cdp.send("ServiceWorker.enable");
+  await cdp.send("ServiceWorker.stopAllWorkers");
+
+  // No quiet idle: the panel asked again, the code shows, and it connects.
+  await expect(panel.getByLabel("Code K7QM-3XPD")).toBeVisible({ timeout: 15_000 });
+  expect(starts).toBe(2);
+  await expect(panel.getByRole("navigation")).toBeVisible({ timeout: 15_000 });
+  for (const p of ext.context.pages()) if (p.url().includes("/connect?code=")) await p.close();
+  await panel.close();
+});

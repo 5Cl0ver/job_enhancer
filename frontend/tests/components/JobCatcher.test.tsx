@@ -1,5 +1,5 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -257,5 +257,60 @@ describe("Forgot and reset password", () => {
     await userEvent.type(screen.getByLabelText("New password again"), "a-long-password");
     await userEvent.click(screen.getByRole("button", { name: "Save new password" }));
     expect(await screen.findByText(DISCONNECTED)).toBeInTheDocument();
+  });
+});
+
+// Report 28e9ada6 (spec 041): after removing an old Job Catcher and loading a
+// new one, the page kept saying the old version. The Job Catcher in this very
+// browser answers for itself, is asked again on coming back to the tab, and
+// an old connection on the same browser is called out as a removed copy.
+describe("Get Job Catcher page after a reinstall", () => {
+  const RELEASE = { version: "0.51.0", notes: "", published_at: null, sha256: null, download_url: "https://example.test/jc.zip" };
+  const hourAgo = () => new Date(Date.now() - 3600_000).toISOString();
+  const OLD_INSTALL = { install_id: "old", version: "0.42.0", browser: "Chrome 156 (Windows)", last_seen_at: hourAgo() };
+  const OLD_TOKEN = { id: "t-old", browser: "Chrome 156 (Windows)", version: "0.42.0", created_at: "2026-11-20", last_used_at: null };
+
+  function api() {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(path.endsWith("/latest") ? RELEASE : path.endsWith("/installs") ? [OLD_INSTALL] : [OLD_TOKEN]),
+    );
+  }
+  const versionHere = (version: string | null) => {
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: (_id: string, msg: { type: string }, cb: (r: unknown) => void) =>
+          cb(msg.type === "version" && version ? { version, browser: "Chrome 157 (Windows)" } : undefined),
+      },
+    };
+  };
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    focusManager.setFocused(undefined);
+  });
+
+  it("shows this browser's new version, not the removed one's", async () => {
+    api();
+    versionHere("0.51.0");
+    wrap(<JobCatcherPage />);
+    expect(await screen.findByText(/Connected \(0.51.0\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/you have 0.42.0/)).not.toBeInTheDocument();
+    expect(screen.getByText(/an old copy: this browser has 0.51.0\. Disconnect it\./)).toBeInTheDocument();
+  });
+
+  it("asks this browser again on coming back to the tab", async () => {
+    api();
+    versionHere(null); // the old copy was still here: it can't say
+    wrap(<JobCatcherPage />);
+    expect(await screen.findByText(/Update available: you have 0.42.0/)).toBeInTheDocument();
+    // Removed it, loaded the new one, came back to the tab a bit later.
+    versionHere("0.51.0");
+    const later = Date.now() + 15_000;
+    vi.spyOn(Date, "now").mockReturnValue(later);
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => expect(screen.getByText(/Connected \(0.51.0\)/)).toBeInTheDocument());
   });
 });

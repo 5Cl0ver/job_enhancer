@@ -109,6 +109,18 @@ const brandOf = (browser?: string | null) => browserLabel(browser).replace(/\s*\
 type Install = { install_id?: string; version: string; browser: string | null; last_seen_at: string };
 
 /**
+ * The same browser on the same computer ("Chrome 156 (Windows)" and "Chrome
+ * 157 (Windows)"): a reinstall there replaces the old copy. A copy that
+ * didn't name its system (before 0.38) goes by the browser's name alone.
+ */
+export function sameComputer(a: { browser: string | null }, b: { browser: string | null }): boolean {
+  const pa = platformOf(a.browser);
+  const pb = platformOf(b.browser);
+  if (pa && pb) return pa === pb && !!browserLabel(a.browser) && browserLabel(a.browser) === browserLabel(b.browser);
+  return !!brandOf(a.browser) && brandOf(a.browser) === brandOf(b.browser);
+}
+
+/**
  * The Job Catcher that's behind (spec 034): one install (one browser on one
  * computer) seen in the last 30 days on this account, older than the newest
  * release. Each install is its own: an up-to-date copy on another computer
@@ -136,12 +148,6 @@ export function outdatedJobCatcher(
   if (!all.length) return null;
   const seen = (i: { last_seen_at: string }) => new Date(i.last_seen_at).getTime();
   const recent = all.filter((i) => now - seen(i) < RECENT_MS);
-  const sameComputer = (a: Install, b: Install) => {
-    const pa = platformOf(a.browser);
-    const pb = platformOf(b.browser);
-    if (pa && pb) return pa === pb && !!browserLabel(a.browser) && browserLabel(a.browser) === browserLabel(b.browser);
-    return !!brandOf(a.browser) && brandOf(a.browser) === brandOf(b.browser);
-  };
   const replaced = (i: Install) =>
     recent.some((o) => o !== i && !isOlder(o.version, latest) && sameComputer(o, i) && seen(o) >= seen(i));
   const one = recent

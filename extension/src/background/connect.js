@@ -13,6 +13,12 @@
 //
 // The proof and poll token live in chrome.storage.session (trusted contexts
 // only: never content scripts, never written to disk) and are never logged.
+//
+// A sleeping server (Render's cold start) can take a minute to answer the
+// first press. Chrome stops a worker whose fetch waits 30 s, which used to
+// lose that first press with no word: so each try gives up before 30 s
+// (`fetchFn`), the worker stays busy meanwhile, and the panel asks again if
+// the worker was stopped anyway (spec 041).
 
 const KEY = "je_connect";
 const ALARM = "je-connect";
@@ -44,7 +50,7 @@ export function createConnect({
       body: JSON.stringify(body),
     });
 
-  /** What the panel shows: waiting (with code), expired, cancelled, or idle. */
+  /** What the panel shows: waiting (with code), expired, cancelled, failed, or idle. */
   async function status() {
     const c = await read();
     if (!c) return { state: "idle" };
@@ -57,6 +63,17 @@ export function createConnect({
   }
 
   async function start() {
+    // An extension call every 20 s keeps the worker from being stopped as
+    // idle while it waits on a waking server.
+    const keepAwake = setInterval(() => chrome.runtime.getPlatformInfo?.().catch?.(() => {}), 20_000);
+    try {
+      return await startOnce();
+    } finally {
+      clearInterval(keepAwake);
+    }
+  }
+
+  async function startOnce() {
     const proof = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const proofHash = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof)));
     let res;
@@ -77,6 +94,8 @@ export function createConnect({
     };
     await write(state);
     chrome.alarms?.create(ALARM, { periodInMinutes: 0.5 });
+    // A panel that lost this answer (reopened, or asked again) still shows the code.
+    notify();
     await openApproval();
     loop();
     return { ok: true, code: d.code, deadline: state.deadline };
@@ -141,8 +160,15 @@ export function createConnect({
     if (!res.ok) return { state: "waiting" };
     const d = await res.json();
     if (d.status === "approved" && typeof d.token === "string" && d.token.startsWith("jcx_")) {
+      // The pass is stored BEFORE the waiting ends, so the panel goes straight
+      // from the code to signed in, never back to an idle Connect button.
+      try {
+        await onConnected(d.token, d.email || "");
+      } catch {
+        await finish({ state: "failed" }); // nothing secret kept
+        return { state: "failed" };
+      }
       await finish(null);
-      await onConnected(d.token, d.email || "");
       return { state: "connected" };
     }
     if (d.status === "pending") return { state: "waiting" };

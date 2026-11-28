@@ -8,7 +8,7 @@ import {
   useJobCatcherRelease,
   type JobCatcherConnection,
 } from "@/hooks/useJobCatcher";
-import { DOWNLOAD_URL, RECENT_MS, isOlder, outdatedJobCatcher } from "@/lib/jobCatcher";
+import { DOWNLOAD_URL, RECENT_MS, isOlder, outdatedJobCatcher, sameComputer, type HereJobCatcher } from "@/lib/jobCatcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -161,13 +161,25 @@ export default function JobCatcherPage() {
         </CardContent>
       </Card>
 
-      {live.length > 0 && <Connections rows={live} latest={latest} />}
+      {live.length > 0 && <Connections rows={live} latest={latest} here={here.data ?? null} />}
     </div>
   );
 }
 
-function Connections({ rows, latest }: { rows: JobCatcherConnection[]; latest: string | null }) {
+function Connections({
+  rows,
+  latest,
+  here,
+}: {
+  rows: JobCatcherConnection[];
+  latest: string | null;
+  here: HereJobCatcher | null;
+}) {
   const disconnect = useDisconnectJobCatcher();
+  // This browser's Job Catcher is current: an older connection on the same
+  // browser and computer is a copy that was removed (spec 041), not this one.
+  const oldCopy = (c: JobCatcherConnection) =>
+    !!here && !isOlder(here.version, latest) && isOlder(c.version, here.version) && sameComputer(c, here);
   return (
     <Card>
       <CardHeader>
@@ -182,7 +194,11 @@ function Connections({ rows, latest }: { rows: JobCatcherConnection[]; latest: s
                 <p className="font-medium">{c.browser || "Job Catcher"}</p>
                 <p className="text-xs text-muted-foreground">
                   {c.version ? `Version ${c.version}` : "Version not known yet"}
-                  {isOlder(c.version, latest) ? " · update available" : ""}
+                  {oldCopy(c)
+                    ? ` · an old copy: this browser has ${here?.version}. Disconnect it.`
+                    : isOlder(c.version, latest)
+                      ? " · update available"
+                      : ""}
                   {c.last_used_at ? ` · last used ${new Date(c.last_used_at).toLocaleDateString()}` : ""}
                 </p>
               </div>

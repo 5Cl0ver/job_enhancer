@@ -241,6 +241,19 @@ describe("Did you apply? only once you're done (spec 040)", () => {
     expect(await screen.findByRole("button", { name: "I applied" })).toBeInTheDocument();
   });
 
+  it("Not yet keeps the quiet I applied, to mark it later (report 8e7807e3)", async () => {
+    wrap(<ApplyButton job={JOB} />);
+    await userEvent.click(screen.getByRole("link", { name: /Apply Now/ }));
+    await act(async () => vi.advanceTimersByTime(11_000));
+    tab.closed = true;
+    await act(async () => vi.advanceTimersByTime(2000));
+    await userEvent.click(await screen.findByRole("button", { name: "Not yet" }));
+    expect(screen.queryByText("Did you apply?")).not.toBeInTheDocument();
+    // Still there, and it asks again when pressed.
+    await userEvent.click(await screen.findByRole("button", { name: "I applied" }));
+    expect(await screen.findByText("Did you apply?")).toBeInTheDocument();
+  });
+
   it("no quiet I applied where Applied is one tap away", async () => {
     wrap(<ApplyButton job={JOB} showApplied={false} />);
     await userEvent.click(screen.getByRole("link", { name: /Apply Now/ }));
