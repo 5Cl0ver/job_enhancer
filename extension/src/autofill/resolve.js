@@ -2,7 +2,7 @@
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js.
 import { answerKey, closestAnswer, isCompanySpecific, yesNo } from "./classify/answers.js";
 import { formerEmployerAnswer } from "./classify/formerEmployer.js";
-import { LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, valueForms } from "./classify/profileKeys.js";
+import { HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, valueForms } from "./classify/profileKeys.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -213,6 +213,14 @@ export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
   const plain = answers.filter((a) => !String(a.question_key).includes("|") && !String(a.question_key).startsWith("@"));
   const exact = field.key ? plain.find((a) => a.question_key === field.key) : null;
   if (exact) return { ...exact, tier: "exact" };
+  // "How did you hear about this job?" is "How did you hear about us?" on
+  // another site, however it's worded (Dayforce, spec 041): the latest answer.
+  if (HEARD_ABOUT.test(field.question || "")) {
+    const heard = plain
+      .filter((a) => HEARD_ABOUT.test(a.question_text || a.question_key || ""))
+      .sort((a, b) => String(b.last_used_at || b.updated_at || "").localeCompare(String(a.last_used_at || a.updated_at || "")))[0];
+    if (heard) return { ...heard, tier: "exact" };
+  }
   const near = closestAnswer(field.key, plain);
   if (near && near.score >= CLOSE) return { ...near.answer, tier: "close" };
   if (near && near.score >= NEAR) return { ...near.answer, tier: "offer" };

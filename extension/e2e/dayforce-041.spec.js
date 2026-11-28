@@ -1,0 +1,139 @@
+// Spec 041: Job Catcher on Dayforce, in real Chromium against the lab's copy
+// of Dayforce's application (test/lab/dayforce-form: Ant Design's Form,
+// Select and Input with Dayforce's own field ids, its "+1" dialing-code
+// pickers, a State list that loads after the Country, a City emptied by a new
+// State, two "Import Resume" boxes for one résumé that Dayforce reads when
+// the upload is done, Update per section).
+// Every check reads the form's own state. Invented applicant only.
+import { test, expect } from "@playwright/test";
+import { startFakeApi } from "./support/fake-api.js";
+import { startLabServer } from "./support/lab-server.js";
+import { launchExtension } from "./support/launch.js";
+
+let api;
+let lab;
+let ext;
+
+// What the lab's résumé reading finds (test/lab/dayforce-form/main.jsx).
+const RESUME_EMAIL = "wren.calloway@resume.example";
+
+const HISTORY = {
+  work: [{ title: "Support Analyst", company: "Quillstone", location: "Salem, OR", start_month: 1, start_year: 2020, end_month: 2, end_year: 2023, current: false, description: "Helped 200 users." }],
+  // The résumé gives the school's end, not its start.
+  education: [{ school: "Harborview Community College", degree: "Associate", field_of_study: "Computer Science", start_year: null, end_year: 2019 }],
+  skills: ["Python"],
+  certifications: [],
+  websites: [],
+};
+
+test.beforeAll(async () => {
+  api = await startFakeApi();
+  lab = await startLabServer();
+  ext = await launchExtension({ apiUrl: api.url });
+});
+
+test.afterAll(async () => {
+  await ext?.close();
+  await lab?.close();
+  await api?.close();
+});
+
+test.beforeEach(async () => {
+  api.reset();
+  api.state.history = HISTORY;
+  api.state.answers = [{ question_key: "how did you hear about us", question_text: "How did you hear about us?", answer: "Job Boards > LinkedIn" }];
+  api.state.profile = { ...api.state.profile, desired_salary: 85000 };
+  api.state.bundleVersion++;
+  await ext.worker.evaluate(async () => {
+    await chrome.storage.local.remove(["je_autofill"]);
+    await chrome.storage.sync.set({ je_super: false }); // one press per test
+  });
+});
+
+async function open(query = "") {
+  const page = await ext.context.newPage();
+  await page.goto(lab.url(`/lab/dayforce-form/index.html${query}`));
+  await page.waitForFunction(() => typeof window.__formData === "function");
+  return page;
+}
+
+async function fillState(page) {
+  const tabId = await ext.tabIdOf(page);
+  const s = await ext.bg({ type: "getFillSession", tabId });
+  const f = Object.values(s.frames)[0] || {};
+  return { entries: f.entries || [], need: f.need_you || [] };
+}
+
+test("one press fills Dayforce's Candidate Info, Education and Employment the way its form takes them", async () => {
+  const page = await open();
+  const res = await ext.autofill(page);
+  expect(res.ok).toBe(true);
+  const data = await page.evaluate(() => window.__formData());
+  const p = data.personalInfo;
+  // Its dropdowns, really chosen (c39287c7, 28e9ada6).
+  expect(p).toMatchObject({
+    homePhoneCountryCode: "US",
+    mobilePhoneCountryCode: "US",
+    preferredContactMethod: "Email",
+    countryCode: "USA",
+    stateCode: "OR",
+    candidateSource: "LinkedIn",
+  });
+  // The City the page emptied when the State changed is back (1e1b1eae).
+  expect(p.city).toBe("Harborview");
+  // Confirm Email says what the Email box says (bfb50b44), here the résumé's.
+  expect(p.email).toBe(RESUME_EMAIL);
+  expect(p.confirmEmail).toBe(RESUME_EMAIL);
+  // No third address line copied from the first (bf359553); no prefix or suffix.
+  expect(p.address3 ?? "").toBe("");
+  expect(p.prefixId).toBeUndefined();
+  expect(p.suffixId).toBeUndefined();
+  // A past job's Salary is never the salary wanted now; its State is.
+  expect(data.workHistory[0]).toMatchObject({ companyName: "Quillstone", stateCode: "OR" });
+  expect(data.workHistory[0].salary ?? "").toBe("");
+  expect(data.educationHistory[0]).toMatchObject({ schoolName: "Harborview Community College", effectiveEnd: "2019-06-01" });
+  // The page has nothing to complain about.
+  await expect(page.locator(".ant-form-item-explain-error")).toHaveCount(0);
+  // Only what's really the user's is listed: the school's start (33679775).
+  // (The cover letter's box, with no letter for this job, is the files' part.)
+  const { need } = await fillState(page);
+  expect(need.filter((n) => n.kind !== "file").map((n) => [n.label, n.reason])).toEqual([["Start Date", "not_on_resume"]]);
+  // Quick: every dropdown closes right after its pick.
+  expect(res.ms).toBeLessThan(20_000);
+  await page.close();
+});
+
+test("the résumé goes up once, and the fill waits for Dayforce to read it (1e1b1eae, bfb50b44)", async () => {
+  const page = await open("?importMs=3000");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  // Two "Import Resume" boxes, one résumé.
+  expect(await page.evaluate(() => window.__uploads)).toBe(1);
+  const p = await page.evaluate(() => window.__formData().personalInfo);
+  expect(p).toMatchObject({ email: RESUME_EMAIL, confirmEmail: RESUME_EMAIL, city: "Harborview", stateCode: "OR" });
+  // Its reading came first: Job Catcher never wrote the Email box for the reading to overwrite.
+  const { entries } = await fillState(page);
+  expect(entries.map((e) => e.label)).not.toContain("Email Address");
+  await page.close();
+});
+
+test("Confirm Email follows the Email box when Dayforce's reading lands later than the wait", async () => {
+  const page = await open("?importMs=14000");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).email, { timeout: 20_000 }).toBe(RESUME_EMAIL);
+  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).confirmEmail, { timeout: 5_000 }).toBe(RESUME_EMAIL);
+  await page.close();
+});
+
+test("a section saved with Update keeps its boxes counted as filled (9612f513)", async () => {
+  const page = await open();
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const before = (await fillState(page)).entries.length;
+  await page.getByRole("button", { name: "Update Personal Information" }).click();
+  await expect(page.locator(".summary")).toHaveCount(1);
+  await expect.poll(async () => (await fillState(page)).entries.filter((e) => e.saved).length).toBeGreaterThan(5);
+  const after = await fillState(page);
+  expect(after.entries.length).toBe(before);
+  // Nothing done is left "for you".
+  expect(after.need.filter((n) => n.kind !== "file").map((n) => `${n.label}:${n.reason}`)).toEqual(["Start Date:not_on_resume"]);
+  await page.close();
+});

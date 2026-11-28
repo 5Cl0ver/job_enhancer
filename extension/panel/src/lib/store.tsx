@@ -22,6 +22,8 @@ export interface FillEntry {
   options: string[];
   can_undo: boolean;
   fixed?: boolean;
+  /** Its section was saved on the page and left it (Dayforce's Update, spec 041). */
+  saved?: boolean;
 }
 /** A field left for the user, and why. */
 export interface FillNeed {

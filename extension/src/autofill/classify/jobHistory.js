@@ -12,7 +12,7 @@
 // with a name box plus a phone or email box. PURE: unit-tested in
 // test/autofill-memory.spec.js.
 
-import { countryForms, degreeForms, isUsCountry, isUsState } from "./profileKeys.js";
+import { countryForms, degreeForms, isUsCountry, isUsState, stateForms } from "./profileKeys.js";
 
 const JOB = /\b(employment|employer|work (history|experience)|experience|previous (jobs?|positions?|employers?)|job history|positions? held|prior employment)\b/i;
 const EDUCATION = /\b(education|schools?|universit(y|ies)|colleges?|academic)\b/i;
@@ -25,7 +25,7 @@ const NAME_HINT = /employer|\bjob_?\d|work_?hist|prev(ious)?_?(job|employer)|wor
 /** The user's own details: never written into a past job's, a school's or a reference's box. */
 export const PERSONAL = new Set([
   "first_name", "last_name", "full_name", "preferred_name", "middle_name", "email", "email_confirm",
-  "phone", "phone_type", "phone_country", "contact_method", "address_line1", "address_line2", "city", "state", "postal_code",
+  "phone", "phone_type", "phone_country", "contact_method", "address_line1", "address_line2", "address_line3", "city", "state", "postal_code",
   "country", "location", "linkedin_url", "github_url", "portfolio_url",
 ]);
 
@@ -129,7 +129,9 @@ export function jobValues(part, job, field) {
   if (part === "location") return job.location ? [job.location] : [];
   if (part === "current") return job.current ? ["Yes"] : [];
   if (part === "city") return city ? [city] : [];
-  if (part === "state") return state ? [state] : [];
+  // As the résumé says it first, then its other name: a list may name the
+  // state either way ("OR" / "Oregon", spec 041).
+  if (part === "state") return state ? [state, ...stateForms(state).filter((f) => f !== state)] : [];
   if (part === "country") return jobCountry(job.location);
   const m = part === "start" ? job.start_month : job.end_month;
   const y = part === "start" ? job.start_year : job.end_year;

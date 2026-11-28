@@ -144,6 +144,7 @@ function noteUser(e) {
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
   if (e.type === "change") rememberEdit(el);
+  refreshReport();
 }
 for (const type of ["input", "change"]) document.addEventListener(type, noteUser, true);
 // A list drawn as a button: its choice shows in the button once made.
@@ -250,6 +251,7 @@ function check() {
     lastSent = p.form ? key : "";
     send({ type: "formPresence", presence: { ...p, at: Date.now() } });
   }
+  refreshReport();
   // A new step of an application being filled: fill it too.
   if (p.app && keepOn && state !== "busy") {
     const step = session.stepFingerprint();
@@ -261,6 +263,20 @@ function check() {
 }
 
 // ---- Filling ----------------------------------------------------------------
+
+/**
+ * After a fill, the panel follows the page (spec 041): a box the user filled
+ * leaves "Needs you", a section saved off the page (Dayforce's Update) stays
+ * counted. Sent once things are quiet, never mid-fill.
+ */
+let refreshTimer = null;
+function refreshReport() {
+  if (!usedHere) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    if (state !== "busy" && isCurrent()) report();
+  }, 700);
+}
 
 /** `action`: after a panel action (Fix, Undo, Use…), never a fill's report (spec 037). */
 function report({ action = false } = {}) {
@@ -316,13 +332,28 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   return lastCopy;
 }
 
+// A file still going up (Ant Design's upload list, Dayforce): the site reads
+// the résumé when it's done, and fills the form from it (spec 041).
+const UPLOADING = ".ant-upload-list-item-uploading, .rc-upload-list-item-uploading";
+const uploading = () => [...document.querySelectorAll(UPLOADING)].some((el) => el.getClientRects().length > 0);
+
 /**
  * After the résumé upload: if the page rebuilds its form from it (form
  * controls added or removed), wait until that stops — quiet for `quietMs`, at
  * most `capMs`. A page that doesn't rebuild within `firstMs` isn't waited on;
- * other page changes (a ticker, an animation) never count.
+ * other page changes (a ticker, an animation) never count. A page still
+ * uploading the file (and reading it: Dayforce) is waited on until it's done,
+ * at most `uploadCapMs`, so its reading never rewrites what's filled after.
  */
-function settle({ firstMs = 700, quietMs = 500, capMs = 4000 } = {}) {
+async function settle({ firstMs = 700, quietMs = 500, capMs = 4000, uploadCapMs = 10_000 } = {}) {
+  await rebuilt({ firstMs, quietMs, capMs });
+  const end = Date.now() + uploadCapMs;
+  if (!uploading()) return;
+  while (uploading() && Date.now() < end) await new Promise((r) => setTimeout(r, 150));
+  await rebuilt({ firstMs: 300, quietMs, capMs });
+}
+
+function rebuilt({ firstMs, quietMs, capMs }) {
   const touchesForm = (nodes) =>
     [...nodes].some((n) => n.nodeType === 1 && (n.matches(CONTROLS) || n.querySelector?.(CONTROLS)));
   return new Promise((resolve) => {
@@ -406,14 +437,14 @@ async function fill(auto, nonce = null) {
     send({ type: "setKeepFilling", on: true });
   }
 
-  const { leftovers, seen } = await session.fillKnown(copy, {
+  const { leftovers, seen, step } = await session.fillKnown(copy, {
     auto,
     skipFiles,
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
   report();
-  lastStep = session.stepFingerprint();
+  lastStep = step;
   if (AI_IN_AUTOFILL && leftovers.length) {
     const n = Math.min(leftovers.length, 40);
     const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
@@ -428,10 +459,29 @@ async function fill(auto, nonce = null) {
     report();
   }
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
+  followEmail();
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, seen };
 }
+
+/**
+ * A site that reads the résumé on its server (Dayforce, spec 041) may change
+ * the Email box a few seconds after the press is done: "Confirm email", which
+ * Job Catcher filled, follows it for a little while — never a box the user
+ * typed in, and nothing else on the page.
+ */
+let emailTimer = null;
+function followEmail() {
+  clearInterval(emailTimer);
+  let left = FOLLOW_EMAIL_TICKS;
+  emailTimer = setInterval(() => {
+    if (--left < 0 || !isCurrent()) return clearInterval(emailTimer);
+    if (state === "busy") return;
+    session.sameConfirmEmail({ later: true }).then((n) => n && report(), () => {});
+  }, 1000);
+}
+const FOLLOW_EMAIL_TICKS = 12;
 
 /** The panel's Super autofill checkbox (on unless switched off). */
 async function superAutofill() {

@@ -8,9 +8,10 @@ import { extname, join, normalize } from "node:path";
 import { buildSync } from "esbuild";
 import { ROOT } from "./launch.js";
 
-/** Build the lab's React form (test/lab/react-form/main.jsx → app.js). */
-function buildReactForm() {
-  const dir = join(ROOT, "test", "lab", "react-form");
+/** Build the lab's React forms (test/lab/<name>/main.jsx → app.js): the
+ * react-select one, and the Dayforce-style one built with Ant Design (spec 041). */
+function buildReactForm(name) {
+  const dir = join(ROOT, "test", "lab", name);
   buildSync({
     entryPoints: [join(dir, "main.jsx")],
     outfile: join(dir, "app.js"),
@@ -26,7 +27,8 @@ const DIRS = { "/lab/": join(ROOT, "test", "lab"), "/fixtures/": join(ROOT, "tes
 const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json" };
 
 export async function startLabServer() {
-  buildReactForm();
+  buildReactForm("react-form");
+  buildReactForm("dayforce-form");
   const submissions = []; // forms the TEST submitted (the extension never does)
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent((req.url || "/").split("?")[0]);

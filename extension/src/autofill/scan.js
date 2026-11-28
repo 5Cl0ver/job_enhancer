@@ -290,7 +290,15 @@ export function isRequired(el) {
   if (el.required || el.getAttribute?.("aria-required") === "true") return true;
   const root = el.getRootNode?.() || el.ownerDocument;
   const label = (el.id && root.querySelector?.(`label[for="${esc(el.id)}"]`)) || el.closest?.("label");
-  return !!label && /[*✱]|\(required\)/i.test(label.textContent || "");
+  if (!label) return false;
+  // Ant Design draws its "*" from the label's class (Dayforce, spec 041).
+  return /[*✱]|\(required\)/i.test(label.textContent || "") || label.classList?.contains("ant-form-item-required");
+}
+
+/** A dropdown's own search box (Ant Design's Select): a combobox, never a site search. */
+function searchDropdown(el) {
+  if (el.getAttribute("role") !== "combobox" || el.closest?.("[role=search], header, nav")) return false;
+  return !!el.closest?.(".ant-select, .rc-select") || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
 }
 
 function labelForOption(el) {
@@ -402,7 +410,10 @@ export function collectFields(root, opts = {}) {
 
     if (tag === "INPUT") {
       const type = (el.getAttribute("type") || "text").toLowerCase();
-      if (["hidden", "submit", "button", "reset", "image", "password", "search", "range", "color"].includes(type)) continue;
+      // A search box is a site search — except a dropdown's own search box
+      // (Ant Design's Select, Dayforce, spec 041: type=search role=combobox).
+      if (type === "search" && !searchDropdown(el)) continue;
+      if (["hidden", "submit", "button", "reset", "image", "password", "range", "color"].includes(type)) continue;
       if (type === "radio" || type === "checkbox") {
         if (!choiceVisible(el, visible)) continue;
         const name = el.getAttribute("name") || "";
@@ -601,7 +612,7 @@ export const PROMPT_BOX = '[data-automation-id="multiselectInputContainer"], [da
  *  parent when that holds nothing else (never a whole form or its label). */
 export function comboBox(el) {
   const known = el.closest?.(
-    "[class*=select__control], [class*=-control], [class*=Select-control], [class*=combobox], [data-automation-id^=formField]",
+    "[class*=select__control], [class*=-control], [class*=Select-control], [class*=combobox], .ant-select-selector, .rc-select-selector, [data-automation-id^=formField]",
   );
   if (known) return known;
   const p = el.parentElement;

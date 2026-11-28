@@ -105,6 +105,8 @@ export function closestAnswer(questionKey, answers) {
 const clean = (s) =>
   String(s ?? "")
     .toLowerCase()
+    // "+ 1": a dialing code drawn in two pieces (Dayforce, spec 041) is "+1".
+    .replace(/\+\s+(?=\d)/g, "+")
     .replace(/[^a-z0-9+ ]+/g, " ")
     .replace(/\s+/g, " ")
     .trim();
@@ -151,6 +153,10 @@ export function matchOption(answer, options, { strict = false } = {}) {
   if (i >= 0) return i;
   i = options.findIndex((o, k) => usable(k) && clean(o.value) === want);
   if (i >= 0) return i;
+  // A country listed after its dialing code ("+1 United States": Dayforce's
+  // phone code picker, spec 041) is still that country, exactly.
+  i = labels.findIndex((l, k) => usable(k) && /^\+\d{1,4} /.test(l) && l.replace(/^\+\d{1,4} /, "") === want);
+  if (i >= 0) return i;
   if (strict) return -1;
 
   const yn = yesNo(answer);
@@ -186,7 +192,15 @@ export function matchOption(answer, options, { strict = false } = {}) {
       best = k;
     }
   });
-  return bestScore >= 0.6 ? best : -1;
+  if (bestScore >= 0.6) return best;
+
+  // One option named whole inside a longer answer ("Job Boards > LinkedIn"
+  // for Dayforce's "LinkedIn", spec 041): only when exactly one is, and it
+  // doesn't say the opposite.
+  const inside = labels
+    .map((l, k) => (usable(k) && l.length >= 4 && ` ${want} `.includes(` ${l} `) && !pivotConflict(wWords, l.split(" ")) ? k : -1))
+    .filter((k) => k >= 0);
+  return inside.length === 1 ? inside[0] : -1;
 }
 
 /** Is this option label a placeholder ("Select…", "--")? */

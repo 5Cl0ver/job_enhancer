@@ -6,5 +6,6 @@ playwright-report/
 .playwright/
 # Old versions built by the browser tests to check real upgrades (e2e/support).
 .legacy/
-# The lab's React form is built by the browser tests (e2e/support/lab-server.js).
+# The lab's React forms are built by the browser tests (e2e/support/lab-server.js).
 test/lab/react-form/app.js
+test/lab/dayforce-form/app.js

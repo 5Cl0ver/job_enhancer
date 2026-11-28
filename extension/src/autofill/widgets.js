@@ -548,6 +548,14 @@ async function until(test, ms) {
   }
 }
 
+// Ant Design's Select (Dayforce, spec 041): the list its box points at is a
+// hidden one for screen readers that holds a few values; the options people
+// see and click are rows beside it in the same pop-up.
+const RC_POPUP = ".ant-select-dropdown, .rc-select-dropdown";
+const RC_OPTION = ".ant-select-item-option, .rc-select-item-option";
+const CLOSING = /-leave\b|-dropdown-hidden\b/;
+const OPTION = `[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"], ${RC_OPTION}`;
+
 /** Where this dropdown's options are: its own list, else the open popup, else the page. */
 function optionScopes(field) {
   const el = field.el;
@@ -557,8 +565,9 @@ function optionScopes(field) {
     .flatMap((v) => String(v || "").split(/\s+/))
     .filter(Boolean)
     .map((id) => root.getElementById?.(id) || doc.getElementById(id))
-    .filter(Boolean);
-  if (owned.length) return { scopes: owned, owned: true };
+    .filter(Boolean)
+    .map((list) => list.closest?.(RC_POPUP) || list);
+  if (owned.length) return { scopes: [...new Set(owned)], owned: true };
   const pops = openPopups(doc);
   if (pops.length) return { scopes: pops, owned: true };
   return { scopes: [root, ...(root !== doc ? [doc] : [])], owned: false };
@@ -572,10 +581,15 @@ export function visibleOptions(field, before = null) {
   const seen = new Set();
   const out = [];
   for (const scope of scopes) {
-    for (const o of scope.querySelectorAll('[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]')) {
+    for (const o of scope.querySelectorAll(OPTION)) {
+      // Ant Design's screen-reader copies of its options are never the ones
+      // clicked; a list on its way out (its closing animation) is closed.
+      const rc = o.closest(RC_OPTION);
+      const popup = o.closest(RC_POPUP);
+      if (popup && (!rc || CLOSING.test(popup.className || ""))) continue;
       // One option drawn as li > promptOption > promptLeafNode counts once.
-      const top = o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
-      if (seen.has(top) || top.getAttribute("aria-disabled") === "true") continue;
+      const top = rc || o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
+      if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || /-item-option-disabled\b/.test(top.className || "")) continue;
       if (before?.has(top) && !owned) continue;
       if (!shown(top)) continue; // a closed menu's options
       seen.add(top);
@@ -589,13 +603,24 @@ export function visibleOptions(field, before = null) {
   return out;
 }
 
+// A list that says it found nothing ("No data", "No options"): no need to wait on.
+const EMPTY_LIST = '.ant-select-item-empty, .rc-select-item-empty, [class*="menu-notice--no-options"], [class*="noOptionsMessage"]';
+
 async function waitForOptions(field, ms, before = null) {
-  const end = Date.now() + ms;
+  const start = Date.now();
+  const end = start + ms;
   for (;;) {
     const opts = visibleOptions(field, before);
     if (opts.length || Date.now() > end) return opts;
+    if (Date.now() - start > 300 && saysEmpty(field)) return opts;
     await sleep(60);
   }
+}
+
+/** This dropdown's open list says it has nothing for what was typed (spec 041). */
+function saysEmpty(field) {
+  const { scopes, owned } = optionScopes(field);
+  return owned && scopes.some((s) => [...s.querySelectorAll(EMPTY_LIST)].some(shown));
 }
 
 function openCombo(field) {
@@ -710,7 +735,15 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
-  return { ok: same(actual, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+  return { ok: same(actual, label) || shortFor(actual, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+}
+
+/** The box shows a short form of the option just chosen: Dayforce's "🇺🇸 +1"
+ * for "🇺🇸 +1 United States" (spec 041) — the start of its words. */
+function shortFor(actual, label) {
+  const a = norm(actual);
+  const l = norm(label);
+  return a.length >= 2 && a !== l && l.startsWith(`${a} `);
 }
 
 /** Peek at a dropdown's options without choosing (for the AI's question). */
@@ -1127,7 +1160,7 @@ export function readField(field) {
       // the input, which holds only what's being typed. Never the whole box's
       // text (it can hold the label or other fields).
       const box = comboBox(el);
-      const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"]');
+      const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"], .ant-select-selection-item, .rc-select-selection-item');
       const shown = chosen ? textOf(chosen) : "";
       return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || "";
     }
