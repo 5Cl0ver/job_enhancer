@@ -95,8 +95,7 @@ export function siteOf(url) {
   if (/(^|\.)ultipro\.(com|ca)$|\.rec\.pro\.ukg\.net$/.test(host)) return tenant(host, parts[0]);
   if (/(^|\.)dayforcehcm\.com$/.test(host)) {
     // /<locale>/<client>/… or, the way a saved link often is, /<client>/….
-    const at = low.findIndex((p) => /^[a-z]{2}-[a-z]{2}$/.test(p));
-    return tenant("dayforcehcm.com", at >= 0 ? parts[at + 1] : parts[0]);
+    return tenant("dayforcehcm.com", /^[a-z]{2}-([a-z]{2}|\d{3})$/.test(low[0] || "") ? parts[1] : parts[0]);
   }
   if (/successfactors\.(com|eu)$|(^|\.)sapsf\.(com|eu)$/.test(host)) return tenant(host, u.searchParams.get("company"));
   if (/^(myjobs|recruiting|tcs)\.adp\.com$/.test(host)) return tenant(host, parts[0]);
@@ -151,7 +150,7 @@ export function postingIds(url) {
   const host = hostOf(url);
   const system =
     (/(^|\.)greenhouse\.io$/.test(host) && [/\/jobs\/(\d{4,})/, "gh_jid"]) ||
-    (/(^|\.)icims\.com$/.test(host) && [/\/jobs\/(\d{3,})\//, "icims_job"]) ||
+    (/(^|\.)icims\.com$/.test(host) && [/\/jobs\/(\d{3,})(?=\/|$)/, "icims_job"]) ||
     (/(^|\.)dayforcehcm\.com$/.test(host) && [/\/jobs\/(\d{3,})(?=\/|$)/, "dayforce_job"]);
   if (system) {
     const m = system[0].exec(path);
@@ -353,8 +352,8 @@ export function postingLevelId(url) {
     [/(^|\.)workable\.com$/, /\/j\/([0-9a-z]{6,})/i],
     [/(^|\.)jobvite\.com$/, /\/job\/([0-9a-z]{6,})/i],
     [/(^|\.)smartrecruiters\.com$/, /^\/[^/]+\/(\d{6,})/],
-    [/(^|\.)icims\.com$/, /\/jobs\/(\d{3,})\//],
-    [/(^|\.)dayforcehcm\.com$/, /\/jobs\/(\d{3,})/i],
+    [/(^|\.)icims\.com$/, /\/jobs\/(\d{3,})(?=\/|$)/],
+    [/(^|\.)dayforcehcm\.com$/, /\/jobs\/(\d{3,})(?=\/|$)/i],
     [/(^|\.)paylocity\.com$/, /\/jobs\/(?:details|apply)\/(\d{3,})/i],
     [/\.oraclecloud\.com$/, /\/job\/(\d{3,})/i],
     [/(^|\.)ultipro\.(com|ca)$|\.rec\.pro\.ukg\.net$/, /\/opportunity(?:detail|apply)\/([0-9a-f-]{36})/i],

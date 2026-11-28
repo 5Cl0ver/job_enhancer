@@ -7,13 +7,18 @@ Invented data.
 - The autofill bundle says whether the app's free AI writing is on, every
   time, so the Write tab never offers a button that can only fail.
 - Another user's pass never writes on a job that isn't theirs.
+- Saving the job's own letter again changes it, never one more version
+  (unless another job uses that letter: then that one stays as it is).
 """
+
+import uuid
 
 import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
+from app.models.generated_document import GeneratedDocument
 from app.models.user import User
 from app.services.users import create_user
 from tests.api.test_pass_routes import _a_pass
@@ -68,3 +73,51 @@ async def test_the_bundle_says_whether_ai_writing_is_on(
     again = (await client.get(f"/v1/autofill/bundle?version={first['version']}")).json()
     # Unchanged data, and still it says (a switch never changes the version).
     assert again == {"changed": False, "version": first["version"], "ai_writing": True}
+
+
+@pytest.mark.asyncio
+async def test_saving_again_changes_the_jobs_own_letter(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _job(db_session, test_user)
+    url = f"/v1/saved-jobs/{sj.id}/cover-letter/write"
+    first = (await client.post(url, json={"text": "Hi Jordan, first try."})).json()[
+        "id"
+    ]
+    again = (await client.post(url, json={"text": "Hi Jordan, better."})).json()["id"]
+    assert again == first
+    doc = await db_session.get(GeneratedDocument, uuid.UUID(first))
+    await db_session.refresh(doc)
+    assert doc.content == "Hi Jordan, better."
+    got = (await client.get(f"/v1/autofill/cover-letters/{first}")).json()
+    assert got["text"] == "Hi Jordan, better."
+
+
+@pytest.mark.asyncio
+async def test_a_letter_another_job_uses_is_never_changed_under_it(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    a = await _job(db_session, test_user)
+    b = await _job(db_session, test_user)
+    letter = (
+        await client.post(
+            f"/v1/saved-jobs/{a.id}/cover-letter/write",
+            json={"text": "Hi Jordan, for A."},
+        )
+    ).json()["id"]
+    # B uses A's letter too (picked in the app).
+    await client.put(
+        f"/v1/saved-jobs/{b.id}/cover-letter", json={"cover_letter_id": letter}
+    )
+    new = (
+        await client.post(
+            f"/v1/saved-jobs/{a.id}/cover-letter/write",
+            json={"text": "Hi Jordan, A only."},
+        )
+    ).json()["id"]
+    assert new != letter
+    kept = await db_session.get(GeneratedDocument, uuid.UUID(letter))
+    await db_session.refresh(kept)
+    assert kept.content == "Hi Jordan, for A."
+    await db_session.refresh(b)
+    assert str(b.cover_letter_id) == letter

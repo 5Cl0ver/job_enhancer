@@ -124,11 +124,12 @@ export function postingKey(url) {
     return req ? own(`workday:${host}${tenant ? `/${tenant}` : ""}`, req) : null;
   }
   // Dayforce: /<client>/<board>/jobs/<id>, with or without a locale first
-  // (its Apply adds /en-US/); its steps (…/jobs/<id>/apply/…) are the same
-  // posting (spec 041).
+  // (its Apply adds /en-US/; es-419 too); its steps (…/jobs/<id>/apply/…)
+  // are the same posting (spec 041). The client is the company (its scope);
+  // the board stays in the key.
   if (/(^|\.)dayforcehcm\.com$/.test(host)) {
-    const m = /^\/(?:[a-z]{2}-[a-z]{2}\/)?([^/]+)\/([^/]+)\/jobs\/(\d+)(?=\/|$)/i.exec(path);
-    if (m) return own(`dayforce:${m[1].toLowerCase()}/${m[2].toLowerCase()}`, m[3]);
+    const m = /^\/(?:[a-z]{2}-(?:[a-z]{2}|\d{3})\/)?([^/]+)\/([^/]+)\/jobs\/(\d+)(?=\/|$)/i.exec(path);
+    if (m) return own(`dayforce:${m[1].toLowerCase()}`, `${m[2]}/${m[3]}`);
   }
   // iCIMS: one company per host; the posting (…/jobs/<id>/<slug>/job) and
   // its steps (…/candidate, …/login) share its id.

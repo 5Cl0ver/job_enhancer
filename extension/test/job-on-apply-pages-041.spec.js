@@ -6,9 +6,9 @@
 import { describe, expect, it } from "vitest";
 import { postingKey } from "../src/autofill/hosts.js";
 import { isCoverLetterUpload, isResumeUpload } from "../src/autofill/resolve.js";
-import { sameApplication, siteOf } from "../src/tabJob.js";
+import { postingIds, postingLevelId, sameApplication, siteOf } from "../src/tabJob.js";
 import { bestJobMatch } from "../panel/src/lib/context.ts";
-import { defaultEngine, enginesFor } from "../panel/src/lib/write.ts";
+import { defaultEngine, enginesFor, letterProblems } from "../panel/src/lib/write.ts";
 
 const DF = "https://jobs.dayforcehcm.com/acme/acmecareers/jobs/12345";
 const DF_STEPS = [
@@ -72,6 +72,38 @@ describe("Dayforce: the posting and its apply steps are one posting", () => {
   });
 });
 
+describe("a title and company on the page never beat an address that names another posting", () => {
+  const titled = (url) => page(url, "IT Support Technician | Acme");
+  it("a learned company link to another posting at the same company", () => {
+    const saved = [job("A", "https://www.linkedin.com/jobs/view/4100000001/", { company_url: "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345/apply" })];
+    expect(bestJobMatch(titled("https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12400"), saved)).toBeNull();
+    const wd = [job("W", "https://www.linkedin.com/jobs/view/4100000002/", { company_url: "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/IT-Support-Technician_JR-1234/apply" })];
+    expect(bestJobMatch(titled("https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/IT-Support-Technician_JR-1299"), wd)).toBeNull();
+    // Its own posting still matches.
+    expect(bestJobMatch(titled("https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/IT-Support-Technician_JR-1234/apply/applyManually"), wd)?.id).toBe("W");
+  });
+  it("another board of the same Dayforce client", () => {
+    expect(bestJobMatch(titled("https://jobs.dayforcehcm.com/en-US/acme/CANDIDATEPORTAL/jobs/12400"), [job("A", DF)])).toBeNull();
+  });
+  it("a page naming no posting still goes by its title and company", () => {
+    expect(bestJobMatch(page("https://acme.example/careers/apply", "IT Support Technician | Acme"), [job("A", DF)])?.id).toBe("A");
+  });
+});
+
+describe("addresses, more shapes", () => {
+  it("a locale like es-419, only as the first part", () => {
+    expect(postingKey("https://jobs.dayforcehcm.com/es-419/acme/acmecareers/jobs/12345/apply")).toEqual(postingKey(DF));
+    expect(siteOf("https://jobs.dayforcehcm.com/es-419/acme/acmecareers/jobs/12345")).toBe(siteOf(DF));
+    expect(siteOf("https://jobs.dayforcehcm.com/acme/en-US/x")).toBe(siteOf(DF));
+  });
+  it("iCIMS's id is strong with or without a slash after it; Dayforce's ends at its number", () => {
+    expect(postingIds("https://careers-acme.icims.com/jobs/12345").strong).toEqual(["icims_job=12345"]);
+    expect(postingLevelId("https://careers-acme.icims.com/jobs/12345")).toBe("12345");
+    expect(postingLevelId(DF)).toBe("12345");
+    expect(postingLevelId("https://jobs.dayforcehcm.com/acme/acmecareers/jobs/12345abc")).toBeNull();
+  });
+});
+
 describe("iCIMS: the posting and its steps share its id", () => {
   const IC = "https://careers-acme.icims.com/jobs/12345/it-analyst/job?mode=job";
   it("the same posting through login and the candidate steps", () => {
@@ -112,5 +144,21 @@ describe("Write: only a way that can work (af92cafe)", () => {
     expect(defaultEngine(enginesFor("cover_letter", true))).toBe("nvidia");
     expect(defaultEngine(enginesFor("cover_letter", false))).toBe("self");
     expect(defaultEngine(enginesFor("resume", false))).toBe("claude");
+  });
+});
+
+
+describe("a letter that would go onto real applications unseen", () => {
+  it("a [placeholder], an AI's note before or after it, ** or # marks", () => {
+    expect(letterProblems("Hi [Hiring Manager],\n\nThe role fits.\n\nWren")).toEqual(["It still has a placeholder: [Hiring Manager]."]);
+    expect(letterProblems("Here's your cover letter:\n\nHi Jordan,\nThe role fits.")).toEqual(["Its first line is a note from the AI, not the letter."]);
+    expect(letterProblems("Sure! Here it is.\nHi Jordan,\nThe role fits.")).toHaveLength(1);
+    expect(letterProblems("Hi Jordan,\nThe role fits.\nWren\nLet me know if you'd like changes.")).toEqual(["Its last line is a note from the AI, not the letter."]);
+    expect(letterProblems("**Hi Jordan,**\nThe role fits.")).toEqual(["It has ** or # marks that would show in the letter."]);
+    expect(letterProblems("Hi {{name}},\nThe role fits.")).toHaveLength(1);
+  });
+  it("a plain letter is fine", () => {
+    expect(letterProblems("Hi Jordan,\n\nHere is what I bring: five years of help desk work.\n\nWren Calloway")).toEqual([]);
+    expect(letterProblems("Sure-footed with printers, I keep offices running.\nWren")).toEqual([]);
   });
 });

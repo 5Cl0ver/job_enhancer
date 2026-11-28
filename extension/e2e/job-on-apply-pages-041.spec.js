@@ -26,6 +26,8 @@ const upload = (section, title, id) => `<section test-id="${section}-section"><h
 const DAYFORCE = html(
   "Manual Application | Dayforce Jobs",
   `<h1>IT Support Technician</h1>
+  <section test-id="import-resume-section"><span>Click Import Resume to add this information from your resume.</span>
+    <div class="ant-form-item">${antUpload("jobPostingApplication_files_resume")}</div></section>
   <form><h2>Candidate Info</h2>
     <label for="jobPostingApplication_personalInfo_email">Email Address</label><input type="text" id="jobPostingApplication_personalInfo_email">
     <label for="jobPostingApplication_personalInfo_firstName">First Name</label><input type="text" id="jobPostingApplication_personalInfo_firstName">
@@ -37,6 +39,8 @@ const DAYFORCE = html(
   ${upload("additional-documents", "Additional Documents", "jobPostingApplication_files_additionalDocument")}`,
 );
 const JOB = { id: "A", job_listing_id: "L1", title: "IT Support Technician", company: "Acme", location: "", url: POSTING, applied_at: null, resume_id: null, cover_letter_id: "cl-1", company_url: null };
+// Another company's saved job: never the page's.
+const OTHER_JOB = { id: "B", job_listing_id: "L2", title: "Field Technician", company: "Globex", location: "", url: "https://globex.example/jobs/77", applied_at: null, resume_id: null, cover_letter_id: null, company_url: null };
 
 test.beforeAll(async () => {
   api = await startFakeApi();
@@ -74,7 +78,16 @@ async function panelBeside(url) {
   return panel;
 }
 
-const fileName = (page, id) => page.locator(`#${id}`).evaluate((el) => el.files?.[0]?.name || "");
+// Dayforce draws two résumé inputs with one id (its "Import Resume" reader,
+// then "Resume Upload"): each upload is found by its section.
+const BOX = {
+  importer: '[test-id="import-resume-section"] input',
+  resume: '[test-id="resume-upload-section"] input',
+  letter: '[test-id="cover-letter-upload-section"] input',
+  other: '[test-id="additional-documents-section"] input',
+};
+const fileName = (page, box) => page.locator(BOX[box]).evaluate((el) => el.files?.[0]?.name || "");
+const resumeIn = async (page) => [await fileName(page, "importer"), await fileName(page, "resume")].filter((n) => n === "wren-calloway.pdf").length;
 
 test("on Dayforce's apply page the panel knows the saved job, and Autofill attaches its letter (a90e92d8, 7227d1d1, 1c84611a)", async () => {
   await seed([{ ...JOB }]);
@@ -85,9 +98,12 @@ test("on Dayforce's apply page the panel knows the saved job, and Autofill attac
   await expect(panel.getByText("Not saved yet? Save this job")).toHaveCount(0);
   expect((await ext.autofill(page)).ok).toBe(true);
   // The job's own letter (it has no tailored résumé: the usual one goes in).
-  await expect.poll(() => fileName(page, "jobPostingApplication_files_coverLetter"), { timeout: 10000 }).toBe("Wren Calloway - Cover letter.pdf");
-  expect(await fileName(page, "jobPostingApplication_files_resume")).toBe("wren-calloway.pdf");
-  expect(await fileName(page, "jobPostingApplication_files_additionalDocument")).toBe("");
+  await expect.poll(() => fileName(page, "letter"), { timeout: 10000 }).toBe("Wren Calloway - Cover letter.pdf");
+  // The résumé goes in once (which résumé box is Job Catcher's filling's
+  // call); the letter never goes in the "Import Resume" reader or elsewhere.
+  expect(await resumeIn(page)).toBe(1);
+  expect(await fileName(page, "importer")).not.toBe("Wren Calloway - Cover letter.pdf");
+  expect(await fileName(page, "other")).toBe("");
   expect(api.calls("/v1/autofill/cover-letters/cl-1").length).toBeGreaterThan(0);
   await Promise.all([page.close(), panel.close()]);
 });
@@ -100,9 +116,14 @@ test("another posting on the same Dayforce board is never the saved job: its let
   await expect(panel.getByText("Not saved yet? Save this job")).toBeVisible({ timeout: 10000 });
   await expect(panel.getByRole("button", { name: "Write for this job" })).toHaveCount(0);
   expect((await ext.autofill(page)).ok).toBe(true);
-  await expect.poll(() => fileName(page, "jobPostingApplication_files_resume"), { timeout: 10000 }).toBe("wren-calloway.pdf");
-  expect(await fileName(page, "jobPostingApplication_files_coverLetter")).toBe("");
+  await expect.poll(() => resumeIn(page), { timeout: 10000 }).toBe(1);
+  expect(await fileName(page, "letter")).toBe("");
   expect(api.calls("/v1/autofill/cover-letters/cl-1")).toEqual([]);
+  // No job here: its cover-letter box is only a file to upload, never "Write one".
+  await panel.getByRole("button", { name: "Fill again" }).waitFor();
+  await expect(panel.getByText("Upload a file").first()).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Write one" })).toHaveCount(0);
+  await expect(panel.getByText("No cover letter for this job yet")).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -120,6 +141,12 @@ test("AI paused: Write offers no free AI; Myself shows the job's letter and save
   await expect(panel.getByText("The free AI writer is paused for now.")).toBeVisible();
   const box = panel.getByRole("textbox", { name: "Your cover letter" });
   await expect(box).toHaveValue(LETTER, { timeout: 10000 });
+  await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
+  // A [placeholder] would go onto real applications: said first, saved only on "Save anyway".
+  await box.fill("Hi [Hiring Manager],\n\nI fix laptops and printers all day.\n\nWren Calloway");
+  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await expect(panel.getByText("It still has a placeholder: [Hiring Manager].", { exact: false })).toBeVisible();
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toEqual([]);
   await box.fill("Hi Jordan,\n\nI fix laptops and printers all day.\n\nWren Calloway");
   await panel.getByRole("button", { name: "Save for this job" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
@@ -132,24 +159,32 @@ test("AI paused: Write offers no free AI; Myself shows the job's letter and save
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("a cover-letter box with no letter: Needs you offers Write one, and the new letter goes in on Fill again", async () => {
-  await seed([{ ...JOB, cover_letter_id: null }]);
+test("a cover-letter box with no letter: Write one writes THIS page's job's letter, and it goes in on Fill again", async () => {
+  await seed([{ ...OTHER_JOB }, { ...JOB, cover_letter_id: null }]);
   const page = await ext.context.newPage();
   await page.goto(APPLY);
   const panel = await panelBeside(APPLY);
+  // Another job picked in Write earlier: Write one still writes for the page's job.
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await panel.getByLabel("Job", { exact: true }).selectOption({ label: "Field Technician · Globex" });
+  await panel.getByRole("button", { name: "This page" }).click();
   await panel.getByRole("button", { name: "Autofill this page" }).click();
-  await expect.poll(() => fileName(page, "jobPostingApplication_files_resume"), { timeout: 10000 }).toBe("wren-calloway.pdf");
+  await expect.poll(() => resumeIn(page), { timeout: 10000 }).toBe(1);
   const write = panel.getByRole("button", { name: "Write one" });
   await expect(write).toBeVisible({ timeout: 10000 });
   await expect(panel.getByText("No cover letter for this job yet")).toBeVisible();
   await write.click();
   await expect(panel.getByRole("radio", { name: "Myself" })).toHaveAttribute("aria-checked", "true");
+  await expect(panel.getByLabel("Job", { exact: true })).toHaveValue("L1");
+  await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
   await panel.getByRole("textbox", { name: "Your cover letter" }).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
   await panel.getByRole("button", { name: "Save for this job" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
+  expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
   // Back on the page: Fill again attaches it.
   await panel.getByRole("button", { name: "This page" }).click();
   await panel.getByRole("button", { name: "Fill again" }).click();
-  await expect.poll(() => fileName(page, "jobPostingApplication_files_coverLetter"), { timeout: 15000 }).toBe("Cover letter.pdf");
+  await expect.poll(() => fileName(page, "letter"), { timeout: 15000 }).toBe("Cover letter.pdf");
   await Promise.all([page.close(), panel.close()]);
 });

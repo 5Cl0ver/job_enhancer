@@ -10,19 +10,22 @@ import { HELP } from "@/lib/help";
 import { copyText, hasClaudeTab, openClaude, openClaudeProject, pdfBlobUrl, send } from "@/lib/chrome";
 import { downloadFilename } from "@/lib/context";
 import { usePanel } from "@/lib/store";
-import { defaultEngine, enginesFor, type DocType, type Engine } from "@/lib/write";
+import { defaultEngine, enginesFor, letterProblems, type DocType, type Engine } from "@/lib/write";
 
 type Note = { tone: "info" | "success" | "warning" | "error"; text: string };
 
 const LETTER_SAVED = "Saved as this job's cover letter. On its application, press Fill again and it goes in.";
 
+/** A cover-letter box in Needs you asked for the user's own letter for THIS job (`n` counts the asks). */
+export type OwnLetter = { job: string; n: number } | null;
+
 /**
  * `preferJob`: the job the tab beside the panel is about (or "Write for this
- * job"); `ownLetter` changes when a cover-letter box in Needs you asks for the
- * user's own letter for that job; `shown`: the Write view is open (a job's
- * letter is only loaded then).
+ * job"); `ownLetter`: a cover-letter box asked for the user's own letter for
+ * its job, which Write then writes for, whatever was chosen before;
+ * `shown`: the Write view is open (a job's letter is only loaded then).
  */
-export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: string | null; ownLetter?: number; shown?: boolean }) {
+export function Write({ preferJob, ownLetter = null, shown = true }: { preferJob: string | null; ownLetter?: OwnLetter; shown?: boolean }) {
   const { saved, signedOut, claudeUrl, staged, setStaged } = usePanel();
   const jobs = saved.jobs.filter((j) => j.job_listing_id);
   const [jobId, setJobId] = React.useState(preferJob || "");
@@ -33,6 +36,8 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
   const [picked, setEngine] = React.useState<Engine | null>(null);
   // "Myself": the letter being written, for one job; `edited` once typed in.
   const [mine, setMine] = React.useState<{ job: string; text: string; edited: boolean } | null>(null);
+  // The text the user was warned about (a [placeholder]…): saved as it is on the next press.
+  const [warned, setWarned] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"write" | "save" | "pdf" | null>(null);
   const [note, setNote] = React.useState<Note | null>(null);
   const [output, setOutput] = React.useState("");
@@ -58,21 +63,22 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
   const engines = enginesFor(docType, aiWriting === true);
   const engine: Engine = picked && engines.includes(picked) ? picked : defaultEngine(engines);
 
-  // From a cover-letter box in Needs you: the user's own letter for the job.
+  // From a cover-letter box in Needs you: the user's own letter for THAT job.
   React.useEffect(() => {
     if (!ownLetter) return;
+    setJobId(ownLetter.job);
     setDocType("cover_letter");
     setEngine("self");
     reset();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ownLetter]);
+  }, [ownLetter?.n]);
 
   const job = jobs.find((j) => j.job_listing_id === jobId) || null;
   const letterId = job?.cover_letter_id || null;
   // "Myself": the job's letter, to change, or a new one.
   React.useEffect(() => {
     // A letter is for one job: another job's never shows (or saves) here.
-    if (!shown || engine !== "self" || docType !== "cover_letter" || !jobId || mine?.job === jobId) return;
+    if (!shown || aiWriting === null || engine !== "self" || docType !== "cover_letter" || !jobId || mine?.job === jobId) return;
     setDocId(null);
     if (!letterId) {
       setMine({ job: jobId, text: "", edited: false });
@@ -89,7 +95,7 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
     return () => {
       live = false;
     };
-  }, [shown, engine, docType, jobId, letterId, mine?.job]);
+  }, [shown, aiWriting, engine, docType, jobId, letterId, mine?.job]);
 
   // Default to the first saved job; keep the chosen one while it exists.
   React.useEffect(() => {
@@ -114,6 +120,7 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
     setPasted("");
     setNote(null);
     setMine(null);
+    setWarned(null);
   }
 
   async function stageAndPreview(id: string | null, filename: string) {
@@ -183,30 +190,39 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
     return res.docId || null;
   }
 
-  async function saveMine() {
-    const text = mine && mine.job === jobId ? mine.text.trim() : "";
-    if (!text) return setNote({ tone: "warning", text: "Write your letter first." });
+  /** The letter goes onto real applications: a [placeholder] or an AI's note is said first. */
+  async function saveText(text: string) {
+    const problems = letterProblems(text);
+    if (problems.length && warned !== text) {
+      setWarned(text);
+      return setNote({ tone: "warning", text: `${problems.join(" ")} Fix it, or press Save anyway.` });
+    }
     setBusy("save");
     const id = await saveLetter(text);
     setBusy(null);
     if (!id) return;
+    setWarned(null);
     setDocId(id);
     setNote({ tone: "success", text: LETTER_SAVED });
+  }
+
+  const myText = mine && mine.job === jobId ? mine.text.trim() : "";
+
+  async function saveMine() {
+    if (!myText) return setNote({ tone: "warning", text: "Write your letter first." });
+    await saveText(myText);
   }
 
   async function saveClaudeAnswer() {
     const content = pasted.trim();
     if (!content) return setNote({ tone: "warning", text: "Paste Claude's answer first." });
     if (docType === "cover_letter") {
-      setBusy("save");
-      const id = await saveLetter(content);
-      setBusy(null);
-      if (!id) return;
-      setDocId(id);
-      setOutput(content);
+      // Into the letter editor, where it can be changed and saved again.
+      setEngine("self");
+      setMine({ job: jobId, text: content, edited: true });
       setPasted("");
       setPrompt("");
-      return setNote({ tone: "success", text: LETTER_SAVED });
+      return saveText(content);
     }
     setBusy("save");
     const res = await send({ type: "saveManualDocument", job_listing_id: jobId, docType, content, resume_id: bridgeResumeId });
@@ -294,34 +310,45 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
             { value: "resume", label: "Tailored résumé", icon: <FileText /> },
           ]}
         />
-        <Segmented
-          label="Who writes it"
-          disabled={!!busy}
-          value={engine}
-          onChange={(v) => { setEngine(v); reset(); }}
-          options={engines.map((e) =>
-            e === "nvidia" ? { value: e, label: "Free AI", icon: <Bot /> } : e === "claude" ? { value: e, label: "My Claude", icon: <Sparkles /> } : { value: e, label: "Myself", icon: <User /> },
-          )}
-        />
-        {engine === "self" ? (
-          <Muted>{letterId ? "This job's letter is below: change it and save, or write a new one." : "Type or paste your letter. Your name and contact go on top by themselves."}</Muted>
+        {aiWriting === null ? (
+          <Muted>Loading…</Muted>
         ) : (
           <>
-            <Button onClick={engine === "claude" ? draftWithClaude : writeWithAi} busy={busy === "write"} disabled={!jobId} className="w-full">
-              {busy !== "write" && (engine === "claude" ? <Sparkles /> : <PenLine />)}
-              {engine === "claude" ? `Draft my ${what} with Claude` : `Write my ${what}`}
-            </Button>
-            {engine === "claude" && <Muted>Uses your own Claude: we copy the prompt, you paste Claude's answer back here.</Muted>}
+            <Segmented
+              label="Who writes it"
+              disabled={!!busy}
+              value={engine}
+              onChange={(v) => { setEngine(v); reset(); }}
+              options={engines.map((e) =>
+                e === "nvidia" ? { value: e, label: "Free AI", icon: <Bot /> } : e === "claude" ? { value: e, label: "My Claude", icon: <Sparkles /> } : { value: e, label: "Myself", icon: <User /> },
+              )}
+            />
+            {engine === "self" ? (
+              <Muted>{letterId ? "This job's letter is below: change it and save, or write a new one." : "Type or paste your letter. Your name and contact go on top by themselves."}</Muted>
+            ) : (
+              <>
+                <Button onClick={engine === "claude" ? draftWithClaude : writeWithAi} busy={busy === "write"} disabled={!jobId} className="w-full">
+                  {busy !== "write" && (engine === "claude" ? <Sparkles /> : <PenLine />)}
+                  {engine === "claude" ? `Draft my ${what} with Claude` : `Write my ${what}`}
+                </Button>
+                {engine === "claude" && <Muted>Uses your own Claude: we copy the prompt, you paste Claude's answer back here.</Muted>}
+              </>
+            )}
+            {aiWriting === false && <Muted>The free AI writer is paused for now.</Muted>}
           </>
         )}
-        {aiWriting === false && <Muted>The free AI writer is paused for now.</Muted>}
       </Card>
 
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
 
-      {engine === "self" && docType === "cover_letter" && (
+      {aiWriting !== null && engine === "self" && docType === "cover_letter" && (
         <Card className="flex flex-col gap-2.5">
           <SectionTitle className="text-sm">Your cover letter</SectionTitle>
+          {job && (
+            <Muted>
+              For <b className="text-foreground">{[job.title, job.company].filter(Boolean).join(" at ")}</b>
+            </Muted>
+          )}
           <Textarea
             aria-label="Your cover letter"
             rows={10}
@@ -331,8 +358,9 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
             onChange={(e) => setMine({ job: jobId, text: e.target.value, edited: true })}
           />
           <div className="flex flex-wrap gap-2">
-            <Button onClick={saveMine} busy={busy === "save"} disabled={!job || mine?.job !== jobId || !mine.text.trim()} className="flex-1">
-              {busy !== "save" && <Save />}Save for this job
+            <Button onClick={saveMine} busy={busy === "save"} disabled={!job || !myText} className="flex-1">
+              {busy !== "save" && <Save />}
+              {warned !== null && warned === myText ? "Save anyway" : "Save for this job"}
             </Button>
             <Button variant="outline" onClick={downloadPdf} busy={busy === "pdf"} disabled={!docId}>
               {busy !== "pdf" && <Download />}PDF
@@ -341,7 +369,7 @@ export function Write({ preferJob, ownLetter = 0, shown = true }: { preferJob: s
         </Card>
       )}
 
-      {engine === "claude" && !output && (
+      {aiWriting !== null && engine === "claude" && !output && (
         <Card className="flex flex-col gap-2.5">
           <SectionTitle className="text-sm">Claude's answer</SectionTitle>
           <Textarea aria-label="Claude's answer" rows={7} placeholder="Paste what Claude wrote, then save it to get a formatted PDF." value={pasted} onChange={(e) => setPasted(e.target.value)} />

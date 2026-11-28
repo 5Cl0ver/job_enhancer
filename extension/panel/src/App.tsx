@@ -10,7 +10,7 @@ import { usePanel } from "@/lib/store";
 import { SignIn } from "@/views/SignIn";
 import { ThisPage } from "@/views/ThisPage";
 import { MyJobs } from "@/views/MyJobs";
-import { Write } from "@/views/Write";
+import { Write, type OwnLetter } from "@/views/Write";
 import { Settings } from "@/views/Settings";
 import { ReportProblem } from "@/views/Report";
 
@@ -98,8 +98,8 @@ export function App() {
   const [view, setView] = React.useState<View>("page");
   // "Write for this job" from This page; otherwise the job the tab is about.
   const [writeFor, setWriteFor] = React.useState<string | null>(null);
-  // Bumped when a cover-letter box asks for the user's own letter (spec 041).
-  const [ownLetter, setOwnLetter] = React.useState(0);
+  // A cover-letter box asked for the user's own letter for its job (spec 041).
+  const [ownLetter, setOwnLetter] = React.useState<OwnLetter>(null);
   React.useEffect(() => setWriteFor(null), [tab.url]);
   const preferJob = writeFor || match?.job_listing_id || null;
 
@@ -126,7 +126,7 @@ export function App() {
           <ThisPage
             onWrite={(jobListingId, own) => {
               if (jobListingId) setWriteFor(jobListingId);
-              if (own) setOwnLetter((n) => n + 1);
+              if (own && jobListingId) setOwnLetter((o) => ({ job: jobListingId, n: (o?.n || 0) + 1 }));
               setView("write");
             }}
           />

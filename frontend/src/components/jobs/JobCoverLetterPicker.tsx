@@ -211,7 +211,7 @@ function WriteLetter({ savedJobId, replaces }: { savedJobId: string; replaces: b
       />
       {replaces && (
         <p className="text-xs text-muted-foreground">
-          It becomes this job's letter in place of the one above (that one stays in Settings).
+          It becomes this job's letter in place of the one above.
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2">

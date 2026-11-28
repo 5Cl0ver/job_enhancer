@@ -173,10 +173,12 @@ export function bestJobMatch(
     // title and company decide between them.
     if (same.length > 1) pool = same;
   }
+  // A saved job whose listing, or whose learned company link (spec 041),
+  // surely names another posting at the same company is never this page.
+  const another = (k: ReturnType<typeof postingKey>) => !!here?.sure && !!k?.sure && k.scope === here.scope && k.key !== here.key;
   const fits = pool.filter((j) => {
     if (!j.title || !j.company) return false;
-    const theirs = postingKey(j.url);
-    if (here?.sure && theirs?.sure && theirs.scope === here.scope && theirs.key !== here.key) return false;
+    if (another(postingKey(j.url)) || another(j.company_url ? postingKey(j.company_url) : null)) return false;
     return hasWords(page.title, j.title) && companyOnPage(page, j.company);
   });
   // The most specific title wins ("Software Engineer II" over "Software Engineer").

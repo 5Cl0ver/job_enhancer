@@ -67,7 +67,7 @@ export function Apply({
   /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
   onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
-  const { tab, reloadSaved, staged, fill } = usePanel();
+  const { tab, reloadSaved, staged, fill, saved } = usePanel();
   const [busy, setBusy] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
@@ -89,10 +89,16 @@ export function Apply({
   const offered = !match ? suggestion : null;
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
+  // The suggested job the user's last press here filled with (spec 040), if
+  // any: with the page's own job, the only job a fill can have used.
+  const [pressedWith, setPressedWith] = React.useState<string | null>(null);
+  React.useEffect(() => setPressedWith(null), [tab.url]);
+  const fillJob = match || (pressedWith ? saved.jobs.find((j) => j.id === pressedWith) || null : null);
   async function autofill(withJob: string | null = null) {
     if (!tab.id) return;
     setBusy(true);
     setMoved(false);
+    setPressedWith(withJob);
     const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { problem?: string } | null;
     setBusy(false);
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
@@ -185,7 +191,7 @@ export function Apply({
       {needYou.length > 0 && (
         <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
           {needYou.map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} onLetter={() => onWrite(match?.job_listing_id || null, true)} />
+            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
           ))}
         </Section>
       )}
@@ -827,8 +833,13 @@ function AlreadyRow({ item }: { item: FillAlready }) {
 // Profile answers "Add to profile" can save (the profile's own fields).
 const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
 
-/** `onLetter`: a cover-letter box with no letter for it opens Write, "Myself" (spec 041). */
-function NeedRow({ need, onLetter }: { need: FillNeed; onLetter?: () => void }) {
+/**
+ * `letterJob`: the saved job this fill used (the page's own, or the one the
+ * user picked for the press), if any. Its cover-letter box with no letter
+ * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
+ * it's only a file to upload.
+ */
+function NeedRow({ need, letterJob, onLetter }: { need: FillNeed; letterJob?: SavedJob | null; onLetter?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -838,15 +849,26 @@ function NeedRow({ need, onLetter }: { need: FillNeed; onLetter?: () => void }) 
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
   const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.kind !== "file";
-  // A cover-letter box and no letter for it: write one (no AI), then fill again.
-  const letter = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!onLetter;
+  // A cover-letter box and no letter for this fill's job: write one (no AI),
+  // then fill again. The job has one now (or it didn't load): fill again.
+  const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
+  const letter = letterBox && !letterJob?.cover_letter_id && !!onLetter;
+  const letterReady = letterBox && !!letterJob?.cover_letter_id;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{need.label}</p>
           <p className="truncate text-xs text-muted-foreground">
-            {need.reason === "choose_files" ? WHY.choose_files : letter ? "No cover letter for this job yet" : need.kind === "file" ? "Upload a file" : WHY[need.reason] || "Needs you"}
+            {need.reason === "choose_files"
+              ? WHY.choose_files
+              : letter
+                ? "No cover letter for this job yet"
+                : letterReady
+                  ? "This job's cover letter didn't go in: press Fill again"
+                  : need.kind === "file"
+                    ? "Upload a file"
+                    : WHY[need.reason] || "Needs you"}
           </p>
         </div>
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
