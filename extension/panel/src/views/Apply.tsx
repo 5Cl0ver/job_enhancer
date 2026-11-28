@@ -64,7 +64,8 @@ export function Apply({
   autoTracked: boolean;
   match: SavedJob | null;
   onNotThis: (id: string) => void;
-  onWrite: (id: string) => void;
+  /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
+  onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
   const { tab, reloadSaved, staged, fill } = usePanel();
   const [busy, setBusy] = React.useState(false);
@@ -184,7 +185,7 @@ export function Apply({
       {needYou.length > 0 && (
         <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
           {needYou.map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} />
+            <NeedRow key={`${n.frameId}:${n.id}`} need={n} onLetter={() => onWrite(match?.job_listing_id || null, true)} />
           ))}
         </Section>
       )}
@@ -826,7 +827,8 @@ function AlreadyRow({ item }: { item: FillAlready }) {
 // Profile answers "Add to profile" can save (the profile's own fields).
 const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
 
-function NeedRow({ need }: { need: FillNeed }) {
+/** `onLetter`: a cover-letter box with no letter for it opens Write, "Myself" (spec 041). */
+function NeedRow({ need, onLetter }: { need: FillNeed; onLetter?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -836,12 +838,16 @@ function NeedRow({ need }: { need: FillNeed }) {
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
   const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.kind !== "file";
+  // A cover-letter box and no letter for it: write one (no AI), then fill again.
+  const letter = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!onLetter;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{need.label}</p>
-          <p className="truncate text-xs text-muted-foreground">{need.reason === "choose_files" ? WHY.choose_files : need.kind === "file" ? "Upload a file" : WHY[need.reason] || "Needs you"}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {need.reason === "choose_files" ? WHY.choose_files : letter ? "No cover letter for this job yet" : need.kind === "file" ? "Upload a file" : WHY[need.reason] || "Needs you"}
+          </p>
         </div>
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
           <LocateFixed />
@@ -854,6 +860,11 @@ function NeedRow({ need }: { need: FillNeed }) {
         {canAnswer && (
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             Answer
+          </Button>
+        )}
+        {letter && (
+          <Button variant="outline" size="sm" onClick={onLetter}>
+            Write one
           </Button>
         )}
         {addable && (

@@ -91,8 +91,10 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       if (!res.ok) return false;
       const b = await res.json();
       if (gen !== generation) return false; // signed out meanwhile
+      // Is the app's free AI writing on (spec 041)? Said every time.
+      const aiWriting = b.ai_writing === true;
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now() } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -109,6 +111,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
           history: b.history || null,
           resume: b.resume || null,
           promoted: !!b.promoted,
+          ai_writing: aiWriting,
         },
       });
       if (b.resume) await fetchResume(headers, b.resume, gen).catch(() => {});

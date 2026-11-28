@@ -1,0 +1,155 @@
+// The saved job on its own apply pages, and cover letters without AI (spec
+// 041), in real Chromium. A job saved from its Dayforce posting
+// (…/acme/acmecareers/jobs/12345) is the same job on Dayforce's apply pages
+// (…/en-US/acme/acmecareers/jobs/12345/apply/manualApplication): the panel
+// shows it, and Autofill attaches its own cover letter into Dayforce's
+// cover-letter box. With the free AI paused, the Write tab offers "Myself":
+// the job's letter to change, saved as the job's letter. Invented data.
+import { test, expect } from "@playwright/test";
+import { startFakeApi } from "./support/fake-api.js";
+import { launchExtension } from "./support/launch.js";
+
+let api;
+let ext;
+
+const POSTING = "https://jobs.dayforcehcm.com/acme/acmecareers/jobs/12345";
+const APPLY = "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345/apply/manualApplication?applicationSource=Manual";
+const OTHER = "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12399/apply/manualApplication?applicationSource=Manual";
+const LETTER = "Hi Jordan,\n\nThe IT Support Technician role fits what I do.\n\nWren Calloway";
+const html = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
+// Dayforce's Manual Application as it draws it (Ant Design's upload
+// wrappers, its ids and headings), invented content. The upload inputs are
+// hidden behind their buttons; only the résumé's has a label.
+const antUpload = (id) =>
+  `<span class="ant-upload-wrapper"><div class="ant-upload ant-upload-select"><span class="ant-upload"><input id="${id}" accept="doc,docx,pdf,rtf" type="file" name="file" style="display: none;"><button type="button" class="ant-btn"><span class="ant-btn-icon"></span></button></span></div></span>`;
+const upload = (section, title, id) => `<section test-id="${section}-section"><h2>${title}</h2><div class="max-w-xs"><div class="ant-form-item">${antUpload(id)}</div></div></section>`;
+const DAYFORCE = html(
+  "Manual Application | Dayforce Jobs",
+  `<h1>IT Support Technician</h1>
+  <form><h2>Candidate Info</h2>
+    <label for="jobPostingApplication_personalInfo_email">Email Address</label><input type="text" id="jobPostingApplication_personalInfo_email">
+    <label for="jobPostingApplication_personalInfo_firstName">First Name</label><input type="text" id="jobPostingApplication_personalInfo_firstName">
+    <label for="jobPostingApplication_personalInfo_lastName">Last Name</label><input type="text" id="jobPostingApplication_personalInfo_lastName">
+  </form>
+  <section test-id="resume-upload-section"><h2>Resume Upload</h2><div><label for="jobPostingApplication_files_resume" title="Attachment:">Attachment:</label>
+    <div class="ant-form-item">${antUpload("jobPostingApplication_files_resume")}</div></div></section>
+  ${upload("cover-letter-upload", "Cover Letter", "jobPostingApplication_files_coverLetter")}
+  ${upload("additional-documents", "Additional Documents", "jobPostingApplication_files_additionalDocument")}`,
+);
+const JOB = { id: "A", job_listing_id: "L1", title: "IT Support Technician", company: "Acme", location: "", url: POSTING, applied_at: null, resume_id: null, cover_letter_id: "cl-1", company_url: null };
+
+test.beforeAll(async () => {
+  api = await startFakeApi();
+  ext = await launchExtension({ apiUrl: api.url });
+  await ext.context.route(/^https:\/\/jobs\.dayforcehcm\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DAYFORCE }));
+});
+
+test.afterAll(async () => {
+  await ext?.close();
+  await api?.close();
+});
+
+async function seed(jobs) {
+  api.reset();
+  api.clearCalls();
+  api.state.aiWriting = false;
+  api.state.jobs = jobs;
+  api.state.jobsVersion++;
+  api.state.coverLetters = { "cl-1": { filename: "Wren Calloway - Cover letter.pdf", text: LETTER } };
+  await ext.seedSignedIn();
+  await ext.worker.evaluate(async (list) => {
+    await chrome.storage.session.set({ je_tab_press: {}, je_tab_pick: {}, je_new_tabs: {} });
+    await chrome.storage.local.remove(["je_autofill"]);
+    await chrome.storage.local.set({ je_saved_cache: { version: "seed", jobs: list, at: Date.now() } });
+  }, jobs);
+}
+
+const tabIdOf = (url) => ext.worker.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0]?.id, url);
+
+async function panelBeside(url) {
+  const tabId = await tabIdOf(url);
+  const panel = await ext.context.newPage();
+  await panel.setViewportSize({ width: 380, height: 760 });
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${tabId}`);
+  return panel;
+}
+
+const fileName = (page, id) => page.locator(`#${id}`).evaluate((el) => el.files?.[0]?.name || "");
+
+test("on Dayforce's apply page the panel knows the saved job, and Autofill attaches its letter (a90e92d8, 7227d1d1, 1c84611a)", async () => {
+  await seed([{ ...JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await expect(panel.getByRole("button", { name: "Write for this job" })).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText("Not saved yet? Save this job")).toHaveCount(0);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  // The job's own letter (it has no tailored résumé: the usual one goes in).
+  await expect.poll(() => fileName(page, "jobPostingApplication_files_coverLetter"), { timeout: 10000 }).toBe("Wren Calloway - Cover letter.pdf");
+  expect(await fileName(page, "jobPostingApplication_files_resume")).toBe("wren-calloway.pdf");
+  expect(await fileName(page, "jobPostingApplication_files_additionalDocument")).toBe("");
+  expect(api.calls("/v1/autofill/cover-letters/cl-1").length).toBeGreaterThan(0);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("another posting on the same Dayforce board is never the saved job: its letter stays out", async () => {
+  await seed([{ ...JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(OTHER);
+  const panel = await panelBeside(OTHER);
+  await expect(panel.getByText("Not saved yet? Save this job")).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByRole("button", { name: "Write for this job" })).toHaveCount(0);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect.poll(() => fileName(page, "jobPostingApplication_files_resume"), { timeout: 10000 }).toBe("wren-calloway.pdf");
+  expect(await fileName(page, "jobPostingApplication_files_coverLetter")).toBe("");
+  expect(api.calls("/v1/autofill/cover-letters/cl-1")).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("AI paused: Write offers no free AI; Myself shows the job's letter and saves it as the job's (af92cafe)", async () => {
+  await seed([{ ...JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  // The bundle (with its AI switch) is in before the panel asks.
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  const who = panel.getByRole("radiogroup", { name: "Who writes it" });
+  await expect(who.getByRole("radio", { name: "Myself" })).toBeVisible();
+  await expect(who.getByRole("radio", { name: "Free AI" })).toHaveCount(0);
+  await expect(panel.getByText("The free AI writer is paused for now.")).toBeVisible();
+  const box = panel.getByRole("textbox", { name: "Your cover letter" });
+  await expect(box).toHaveValue(LETTER, { timeout: 10000 });
+  await box.fill("Hi Jordan,\n\nI fix laptops and printers all day.\n\nWren Calloway");
+  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write").map((c) => c.body?.text)).toEqual(["Hi Jordan,\n\nI fix laptops and printers all day.\n\nWren Calloway"]);
+  // A résumé: only My Claude while the free AI is paused.
+  await panel.getByRole("radio", { name: "Tailored résumé" }).click();
+  await expect(who.getByRole("radio")).toHaveCount(1);
+  await expect(who.getByRole("radio", { name: "My Claude" })).toBeVisible();
+  expect(api.calls("/v1/ai/generate")).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("a cover-letter box with no letter: Needs you offers Write one, and the new letter goes in on Fill again", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await expect.poll(() => fileName(page, "jobPostingApplication_files_resume"), { timeout: 10000 }).toBe("wren-calloway.pdf");
+  const write = panel.getByRole("button", { name: "Write one" });
+  await expect(write).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText("No cover letter for this job yet")).toBeVisible();
+  await write.click();
+  await expect(panel.getByRole("radio", { name: "Myself" })).toHaveAttribute("aria-checked", "true");
+  await panel.getByRole("textbox", { name: "Your cover letter" }).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
+  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  // Back on the page: Fill again attaches it.
+  await panel.getByRole("button", { name: "This page" }).click();
+  await panel.getByRole("button", { name: "Fill again" }).click();
+  await expect.poll(() => fileName(page, "jobPostingApplication_files_coverLetter"), { timeout: 15000 }).toBe("Cover letter.pdf");
+  await Promise.all([page.close(), panel.close()]);
+});

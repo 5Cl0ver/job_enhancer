@@ -21,6 +21,8 @@ export interface SavedJob {
   resume_id?: string | null;
   /** The company's own application, when it isn't `url` (spec 040). */
   company_url?: string | null;
+  /** The cover letter that goes with this job (spec 031); null = none. */
+  cover_letter_id?: string | null;
 }
 
 /** A friendly site name from a host: "www.amazon.jobs" → "Amazon". */
@@ -164,7 +166,7 @@ export function bestJobMatch(
   if (here) {
     // Its listing, or the company's own application (spec 040) when that
     // names one posting (never a careers home page or a sign-in).
-    const same = pool.filter((j) => postingKey(j.url)?.key === here.key || sameApplication(j.company_url, page.url));
+    const same = pool.filter((j) => postingKey(j.url)?.key === here.key || ownLink(j.company_url, here.key) || sameApplication(j.company_url, page.url));
     if (same.length === 1) return same[0];
     if (here.sure) sameSure = same;
     // Several saved from one address (a careers page listing many jobs): the
@@ -180,6 +182,12 @@ export function bestJobMatch(
   // The most specific title wins ("Software Engineer II" over "Software Engineer").
   // One posting saved more than once: any of them is this page.
   return fits.sort((a, b) => norm(b.title).length - norm(a.title).length)[0] || sameSure[0] || null;
+}
+
+/** The company's own application names this same posting by its system's own id (spec 041). */
+function ownLink(companyUrl: string | null | undefined, key: string): boolean {
+  const theirs = companyUrl ? postingKey(companyUrl) : null;
+  return !!theirs?.sure && theirs.key === key;
 }
 
 /** A saved job that looks like this one: same company, same or contained title (whole words). */

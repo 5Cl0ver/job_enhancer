@@ -1,0 +1,116 @@
+// The saved job on its own apply pages (spec 041). Invented data.
+// Dayforce's Apply adds a locale and /apply/… to the posting's address
+// (…/acme/acmecareers/jobs/12345 → …/en-US/acme/acmecareers/jobs/12345/apply/manualApplication):
+// the same posting, so the panel knows the job there and its files go in.
+// Never another posting, company or board; never a guess.
+import { describe, expect, it } from "vitest";
+import { postingKey } from "../src/autofill/hosts.js";
+import { isCoverLetterUpload, isResumeUpload } from "../src/autofill/resolve.js";
+import { sameApplication, siteOf } from "../src/tabJob.js";
+import { bestJobMatch } from "../panel/src/lib/context.ts";
+import { defaultEngine, enginesFor } from "../panel/src/lib/write.ts";
+
+const DF = "https://jobs.dayforcehcm.com/acme/acmecareers/jobs/12345";
+const DF_STEPS = [
+  "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345",
+  "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345/apply?flowSelection=true",
+  "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345/apply/manualApplication?applicationSource=Manual",
+  "https://jobs.dayforcehcm.com/fr-CA/acme/acmecareers/jobs/12345/apply/",
+];
+const job = (id, url, extra = {}) => ({ id, job_listing_id: `L${id}`, title: "IT Support Technician", company: "Acme", location: "", url, applied: false, ...extra });
+// Dayforce's apply pages name neither the job nor the company in their title.
+const page = (url, title = "Manual Application | Dayforce Jobs") => ({ url, title });
+
+describe("Dayforce: the posting and its apply steps are one posting", () => {
+  it("with or without the locale, /apply and its steps too", () => {
+    const key = postingKey(DF);
+    expect(key).toMatchObject({ sure: true });
+    for (const u of DF_STEPS) expect(postingKey(u)).toEqual(key);
+  });
+
+  it("never another posting, company or board", () => {
+    for (const u of [
+      "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12346/apply",
+      "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/123450",
+      "https://jobs.dayforcehcm.com/en-US/globex/acmecareers/jobs/12345/apply",
+      "https://jobs.dayforcehcm.com/en-US/acme/CANDIDATEPORTAL/jobs/12345",
+    ]) {
+      expect(postingKey(u)?.key).not.toBe(postingKey(DF).key);
+    }
+    // A board's home or search names no posting.
+    expect(postingKey("https://jobs.dayforcehcm.com/en-US/acme/acmecareers")).toBeNull();
+    expect(postingKey("https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs?search=it")).toBeNull();
+  });
+
+  it("the company is the client, locale or not", () => {
+    expect(siteOf(DF)).toBe(siteOf(DF_STEPS[2]));
+    expect(siteOf(DF)).not.toBe(siteOf("https://jobs.dayforcehcm.com/globex/acmecareers/jobs/12345"));
+  });
+
+  it("the panel knows the saved job on every step (a90e92d8, 7227d1d1)", () => {
+    const saved = [job("A", DF)];
+    for (const u of DF_STEPS) expect(bestJobMatch(page(u), saved)?.id).toBe("A");
+  });
+
+  it("never another saved job on the same board, nor this job on another posting", () => {
+    const saved = [job("A", DF), job("B", "https://jobs.dayforcehcm.com/acme/acmecareers/jobs/12399", { title: "Help Desk Analyst" })];
+    expect(bestJobMatch(page(DF_STEPS[2]), saved)?.id).toBe("A");
+    expect(bestJobMatch(page("https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12399/apply/manualApplication"), saved)?.id).toBe("B");
+    // A similar job on the same board (another id): neither, even with A's title on the page.
+    expect(bestJobMatch(page("https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12400/apply", "IT Support Technician | Acme"), saved)).toBeNull();
+    // Another company's posting with the same number.
+    expect(bestJobMatch(page("https://jobs.dayforcehcm.com/en-US/globex/globexjobs/jobs/12345/apply"), saved)).toBeNull();
+  });
+
+  it("a learned company link names the posting the same way", () => {
+    const learned = "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12345/apply";
+    const saved = [job("A", "https://www.linkedin.com/jobs/view/4100000001/", { company_url: learned })];
+    expect(bestJobMatch(page(DF_STEPS[2]), saved)?.id).toBe("A");
+    expect(sameApplication(learned, DF_STEPS[2])).toBe(true);
+    expect(sameApplication(learned, "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12346/apply")).toBe(false);
+    expect(bestJobMatch(page("https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12346/apply"), saved)).toBeNull();
+  });
+});
+
+describe("iCIMS: the posting and its steps share its id", () => {
+  const IC = "https://careers-acme.icims.com/jobs/12345/it-analyst/job?mode=job";
+  it("the same posting through login and the candidate steps", () => {
+    for (const u of ["https://careers-acme.icims.com/jobs/12345/it-analyst/candidate?mode=apply", "https://careers-acme.icims.com/jobs/12345/login"]) {
+      expect(postingKey(u)).toEqual(postingKey(IC));
+      expect(bestJobMatch(page(u, "Candidate Profile"), [job("A", IC)])?.id).toBe("A");
+    }
+  });
+  it("never another posting or another company's site", () => {
+    expect(postingKey("https://careers-acme.icims.com/jobs/12346/it-analyst/job")?.key).not.toBe(postingKey(IC).key);
+    expect(postingKey("https://careers-globex.icims.com/jobs/12345/it-analyst/job")?.key).not.toBe(postingKey(IC).key);
+    expect(postingKey("https://careers-acme.icims.com/jobs/search?ss=1")).toBeNull();
+  });
+});
+
+describe("Dayforce's cover letter box (1c84611a)", () => {
+  // As Dayforce draws it: a hidden file box under "Cover Letter", no label of
+  // its own; the page has a clear résumé box, so no unclear one is the résumé's (scan.js).
+  const box = (id, section) => ({ kind: "file", question: "", hints: { id, name: "file", accept: "doc,docx,pdf,rtf", section, area: section, unclearUploads: 99 } });
+  it("is the cover letter's, never the résumé's", () => {
+    const letter = box("jobPostingApplication_files_coverLetter", "Cover Letter");
+    expect(isCoverLetterUpload(letter)).toBe(true);
+    expect(isResumeUpload(letter)).toBe(false);
+    const resume = box("jobPostingApplication_files_resume", "Resume Upload");
+    expect(isResumeUpload(resume)).toBe(true);
+    expect(isCoverLetterUpload(resume)).toBe(false);
+    expect(isResumeUpload(box("jobPostingApplication_files_additionalDocument", "Additional Documents"))).toBe(false);
+  });
+});
+
+describe("Write: only a way that can work (af92cafe)", () => {
+  it("the free AI only while it's on; Myself for a cover letter", () => {
+    expect(enginesFor("cover_letter", false)).toEqual(["claude", "self"]);
+    expect(enginesFor("resume", false)).toEqual(["claude"]);
+    expect(enginesFor("cover_letter", true)).toEqual(["nvidia", "claude", "self"]);
+  });
+  it("until the user picks: the free AI while it's on, else Myself for a letter, else My Claude", () => {
+    expect(defaultEngine(enginesFor("cover_letter", true))).toBe("nvidia");
+    expect(defaultEngine(enginesFor("cover_letter", false))).toBe("self");
+    expect(defaultEngine(enginesFor("resume", false))).toBe("claude");
+  });
+});

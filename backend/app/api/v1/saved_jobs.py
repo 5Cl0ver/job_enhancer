@@ -314,7 +314,9 @@ async def choose_job_cover_letter(
 async def write_job_cover_letter(
     saved_job_id: uuid.UUID,
     data: CoverLetterWriteIn,
-    user: User = Depends(get_current_user),
+    # The app's "Write your own", and Job Catcher's Write tab with its pass
+    # or a session (spec 041).
+    user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """The user's own cover letter for this job (spec 040), typed or pasted:

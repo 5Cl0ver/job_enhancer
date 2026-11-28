@@ -1248,6 +1248,40 @@ async function saveManualDocument(jobListingId, docType, content, resumeId) {
   return { docId: doc.id };
 }
 
+// The user's own cover letter for a saved job (spec 041: typed in the Write
+// tab, or what their own Claude wrote): it becomes the job's letter, so the
+// job's application gets it. No AI. Returns { docId } or { error }.
+async function writeOwnLetter(savedJobId, text) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(savedJobId)}/cover-letter/write`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ text: String(text || "") }),
+  }).catch(() => null);
+  if (!res) return { error: UNREACHABLE };
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    return { error: res.status === 422 ? "That letter is empty or too long." : friendlyApiError(res.status, body) || "Couldn't save it. Try again." };
+  }
+  const doc = await res.json().catch(() => null);
+  // The job's letter changed: the list carries it from now on.
+  await listSaved(null).catch(() => {});
+  return { docId: doc?.id || null };
+}
+
+// A saved job's cover letter, to show and change in the Write tab (spec 041).
+async function getJobLetter(letterId) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/autofill/cover-letters/${encodeURIComponent(letterId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!res?.ok) return { error: "Couldn't load this job's letter." };
+  const body = await res.json().catch(() => null);
+  return typeof body?.text === "string" ? { text: body.text } : { error: "Couldn't load this job's letter." };
+}
+
 // A generated document's PDF, base64-encoded so the panel can trigger a
 // download (the /pdf endpoint needs the auth header — window.open can't).
 async function getDocumentPdf(docId) {
@@ -2078,6 +2112,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           msg.content,
           msg.resume_id,
         );
+        sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
+      } else if (msg.type === "writeOwnLetter" || msg.type === "getJobLetter" || msg.type === "getWriteOptions") {
+        // The Write tab's (spec 041): only the extension's own pages.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (msg.type === "getWriteOptions") {
+          const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
+          sendResponse({ ok: true, aiWriting: held?.ai_writing === true });
+          return;
+        }
+        const out = msg.type === "writeOwnLetter" ? await writeOwnLetter(String(msg.savedJobId || ""), msg.text) : await getJobLetter(String(msg.letterId || ""));
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
       } else if (msg.type === "getDocumentPdf") {
         const out = await getDocumentPdf(msg.docId);

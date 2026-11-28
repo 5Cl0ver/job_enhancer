@@ -12,6 +12,7 @@ import {
 } from "@/components/ui/dialog";
 import { JobEmails } from "@/components/email/JobEmails";
 import { JobActions } from "@/components/jobs/JobActions";
+import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { NameCheck, RenameButton } from "@/components/jobs/RenameJob";
 import { SameJobButton } from "@/components/jobs/SameJob";
 import { StagePicker } from "@/components/jobs/StagePicker";
@@ -121,6 +122,8 @@ export function JobDetailDialog({
         />
 
         <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact />
+        {/* The letter Job Catcher attaches, and "Write your own" (spec 041): as on the full page. */}
+        <JobCoverLetterPicker jobListingId={savedJob.job_listing_id} company={j.company} />
 
         {savedJob.notes && (
           <section className="space-y-2">

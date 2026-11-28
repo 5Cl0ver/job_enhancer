@@ -123,6 +123,19 @@ export function postingKey(url) {
     const tenant = /myworkdaysite\.com$/.test(host) ? /\/recruiting\/([^/]+)/i.exec(path)?.[1]?.toLowerCase() : "";
     return req ? own(`workday:${host}${tenant ? `/${tenant}` : ""}`, req) : null;
   }
+  // Dayforce: /<client>/<board>/jobs/<id>, with or without a locale first
+  // (its Apply adds /en-US/); its steps (…/jobs/<id>/apply/…) are the same
+  // posting (spec 041).
+  if (/(^|\.)dayforcehcm\.com$/.test(host)) {
+    const m = /^\/(?:[a-z]{2}-[a-z]{2}\/)?([^/]+)\/([^/]+)\/jobs\/(\d+)(?=\/|$)/i.exec(path);
+    if (m) return own(`dayforce:${m[1].toLowerCase()}/${m[2].toLowerCase()}`, m[3]);
+  }
+  // iCIMS: one company per host; the posting (…/jobs/<id>/<slug>/job) and
+  // its steps (…/candidate, …/login) share its id.
+  if (/(^|\.)icims\.com$/.test(host)) {
+    const m = /\/jobs\/(\d+)(?=\/|$)/.exec(path);
+    if (m) return own(`icims:${host}`, m[1]);
+  }
   // Anywhere else: the address itself, without "/apply" on the end — but only
   // when it names one posting (an id in the path or the query, or a job's
   // slug like /careers/it-support-analyst), not a careers home page.

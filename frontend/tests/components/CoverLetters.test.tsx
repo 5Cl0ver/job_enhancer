@@ -29,6 +29,8 @@ vi.mock("@/lib/pdfjs", () => ({ loadPdfjs: () => Promise.resolve({ getDocument }
 
 import { CoverLetterRow, JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { CoverLettersCard } from "@/components/settings/CoverLettersCard";
+import { JobDetailDialog } from "@/components/tracker/JobDetailDialog";
+import type { SavedJob } from "@/types/api";
 
 const LETTER = "The Platform Engineer role at Northwind Labs fits what I do.\n\nThanks for your time,\nAlex Rivera";
 const letters = [
@@ -243,5 +245,24 @@ describe("Settings › Cover letters", () => {
     get.mockResolvedValue([]);
     renderIt(<CoverLettersCard />);
     expect(await screen.findByText("None yet. Claude writes one when an application asks for it.")).toBeInTheDocument();
+  });
+});
+
+describe("the job's pop-up (spec 041)", () => {
+  it("has the job's cover letter and Write your own, as the full page does", async () => {
+    const saved = {
+      id: "s1",
+      job_listing_id: "l1",
+      pipeline_stage_id: null,
+      created_at: "2026-11-25T10:00:00Z",
+      last_stage_change: "2026-11-25T10:00:00Z",
+      applied_at: null,
+      notes: null,
+      cover_letter_id: "cl1",
+      job_listing: listing,
+    } as unknown as SavedJob;
+    renderIt(<JobDetailDialog savedJob={saved} open onOpenChange={() => {}} />);
+    expect(await screen.findByText("Cover letter for this job")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Write your own/ })).toBeInTheDocument();
   });
 });

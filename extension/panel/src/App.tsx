@@ -98,6 +98,8 @@ export function App() {
   const [view, setView] = React.useState<View>("page");
   // "Write for this job" from This page; otherwise the job the tab is about.
   const [writeFor, setWriteFor] = React.useState<string | null>(null);
+  // Bumped when a cover-letter box asks for the user's own letter (spec 041).
+  const [ownLetter, setOwnLetter] = React.useState(0);
   React.useEffect(() => setWriteFor(null), [tab.url]);
   const preferJob = writeFor || match?.job_listing_id || null;
 
@@ -122,8 +124,9 @@ export function App() {
       <main className="flex-1 overflow-y-auto px-3 py-3">
         <div hidden={view !== "page"} className="flex flex-col gap-3">
           <ThisPage
-            onWrite={(jobListingId) => {
-              setWriteFor(jobListingId);
+            onWrite={(jobListingId, own) => {
+              if (jobListingId) setWriteFor(jobListingId);
+              if (own) setOwnLetter((n) => n + 1);
               setView("write");
             }}
           />
@@ -134,7 +137,7 @@ export function App() {
           <MyJobs />
         </div>
         <div hidden={view !== "write"}>
-          <Write preferJob={preferJob} />
+          <Write preferJob={preferJob} ownLetter={ownLetter} shown={view === "write"} />
         </div>
         <div hidden={view !== "settings"}>
           <Settings />

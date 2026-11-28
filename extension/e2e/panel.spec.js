@@ -65,6 +65,7 @@ test.beforeEach(async () => {
   api.state.jobs = JOBS();
   api.state.jobsVersion++;
   api.state.claudeProjectUrl = "";
+  api.state.aiWriting = false;
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_staged_resume", "je_claude_url", "je_not_this"]));
   await ext.seedSignedIn();
 });
@@ -252,7 +253,9 @@ test("Indeed My jobs: read the applications, choose, sync", async () => {
 });
 
 test("Write with the free AI: a cover letter, then a tailored résumé for the next Autofill", async () => {
+  api.state.aiWriting = true; // the switch on (it's off live, spec 041)
   const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
+  await ext.bg({ type: "refreshAutofillCopy" });
   await nav(panel, "Write");
   await panel.getByLabel("Job", { exact: true }).selectOption({ label: "Help Desk Analyst · Vellacor Robotics" });
   await panel.getByRole("button", { name: "Write my cover letter" }).click();
@@ -285,10 +288,10 @@ test("Write with my Claude: the prompt is copied, Claude opens, the answer is sa
   await panel.getByLabel("Claude's answer").fill("Dear Hiring Team, written by my own Claude.");
   await panel.getByRole("button", { name: "Save and make PDF" }).click();
   await expect(panel.getByLabel("Your cover letter")).toHaveValue(/my own Claude/);
-  expect(api.calls("/v1/ai/documents/manual")[0].body).toMatchObject({
-    document_type: "cover_letter",
-    content: "Dear Hiring Team, written by my own Claude.",
-  });
+  // A cover letter is saved as the job's letter (spec 041): its application gets it.
+  const job = api.state.jobs.find((j) => j.cover_letter_id);
+  expect(api.calls(`/v1/saved-jobs/${job.id}/cover-letter/write`)[0].body).toEqual({ text: "Dear Hiring Team, written by my own Claude." });
+  expect(api.calls("/v1/ai/documents/manual")).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
 });
 
@@ -326,7 +329,9 @@ for (const scheme of ["light", "dark"]) {
 }
 
 test("work in progress survives switching views", async () => {
+  api.state.aiWriting = true;
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
+  await ext.bg({ type: "refreshAutofillCopy" });
   await nav(panel, "Write");
   await panel.getByRole("button", { name: "Write my cover letter" }).click();
   await expect(panel.getByLabel("Your cover letter")).toHaveValue(/Dear Hiring Team/);
