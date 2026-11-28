@@ -89,9 +89,10 @@ export function Apply({
   const offered = !match ? suggestion : null;
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
-  // The suggested job the user's last press here filled with (spec 040), if
-  // any: with the page's own job, the only job a fill can have used. A press
-  // refused, or a fill started elsewhere (the toolbar, Keep filling), used none.
+  // The suggested job the user's last press here filled with (spec 040), as
+  // the background says it did: with the page's own job, the only job a fill
+  // can have used. A press refused, or a fill started elsewhere (the toolbar,
+  // Keep filling), used none.
   const [pressedWith, setPressedWith] = React.useState<string | null>(null);
   const ownFillAt = React.useRef(0);
   React.useEffect(() => setPressedWith(null), [tab.url]);
@@ -101,11 +102,11 @@ export function Apply({
     setBusy(true);
     setMoved(false);
     ownFillAt.current = Date.now();
-    setPressedWith(withJob);
-    const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { problem?: string } | null;
+    setPressedWith(null);
+    const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { ok?: boolean; problem?: string; filledWith?: string | null } | null;
     ownFillAt.current = Date.now();
     setBusy(false);
-    if (r?.problem) setPressedWith(null);
+    setPressedWith(r?.ok !== false && typeof r?.filledWith === "string" ? r.filledWith : null);
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
     refresh();
   }
@@ -114,8 +115,14 @@ export function Apply({
   React.useEffect(() => {
     if (st?.phase === "filling" && !busy && st.at > ownFillAt.current + 1000) setPressedWith(null);
   }, [st?.phase, st?.at, busy]);
-  // What to press to fill again: the job's own choice when it's offered.
-  const again = offered && useJob ? useJob : entries.length ? "Fill again" : "Autofill this page";
+  // What to press to fill again: the job's own choice when it's that job's.
+  const again = offered && useJob && offered.jobId === pressedWith ? useJob : entries.length ? "Fill again" : "Autofill this page";
+  // A letter saved for the suggested job: its choice says "résumé and letter".
+  const offeredLetter = offered ? saved.jobs.find((j) => j.id === offered.jobId)?.cover_letter_id || null : null;
+  React.useEffect(() => {
+    if (offeredLetter) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeredLetter]);
   const [, wake] = React.useState(0);
   React.useEffect(() => {
     if (st?.phase !== "filling") return;

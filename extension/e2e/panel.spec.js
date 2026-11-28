@@ -286,7 +286,8 @@ test("Write with my Claude: the prompt is copied, Claude opens, the answer is sa
   await claudeTab;
   await expect(panel.getByText(/Prompt copied/)).toBeVisible();
   await panel.getByLabel("Claude's answer").fill("Dear Hiring Team, written by my own Claude.");
-  await panel.getByRole("button", { name: "Save and make PDF" }).click();
+  // The button names the job it saves for (spec 041).
+  await panel.getByRole("button", { name: /^Save as .+'s letter$/ }).click();
   await expect(panel.getByLabel("Your cover letter")).toHaveValue(/my own Claude/);
   // A cover letter is saved as the job's letter (spec 041): its application gets it.
   const job = api.state.jobs.find((j) => j.cover_letter_id);

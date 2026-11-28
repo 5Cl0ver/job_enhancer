@@ -10,7 +10,7 @@ import { usePanel } from "@/lib/store";
 import { SignIn } from "@/views/SignIn";
 import { ThisPage } from "@/views/ThisPage";
 import { MyJobs } from "@/views/MyJobs";
-import { Write, type OwnLetter } from "@/views/Write";
+import { Write, type WriteAsk } from "@/views/Write";
 import { Settings } from "@/views/Settings";
 import { ReportProblem } from "@/views/Report";
 
@@ -93,15 +93,15 @@ export function UpdateCard({ version, latest }: { version: string; latest: strin
 }
 
 export function App() {
-  const { auth, tab } = usePanel();
+  const { auth } = usePanel();
   const { match } = usePageJob();
   const [view, setView] = React.useState<View>("page");
-  // "Write for this job" from This page; otherwise the job the tab is about.
-  const [writeFor, setWriteFor] = React.useState<string | null>(null);
-  // A cover-letter box asked for the user's own letter for its job (spec 041).
-  const [ownLetter, setOwnLetter] = React.useState<OwnLetter>(null);
-  React.useEffect(() => setWriteFor(null), [tab.url]);
-  const preferJob = writeFor || match?.job_listing_id || null;
+  // An explicit ask from This page ("Write for this job", "Write one"): Write
+  // always switches to its job. The tab's own job is only followed (spec 041).
+  const [ask, setAsk] = React.useState<WriteAsk>(null);
+  const preferJob = match?.job_listing_id || null;
+  // Another account: nothing asked for (or typed, Write starts again) carries over.
+  React.useEffect(() => setAsk(null), [auth.email]);
 
   if (auth.state === "loading") return <Spinner label="Starting…" />;
   if (auth.state === "out") return <SignIn />;
@@ -125,8 +125,7 @@ export function App() {
         <div hidden={view !== "page"} className="flex flex-col gap-3">
           <ThisPage
             onWrite={(jobListingId, own) => {
-              if (jobListingId) setWriteFor(jobListingId);
-              if (own && jobListingId) setOwnLetter((o) => ({ job: jobListingId, n: (o?.n || 0) + 1 }));
+              if (jobListingId) setAsk((a) => ({ job: jobListingId, own: !!own, n: (a?.n || 0) + 1 }));
               setView("write");
             }}
           />
@@ -137,7 +136,7 @@ export function App() {
           <MyJobs />
         </div>
         <div hidden={view !== "write"}>
-          <Write preferJob={preferJob} ownLetter={ownLetter} shown={view === "write"} />
+          <Write key={auth.email} preferJob={preferJob} ask={ask} shown={view === "write"} />
         </div>
         <div hidden={view !== "settings"}>
           <Settings />

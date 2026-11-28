@@ -812,6 +812,9 @@ async function learnCompanyLink(jobId, url) {
   return true;
 }
 
+// A press's nonce → the saved job its fill used ("Use <job>'s…", spec 041).
+const filledWith = new Map();
+
 const tabJobs = createTabJobs({
   ownMatch: ownJob,
   learnLink: learnCompanyLink,
@@ -1667,6 +1670,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const runTab = runResume || runLetter !== undefined;
         const pickedId = own || runTab ? null : await tabJobs.fillJob(tab, null, nonce).catch(() => null);
         const picked = pickedId ? await savedJobById(pickedId) : null;
+        // The press reports the job it really filled with (spec 041).
+        if (picked && nonce) filledWith.set(nonce, picked.id);
         // A job suggested here and no choice made for this fill: the résumé
         // and letter boxes are left for the user's choice.
         const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
@@ -1967,9 +1972,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         try {
-          sendResponse(await pressTab(tabId, { nonce }));
+          const out = await pressTab(tabId, { nonce });
+          // The job this press's fill really used, if any (never on a run's
+          // tab, a refused press, or one that filled with the usual files).
+          sendResponse({ ...out, filledWith: (nonce && out?.ok !== false && filledWith.get(nonce)) || null });
         } finally {
-          if (nonce) tabJobs.endPick(tabId, nonce).catch(() => {});
+          if (nonce) {
+            filledWith.delete(nonce);
+            tabJobs.endPick(tabId, nonce).catch(() => {});
+          }
         }
       } else if (msg.type === "startPick") {
         await startPick(msg.tabId);

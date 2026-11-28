@@ -47,7 +47,7 @@ test.beforeAll(async () => {
   ext = await launchExtension({ apiUrl: api.url });
   await ext.context.route(/^https:\/\/jobs\.dayforcehcm\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DAYFORCE }));
   // The other saved job's own posting (the tab moves there).
-  await ext.context.route(/^https:\/\/globex\.example\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html("Field Technician | Globex", "<h1>Field Technician</h1><p>Globex</p>") }));
+  await ext.context.route(/^https:\/\/globex\.example\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html("Field Technician | Globex", '<h1>Field Technician</h1><p>Globex</p><form><label for="first">First name</label><input id="first" autocomplete="given-name"><label for="last">Last name</label><input id="last" autocomplete="family-name"><label for="email">Email</label><input id="email" type="email" autocomplete="email"></form>') }));
 });
 
 test.afterAll(async () => {
@@ -146,11 +146,11 @@ test("AI paused: Write offers no free AI; Myself shows the job's letter and save
   await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
   // A [placeholder] would go onto real applications: said first, saved only on "Save anyway".
   await box.fill("Hi [Hiring Manager],\n\nI fix laptops and printers all day.\n\nWren Calloway");
-  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
   await expect(panel.getByText("It still has a placeholder: [Hiring Manager].", { exact: false })).toBeVisible();
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toEqual([]);
   await box.fill("Hi Jordan,\n\nI fix laptops and printers all day.\n\nWren Calloway");
-  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write").map((c) => c.body?.text)).toEqual(["Hi Jordan,\n\nI fix laptops and printers all day.\n\nWren Calloway"]);
   // A résumé: only My Claude while the free AI is paused.
@@ -180,7 +180,7 @@ test("a cover-letter box with no letter: Write one writes THIS page's job's lett
   await expect(panel.getByLabel("Job", { exact: true })).toHaveValue("L1");
   await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
   await panel.getByRole("textbox", { name: "Your cover letter" }).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
-  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
   expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
@@ -212,7 +212,7 @@ test("after Write one, the tab moving to another saved job's page never changes 
   await expect(writeJob(panel)).toHaveValue("L1");
   await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
   await panel.getByRole("textbox", { name: "Your cover letter" }).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
-  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
   expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
@@ -232,9 +232,114 @@ test("a pasted answer from My Claude stays the job's it was pasted for when the 
   await page.goto(OTHER_JOB.url);
   await panel.waitForTimeout(1500); // the panel hears of the new page
   await expect(writeJob(panel)).toHaveValue("L1");
-  await panel.getByRole("button", { name: "Save and make PDF" }).click();
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write").map((c) => c.body?.text)).toEqual(["Hi Jordan,\n\nI keep offices running.\n\nWren Calloway"]);
   expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+const B_SAVE = { name: "Save as Field Technician at Globex's letter" };
+const letterBox = (panel) => panel.getByRole("textbox", { name: "Your cover letter" });
+
+test("drafts are kept per job: A, then B, then A again", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await letterBox(panel).fill("A's draft");
+  await writeJob(panel).selectOption("L2");
+  await expect(letterBox(panel)).toHaveValue("");
+  await letterBox(panel).fill("B's draft");
+  await expect(panel.getByRole("button", B_SAVE)).toBeVisible();
+  await writeJob(panel).selectOption("L1");
+  await expect(letterBox(panel)).toHaveValue("A's draft");
+  await writeJob(panel).selectOption("L2");
+  await expect(letterBox(panel)).toHaveValue("B's draft");
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("a job asked for is let go once the user picks another: the tab is followed again", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await panel.getByRole("button", { name: "Write one" }).click();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await writeJob(panel).selectOption("L2"); // the user's own pick: no hold
+  await page.goto(OTHER_JOB.url);
+  await panel.waitForTimeout(1000);
+  await page.goto(APPLY);
+  await expect(writeJob(panel)).toHaveValue("L1", { timeout: 10000 });
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("'Write for this job' switches even while another job is asked for and has a draft", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await panel.getByRole("button", { name: "Write one" }).click();
+  await letterBox(panel).fill("A's draft");
+  await page.goto(OTHER_JOB.url);
+  await panel.getByRole("button", { name: "This page" }).click();
+  await panel.getByRole("button", { name: "Write for this job" }).click();
+  await expect(writeJob(panel)).toHaveValue("L2");
+  await expect(panel.getByRole("button", B_SAVE)).toBeVisible();
+  // Nothing lost: A's draft is there when the user goes back.
+  await writeJob(panel).selectOption("L1");
+  await expect(letterBox(panel)).toHaveValue("A's draft");
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("an ask while a save is under way never moves the save: it says to wait, and the save lands on its job", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  api.override("POST /v1/saved-jobs/:id/cover-letter/write", { status: 201, body: { id: "cl-slow" }, delay: 3000 });
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await panel.getByRole("button", { name: "Write one" }).click();
+  await letterBox(panel).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
+  await panel.getByRole("button", { name: "Save as IT Support Technician at Acme's letter" }).click();
+  await page.goto(OTHER_JOB.url);
+  await panel.getByRole("button", { name: "This page" }).click();
+  await panel.getByRole("button", { name: "Write for this job" }).click();
+  await expect(panel.getByText("Wait for this to finish, then press it again.")).toBeVisible();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
+  expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("another account: nothing typed in Write carries over", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await letterBox(panel).fill("Wren's draft");
+  await ext.worker.evaluate(async () => {
+    await chrome.storage.local.set({ je_email: "avery@example.com" });
+    await chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
+  });
+  await expect(letterBox(panel)).toHaveValue("", { timeout: 10000 });
+  await ext.seedSignedIn(); // back to the test's own account
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("a letter that didn't go in names the button to press", async () => {
+  await seed([{ ...JOB, cover_letter_id: "cl-gone" }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await expect(panel.getByText(`This job's cover letter didn't go in: press "Fill again"`)).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByRole("button", { name: "Write one" })).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
 });
