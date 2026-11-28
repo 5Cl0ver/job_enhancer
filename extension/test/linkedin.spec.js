@@ -166,3 +166,72 @@ describe("extractJobFromPage — a LinkedIn search page", () => {
     expect(nothing.title).not.toMatch(/jobs in/i);
   });
 });
+
+// The open job's place is read piece by piece from its top card, never from
+// its title ("Software Engineer, ML Platform", "Manager, IT"), never run into
+// it, and however deeply LinkedIn wraps the pane (review of spec 041).
+describe("a search page's open job: its place and pane, whatever the markup", () => {
+  const SEARCH = "https://www.linkedin.com/jobs/search/?currentJobId=4200000002";
+  const titled = (title) => {
+    const doc = docFrom("linkedin-search.html");
+    doc.querySelector("._t24 a").textContent = title;
+    return doc;
+  };
+  function inline(doc, url) {
+    const w = new Window({ url });
+    w.document.write(doc.documentElement.outerHTML);
+    const keep = { document: globalThis.document, location: globalThis.location, window: globalThis.window };
+    Object.assign(globalThis, { document: w.document, location: w.location, window: w });
+    try {
+      return extractJobFromPage();
+    } finally {
+      Object.assign(globalThis, keep);
+    }
+  }
+
+  for (const title of ["Software Engineer, ML Platform", "Manager, IT", "Director, QA"]) {
+    it(`a title like "${title}" is never the place`, () => {
+      const doc = titled(title);
+      expect(extractJob(doc, SEARCH)).toMatchObject({ title, location: "Fernwick, QX" });
+      expect(inline(doc, SEARCH)).toMatchObject({ title, location: "Fernwick, QX" });
+    });
+  }
+
+  it("a box around the title and the place: the place alone, not 'WelderFernwick, QX'", () => {
+    const doc = titled("Welder");
+    const h1 = doc.querySelector("._t24");
+    const meta = doc.querySelector("._meta");
+    const wrap = doc.createElement("div");
+    h1.replaceWith(wrap);
+    wrap.append(h1, meta);
+    expect(extractJob(doc, SEARCH).location).toBe("Fernwick, QX");
+    expect(inline(doc, SEARCH).location).toBe("Fernwick, QX");
+  });
+
+  it("a pane wrapped 14 deep still gives company, place and description", () => {
+    const doc = docFrom("linkedin-search.html");
+    let link = doc.querySelector("._t24 a");
+    for (let i = 0; i < 14; i++) {
+      const span = doc.createElement("span");
+      link.replaceWith(span);
+      span.append(link);
+    }
+    const details = doc.querySelector("._details");
+    for (let i = 0; i < 14; i++) {
+      const div = doc.createElement("div");
+      while (details.firstChild) div.append(details.firstChild);
+      details.append(div);
+    }
+    for (const job of [extractJob(doc, SEARCH), inline(doc, SEARCH)]) {
+      expect(job.company).toBe("Vellacor Robotics");
+      expect(job.location).toBe("Fernwick, QX");
+      expect(job.description).toContain("robot fleet");
+    }
+  });
+
+  it("another job's 'Remote' card never makes the open job remote", () => {
+    const doc = docFrom("linkedin-search.html");
+    expect(extractJob(doc, SEARCH).is_remote).toBe(false);
+    expect(inline(doc, SEARCH).is_remote).toBe(false);
+  });
+});

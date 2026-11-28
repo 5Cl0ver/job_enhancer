@@ -92,11 +92,12 @@ function paneTitleLink(doc, id) {
 
 /**
  * The nearest box around the title link that passes `test`, never one so wide
- * it holds the results list (its card for this same job). Null if none.
+ * it holds the results list (its card for this same job). Null if none. That
+ * stop keeps it inside the pane, however deeply LinkedIn wraps it.
  */
 function around(link, id, test) {
   let box = link.parentElement;
-  for (let i = 0; i < 12 && box; i++, box = box.parentElement) {
+  for (let i = 0; i < 40 && box; i++, box = box.parentElement) {
     if (linksTo(box, id).some((a) => a.closest("li"))) return null;
     if (test(box)) return box;
   }
@@ -148,7 +149,7 @@ function extractSelected(doc, id) {
   const top = around(link, id, COMPANY);
   const org = top?.querySelector('a[href*="/company/"]') || null;
   const company = clean(org?.textContent || "");
-  const location = top ? placeIn(top, company) : "";
+  const location = top ? placeIn(top, [link, org]) : "";
   // The pane: the nearest box around the title holding "About the job".
   const pane = around(link, id, ABOUT);
   return {
@@ -172,16 +173,40 @@ function locationNear(org, company) {
   return cityIn(box, company);
 }
 
+const PLACE = "[A-Z][A-Za-z.'-]+(?:\\s[A-Z][A-Za-z.'-]+){0,2},\\s*[A-Z]{2}";
+const PLACE_ONLY = new RegExp(`^(${PLACE})$`);
+// "Fernwick, QX · 1 day ago": the place, then a separator or nothing.
+const PLACE_FIRST = new RegExp(`^(${PLACE})(?=\\s*(?:[·•|(–—-]|$))`);
+
 /**
- * A list page's top card: the first line that starts with "City, ST"
- * ("Fernwick, QX · 1 day ago"), read element by element so the title next to
- * it ("Site Reliability Engineer") is never taken for part of the place.
+ * The text pieces of a box, one per text node, leaving out what's inside
+ * `skip` (the title and company links): a title like "Software Engineer, ML
+ * Platform" or "Manager, IT" is never read as a place, nor run into one
+ * ("WelderFernwick, QX").
  */
-function placeIn(top, company) {
-  for (const el of top.querySelectorAll("*")) {
-    let t = clean(el.textContent);
-    if (company) t = clean(t.split(company).join(" "));
-    const m = /^([A-Z][A-Za-z.'-]+(?:\s[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/.exec(t);
+export function textPieces(box, skip = []) {
+  const out = [];
+  const walk = (node) => {
+    for (const child of node.childNodes) {
+      if (child.nodeType === 3) {
+        const t = clean(child.textContent);
+        if (t) out.push(t);
+      } else if (child.nodeType === 1 && !skip.includes(child)) walk(child);
+    }
+  };
+  walk(box);
+  return out;
+}
+
+/**
+ * A list page's top card: its place ("Fernwick, QX"). A piece that is only a
+ * place wins, then one that starts a line with it ("Fernwick, QX · 1 day ago").
+ */
+export function placeIn(top, skip = []) {
+  const pieces = textPieces(top, skip);
+  for (const t of pieces) if (PLACE_ONLY.test(t)) return t;
+  for (const t of pieces) {
+    const m = PLACE_FIRST.exec(t);
     if (m) return m[1];
   }
   return "";

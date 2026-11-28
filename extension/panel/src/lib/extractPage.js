@@ -130,6 +130,7 @@ export function extractJobFromPage() {
   // on a list page only the open job's top card (place) and pane (description).
   let liTop = isLinkedIn ? document : null;
   let liPane = isLinkedIn ? document : null;
+  let liSkip = [];
   if (listId) {
     const re = new RegExp(`/jobs/view/(?:[^/?#]*-)?${listId}(?:[/?#]|$)`);
     const linksIn = (root) =>
@@ -140,13 +141,14 @@ export function extractJobFromPage() {
     // results list (its card for this same job).
     const around = (test) => {
       let box = link?.parentElement;
-      for (let i = 0; i < 12 && box; i++, box = box.parentElement) {
+      for (let i = 0; i < 40 && box; i++, box = box.parentElement) {
         if (linksIn(box).some((a) => a.closest("li"))) return null;
         if (test(box)) return box;
       }
       return null;
     };
     liTop = around((b) => !!b.querySelector('a[href*="/company/"]'));
+    liSkip = [link, liTop?.querySelector('a[href*="/company/"]')].filter(Boolean);
     liPane = around((b) => [...b.querySelectorAll("h1, h2, h3")].some((h) => /about the job/i.test(clean(h.textContent))));
     out.title = clean(link?.textContent).replace(/\s+with verification$/i, "");
     out.company = clean(liTop?.querySelector('a[href*="/company/"]')?.textContent);
@@ -163,18 +165,33 @@ export function extractJobFromPage() {
     }
   }
   if (isLinkedIn) {
-    // Location: the top card shows it as a standalone "City, ST" span (on a
-    // list page, the open job's top card only, where it starts a line:
-    // "City, ST · 1 day ago").
+    // Location: the top card shows it as a standalone "City, ST" span.
     const CITY_ST = /^[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2}$/;
-    const CITY_ST_START = /^([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/;
-    for (const el of liTop ? liTop.querySelectorAll("span") : []) {
-      const t = clean(el.textContent);
-      const start = listId ? CITY_ST_START.exec(t) : null;
-      if (CITY_ST.test(t) || start) {
-        out.location = start ? start[1] : t;
-        break;
+    if (!listId) {
+      for (const el of document.querySelectorAll("span")) {
+        const t = clean(el.textContent);
+        if (CITY_ST.test(t)) {
+          out.location = t;
+          break;
+        }
       }
+    } else if (liTop) {
+      // A list page: the open job's top card only, piece by piece, never in
+      // the title or company links ("Software Engineer, ML Platform" isn't a
+      // place). A piece that is only a place wins, then one starting a line
+      // with it ("Fernwick, QX · 1 day ago"). Mirrors placeIn() in linkedin.js.
+      const pieces = [];
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) {
+            const t = clean(child.textContent);
+            if (t) pieces.push(t);
+          } else if (child.nodeType === 1 && !liSkip.includes(child)) walk(child);
+        }
+      };
+      walk(liTop);
+      const FIRST = /^([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})(?=\s*(?:[·•|(–—-]|$))/;
+      out.location = pieces.find((t) => CITY_ST.test(t)) || pieces.map((t) => FIRST.exec(t)?.[1]).find(Boolean) || "";
     }
     // Description: the real posting is under an "About the job" heading. Rather
     // than walk siblings (fragile — a job may nest an "Overview" sub-heading that
@@ -235,8 +252,10 @@ export function extractJobFromPage() {
   // skipped on LinkedIn — its noisy full-page text produced false hits (a stray
   // "$100"); better to leave pay blank than wrong.
   const bodyText = document.body?.innerText || "";
-  if (/\bremote\b/i.test(out.title + " " + out.location + " " + bodyText.slice(0, 1500)))
-    out.is_remote = true;
+  // A LinkedIn list page's text is other jobs' cards: only the open job's
+  // own title and place say remote there.
+  const remoteText = listId ? "" : bodyText.slice(0, 1500);
+  if (/\bremote\b/i.test(out.title + " " + out.location + " " + remoteText)) out.is_remote = true;
   if (!out.salary_min && !isLinkedIn && !wdApply) {
     const m = bodyText.match(
       /\$\s?([\d,]{3,})(?:\s?(?:-|–|—|to)\s?\$?\s?([\d,]{3,}))?\s*(per hour|an hour|\/\s?hr|hourly|per year|a year|annually)?/i,

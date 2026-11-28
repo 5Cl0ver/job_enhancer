@@ -87,6 +87,8 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Pressed Apply Now and not answered yet: the quiet "I applied" shows.
   const [pending, setPending] = useState(false);
+  // Marking it Applied failed: said once, by the quiet "I applied".
+  const [markFailed, setMarkFailed] = useState(false);
   const tab = useRef<Window | null>(null);
   const openedAt = useRef(0);
 
@@ -129,6 +131,7 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
   }
 
   async function markApplied() {
+    setMarkFailed(false);
     if (!appliedStage) {
       setConfirmOpen(false);
       return;
@@ -143,7 +146,8 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
       // Only once it's marked: if that failed, the quiet "I applied" stays.
       setPending(false);
     } catch {
-      /* not marked: "I applied" stays to try again */
+      // Not marked: "I applied" stays to try again.
+      setMarkFailed(true);
     } finally {
       setConfirmOpen(false);
     }
@@ -162,6 +166,12 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
           <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
         </a>
       </Button>
+
+      {markFailed && !applied && (
+        <span role="status" className="text-xs text-destructive">
+          Couldn't mark it applied. Try again.
+        </span>
+      )}
 
       {showApplied && pending && !applied && !confirmOpen && appliedStage && (
         <Button

@@ -254,6 +254,23 @@ test("the app asks which Job Catcher is here: version, browser and its install i
   expect(reply.install_id).toBe(je_install_id);
   expect(reply.install_id).toMatch(/^[\w-]{1,64}$/);
   await page.close();
+
+  // Another address Chrome lets through (the tests allow any 127.0.0.1 port)
+  // isn't the app: no answer.
+  const other = await ext.context.newPage();
+  await other.goto(lab.otherOrigin("/lab/posting.html"));
+  const theirs = await other.evaluate(
+    (id) =>
+      new Promise((resolve) => {
+        const rt = window.chrome && window.chrome.runtime;
+        if (!rt || !rt.sendMessage) return resolve("unreachable");
+        rt.sendMessage(id, { type: "version" }, (r) => resolve(r || {}));
+      }),
+    ext.extensionId,
+  );
+  expect(theirs).toEqual({}); // reached Job Catcher, which said nothing
+  expect(theirs.install_id).toBeUndefined();
+  await other.close();
 });
 
 // Report cd777a4f (spec 041): the first press while the server was asleep spun,

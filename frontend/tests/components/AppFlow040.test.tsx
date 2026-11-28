@@ -263,6 +263,7 @@ describe("Did you apply? only once you're done (spec 040)", () => {
     await act(async () => vi.advanceTimersByTime(2000));
     await userEvent.click(await screen.findByRole("button", { name: /Yes — mark as Applied/ }));
     expect(await screen.findByRole("button", { name: "I applied" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("Couldn't mark it applied. Try again.");
   });
 
   it("no quiet I applied where Applied is one tap away", async () => {

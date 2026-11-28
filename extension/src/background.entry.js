@@ -134,6 +134,10 @@ const TEN_YEARS = 10 * 365 * 24 * 3600;
 
 async function storePass(token, email) {
   const { je_email: before } = await chrome.storage.local.get("je_email");
+  // Another account's copy must never fill this one's forms: cleared FIRST,
+  // so a wipe that fails never leaves the new pass stored (Connect then says
+  // it failed).
+  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
   // Owner or not is the app's to say again (the hello below), per account.
   await chrome.storage.local.remove(["je_refresh", "je_is_owner"]);
   await chrome.storage.local.set({
@@ -141,14 +145,6 @@ async function storePass(token, email) {
     je_expires: Math.floor(Date.now() / 1000) + TEN_YEARS,
     je_email: email,
   });
-  // Another account's copy must never fill this one's forms: if it can't be
-  // cleared, the pass isn't kept either (Connect then says it failed).
-  try {
-    if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
-  } catch (e) {
-    await chrome.storage.local.remove(["je_token", "je_expires", "je_email"]).catch(() => {});
-    throw e;
-  }
   autofill.refresh();
   hello(true).catch(() => {});
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
@@ -163,6 +159,15 @@ const connect = createConnect({
   wake: () => wakeFetch(`${cfg.API_BASE}/health`, {}, 25_000),
 });
 
+/** A message from the app's own address (APP_URL), like the Connect proof's check. */
+function fromApp(sender) {
+  try {
+    return !!sender?.origin && sender.origin === new URL(cfg.APP_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
 // Only the app's /connect page may ask (externally_connectable lists only the
 // app's address), and only gets the proof for the code we're waiting on.
 chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
@@ -171,7 +176,12 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
   // the version and the browser's name.
   // Its install id too (spec 041), not a secret: it tells this browser's own
   // connection from an old copy's, so the app never asks to disconnect it.
+  // Checked here as well: only the app's own address gets an answer.
   if (msg?.type === "version") {
+    if (!fromApp(sender)) {
+      sendResponse({});
+      return false;
+    }
     const version = chrome.runtime.getManifest().version;
     installId().then(
       (install_id) => sendResponse({ version, browser: browserName(), install_id }),
