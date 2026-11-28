@@ -116,6 +116,7 @@ function ResumeBox({ form, label }) {
             if (IMPORTS) {
               form.setFieldValue(["personalInfo", "email"], READ_FROM_RESUME.email);
               form.setFieldValue(["personalInfo", "address1"], READ_FROM_RESUME.address1);
+              window.__readAt = Date.now();
             }
             onSuccess({});
           }, IMPORT_MS);
@@ -183,6 +184,8 @@ function App() {
       name="jobPostingApplication"
       layout="vertical"
       onValuesChange={(changed) => {
+        // When the first box was filled (the résumé's reading isn't a change of a box).
+        if (!changed.files) window.__firstFillAt ||= Date.now();
         const p = changed.personalInfo || {};
         if ("countryCode" in p) {
           form.setFieldValue(["personalInfo", "stateCode"], undefined);
@@ -254,7 +257,7 @@ function App() {
           <Input />
         </Form.Item>
         <Form.Item label="Preferred Contact Method" name={["personalInfo", "preferredContactMethod"]} rules={[{ required: true }]}>
-          <Select showSearch filterOption={search} options={CONTACT} />
+          <Select showSearch filterOption={search} options={CONTACT} allowClear />
         </Form.Item>
         <Form.Item label="Country" name={["personalInfo", "countryCode"]} rules={[{ required: true }]}>
           <Select showSearch filterOption={search} options={COUNTRIES} />

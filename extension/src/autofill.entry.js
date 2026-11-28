@@ -162,6 +162,28 @@ document.addEventListener(
   },
   true,
 );
+// Ant Design's dropdowns (Dayforce, spec 041): the user's ✕ (clear) and the
+// user's pick from its pop-up are clicks, never typing in its box — still the
+// user's own choice, so a fill never changes that box again. Seen as the
+// pointer goes down: Ant clears on mousedown and the ✕ is gone by the click.
+// A trusted press is always the user's (Job Catcher's own clicks never are),
+// even a moment after Job Catcher wrote something.
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!e.isTrusted) return;
+    const target = e.composedPath?.()[0] || e.target;
+    const clear = target?.closest?.(".ant-select-clear, .rc-select-clear");
+    const pick = !clear && target?.closest?.(".ant-select-item-option, .rc-select-item-option");
+    let box = clear ? clear.closest(".ant-select, .rc-select")?.querySelector('input[role="combobox"]') : null;
+    if (pick) {
+      const list = pick.closest(".ant-select-dropdown, .rc-select-dropdown")?.querySelector('[role="listbox"][id]');
+      box = list ? document.querySelector(`[aria-controls="${CSS.escape(list.id)}"]`) : null;
+    }
+    if (box) userEdited.add(box);
+  },
+  true,
+);
 function isUsers(el) {
   if (userEdited.has(el)) return true;
   try {
@@ -224,14 +246,27 @@ const CONTROLS = "input:not([type=hidden]):not([type=submit]):not([type=button])
 
 function presenceNow() {
   // Count only controls on screen: a form opened later (a pop-up) changes it.
-  const n = [...document.querySelectorAll(CONTROLS)].filter((el) => el.getClientRects().length).length;
-  const sig = `${location.href}|${n}`;
+  // Which ones, too: a page that swaps one set for another of the same size
+  // (Dayforce's "Apply without an Account", spec 041) is looked at again.
+  const shown = [...document.querySelectorAll(CONTROLS)].filter((el) => el.getClientRects().length);
+  const n = shown.length;
+  const sig = `${location.href}|${n}|${controlsHash(shown)}`;
   const now = Date.now();
   if (sig === lastSig && (n > 0 || now - lastCheck < 10_000)) return lastPresence;
   lastSig = sig;
   lastCheck = now;
   lastPresence = { ...session.presence(taughtHere), inModal: !!openModal() };
   return lastPresence;
+}
+
+/** A cheap fingerprint of which controls are on screen (their ids, names, kinds). */
+function controlsHash(els) {
+  let h = 0;
+  for (const el of els) {
+    const part = `${el.id || el.getAttribute("name") || ""}:${el.tagName}:${el.getAttribute("type") || ""};`;
+    for (let i = 0; i < part.length; i++) h = (h * 31 + part.charCodeAt(i)) | 0;
+  }
+  return h;
 }
 
 /** Tell the background when this frame's form appears, changes or goes. */
@@ -274,15 +309,23 @@ function refreshReport() {
   if (!usedHere) return;
   clearTimeout(refreshTimer);
   refreshTimer = setTimeout(() => {
-    if (state !== "busy" && isCurrent()) report();
+    if (state !== "busy" && isCurrent()) report({ refresh: true });
   }, 700);
 }
 
-/** `action`: after a panel action (Fix, Undo, Use…), never a fill's report (spec 037). */
-function report({ action = false } = {}) {
+/**
+ * `action`: after a panel action (Fix, Undo, Use…), never a fill's report
+ * (spec 037). `refresh`: the page changed after a fill — never a fill's
+ * report either, and sent only when what it says changed (spec 041).
+ */
+let lastReported = "";
+function report({ action = false, refresh = false } = {}) {
   const r = session.report();
   lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length };
-  send({ type: "sessionUpdate", session: action ? { ...r, action: true } : r });
+  const said = JSON.stringify(r);
+  if (refresh && said === lastReported) return r;
+  lastReported = said;
+  send({ type: "sessionUpdate", session: action ? { ...r, action: true } : refresh ? { ...r, refresh: true } : r });
   return r;
 }
 
@@ -467,18 +510,27 @@ async function fill(auto, nonce = null) {
 
 /**
  * A site that reads the résumé on its server (Dayforce, spec 041) may change
- * the Email box a few seconds after the press is done: "Confirm email", which
- * Job Catcher filled, follows it for a little while — never a box the user
- * typed in, and nothing else on the page.
+ * the Email box a few seconds after the press is done: the profile's address
+ * goes back once and "Confirm email" follows (session.followEmail). Only on
+ * this step, never a box the user typed in, and it stops after one change or
+ * a failed write.
  */
 let emailTimer = null;
 function followEmail() {
   clearInterval(emailTimer);
   let left = FOLLOW_EMAIL_TICKS;
+  const step = lastStep;
   emailTimer = setInterval(() => {
-    if (--left < 0 || !isCurrent()) return clearInterval(emailTimer);
+    if (--left < 0 || !isCurrent() || session.stepFingerprint() !== step) return clearInterval(emailTimer);
     if (state === "busy") return;
-    session.sameConfirmEmail({ later: true }).then((n) => n && report(), () => {});
+    session.followEmail().then(
+      (r) => {
+        if (r !== "done") return;
+        clearInterval(emailTimer);
+        report({ action: true });
+      },
+      () => clearInterval(emailTimer),
+    );
   }, 1000);
 }
 const FOLLOW_EMAIL_TICKS = 12;
@@ -502,6 +554,10 @@ async function superAutofill() {
 const ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
 
 let noticedAt = 0;
+// What this page last sent (spec 041): moving on and then closing the page
+// saves the same answers once, not twice.
+let noticedAnswers = "";
+let noticedProfile = "";
 function notice() {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
@@ -509,10 +565,18 @@ function notice() {
   // checkout or any other form that merely looks similar.
   if (!usedHere || !presenceNow().app) return;
   const answers = session.typedAnswers();
-  if (answers.length) send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+  const a = JSON.stringify(answers);
+  if (answers.length && a !== noticedAnswers) {
+    noticedAnswers = a;
+    send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+  }
   if (lastCopy) {
     const fields = session.typedProfile(lastCopy.values);
-    if (Object.keys(fields).length) send({ type: "profileNoticed", fields });
+    const f = JSON.stringify(fields);
+    if (Object.keys(fields).length && f !== noticedProfile) {
+      noticedProfile = f;
+      send({ type: "profileNoticed", fields });
+    }
   }
 }
 

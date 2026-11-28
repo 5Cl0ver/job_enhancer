@@ -370,8 +370,8 @@ function writeSelect(field, candidates) {
 }
 
 /** Every way of saying the answer EXACTLY first, then the looser matches. */
-function firstMatch(candidates, options) {
-  for (const strict of [true, false]) {
+function firstMatch(candidates, options, { strictOnly = false } = {}) {
+  for (const strict of strictOnly ? [true] : [true, false]) {
     for (const c of candidates) {
       const i = matchOption(c, options, { strict });
       if (i >= 0) return i;
@@ -711,14 +711,24 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   openCombo(field);
   ours.set(el, before);
   let opts = await waitForOptions(field, typed ? 600 : wait, before);
-  let i = pick(opts);
+  // A box you search in shows only a few of its options at first: only an
+  // exact match counts there ("+1" is never the first "+1" in view, spec 041).
+  const search = typed && !field.pick;
+  let i = search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
   // 2) A typeahead: type each candidate until a matching option shows.
-  if (i < 0 && typed && !field.pick) {
+  if (i < 0 && search) {
     for (const c of candidates.slice(0, 3)) {
       setNativeValue(el, String(c), { blur: false });
       opts = await waitForOptions(field, wait, before);
       i = firstMatch([c, ...candidates], opts);
       if (i >= 0) break;
+    }
+    // Nothing found by typing: the whole list again, for a looser match
+    // ("Job Boards > LinkedIn" is the list's "LinkedIn").
+    if (i < 0) {
+      setNativeValue(el, "", { blur: false });
+      opts = await waitForOptions(field, 600, before);
+      i = pick(opts);
     }
   }
   // 3) A long list that draws only what's in view: scroll for it.
@@ -728,6 +738,11 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
     return { ok: false, reason: "no_option" };
   }
   const label = opts[i].label;
+  // An agreement or a self-ID answer is the user's to choose (as in a <select>).
+  if (untouchableChoice(label, field.kind, field.question)) {
+    await closeCombo(field, before);
+    return { ok: false, reason: "consent" };
+  }
   opts[i].click.scrollIntoView?.({ block: "nearest" });
   pointerClick(opts[i].click);
   await sleep(80);
@@ -735,14 +750,16 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
-  return { ok: same(actual, label) || shortFor(actual, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+  return { ok: same(actual, label) || shortFor(field, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
 }
 
-/** The box shows a short form of the option just chosen: Dayforce's "🇺🇸 +1"
- * for "🇺🇸 +1 United States" (spec 041) — the start of its words. */
-function shortFor(actual, label) {
-  const a = norm(actual);
-  const l = norm(label);
+/** The box's own "chosen" element shows a short form of the option just
+ * chosen: Dayforce's "🇺🇸 +1" for "🇺🇸 + 1 United States" (spec 041) — the
+ * start of its words. Never what's typed in the box. */
+function shortFor(field, label) {
+  const chosen = comboBox(field.el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item");
+  const a = norm(textOf(chosen || field.el.ownerDocument.createElement("i"))).replace(/\+\s+(?=\d)/g, "+");
+  const l = norm(label).replace(/\+\s+(?=\d)/g, "+");
   return a.length >= 2 && a !== l && l.startsWith(`${a} `);
 }
 

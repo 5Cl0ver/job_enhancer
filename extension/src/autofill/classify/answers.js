@@ -114,6 +114,8 @@ const clean = (s) =>
 const YES = /^(yes|y|true|i am|i do|i have|i will|i can|i agree|correct)\b/;
 const NO = /^(no|n|false|i am not|i do not|i don t|i have not|i will not|i cannot|i can t)\b/;
 const PLACEHOLDER = /^(select|choose|please select|select one|select an option|none selected|)$/;
+// Places named after a bigger one (spec 041 review).
+const OTHER_PLACE = /\b(minor outlying|outlying islands|virgin islands)\b/;
 
 /** "Yes" / "No" / null for an answer or option label. */
 export function yesNo(text) {
@@ -142,10 +144,17 @@ export function matchOption(answer, options, { strict = false } = {}) {
   const labels = options.map((o) => clean(o.label));
   const usable = (i) => !PLACEHOLDER.test(labels[i]);
   // A bare dial code ("+1") names a country only where ONE option has it:
-  // Canada and the United States share "+1" (spec 040 review).
+  // Canada and the United States share "+1" (spec 040 review). Never a strict
+  // match, and only an option that is the code itself ("+1", "US +1"): never
+  // a named country that shares it ("+ 1 American Samoa", spec 041).
   if (/^\+\d{1,4}$/.test(want)) {
-    const has = (s) => clean(s).split(" ").includes(want);
-    const hits = options.map((o, k) => (usable(k) && (has(o.label) || has(o.value)) ? k : -1)).filter((k) => k >= 0);
+    if (strict) return -1;
+    const bare = (s) => {
+      const words = clean(s).split(" ").filter(Boolean);
+      const rest = words.filter((w) => w !== want);
+      return words.length > rest.length && rest.length <= 1 && rest.every((w) => w.length <= 3);
+    };
+    const hits = options.map((o, k) => (usable(k) && (bare(o.label) || bare(o.value)) ? k : -1)).filter((k) => k >= 0);
     return hits.length === 1 ? hits[0] : -1;
   }
 
@@ -168,9 +177,13 @@ export function matchOption(answer, options, { strict = false } = {}) {
   // Starts-with, only at a word boundary ("No" never picks "Not applicable"),
   // and the closest such option wins.
   const boundary = (long, short) => long.startsWith(short) && (long.length === short.length || long[short.length] === " ");
+  // A longer name that is another place ("United States Minor Outlying
+  // Islands") is never the shorter one (spec 041 review); "United States of
+  // America" still is.
+  const elsewhere = (l) => OTHER_PLACE.test(l) && !OTHER_PLACE.test(want);
   let best = -1;
   labels.forEach((l, k) => {
-    if (!usable(k) || want.length < 2) return;
+    if (!usable(k) || want.length < 2 || elsewhere(l)) return;
     if (boundary(l, want) && (best < 0 || l.length < labels[best].length)) best = k;
   });
   if (best >= 0) return best;
@@ -194,13 +207,14 @@ export function matchOption(answer, options, { strict = false } = {}) {
   });
   if (bestScore >= 0.6) return best;
 
-  // One option named whole inside a longer answer ("Job Boards > LinkedIn"
-  // for Dayforce's "LinkedIn", spec 041): only when exactly one is, and it
-  // doesn't say the opposite.
-  const inside = labels
-    .map((l, k) => (usable(k) && l.length >= 4 && ` ${want} `.includes(` ${l} `) && !pivotConflict(wWords, l.split(" ")) ? k : -1))
-    .filter((k) => k >= 0);
-  return inside.length === 1 ? inside[0] : -1;
+  // An answer saved as a path ("Job Boards > LinkedIn", Workday's) where the
+  // list has only its last part (Dayforce's "LinkedIn", spec 041): one
+  // option that is exactly one of its parts. Never a word inside a sentence
+  // ("Referral from a friend at Indeed" is not "Indeed").
+  const parts = String(answer).split(/\s*[>/|]\s*/).map(clean).filter(Boolean);
+  if (parts.length < 2) return -1;
+  const named = labels.map((l, k) => (usable(k) && parts.includes(l) ? k : -1)).filter((k) => k >= 0);
+  return named.length === 1 ? named[0] : -1;
 }
 
 /** Is this option label a placeholder ("Select…", "--")? */

@@ -760,8 +760,8 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           <p className="truncate font-medium">{entry.value || "—"}</p>
         </div>
         <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)}>{src.label}</span>
-        {/* Its section was saved on the page: nothing left there to show or fix. */}
-        {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Saved on the page</span>}
+        {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
+        {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Not on the page now</span>}
         {!entry.saved && (
           <Button variant="ghost" size="icon-sm" aria-label={`Show ${entry.label} on the page`} title="Show on the page" onClick={() => act(entry.frameId, "show", entry.id)}>
             <LocateFixed />

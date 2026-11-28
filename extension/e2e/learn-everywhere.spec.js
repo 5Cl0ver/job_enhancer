@@ -118,9 +118,7 @@ test("Only this site keeps an answer to the box where it was taught", async () =
   await ask.getByRole("button", { name: "Only this site" }).click();
   await expect(a.locator("#heard")).toHaveValue("Career fair");
   await expect.poll(() => api.state.taught.map((t) => t.answer)).toEqual(["Career fair"]);
-  // Never an answer for every site. (The last test's page, closing, may
-  // save its own typed answers again: those are not this one.)
-  expect(api.state.answers.filter((x) => x.answer === "Career fair")).toEqual([]);
+  expect(api.state.answers.length).toBe(0);
   await Promise.all([a.close(), panel.close()]);
 });
 

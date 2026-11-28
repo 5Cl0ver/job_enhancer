@@ -698,6 +698,21 @@ describe("the background loop", () => {
     expect(JSON.parse(calls.find(([, p]) => p.endsWith("/result"))[2])).toEqual({ ok: true, reason: null, filled: ["First Name", "Why Tidewell?"], need: [], resume: "attached" });
   });
 
+  it("a page that changed after its last fill reports again: never this fill's (spec 041 review)", async () => {
+    const { api, calls } = fakeApi([{ id: "f1", kind: "fill", url: URL1, page_n: 2 }]);
+    let reads = 0;
+    const fillSession = vi.fn(async () => {
+      reads++;
+      // A report sent again because the page changed (no fill time kept, as
+      // after the worker slept): never taken for this fill's.
+      const frames = { 0: { entries: [{ label: "Last step's box" }], need_you: [], at: Date.now(), refresh: true } };
+      if (reads >= 30) frames[0] = { entries: [{ label: "First Name" }], need_you: [], at: Date.now(), fillAt: Date.now() };
+      return { frames };
+    });
+    await runLoop(createApplyRun({ api, press: vi.fn().mockResolvedValue({ ok: false, problem: "slow" }), fillSession, chrome: fakeChrome() }));
+    expect(JSON.parse(calls.find(([, p]) => p.endsWith("/result"))[2])).toEqual({ ok: true, reason: null, filled: ["First Name"], need: [] });
+  });
+
   it("never switches tabs while the user is busy in another window (spec 029)", async () => {
     const c = fakeChrome({ tabActive: false, idle: "active" });
     c._win.focused = false; // the user is working in another window

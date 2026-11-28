@@ -295,10 +295,18 @@ export function isRequired(el) {
   return /[*✱]|\(required\)/i.test(label.textContent || "") || label.classList?.contains("ant-form-item-required");
 }
 
-/** A dropdown's own search box (Ant Design's Select): a combobox, never a site search. */
+/**
+ * A dropdown's own search box (Ant Design's Select, spec 041), asking a
+ * question of the form: in a form item, or in a form with its own label.
+ * Never a site's search ("Search jobs", "City, state, or zip"), an Ant
+ * AutoComplete (a typeahead, not a list of choices), or a header's picker.
+ */
 function searchDropdown(el) {
-  if (el.getAttribute("role") !== "combobox" || el.closest?.("[role=search], header, nav")) return false;
-  return !!el.closest?.(".ant-select, .rc-select") || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
+  if (el.getAttribute("role") !== "combobox" || el.closest?.("[role=search], header, nav, .ant-select-auto-complete")) return false;
+  if (!el.closest?.(".ant-select, .rc-select")) return false;
+  if (el.closest(".ant-form-item")) return true;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  return !!el.closest("form") && !!el.id && !!root.querySelector?.(`label[for="${esc(el.id)}"]`);
 }
 
 function labelForOption(el) {

@@ -187,6 +187,15 @@ const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "add
 // How long the page gets to show or empty boxes after a fill (spec 041).
 const PASS_MS = 350;
 
+/**
+ * A box to type the email in (`key`: "email" or "email_confirm", spec 041):
+ * never a tick box ("Please confirm your email address is correct"), never
+ * anything a guard keeps for the user.
+ */
+const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !fieldGuard(f);
+/** Two addresses are the same address, whatever their case. */
+const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
 const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
@@ -245,6 +254,9 @@ export function createSession(deps) {
   let runId = ""; // the Apply with Claude run this tab is filling, if any
   /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
   let fillNo = 0;
+  /** The address Job Catcher puts in the page's Email box (spec 041): after the press, it's put back once if the site changes it. */
+  let wantEmail = "";
+  let emailPutBack = false;
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   /** Where the résumé went up, and its name: a site may swap its box for the
@@ -499,7 +511,7 @@ export function createSession(deps) {
     };
     // "Confirm email" says what the page's own Email box holds (spec 041).
     const confirmCopy = (field) => {
-      if (profileKeyFor(field) !== "email_confirm") return copy;
+      if (!emailLike(field, "email_confirm")) return copy;
       const typed = pageEmail();
       return typed ? { ...copy, values: { ...copy.values, email_confirm: [typed] } } : copy;
     };
@@ -520,6 +532,17 @@ export function createSession(deps) {
       // a reload too (spec 036: the Phone Extension refilled on a revisit).
       if (!prefilled && field.kind !== "file" && userEdited(field.el)) return;
       const fieldCopy = confirmCopy(field);
+      // The page's own Email box, holding another address the site read from
+      // the résumé Job Catcher just put up here (Dayforce, spec 041): the
+      // profile's email wins. (An address the site had before is left.)
+      if (prefilled && readHere() && !mine && !section && !taught.has(field.id) && !userEdited(field.el) && emailLike(field, "email")) {
+        const d = resolve(field, fieldCopy);
+        if (!d.skip && d.values.length && !d.values.some((v) => sameEmail(readField(field), v))) {
+          const res = await fillOne(field, d.values, d.source);
+          if (res.ok) filled.get(field.id).entry.corrected = true;
+          return;
+        }
+      }
       // (Only on a press: on a step filled by itself, a filled box stays as it is.)
       if (prefilled && (auto || !part || taught.has(field.id) || userEdited(field.el))) {
         // Already holding what Job Catcher would put there (Chrome's own
@@ -615,6 +638,11 @@ export function createSession(deps) {
     }
     if (sameStep()) await putBack();
     await sameConfirmEmail();
+    // What the Email box should hold from now on (the follower after the press).
+    const box = emailBox();
+    const want = box ? resolve(box, copy) : null;
+    wantEmail = readHere() && want && !want.skip ? String(want.values[0] || "") : "";
+    emailPutBack = false;
     if (skipFiles) coverState = null; // the step filled by itself left the files alone
     else if (!coverState && (copy.coverLetterFile || copy.coverLetterText) && !list.some(letterBox)) coverState = "no_box";
     // The step this fill was for: the page now, unless it moved on to its
@@ -628,11 +656,16 @@ export function createSession(deps) {
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length, step };
   }
 
+  /** Job Catcher put the résumé up on this page (a site may read it into the form). */
+  function readHere() {
+    return !!attachedName && attachedOn === (doc.location?.href || "");
+  }
+
   /** The page's own Email box (never a past job's or a reference's). */
   function emailBox() {
     const all = [...fields.values()];
     const sections = classifySections(all);
-    return all.find((f) => profileKeyFor(f) === "email" && !sections.has(f.id) && onPage(f)) || null;
+    return all.find((f) => emailLike(f, "email") && !sections.has(f.id) && onPage(f)) || null;
   }
 
   /** What the page's own Email box holds. */
@@ -659,6 +692,7 @@ export function createSession(deps) {
    * a site that reads the résumé (Dayforce) may change the Email box after
    * both were filled. One the user typed in is theirs; after the press
    * (`later`), an Email box the user is changing is theirs to retype too.
+   * @returns {Promise<number>} how many boxes it wrote (or tried to)
    */
   async function sameConfirmEmail({ later = false } = {}) {
     const box = emailBox();
@@ -666,13 +700,36 @@ export function createSession(deps) {
     let n = 0;
     if (!email || (later && userEdited(box.el))) return n;
     for (const f of fields.values()) {
-      if (profileKeyFor(f) !== "email_confirm" || !onPage(f) || userEdited(f.el) || declined.has(f.id)) continue;
+      if (!emailLike(f, "email_confirm") || !onPage(f) || userEdited(f.el) || declined.has(f.id)) continue;
       const now = readField(f).trim();
       // Empty and never Job Catcher's to fill (a sign-up page left it): left.
-      if (now === email || (!now && !filled.has(f.id))) continue;
-      if ((await fillOne(f, [email], filled.get(f.id)?.entry.source || "profile")).ok) n++;
+      if (sameEmail(now, email) || (!now && !filled.has(f.id))) continue;
+      n++;
+      await fillOne(f, [email], filled.get(f.id)?.entry.source || "profile");
     }
     return n;
+  }
+
+  /**
+   * One look after the press (spec 041): a site that reads the résumé on its
+   * server (Dayforce) may put the résumé's address in the Email box seconds
+   * later. The profile's address goes back, once, and Confirm Email follows.
+   * "done" once it changed something or a write failed — and when the user
+   * is changing the Email box, or there's none: the follower stops then.
+   * @returns {Promise<"wait" | "done">}
+   */
+  async function followEmail() {
+    const box = emailBox();
+    if (!box || !wantEmail || declined.has(box.id) || userEdited(box.el)) return "done";
+    const now = readField(box).trim();
+    if (now && !sameEmail(now, wantEmail)) {
+      if (emailPutBack) return "done";
+      emailPutBack = true;
+      const res = await fillOne(box, [wantEmail], filled.get(box.id)?.entry.source || "profile");
+      if (res.ok) await sameConfirmEmail({ later: true });
+      return "done";
+    }
+    return (await sameConfirmEmail({ later: true })) ? "done" : "wait";
   }
 
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
@@ -1145,6 +1202,7 @@ export function createSession(deps) {
     seedTried,
     fillKnown,
     sameConfirmEmail,
+    followEmail,
     fillWithAi,
     report,
     fix,

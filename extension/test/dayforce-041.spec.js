@@ -12,7 +12,7 @@ import { profileKeyFor, profileValues } from "../src/autofill/classify/profileKe
 import { resolve } from "../src/autofill/resolve.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { createSession } from "../src/autofill/session.js";
-import { readField, visibleOptions } from "../src/autofill/widgets.js";
+import { readField, visibleOptions, writeField } from "../src/autofill/widgets.js";
 
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
 
@@ -52,6 +52,17 @@ describe("Dayforce's dropdowns are seen (c39287c7, 28e9ada6, c3aa40e6)", () => {
     expect(fields[0].hints.required).toBe(true);
   });
 
+  it("a site's own search typeahead is never a question to fill (review)", () => {
+    const doc = parse(`<main><div class="job-search">
+        <input type="search" role="combobox" aria-autocomplete="list" aria-label="Search jobs" id="kw">
+        <input type="search" role="combobox" aria-autocomplete="list" aria-label="City, state, or zip" id="loc">
+        <div class="ant-select"><div class="ant-select-selector"><input id="filter" type="search" role="combobox" aria-label="Location"></div></div>
+      </div>
+      <form><div class="ant-form-item"><label for="ac">City</label><div class="ant-select ant-select-auto-complete"><div class="ant-select-selector"><input id="ac" type="search" role="combobox"></div></div></div>
+        <label for="fn">First name</label><input id="fn"></form></main>`);
+    expect(collectFields(doc, { visible: () => true }).map((f) => f.el.id)).toEqual(["fn"]);
+  });
+
   it("reads the choice Ant Design shows beside its search box", () => {
     const doc = parse(`<form>${antSelect("pcm", "Preferred Contact Method", { chosen: "Email" })}</form>`);
     const [field] = collectFields(doc, { visible: () => true });
@@ -80,6 +91,32 @@ describe("Dayforce's dropdowns are seen (c39287c7, 28e9ada6, c3aa40e6)", () => {
     expect(matchOption("+1", options)).toBe(-1);
   });
 
+  it.each([
+    ["only American Samoa's +1 in view", ["🇦🇫 + 93 Afghanistan", "🇦🇸 + 1 American Samoa", "🇦🇩 + 376 Andorra"], -1],
+    ["only the Outlying Islands", ["🇺🇲 + 1 United States Minor Outlying Islands", "🇺🇾 + 598 Uruguay"], -1],
+    ["only Canada's +1", ["🇨🇦 + 1 Canada", "🇬🇧 + 44 United Kingdom"], -1],
+    ["the Outlying Islands and the United States", ["🇺🇲 + 1 United States Minor Outlying Islands", "🇺🇸 + 1 United States"], 1],
+    ["a list of codes alone", ["+1", "+44", "+52"], 0],
+  ])("a dialing code is never another country's +1: %s (review)", (_, labels, want) => {
+    const options = labels.map((label) => ({ label }));
+    const values = profileValues(PROFILE, EMAIL).phone_country;
+    const pick = (strict) => values.map((c) => matchOption(c, options, { strict })).find((k) => k >= 0) ?? -1;
+    expect(pick(true) >= 0 ? pick(true) : pick(false)).toBe(want);
+  });
+
+  it("an agreement or a self-ID answer in an Ant dropdown is never chosen (review)", async () => {
+    const doc = parse(`<form>${antSelect("vet", "Status")}</form>
+      <div class="ant-select-dropdown"><div><div role="listbox" id="vet_list"></div>
+        <div class="rc-virtual-list"><div class="ant-select-item ant-select-item-option"><div class="ant-select-item-option-content">Yes, I am a protected veteran</div></div>
+        <div class="ant-select-item ant-select-item-option"><div class="ant-select-item-option-content">I don't wish to answer</div></div></div></div></div>`);
+    let clicks = 0;
+    for (const o of doc.querySelectorAll(".ant-select-item-option")) o.addEventListener("click", () => clicks++);
+    const [field] = collectFields(doc, { visible: () => true });
+    const res = await writeField(field, ["Yes"]);
+    expect(res).toMatchObject({ ok: false, reason: "consent" });
+    expect(clicks).toBe(0);
+  });
+
   it("'How did you hear about this job?' takes the saved 'how did you hear about us' answer, as one of its choices", () => {
     const doc = parse(`<form>${antSelect("hear", "How did you hear about this job?", { required: true })}</form>`);
     const [field] = collectFields(doc, { visible: () => true });
@@ -89,6 +126,9 @@ describe("Dayforce's dropdowns are seen (c39287c7, 28e9ada6, c3aa40e6)", () => {
     expect(matchOption("Job Boards > LinkedIn", options)).toBe(3);
     // Two choices named in the answer: neither is a sure pick.
     expect(matchOption("Saw it on Indeed and LinkedIn", options)).toBe(-1);
+    // Only a path's part, never a word in a sentence (review).
+    expect(matchOption("Referral from a friend at Indeed", options)).toBe(-1);
+    expect(matchOption("Job Boards / Indeed", options)).toBe(4);
   });
 });
 
@@ -105,7 +145,7 @@ describe("Dayforce's Candidate Info boxes", () => {
     expect(resolve(field, copy())).toMatchObject({ skip: "no_data", key: "address_line3" });
   });
 
-  it("Confirm Email gets what the page's Email box holds, after the site's résumé reading changed it (bfb50b44)", async () => {
+  it("Confirm Email matches the address the page already had in its Email box (bfb50b44)", async () => {
     const doc = parse(`<form>
       <label for="em">Email Address</label><input id="em" aria-required="true" value="sam.r@resume.example">
       <label for="cem">Confirm Email Address</label><input id="cem" aria-required="true" autocomplete="off">
@@ -127,6 +167,61 @@ describe("Dayforce's Candidate Info boxes", () => {
     doc.querySelector("#em").value = "sam.r@resume.example"; // the site's résumé reading, later
     expect(await s.sameConfirmEmail({ later: true })).toBe(1);
     expect(doc.querySelector("#cem").value).toBe("sam.r@resume.example");
+    // The same address in other letters is the same address: left alone.
+    doc.querySelector("#cem").value = "SAM.R@RESUME.EXAMPLE";
+    expect(await s.sameConfirmEmail({ later: true })).toBe(0);
+  });
+
+  it("a ticked 'Please confirm your email address is correct' box is never touched (review)", async () => {
+    const doc = parse(`<form><label for="fn">First name</label><input id="fn"><label for="em">Email</label><input id="em">
+      <label><input type="checkbox" id="cb" checked> Please confirm your email address is correct</label></form>`);
+    const s = session(doc);
+    await s.fillKnown(copy());
+    expect(await s.sameConfirmEmail({ later: true })).toBe(0);
+    expect(doc.querySelector("#cb").checked).toBe(true);
+    expect(s.report().entries.map((e) => e.label)).toEqual(["First name", "Email"]);
+  });
+
+  /** Dayforce: the résumé Job Catcher puts up is read into the Email box (after `ms`). */
+  function readsResume(ms) {
+    const doc = parse(`<form><label for="cv">Resume</label><input type="file" id="cv">
+      <label for="em">Email Address</label><input id="em">
+      <label for="cem">Confirm Email Address</label><input id="cem"></form>`);
+    doc.querySelector("#cv").addEventListener("change", () => setTimeout(() => (doc.querySelector("#em").value = "sam.r@resume.example"), ms));
+    return doc;
+  }
+  const withResume = () => copy({ resumeFile: new File(["%PDF"], "sam-rivera.pdf", { type: "application/pdf" }) });
+
+  it("the résumé's address read into the Email box: the profile's wins, and Confirm Email says it too", async () => {
+    const doc = readsResume(10);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await new Promise((r) => setTimeout(r, 50));
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
+  });
+
+  it("an address the site already had (no résumé put up here) is left", async () => {
+    const doc = parse(`<form><label for="em">Email Address</label><input id="em" value="sam.r@site.example"></form>`);
+    await session(doc).fillKnown(copy());
+    expect(doc.querySelector("#em").value).toBe("sam.r@site.example");
+  });
+
+  it("read after the press: the profile's address goes back once, Confirm Email follows, then the follower is done", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    expect(await s.followEmail()).toBe("wait");
+    doc.querySelector("#em").value = "sam.r@resume.example"; // the reading lands
+    expect(await s.followEmail()).toBe("done");
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
+    // Only once: a second change stays.
+    doc.querySelector("#em").value = "other@resume.example";
+    expect(await s.followEmail()).toBe("done");
+    expect(doc.querySelector("#em").value).toBe("other@resume.example");
   });
 
   it("an optional box with nothing to put in it is left quietly; a required one is listed (c3aa40e6)", async () => {

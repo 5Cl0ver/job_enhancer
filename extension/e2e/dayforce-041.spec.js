@@ -6,16 +6,13 @@
 // the upload is done, Update per section).
 // Every check reads the form's own state. Invented applicant only.
 import { test, expect } from "@playwright/test";
-import { startFakeApi } from "./support/fake-api.js";
+import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
 
 let api;
 let lab;
 let ext;
-
-// What the lab's résumé reading finds (test/lab/dayforce-form/main.jsx).
-const RESUME_EMAIL = "wren.calloway@resume.example";
 
 const HISTORY = {
   work: [{ title: "Support Analyst", company: "Quillstone", location: "Salem, OR", start_month: 1, start_year: 2020, end_month: 2, end_year: 2023, current: false, description: "Helped 200 users." }],
@@ -81,9 +78,10 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
   });
   // The City the page emptied when the State changed is back (1e1b1eae).
   expect(p.city).toBe("Harborview");
-  // Confirm Email says what the Email box says (bfb50b44), here the résumé's.
-  expect(p.email).toBe(RESUME_EMAIL);
-  expect(p.confirmEmail).toBe(RESUME_EMAIL);
+  // Dayforce read the résumé's address into the Email box: the profile's wins,
+  // and Confirm Email says the same (bfb50b44).
+  expect(p.email).toBe(PERSON.email);
+  expect(p.confirmEmail).toBe(PERSON.email);
   // No third address line copied from the first (bf359553); no prefix or suffix.
   expect(p.address3 ?? "").toBe("");
   expect(p.prefixId).toBeUndefined();
@@ -109,18 +107,32 @@ test("the résumé goes up once, and the fill waits for Dayforce to read it (1e1
   // Two "Import Resume" boxes, one résumé.
   expect(await page.evaluate(() => window.__uploads)).toBe(1);
   const p = await page.evaluate(() => window.__formData().personalInfo);
-  expect(p).toMatchObject({ email: RESUME_EMAIL, confirmEmail: RESUME_EMAIL, city: "Harborview", stateCode: "OR" });
-  // Its reading came first: Job Catcher never wrote the Email box for the reading to overwrite.
-  const { entries } = await fillState(page);
-  expect(entries.map((e) => e.label)).not.toContain("Email Address");
+  expect(p).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email, city: "Harborview", stateCode: "OR" });
+  // Its reading came first: no box was filled before it landed.
+  const t = await page.evaluate(() => ({ read: window.__readAt, fill: window.__firstFillAt }));
+  expect(t.read).toBeLessThan(t.fill);
   await page.close();
 });
 
-test("Confirm Email follows the Email box when Dayforce's reading lands later than the wait", async () => {
+test("Dayforce's reading landing after the press: the profile's email goes back once, Confirm Email follows", async () => {
   const page = await open("?importMs=14000");
   expect((await ext.autofill(page)).ok).toBe(true);
-  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).email, { timeout: 20_000 }).toBe(RESUME_EMAIL);
-  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).confirmEmail, { timeout: 5_000 }).toBe(RESUME_EMAIL);
+  await expect.poll(() => page.evaluate(() => window.__readAt || 0), { timeout: 20_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).email, { timeout: 5_000 }).toBe(PERSON.email);
+  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).confirmEmail, { timeout: 5_000 }).toBe(PERSON.email);
+  await page.close();
+});
+
+test("a dropdown the user clears with its ✕ stays theirs: never 'the page emptied it', never filled again", async () => {
+  const page = await open("?import=0");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const item = page.locator(".ant-form-item").filter({ hasText: "Preferred Contact Method" });
+  await item.locator(".ant-select-selector").hover();
+  await item.locator(".ant-select-clear").click();
+  await expect.poll(() => page.evaluate(() => window.__formData().personalInfo.preferredContactMethod ?? "")).toBe("");
+  await expect.poll(async () => (await fillState(page)).need.map((n) => `${n.label}:${n.reason}`)).not.toContain("Preferred Contact Method:didnt_stick");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await page.evaluate(() => window.__formData().personalInfo.preferredContactMethod ?? "")).toBe("");
   await page.close();
 });
 
