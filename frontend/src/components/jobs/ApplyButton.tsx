@@ -140,9 +140,12 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
         sjId = sj.id;
       }
       await moveStage.mutateAsync({ savedJobId: sjId, stageId: appliedStage.id });
+      // Only once it's marked: if that failed, the quiet "I applied" stays.
+      setPending(false);
+    } catch {
+      /* not marked: "I applied" stays to try again */
     } finally {
       setConfirmOpen(false);
-      setPending(false);
     }
   }
 

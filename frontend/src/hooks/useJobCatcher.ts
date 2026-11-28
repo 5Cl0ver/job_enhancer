@@ -18,6 +18,8 @@ export interface JobCatcherConnection {
   id: string;
   browser: string | null;
   version: string | null;
+  /** Which Job Catcher holds it, once that one said hello (spec 041). */
+  install_id?: string | null;
   created_at: string;
   last_used_at: string | null;
 }

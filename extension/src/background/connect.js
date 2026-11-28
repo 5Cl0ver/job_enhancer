@@ -16,25 +16,34 @@
 //
 // A sleeping server (Render's cold start) can take a minute to answer the
 // first press. Chrome stops a worker whose fetch waits 30 s, which used to
-// lose that first press with no word: so each try gives up before 30 s
-// (`fetchFn`), the worker stays busy meanwhile, and the panel asks again if
-// the worker was stopped anyway (spec 041).
+// lose that first press with no word (spec 041). So the server is woken
+// first with a harmless GET that may be retried (`wake`), and only then is
+// the Connect started, ONCE: a retried start would leave extra waiting
+// requests and count against the hourly limit. Each fetch gives up before
+// 30 s, the worker stays busy meanwhile, and the panel asks again if the
+// worker was stopped anyway.
 
 const KEY = "je_connect";
 const ALARM = "je-connect";
 const POLL_MS = 2000;
+
+/** Said by Job Catcher and its panel alike. */
+export const UNREACHABLE = "Couldn't reach Job Enhancer. It may be waking up. Press Connect again in a minute.";
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /**
  * `onConnected(token, email)` stores the pass and refreshes the panel.
- * `fetchFn`: the worker's fetch that waits out a sleeping server (wakeFetch).
+ * `fetchFn`: one try, never repeated (the server's answers count once).
+ * `wake`: wakes a sleeping server, retrying a harmless GET; throws when it
+ * can't be reached.
  */
 export function createConnect({
   cfg,
   onConnected,
   fetchFn = fetch,
+  wake = () => fetchFn(`${cfg.API_BASE}/health`),
   openTab = (url) => chrome.tabs.create({ url }),
   notify = () => chrome.runtime.sendMessage({ type: "connectChanged" }).catch(() => {}),
 }) {
@@ -78,9 +87,10 @@ export function createConnect({
     const proofHash = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof)));
     let res;
     try {
+      await wake();
       res = await post("/v1/extension/connect/start", { proof_hash: proofHash });
     } catch {
-      return { ok: false, error: "Couldn't reach Job Enhancer. It may be waking up; try again in a minute." };
+      return { ok: false, error: UNREACHABLE };
     }
     if (res.status === 429) return { ok: false, error: "Too many tries. Wait a few minutes, then try again." };
     if (!res.ok) return { ok: false, error: "Couldn't start connecting. Try again." };

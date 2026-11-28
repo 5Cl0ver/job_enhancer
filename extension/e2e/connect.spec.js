@@ -237,41 +237,93 @@ test("a dead refresh token is forgotten instead of retried forever", async () =>
   await panel.close();
 });
 
+// Spec 041: the app's page asks this browser's Job Catcher which it is. The
+// answer names its install (not a secret) so the app never asks to
+// disconnect this browser's own connection.
+test("the app asks which Job Catcher is here: version, browser and its install id", async () => {
+  const page = await ext.context.newPage();
+  await page.goto(`${api.url}/connect?code=ZZZZ-ZZZZ`);
+  const reply = await page.evaluate(
+    (id) => new Promise((resolve) => chrome.runtime.sendMessage(id, { type: "version" }, (r) => resolve(r))),
+    ext.extensionId,
+  );
+  const { version } = JSON.parse(readFileSync(new URL("../manifest.json", import.meta.url), "utf8"));
+  const { je_install_id } = await ext.worker.evaluate(() => chrome.storage.local.get("je_install_id"));
+  expect(reply.version).toBe(version);
+  expect(typeof reply.browser).toBe("string");
+  expect(reply.install_id).toBe(je_install_id);
+  expect(reply.install_id).toMatch(/^[\w-]{1,64}$/);
+  await page.close();
+});
+
 // Report cd777a4f (spec 041): the first press while the server was asleep spun,
 // then went quiet; the second worked. Chrome stops a worker whose fetch waits
-// 30 s, so the panel's question went unanswered. Now the panel says it's
-// waking the server, and asks again when the worker was stopped. (Last in this
-// file: it stops the worker the other tests hold.)
-test("a first press on a sleeping server: the worker is stopped, the panel asks again and connects", async () => {
-  let starts = 0;
-  api.override("/v1/extension/connect/start", async (b) => {
-    starts++;
-    if (starts === 1) {
-      // A cold start: no answer for a long time.
-      await new Promise((r) => setTimeout(r, 20_000));
-      return { status: 503, body: { detail: "waking" } };
-    }
+// 30 s, so the panel's question went unanswered. Now Job Catcher wakes the
+// server with a GET first (retried) and starts the Connect ONCE; the panel
+// says it's waking the server, and asks again when the worker was stopped.
+// (Last in this file: the second test stops the worker the others hold.)
+function countStarts() {
+  const starts = [];
+  api.override("/v1/extension/connect/start", (b) => {
+    starts.push(Date.now());
     api.state.connect = {
       code: "K7QM-3XPD",
-      pollToken: `poll-${starts}-${"p".repeat(20)}`,
+      pollToken: `poll-${starts.length}-${"p".repeat(20)}`,
       proofHash: String(b?.proof_hash || ""),
       status: "pending",
     };
     return { body: { code: "K7QM-3XPD", poll_token: api.state.connect.pollToken, expires_in: 300 } };
   });
+  return starts;
+}
+
+test("a sleeping server: a stuck wake-up try gives up before 30 s and is tried again; the Connect starts once", async () => {
+  test.setTimeout(90_000);
+  const starts = countStarts();
+  const wakes = [];
+  api.override("/health", async () => {
+    wakes.push(Date.now());
+    // The first try hangs past Chrome's 30 s limit, as a cold start does.
+    if (wakes.length === 1) await new Promise((r) => setTimeout(r, 40_000));
+    return { body: { status: "ok" } };
+  });
   const { panel } = await openPanel();
   await panel.getByRole("button", { name: "Connect to Job Enhancer" }).click();
   await expect(panel.getByText("Waking up Job Enhancer. This can take a minute…")).toBeVisible({ timeout: 8_000 });
-  await expect.poll(() => starts).toBe(1);
+  await expect(panel.getByLabel("Code K7QM-3XPD")).toBeVisible({ timeout: 45_000 });
+  // Given up at 25 s (before Chrome's 30 s), tried again: never a stopped worker.
+  expect(wakes.length).toBe(2);
+  expect(wakes[1] - wakes[0]).toBeGreaterThanOrEqual(24_000);
+  expect(wakes[1] - wakes[0]).toBeLessThan(30_000);
+  expect(starts).toHaveLength(1);
+  await expect(panel.getByRole("navigation")).toBeVisible({ timeout: 15_000 });
+  for (const p of ext.context.pages()) if (p.url().includes("/connect?code=")) await p.close();
+  await panel.close();
+});
+
+test("a first press on a sleeping server: the worker is stopped, the panel asks again and connects", async () => {
+  const starts = countStarts();
+  let wakes = 0;
+  api.override("/health", async () => {
+    wakes++;
+    // A cold start: no answer for a long time.
+    if (wakes === 1) await new Promise((r) => setTimeout(r, 20_000));
+    return { body: { status: "ok" } };
+  });
+  const { panel } = await openPanel();
+  await panel.getByRole("button", { name: "Connect to Job Enhancer" }).click();
+  await expect(panel.getByText("Waking up Job Enhancer. This can take a minute…")).toBeVisible({ timeout: 8_000 });
+  await expect.poll(() => wakes).toBe(1);
 
   // Chrome stops the waiting worker (what a 30 s fetch does).
   const cdp = await ext.context.newCDPSession(panel);
   await cdp.send("ServiceWorker.enable");
   await cdp.send("ServiceWorker.stopAllWorkers");
 
-  // No quiet idle: the panel asked again, the code shows, and it connects.
+  // No quiet idle: the panel asked again, the code shows, and it connects,
+  // with one Connect started on the server.
   await expect(panel.getByLabel("Code K7QM-3XPD")).toBeVisible({ timeout: 15_000 });
-  expect(starts).toBe(2);
+  expect(starts).toHaveLength(1);
   await expect(panel.getByRole("navigation")).toBeVisible({ timeout: 15_000 });
   for (const p of ext.context.pages()) if (p.url().includes("/connect?code=")) await p.close();
   await panel.close();

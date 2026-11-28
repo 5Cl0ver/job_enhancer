@@ -141,14 +141,27 @@ async function storePass(token, email) {
     je_expires: Math.floor(Date.now() / 1000) + TEN_YEARS,
     je_email: email,
   });
-  // Another account's copy must never fill this one's forms.
-  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
+  // Another account's copy must never fill this one's forms: if it can't be
+  // cleared, the pass isn't kept either (Connect then says it failed).
+  try {
+    if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
+  } catch (e) {
+    await chrome.storage.local.remove(["je_token", "je_expires", "je_email"]).catch(() => {});
+    throw e;
+  }
   autofill.refresh();
   hello(true).catch(() => {});
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
 }
 
-const connect = createConnect({ cfg, onConnected: storePass, fetchFn: (url, opts) => wakeFetch(url, opts, 25_000) });
+// Connect (spec 041): wake the server with a GET that may be retried, then
+// each Connect call once, under Chrome's 30 s fetch limit.
+const connect = createConnect({
+  cfg,
+  onConnected: storePass,
+  fetchFn: (url, opts) => fetchWithTimeout(url, opts, 25_000),
+  wake: () => wakeFetch(`${cfg.API_BASE}/health`, {}, 25_000),
+});
 
 // Only the app's /connect page may ask (externally_connectable lists only the
 // app's address), and only gets the proof for the code we're waiting on.
@@ -156,9 +169,15 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
   // The app asks which Job Catcher is in this browser (spec 040): only the
   // app's own address can ask (externally_connectable), and it's told only
   // the version and the browser's name.
+  // Its install id too (spec 041), not a secret: it tells this browser's own
+  // connection from an old copy's, so the app never asks to disconnect it.
   if (msg?.type === "version") {
-    sendResponse({ version: chrome.runtime.getManifest().version, browser: browserName() });
-    return false;
+    const version = chrome.runtime.getManifest().version;
+    installId().then(
+      (install_id) => sendResponse({ version, browser: browserName(), install_id }),
+      () => sendResponse({ version, browser: browserName() }),
+    );
+    return true;
   }
   connect.proofFor(msg, sender).then(sendResponse, () => sendResponse({}));
   return true;
@@ -1327,8 +1346,8 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   }
 }
 
-// `timeoutMs`: each try's limit. Connect uses 25 s: Chrome stops a worker
-// whose fetch waits 30 s, losing the press (spec 041).
+// `timeoutMs`: each try's limit. Connect's wake-up uses 25 s: Chrome stops
+// a worker whose fetch waits 30 s, losing the press (spec 041).
 async function wakeFetch(url, options, timeoutMs = 30000) {
   let lastErr;
   for (let attempt = 0; attempt <= _WAKE_BACKOFF_MS.length; attempt++) {

@@ -40,7 +40,10 @@ export function descriptionFrom(doc) {
     /about the job/i.test(clean(e.textContent)),
   );
   if (!h) return "";
-  const scope = h.closest("section") || h.parentElement?.parentElement || doc.body;
+  // `doc` may be one pane (an element): never read past it.
+  const inside = (e) => e && (doc.contains ? doc.contains(e) : true);
+  const near = [h.closest("section"), h.parentElement?.parentElement].find(inside);
+  const scope = near || doc.body || doc;
   const full = clean(scope.textContent || "");
   const idx = full.search(/about the job/i);
   let desc = (idx >= 0 ? full.slice(idx) : full).replace(/^about the job\s*/i, "");
@@ -50,7 +53,7 @@ export function descriptionFrom(doc) {
   return desc.slice(0, 12000);
 }
 
-// A results heading ("641 Platform Engineer Jobs in Springfield") is a list, never a job.
+// A results heading ("312 Platform Engineer Jobs in Fernwick") is a list, never a job.
 const SEARCH_HEADING = /^\d[\d,]*\+?\s.*\bjobs\b/i;
 
 /**
@@ -69,17 +72,38 @@ export function selectedJobId(url) {
   return /^\d{6,}$/.test(id) ? id : null;
 }
 
+/** A link to this job's own page: /jobs/view/<id>/ or /jobs/view/<title-at-company>-<id>?…, never a longer id. */
+export const viewLink = (id) => new RegExp(`/jobs/view/(?:[^/?#]*-)?${id}(?:[/?#]|$)`);
+const linksTo = (root, id) => {
+  const re = viewLink(id);
+  return [...root.querySelectorAll('a[href*="/jobs/view/"]')].filter((a) => re.test(a.getAttribute("href") || ""));
+};
+
 /**
  * A list page's details pane: the selected job's title is a link to its own
- * /jobs/view/<id>/ inside a heading. The result cards link there too, but sit
- * in the list's <li>s — so a heading outside the list wins, then any link
- * outside the list. Returns the title link, or null.
+ * page. The result cards link there too, but sit in the list's <li>s — so a
+ * link in a heading outside the list wins, then any link outside the list.
+ * Returns the title link, or null (the pane shows another job, or none yet).
  */
 function paneTitleLink(doc, id) {
-  const links = [...doc.querySelectorAll(`a[href*="/jobs/view/${id}"]`)];
-  const outside = links.filter((a) => !a.closest("li") && clean(a.textContent));
+  const outside = linksTo(doc, id).filter((a) => !a.closest("li") && clean(a.textContent));
   return outside.find((a) => a.closest("h1, h2, h3")) || outside[0] || null;
 }
+
+/**
+ * The nearest box around the title link that passes `test`, never one so wide
+ * it holds the results list (its card for this same job). Null if none.
+ */
+function around(link, id, test) {
+  let box = link.parentElement;
+  for (let i = 0; i < 12 && box; i++, box = box.parentElement) {
+    if (linksTo(box, id).some((a) => a.closest("li"))) return null;
+    if (test(box)) return box;
+  }
+  return null;
+}
+const ABOUT = (box) => [...box.querySelectorAll("h1, h2, h3")].some((h) => /about the job/i.test(clean(h.textContent)));
+const COMPANY = (box) => !!box.querySelector('a[href*="/company/"]');
 
 export function extractLinkedIn(doc, url) {
   const id = selectedJobId(url);
@@ -108,27 +132,32 @@ export function extractLinkedIn(doc, url) {
 
 /**
  * A search / collections page: the tab's <title> and <h1> describe the RESULTS
- * ("641 Platform Engineer Jobs in Springfield"), so read the open posting's details pane
- * instead, and save its own /jobs/view/ address rather than the search's.
- * Nothing found means nothing (the user fills it in) — never the heading.
+ * ("312 Platform Engineer Jobs in Fernwick"), so read the open posting's
+ * details pane instead, and save its own /jobs/view/ address rather than the
+ * search's. Everything comes from that pane: when it shows another job (or
+ * hasn't loaded), nothing is read — never the heading, never another job's
+ * text under this job's address. The user fills in what's missing.
  */
 function extractSelected(doc, id) {
+  const url = `https://www.linkedin.com/jobs/view/${id}/`;
   const link = paneTitleLink(doc, id);
-  let title = clean(link?.textContent || "").replace(/\s+with verification$/i, "");
+  if (!link) return { title: "", company: "", location: "", description: "", is_remote: false, url };
+  let title = clean(link.textContent).replace(/\s+with verification$/i, "");
   if (SEARCH_HEADING.test(title)) title = "";
-  // The pane: the nearest box around the title that also holds the company link.
-  let pane = link;
-  for (let i = 0; i < 8 && pane && !pane.querySelector('a[href*="/company/"]'); i++) pane = pane.parentElement;
-  const org = pane?.querySelector('a[href*="/company/"]') || null;
+  // The top card: the nearest box around the title that holds the company link.
+  const top = around(link, id, COMPANY);
+  const org = top?.querySelector('a[href*="/company/"]') || null;
   const company = clean(org?.textContent || "");
-  const location = locationNear(org, company);
+  const location = top ? placeIn(top, company) : "";
+  // The pane: the nearest box around the title holding "About the job".
+  const pane = around(link, id, ABOUT);
   return {
     title,
     company,
     location,
-    description: link ? descriptionFrom(doc) : "",
+    description: pane ? descriptionFrom(pane) : "",
     is_remote: looksRemote(location, title),
-    url: `https://www.linkedin.com/jobs/view/${id}/`,
+    url,
   };
 }
 
@@ -138,9 +167,29 @@ function extractSelected(doc, id) {
  * needs title + company, so a miss here is harmless.
  */
 function locationNear(org, company) {
-  let location = "";
   let box = org;
   for (let i = 0; i < 4 && box; i++) box = box.parentElement;
+  return cityIn(box, company);
+}
+
+/**
+ * A list page's top card: the first line that starts with "City, ST"
+ * ("Fernwick, QX · 1 day ago"), read element by element so the title next to
+ * it ("Site Reliability Engineer") is never taken for part of the place.
+ */
+function placeIn(top, company) {
+  for (const el of top.querySelectorAll("*")) {
+    let t = clean(el.textContent);
+    if (company) t = clean(t.split(company).join(" "));
+    const m = /^([A-Z][A-Za-z.'-]+(?:\s[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/.exec(t);
+    if (m) return m[1];
+  }
+  return "";
+}
+
+/** The first "City, ST" in a box's text, after dropping the company's name. */
+function cityIn(box, company) {
+  let location = "";
   // Drop the company name first so "Initech, Inc." can't be read as the location.
   let near = clean(box?.textContent || "");
   if (company) near = near.split(company).join(" ");

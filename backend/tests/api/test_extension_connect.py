@@ -337,6 +337,26 @@ async def test_hello_records_the_version_and_the_update_note(
 
 
 @pytest.mark.asyncio
+async def test_a_connection_says_which_job_catcher_holds_it(
+    client: AsyncClient, anon_client: AsyncClient
+):
+    """Spec 041: the app tells this browser's own connection from an old copy."""
+    token = await _connect(client)
+    listed = (await client.get("/v1/extension/tokens")).json()
+    assert listed[0]["install_id"] is None  # not tied until its hello
+    body = {
+        "install_id": "install-here-1",
+        "version": "0.51.0",
+        "browser": "Chrome 157 (Windows)",
+    }
+    r = await _with_pass(anon_client, token, "POST", "/v1/extension/hello", json=body)
+    assert r.status_code == 200, r.text
+    listed = (await client.get("/v1/extension/tokens")).json()
+    assert listed[0]["install_id"] == "install-here-1"
+    assert listed[0]["version"] == "0.51.0"
+
+
+@pytest.mark.asyncio
 async def test_hello_tells_the_owners_job_catcher_it_is_the_owners(
     admin_client: AsyncClient,
 ):

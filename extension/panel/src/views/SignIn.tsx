@@ -79,7 +79,8 @@ export function SignIn() {
     setStarting(false);
     setWaking(false);
     if (res?.ok) setConnect({ state: "waiting", code: res.code, deadline: res.deadline });
-    else setError(res?.error || "Couldn't reach Job Enhancer. It may be waking up; press Connect again in a minute.");
+    // The same words as Job Catcher's own (UNREACHABLE in background/connect.js).
+    else setError(res?.error || "Couldn't reach Job Enhancer. It may be waking up. Press Connect again in a minute.");
   }
 
   async function cancel() {

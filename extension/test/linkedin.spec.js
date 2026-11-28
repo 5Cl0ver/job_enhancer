@@ -11,6 +11,7 @@ import {
   extractLinkedIn,
   selectedJobId,
   titleFromDocTitle,
+  viewLink,
 } from "../src/extract/linkedin.js";
 import { extractJob } from "../src/extract/index.js";
 import { extractJobFromPage } from "../panel/src/lib/extractPage.js";
@@ -67,13 +68,13 @@ describe("extractLinkedIn — stable against randomized classes", () => {
 // A search / collections page names the open job only in its details pane:
 // the tab title and first <h1> are the results heading (report b3d72ca8).
 describe("extractLinkedIn — a search page's selected job", () => {
-  const SEARCH = "https://www.linkedin.com/jobs/search/?currentJobId=4200000002&keywords=platform&location=Springfield";
+  const SEARCH = "https://www.linkedin.com/jobs/search/?currentJobId=4200000002&keywords=platform&location=Fernwick";
 
   it("reads the details pane, not the results heading", () => {
     const job = extractJob(docFrom("linkedin-search.html"), SEARCH);
     expect(job.title).toBe("Site Reliability Engineer");
     expect(job.company).toBe("Vellacor Robotics");
-    expect(job.location).toBe("Springfield, OR");
+    expect(job.location).toBe("Fernwick, QX");
     expect(job.description).toContain("robot fleet");
   });
 
@@ -87,12 +88,26 @@ describe("extractLinkedIn — a search page's selected job", () => {
     expect(extractJob(docFrom("linkedin-search.html"), url).title).toBe("Site Reliability Engineer");
   });
 
+  it("a title link outside any heading (as on LinkedIn's signed-out pane) still counts", () => {
+    const doc = docFrom("linkedin-search.html");
+    const h1 = doc.querySelector("._t24");
+    h1.replaceWith(...h1.childNodes);
+    expect(extractJob(doc, SEARCH).title).toBe("Site Reliability Engineer");
+  });
+
+  it("the pane shows another job: nothing of it is read under this job's address", () => {
+    // The open job is …01 (its card is in the list); the pane still shows …02.
+    const url = "https://www.linkedin.com/jobs/search/?currentJobId=4200000001";
+    const job = extractJob(docFrom("linkedin-search.html"), url);
+    expect(job).toMatchObject({ title: "", company: "", location: "", description: "" });
+    expect(job.url).toBe("https://www.linkedin.com/jobs/view/4200000001/");
+  });
+
   it("never saves the results heading when the pane can't be read", () => {
-    // The open job (…09) has no pane on the page: nothing, not the heading.
     const url = "https://www.linkedin.com/jobs/search/?currentJobId=4200000009";
     const job = extractJob(docFrom("linkedin-search.html"), url);
     expect(job.title).toBe("");
-    expect(job.title).not.toMatch(/jobs in/i);
+    expect(job.description).toBe("");
   });
 
   it("drops a results heading on a page with no selected job", () => {
@@ -104,6 +119,14 @@ describe("extractLinkedIn — a search page's selected job", () => {
     expect(selectedJobId("https://www.linkedin.com/jobs/search/?currentJobId=4200000002")).toBe("4200000002");
     expect(selectedJobId("https://www.linkedin.com/jobs/view/4200000002/?currentJobId=4200000002")).toBeNull();
     expect(selectedJobId("https://www.linkedin.com/jobs/search/?currentJobId=abc")).toBeNull();
+  });
+
+  it("a job's link: plain or with a title slug, never a longer id", () => {
+    const re = viewLink("4200000002");
+    expect(re.test("/jobs/view/4200000002/")).toBe(true);
+    expect(re.test("https://www.linkedin.com/jobs/view/site-reliability-engineer-at-vellacor-robotics-4200000002?trk=x")).toBe(true);
+    expect(re.test("/jobs/view/42000000021/")).toBe(false);
+    expect(re.test("/jobs/view/14200000002/")).toBe(false);
   });
 });
 
@@ -126,13 +149,20 @@ describe("extractJobFromPage — a LinkedIn search page", () => {
     const job = onPage("https://www.linkedin.com/jobs/search/?currentJobId=4200000002", extractJobFromPage);
     expect(job.title).toBe("Site Reliability Engineer");
     expect(job.company).toBe("Vellacor Robotics");
+    expect(job.location).toBe("Fernwick, QX");
+    expect(job.description).toContain("robot fleet");
     expect(job.url).toBe("https://www.linkedin.com/jobs/view/4200000002/");
   });
 
-  it("leaves the title empty rather than the results heading", () => {
-    const job = onPage("https://www.linkedin.com/jobs/search/?currentJobId=4200000009", extractJobFromPage);
+  it("the pane shows another job: no title, place or description from it", () => {
+    const job = onPage("https://www.linkedin.com/jobs/search/?currentJobId=4200000001", extractJobFromPage);
     expect(job.title).toBe("");
-    const none = onPage("https://www.linkedin.com/jobs/search/?keywords=platform", extractJobFromPage);
-    expect(none.title).not.toMatch(/jobs in/i);
+    expect(job.location).toBe("");
+    expect(job.description).toBe("");
+    const none = onPage("https://www.linkedin.com/jobs/search/?currentJobId=4200000009", extractJobFromPage);
+    expect(none.title).toBe("");
+    expect(none.description).toBe("");
+    const nothing = onPage("https://www.linkedin.com/jobs/search/?keywords=platform", extractJobFromPage);
+    expect(nothing.title).not.toMatch(/jobs in/i);
   });
 });

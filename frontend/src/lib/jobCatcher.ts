@@ -57,6 +57,8 @@ export function askProof(code: string, timeoutMs = 3000): Promise<string | null>
 export interface HereJobCatcher {
   version: string;
   browser: string;
+  /** Which Job Catcher it is (not a secret; from 0.52.0, spec 041). */
+  install_id?: string;
 }
 
 /**
@@ -72,9 +74,14 @@ export function askHere(timeoutMs = 1500): Promise<HereJobCatcher | null> {
       rt.sendMessage(JOB_CATCHER_ID, { type: "version" }, (reply) => {
         clearTimeout(timer);
         if (rt.lastError) return resolve(null);
-        const r = (reply ?? {}) as { version?: unknown; browser?: unknown };
+        const r = (reply ?? {}) as { version?: unknown; browser?: unknown; install_id?: unknown };
         const ok = typeof r.version === "string" && /^\d+(\.\d+){1,3}$/.test(r.version);
-        resolve(ok ? { version: r.version as string, browser: typeof r.browser === "string" ? r.browser.slice(0, 64) : "" } : null);
+        const id = typeof r.install_id === "string" && /^[\w-]{1,64}$/.test(r.install_id) ? r.install_id : undefined;
+        resolve(
+          ok
+            ? { version: r.version as string, browser: typeof r.browser === "string" ? r.browser.slice(0, 64) : "", ...(id ? { install_id: id } : {}) }
+            : null,
+        );
       });
     } catch {
       clearTimeout(timer);
@@ -108,6 +115,28 @@ const brandOf = (browser?: string | null) => browserLabel(browser).replace(/\s*\
 
 type Install = { install_id?: string; version: string; browser: string | null; last_seen_at: string };
 
+/** A copy still in use signs in at least daily (a pass is marked used every 15 minutes). */
+const IN_USE_MS = 24 * 3600 * 1000;
+
+/**
+ * A connection that looks like an older copy of Job Catcher than the one in
+ * this browser (spec 041): another install (its id differs from this
+ * browser's), on a browser and computer that look the same, older, and not
+ * used in the last day. Never this browser's own connection (same id), never
+ * one not tied to a copy yet, never one still in use (another computer or
+ * Chrome profile can look the same). Only a hint: the app says "if you
+ * removed it".
+ */
+export function olderCopy(
+  row: { install_id?: string | null; version: string | null; browser: string | null; last_used_at?: string | null },
+  here: HereJobCatcher | null | undefined,
+  now = Date.now(),
+): boolean {
+  if (!here?.install_id || !row.install_id || row.install_id === here.install_id) return false;
+  if (row.last_used_at && now - new Date(row.last_used_at).getTime() < IN_USE_MS) return false;
+  return isOlder(row.version, here.version) && sameComputer(row, here);
+}
+
 /**
  * The same browser on the same computer ("Chrome 156 (Windows)" and "Chrome
  * 157 (Windows)"): a reinstall there replaces the old copy. A copy that
@@ -140,9 +169,10 @@ export function outdatedJobCatcher(
 ): OutdatedJobCatcher | null {
   if (!latest) return null;
   const all: Install[] = [
-    ...(installs ?? []),
+    // This browser's own row is what it says now, not what it said last.
+    ...(installs ?? []).filter((i) => !here?.install_id || i.install_id !== here.install_id),
     ...(here
-      ? [{ version: here.version, browser: here.browser || null, last_seen_at: new Date(now).toISOString() }]
+      ? [{ install_id: here.install_id, version: here.version, browser: here.browser || null, last_seen_at: new Date(now).toISOString() }]
       : []),
   ];
   if (!all.length) return null;

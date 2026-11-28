@@ -254,6 +254,17 @@ describe("Did you apply? only once you're done (spec 040)", () => {
     expect(await screen.findByText("Did you apply?")).toBeInTheDocument();
   });
 
+  it("a move to Applied that fails keeps the quiet I applied", async () => {
+    post.mockRejectedValue(new Error("offline"));
+    wrap(<ApplyButton job={JOB} />);
+    await userEvent.click(screen.getByRole("link", { name: /Apply Now/ }));
+    await act(async () => vi.advanceTimersByTime(11_000));
+    tab.closed = true;
+    await act(async () => vi.advanceTimersByTime(2000));
+    await userEvent.click(await screen.findByRole("button", { name: /Yes — mark as Applied/ }));
+    expect(await screen.findByRole("button", { name: "I applied" })).toBeInTheDocument();
+  });
+
   it("no quiet I applied where Applied is one tap away", async () => {
     wrap(<ApplyButton job={JOB} showApplied={false} />);
     await userEvent.click(screen.getByRole("link", { name: /Apply Now/ }));

@@ -219,6 +219,9 @@ class TokenOut(BaseModel):
     id: uuid.UUID
     browser: str | None
     version: str | None
+    # Which Job Catcher holds it, once that one said hello (not a secret: the
+    # app tells "this browser's own connection" from an old copy by it).
+    install_id: str | None = None
     created_at: datetime
     last_used_at: datetime | None
 
@@ -234,6 +237,7 @@ async def list_tokens(
             id=t.id,
             browser=t.browser,
             version=versions.get(t.install_id or ""),
+            install_id=t.install_id,
             created_at=t.created_at,
             last_used_at=t.last_used_at,
         )

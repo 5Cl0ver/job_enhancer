@@ -3,7 +3,8 @@
 // idle "Connect" button between the code and being signed in; and a pass that
 // can't be stored ends in "failed", which the panel says, not in silence.
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { createConnect } from "../src/background/connect.js";
+import { readFileSync } from "node:fs";
+import { createConnect, UNREACHABLE } from "../src/background/connect.js";
 
 let session;
 beforeEach(() => {
@@ -72,18 +73,43 @@ describe("Connect's last step", () => {
     expect(session.je_connect).toEqual({ state: "failed" });
   });
 
-  it("says when the server can't be reached instead of going quiet", async () => {
+  it("wakes the server with a GET first, then starts the Connect once", async () => {
+    const calls = [];
+    const wake = vi.fn(async () => calls.push("wake"));
     const connect = createConnect({
       cfg: { API_BASE: "https://api.test", APP_URL: "https://app.test" },
-      fetchFn: async () => {
+      // The start fails once on the network: it must NOT be sent again (a
+      // retried start leaves extra waiting requests and counts twice).
+      fetchFn: async (url, opts) => {
+        calls.push(`${opts?.method || "GET"} ${url.replace("https://api.test", "")}`);
         throw new Error("aborted");
       },
+      wake,
       openTab: () => {},
       notify: () => {},
       onConnected: async () => {},
     });
     const res = await connect.start();
-    expect(res.ok).toBe(false);
-    expect(res.error).toMatch(/waking up/i);
+    expect(calls).toEqual(["wake", "POST /v1/extension/connect/start"]);
+    expect(res).toEqual({ ok: false, error: UNREACHABLE });
+  });
+
+  it("a server that never wakes: no Connect is started, and it says so", async () => {
+    const fetchFn = vi.fn();
+    const connect = createConnect({
+      cfg: { API_BASE: "https://api.test", APP_URL: "https://app.test" },
+      fetchFn,
+      wake: async () => {
+        throw new Error("unreachable");
+      },
+      openTab: () => {},
+      notify: () => {},
+      onConnected: async () => {},
+    });
+    expect(await connect.start()).toEqual({ ok: false, error: UNREACHABLE });
+    expect(fetchFn).not.toHaveBeenCalled();
+    // The panel says the same words when it gets no answer at all.
+    const panel = readFileSync(new URL("../panel/src/views/SignIn.tsx", import.meta.url), "utf8");
+    expect(panel).toContain(UNREACHABLE);
   });
 });

@@ -369,6 +369,8 @@ export async function startFakeApi() {
       return { body: { latest: state.latest, update_available: false, is_owner: state.isOwner } };
     },
     "DELETE /v1/extension/tokens/current": () => ({ status: 204 }),
+    // Job Catcher wakes a sleeping server with this before a Connect (spec 041).
+    "GET /health": () => ({ body: { status: "ok" } }),
     "GET /v1/extension/latest": () => ({
       body: { version: state.latest, notes: "", published_at: null, sha256: null, download_url: "https://example.test/job-catcher.zip" },
     }),
