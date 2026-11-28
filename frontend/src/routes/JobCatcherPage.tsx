@@ -8,7 +8,7 @@ import {
   useJobCatcherRelease,
   type JobCatcherConnection,
 } from "@/hooks/useJobCatcher";
-import { DOWNLOAD_URL, RECENT_MS, isOlder, outdatedJobCatcher } from "@/lib/jobCatcher";
+import { DOWNLOAD_URL, RECENT_MS, isOlder, olderCopy, outdatedJobCatcher, type HereJobCatcher } from "@/lib/jobCatcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -161,12 +161,20 @@ export default function JobCatcherPage() {
         </CardContent>
       </Card>
 
-      {live.length > 0 && <Connections rows={live} latest={latest} />}
+      {live.length > 0 && <Connections rows={live} latest={latest} here={here.data ?? null} />}
     </div>
   );
 }
 
-function Connections({ rows, latest }: { rows: JobCatcherConnection[]; latest: string | null }) {
+function Connections({
+  rows,
+  latest,
+  here,
+}: {
+  rows: JobCatcherConnection[];
+  latest: string | null;
+  here: HereJobCatcher | null;
+}) {
   const disconnect = useDisconnectJobCatcher();
   return (
     <Card>
@@ -176,27 +184,40 @@ function Connections({ rows, latest }: { rows: JobCatcherConnection[]; latest: s
       </CardHeader>
       <CardContent>
         <ul className="divide-y">
-          {rows.map((c) => (
-            <li key={c.id} className="flex items-center gap-3 py-2 text-sm">
-              <div className="min-w-0 flex-1">
-                <p className="font-medium">{c.browser || "Job Catcher"}</p>
-                <p className="text-xs text-muted-foreground">
-                  {c.version ? `Version ${c.version}` : "Version not known yet"}
-                  {isOlder(c.version, latest) ? " · update available" : ""}
-                  {c.last_used_at ? ` · last used ${new Date(c.last_used_at).toLocaleDateString()}` : ""}
-                </p>
-              </div>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={disconnect.isPending}
-                onClick={() => disconnect.mutate(c.id)}
-                aria-label={`Disconnect ${c.browser || "Job Catcher"}`}
-              >
-                Disconnect
-              </Button>
-            </li>
-          ))}
+          {rows.map((c) => {
+            // This browser's own connection: its version is what it says now
+            // (the server's may lag until its hello lands, spec 041).
+            const mine = !!here?.install_id && c.install_id === here.install_id;
+            const version = mine ? here.version : c.version;
+            return (
+              <li key={c.id} className="flex items-center gap-3 py-2 text-sm">
+                <div className="min-w-0 flex-1">
+                  <p className="font-medium">
+                    {c.browser || "Job Catcher"}
+                    {mine && <span className="font-normal text-muted-foreground"> · this browser</span>}
+                  </p>
+                  <p className="text-xs text-muted-foreground">
+                    {version ? `Version ${version}` : "Version not known yet"}
+                    {olderCopy(c, here)
+                      ? " · an older copy. If you removed it, disconnect it."
+                      : isOlder(version, latest)
+                        ? " · update available"
+                        : ""}
+                    {c.last_used_at ? ` · last used ${new Date(c.last_used_at).toLocaleDateString()}` : ""}
+                  </p>
+                </div>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={disconnect.isPending}
+                  onClick={() => disconnect.mutate(c.id)}
+                  aria-label={`Disconnect ${c.browser || "Job Catcher"}`}
+                >
+                  Disconnect
+                </Button>
+              </li>
+            );
+          })}
         </ul>
       </CardContent>
     </Card>

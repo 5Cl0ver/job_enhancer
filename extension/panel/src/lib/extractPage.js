@@ -118,7 +118,43 @@ export function extractJobFromPage() {
   // the things that DON'T change: the <title>, a lone "City, ST" span, and the
   // "About the job" heading. (The generic body-dump below would grab nav + the
   // Premium upsell instead, so we skip it for LinkedIn.)
-  if (isLinkedIn) {
+  // A list page (search, collections): ?currentJobId= names the open job, and
+  // the tab title / first <h1> are the RESULTS heading. Read the details pane:
+  // its title links to the job's own page (/jobs/view/<id>/ or
+  // /jobs/view/<title-at-company>-<id>), outside the result <li>s. Everything
+  // comes from that pane; when it shows another job, nothing is read.
+  const listId = isLinkedIn && !/\/jobs\/view\//.test(location.pathname)
+    ? (/^\d{6,}$/.exec(new URLSearchParams(location.search).get("currentJobId") || "") || [""])[0]
+    : "";
+  // Where the LinkedIn reads below look: the whole page on a job's own page;
+  // on a list page only the open job's top card (place) and pane (description).
+  let liTop = isLinkedIn ? document : null;
+  let liPane = isLinkedIn ? document : null;
+  let liSkip = [];
+  if (listId) {
+    const re = new RegExp(`/jobs/view/(?:[^/?#]*-)?${listId}(?:[/?#]|$)`);
+    const linksIn = (root) =>
+      [...root.querySelectorAll('a[href*="/jobs/view/"]')].filter((a) => re.test(a.getAttribute("href") || ""));
+    const outside = linksIn(document).filter((a) => !a.closest("li") && clean(a.textContent));
+    const link = outside.find((a) => a.closest("h1, h2, h3")) || outside[0];
+    // The nearest box around the title passing `test`, never one holding the
+    // results list (its card for this same job).
+    const around = (test) => {
+      let box = link?.parentElement;
+      for (let i = 0; i < 40 && box; i++, box = box.parentElement) {
+        if (linksIn(box).some((a) => a.closest("li"))) return null;
+        if (test(box)) return box;
+      }
+      return null;
+    };
+    liTop = around((b) => !!b.querySelector('a[href*="/company/"]'));
+    liSkip = [link, liTop?.querySelector('a[href*="/company/"]')].filter(Boolean);
+    liPane = around((b) => [...b.querySelectorAll("h1, h2, h3")].some((h) => /about the job/i.test(clean(h.textContent))));
+    out.title = clean(link?.textContent).replace(/\s+with verification$/i, "");
+    out.company = clean(liTop?.querySelector('a[href*="/company/"]')?.textContent);
+    out.url = `https://www.linkedin.com/jobs/view/${listId}/`;
+  }
+  if (isLinkedIn && !listId) {
     const parts = clean(document.title)
       .split("|")
       .map((p) => clean(p).replace(/^\(\d+\)\s*/, "")) // drop "(3) " unread badge
@@ -127,25 +163,49 @@ export function extractJobFromPage() {
       if (!out.title) out.title = parts[0];
       if (!out.company || out.company === "linkedin") out.company = parts[1];
     }
+  }
+  if (isLinkedIn) {
     // Location: the top card shows it as a standalone "City, ST" span.
     const CITY_ST = /^[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2}$/;
-    for (const el of document.querySelectorAll("span")) {
-      const t = clean(el.textContent);
-      if (CITY_ST.test(t)) {
-        out.location = t;
-        break;
+    if (!listId) {
+      for (const el of document.querySelectorAll("span")) {
+        const t = clean(el.textContent);
+        if (CITY_ST.test(t)) {
+          out.location = t;
+          break;
+        }
       }
+    } else if (liTop) {
+      // A list page: the open job's top card only, piece by piece, never in
+      // the title or company links ("Software Engineer, ML Platform" isn't a
+      // place). A piece that is only a place wins, then one starting a line
+      // with it ("Fernwick, QX · 1 day ago"). Mirrors placeIn() in linkedin.js.
+      const pieces = [];
+      const walk = (node) => {
+        for (const child of node.childNodes) {
+          if (child.nodeType === 3) {
+            const t = clean(child.textContent);
+            if (t) pieces.push(t);
+          } else if (child.nodeType === 1 && !liSkip.includes(child)) walk(child);
+        }
+      };
+      walk(liTop);
+      const FIRST = /^([A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})(?=\s*(?:[·•|(–—-]|$))/;
+      out.location = pieces.find((t) => CITY_ST.test(t)) || pieces.map((t) => FIRST.exec(t)?.[1]).find(Boolean) || "";
     }
     // Description: the real posting is under an "About the job" heading. Rather
     // than walk siblings (fragile — a job may nest an "Overview" sub-heading that
     // ends the walk early), take the surrounding section's text and SLICE from
     // "About the job" onward — that drops the top-card prefix while keeping every
     // sub-section — then trim any trailing LinkedIn sidebar noise.
-    const h = [...document.querySelectorAll("h1, h2, h3")].find((e) =>
-      /about the job/i.test(clean(e.textContent)),
-    );
+    const h = liPane
+      ? [...liPane.querySelectorAll("h1, h2, h3")].find((e) => /about the job/i.test(clean(e.textContent)))
+      : null;
     if (h) {
-      const scope = h.closest("section") || h.parentElement?.parentElement || document.body;
+      // Never wider than the pane.
+      const scope =
+        [h.closest("section"), h.parentElement?.parentElement].find((e) => e && liPane.contains(e)) ||
+        (liPane === document ? document.body : liPane);
       const full = stripHtml(scope.innerHTML);
       const idx = full.search(/about the job/i);
       let desc = (idx >= 0 ? full.slice(idx) : full).replace(/^about the job\s*/i, "");
@@ -156,13 +216,18 @@ export function extractJobFromPage() {
     }
   }
 
-  // 3) Headings / site name fallbacks.
-  if (!out.title)
+  // A results heading ("312 Platform Engineer Jobs in Fernwick") is never a job title.
+  const resultsHeading = (t) => /^\d[\d,]*\+?\s.*\bjobs\b/i.test(t.replace(/^\(\d+\)\s*/, ""));
+  if (resultsHeading(out.title)) out.title = "";
+
+  // 3) Headings / site name fallbacks (never on a LinkedIn list page, whose
+  // headings are the results').
+  if (!out.title && !listId)
     out.title =
-      clean(document.querySelector("h1, .posting-headline h2, h2")?.innerText) ||
-      ogTitle ||
-      clean(document.title);
-  if (!out.company) {
+      [clean(document.querySelector("h1, .posting-headline h2, h2")?.innerText), ogTitle, clean(document.title)].find(
+        (t) => t && !resultsHeading(t),
+      ) || "";
+  if (!out.company && !listId) {
     const hn = location.hostname;
     if (/lever\.co$/.test(hn) || /greenhouse\.io$/.test(hn) || /ashbyhq\.com$/.test(hn)) {
       out.company = clean(location.pathname.split("/").filter(Boolean)[0]);
@@ -187,8 +252,10 @@ export function extractJobFromPage() {
   // skipped on LinkedIn — its noisy full-page text produced false hits (a stray
   // "$100"); better to leave pay blank than wrong.
   const bodyText = document.body?.innerText || "";
-  if (/\bremote\b/i.test(out.title + " " + out.location + " " + bodyText.slice(0, 1500)))
-    out.is_remote = true;
+  // A LinkedIn list page's text is other jobs' cards: only the open job's
+  // own title and place say remote there.
+  const remoteText = listId ? "" : bodyText.slice(0, 1500);
+  if (/\bremote\b/i.test(out.title + " " + out.location + " " + remoteText)) out.is_remote = true;
   if (!out.salary_min && !isLinkedIn && !wdApply) {
     const m = bodyText.match(
       /\$\s?([\d,]{3,})(?:\s?(?:-|–|—|to)\s?\$?\s?([\d,]{3,}))?\s*(per hour|an hour|\/\s?hr|hourly|per year|a year|annually)?/i,

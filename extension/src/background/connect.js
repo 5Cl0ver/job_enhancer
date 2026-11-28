@@ -13,22 +13,37 @@
 //
 // The proof and poll token live in chrome.storage.session (trusted contexts
 // only: never content scripts, never written to disk) and are never logged.
+//
+// A sleeping server (Render's cold start) can take a minute to answer the
+// first press. Chrome stops a worker whose fetch waits 30 s, which used to
+// lose that first press with no word (spec 041). So the server is woken
+// first with a harmless GET that may be retried (`wake`), and only then is
+// the Connect started, ONCE: a retried start would leave extra waiting
+// requests and count against the hourly limit. Each fetch gives up before
+// 30 s, the worker stays busy meanwhile, and the panel asks again if the
+// worker was stopped anyway.
 
 const KEY = "je_connect";
 const ALARM = "je-connect";
 const POLL_MS = 2000;
+
+/** Said by Job Catcher and its panel alike. */
+export const UNREACHABLE = "Couldn't reach Job Enhancer. It may be waking up. Press Connect again in a minute.";
 
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
 const b64url = (bytes) => btoa(String.fromCharCode(...bytes)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 
 /**
  * `onConnected(token, email)` stores the pass and refreshes the panel.
- * `fetchFn`: the worker's fetch that waits out a sleeping server (wakeFetch).
+ * `fetchFn`: one try, never repeated (the server's answers count once).
+ * `wake`: wakes a sleeping server, retrying a harmless GET; throws when it
+ * can't be reached.
  */
 export function createConnect({
   cfg,
   onConnected,
   fetchFn = fetch,
+  wake = () => fetchFn(`${cfg.API_BASE}/health`),
   openTab = (url) => chrome.tabs.create({ url }),
   notify = () => chrome.runtime.sendMessage({ type: "connectChanged" }).catch(() => {}),
 }) {
@@ -44,7 +59,7 @@ export function createConnect({
       body: JSON.stringify(body),
     });
 
-  /** What the panel shows: waiting (with code), expired, cancelled, or idle. */
+  /** What the panel shows: waiting (with code), expired, cancelled, failed, or idle. */
   async function status() {
     const c = await read();
     if (!c) return { state: "idle" };
@@ -57,13 +72,25 @@ export function createConnect({
   }
 
   async function start() {
+    // An extension call every 20 s keeps the worker from being stopped as
+    // idle while it waits on a waking server.
+    const keepAwake = setInterval(() => chrome.runtime.getPlatformInfo?.().catch?.(() => {}), 20_000);
+    try {
+      return await startOnce();
+    } finally {
+      clearInterval(keepAwake);
+    }
+  }
+
+  async function startOnce() {
     const proof = b64url(crypto.getRandomValues(new Uint8Array(32)));
     const proofHash = hex(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(proof)));
     let res;
     try {
+      await wake();
       res = await post("/v1/extension/connect/start", { proof_hash: proofHash });
     } catch {
-      return { ok: false, error: "Couldn't reach Job Enhancer. It may be waking up; try again in a minute." };
+      return { ok: false, error: UNREACHABLE };
     }
     if (res.status === 429) return { ok: false, error: "Too many tries. Wait a few minutes, then try again." };
     if (!res.ok) return { ok: false, error: "Couldn't start connecting. Try again." };
@@ -77,6 +104,8 @@ export function createConnect({
     };
     await write(state);
     chrome.alarms?.create(ALARM, { periodInMinutes: 0.5 });
+    // A panel that lost this answer (reopened, or asked again) still shows the code.
+    notify();
     await openApproval();
     loop();
     return { ok: true, code: d.code, deadline: state.deadline };
@@ -141,8 +170,15 @@ export function createConnect({
     if (!res.ok) return { state: "waiting" };
     const d = await res.json();
     if (d.status === "approved" && typeof d.token === "string" && d.token.startsWith("jcx_")) {
+      // The pass is stored BEFORE the waiting ends, so the panel goes straight
+      // from the code to signed in, never back to an idle Connect button.
+      try {
+        await onConnected(d.token, d.email || "");
+      } catch {
+        await finish({ state: "failed" }); // nothing secret kept
+        return { state: "failed" };
+      }
       await finish(null);
-      await onConnected(d.token, d.email || "");
       return { state: "connected" };
     }
     if (d.status === "pending") return { state: "waiting" };

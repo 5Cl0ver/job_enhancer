@@ -134,6 +134,10 @@ const TEN_YEARS = 10 * 365 * 24 * 3600;
 
 async function storePass(token, email) {
   const { je_email: before } = await chrome.storage.local.get("je_email");
+  // Another account's copy must never fill this one's forms: cleared FIRST,
+  // so a wipe that fails never leaves the new pass stored (Connect then says
+  // it failed).
+  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
   // Owner or not is the app's to say again (the hello below), per account.
   await chrome.storage.local.remove(["je_refresh", "je_is_owner"]);
   await chrome.storage.local.set({
@@ -141,14 +145,28 @@ async function storePass(token, email) {
     je_expires: Math.floor(Date.now() / 1000) + TEN_YEARS,
     je_email: email,
   });
-  // Another account's copy must never fill this one's forms.
-  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
   autofill.refresh();
   hello(true).catch(() => {});
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
 }
 
-const connect = createConnect({ cfg, onConnected: storePass, fetchFn: (url, opts) => wakeFetch(url, opts) });
+// Connect (spec 041): wake the server with a GET that may be retried, then
+// each Connect call once, under Chrome's 30 s fetch limit.
+const connect = createConnect({
+  cfg,
+  onConnected: storePass,
+  fetchFn: (url, opts) => fetchWithTimeout(url, opts, 25_000),
+  wake: () => wakeFetch(`${cfg.API_BASE}/health`, {}, 25_000),
+});
+
+/** A message from the app's own address (APP_URL), like the Connect proof's check. */
+function fromApp(sender) {
+  try {
+    return !!sender?.origin && sender.origin === new URL(cfg.APP_URL).origin;
+  } catch {
+    return false;
+  }
+}
 
 // Only the app's /connect page may ask (externally_connectable lists only the
 // app's address), and only gets the proof for the code we're waiting on.
@@ -156,9 +174,20 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
   // The app asks which Job Catcher is in this browser (spec 040): only the
   // app's own address can ask (externally_connectable), and it's told only
   // the version and the browser's name.
+  // Its install id too (spec 041), not a secret: it tells this browser's own
+  // connection from an old copy's, so the app never asks to disconnect it.
+  // Checked here as well: only the app's own address gets an answer.
   if (msg?.type === "version") {
-    sendResponse({ version: chrome.runtime.getManifest().version, browser: browserName() });
-    return false;
+    if (!fromApp(sender)) {
+      sendResponse({});
+      return false;
+    }
+    const version = chrome.runtime.getManifest().version;
+    installId().then(
+      (install_id) => sendResponse({ version, browser: browserName(), install_id }),
+      () => sendResponse({ version, browser: browserName() }),
+    );
+    return true;
   }
   connect.proofFor(msg, sender).then(sendResponse, () => sendResponse({}));
   return true;
@@ -1327,11 +1356,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 30000) {
   }
 }
 
-async function wakeFetch(url, options) {
+// `timeoutMs`: each try's limit. Connect's wake-up uses 25 s: Chrome stops
+// a worker whose fetch waits 30 s, losing the press (spec 041).
+async function wakeFetch(url, options, timeoutMs = 30000) {
   let lastErr;
   for (let attempt = 0; attempt <= _WAKE_BACKOFF_MS.length; attempt++) {
     try {
-      const res = await fetchWithTimeout(url, options);
+      const res = await fetchWithTimeout(url, options, timeoutMs);
       // 502/503/504 = still waking; anything else (200/401/404/4xx) is a real
       // answer, so return it and stop retrying.
       if (res.status !== 502 && res.status !== 503 && res.status !== 504) return res;
