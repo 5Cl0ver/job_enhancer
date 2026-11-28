@@ -46,6 +46,8 @@ test.beforeAll(async () => {
   api = await startFakeApi();
   ext = await launchExtension({ apiUrl: api.url });
   await ext.context.route(/^https:\/\/jobs\.dayforcehcm\.com\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: DAYFORCE }));
+  // The other saved job's own posting (the tab moves there).
+  await ext.context.route(/^https:\/\/globex\.example\//, (route) => route.fulfill({ status: 200, contentType: "text/html", body: html("Field Technician | Globex", "<h1>Field Technician</h1><p>Globex</p>") }));
 });
 
 test.afterAll(async () => {
@@ -182,9 +184,57 @@ test("a cover-letter box with no letter: Write one writes THIS page's job's lett
   await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
   expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
   expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
+  // This page knows the job has its letter now.
+  await expect(panel.getByText("No cover letter for this job yet")).toHaveCount(0, { timeout: 10000 });
   // Back on the page: Fill again attaches it.
   await panel.getByRole("button", { name: "This page" }).click();
   await panel.getByRole("button", { name: "Fill again" }).click();
   await expect.poll(() => fileName(page, "letter"), { timeout: 15000 }).toBe("Cover letter.pdf");
+  await Promise.all([page.close(), panel.close()]);
+});
+
+/** Write's job, as its picker shows it. */
+const writeJob = (panel) => panel.getByLabel("Job", { exact: true });
+
+test("after Write one, the tab moving to another saved job's page never changes whose letter it is", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await panel.getByRole("button", { name: "Write one" }).click();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  // The tab beside the panel goes to the other job's posting.
+  await page.goto(OTHER_JOB.url);
+  await panel.getByRole("button", { name: "This page" }).click();
+  await expect(panel.getByText("Field Technician").first()).toBeVisible({ timeout: 10000 });
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
+  await panel.getByRole("textbox", { name: "Your cover letter" }).fill("Hi Jordan,\n\nThe role fits.\n\nWren Calloway");
+  await panel.getByRole("button", { name: "Save for this job" }).click();
+  await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write")).toHaveLength(1);
+  expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("a pasted answer from My Claude stays the job's it was pasted for when the tab moves", async () => {
+  await seed([{ ...JOB, cover_letter_id: null }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await panel.getByRole("radio", { name: "My Claude" }).click();
+  await expect(panel.getByText("For IT Support Technician at Acme")).toBeVisible();
+  await panel.getByLabel("Claude's answer").fill("Hi Jordan,\n\nI keep offices running.\n\nWren Calloway");
+  await page.goto(OTHER_JOB.url);
+  await panel.waitForTimeout(1500); // the panel hears of the new page
+  await expect(writeJob(panel)).toHaveValue("L1");
+  await panel.getByRole("button", { name: "Save and make PDF" }).click();
+  await expect(panel.getByText("Saved as this job's cover letter.")).toBeVisible({ timeout: 10000 });
+  expect(api.calls("/v1/saved-jobs/A/cover-letter/write").map((c) => c.body?.text)).toEqual(["Hi Jordan,\n\nI keep offices running.\n\nWren Calloway"]);
+  expect(api.calls("/v1/saved-jobs/B/cover-letter/write")).toEqual([]);
   await Promise.all([page.close(), panel.close()]);
 });

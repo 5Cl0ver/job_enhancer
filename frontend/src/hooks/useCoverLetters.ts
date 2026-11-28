@@ -49,6 +49,9 @@ export function useWriteJobCoverLetter() {
       qc.invalidateQueries({ queryKey: ["cover-letters"] });
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
       qc.invalidateQueries({ queryKey: ["apply-run"] });
+      // Saving again changes the job's own letter in place (spec 041): the
+      // same id, new text, so every copy of it (one letter, a job's list) is old.
+      qc.invalidateQueries({ queryKey: ["documents"] });
     },
   });
 }

@@ -90,22 +90,32 @@ export function Apply({
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
   // The suggested job the user's last press here filled with (spec 040), if
-  // any: with the page's own job, the only job a fill can have used.
+  // any: with the page's own job, the only job a fill can have used. A press
+  // refused, or a fill started elsewhere (the toolbar, Keep filling), used none.
   const [pressedWith, setPressedWith] = React.useState<string | null>(null);
+  const ownFillAt = React.useRef(0);
   React.useEffect(() => setPressedWith(null), [tab.url]);
   const fillJob = match || (pressedWith ? saved.jobs.find((j) => j.id === pressedWith) || null : null);
   async function autofill(withJob: string | null = null) {
     if (!tab.id) return;
     setBusy(true);
     setMoved(false);
+    ownFillAt.current = Date.now();
     setPressedWith(withJob);
     const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { problem?: string } | null;
+    ownFillAt.current = Date.now();
     setBusy(false);
+    if (r?.problem) setPressedWith(null);
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
     refresh();
   }
   // A status that went silent (STUCK_MS) no longer holds the button: press again.
   const st = fill.presence?.status;
+  React.useEffect(() => {
+    if (st?.phase === "filling" && !busy && st.at > ownFillAt.current + 1000) setPressedWith(null);
+  }, [st?.phase, st?.at, busy]);
+  // What to press to fill again: the job's own choice when it's offered.
+  const again = offered && useJob ? useJob : entries.length ? "Fill again" : "Autofill this page";
   const [, wake] = React.useState(0);
   React.useEffect(() => {
     if (st?.phase !== "filling") return;
@@ -191,7 +201,7 @@ export function Apply({
       {needYou.length > 0 && (
         <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
           {needYou.map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
+            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
           ))}
         </Section>
       )}
@@ -839,7 +849,7 @@ const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "wil
  * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
  * it's only a file to upload.
  */
-function NeedRow({ need, letterJob, onLetter }: { need: FillNeed; letterJob?: SavedJob | null; onLetter?: () => void }) {
+function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -865,7 +875,7 @@ function NeedRow({ need, letterJob, onLetter }: { need: FillNeed; letterJob?: Sa
               : letter
                 ? "No cover letter for this job yet"
                 : letterReady
-                  ? "This job's cover letter didn't go in: press Fill again"
+                  ? `This job's cover letter didn't go in: press "${again}"`
                   : need.kind === "file"
                     ? "Upload a file"
                     : WHY[need.reason] || "Needs you"}
