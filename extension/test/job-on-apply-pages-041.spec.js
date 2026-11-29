@@ -203,9 +203,9 @@ describe("which company a letter names, more shapes", () => {
 });
 
 describe("this job's company is named only as a name", () => {
-  it("'general' or 'home' in prose don't name General Motors or The Home Depot", () => {
-    expect(letterProblems("Hi Jordan,\nIn general I fix Acme printers.\nWren", { company: "General Motors", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not General Motors."]);
-    expect(letterProblems("Hi Jordan,\nI work from home on Acme tools.\nWren", { company: "The Home Depot", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not The Home Depot."]);
-    expect(letterProblems("Hi Jordan,\nGeneral Motors, after Acme, is next.\nWren", { company: "General Motors", others: ["Acme Corp"] })).toEqual([]);
+  it("'general' or 'home' in prose don't name General Gadgetry or The Home Harbor Co", () => {
+    expect(letterProblems("Hi Jordan,\nIn general I fix Acme printers.\nWren", { company: "General Gadgetry", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not General Gadgetry."]);
+    expect(letterProblems("Hi Jordan,\nI work from home on Acme tools.\nWren", { company: "The Home Harbor Co", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not The Home Harbor Co."]);
+    expect(letterProblems("Hi Jordan,\nGeneral Gadgetry, after Acme, is next.\nWren", { company: "General Gadgetry", others: ["Acme Corp"] })).toEqual([]);
   });
 });

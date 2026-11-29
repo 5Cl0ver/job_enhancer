@@ -31,7 +31,7 @@ const asName = (text: string, w: string) => {
 /**
  * This job's company is named: its first own word, written as a name, is
  * enough ("Northwind" for Northwind Labs Holdings; never "general" in prose
- * for General Motors).
+ * for General Gadgetry).
  */
 const namesThis = (text: string, company: string) => {
   const first = mainWords(company)[0];
