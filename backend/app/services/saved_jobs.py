@@ -1414,6 +1414,11 @@ async def update_saved_job(
     if updates.get("track_id") is not None:
         # Only one of the user's own resume types (404 otherwise).
         await get_track(db, updates["track_id"], user_id)
+    if updates.get("collection_id") is not None:
+        # Only into one of the user's own collections (404 otherwise).
+        from app.services.collections import get_collection
+
+        await get_collection(db, updates["collection_id"], user_id)
 
     # Track stage changes for follow-up reminders
     if (

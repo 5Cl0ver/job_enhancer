@@ -174,6 +174,42 @@ export function useUpdateSavedJob() {
 }
 
 /**
+ * Move a saved job into a collection (drag onto a folder, or "Move to"; spec
+ * 043). Optimistic: the card leaves a list filtered to its old collection at
+ * once, and comes back if the server says no.
+ */
+export function useMoveToCollection() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, collectionId }: { id: string; collectionId: string | null }) =>
+      api.patch<SavedJob>(`/v1/saved-jobs/${id}`, { collection_id: collectionId }),
+    onMutate: async ({ id, collectionId }) => {
+      await qc.cancelQueries({ queryKey: ["saved-jobs"] });
+      const prev = qc.getQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] });
+      for (const [key, rows] of prev) {
+        if (!rows) continue;
+        const only = (key[1] as { collectionId?: string } | undefined)?.collectionId;
+        qc.setQueryData<SavedJob[]>(
+          key,
+          only && only !== collectionId
+            ? rows.filter((sj) => sj.id !== id)
+            : rows.map((sj) => (sj.id === id ? { ...sj, collection_id: collectionId } : sj)),
+        );
+      }
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      ctx?.prev?.forEach(([key, data]) => qc.setQueryData(key, data));
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["saved-jobs"] });
+      qc.invalidateQueries({ queryKey: ["collections"] });
+      qc.invalidateQueries({ queryKey: ["job-source"] });
+    },
+  });
+}
+
+/**
  * Toggle a saved job's "Applied" status — and undo it if you tapped it by
  * mistake. Sending `applied_at: null` clears it (the API's exclude_unset means
  * an explicit null really does reset the column).

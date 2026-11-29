@@ -371,6 +371,39 @@ async def test_update_and_delete_saved_job(client: AsyncClient, sample_job: JobL
 
 
 @pytest.mark.asyncio
+async def test_move_to_collection_only_into_own(
+    client: AsyncClient, sample_job: JobListing, db_session: AsyncSession
+):
+    """Moving a job (drag onto a collection, spec 043) goes only into one of
+    the user's own collections; another user's collection is a 404."""
+    from app.models.collection import Collection
+    from tests.api.test_scout_tracks import _other_user
+
+    saved = (
+        await client.post(
+            "/v1/saved-jobs/", json={"job_listing_id": str(sample_job.id)}
+        )
+    ).json()
+    mine = (await client.post("/v1/collections/", json={"name": "Dream jobs"})).json()
+    r = await client.patch(
+        f"/v1/saved-jobs/{saved['id']}", json={"collection_id": mine["id"]}
+    )
+    assert r.status_code == 200
+    assert r.json()["collection_id"] == mine["id"]
+
+    other = await _other_user(db_session)
+    theirs = Collection(id=uuid.uuid4(), user_id=other.id, name="Not yours")
+    db_session.add(theirs)
+    await db_session.commit()
+    r = await client.patch(
+        f"/v1/saved-jobs/{saved['id']}", json={"collection_id": str(theirs.id)}
+    )
+    assert r.status_code == 404
+    listed = (await client.get("/v1/saved-jobs/")).json()
+    assert listed[0]["collection_id"] == mine["id"]
+
+
+@pytest.mark.asyncio
 async def test_mark_applied_moves_job_to_applied(client: AsyncClient):
     """Auto-track: submit detected on an ATS page -> saved job moves to Applied."""
     await client.post(
