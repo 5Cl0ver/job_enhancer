@@ -178,3 +178,72 @@ def test_clean_name_keeps_only_a_safe_name():
     assert uploads.clean_name('a<b>"c".pdf', uploads.PDF, "x") == "a b c.pdf"
     # The ending follows what the file IS.
     assert uploads.clean_name("letter.pdf", uploads.DOCX, "x") == "letter.docx"
+
+
+def _bomb() -> bytes:
+    """A small Word-looking file whose document says it unpacks to 25 MB."""
+    import zipfile
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("[Content_Types].xml", "<Types/>")
+        z.writestr("word/document.xml", b"0" * (25 * 1024 * 1024))
+    return out.getvalue()
+
+
+@pytest.mark.asyncio
+async def test_a_word_file_that_unpacks_huge_is_refused_before_its_read(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    bomb = _bomb()
+    assert len(bomb) < 1024 * 1024  # small to send
+    sj = await _job(db_session, test_user)
+    for path in (
+        f"/v1/saved-jobs/{sj.id}/resume/upload",
+        f"/v1/saved-jobs/{sj.id}/cover-letter/upload",
+        "/v1/ai/resumes",
+    ):
+        r = await client.post(path, files={"file": ("cv.docx", bomb, DOCX)})
+        assert r.status_code == 400, (path, r.text)
+        assert "too big" in r.json()["detail"]
+    broken = b"PK\x03\x04" + b"\x00" * 200
+    r = await client.post(
+        f"/v1/saved-jobs/{sj.id}/resume/upload",
+        files={"file": ("cv.docx", broken, DOCX)},
+    )
+    assert r.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_replacing_the_jobs_own_resume_changes_it_in_place(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _job(db_session, test_user)
+    url = f"/v1/saved-jobs/{sj.id}/resume/upload"
+    first = await client.post(
+        url, files={"file": ("a.pdf", _pdf("One"), "application/pdf")}
+    )
+    again = await client.post(
+        url, files={"file": ("b.pdf", _pdf("Two"), "application/pdf")}
+    )
+    assert first.json()["resume_id"] == again.json()["resume_id"]
+    assert again.json()["filename"] == "b.pdf"
+    # A résumé from Settings picked for the job is never changed that way.
+    mine = Resume(
+        user_id=test_user.id,
+        filename="from settings.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=3,
+        file_data=_pdf(),
+        is_active=False,
+    )
+    db_session.add(mine)
+    await db_session.flush()
+    sj.resume_id = mine.id
+    await db_session.commit()
+    third = await client.post(
+        url, files={"file": ("c.pdf", _pdf("Three"), "application/pdf")}
+    )
+    assert third.json()["resume_id"] != str(mine.id)
+    await db_session.refresh(mine)
+    assert mine.filename == "from settings.pdf"

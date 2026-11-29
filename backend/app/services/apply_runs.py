@@ -2648,7 +2648,7 @@ async def _cover_letter_id(db: AsyncSession, run: ApplyRun) -> uuid.UUID | None:
     )
 
 
-async def _cover_letter(db: AsyncSession, run: ApplyRun) -> dict[str, str] | None:
+async def _cover_letter(db: AsyncSession, run: ApplyRun) -> dict | None:
     """The letter that goes with this application, for the app's card."""
     doc = await cover_letters.own_letter(
         db, run.user_id, await _cover_letter_id(db, run)
@@ -2657,7 +2657,9 @@ async def _cover_letter(db: AsyncSession, run: ApplyRun) -> dict[str, str] | Non
         return None
     return {
         "id": str(doc.id),
-        "filename": await cover_letters.file_name(db, run.user_id),
+        # Your own uploaded letter keeps its own name (spec 042).
+        "filename": doc.file_name or await cover_letters.file_name(db, run.user_id),
+        "uploaded": cover_letters.is_file(doc),
     }
 
 

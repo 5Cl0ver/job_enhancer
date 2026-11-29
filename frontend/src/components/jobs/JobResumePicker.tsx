@@ -35,7 +35,9 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
       ? uploadError(upload.error)
       : "";
   return (
-    <section className="flex flex-col gap-2 rounded-lg border p-4 sm:flex-row sm:items-center sm:justify-between">
+    // Text, then its buttons on their own line: with up to four controls the
+    // row never squeezes, in the job pop-up or on a phone (spec 042).
+    <section className="flex flex-col gap-3 rounded-lg border p-4">
       <div className="min-w-0">
         <p className="text-sm font-medium">Résumé for this job</p>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
@@ -44,11 +46,11 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
         </p>
         {failed && <p className="text-xs text-destructive">{failed}</p>}
       </div>
-      <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:flex-nowrap">
+      <div className="flex w-full flex-wrap gap-2">
         {resumes.length > 0 && (
           <select
             aria-label="Résumé for this job"
-            className="h-9 min-w-0 flex-1 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base sm:w-56 sm:flex-none"
+            className="h-9 min-w-0 basis-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base sm:basis-56 sm:flex-none"
             value={chosen}
             disabled={setResume.isPending || upload.isPending}
             onChange={(e) => {

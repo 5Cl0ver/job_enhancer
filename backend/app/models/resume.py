@@ -47,6 +47,11 @@ class Resume(Base):
     # existed have text only — re-upload restores the file).
     file_data: Mapped[bytes | None] = mapped_column(LargeBinary)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Uploaded on one job's page for that job only (spec 042): Replace there
+    # changes it in place; a résumé from Settings is never changed that way.
+    uploaded_for_job: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # The résumé read once into {"work": [...], "education": [...]} for autofill
     # (spec 015; services/resume_history.py). Null until read.
     parsed_history: Mapped[dict | None] = mapped_column(JSON)

@@ -243,7 +243,7 @@ export interface ApplyRun extends ApplyRunShort {
   /** What went wrong, as Claude reported it (spec 030). */
   problems?: ApplyProblem[];
   /** The cover letter that goes with it (spec 031): the job's pick. */
-  cover_letter?: { id: string; filename: string } | null;
+  cover_letter?: { id: string; filename: string; uploaded?: boolean } | null;
   /** Claude wrote a letter in this run (even if the job now has none). */
   cover_letter_written?: boolean;
   /** Every box so far, by step (spec 033). */

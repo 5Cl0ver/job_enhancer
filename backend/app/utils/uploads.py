@@ -12,18 +12,36 @@ MAX_BYTES = 10 * 1024 * 1024  # 10 MB, like a résumé upload
 MAX_NAME = 120
 
 
+# A Word file is a zip: what it says it unpacks to is capped, so a small file
+# can't blow up to hundreds of MB when it's read (zipfile never unpacks past
+# the size an entry declares).
+MAX_UNPACKED = 50 * 1024 * 1024
+MAX_DOCUMENT_XML = 20 * 1024 * 1024
+
+
+class TooBig(ValueError):
+    """A Word file that would unpack to far more than any résumé or letter."""
+
+
 def kind_of(content: bytes) -> str | None:
-    """The file's real type from its bytes: a PDF, a Word file, else None."""
+    """The file's real type from its bytes: a PDF, a Word file, else None.
+    Raises TooBig for a Word file that would unpack too big."""
     if content[:1024].find(b"%PDF-") != -1:
         return PDF
     if content[:4] == b"PK\x03\x04":
         try:
             with zipfile.ZipFile(io.BytesIO(content)) as z:
-                # Only the names are read: nothing is unpacked.
-                if "word/document.xml" in z.namelist():
-                    return DOCX
-        except zipfile.BadZipFile:
+                # Only the list is read: nothing is unpacked here.
+                infos = z.infolist()
+        except Exception:  # a broken zip, in any of its ways
             return None
+        doc = next((i for i in infos if i.filename == "word/document.xml"), None)
+        if doc is None:
+            return None
+        total = sum(i.file_size for i in infos)
+        if doc.file_size > MAX_DOCUMENT_XML or total > MAX_UNPACKED:
+            raise TooBig("That Word file is too big to open.")
+        return DOCX
     return None
 
 

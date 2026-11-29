@@ -264,16 +264,40 @@ async def upload_for_job(
     )
     if sj is None:
         raise LookupError("Saved job not found")
-    resume = Resume(
-        user_id=user.id,
-        filename=filename,
-        mime_type=mime,
-        file_size_bytes=len(content),
-        extracted_text=text,
-        file_data=content,
-        is_active=False,
+    # The job's own uploaded résumé, used by no other job: replaced in place,
+    # never one more résumé each time.
+    resume = None
+    if sj.resume_id is not None:
+        resume = await db.scalar(
+            select(Resume).where(
+                Resume.id == sj.resume_id,
+                Resume.user_id == user.id,
+                Resume.uploaded_for_job.is_(True),
+                Resume.is_active.is_(False),
+                Resume.is_master.is_(False),
+            )
+        )
+        if resume is not None and await db.scalar(
+            select(SavedJob.id).where(
+                SavedJob.user_id == user.id,
+                SavedJob.resume_id == resume.id,
+                SavedJob.id != sj.id,
+            )
+        ):
+            resume = None
+    if resume is None:
+        resume = Resume(user_id=user.id, is_active=False, uploaded_for_job=True)
+        db.add(resume)
+    resume.filename, resume.mime_type = filename, mime
+    resume.file_size_bytes, resume.file_data = len(content), content
+    resume.extracted_text = text
+    # Read into its sections again (spec 020), from this file.
+    resume.parsed_history, resume.parsed_history_at, resume.read_attempts = (
+        None,
+        None,
+        0,
     )
-    db.add(resume)
+    resume.created_at = datetime.now(UTC)
     await db.flush()
     sj.resume_id, sj.resume_usual = resume.id, False
     sj.updated_at = datetime.now(UTC)

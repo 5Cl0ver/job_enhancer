@@ -132,6 +132,9 @@ export interface GeneratedDocument {
   model_used: string | null;
   generation_ms: number | null;
   created_at: string;
+  /** An uploaded cover letter's own file (spec 042); null for a written one. */
+  file_name?: string | null;
+  file_mime?: string | null;
 }
 
 export interface SavedSearch {

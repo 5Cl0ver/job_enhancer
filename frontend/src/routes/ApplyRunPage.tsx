@@ -139,7 +139,8 @@ function LetterNote({ run }: { run: ApplyRun }) {
       <button
         type="button"
         className="font-medium text-primary underline-offset-2 hover:underline"
-        onClick={() => view(documentFile(letter.id, letterFileName(run.job.company)))}
+        // Your own uploaded letter keeps its own name (spec 042).
+        onClick={() => view(documentFile(letter.id, letter.uploaded ? letter.filename : letterFileName(run.job.company)))}
       >
         View
       </button>

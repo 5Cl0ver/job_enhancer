@@ -146,7 +146,8 @@ def text_of(doc: GeneratedDocument) -> str:
 
 def is_file(doc: GeneratedDocument) -> bool:
     """An uploaded letter: its own file is attached, never a drawn PDF."""
-    return doc.file_data is not None
+    # Set with the file, and never loads the (deferred) bytes.
+    return doc.file_mime is not None
 
 
 async def own_letter(
@@ -272,6 +273,7 @@ async def upload_for_job(
         db.add(doc)
     doc.content, doc.edited_content = text[:MAX_EDIT_CHARS], None
     doc.file_data, doc.file_mime, doc.file_name = content, mime, filename
+    doc.created_at = datetime.now(UTC)  # "Uploaded <date>" is this upload's
     await db.flush()
     sj.cover_letter_id = doc.id
     sj.updated_at = datetime.now(UTC)
@@ -435,7 +437,10 @@ async def pdf_of(db: AsyncSession, doc: GeneratedDocument) -> tuple[bytes, str]:
     """The letter as a PDF in the résumé's look, and its file name. An
     uploaded letter is its own file, as it is (see ``file_of``)."""
     if is_file(doc):
-        return doc.file_data or b"", doc.file_name or "Cover letter.pdf"
+        data = await db.scalar(
+            select(GeneratedDocument.file_data).where(GeneratedDocument.id == doc.id)
+        )
+        return data or b"", doc.file_name or "Cover letter.pdf"
     data = render_letter_pdf(await _header(db, doc), text_of(doc), _date_line(doc))
     return data, await file_name(db, doc.user_id)
 

@@ -42,7 +42,8 @@ class GeneratedDocument(Base):
     generation_ms: Mapped[int | None] = mapped_column(Integer)
     # A cover letter the user uploaded as a file (spec 042): kept as it is and
     # attached as it is. Null for a written letter (its PDF is drawn).
-    file_data: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Deferred: never loaded with the row (lists, edits); read on its own.
+    file_data: Mapped[bytes | None] = mapped_column(LargeBinary, deferred=True)
     file_name: Mapped[str | None] = mapped_column(String(255))
     file_mime: Mapped[str | None] = mapped_column(String(100))
     created_at: Mapped[datetime] = mapped_column(

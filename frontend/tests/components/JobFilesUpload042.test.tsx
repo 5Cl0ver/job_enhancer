@@ -28,6 +28,7 @@ vi.mock("@/lib/api", () => ({
   API_BASE: "http://localhost:8000",
 }));
 
+import { JobDocuments } from "@/components/ai/JobDocuments";
 import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 
@@ -35,6 +36,7 @@ const listing = { id: "l1", title: "Field Technician", company: "Northwind Labs"
 let savedJobs: Record<string, unknown>[];
 let letters: Record<string, unknown>[];
 let resumes: Record<string, unknown>[];
+let documents: Record<string, unknown>[] = [];
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -45,6 +47,7 @@ beforeEach(() => {
     if (path === "/v1/ai/cover-letters") return Promise.resolve(letters);
     if (path.startsWith("/v1/ai/resumes")) return Promise.resolve(resumes);
     if (path.startsWith("/v1/saved-jobs")) return Promise.resolve(savedJobs);
+    if (path.startsWith("/v1/ai/documents?")) return Promise.resolve(documents);
     return Promise.resolve([]);
   });
   put.mockResolvedValue(null);
@@ -121,5 +124,28 @@ describe("Cover letter for this job (spec 042)", () => {
     expect(screen.getByRole("button", { name: "Download My letter.docx" })).toBeInTheDocument();
     // Its own file goes out as it is: no text to edit.
     expect(screen.queryByRole("button", { name: /Edit text/ })).toBeNull();
+  });
+});
+
+describe("Documents (spec 042)", () => {
+  it("an uploaded letter has no Edit, and is viewed under its own name", async () => {
+    documents = [
+      {
+        id: "cl9",
+        document_type: "cover_letter",
+        content: "Hi Jordan,",
+        edited_content: null,
+        model_used: "upload",
+        generation_ms: null,
+        created_at: "2026-11-28T10:00:00Z",
+        file_name: "My letter.docx",
+        file_mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+      },
+    ];
+    renderIt(<JobDocuments jobListingId="l1" company="Northwind Labs" />);
+    await userEvent.click(await screen.findByRole("button", { name: /Cover letter/ }));
+    expect(screen.queryByRole("button", { name: "Edit" })).toBeNull();
+    expect(screen.getByRole("button", { name: "View" })).toBeInTheDocument();
+    documents = [];
   });
 });

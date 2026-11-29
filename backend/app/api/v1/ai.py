@@ -52,6 +52,7 @@ from app.services import (
 from app.services import saved_jobs as sj_svc
 from app.services.match import skills_in_resume
 from app.services.resume_pdf import _render_markdown, render_pdf  # noqa: F401
+from app.utils import uploads
 from app.utils.content_disposition import content_disposition, file_headers
 from app.utils.rate_limit import rate_limit_key
 
@@ -90,11 +91,17 @@ async def upload_resume(
             detail=f"Unsupported file type. Allowed: {', '.join(_ALLOWED_MIME_TYPES)}",
         )
 
-    content = await file.read()
+    content = await file.read(_MAX_FILE_SIZE + 1)
     if len(content) > _MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File exceeds 10 MB limit")
+    # What the file IS, not what it's called; a Word file that would unpack
+    # too big is refused before it's read (spec 042).
+    try:
+        mime, filename = uploads.check_upload(content, file.filename, "Résumé")
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
 
-    parsed_text = await resume_parser.parse_resume(content, file.content_type or "")
+    parsed_text = await resume_parser.parse_resume(content, mime)
 
     current = (
         await db.scalars(
@@ -109,8 +116,8 @@ async def upload_resume(
     resume = Resume(
         id=uuid.uuid4(),
         user_id=user.id,
-        filename=file.filename or "resume",
-        mime_type=file.content_type,
+        filename=filename,
+        mime_type=mime,
         file_size_bytes=len(content),
         extracted_text=parsed_text,
         file_data=content,  # original bytes — ATS autofill re-attaches the real file
@@ -252,6 +259,8 @@ async def list_resumes(
 ) -> list[ResumeSchema]:
     result = await db.execute(
         select(Resume)
+        # The list never needs the files themselves (spec 042).
+        .options(defer(Resume.file_data))
         .where(Resume.user_id == user.id)
         .order_by(Resume.created_at.desc())
     )
