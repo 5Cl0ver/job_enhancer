@@ -133,6 +133,23 @@ test("Dayforce's reading landing after the press: nothing written, the panel say
   await page.close();
 });
 
+test("Super autofill's next fill (after a section is saved) never writes the email back: it stays listed (review 4)", async () => {
+  test.setTimeout(120_000);
+  await ext.worker.evaluate(async () => chrome.storage.sync.set({ je_super: true }));
+  const page = await open("?importMs=24000");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__readAt || 0), { timeout: 25_000 }).toBeGreaterThan(0);
+  await expect.poll(async () => (await fillState(page)).need.map((n) => n.reason), { timeout: 5_000 }).toContain("email_changed");
+  // Saving a section: Super autofill fills what changed, by itself.
+  await page.getByRole("button", { name: "Update Employment History" }).click();
+  await page.waitForTimeout(4000);
+  const p = await page.evaluate(() => window.__formData().personalInfo);
+  expect(p.email).toBe("wren.calloway@resume.example");
+  expect((await fillState(page)).need.map((n) => n.reason)).toContain("email_changed");
+  await ext.worker.evaluate(async () => chrome.storage.sync.set({ je_super: false }));
+  await page.close();
+});
+
 test("a choice the user makes in a dropdown, by pointer or keyboard, is never changed by the next press (review)", async () => {
   const page = await open("?import=0");
   expect((await ext.autofill(page)).ok).toBe(true);

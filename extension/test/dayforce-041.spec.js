@@ -236,6 +236,99 @@ describe("Dayforce's Candidate Info boxes", () => {
     expect(needs(s)).toEqual([]);
   });
 
+  it("a fill by itself (Super autofill's next step) never writes the email back: it stays listed (review 4)", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    doc.querySelector("#em").value = "sam.r@resume.example"; // the reading lands, after the press
+    await s.fillKnown(withResume(), { auto: true }); // before any report, then after one
+    expect(doc.querySelector("#em").value).toBe("sam.r@resume.example");
+    expect(needs(s)).toEqual(["Email Address:email_changed"]);
+    await s.fillKnown(withResume(), { auto: true });
+    expect(doc.querySelector("#em").value).toBe("sam.r@resume.example");
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
+    // A press puts it back.
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(needs(s)).toEqual([]);
+  });
+
+  it("the listing goes once the user types their own address, or the site puts the profile's back (review 4)", async () => {
+    const edited = new Set();
+    const doc = readsResume(60_000);
+    const s = createSession({ doc, send: async () => ({}), visible: () => true, userEdited: (el) => edited.has(el) });
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    const em = doc.querySelector("#em");
+    em.value = "sam.r@resume.example";
+    expect(needs(s)).toEqual(["Email Address:email_changed"]);
+    // The site puts it back: no listing, no mark.
+    em.value = EMAIL;
+    expect(needs(s)).toEqual([]);
+    expect(em.getAttribute("data-jec-fill")).not.toBe("need");
+    // Changed again, then the user types their own: theirs, and never written over.
+    em.value = "sam.r@resume.example";
+    expect(needs(s)).toEqual(["Email Address:email_changed"]);
+    em.value = "sam.personal@example.org";
+    edited.add(em);
+    expect(needs(s)).toEqual([]);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    expect(em.value).toBe("sam.personal@example.org");
+  });
+
+  it("an Email box the site draws again: listed after the press, put back by the next press (review 4)", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    const redraw = () => {
+      const box = Object.assign(doc.createElement("input"), { id: "em", value: "sam.r@resume.example" });
+      doc.querySelector("#em").replaceWith(box);
+      return box;
+    };
+    redraw();
+    expect(needs(s)).toEqual(["Email Address:email_changed"]);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(needs(s)).toEqual([]);
+  });
+
+  it("an Email box the site draws again during the press: the profile's wins in the press (review 4)", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    const box = Object.assign(doc.createElement("input"), { id: "em", value: "sam.r@resume.example" });
+    doc.querySelector("#em").replaceWith(box);
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
+  });
+
+  it("the page's address changing after the upload (a #step) never stops Fill again (review 4)", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    doc.querySelector("#em").value = "sam.r@resume.example";
+    expect(needs(s)).toEqual(["Email Address:email_changed"]);
+    doc.location.hash = "#step2";
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(needs(s)).toEqual([]);
+  });
+
+  it("the focus stays where the user had it when the fill began (review 4)", async () => {
+    const doc = readsResume(60_000, { extra: `<label for="city">City</label><input id="city">` });
+    const s = session(doc);
+    doc.querySelector("#city").focus();
+    await s.fillKnown(copy());
+    expect(doc.activeElement?.id).toBe("city");
+  });
+
   it("the focus is never left in a box Job Catcher wrote (review 3)", async () => {
     const doc = readsResume(60_000, { extra: `<label for="city">City</label><input id="city">` });
     const s = session(doc);
