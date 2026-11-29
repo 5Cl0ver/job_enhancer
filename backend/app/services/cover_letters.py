@@ -31,6 +31,7 @@ from app.services.resume_pdf import render_letter_pdf
 KIND = "cover_letter"
 MODEL = "claude-connector"
 USER_MODEL = "user"  # the user's own letter (spec 040)
+UPLOAD_MODEL = "upload"  # the user's own letter, uploaded as a file (spec 042)
 MIN_CHARS = 150
 MAX_CHARS = 4_000  # what Claude saves: about 250 words, with room
 MAX_WORDS = 330
@@ -143,6 +144,11 @@ def text_of(doc: GeneratedDocument) -> str:
     return doc.edited_content or doc.content or ""
 
 
+def is_file(doc: GeneratedDocument) -> bool:
+    """An uploaded letter: its own file is attached, never a drawn PDF."""
+    return doc.file_data is not None
+
+
 async def own_letter(
     db: AsyncSession, user_id: uuid.UUID, letter_id: uuid.UUID | None
 ) -> GeneratedDocument | None:
@@ -236,8 +242,45 @@ async def write_for_job(
     return doc
 
 
+async def upload_for_job(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    saved_job_id: uuid.UUID,
+    content: bytes,
+    mime: str,
+    filename: str,
+    text: str,
+) -> GeneratedDocument:
+    """The user's own cover letter FILE for one job (spec 042): kept and
+    attached as it is; its text (read from the file) goes in cover-letter text
+    boxes. It becomes the job's letter. A file uploaded for this job before,
+    used by no other job, is replaced in place."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
+    )
+    if sj is None:
+        raise LookupError("Saved job not found")
+    doc = await _own_user_letter(db, user_id, sj, model=UPLOAD_MODEL)
+    if doc is None:
+        doc = GeneratedDocument(
+            user_id=user_id,
+            job_listing_id=sj.job_listing_id,
+            document_type=KIND,
+            model_used=UPLOAD_MODEL,
+            content="",
+        )
+        db.add(doc)
+    doc.content, doc.edited_content = text[:MAX_EDIT_CHARS], None
+    doc.file_data, doc.file_mime, doc.file_name = content, mime, filename
+    await db.flush()
+    sj.cover_letter_id = doc.id
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return doc
+
+
 async def _own_user_letter(
-    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob
+    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob, model: str = USER_MODEL
 ) -> GeneratedDocument | None:
     """The job's letter when the user wrote it for this job and no other saved
     job uses it; else None (a Claude letter, or one shared, stays as it is)."""
@@ -246,7 +289,7 @@ async def _own_user_letter(
     doc = await own_letter(db, user_id, sj.cover_letter_id)
     if (
         doc is None
-        or doc.model_used != USER_MODEL
+        or doc.model_used != model
         or doc.job_listing_id != sj.job_listing_id
     ):
         return None
@@ -288,6 +331,7 @@ async def listed(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
             GeneratedDocument.id,
             GeneratedDocument.job_listing_id,
             GeneratedDocument.created_at,
+            GeneratedDocument.file_name,
             JobListing.title,
             JobListing.company,
         )
@@ -306,6 +350,7 @@ async def listed(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
             "created_at": r.created_at,
             "job_title": r.title or "",
             "company": r.company or "",
+            "file_name": r.file_name,
         }
         for r in rows
     ]
@@ -387,6 +432,14 @@ def _date_line(doc: GeneratedDocument) -> str:
 
 
 async def pdf_of(db: AsyncSession, doc: GeneratedDocument) -> tuple[bytes, str]:
-    """The letter as a PDF in the résumé's look, and its file name."""
+    """The letter as a PDF in the résumé's look, and its file name. An
+    uploaded letter is its own file, as it is (see ``file_of``)."""
+    if is_file(doc):
+        return doc.file_data or b"", doc.file_name or "Cover letter.pdf"
     data = render_letter_pdf(await _header(db, doc), text_of(doc), _date_line(doc))
     return data, await file_name(db, doc.user_id)
+
+
+def mime_of(doc: GeneratedDocument) -> str:
+    """The letter's file type: an uploaded file's own, else a drawn PDF."""
+    return (doc.file_mime if is_file(doc) else None) or "application/pdf"

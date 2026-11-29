@@ -285,7 +285,9 @@ export async function startFakeApi() {
       const l = state.coverLetters[id];
       if (!l) return { status: 404, body: { detail: "Not found" } };
       const pdf = Buffer.from("%PDF-1.4 invented cover letter").toString("base64");
-      return { body: { id, filename: l.filename, text: l.text, pdf_base64: pdf } };
+      // An uploaded letter (spec 042) is its own file, with its own type.
+      const own = l.b64 ? { pdf_base64: l.b64, mime: l.mime } : { pdf_base64: pdf };
+      return { body: { id, filename: l.filename, text: l.text, ...own } };
     },
     // The user's own cover letter for a job (spec 041): it becomes the job's.
     "POST /v1/saved-jobs/:id/cover-letter/write": (b, req) => {

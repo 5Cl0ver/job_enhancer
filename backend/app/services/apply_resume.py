@@ -246,6 +246,41 @@ async def use_document_for_job(
     return resume
 
 
+async def upload_for_job(
+    db: AsyncSession,
+    user: User,
+    saved_job_id,
+    content: bytes,
+    mime: str,
+    filename: str,
+    text: str,
+) -> Resume:
+    """The user's own résumé FILE for one job (spec 042): Job Catcher uploads
+    it on this job's application, and only there. It is never the usual or
+    master résumé, and no other job changes. Raises LookupError unless the job
+    is the user's."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
+    )
+    if sj is None:
+        raise LookupError("Saved job not found")
+    resume = Resume(
+        user_id=user.id,
+        filename=filename,
+        mime_type=mime,
+        file_size_bytes=len(content),
+        extracted_text=text,
+        file_data=content,
+        is_active=False,
+    )
+    db.add(resume)
+    await db.flush()
+    sj.resume_id, sj.resume_usual = resume.id, False
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return resume
+
+
 async def rerender(db: AsyncSession, doc: GeneratedDocument) -> None:
     """The document was edited: remake its résumé's PDF."""
     if doc.document_type != "resume":

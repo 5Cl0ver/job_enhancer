@@ -484,4 +484,5 @@ async def cover_letter_file(
         filename=name,
         text=cover_letters.text_of(doc),
         pdf_base64=base64.b64encode(data).decode("ascii"),
+        mime=cover_letters.mime_of(doc),
     )

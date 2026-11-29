@@ -202,7 +202,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       id: letterId,
       b64: typeof body.pdf_base64 === "string" ? body.pdf_base64 : "",
       filename: body.filename || "Cover letter.pdf",
-      mime: "application/pdf",
+      // A drawn PDF, or the user's own uploaded file as it is (spec 042).
+      mime: typeof body.mime === "string" && body.mime ? body.mime : "application/pdf",
       text: body.text,
     };
   }

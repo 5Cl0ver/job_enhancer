@@ -579,6 +579,12 @@ async def update_document(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     if doc.document_type == cover_letters.KIND:
+        if cover_letters.is_file(doc):
+            # Its own file is what goes out: changing text wouldn't change it.
+            raise HTTPException(
+                status_code=422,
+                detail="This letter is your own file. Upload a new one to change it.",
+            )
         try:
             cover_letters.check_edit(data.edited_content)
         except ValueError as e:
@@ -609,9 +615,12 @@ async def download_document_pdf(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
+    media = "application/pdf"
     if doc.document_type == cover_letters.KIND:
-        # A cover letter in the résumé's look, under the user's name (spec 031).
+        # A cover letter in the résumé's look, under the user's name (spec 031);
+        # an uploaded one is its own file, as it is (spec 042).
         pdf_bytes, name = await cover_letters.pdf_of(db, doc)
+        media = cover_letters.mime_of(doc)
         disposition = content_disposition("attachment", name)
     else:
         pdf_bytes = render_pdf(doc.edited_content or doc.content or "")
@@ -619,8 +628,11 @@ async def download_document_pdf(
 
     return StreamingResponse(
         io.BytesIO(pdf_bytes),
-        media_type="application/pdf",
-        headers={"Content-Disposition": disposition},
+        media_type=media,
+        headers={
+            "Content-Disposition": disposition,
+            "X-Content-Type-Options": "nosniff",
+        },
     )
 
 

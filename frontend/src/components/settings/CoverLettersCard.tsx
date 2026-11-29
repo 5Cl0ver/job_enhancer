@@ -29,8 +29,9 @@ export function CoverLettersCard() {
               <li key={l.id} className="py-2">
                 <CoverLetterRow
                   id={l.id}
-                  filename={letterFileName(l.company)}
+                  filename={l.file_name || letterFileName(l.company)}
                   sub={[l.job_title, day(l.created_at)].filter(Boolean).join(" · ")}
+                  uploaded={!!l.file_name}
                 />
               </li>
             ))}

@@ -2,7 +2,17 @@
 
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    UploadFile,
+)
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -34,8 +44,16 @@ from app.schemas.saved_job import (
     SavedJobSummaryResponse,
     SavedJobUpdate,
 )
-from app.services import apply_resume, cover_letters, job_links, job_source
+from app.services import (
+    apply_resume,
+    cover_letters,
+    job_links,
+    job_source,
+    resume_history,
+    resume_parser,
+)
 from app.services import saved_jobs as svc
+from app.utils import uploads
 
 router = APIRouter()
 
@@ -298,6 +316,68 @@ async def use_resume_document(
         raise HTTPException(status_code=422, detail=str(e)) from e
     await db.commit()
     return {"resume_id": str(resume.id), "filename": resume.filename}
+
+
+async def _read_upload(file: UploadFile, fallback: str) -> tuple[bytes, str, str, str]:
+    """An uploaded PDF or Word file (spec 042): its bytes, real type, a safe
+    name and its text. 400 for an empty, too big, unsupported or unreadable
+    file, in plain words."""
+    content = await file.read(uploads.MAX_BYTES + 1)
+    try:
+        mime, name = uploads.check_upload(content, file.filename, fallback)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+    try:
+        text = await resume_parser.parse_resume(content, mime)
+    except Exception as e:  # a broken or locked file
+        raise HTTPException(
+            status_code=400, detail="Couldn't open that file. Try another copy."
+        ) from e
+    return content, mime, name, text
+
+
+@router.post("/{saved_job_id}/resume/upload", status_code=201)
+async def upload_job_resume(
+    saved_job_id: uuid.UUID,
+    background: BackgroundTasks,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The user's own résumé file for THIS job (spec 042): Job Catcher uploads
+    it on this job's application. Never the usual résumé; no other job
+    changes."""
+    content, mime, name, text = await _read_upload(file, "Résumé")
+    try:
+        resume = await apply_resume.upload_for_job(
+            db, user, saved_job_id, content, mime, name, text
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await db.commit()
+    # Read into its sections for autofill, like any résumé (spec 020).
+    background.add_task(resume_history.read_in_background, resume.id)
+    return {"resume_id": str(resume.id), "filename": resume.filename}
+
+
+@router.post("/{saved_job_id}/cover-letter/upload", status_code=201)
+async def upload_job_cover_letter(
+    saved_job_id: uuid.UUID,
+    file: UploadFile = File(...),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The user's own cover letter file for THIS job (spec 042): Job Catcher
+    attaches it as it is; its text goes in cover-letter text boxes."""
+    content, mime, name, text = await _read_upload(file, "Cover letter")
+    try:
+        doc = await cover_letters.upload_for_job(
+            db, user.id, saved_job_id, content, mime, name, text
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await db.commit()
+    return {"id": str(doc.id), "filename": doc.file_name}
 
 
 @router.post("/{saved_job_id}/company-link")

@@ -212,6 +212,34 @@ describe("review fixes (PR #63)", () => {
   });
 });
 
+describe("your own letter file (spec 042)", () => {
+  it("an uploaded Word letter goes out as the file it is, with its own name and type", async () => {
+    const { createAutofillCopy } = await import("../src/background/autofillCopy.js");
+    const store = { je_autofill: { version: "v1", fetched_at: Date.now(), email: "alex@example.com", profile: {}, answers: [] } };
+    globalThis.chrome = {
+      storage: {
+        local: {
+          get: async (k) => Object.fromEntries([].concat(k).filter((x) => x in store).map((x) => [x, store[x]])),
+          set: async (o) => Object.assign(store, o),
+          remove: async () => {},
+        },
+        session: { get: async () => ({}), remove: async () => {} },
+      },
+    };
+    const DOCX = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const wakeFetch = vi.fn(async (url) => ({
+      ok: true,
+      json: async () =>
+        url.includes("/cover-letters/")
+          ? { id: "cl-up", filename: "My letter.docx", text: LETTER, pdf_base64: "UEsDBA==", mime: DOCX }
+          : {},
+    }));
+    const copy = createAutofillCopy({ api: "", token: async () => "t", wakeFetch, toB64: () => "" });
+    const letter = (await copy.get({ coverLetterId: "cl-up" })).coverLetter;
+    expect(letter).toMatchObject({ filename: "My letter.docx", mime: DOCX, b64: "UEsDBA==", text: LETTER });
+  });
+});
+
 describe("after 029 (Workday résumé path)", () => {
   it("a cover-letter box that shows the résumé's name is never touched", async () => {
     const doc = parse(`<form>

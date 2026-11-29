@@ -105,6 +105,8 @@ class CoverLetterItem(BaseModel):
     job_title: str = ""
     company: str = ""
     created_at: datetime
+    # An uploaded letter's own file name (spec 042); None for a written one.
+    file_name: str | None = None
 
 
 class CoverLetterFileOut(BaseModel):
@@ -115,6 +117,8 @@ class CoverLetterFileOut(BaseModel):
     filename: str
     text: str
     pdf_base64: str
+    # The file's type: a drawn PDF, or an uploaded letter's own (spec 042).
+    mime: str = "application/pdf"
 
 
 class GeneratedDocumentSchema(BaseModel):
@@ -128,5 +132,8 @@ class GeneratedDocumentSchema(BaseModel):
     model_used: str | None
     generation_ms: int | None
     created_at: datetime
+    # An uploaded cover letter's own file (spec 042); None for a written one.
+    file_name: str | None = None
+    file_mime: str | None = None
 
     model_config = {"from_attributes": True}

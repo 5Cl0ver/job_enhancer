@@ -71,6 +71,28 @@ export function useReadResume(resumeId: string) {
 }
 
 /** The résumé Job Catcher uses for one saved job; null = the usual one. */
+/**
+ * Your own résumé FILE for one job (spec 042): Job Catcher uploads it on this
+ * job's application. Never your usual résumé; no other job changes.
+ */
+export function useUploadJobResume() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ savedJobId, file }: { savedJobId: string; file: File }) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.post<{ resume_id: string; filename: string }>(
+        `/v1/saved-jobs/${encodeURIComponent(savedJobId)}/resume/upload`,
+        form,
+      );
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["saved-jobs"] });
+      qc.invalidateQueries({ queryKey: ["resumes"] });
+    },
+  });
+}
+
 export function useSetJobResume() {
   const qc = useQueryClient();
   return useMutation({
