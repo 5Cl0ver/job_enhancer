@@ -114,12 +114,22 @@ test("the résumé goes up once, and the fill waits for Dayforce to read it (1e1
   await page.close();
 });
 
-test("Dayforce's reading landing after the press: the profile's email goes back once, Confirm Email follows", async () => {
-  const page = await open("?importMs=14000");
+test("Dayforce's reading landing after the press: nothing written, the panel says so, Fill again puts it back", async () => {
+  // Longer than the press (its 10 s wait for the upload, then the fill).
+  test.setTimeout(90_000);
+  const page = await open("?importMs=24000");
   expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await page.evaluate(() => window.__readAt || 0)).toBe(0);
+  const email = () => page.evaluate(() => window.__formData().personalInfo);
   await expect.poll(() => page.evaluate(() => window.__readAt || 0), { timeout: 20_000 }).toBeGreaterThan(0);
-  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).email, { timeout: 5_000 }).toBe(PERSON.email);
-  await expect.poll(async () => (await page.evaluate(() => window.__formData().personalInfo)).confirmEmail, { timeout: 5_000 }).toBe(PERSON.email);
+  // The site's reading put the résumé's address in: listed, never written over.
+  await expect.poll(async () => (await fillState(page)).need.map((n) => `${n.label}:${n.reason}`), { timeout: 5_000 }).toContain("Email Address:email_changed");
+  await page.waitForTimeout(1500);
+  expect((await email()).email).toBe("wren.calloway@resume.example");
+  // Fill again: the profile's address, and Confirm Email says it too.
+  expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await email()).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email });
+  expect((await fillState(page)).need.map((n) => n.reason)).not.toContain("email_changed");
   await page.close();
 });
 

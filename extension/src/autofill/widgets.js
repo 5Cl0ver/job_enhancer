@@ -737,7 +737,7 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
     }
   }
   // 3) A long list that draws only what's in view: scroll for it.
-  if (i < 0 && !typed && opts.length) ({ i, opts } = await scrollForMatch(field, pick, before));
+  if (i < 0 && !search && opts.length) ({ i, opts } = await scrollForMatch(field, pick, before));
   if (i < 0) {
     await closeCombo(field, before);
     return { ok: false, reason: "no_option" };

@@ -39,6 +39,7 @@ const WHY: Record<string, string> = {
   consent: "An agreement only you can tick",
   job_history: "From your job history: yours to fill",
   not_on_resume: "Your résumé doesn't say: yours to fill",
+  email_changed: "The site changed it to the email on your résumé. Press Fill again to put your profile email back",
   essay: "Written answer: yours to write",
   no_data: "Not in your profile yet",
   no_option: "None of its choices matched",

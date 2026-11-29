@@ -138,8 +138,12 @@ function startTouch(e) {
 }
 for (const type of ["keydown", "pointerdown", "paste", "drop"]) document.addEventListener(type, startTouch, true);
 
+// An address box the user types in mid-fill is theirs too: the end of the
+// fill never writes over it (spec 041 review). Job Catcher's own writes are
+// never trusted events.
+const EMAIL_BOX = 'input[type="email"], input[autocomplete~="email"], input[name*="mail" i], input[id*="mail" i]';
 function noteUser(e) {
-  if (!e.isTrusted || writingNow()) return;
+  if (!e.isTrusted || (writingNow() && !(e.type === "input" && controlOf(e)?.matches?.(EMAIL_BOX)))) return;
   const el = controlOf(e);
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
@@ -194,9 +198,12 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   (e) => {
-    if (!e.isTrusted || e.key !== "Enter") return;
+    if (!e.isTrusted || e.key !== "Enter" || e.isComposing) return;
     const box = (e.composedPath?.()[0] || e.target)?.closest?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]');
-    if (box?.getAttribute("aria-expanded") === "true") antChoice(box);
+    if (box?.getAttribute("aria-expanded") !== "true") return;
+    // Only when an option is picked by it (the one the keys moved to).
+    const list = document.getElementById(box.getAttribute("aria-controls") || "")?.closest(".ant-select-dropdown, .rc-select-dropdown");
+    if (list?.querySelector(".ant-select-item-option-active, .rc-select-item-option-active")) antChoice(box);
   },
   true,
 );
@@ -518,38 +525,10 @@ async function fill(auto, nonce = null) {
     report();
   }
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
-  followEmail();
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, seen };
 }
-
-/**
- * A site that reads the résumé on its server (Dayforce, spec 041) may change
- * the Email box a few seconds after the press is done: the profile's address
- * goes back once and "Confirm email" follows (session.followEmail). Only on
- * this step, never a box the user typed in, and it stops after one change or
- * a failed write.
- */
-let emailTimer = null;
-function followEmail() {
-  clearInterval(emailTimer);
-  let left = FOLLOW_EMAIL_TICKS;
-  const step = lastStep;
-  emailTimer = setInterval(() => {
-    if (--left < 0 || !isCurrent() || session.stepFingerprint() !== step) return clearInterval(emailTimer);
-    if (state === "busy") return;
-    session.followEmail().then(
-      (r) => {
-        if (r !== "done") return;
-        clearInterval(emailTimer);
-        report({ action: true });
-      },
-      () => clearInterval(emailTimer),
-    );
-  }, 1000);
-}
-const FOLLOW_EMAIL_TICKS = 12;
 
 /** The panel's Super autofill checkbox (on unless switched off). */
 async function superAutofill() {
