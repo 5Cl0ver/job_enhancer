@@ -339,7 +339,8 @@ test("a letter that didn't go in names the button to press", async () => {
   await page.goto(APPLY);
   const panel = await panelBeside(APPLY);
   await panel.getByRole("button", { name: "Autofill this page" }).click();
-  await expect(panel.getByText(`This job's cover letter didn't go in: press "Fill again"`)).toBeVisible({ timeout: 10000 });
+  // The fill waits a little for Dayforce's résumé box (041 A) before it's done.
+  await expect(panel.getByText(`This job's cover letter didn't go in: press "Fill again"`)).toBeVisible({ timeout: 20000 });
   await expect(panel.getByRole("button", { name: "Write one" })).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
 });
