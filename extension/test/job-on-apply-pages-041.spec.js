@@ -162,3 +162,20 @@ describe("a letter that would go onto real applications unseen", () => {
     expect(letterProblems("Sure-footed with printers, I keep offices running.\nWren")).toEqual([]);
   });
 });
+
+describe("a letter that names another saved job's company", () => {
+  const ctx = { company: "Globex Inc.", others: ["Acme Corp", "Initech", "Remote Inc"] };
+  it("is said before saving: likely written for that job", () => {
+    expect(letterProblems("Hi Jordan,\nI'd love to bring my help desk work to Acme.\nWren", ctx)).toEqual(["This letter mentions Acme Corp, not Globex Inc."]);
+  });
+  it("never when it names this job's company too, or only common words", () => {
+    expect(letterProblems("Hi Jordan,\nAcme taught me a lot; Globex is where I want to grow.\nWren", ctx)).toEqual([]);
+    expect(letterProblems("Hi Jordan,\nI work remote and keep offices running.\nWren", ctx)).toEqual([]);
+    expect(letterProblems("Hi Jordan,\nI keep offices running.\nWren", ctx)).toEqual([]);
+    // No company known for this job: nothing to compare.
+    expect(letterProblems("Hi Jordan,\nAcme taught me a lot.\nWren", { others: ["Acme Corp"] })).toEqual([]);
+  });
+  it("whole words only", () => {
+    expect(letterProblems("Hi Jordan,\nI built Acmesoft tools.\nWren", ctx)).toEqual([]);
+  });
+});

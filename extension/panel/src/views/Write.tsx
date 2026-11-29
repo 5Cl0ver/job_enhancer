@@ -57,6 +57,8 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   const [held, setHeld] = React.useState(false);
   // The text the user was warned about (a [placeholder]…): saved as it is on the next press.
   const [warned, setWarned] = React.useState<string | null>(null);
+  // Claude's answer the user was told would replace their typed letter.
+  const [replacing, setReplacing] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"write" | "save" | "pdf" | null>(null);
   const [note, setNote] = React.useState<Note | null>(null);
   // The current job's output, never another's (cleared on every switch).
@@ -114,11 +116,15 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   React.useEffect(() => {
     if (!ask) return;
     if (busy) {
-      setNote({ tone: "warning", text: "Wait for this to finish, then press it again." });
+      if (ask.job === jobId) return; // already this job
+      const asked = jobs.find((j) => j.job_listing_id === ask.job) || null;
+      setNote({ tone: "warning", text: `Wait for this to finish, then press "${ask.own ? "Write one" : "Write for this job"}" again for ${nameOf(asked)}.` });
       return;
     }
     switchTo(ask.job, true);
     if (ask.own) {
+      // Another kind of document: the last one's output goes too.
+      if (docType !== "cover_letter") clearOutput();
       setDocType("cover_letter");
       setEngine("self");
     }
@@ -135,7 +141,9 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   // Default to the first saved job; a job that's gone lets go of the hold.
   React.useEffect(() => {
     if (!jobs.length) return;
-    if (!jobId || !jobs.some((j) => j.job_listing_id === jobId)) switchTo(jobs[0].job_listing_id, false);
+    if (jobId && jobs.some((j) => j.job_listing_id === jobId)) return;
+    // The tab's job when it's saved (the list often comes after the tab), else the first.
+    switchTo(preferJob && jobs.some((j) => j.job_listing_id === preferJob) ? preferJob : jobs[0].job_listing_id, false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [jobs, jobId]);
 
@@ -161,9 +169,10 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   // The saved letter is the PDF: a letter with unsaved changes has none yet.
   const savedLetterId = engine === "self" && docType === "cover_letter" && !mine?.edited ? docId || letterId : null;
 
-  async function stageAndPreview(id: string | null, filename: string) {
-    if (!id) return;
-    await setStaged(id, filename);
+  /** A tailored résumé goes into the next Autofill on ITS job's application only (spec 041). */
+  async function stageAndPreview(id: string | null, filename: string, forJob: typeof job) {
+    if (!id || !forJob) return;
+    await setStaged(id, filename, { id: forJob.id, name: nameOf(forJob) });
     const pdf = await send({ type: "getDocumentPdf", docId: id });
     if (pdf?.ok && pdf.b64) {
       const url = pdfBlobUrl(pdf.b64);
@@ -180,6 +189,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
 
   async function writeWithAi() {
     const at = { jobId, docType };
+    const forJob = job;
     setBusy("write");
     setNote({ tone: "info", text: "Writing with AI, about 15 seconds…" });
     const res = await send({ type: "generateDocument", job_listing_id: at.jobId, docType: at.docType });
@@ -191,8 +201,8 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     const file = res.resumeFilename || resumeFilename;
     if (res.resumeFilename) setResumeFilename(res.resumeFilename);
     if (at.docType === "resume") {
-      await stageAndPreview(res.docId || null, downloadFilename(file, at.docType));
-      setNote({ tone: "success", text: "Done. It opened for a look, and your next Autofill uploads it." });
+      await stageAndPreview(res.docId || null, downloadFilename(file, at.docType), forJob);
+      setNote({ tone: "success", text: "Done. It opened for a look, and your next Autofill on this job's application uploads it." });
     } else {
       setNote({ tone: "success", text: "Done. Copy it into the application." });
     }
@@ -229,7 +239,10 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
    */
   async function saveText(text: string) {
     if (!job) return;
-    const problems = letterProblems(text);
+    const problems = letterProblems(text, {
+      company: job.company,
+      others: jobs.filter((j) => j.job_listing_id !== jobId).map((j) => j.company),
+    });
     if (problems.length && warned !== text) {
       setWarned(text);
       return setNote({ tone: "warning", text: `${problems.join(" ")} Fix it, or press Save anyway.` });
@@ -265,6 +278,13 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     const content = pasted.trim();
     if (!content) return setNote({ tone: "warning", text: "Paste Claude's answer first." });
     if (docType === "cover_letter") {
+      // Over a letter typed for this job and not saved: asked first.
+      const typed = mine?.edited ? mine.text.trim() : "";
+      if (typed && typed !== content && replacing !== content) {
+        setReplacing(content);
+        return setNote({ tone: "warning", text: `This takes the place of the letter you typed for ${nameOf(job)}. Press again to use Claude's.` });
+      }
+      setReplacing(null);
       // Into the letter editor, where it can be changed and saved again.
       setEngine("self");
       setLetters((all) => ({ ...all, [jobId]: { text: content, edited: true } }));
@@ -273,6 +293,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
       return saveText(content);
     }
     const at = { jobId, docType };
+    const forJob = job;
     setBusy("save");
     const res = await send({ type: "saveManualDocument", job_listing_id: at.jobId, docType: at.docType, content, resume_id: bridgeResumeId });
     setBusy(null);
@@ -282,8 +303,8 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     setDocId(res.docId || null);
     setOutput(content);
     setPrompt("");
-    await stageAndPreview(res.docId || null, downloadFilename(resumeFilename, at.docType));
-    setNote({ tone: "success", text: "Saved. It opened for a look, and your next Autofill uploads it." });
+    await stageAndPreview(res.docId || null, downloadFilename(resumeFilename, at.docType), forJob);
+    setNote({ tone: "success", text: "Saved. It opened for a look, and your next Autofill on this job's application uploads it." });
   }
 
   async function downloadPdf(id: string | null) {
@@ -483,7 +504,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
         <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-xs">
           <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden />
           <span className="min-w-0 flex-1">
-            <b className="break-all">{staged}</b> is uploaded by your next Autofill.
+            <b className="break-all">{staged.filename}</b> goes into your next Autofill on {staged.job || "its job"}'s application.
           </span>
           <Button variant="ghost" size="icon-sm" onClick={() => setStaged(null)} aria-label="Use my usual résumé instead" title="Use my usual résumé instead">
             <X />

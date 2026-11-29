@@ -189,7 +189,8 @@ export function Apply({
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
         <ShortcutHint />
         {/* The choice above says whose files: no second line about it. */}
-        {!(offered && useJob) && <ResumeChoice match={match} staged={staged} />}
+        {/* A tailored résumé staged in Write: only on its own job's page (spec 041). */}
+        {!(offered && useJob) && <ResumeChoice match={match} staged={staged && match && staged.jobId === match.id ? staged.filename : null} />}
         {!filling && entries.length + needYou.length + already.length > 0 && (
           <p className="text-xs" aria-live="polite">
             <b className="text-emerald-700 dark:text-emerald-300">{entries.length} filled</b>

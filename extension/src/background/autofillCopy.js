@@ -5,7 +5,8 @@
 //
 // Holds: profile, email, remembered answers (GET /v1/autofill/bundle), and the
 // résumé file (GET /v1/ai/resumes/active/file, fetched again only when the
-// résumé changes). A tailored résumé staged in Write wins over the usual one.
+// résumé changes). A tailored résumé staged in Write is for ONE saved job
+// (spec 041): it wins over the usual one only on a fill for that job.
 // The cover letter chosen for a job (spec 031) is fetched fresh for each fill.
 
 const COPY = "je_autofill";
@@ -130,10 +131,11 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
     return run;
   }
 
-  /** The staged tailored résumé's PDF (cached by document). */
-  async function stagedResume(t) {
+  /** The staged tailored résumé's PDF (cached by document), only for the job it was made for. */
+  async function stagedResume(t, forJob) {
     const { je_staged_resume: staged, [STAGED]: cached } = await chrome.storage.local.get(["je_staged_resume", STAGED]);
-    if (!staged?.docId) return null;
+    // Never another job's, and never one staged without its job (before 041).
+    if (!staged?.docId || !forJob || staged.jobId !== forJob) return null;
     if (cached?.docId === staged.docId) return cached;
     const res = await wakeFetch(`${api}/v1/ai/documents/${staged.docId}/pdf`, {
       headers: { Authorization: `Bearer ${t}` },
@@ -232,7 +234,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
    * is held (it refreshes in the background); the very first time it must.
    * @returns {Promise<{signedIn: boolean, copy?: object, resume?: object|null, coverLetter?: object|null, waited?: boolean}>}
    */
-  async function get({ resumeId = null, coverLetterId = null } = {}) {
+  async function get({ resumeId = null, coverLetterId = null, stagedFor = null } = {}) {
     const t = await token();
     if (!t) return { signedIn: false };
     let { [COPY]: held } = await chrome.storage.local.get(COPY);
@@ -246,11 +248,11 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       refresh(); // in the background: this press uses what's held
     }
     // The résumé picked for this application (spec 020) wins — for the file
-    // AND the jobs, schools and skills filled — then a staged tailored one,
-    // then the usual one. Sections only ever come from the résumé uploaded:
+    // AND the jobs, schools and skills filled — then the tailored one staged
+    // for this fill's job (`stagedFor`, spec 041), then the usual one. Sections only ever come from the résumé uploaded:
     // a chosen one with no details leaves them for the user.
     const chosen = resumeId ? await chosenResume(t, resumeId, held.email || "").catch(() => null) : null;
-    const staged = chosen ? null : await stagedResume(t).catch(() => null);
+    const staged = chosen ? null : await stagedResume(t, stagedFor).catch(() => null);
     const { [RESUME]: usual } = await chrome.storage.local.get(RESUME);
     const r = chosen || staged || usual || null;
     const history = chosen ? chosen.history : held.history;
@@ -275,7 +277,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
     inFlight = null; // the next refresh starts fresh, with the new account
     // The saved-jobs list the background matches pages against belonged to
     // that account too (spec 020 review).
-    await chrome.storage.local.remove([COPY, RESUME, STAGED, CHOSEN, "je_saved_cache"]);
+    await chrome.storage.local.remove([COPY, RESUME, STAGED, CHOSEN, "je_saved_cache", "je_staged_resume"]);
     // Every tab's résumé choice belonged to the account that signed out.
     const all = await chrome.storage.session.get(null).catch(() => ({}));
     const choices = Object.keys(all).filter((k) => k.startsWith("je_resume_choice:"));

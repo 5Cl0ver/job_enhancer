@@ -1693,7 +1693,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
           const resumeId = picked ? picked.resume_id || null : chosen;
-          const got = await autofill.get({ resumeId, coverLetterId });
+          // A tailored résumé staged in Write only for its own job (spec 041).
+          const got = await autofill.get({ resumeId, coverLetterId, stagedFor: linked?.id || null });
           if (holdFiles) {
             sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company });
             return;

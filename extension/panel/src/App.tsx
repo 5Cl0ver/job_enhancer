@@ -98,10 +98,10 @@ export function App() {
   const [view, setView] = React.useState<View>("page");
   // An explicit ask from This page ("Write for this job", "Write one"): Write
   // always switches to its job. The tab's own job is only followed (spec 041).
-  const [ask, setAsk] = React.useState<WriteAsk>(null);
+  // Each ask keeps the account it was made under: another account's never
+  // reaches Write (which starts again, keyed by the email).
+  const [ask, setAsk] = React.useState<(WriteAsk & { email: string }) | null>(null);
   const preferJob = match?.job_listing_id || null;
-  // Another account: nothing asked for (or typed, Write starts again) carries over.
-  React.useEffect(() => setAsk(null), [auth.email]);
 
   if (auth.state === "loading") return <Spinner label="Starting…" />;
   if (auth.state === "out") return <SignIn />;
@@ -125,7 +125,7 @@ export function App() {
         <div hidden={view !== "page"} className="flex flex-col gap-3">
           <ThisPage
             onWrite={(jobListingId, own) => {
-              if (jobListingId) setAsk((a) => ({ job: jobListingId, own: !!own, n: (a?.n || 0) + 1 }));
+              if (jobListingId) setAsk((a) => ({ job: jobListingId, own: !!own, n: (a?.n || 0) + 1, email: auth.email }));
               setView("write");
             }}
           />
@@ -136,7 +136,7 @@ export function App() {
           <MyJobs />
         </div>
         <div hidden={view !== "write"}>
-          <Write key={auth.email} preferJob={preferJob} ask={ask} shown={view === "write"} />
+          <Write key={auth.email} preferJob={preferJob} ask={ask?.email === auth.email ? ask : null} shown={view === "write"} />
         </div>
         <div hidden={view !== "settings"}>
           <Settings />
