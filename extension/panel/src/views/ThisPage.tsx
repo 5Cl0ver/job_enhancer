@@ -16,7 +16,7 @@ import { Apply, JobLinks } from "@/views/Apply";
 import { Trouble } from "@/views/Trouble";
 import { Point, startPointing } from "@/views/Point";
 
-export function ThisPage({ onWrite }: { onWrite: (jobListingId: string) => void }) {
+export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, ownLetter?: boolean) => void }) {
   const { tab, fill } = usePanel();
   const ctx = tab.ctx;
   const { match, hidden, notThisJob, linkAgain, savedHere } = usePageJob();

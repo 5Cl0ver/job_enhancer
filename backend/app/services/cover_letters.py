@@ -213,6 +213,14 @@ async def write_for_job(
     )
     if sj is None:
         raise LookupError("Saved job not found")
+    # The job's own letter the user wrote before, used by no other job: it's
+    # changed in place, never one more version each time (spec 041).
+    mine = await _own_user_letter(db, user_id, sj)
+    if mine is not None:
+        mine.content, mine.edited_content = text, None
+        sj.updated_at = datetime.now(UTC)
+        await db.flush()
+        return mine
     doc = GeneratedDocument(
         user_id=user_id,
         job_listing_id=sj.job_listing_id,
@@ -226,6 +234,30 @@ async def write_for_job(
     sj.updated_at = datetime.now(UTC)
     await db.flush()
     return doc
+
+
+async def _own_user_letter(
+    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob
+) -> GeneratedDocument | None:
+    """The job's letter when the user wrote it for this job and no other saved
+    job uses it; else None (a Claude letter, or one shared, stays as it is)."""
+    if sj.cover_letter_id is None:
+        return None
+    doc = await own_letter(db, user_id, sj.cover_letter_id)
+    if (
+        doc is None
+        or doc.model_used != USER_MODEL
+        or doc.job_listing_id != sj.job_listing_id
+    ):
+        return None
+    shared = await db.scalar(
+        select(SavedJob.id).where(
+            SavedJob.user_id == user_id,
+            SavedJob.cover_letter_id == doc.id,
+            SavedJob.id != sj.id,
+        )
+    )
+    return None if shared else doc
 
 
 async def set_for_job(

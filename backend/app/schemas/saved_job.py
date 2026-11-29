@@ -320,6 +320,12 @@ class JobResumeIn(BaseModel):
     usual: bool = False
 
 
+class JobResumeDocumentIn(BaseModel):
+    """A résumé written for this job in Job Catcher's Write tab (spec 041)."""
+
+    document_id: uuid.UUID
+
+
 class JobCoverLetterIn(BaseModel):
     """Choose the cover letter for one saved job; null = none."""
 

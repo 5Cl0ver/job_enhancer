@@ -20,6 +20,7 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
 
+from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.resume import Resume
@@ -47,9 +48,13 @@ async def get_bundle(
     # (it changes the version, so Job Catcher picks it up).
     await resume_history.upgrade_active(db, user.id)
     current = await svc.bundle_version(db, user.id, user.email or "")
+    # Is the app's free AI writing on (spec 041)? Job Catcher's Write tab
+    # never offers it while it's paused. Sent every time: it's no data.
+    ai = settings.ai_writing_on
     if version and version == current:
-        return {"changed": False, "version": current}
+        return {"changed": False, "version": current, "ai_writing": ai}
     bundle = await svc.build_bundle(db, user.id, user.email or "")
+    bundle["ai_writing"] = ai
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)

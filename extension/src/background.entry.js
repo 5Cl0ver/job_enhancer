@@ -812,6 +812,12 @@ async function learnCompanyLink(jobId, url) {
   return true;
 }
 
+// A press's nonce → the saved job its fill used ("Use <job>'s…", spec 041).
+const filledWith = new Map();
+// A tailored résumé is the job's own now (spec 041): the old one kept for
+// "the next Autofill" (any job's) is never used, and goes.
+chrome.storage.local.remove(["je_staged_resume", "je_staged_bytes"]).catch(() => {});
+
 const tabJobs = createTabJobs({
   ownMatch: ownJob,
   learnLink: learnCompanyLink,
@@ -1248,6 +1254,62 @@ async function saveManualDocument(jobListingId, docType, content, resumeId) {
   return { docId: doc.id };
 }
 
+// The user's own cover letter for a saved job (spec 041: typed in the Write
+// tab, or what their own Claude wrote): it becomes the job's letter, so the
+// job's application gets it. No AI. Returns { docId } or { error }.
+async function writeOwnLetter(savedJobId, text) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(savedJobId)}/cover-letter/write`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ text: String(text || "") }),
+  }).catch(() => null);
+  if (!res) return { error: UNREACHABLE };
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    return { error: res.status === 422 ? "That letter is empty or too long." : friendlyApiError(res.status, body) || "Couldn't save it. Try again." };
+  }
+  const doc = await res.json().catch(() => null);
+  // The job's letter changed: the list carries it from now on.
+  await listSaved(null).catch(() => {});
+  return { docId: doc?.id || null };
+}
+
+// A résumé tailored in the Write tab (its document) becomes the job's own
+// résumé (spec 041): uploaded on this job's application, and only there.
+async function useResumeForJob(savedJobId, docId) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(savedJobId)}/resume/document`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: String(docId || "") }),
+  }).catch(() => null);
+  if (!res) return { error: UNREACHABLE };
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    return { error: friendlyApiError(res.status, body) || "Couldn't use it for this job. Try again." };
+  }
+  const out = await res.json().catch(() => null);
+  if (!out?.resume_id) return { error: "Couldn't use it for this job. Try again." };
+  // The job's résumé changed: the list carries it from now on.
+  await listSaved(null).catch(() => {});
+  return { resumeId: out.resume_id };
+}
+
+// A saved job's cover letter, to show and change in the Write tab (spec 041).
+async function getJobLetter(letterId) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/autofill/cover-letters/${encodeURIComponent(letterId)}`, {
+    headers: { Authorization: `Bearer ${token}` },
+  }).catch(() => null);
+  if (!res?.ok) return { error: "Couldn't load this job's letter." };
+  const body = await res.json().catch(() => null);
+  return typeof body?.text === "string" ? { text: body.text } : { error: "Couldn't load this job's letter." };
+}
+
 // A generated document's PDF, base64-encoded so the panel can trigger a
 // download (the /pdf endpoint needs the auth header — window.open can't).
 async function getDocumentPdf(docId) {
@@ -1633,6 +1695,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const runTab = runResume || runLetter !== undefined;
         const pickedId = own || runTab ? null : await tabJobs.fillJob(tab, null, nonce).catch(() => null);
         const picked = pickedId ? await savedJobById(pickedId) : null;
+        // The press reports the job it really filled with (spec 041).
+        if (picked && nonce) filledWith.set(nonce, picked.id);
         // A job suggested here and no choice made for this fill: the résumé
         // and letter boxes are left for the user's choice.
         const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
@@ -1933,9 +1997,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         try {
-          sendResponse(await pressTab(tabId, { nonce }));
+          const out = await pressTab(tabId, { nonce });
+          // The job this press's fill really used, if any (never on a run's
+          // tab, a refused press, or one that filled with the usual files).
+          sendResponse({ ...out, filledWith: (nonce && out?.ok !== false && filledWith.get(nonce)) || null });
         } finally {
-          if (nonce) tabJobs.endPick(tabId, nonce).catch(() => {});
+          if (nonce) {
+            filledWith.delete(nonce);
+            tabJobs.endPick(tabId, nonce).catch(() => {});
+          }
         }
       } else if (msg.type === "startPick") {
         await startPick(msg.tabId);
@@ -2078,6 +2148,27 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           msg.content,
           msg.resume_id,
         );
+        sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
+      } else if (msg.type === "useResumeForJob") {
+        // The Write tab's (spec 041): only the extension's own pages.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const out = await useResumeForJob(String(msg.savedJobId || ""), msg.docId);
+        sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
+      } else if (msg.type === "writeOwnLetter" || msg.type === "getJobLetter" || msg.type === "getWriteOptions") {
+        // The Write tab's (spec 041): only the extension's own pages.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (msg.type === "getWriteOptions") {
+          const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
+          sendResponse({ ok: true, aiWriting: held?.ai_writing === true });
+          return;
+        }
+        const out = msg.type === "writeOwnLetter" ? await writeOwnLetter(String(msg.savedJobId || ""), msg.text) : await getJobLetter(String(msg.letterId || ""));
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
       } else if (msg.type === "getDocumentPdf") {
         const out = await getDocumentPdf(msg.docId);

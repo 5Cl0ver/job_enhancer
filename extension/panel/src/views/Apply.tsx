@@ -64,9 +64,10 @@ export function Apply({
   autoTracked: boolean;
   match: SavedJob | null;
   onNotThis: (id: string) => void;
-  onWrite: (id: string) => void;
+  /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
+  onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
-  const { tab, reloadSaved, staged, fill } = usePanel();
+  const { tab, reloadSaved, fill, saved } = usePanel();
   const [busy, setBusy] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
@@ -88,17 +89,40 @@ export function Apply({
   const offered = !match ? suggestion : null;
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
+  // The suggested job the user's last press here filled with (spec 040), as
+  // the background says it did: with the page's own job, the only job a fill
+  // can have used. A press refused, or a fill started elsewhere (the toolbar,
+  // Keep filling), used none.
+  const [pressedWith, setPressedWith] = React.useState<string | null>(null);
+  const ownFillAt = React.useRef(0);
+  React.useEffect(() => setPressedWith(null), [tab.url]);
+  const fillJob = match || (pressedWith ? saved.jobs.find((j) => j.id === pressedWith) || null : null);
   async function autofill(withJob: string | null = null) {
     if (!tab.id) return;
     setBusy(true);
     setMoved(false);
-    const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { problem?: string } | null;
+    ownFillAt.current = Date.now();
+    setPressedWith(null);
+    const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { ok?: boolean; problem?: string; filledWith?: string | null } | null;
+    ownFillAt.current = Date.now();
     setBusy(false);
+    setPressedWith(r?.ok !== false && typeof r?.filledWith === "string" ? r.filledWith : null);
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
     refresh();
   }
   // A status that went silent (STUCK_MS) no longer holds the button: press again.
   const st = fill.presence?.status;
+  React.useEffect(() => {
+    if (st?.phase === "filling" && !busy && st.at > ownFillAt.current + 1000) setPressedWith(null);
+  }, [st?.phase, st?.at, busy]);
+  // What to press to fill again: the job's own choice when it's that job's.
+  const again = offered && useJob && offered.jobId === pressedWith ? useJob : entries.length ? "Fill again" : "Autofill this page";
+  // A letter saved for the suggested job: its choice says "résumé and letter".
+  const offeredLetter = offered ? saved.jobs.find((j) => j.id === offered.jobId)?.cover_letter_id || null : null;
+  React.useEffect(() => {
+    if (offeredLetter) refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [offeredLetter]);
   const [, wake] = React.useState(0);
   React.useEffect(() => {
     if (st?.phase !== "filling") return;
@@ -165,7 +189,7 @@ export function Apply({
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
         <ShortcutHint />
         {/* The choice above says whose files: no second line about it. */}
-        {!(offered && useJob) && <ResumeChoice match={match} staged={staged} />}
+        {!(offered && useJob) && <ResumeChoice match={match} />}
         {!filling && entries.length + needYou.length + already.length > 0 && (
           <p className="text-xs" aria-live="polite">
             <b className="text-emerald-700 dark:text-emerald-300">{entries.length} filled</b>
@@ -184,7 +208,7 @@ export function Apply({
       {needYou.length > 0 && (
         <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
           {needYou.map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} />
+            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
           ))}
         </Section>
       )}
@@ -458,7 +482,7 @@ interface ResumeRow {
  * uploads AND fills jobs, schools and skills from. A linked job's own résumé
  * is used by itself; a change is kept for this tab and saved to the job.
  */
-export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged: string | null }) {
+export function ResumeChoice({ match }: { match: SavedJob | null }) {
   const { tab, reloadSaved } = usePanel();
   const [resumes, setResumes] = React.useState<ResumeRow[] | null>(null);
   // What the background says this application uses (spec 020): a choice made
@@ -509,7 +533,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
   const { choice, resumeId, jobResumeId } = state;
   const jobResume = jobResumeId;
   const usingName = (resumeId && (resumes?.find((r) => r.id === resumeId)?.filename || choice?.filename)) || "";
-  const name = usingName || staged || active?.filename || "";
+  const name = usingName || active?.filename || "";
   if (!name && !resumes?.length) return null;
   return (
     <div className="flex flex-col gap-1 text-xs" data-testid="resume-choice">
@@ -527,7 +551,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
       </p>
       {open && resumes && (
         <Select aria-label="Résumé for this application" value={resumeId || ""} onChange={(e) => pick(e.target.value)}>
-          <option value="">{staged ? `Tailored: ${staged}` : `Your usual résumé${active ? ` (${active.filename})` : ""}`}</option>
+          <option value="">{`Your usual résumé${active ? ` (${active.filename})` : ""}`}</option>
           {resumes.map((r) => (
             <option key={r.id} value={r.id}>
               {r.filename}
@@ -539,7 +563,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
       {choice?.failed && (
         <div data-testid="resume-choice-failed">
           <Alert tone="warning">
-            Couldn't load {usingName || choice.filename || "that résumé"}, so this application uses {staged || active?.filename || "your usual résumé"}. Press Change to try again or pick another.
+            Couldn't load {usingName || choice.filename || "that résumé"}, so this application uses {active?.filename || "your usual résumé"}. Press Change to try again or pick another.
           </Alert>
         </div>
       )}
@@ -826,7 +850,13 @@ function AlreadyRow({ item }: { item: FillAlready }) {
 // Profile answers "Add to profile" can save (the profile's own fields).
 const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
 
-function NeedRow({ need }: { need: FillNeed }) {
+/**
+ * `letterJob`: the saved job this fill used (the page's own, or the one the
+ * user picked for the press), if any. Its cover-letter box with no letter
+ * opens Write on "Myself" for THAT job (`onLetter`, spec 041); with no job
+ * it's only a file to upload.
+ */
+function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: FillNeed; letterJob?: SavedJob | null; again?: string; onLetter?: () => void }) {
   const act = useAction();
   const { tab } = usePanel();
   const [editing, setEditing] = React.useState(false);
@@ -836,12 +866,27 @@ function NeedRow({ need }: { need: FillNeed }) {
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
   const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.kind !== "file";
+  // A cover-letter box and no letter for this fill's job: write one (no AI),
+  // then fill again. The job has one now (or it didn't load): fill again.
+  const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
+  const letter = letterBox && !letterJob?.cover_letter_id && !!onLetter;
+  const letterReady = letterBox && !!letterJob?.cover_letter_id;
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
           <p className="truncate font-medium">{need.label}</p>
-          <p className="truncate text-xs text-muted-foreground">{need.reason === "choose_files" ? WHY.choose_files : need.kind === "file" ? "Upload a file" : WHY[need.reason] || "Needs you"}</p>
+          <p className="truncate text-xs text-muted-foreground">
+            {need.reason === "choose_files"
+              ? WHY.choose_files
+              : letter
+                ? "No cover letter for this job yet"
+                : letterReady
+                  ? `This job's cover letter didn't go in: press "${again}"`
+                  : need.kind === "file"
+                    ? "Upload a file"
+                    : WHY[need.reason] || "Needs you"}
+          </p>
         </div>
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
           <LocateFixed />
@@ -854,6 +899,11 @@ function NeedRow({ need }: { need: FillNeed }) {
         {canAnswer && (
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             Answer
+          </Button>
+        )}
+        {letter && (
+          <Button variant="outline" size="sm" onClick={onLetter}>
+            Write one
           </Button>
         )}
         {addable && (

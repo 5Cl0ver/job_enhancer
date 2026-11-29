@@ -50,7 +50,8 @@ class ManualDocumentCreate(BaseModel):
     job_listing_id: uuid.UUID | None = None
     resume_id: uuid.UUID | None = None
     document_type: Literal["resume", "cover_letter"]
-    content: str = Field(..., min_length=1)
+    # A whole résumé at most (apply_resume.MAX_CHARS): never a PDF drawn from more.
+    content: str = Field(..., min_length=1, max_length=30_000)
     model_used: str = "claude (my subscription)"
 
 

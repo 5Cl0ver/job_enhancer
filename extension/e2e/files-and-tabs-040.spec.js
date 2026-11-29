@@ -114,6 +114,21 @@ test("the board's Apply: the panel suggests the job; only its labelled Fill uses
   await Promise.all([page.close(), np.close(), panel.close()]);
 });
 
+test("a press says which job it filled with: the picked one, never a refused or usual one (spec 041)", async () => {
+  const { page, np } = await pressApply();
+  const tabId = await tabIdOf(WD_A);
+  await np.waitForTimeout(800); // Job Catcher's page script is in
+  const used = await ext.bg({ type: "pressAutofill", tabId, withJob: "A" });
+  expect(used.filledWith).toBe("A");
+  // A job that isn't suggested here: refused, no job.
+  const refused = await ext.bg({ type: "pressAutofill", tabId, withJob: "Z" });
+  expect(refused).toMatchObject({ ok: false, problem: "moved" });
+  expect(refused.filledWith ?? null).toBeNull();
+  // The usual files: no job.
+  expect((await ext.bg({ type: "pressAutofill", tabId })).filledWith).toBeNull();
+  await Promise.all([page.close(), np.close()]);
+});
+
 test("'Is this the application for…?' Yes saves the job's link, once; nothing else", async () => {
   const { page, np } = await pressApply();
   const { panel } = await panelBeside(WD_A);

@@ -51,7 +51,7 @@ class TestBundle:
     async def test_unchanged_answers_with_version_only(self, client: AsyncClient):
         v = (await client.get("/v1/autofill/bundle")).json()["version"]
         again = (await client.get(f"/v1/autofill/bundle?version={v}")).json()
-        assert again == {"changed": False, "version": v}
+        assert again == {"changed": False, "version": v, "ai_writing": False}
 
     async def test_any_change_changes_the_version(
         self, client: AsyncClient, db_session, test_user
