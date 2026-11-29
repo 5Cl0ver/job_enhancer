@@ -123,6 +123,27 @@ test("Dayforce's reading landing after the press: the profile's email goes back 
   await page.close();
 });
 
+test("a choice the user makes in a dropdown, by pointer or keyboard, is never changed by the next press (review)", async () => {
+  const page = await open("?import=0");
+  expect((await ext.autofill(page)).ok).toBe(true);
+  // By pointer: Mobile Phone instead of Email.
+  const contact = page.locator(".ant-form-item").filter({ hasText: "Preferred Contact Method" });
+  await contact.locator(".ant-select-selector").click();
+  await page.locator(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option").filter({ hasText: "Mobile Phone" }).click();
+  // By keyboard: Indeed instead of LinkedIn.
+  const heard = page.locator(".ant-form-item").filter({ hasText: "How did you hear about this job?" });
+  await heard.locator(".ant-select-selector").click();
+  await page.keyboard.type("Indeed");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__formData().personalInfo.candidateSource)).toBe("Indeed");
+  expect(await page.evaluate(() => window.__formData().personalInfo.preferredContactMethod)).toBe("Mobile");
+  await page.waitForTimeout(500);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const p = await page.evaluate(() => window.__formData().personalInfo);
+  expect(p).toMatchObject({ preferredContactMethod: "Mobile", candidateSource: "Indeed" });
+  await page.close();
+});
+
 test("a dropdown the user clears with its ✕ stays theirs: never 'the page emptied it', never filled again", async () => {
   const page = await open("?import=0");
   expect((await ext.autofill(page)).ok).toBe(true);

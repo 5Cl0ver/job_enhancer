@@ -168,6 +168,12 @@ document.addEventListener(
 // pointer goes down: Ant clears on mousedown and the ✕ is gone by the click.
 // A trusted press is always the user's (Job Catcher's own clicks never are),
 // even a moment after Job Catcher wrote something.
+function antChoice(box) {
+  if (!box) return;
+  userEdited.add(box);
+  // Kept for the tab once the choice shows (a redrawn step still knows it's theirs).
+  setTimeout(() => rememberEdit(box), 300);
+}
 document.addEventListener(
   "pointerdown",
   (e) => {
@@ -180,7 +186,17 @@ document.addEventListener(
       const list = pick.closest(".ant-select-dropdown, .rc-select-dropdown")?.querySelector('[role="listbox"][id]');
       box = list ? document.querySelector(`[aria-controls="${CSS.escape(list.id)}"]`) : null;
     }
-    if (box) userEdited.add(box);
+    antChoice(box);
+  },
+  true,
+);
+// A pick with the keyboard: Enter while its list is open.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!e.isTrusted || e.key !== "Enter") return;
+    const box = (e.composedPath?.()[0] || e.target)?.closest?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]');
+    if (box?.getAttribute("aria-expanded") === "true") antChoice(box);
   },
   true,
 );

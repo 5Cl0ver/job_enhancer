@@ -192,6 +192,8 @@ const PASS_MS = 350;
  * never a tick box ("Please confirm your email address is correct"), never
  * anything a guard keeps for the user.
  */
+// A box the user may be typing in right now.
+const TYPING_BOX = 'input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit]):not([type=file]), textarea, select, [contenteditable=""], [contenteditable="true"]';
 const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !fieldGuard(f);
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
@@ -257,6 +259,9 @@ export function createSession(deps) {
   /** The address Job Catcher puts in the page's Email box (spec 041): after the press, it's put back once if the site changes it. */
   let wantEmail = "";
   let emailPutBack = false;
+  /** What the page's Email box held just before Job Catcher put the résumé up
+   * here (spec 041 review): only a change after that is the site's reading. */
+  let emailAtUpload = null;
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   /** Where the résumé went up, and its name: a site may swap its box for the
@@ -534,8 +539,9 @@ export function createSession(deps) {
       const fieldCopy = confirmCopy(field);
       // The page's own Email box, holding another address the site read from
       // the résumé Job Catcher just put up here (Dayforce, spec 041): the
-      // profile's email wins. (An address the site had before is left.)
-      if (prefilled && readHere() && !mine && !section && !taught.has(field.id) && !userEdited(field.el) && emailLike(field, "email")) {
+      // profile's email wins. An address the site had before the upload (a
+      // signed-in account's) is left.
+      if (prefilled && readSinceUpload(field) && !mine && !section && !taught.has(field.id) && !userEdited(field.el) && emailLike(field, "email")) {
         const d = resolve(field, fieldCopy);
         if (!d.skip && d.values.length && !d.values.some((v) => sameEmail(readField(field), v))) {
           const res = await fillOne(field, d.values, d.source);
@@ -637,11 +643,17 @@ export function createSession(deps) {
       }
     }
     if (sameStep()) await putBack();
-    await sameConfirmEmail();
-    // What the Email box should hold from now on (the follower after the press).
+    // What the Email box should hold from now on (the follower after the
+    // press): what Job Catcher put there, else what it held (a taught
+    // answer, the site's own). The site's reading of the résumé landing
+    // mid-fill and changing Job Catcher's address: put back now (spec 041).
     const box = emailBox();
-    const want = box ? resolve(box, copy) : null;
-    wantEmail = readHere() && want && !want.skip ? String(want.values[0] || "") : "";
+    const ours = box ? filled.get(box.id) : null;
+    if (ours && readHere() && !userEdited(box.el) && !sameEmail(readField(box), ours.entry.value)) {
+      await fillOne(box, ours.values || [ours.entry.value], ours.entry.source);
+    }
+    await sameConfirmEmail();
+    wantEmail = readHere() && box ? String((ours ? ours.entry.value : readField(box)) || "").trim() : "";
     emailPutBack = false;
     if (skipFiles) coverState = null; // the step filled by itself left the files alone
     else if (!coverState && (copy.coverLetterFile || copy.coverLetterText) && !list.some(letterBox)) coverState = "no_box";
@@ -659,6 +671,37 @@ export function createSession(deps) {
   /** Job Catcher put the résumé up on this page (a site may read it into the form). */
   function readHere() {
     return !!attachedName && attachedOn === (doc.location?.href || "");
+  }
+
+  /** The Email box changed since Job Catcher put the résumé up on this page. */
+  function readSinceUpload(field) {
+    return readHere() && !!emailAtUpload && emailAtUpload.href === attachedOn && !sameEmail(readField(field), emailAtUpload.value);
+  }
+
+  /**
+   * Put the focus (and the caret) back where they were after `fn` — a
+   * write moves the focus into the box it writes (the follower, spec 041
+   * review): what the user types next never lands in the Email box.
+   */
+  async function keepFocus(fn) {
+    const prev = doc.activeElement;
+    const caret = prev && typeof prev.selectionStart === "number" ? [prev.selectionStart, prev.selectionEnd] : null;
+    try {
+      return await fn();
+    } finally {
+      const now = doc.activeElement;
+      if (prev !== now) {
+        try {
+          if (!prev || prev === doc.body || typeof prev.focus !== "function") now?.blur?.();
+          else {
+            prev.focus({ preventScroll: true });
+            if (caret) prev.setSelectionRange?.(caret[0], caret[1]);
+          }
+        } catch {
+          /* gone from the page */
+        }
+      }
+    }
   }
 
   /** The page's own Email box (never a past job's or a reference's). */
@@ -721,15 +764,21 @@ export function createSession(deps) {
   async function followEmail() {
     const box = emailBox();
     if (!box || !wantEmail || declined.has(box.id) || userEdited(box.el)) return "done";
+    // Never while the user types in another box: it waits until they're done.
+    const active = doc.activeElement;
+    const ours = [...fields.values()].filter((f) => emailLike(f, "email_confirm")).map((f) => f.el);
+    if (active && active !== box.el && !ours.includes(active) && active.matches?.(TYPING_BOX)) return "wait";
     const now = readField(box).trim();
     if (now && !sameEmail(now, wantEmail)) {
       if (emailPutBack) return "done";
       emailPutBack = true;
-      const res = await fillOne(box, [wantEmail], filled.get(box.id)?.entry.source || "profile");
-      if (res.ok) await sameConfirmEmail({ later: true });
+      await keepFocus(async () => {
+        const res = await fillOne(box, [wantEmail], filled.get(box.id)?.entry.source || "profile");
+        if (res.ok) await sameConfirmEmail({ later: true });
+      });
       return "done";
     }
-    return (await sameConfirmEmail({ later: true })) ? "done" : "wait";
+    return (await keepFocus(() => sameConfirmEmail({ later: true }))) ? "done" : "wait";
   }
 
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
@@ -832,6 +881,8 @@ export function createSession(deps) {
       if (d.skip) continue;
       // One try (spec 037): a box that may have taken it is never tried
       // again, and never another box after it.
+      // What the Email box held before the site could read the résumé (spec 041 review).
+      emailAtUpload = { href: here, value: pageEmail() };
       const r = await attachFile(field, copy.resumeFile, "resume", d.source);
       state(r.state);
       if (r.state === "failed") continue;

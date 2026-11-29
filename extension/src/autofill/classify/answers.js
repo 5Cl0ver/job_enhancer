@@ -145,14 +145,14 @@ export function matchOption(answer, options, { strict = false } = {}) {
   const usable = (i) => !PLACEHOLDER.test(labels[i]);
   // A bare dial code ("+1") names a country only where ONE option has it:
   // Canada and the United States share "+1" (spec 040 review). Never a strict
-  // match, and only an option that is the code itself ("+1", "US +1"): never
-  // a named country that shares it ("+ 1 American Samoa", spec 041).
+  // match, and only an option that is the code itself ("+1", or "US +1"):
+  // never a country that shares it ("+ 1 American Samoa", "AS +1", spec 041).
   if (/^\+\d{1,4}$/.test(want)) {
     if (strict) return -1;
     const bare = (s) => {
       const words = clean(s).split(" ").filter(Boolean);
       const rest = words.filter((w) => w !== want);
-      return words.length > rest.length && rest.length <= 1 && rest.every((w) => w.length <= 3);
+      return words.length > rest.length && (rest.length === 0 || (rest.length === 1 && (rest[0] === "us" || rest[0] === "usa")));
     };
     const hits = options.map((o, k) => (usable(k) && (bare(o.label) || bare(o.value)) ? k : -1)).filter((k) => k >= 0);
     return hits.length === 1 ? hits[0] : -1;

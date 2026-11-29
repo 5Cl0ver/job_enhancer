@@ -97,6 +97,9 @@ describe("Dayforce's dropdowns are seen (c39287c7, 28e9ada6, c3aa40e6)", () => {
     ["only Canada's +1", ["🇨🇦 + 1 Canada", "🇬🇧 + 44 United Kingdom"], -1],
     ["the Outlying Islands and the United States", ["🇺🇲 + 1 United States Minor Outlying Islands", "🇺🇸 + 1 United States"], 1],
     ["a list of codes alone", ["+1", "+44", "+52"], 0],
+    ["letter codes, American Samoa's first", ["AS +1", "CA +1", "US +1"], 2],
+    ["letter codes, no US", ["AS +1", "+1 CA"], -1],
+    ["only American Samoa's letter code", ["AS +1", "UK +44"], -1],
   ])("a dialing code is never another country's +1: %s (review)", (_, labels, want) => {
     const options = labels.map((label) => ({ label }));
     const values = profileValues(PROFILE, EMAIL).phone_country;
@@ -206,6 +209,52 @@ describe("Dayforce's Candidate Info boxes", () => {
     const doc = parse(`<form><label for="em">Email Address</label><input id="em" value="sam.r@site.example"></form>`);
     await session(doc).fillKnown(copy());
     expect(doc.querySelector("#em").value).toBe("sam.r@site.example");
+  });
+
+  it("an address the site had before Job Catcher put the résumé up is left, after the upload too (review)", async () => {
+    const doc = parse(`<form><label for="cv">Resume</label><input type="file" id="cv">
+      <label for="em">Email Address</label><input id="em" value="sam.r@site.example">
+      <label for="cem">Confirm Email Address</label><input id="cem"></form>`);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    expect(doc.querySelector("#em").value).toBe("sam.r@site.example");
+    expect(doc.querySelector("#cem").value).toBe("sam.r@site.example");
+    // After the press it's what the box should keep: nothing to put back.
+    expect(await s.followEmail()).toBe("wait");
+    expect(doc.querySelector("#em").value).toBe("sam.r@site.example");
+  });
+
+  it("an Email box filled from the user's own saved answer is never 'put back' (review)", async () => {
+    const doc = readsResume(60_000);
+    const s = session(doc);
+    const taught = () => ({ ...withResume(), answers: [{ question_key: "@email", answer: "sam.work@example.com" }] });
+    await s.uploadResume(taught());
+    await s.fillKnown(taught());
+    expect(doc.querySelector("#em").value).toBe("sam.work@example.com");
+    expect(await s.followEmail()).toBe("wait");
+    expect(doc.querySelector("#em").value).toBe("sam.work@example.com");
+  });
+
+  it("the follower waits while the user types in another box, and leaves the focus where it was (review)", async () => {
+    const doc = parse(`<form><label for="cv">Resume</label><input type="file" id="cv">
+      <label for="em">Email Address</label><input id="em">
+      <label for="cem">Confirm Email Address</label><input id="cem">
+      <label for="note">Anything else?</label><textarea id="note"></textarea></form>`);
+    const s = session(doc);
+    await s.uploadResume(withResume());
+    await s.fillKnown(withResume());
+    doc.querySelector("#em").value = "sam.r@resume.example"; // the reading lands
+    const note = doc.querySelector("#note");
+    note.focus();
+    expect(await s.followEmail()).toBe("wait");
+    expect(doc.querySelector("#em").value).toBe("sam.r@resume.example");
+    // The user moved off: put back, and the focus is not left in the Email box.
+    note.blur();
+    expect(await s.followEmail()).toBe("done");
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.activeElement?.id || "").not.toBe("em");
+    expect(doc.activeElement?.id || "").not.toBe("cem");
   });
 
   it("read after the press: the profile's address goes back once, Confirm Email follows, then the follower is done", async () => {

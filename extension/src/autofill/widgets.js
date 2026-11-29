@@ -41,6 +41,10 @@ export function writtenValue(el) {
 /** What a box shows, the same way for every kind ("Yes"/"No" for a tick box). */
 export function shownValue(el) {
   if (!el) return "";
+  // Ant Design's search box shows its choice beside it (Dayforce, spec 041).
+  if (el.matches?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]')) {
+    return (comboBox(el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item")?.textContent || "").trim();
+  }
   if (el.type === "checkbox" || el.type === "radio") return el.checked ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
   return String(el.value ?? "").trim();
@@ -713,7 +717,7 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   let opts = await waitForOptions(field, typed ? 600 : wait, before);
   // A box you search in shows only a few of its options at first: only an
   // exact match counts there ("+1" is never the first "+1" in view, spec 041).
-  const search = typed && !field.pick;
+  const search = typed && !field.pick && !el.readOnly;
   let i = search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
   // 2) A typeahead: type each candidate until a matching option shows.
   if (i < 0 && search) {
@@ -724,11 +728,12 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
       if (i >= 0) break;
     }
     // Nothing found by typing: the whole list again, for a looser match
-    // ("Job Boards > LinkedIn" is the list's "LinkedIn").
+    // ("Job Boards > LinkedIn" is the list's "LinkedIn") — never a bare
+    // dialing code, which the first rows drawn may share ("AS +1").
     if (i < 0) {
       setNativeValue(el, "", { blur: false });
       opts = await waitForOptions(field, 600, before);
-      i = pick(opts);
+      i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
     }
   }
   // 3) A long list that draws only what's in view: scroll for it.
