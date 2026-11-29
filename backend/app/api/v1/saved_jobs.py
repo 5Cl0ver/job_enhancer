@@ -18,6 +18,7 @@ from app.schemas.saved_job import (
     CompanyLinkIn,
     CoverLetterWriteIn,
     JobCoverLetterIn,
+    JobResumeDocumentIn,
     JobResumeIn,
     JobSavedCheck,
     JobSavedResult,
@@ -33,7 +34,7 @@ from app.schemas.saved_job import (
     SavedJobSummaryResponse,
     SavedJobUpdate,
 )
-from app.services import cover_letters, job_links, job_source
+from app.services import apply_resume, cover_letters, job_links, job_source
 from app.services import saved_jobs as svc
 
 router = APIRouter()
@@ -274,6 +275,27 @@ async def choose_job_resume(
     await svc.set_job_resume(db, user.id, saved_job_id, data.resume_id, data.usual)
     await db.commit()
     return Response(status_code=204)
+
+
+@router.post("/{saved_job_id}/resume/document")
+async def use_resume_document(
+    saved_job_id: uuid.UUID,
+    data: JobResumeDocumentIn,
+    # Job Catcher's Write tab, with its pass or a session (spec 041).
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A résumé tailored for this job (its document) becomes the job's own
+    résumé: Job Catcher uploads it on this job's application, and only there.
+    Only the user's own résumé document written for THIS job."""
+    try:
+        resume = await apply_resume.use_document_for_job(
+            db, user, saved_job_id, data.document_id
+        )
+    except LookupError as e:
+        raise HTTPException(status_code=404, detail=str(e)) from e
+    await db.commit()
+    return {"resume_id": str(resume.id), "filename": resume.filename}
 
 
 @router.post("/{saved_job_id}/company-link")

@@ -814,6 +814,9 @@ async function learnCompanyLink(jobId, url) {
 
 // A press's nonce → the saved job its fill used ("Use <job>'s…", spec 041).
 const filledWith = new Map();
+// A tailored résumé is the job's own now (spec 041): the old one kept for
+// "the next Autofill" (any job's) is never used, and goes.
+chrome.storage.local.remove(["je_staged_resume", "je_staged_bytes"]).catch(() => {});
 
 const tabJobs = createTabJobs({
   ownMatch: ownJob,
@@ -1273,6 +1276,28 @@ async function writeOwnLetter(savedJobId, text) {
   return { docId: doc?.id || null };
 }
 
+// A résumé tailored in the Write tab (its document) becomes the job's own
+// résumé (spec 041): uploaded on this job's application, and only there.
+async function useResumeForJob(savedJobId, docId) {
+  const token = await getValidToken();
+  if (!token) return { error: "NOT_SIGNED_IN" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(savedJobId)}/resume/document`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ document_id: String(docId || "") }),
+  }).catch(() => null);
+  if (!res) return { error: UNREACHABLE };
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    return { error: friendlyApiError(res.status, body) || "Couldn't use it for this job. Try again." };
+  }
+  const out = await res.json().catch(() => null);
+  if (!out?.resume_id) return { error: "Couldn't use it for this job. Try again." };
+  // The job's résumé changed: the list carries it from now on.
+  await listSaved(null).catch(() => {});
+  return { resumeId: out.resume_id };
+}
+
 // A saved job's cover letter, to show and change in the Write tab (spec 041).
 async function getJobLetter(letterId) {
   const token = await getValidToken();
@@ -1693,8 +1718,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
           const resumeId = picked ? picked.resume_id || null : chosen;
-          // A tailored résumé staged in Write only for its own job (spec 041).
-          const got = await autofill.get({ resumeId, coverLetterId, stagedFor: linked?.id || null });
+          const got = await autofill.get({ resumeId, coverLetterId });
           if (holdFiles) {
             sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company });
             return;
@@ -2124,6 +2148,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           msg.content,
           msg.resume_id,
         );
+        sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
+      } else if (msg.type === "useResumeForJob") {
+        // The Write tab's (spec 041): only the extension's own pages.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const out = await useResumeForJob(String(msg.savedJobId || ""), msg.docId);
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
       } else if (msg.type === "writeOwnLetter" || msg.type === "getJobLetter" || msg.type === "getWriteOptions") {
         // The Write tab's (spec 041): only the extension's own pages.

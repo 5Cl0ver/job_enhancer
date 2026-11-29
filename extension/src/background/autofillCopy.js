@@ -5,12 +5,13 @@
 //
 // Holds: profile, email, remembered answers (GET /v1/autofill/bundle), and the
 // résumé file (GET /v1/ai/resumes/active/file, fetched again only when the
-// résumé changes). A tailored résumé staged in Write is for ONE saved job
-// (spec 041): it wins over the usual one only on a fill for that job.
+// résumé changes). A résumé tailored in Write is the job's own résumé (spec
+// 041): chosen like any other, never kept here.
 // The cover letter chosen for a job (spec 031) is fetched fresh for each fill.
 
 const COPY = "je_autofill";
 const RESUME = "je_resume_bytes";
+// What a tailored résumé staged in Write used to be kept as (before 041): wiped.
 const STAGED = "je_staged_bytes";
 // The résumé picked for one application (spec 020): its file and its details.
 const CHOSEN = "je_chosen_resume";
@@ -131,21 +132,6 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
     return run;
   }
 
-  /** The staged tailored résumé's PDF (cached by document), only for the job it was made for. */
-  async function stagedResume(t, forJob) {
-    const { je_staged_resume: staged, [STAGED]: cached } = await chrome.storage.local.get(["je_staged_resume", STAGED]);
-    // Never another job's, and never one staged without its job (before 041).
-    if (!staged?.docId || !forJob || staged.jobId !== forJob) return null;
-    if (cached?.docId === staged.docId) return cached;
-    const res = await wakeFetch(`${api}/v1/ai/documents/${staged.docId}/pdf`, {
-      headers: { Authorization: `Bearer ${t}` },
-    }).catch(() => null);
-    if (!res?.ok) return null;
-    const out = { docId: staged.docId, b64: toB64(await res.arrayBuffer()), filename: staged.filename || "resume.pdf", mime: "application/pdf" };
-    await chrome.storage.local.set({ [STAGED]: out });
-    return out;
-  }
-
   /**
    * A chosen résumé's file and details (cached by résumé and account for a
    * few minutes). Null when either can't be loaded — the caller says so.
@@ -234,7 +220,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
    * is held (it refreshes in the background); the very first time it must.
    * @returns {Promise<{signedIn: boolean, copy?: object, resume?: object|null, coverLetter?: object|null, waited?: boolean}>}
    */
-  async function get({ resumeId = null, coverLetterId = null, stagedFor = null } = {}) {
+  async function get({ resumeId = null, coverLetterId = null } = {}) {
     const t = await token();
     if (!t) return { signedIn: false };
     let { [COPY]: held } = await chrome.storage.local.get(COPY);
@@ -248,13 +234,12 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       refresh(); // in the background: this press uses what's held
     }
     // The résumé picked for this application (spec 020) wins — for the file
-    // AND the jobs, schools and skills filled — then the tailored one staged
-    // for this fill's job (`stagedFor`, spec 041), then the usual one. Sections only ever come from the résumé uploaded:
-    // a chosen one with no details leaves them for the user.
+    // AND the jobs, schools and skills filled — then the usual one. Sections
+    // only ever come from the résumé uploaded: a chosen one with no details
+    // leaves them for the user.
     const chosen = resumeId ? await chosenResume(t, resumeId, held.email || "").catch(() => null) : null;
-    const staged = chosen ? null : await stagedResume(t, stagedFor).catch(() => null);
     const { [RESUME]: usual } = await chrome.storage.local.get(RESUME);
-    const r = chosen || staged || usual || null;
+    const r = chosen || usual || null;
     const history = chosen ? chosen.history : held.history;
     const letter = coverLetterId ? await coverLetter(t, coverLetterId).catch(() => null) : null;
     return {
@@ -262,7 +247,6 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       waited,
       resumeId: chosen ? resumeId : null,
       copy: { profile: held.profile, email: held.email, answers: held.answers, taught: held.taught || [], history },
-      // A staged tailored résumé has no text here: its box is left.
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
       coverLetter: letter ? { b64: letter.b64, filename: letter.filename, mime: letter.mime, text: letter.text } : null,

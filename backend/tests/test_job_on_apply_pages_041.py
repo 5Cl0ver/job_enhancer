@@ -121,3 +121,69 @@ async def test_a_letter_another_job_uses_is_never_changed_under_it(
     assert kept.content == "Hi Jordan, for A."
     await db_session.refresh(b)
     assert str(b.cover_letter_id) == letter
+
+
+# --------------------------------------------------------------------------- #
+# A résumé tailored in Write becomes the job's own
+# --------------------------------------------------------------------------- #
+
+RESUME_MD = "# Sam Rivera\nPortland, OR\n\n## SUMMARY\nPlatform engineer.\n\n## SKILLS\nPython, Linux"
+
+
+async def _resume_doc(db: AsyncSession, user: User, sj, kind: str = "resume"):
+    doc = GeneratedDocument(
+        user_id=user.id,
+        job_listing_id=sj.job_listing_id,
+        document_type=kind,
+        content=RESUME_MD,
+        model_used="user",
+    )
+    db.add(doc)
+    await db.commit()
+    return doc
+
+
+@pytest.mark.asyncio
+async def test_a_tailored_resume_becomes_the_jobs_own(
+    anon_client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _job(db_session, test_user)
+    doc = await _resume_doc(db_session, test_user, sj)
+    auth = {"Authorization": f"Bearer {await _a_pass(db_session, test_user)}"}
+    url = f"/v1/saved-jobs/{sj.id}/resume/document"
+    r = await anon_client.post(url, json={"document_id": str(doc.id)}, headers=auth)
+    assert r.status_code == 200
+    resume_id = r.json()["resume_id"]
+    await db_session.refresh(sj)
+    assert str(sj.resume_id) == resume_id and sj.resume_usual is False
+    # Job Catcher uploads its PDF on this job's application.
+    f = await anon_client.get(f"/v1/autofill/resumes/{resume_id}/file", headers=auth)
+    assert f.status_code == 200 and f.content.startswith(b"%PDF")
+    # Using it again reuses the same résumé.
+    again = await anon_client.post(url, json={"document_id": str(doc.id)}, headers=auth)
+    assert again.json()["resume_id"] == resume_id
+
+
+@pytest.mark.asyncio
+async def test_only_your_own_resume_written_for_that_job(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    a = await _job(db_session, test_user)
+    b = await _job(db_session, test_user)
+    for_a = await _resume_doc(db_session, test_user, a)
+    letter = await _resume_doc(db_session, test_user, b, kind="cover_letter")
+    other = await create_user(db_session, email="avery@test.dev", name="Avery Lin")
+    theirs_job = await _job(db_session, other)
+    theirs = await _resume_doc(db_session, other, theirs_job)
+    url = f"/v1/saved-jobs/{b.id}/resume/document"
+    # A's résumé never becomes B's; a letter is no résumé; another user's never.
+    for doc in (for_a, letter, theirs):
+        r = await client.post(url, json={"document_id": str(doc.id)})
+        assert r.status_code == 404
+    r = await client.post(
+        f"/v1/saved-jobs/{theirs_job.id}/resume/document",
+        json={"document_id": str(theirs.id)},
+    )
+    assert r.status_code == 404
+    await db_session.refresh(b)
+    assert b.resume_id is None

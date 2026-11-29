@@ -198,6 +198,50 @@ async def save_for_job(
     return resume, doc
 
 
+async def use_document_for_job(
+    db: AsyncSession, user: User, saved_job_id, document_id
+) -> Resume:
+    """A résumé the user had written for one job in Job Catcher's Write tab
+    (its document: the free AI's or their own Claude's) becomes that job's own
+    résumé, the same way Claude's does (spec 041). Using it again reuses its
+    résumé. Raises LookupError unless the job, and a résumé document written
+    for THAT job, are the user's."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
+    )
+    if sj is None:
+        raise LookupError("Saved job not found")
+    doc = await db.scalar(
+        select(GeneratedDocument).where(
+            GeneratedDocument.id == document_id,
+            GeneratedDocument.user_id == user.id,
+            GeneratedDocument.document_type == "resume",
+            GeneratedDocument.job_listing_id == sj.job_listing_id,
+        )
+    )
+    if doc is None:
+        raise LookupError("Résumé not found for this job")
+    resume = await db.scalar(
+        select(Resume).where(Resume.document_id == doc.id, Resume.user_id == user.id)
+    )
+    if resume is None:
+        resume = Resume(
+            user_id=user.id,
+            filename=await _file_name(db, user),
+            mime_type="application/pdf",
+            file_size_bytes=0,
+            is_active=False,
+            document_id=doc.id,
+        )
+        db.add(resume)
+    _fill(resume, doc.edited_content or doc.content or "")
+    await db.flush()
+    sj.resume_id, sj.resume_usual = resume.id, False
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return resume
+
+
 async def rerender(db: AsyncSession, doc: GeneratedDocument) -> None:
     """The document was edited: remake its résumé's PDF."""
     if doc.document_type != "resume":

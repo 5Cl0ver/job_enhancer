@@ -10,7 +10,7 @@
 // asked for. What's typed or pasted is kept per job, and a reply that comes
 // back after the job changed is never shown under the new one.
 import * as React from "react";
-import { Bot, ClipboardCopy, Download, ExternalLink, FileText, Mail, Paperclip, PenLine, RotateCw, Save, Sparkles, User, X } from "lucide-react";
+import { Bot, CheckCircle2, ClipboardCopy, Download, ExternalLink, FileText, Mail, PenLine, RotateCw, Save, Sparkles, User } from "lucide-react";
 import { Alert, Button, Card, Field, InfoBubble, Muted, SectionTitle, Segmented, Select, Textarea } from "@/ui";
 import { HELP } from "@/lib/help";
 import { copyText, hasClaudeTab, openClaude, openClaudeProject, pdfBlobUrl, send } from "@/lib/chrome";
@@ -40,7 +40,7 @@ const nameOf = (job: { title: string; company: string } | null) => (job ? [job.t
  * is only loaded then).
  */
 export function Write({ preferJob, ask = null, shown = true }: { preferJob: string | null; ask?: WriteAsk; shown?: boolean }) {
-  const { saved, signedOut, claudeUrl, staged, setStaged, reloadSaved } = usePanel();
+  const { saved, signedOut, claudeUrl, reloadSaved } = usePanel();
   const jobs = saved.jobs.filter((j) => j.job_listing_id);
   const [jobId, setJobId] = React.useState(preferJob || "");
   const [docType, setDocType] = React.useState<DocType>("cover_letter");
@@ -57,6 +57,8 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   const [held, setHeld] = React.useState(false);
   // The text the user was warned about (a [placeholder]…): saved as it is on the next press.
   const [warned, setWarned] = React.useState<string | null>(null);
+  // The tailored résumé (its document) just made the job's own.
+  const [usedAs, setUsedAs] = React.useState<string | null>(null);
   // Claude's answer the user was told would replace their typed letter.
   const [replacing, setReplacing] = React.useState<string | null>(null);
   const [busy, setBusy] = React.useState<"write" | "save" | "pdf" | null>(null);
@@ -110,13 +112,15 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     setPrompt("");
     setNote(null);
     setWarned(null);
+    setUsedAs(null);
   }
 
   // An explicit ask always switches (never mid-save: then it says so).
   React.useEffect(() => {
     if (!ask) return;
     if (busy) {
-      if (ask.job === jobId) return; // already this job
+      // Already this job, and nothing else to change: nothing to wait for.
+      if (ask.job === jobId && !(ask.own && docType !== "cover_letter")) return;
       const asked = jobs.find((j) => j.job_listing_id === ask.job) || null;
       setNote({ tone: "warning", text: `Wait for this to finish, then press "${ask.own ? "Write one" : "Write for this job"}" again for ${nameOf(asked)}.` });
       return;
@@ -169,10 +173,21 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   // The saved letter is the PDF: a letter with unsaved changes has none yet.
   const savedLetterId = engine === "self" && docType === "cover_letter" && !mine?.edited ? docId || letterId : null;
 
-  /** A tailored résumé goes into the next Autofill on ITS job's application only (spec 041). */
-  async function stageAndPreview(id: string | null, filename: string, forJob: typeof job) {
+  /**
+   * A tailored résumé becomes ITS job's own résumé (spec 041): Job Catcher
+   * uploads it on that job's application (or offers it where the job is only
+   * suggested), and nowhere else. It opens for a look.
+   */
+  async function useAsJobResume(id: string | null, forJob: typeof job, at: { jobId: string; docType: DocType }) {
     if (!id || !forJob) return;
-    await setStaged(id, filename, { id: forJob.id, name: nameOf(forJob) });
+    setBusy("save");
+    const res = await send({ type: "useResumeForJob", savedJobId: forJob.id, docId: id });
+    setBusy(null);
+    if (res?.ok) reloadSaved();
+    if (!stillOn(at)) return;
+    if (!res?.ok) return failed(res, "Couldn't use it for this job. Try again.");
+    setUsedAs(id);
+    setNote({ tone: "success", text: `Now ${nameOf(forJob)}'s résumé: Job Catcher uploads it on this job's application, and only there.` });
     const pdf = await send({ type: "getDocumentPdf", docId: id });
     if (pdf?.ok && pdf.b64) {
       const url = pdfBlobUrl(pdf.b64);
@@ -189,7 +204,6 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
 
   async function writeWithAi() {
     const at = { jobId, docType };
-    const forJob = job;
     setBusy("write");
     setNote({ tone: "info", text: "Writing with AI, about 15 seconds…" });
     const res = await send({ type: "generateDocument", job_listing_id: at.jobId, docType: at.docType });
@@ -198,11 +212,9 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     if (!res?.ok || !res.content) return failed(res, "Couldn't write it. Try again.");
     setOutput(res.content);
     setDocId(res.docId || null);
-    const file = res.resumeFilename || resumeFilename;
     if (res.resumeFilename) setResumeFilename(res.resumeFilename);
     if (at.docType === "resume") {
-      await stageAndPreview(res.docId || null, downloadFilename(file, at.docType), forJob);
-      setNote({ tone: "success", text: "Done. It opened for a look, and your next Autofill on this job's application uploads it." });
+      setNote({ tone: "success", text: `Done. Read it, then press "Use as ${nameOf(job)}'s résumé" to send it with this job's application.` });
     } else {
       setNote({ tone: "success", text: "Done. Copy it into the application." });
     }
@@ -303,8 +315,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     setDocId(res.docId || null);
     setOutput(content);
     setPrompt("");
-    await stageAndPreview(res.docId || null, downloadFilename(resumeFilename, at.docType), forJob);
-    setNote({ tone: "success", text: "Saved. It opened for a look, and your next Autofill on this job's application uploads it." });
+    await useAsJobResume(res.docId || null, forJob, at);
   }
 
   async function downloadPdf(id: string | null) {
@@ -464,7 +475,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
           <div className="flex flex-wrap gap-2">
             <Button onClick={saveClaudeAnswer} busy={busy === "save"} disabled={!job} className="h-auto flex-1 whitespace-normal py-2">
               {busy !== "save" && <Save />}
-              {docType === "cover_letter" ? `Save as ${name}'s letter` : `Save for ${name} and make PDF`}
+              {docType === "cover_letter" ? `Save as ${name}'s letter` : `Save and use as ${name}'s résumé`}
             </Button>
             {prompt && (
               <Button variant="outline" onClick={() => copy("prompt")}>
@@ -497,20 +508,22 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
               {engine === "claude" ? "Draft again" : "Write again"}
             </Button>
           </div>
+          {/* A tailored résumé goes with its job only: the button names it. */}
+          {docType === "resume" && docId && (
+            usedAs === docId ? (
+              <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="size-3.5" aria-hidden /> Now {name}'s résumé
+              </p>
+            ) : (
+              <Button onClick={() => useAsJobResume(docId, job, { jobId, docType })} busy={busy === "save"} disabled={!job} className="h-auto w-full whitespace-normal py-2">
+                {busy !== "save" && <FileText />}
+                Use as {name}'s résumé
+              </Button>
+            )
+          )}
         </Card>
       )}
 
-      {staged && (
-        <div className="flex items-center gap-2 rounded-lg bg-primary/10 px-3 py-2 text-xs">
-          <Paperclip className="size-3.5 shrink-0 text-primary" aria-hidden />
-          <span className="min-w-0 flex-1">
-            <b className="break-all">{staged.filename}</b> goes into your next Autofill on {staged.job || "its job"}'s application.
-          </span>
-          <Button variant="ghost" size="icon-sm" onClick={() => setStaged(null)} aria-label="Use my usual résumé instead" title="Use my usual résumé instead">
-            <X />
-          </Button>
-        </div>
-      )}
     </div>
   );
 }

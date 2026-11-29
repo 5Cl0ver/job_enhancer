@@ -299,6 +299,18 @@ export async function startFakeApi() {
       state.jobsVersion++;
       return { status: 201, body: { id: letter } };
     },
+    // A résumé tailored in Write becomes the job's own (spec 041): a résumé
+    // whose file is the document's PDF.
+    "POST /v1/saved-jobs/:id/resume/document": (b, req) => {
+      const id = decodeURIComponent(req.url.split("/")[3]);
+      const job = state.jobs.find((j) => j.id === id);
+      if (!job || !b?.document_id) return { status: 404, body: { detail: "Résumé not found for this job" } };
+      const resumeId = `r-${b.document_id}`;
+      state.resumes[resumeId] = { filename: `Wren Calloway - ${job.title}.pdf`, bytes: Buffer.from("%PDF-1.4 invented tailored résumé"), details: {} };
+      job.resume_id = resumeId;
+      state.jobsVersion++;
+      return { body: { resume_id: resumeId, filename: state.resumes[resumeId].filename } };
+    },
     "PUT /v1/saved-jobs/:id/resume": (b, req) => {
       const id = decodeURIComponent(req.url.split("/")[3]);
       state.jobResumes[id] = b?.resume_id || (b?.usual ? "usual" : null);
@@ -454,6 +466,7 @@ export async function startFakeApi() {
     if (/^GET \/v1\/autofill\/resumes\/[^/]+\/details$/.test(key)) key = "GET /v1/autofill/resumes/:id/details";
     if (/^PUT \/v1\/saved-jobs\/[^/]+\/resume$/.test(key)) key = "PUT /v1/saved-jobs/:id/resume";
     if (/^POST \/v1\/saved-jobs\/[^/]+\/cover-letter\/write$/.test(key)) key = "POST /v1/saved-jobs/:id/cover-letter/write";
+    if (/^POST \/v1\/saved-jobs\/[^/]+\/resume\/document$/.test(key)) key = "POST /v1/saved-jobs/:id/resume/document";
     if (/^GET \/v1\/autofill\/cover-letters\/[^/]+$/.test(key)) key = "GET /v1/autofill/cover-letters/:id";
     if (/^POST \/v1\/autofill\/resumes\/[^/]+\/read$/.test(key)) key = "POST /v1/autofill/resumes/:id/read";
     if (/^DELETE \/v1\/users\/me\/custom-answers\/[^/]+$/.test(key) && !key.endsWith("/used")) key = "DELETE /v1/users/me/custom-answers/:key";

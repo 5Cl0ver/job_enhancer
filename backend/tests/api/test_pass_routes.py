@@ -39,6 +39,8 @@ PASS_ROUTES = {
     ("POST", "/v1/saved-jobs/{saved_job_id}/company-link"),
     # A cover letter the user wrote in Job Catcher's Write tab (spec 041).
     ("POST", "/v1/saved-jobs/{saved_job_id}/cover-letter/write"),
+    # A résumé tailored in Job Catcher's Write tab becomes the job's (spec 041).
+    ("POST", "/v1/saved-jobs/{saved_job_id}/resume/document"),
     ("GET", "/v1/autofill/bundle"),
     ("POST", "/v1/autofill/taught"),
     ("GET", "/v1/autofill/taught"),

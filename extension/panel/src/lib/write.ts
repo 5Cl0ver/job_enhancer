@@ -13,18 +13,32 @@ const MARKS = /\*\*|^#{1,6}\s/m;
 
 // Words in many company names: never proof of which company a letter is for.
 const COMMON = new Set(["inc", "llc", "ltd", "corp", "corporation", "co", "company", "group", "the", "and", "of", "services", "solutions", "systems", "technologies", "technology", "labs", "health", "careers", "global", "international", "national", "remote"]);
-const words = (s: string) => (s || "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-/** A company's name without "Inc", "LLC"…, when it says something. */
-function coreOf(company: string): string {
-  const w = words(company)
-    .split(" ")
-    .filter((x) => x && !COMMON.has(x));
-  const core = w.join(" ");
-  return core.length >= 3 ? core : "";
-}
-const names = (text: string, company: string) => {
-  const core = coreOf(company);
-  return !!core && ` ${words(text)} `.includes(` ${core} `);
+// Accents off ("Société" = "Societe"), then words.
+const fold = (s: string) => (s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+const tokens = (s: string) => fold(s).split(/[^A-Za-z0-9]+/).filter(Boolean);
+const lower = (s: string) => ` ${tokens(s).join(" ").toLowerCase()} `;
+/** A company's own words: no "Inc", "LLC"…; 2-letter names only in capitals (HP, EY, 3M). */
+const mainWords = (company: string) => tokens(company).filter((t) => !COMMON.has(t.toLowerCase()) && (t.length >= 3 || /^[A-Z0-9]{2}$/.test(t)));
+const coreOf = (company: string) => mainWords(company).join(" ").toLowerCase();
+/** A word as a whole word: a short capitals name only as it's written. */
+const hasWord = (text: string, w: string) => (w.length <= 2 ? ` ${tokens(text).join(" ")} `.includes(` ${w} `) : lower(text).includes(` ${w.toLowerCase()} `));
+/** This job's company is named: its first own word is enough ("Northwind" for Northwind Labs Holdings). */
+const namesThis = (text: string, company: string) => {
+  const first = mainWords(company)[0];
+  return !!first && hasWord(text, first);
+};
+/**
+ * Another company is surely named: all its own words, in order; a one-word
+ * name only written with its capital ("Target", never "target role").
+ */
+const namesOther = (text: string, company: string) => {
+  const own = mainWords(company);
+  if (!own.length) return false;
+  if (own.length > 1) return lower(text).includes(` ${own.join(" ").toLowerCase()} `);
+  const w = own[0];
+  if (w.length <= 2) return hasWord(text, w);
+  const cap = w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  return tokens(text).some((t) => t === cap || t === w || t === w.toUpperCase());
 };
 
 /**
@@ -44,10 +58,10 @@ export function letterProblems(text: string, ctx: { company?: string; others?: s
   if (lines.length > 1 && AI_END.test(lines[lines.length - 1])) out.push("Its last line is a note from the AI, not the letter.");
   if (MARKS.test(text)) out.push("It has ** or # marks that would show in the letter.");
   const mine = coreOf(ctx.company || "");
-  if (mine && !names(text, ctx.company || "")) {
+  if (mine && !namesThis(text, ctx.company || "")) {
     const other = (ctx.others || []).find((c) => {
       const core = coreOf(c);
-      return core && core !== mine && !` ${mine} `.includes(` ${core} `) && names(text, c);
+      return core && core !== mine && !` ${mine} `.includes(` ${core} `) && namesOther(text, c);
     });
     const plain = (c: string) => c.trim().replace(/\.+$/, "");
     if (other) out.push(`This letter mentions ${plain(other)}, not ${plain(ctx.company || "")}.`);

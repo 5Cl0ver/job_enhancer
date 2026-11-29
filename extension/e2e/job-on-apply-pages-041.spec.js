@@ -358,19 +358,31 @@ test("Write opens on the tab's job even when it isn't the first one saved", asyn
 // The résumé that went in, whichever of Dayforce's two résumé boxes took it.
 const resumeName = async (page) => (await fileName(page, "resume")) || (await fileName(page, "importer"));
 
-test("a tailored résumé staged for one job goes only into that job's application, never another's", async () => {
-  await seed([{ ...JOB }]);
-  // Made in Write for job A: staged with its job.
-  await ext.worker.evaluate(() => chrome.storage.local.set({ je_staged_resume: { docId: "doc-a", filename: "Wren_Calloway_IT_Support.pdf", jobId: "A", job: "IT Support Technician at Acme" } }));
+test("a résumé tailored in Write becomes that job's own: it goes into its application, never another's", async () => {
+  await seed([{ ...JOB }, { ...OTHER_JOB }]);
+  const page = await ext.context.newPage();
+  await page.goto(APPLY);
+  const panel = await panelBeside(APPLY);
+  await panel.getByRole("button", { name: "Write", exact: true }).click();
+  await panel.getByRole("radio", { name: "Tailored résumé" }).click();
+  await panel.getByLabel("Claude's answer").fill("# Wren Calloway\nPortland, OR\n\n## SKILLS\nPrinters, laptops\n\n## WORK EXPERIENCE\nHelp desk, 5 years");
+  const opened = ext.context.waitForEvent("page");
+  await panel.getByRole("button", { name: "Save and use as IT Support Technician at Acme's résumé" }).click();
+  await expect(panel.getByText("Now IT Support Technician at Acme's résumé").first()).toBeVisible({ timeout: 10000 });
+  (await opened).close().catch(() => {});
+  expect(api.state.jobs.find((j) => j.id === "A").resume_id).toMatch(/^r-/);
+  expect(api.state.jobs.find((j) => j.id === "B").resume_id).toBeNull();
+  // Another posting: the usual résumé.
   const other = await ext.context.newPage();
-  await other.goto(OTHER); // another posting: no job of its own
+  await other.goto(OTHER);
   expect((await ext.autofill(other)).ok).toBe(true);
   await expect.poll(() => resumeName(other), { timeout: 10000 }).toBe("wren-calloway.pdf");
-  const page = await ext.context.newPage();
-  await page.goto(APPLY); // A's own application
+  // A's application: A's own résumé.
+  await ext.bg({ type: "listSaved" }).catch(() => {});
+  await page.reload();
   expect((await ext.autofill(page)).ok).toBe(true);
-  await expect.poll(() => resumeName(page), { timeout: 10000 }).toBe("Wren_Calloway_IT_Support.pdf");
-  await Promise.all([other.close(), page.close()]);
+  await expect.poll(() => resumeName(page), { timeout: 10000 }).toBe("Wren Calloway - IT Support Technician.pdf");
+  await Promise.all([other.close(), page.close(), panel.close()]);
 });
 
 test("a résumé staged before 041 (no job) is never used: the usual one goes in", async () => {

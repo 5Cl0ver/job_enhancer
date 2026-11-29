@@ -252,7 +252,7 @@ test("Indeed My jobs: read the applications, choose, sync", async () => {
   await Promise.all([tab.close(), panel.close()]);
 });
 
-test("Write with the free AI: a cover letter, then a tailored résumé for the next Autofill", async () => {
+test("Write with the free AI: a cover letter, then a tailored résumé made that job's own", async () => {
   api.state.aiWriting = true; // the switch on (it's off live, spec 041)
   const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
   await ext.bg({ type: "refreshAutofillCopy" });
@@ -268,11 +268,16 @@ test("Write with the free AI: a cover letter, then a tailored résumé for the n
 
   await panel.getByRole("radio", { name: "Tailored résumé" }).click();
   await panel.getByRole("button", { name: "Write my résumé" }).click();
-  await expect(panel.getByText("Wren_Calloway_Resume.pdf")).toBeVisible();
-  const staged = await ext.worker.evaluate(() => chrome.storage.local.get("je_staged_resume"));
-  expect(staged.je_staged_resume.filename).toBe("Wren_Calloway_Resume.pdf");
-  await panel.getByRole("button", { name: "Use my usual résumé instead" }).click();
-  await expect(panel.getByText("Wren_Calloway_Resume.pdf")).toHaveCount(0);
+  await expect(panel.getByLabel("Your résumé")).toHaveValue(/WREN CALLOWAY/);
+  // Nothing goes with any application by itself (spec 041): the job's own, by name.
+  expect(await ext.worker.evaluate(() => chrome.storage.local.get("je_staged_resume"))).toEqual({});
+  const opened = ext.context.waitForEvent("page");
+  await panel.getByRole("button", { name: "Use as Help Desk Analyst at Vellacor Robotics's résumé" }).click();
+  await expect(panel.getByText("Now Help Desk Analyst at Vellacor Robotics's résumé").first()).toBeVisible();
+  (await opened).close().catch(() => {});
+  const used = api.calls().filter((c) => /\/v1\/saved-jobs\/[^/]+\/resume\/document$/.test(c.path));
+  expect(used.map((c) => [c.path, c.body])).toEqual([["/v1/saved-jobs/s1/resume/document", { document_id: api.state.documents.at(-1).id }]]);
+  expect(api.state.jobs.find((j) => j.id === "s1").resume_id).toBe(`r-${api.state.documents.at(-1).id}`);
   expect(errors).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
 });

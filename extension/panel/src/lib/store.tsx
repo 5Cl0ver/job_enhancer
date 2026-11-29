@@ -9,12 +9,6 @@ import { useClaudeUrlState } from "./claudeUrl";
 // `latest`: the newest Job Catcher release, when this one is older (spec 019).
 // `version`: this Job Catcher's own version (the update card says both).
 // `isOwner`: the app's owner, who gets "Report a problem here" (spec 032).
-/** A tailored résumé staged in Write: for ONE saved job (`jobId`, its name `job`). */
-export type Staged = { filename: string; jobId: string; job: string };
-const stagedOf = (v: unknown): Staged | null => {
-  const st = v as { filename?: string; jobId?: string; job?: string } | undefined;
-  return st?.jobId ? { filename: st.filename || "resume.pdf", jobId: st.jobId, job: st.job || "" } : null;
-};
 type Auth = { state: "loading" | "in" | "out"; email: string; latest?: string | null; version?: string; isOwner?: boolean };
 
 /** One field autofill filled, in one frame of the tab (session.js report). */
@@ -151,9 +145,6 @@ interface Panel {
   refreshTab: () => Promise<void>;
   claudeUrl: string;
   setClaudeUrl: (v: string) => void;
-  /** The tailored résumé the next Autofill on ITS job's application uploads, if any (spec 041). */
-  staged: Staged | null;
-  setStaged: (docId: string | null, filename?: string, job?: { id: string; name: string }) => Promise<void>;
   /** What autofill did on the tab beside the panel, every frame merged. */
   fill: Fill;
 }
@@ -173,7 +164,6 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   const [saved, setSaved] = React.useState<Saved>({ jobs: [], loaded: false, error: null });
   const [tab, setTab] = React.useState<Tab>(NO_TAB);
   const [claudeUrl, setClaudeUrl] = useClaudeUrlState(auth.state === "in");
-  const [staged, setStagedName] = React.useState<Staged | null>(null);
   const emailRef = React.useRef("");
   const [fill, setFill] = React.useState<Fill>(NO_FILL);
   const tabId = tab.id;
@@ -237,17 +227,6 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     };
   }, [tabId, loadFill]);
 
-  const setStaged = React.useCallback(async (docId: string | null, filename?: string, job?: { id: string; name: string }) => {
-    try {
-      // Always with its job: never the usual résumé for every application.
-      if (docId && job) await chrome.storage.local.set({ je_staged_resume: { docId, filename, jobId: job.id, job: job.name } });
-      else await chrome.storage.local.remove("je_staged_resume");
-      setStagedName(docId && job ? { filename: filename || "resume.pdf", jobId: job.id, job: job.name } : null);
-    } catch {
-      /* storage unavailable: Autofill uses the usual résumé */
-    }
-  }, []);
-
   const signedOut = React.useCallback(() => {
     emailRef.current = "";
     setAuth({ state: "out", email: "" });
@@ -276,14 +255,10 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   const refreshAuth = React.useCallback(async () => {
     const res = await send({ type: "authStatus" });
     if (res?.signedIn) {
-      // Another account: its jobs and staged résumé never show under this one,
-      // not even for a moment (spec 041).
+      // Another account: its jobs never show under this one, not even for a
+      // moment (spec 041).
       const email = res.email || "";
-      if (email !== emailRef.current) {
-        setSaved({ jobs: [], loaded: false, error: null });
-        const { je_staged_resume } = await chrome.storage.local.get("je_staged_resume").catch(() => ({}) as Record<string, unknown>);
-        setStagedName(stagedOf(je_staged_resume));
-      }
+      if (email !== emailRef.current) setSaved({ jobs: [], loaded: false, error: null });
       emailRef.current = email;
       setAuth({
         state: "in",
@@ -314,10 +289,6 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     refreshAuth();
     refreshTab();
     send({ type: "refreshAutofillCopy" });
-    chrome.storage.local
-      .get("je_staged_resume")
-      .then(({ je_staged_resume }) => setStagedName(stagedOf(je_staged_resume)))
-      .catch(() => {});
     // Saved jobs: a change check on focus / visibility / each minute (skipped
     // unless the panel is visible and focused); saves force one.
     const maybe = () => sync.check();
@@ -351,8 +322,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
   }, [refreshAuth, refreshTab, sync]);
 
   const value = React.useMemo(
-    () => ({ auth, refreshAuth, signedOut, saved, reloadSaved, tab, refreshTab, claudeUrl, setClaudeUrl, staged, setStaged, fill }),
-    [auth, refreshAuth, signedOut, saved, reloadSaved, tab, refreshTab, claudeUrl, setClaudeUrl, staged, setStaged, fill],
+    () => ({ auth, refreshAuth, signedOut, saved, reloadSaved, tab, refreshTab, claudeUrl, setClaudeUrl, fill }),
+    [auth, refreshAuth, signedOut, saved, reloadSaved, tab, refreshTab, claudeUrl, setClaudeUrl, fill],
   );
   return <PanelContext.Provider value={value}>{children}</PanelContext.Provider>;
 }

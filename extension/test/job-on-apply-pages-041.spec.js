@@ -179,3 +179,25 @@ describe("a letter that names another saved job's company", () => {
     expect(letterProblems("Hi Jordan,\nI built Acmesoft tools.\nWren", ctx)).toEqual([]);
   });
 });
+
+describe("which company a letter names, more shapes", () => {
+  it("accents never hide a name", () => {
+    expect(letterProblems("Hi Jordan,\nI'd love to join Cafe Lumiere Deli.\nWren", { company: "Northwind Labs", others: ["Café Lumière Deli"] })).toEqual([
+      "This letter mentions Café Lumière Deli, not Northwind Labs.",
+    ]);
+  });
+  it("this job's first own word is enough to be named", () => {
+    expect(letterProblems("Hi Jordan,\nNorthwind's help desk, and Acme before it.\nWren", { company: "Northwind Labs Holdings", others: ["Acme Corp"] })).toEqual([]);
+  });
+  it("another company only by its whole name, a one-word one only with its capital", () => {
+    const ctx = { company: "Northwind Labs", others: ["Target", "Blue Origin"] };
+    expect(letterProblems("Hi Jordan,\nI hit every target on time, origin stories aside.\nWren", ctx)).toEqual([]);
+    expect(letterProblems("Hi Jordan,\nI want to work at Target.\nWren", ctx)).toEqual(["This letter mentions Target, not Northwind Labs."]);
+    expect(letterProblems("Hi Jordan,\nBlue skies and Origin aside.\nWren", ctx)).toEqual([]);
+  });
+  it("two-letter names in capitals (HP, 3M), as whole words", () => {
+    const ctx = { company: "Northwind Labs", others: ["HP Inc.", "3M"] };
+    expect(letterProblems("Hi Jordan,\nI fixed HP printers.\nWren", ctx)).toEqual(["This letter mentions HP Inc, not Northwind Labs."]);
+    expect(letterProblems("Hi Jordan,\nhp is not a company here; 3m of cable.\nWren", ctx)).toEqual([]);
+  });
+});

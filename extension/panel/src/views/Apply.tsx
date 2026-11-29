@@ -67,7 +67,7 @@ export function Apply({
   /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
   onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
-  const { tab, reloadSaved, staged, fill, saved } = usePanel();
+  const { tab, reloadSaved, fill, saved } = usePanel();
   const [busy, setBusy] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
@@ -189,8 +189,7 @@ export function Apply({
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
         <ShortcutHint />
         {/* The choice above says whose files: no second line about it. */}
-        {/* A tailored résumé staged in Write: only on its own job's page (spec 041). */}
-        {!(offered && useJob) && <ResumeChoice match={match} staged={staged && match && staged.jobId === match.id ? staged.filename : null} />}
+        {!(offered && useJob) && <ResumeChoice match={match} />}
         {!filling && entries.length + needYou.length + already.length > 0 && (
           <p className="text-xs" aria-live="polite">
             <b className="text-emerald-700 dark:text-emerald-300">{entries.length} filled</b>
@@ -483,7 +482,7 @@ interface ResumeRow {
  * uploads AND fills jobs, schools and skills from. A linked job's own résumé
  * is used by itself; a change is kept for this tab and saved to the job.
  */
-export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged: string | null }) {
+export function ResumeChoice({ match }: { match: SavedJob | null }) {
   const { tab, reloadSaved } = usePanel();
   const [resumes, setResumes] = React.useState<ResumeRow[] | null>(null);
   // What the background says this application uses (spec 020): a choice made
@@ -534,7 +533,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
   const { choice, resumeId, jobResumeId } = state;
   const jobResume = jobResumeId;
   const usingName = (resumeId && (resumes?.find((r) => r.id === resumeId)?.filename || choice?.filename)) || "";
-  const name = usingName || staged || active?.filename || "";
+  const name = usingName || active?.filename || "";
   if (!name && !resumes?.length) return null;
   return (
     <div className="flex flex-col gap-1 text-xs" data-testid="resume-choice">
@@ -552,7 +551,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
       </p>
       {open && resumes && (
         <Select aria-label="Résumé for this application" value={resumeId || ""} onChange={(e) => pick(e.target.value)}>
-          <option value="">{staged ? `Tailored: ${staged}` : `Your usual résumé${active ? ` (${active.filename})` : ""}`}</option>
+          <option value="">{`Your usual résumé${active ? ` (${active.filename})` : ""}`}</option>
           {resumes.map((r) => (
             <option key={r.id} value={r.id}>
               {r.filename}
@@ -564,7 +563,7 @@ export function ResumeChoice({ match, staged }: { match: SavedJob | null; staged
       {choice?.failed && (
         <div data-testid="resume-choice-failed">
           <Alert tone="warning">
-            Couldn't load {usingName || choice.filename || "that résumé"}, so this application uses {staged || active?.filename || "your usual résumé"}. Press Change to try again or pick another.
+            Couldn't load {usingName || choice.filename || "that résumé"}, so this application uses {active?.filename || "your usual résumé"}. Press Change to try again or pick another.
           </Alert>
         </div>
       )}
