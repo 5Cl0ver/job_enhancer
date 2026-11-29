@@ -372,7 +372,8 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     // A frame's fill report since this press, by when it last FILLED: a
     // panel action's report (a Fix, an Undo) is never a fill's, and never
     // hides the fill before it.
-    const filledAt = (f) => (f.action ? f.fillAt || 0 : (f.fillAt ?? f.at ?? 0));
+    // (Nor is the report of a page that changed after its fill: spec 041.)
+    const filledAt = (f) => (f.action || f.refresh ? f.fillAt || 0 : (f.fillAt ?? f.at ?? 0));
     const fresh = (s) => Object.values(s?.frames || {}).filter((f) => filledAt(f) >= started);
     let session = await read();
     // Still going (spec 037): Keep filling was already filling this step

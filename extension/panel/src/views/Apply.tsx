@@ -38,6 +38,7 @@ const WHY: Record<string, string> = {
   sensitive: "Only you answer this",
   consent: "An agreement only you can tick",
   job_history: "From your job history: yours to fill",
+  not_on_resume: "Your résumé doesn't say: yours to fill",
   essay: "Written answer: yours to write",
   no_data: "Not in your profile yet",
   no_option: "None of its choices matched",
@@ -759,10 +760,14 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           <p className="truncate font-medium">{entry.value || "—"}</p>
         </div>
         <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)}>{src.label}</span>
-        <Button variant="ghost" size="icon-sm" aria-label={`Show ${entry.label} on the page`} title="Show on the page" onClick={() => act(entry.frameId, "show", entry.id)}>
-          <LocateFixed />
-        </Button>
-        {entry.kind !== "file" && (
+        {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
+        {entry.saved && <span className="shrink-0 text-[10.5px] text-muted-foreground">Not on the page now</span>}
+        {!entry.saved && (
+          <Button variant="ghost" size="icon-sm" aria-label={`Show ${entry.label} on the page`} title="Show on the page" onClick={() => act(entry.frameId, "show", entry.id)}>
+            <LocateFixed />
+          </Button>
+        )}
+        {entry.kind !== "file" && !entry.saved && (
           <Button variant="ghost" size="icon-sm" aria-label={`Fix ${entry.label}`} title="Fix" onClick={() => setEditing((v) => !v)}>
             <Pencil />
           </Button>

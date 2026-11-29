@@ -549,9 +549,10 @@ function storeFillSession(tabId, frameId, session) {
   fillWrites = fillWrites.catch(() => {}).then(async () => {
     const key = fillKey(tabId);
     const { [key]: held = { frames: {} } } = await chrome.storage.session.get(key);
-    // `fillAt`: when this frame last reported a FILL (a panel action's report keeps it).
+    // `fillAt`: when this frame last reported a FILL (a panel action's report,
+    // or the page changing after a fill, keeps it: spec 041).
     const prev = held.frames[frameId];
-    held.frames[frameId] = { ...session, at: Date.now(), fillAt: session.action ? prev?.fillAt : Date.now() };
+    held.frames[frameId] = { ...session, at: Date.now(), fillAt: session.action || session.refresh ? prev?.fillAt : Date.now() };
     await chrome.storage.session.set({ [key]: held });
     chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
   });

@@ -145,13 +145,19 @@ function sectionDecision(field, section, part, entry, copy) {
     if (part === "current" && entry && !entry.current) return field.el.checked ? { values: ["No"], source: "profile", key: "job_current" } : { skip: "fine" };
     const values = section === "education" ? eduValues(part, entry, field) : jobValues(part, entry, field);
     if (values.length) return { values, source: "profile", key: `${section === "education" ? "edu" : "job"}_${part}` };
-    // A past job that isn't current: its "I work here" box stays unticked, quietly.
-    return { skip: part === "current" ? "fine" : "job_history" };
+    // A past job that isn't current: its "I work here" box stays unticked,
+    // quietly. Anything else the résumé doesn't say (a school's start year,
+    // spec 041) is the user's, and says so.
+    return { skip: part === "current" ? "fine" : "not_on_resume" };
   }
   const d = resolve(field, copy);
-  if (d.key && PERSONAL.has(d.key)) return { skip: section === "reference" ? "other_person" : "job_history", key: d.key };
+  if (d.key && (PERSONAL.has(d.key) || NOT_PAST.has(d.key))) return { skip: section === "reference" ? "other_person" : "job_history", key: d.key };
   return d;
 }
+
+// About the job applied for, never a past one: a past job's Salary box is
+// not the salary the user wants now (Dayforce, spec 041).
+const NOT_PAST = new Set(["desired_salary", "notice_period", "current_company", "current_title", "willing_to_relocate", "today_date"]);
 
 /** What a taught box gets: its profile answer or its typed text — never past a guard. */
 export function taughtDecision(field, t, copy) {
@@ -172,7 +178,25 @@ function within(box, el) {
   return false;
 }
 
-const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
+// Nothing to put in these: an optional one is left empty quietly (spec 041).
+const QUIET_OPTIONAL = new Set(["job_history", "not_on_resume", "other_person"]);
+// Boxes the profile has no place for (or rarely uses): an optional one left
+// empty is never "Not in your profile yet". Any other profile box is listed,
+// with Add to profile (spec 034).
+const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "address_line2", "address_line3"]);
+// How long the page gets to show or empty boxes after a fill (spec 041).
+const PASS_MS = 350;
+
+/**
+ * A box to type the email in (`key`: "email" or "email_confirm", spec 041):
+ * never a tick box ("Please confirm your email address is correct"), never
+ * anything a guard keeps for the user.
+ */
+const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !fieldGuard(f);
+/** Two addresses are the same address, whatever their case. */
+const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
+const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
@@ -228,6 +252,8 @@ export function createSession(deps) {
    * few minutes. */
   const tried = new Map();
   let runId = ""; // the Apply with Claude run this tab is filling, if any
+  /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
+  let fillNo = 0;
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   /** Where the résumé went up, and its name: a site may swap its box for the
@@ -295,7 +321,11 @@ export function createSession(deps) {
         continue;
       }
       if (!gone(x)) continue;
-      const again = [...fields.values()].find((f) => f.key && f.key === x.field.key && f.kind === x.field.kind && !taken.has(f.el) && onPage(f));
+      // Under the same heading only: a saved section's City is never the
+      // empty City of the school below it (Dayforce, spec 041).
+      const again = [...fields.values()].find(
+        (f) => f.key && f.key === x.field.key && f.kind === x.field.kind && (f.hints?.section || "") === (x.field.hints?.section || "") && !taken.has(f.el) && onPage(f),
+      );
       if (!again) continue;
       taken.add(again.el);
       x.field = again;
@@ -369,7 +399,7 @@ export function createSession(deps) {
     }
     const k = byKey(field);
     if (k) wroteByKey.set(k, String(res.actual ?? ""));
-    filled.set(field.id, { field, snap, entry: entryFor(field, source, res.actual, snap) });
+    filled.set(field.id, { field, snap, values, fill: fillNo, entry: entryFor(field, source, res.actual, snap) });
     needYou.delete(field.id);
     already.delete(field.id);
     mark(field, source);
@@ -408,6 +438,7 @@ export function createSession(deps) {
     const label = `${shortLabel(field.question)} not added: ${names.join(", ")}`;
     needYou.set(field.id, {
       field,
+      fill: fillNo,
       item: { id: field.id, label: label.length > 200 ? `${label.slice(0, 199)}…` : label, reason: "not_added", kind: field.kind, options: [] },
     });
   }
@@ -417,6 +448,7 @@ export function createSession(deps) {
     if (!LEFT_FOR_YOU.has(reason)) return;
     needYou.set(field.id, {
       field,
+      fill: fillNo,
       item: { id: field.id, label: shortLabel(field.question), reason, kind: field.kind, options: optionLabels(field), ...(saved ? { saved } : {}), ...(key && reason === "no_data" ? { key } : {}) },
     });
     if (reason !== "sensitive") mark(field, "need");
@@ -435,7 +467,9 @@ export function createSession(deps) {
    * @returns {Promise<{leftovers: object[]}>}
    */
   async function fillKnown(copy, { auto = false, onProgress, skipFiles = false } = {}) {
+    fillNo++;
     const leftovers = [];
+    const focusAtStart = deepActive();
     if (!auto) declined.clear(); // a press means: fill again, undone ones too
     // A suggestion whose field left the page (a new step) is gone.
     for (const [id, x] of suggestions) if (!x.field.el.isConnected) suggestions.delete(id);
@@ -446,87 +480,110 @@ export function createSession(deps) {
     const site = siteKey(doc.location?.href || "");
     // (Boxes taught before 0.34 on Paycom/ADP are keyed by the host alone.)
     const host = doc.location?.hostname || "";
-    const taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), list);
     copy = { ...copy, site, host }; // this site's own answers first (spec 018)
-    // "Retype your résumé" sections: which past job or school each box belongs
-    // to (spec 018, 020).
-    const sections = classifySections(list);
-    const blockOf = createJobBlocks();
-    const schoolOf = createJobBlocks();
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.
     const signup = isSignupPage(everything);
-    let i = 0;
-    for (const field of list) {
-      onProgress?.(++i, list.length);
-      const section = sections.get(field.id) || "";
-      const part = section === "job" ? jobPart(field) : section === "education" ? eduPart(field) : "";
-      const block = part ? (section === "job" ? blockOf : schoolOf)(part, field) : 0;
-      if (declined.has(field.id)) continue;
+    // A page that marks its required boxes (spec 041): an optional box Job
+    // Catcher has nothing for is left empty quietly, never "for you".
+    const marksRequired = list.some((f) => f.hints?.required);
+    let taught = new Map();
+    let places = new Map();
+    // Where each box sits: taught boxes, and which past job or school each
+    // "retype your résumé" box belongs to (spec 018, 020) — worked out over
+    // the whole page in order, so a box that shows up later finds its block.
+    const place = (all) => {
+      taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), all);
+      const sections = classifySections(all);
+      const blockOf = createJobBlocks();
+      const schoolOf = createJobBlocks();
+      places = new Map(
+        all.map((field) => {
+          const section = sections.get(field.id) || "";
+          const part = section === "job" ? jobPart(field) : section === "education" ? eduPart(field) : "";
+          const block = part ? (section === "job" ? blockOf : schoolOf)(part, field) : 0;
+          return [field.id, { section, part, block }];
+        }),
+      );
+    };
+    // "Confirm email" says what the page's own Email box holds (spec 041).
+    const confirmCopy = (field) => {
+      if (!emailLike(field, "email_confirm")) return copy;
+      const typed = pageEmail();
+      return typed ? { ...copy, values: { ...copy.values, email_confirm: [typed] } } : copy;
+    };
+
+    async function fillBox(field) {
+      const { section, part, block } = places.get(field.id) || { section: "", part: "", block: 0 };
+      if (declined.has(field.id)) return;
       // Filled by Job Catcher before: left — except a past job's or school's
       // part on a press, still as we left it, which follows the résumé now
       // chosen (another résumé picked since the last press).
       const mine = filled.get(field.id);
-      if (mine && (auto || !part || !agrees(field, readField(field), mine.entry.value))) continue;
+      if (mine && (auto || !part || !agrees(field, readField(field), mine.entry.value))) return;
       // A box the page filled itself: left alone — except a past job's or a
       // school's part, which is corrected from the résumé when it's wrong
       // (an applicant system's own résumé reading cuts titles; spec 020).
       const prefilled = field.kind !== "file" && hasValue(field);
       // A box the user emptied stays empty, after a re-draw, a step change or
       // a reload too (spec 036: the Phone Extension refilled on a revisit).
-      if (!prefilled && field.kind !== "file" && userEdited(field.el)) continue;
+      if (!prefilled && field.kind !== "file" && userEdited(field.el)) return;
+      const fieldCopy = confirmCopy(field);
       // (Only on a press: on a step filled by itself, a filled box stays as it is.)
       if (prefilled && (auto || !part || taught.has(field.id) || userEdited(field.el))) {
         // Already holding what Job Catcher would put there (Chrome's own
         // autofill put the email in): "Already filled", not silence (spec 034).
         if (!mine && !part && !taught.has(field.id) && !userEdited(field.el)) {
-          const d = resolve(field, copy);
+          const d = resolve(field, fieldCopy);
           const now = readField(field);
           if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key)) && d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
         }
-        continue;
+        return;
       }
-      if (field.kind === "file" && (field.el.files?.length || skipFiles)) continue;
+      if (field.kind === "file" && (field.el.files?.length || skipFiles)) return;
       // The résumé is already up on this page (the site re-drew its box
       // empty): never a second copy (spec 029). The résumé's boxes are
       // uploadResume's alone: never tried again here (spec 037).
-      if (field.kind === "file" && (uploadRan || resumeShown()) && isResumeUpload(field)) continue;
+      if (field.kind === "file" && (uploadRan || resumeShown()) && isResumeUpload(field)) return;
       // A box that shows the résumé's name is the résumé's: never a cover
       // letter (or anything else) in it (spec 031).
-      if (field.kind === "file" && attachedName && [(field.mark || field.el)?.textContent, field.hints?.area].join(" ").includes(attachedName)) continue;
+      if (field.kind === "file" && attachedName && [(field.mark || field.el)?.textContent, field.hints?.area].join(" ").includes(attachedName)) return;
       const entry = section === "education" ? copy.history?.education?.[block] : copy.history?.work?.[block];
       const d = taught.has(field.id)
-        ? taughtDecision(field, taught.get(field.id), copy)
+        ? taughtDecision(field, taught.get(field.id), fieldCopy)
         : section
-          ? sectionDecision(field, section, part, entry, copy)
-          : resolve(field, copy);
+          ? sectionDecision(field, section, part, entry, fieldCopy)
+          : resolve(field, fieldCopy);
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
-        continue;
+        return;
       }
       if (prefilled) {
-        if (d.skip) continue; // nothing better to put there: the page's stays
+        if (d.skip) return; // nothing better to put there: the page's stays
         const now = readField(field);
-        if (d.values.some((v) => agrees(field, now, v))) continue;
+        if (d.values.some((v) => agrees(field, now, v))) return;
         const res = await fillOne(field, d.values, d.source);
         if (res.ok) filled.get(field.id).entry.corrected = true;
-        continue;
+        return;
       }
       if (d.skip) {
         // A box for the cover letter, and no letter for this job (spec 037).
         if (d.key === "cover_letter_file" && d.skip === "no_data") coverState ||= "no_file";
         // A yes/no checkbox nobody requires: unticked already says no (spec 034).
-        if (d.quiet) continue;
+        if (d.quiet) return;
         if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) leftovers.push(field);
+        // An optional box with nothing to put in it (Middle Name, a third
+        // address line, a past job's supervisor or a school's GPA): left empty.
+        if (marksRequired && !field.hints?.required && (QUIET_OPTIONAL.has(d.skip) || (d.skip === "no_data" && QUIET_NO_DATA.has(d.key)) || (section && d.skip === "unknown"))) return;
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
         const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
         leave(field, d.skip, saved, d.key);
-        continue;
+        return;
       }
       if (ONCE_KEYS.has(d.key)) {
-        if (once.has(d.key)) continue;
+        if (once.has(d.key)) return;
         once.add(d.key);
       }
       // A file: once per box per step, like the résumé (spec 037).
@@ -534,15 +591,113 @@ export function createSession(deps) {
         const r = await attachFile(field, d.values[0], d.key === "cover_letter_file" ? "cover_letter" : "resume", d.source);
         if (d.key === "cover_letter_file") coverState = r.state;
         if (r.state === "failed") leave(field, "rejected");
-        continue;
+        return;
       }
       const res = await fillOne(field, d.values, d.source);
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
       if (!res.ok) leave(field, res.reason || "rejected");
     }
+
+    place(list);
+    const seen = new Set();
+    let i = 0;
+    for (const field of list) {
+      onProgress?.(++i, list.length);
+      seen.add(field.id);
+      await fillBox(field);
+    }
+    // Boxes the page shows or switches on while it's filled (Dayforce's
+    // State list once the Country is chosen, spec 041): a second look, twice
+    // at most, in the page's order — only while it's still this step (the
+    // next one, drawn in place, gets its own fill).
+    const sameStep = () => list.filter((f) => f.el.isConnected).length >= list.length * 0.8;
+    for (let pass = 0; pass < 2; pass++) {
+      await sleep(PASS_MS);
+      if (!sameStep()) break;
+      const all = scan();
+      const fresh = all.filter((f) => !seen.has(f.id));
+      if (!fresh.length) break;
+      place(all);
+      for (const field of fresh) {
+        seen.add(field.id);
+        await fillBox(field);
+      }
+    }
+    if (sameStep()) await putBack();
+    // Confirm Email says what the Email box says now, whoever filled it (the
+    // site's reading of the résumé may have, mid-fill): on a press only
+    // (spec 041). The Email box itself is never written over.
+    if (!auto) await sameConfirmEmail();
+    // The focus is never left in a box Job Catcher wrote (it moves into each
+    // box it writes): the user's next keys go where they choose (spec 041 review).
+    const active = deepActive();
+    if (active && active !== focusAtStart && !userEdited(active) && [...filled.values()].some((x) => x.field.el === active)) active.blur?.();
     if (skipFiles) coverState = null; // the step filled by itself left the files alone
     else if (!coverState && (copy.coverLetterFile || copy.coverLetterText) && !list.some(letterBox)) coverState = "no_box";
-    return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length };
+    // The step this fill was for: the page now, unless it moved on to its
+    // next step mid-fill (that one gets its own fill).
+    const step = sameStep()
+      ? stepFingerprint()
+      : list
+          .map((f) => f.key)
+          .filter(Boolean)
+          .join("|");
+    return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length, step };
+  }
+
+  /** The element with the focus, inside shadow roots too. */
+  function deepActive() {
+    let a = doc.activeElement;
+    while (a?.shadowRoot?.activeElement) a = a.shadowRoot.activeElement;
+    return a && a !== doc.body ? a : null;
+  }
+
+  /** The page's own Email box (never a past job's or a reference's). */
+  function emailBox() {
+    const all = [...fields.values()];
+    const sections = classifySections(all);
+    return all.find((f) => emailLike(f, "email") && !sections.has(f.id) && onPage(f)) || null;
+  }
+
+  /** What the page's own Email box holds ("" empty, null when there's none). */
+  function pageEmail() {
+    const box = emailBox();
+    return box ? readField(box).trim() : null;
+  }
+
+  /**
+   * A box Job Catcher filled that the page emptied a moment later (Dayforce
+   * empties the City when the State changes, spec 041): put back once, after
+   * the page has settled. One the user emptied is theirs.
+   */
+  async function putBack() {
+    await sleep(PASS_MS);
+    for (const x of current(filled)) {
+      if (!MUST_HOLD.has(x.field.kind) || hasValue(x.field) || !String(x.entry.value ?? "").trim() || userEdited(x.field.el)) continue;
+      await fillOne(x.field, x.values || [x.entry.value], x.entry.source);
+    }
+  }
+
+  /**
+   * "Confirm email" holds exactly what the page's Email box holds now
+   * (spec 041: Dayforce said "Email does not match"): a box on the same form,
+   * never one the user typed in or undid. The Email box is never changed.
+   * @returns {Promise<number>} how many boxes it wrote (or tried to)
+   */
+  async function sameConfirmEmail() {
+    const box = emailBox();
+    const email = box ? readField(box).trim() : "";
+    let n = 0;
+    if (!email) return n;
+    const form = box.el.closest?.("form") || null;
+    for (const f of fields.values()) {
+      if (!emailLike(f, "email_confirm") || !onPage(f) || userEdited(f.el) || declined.has(f.id)) continue;
+      if ((f.el.closest?.("form") || null) !== form) continue;
+      if (sameEmail(readField(f), email)) continue;
+      n++;
+      await fillOne(f, [email], filled.get(f.id)?.entry.source || "profile");
+    }
+    return n;
   }
 
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
@@ -709,11 +864,22 @@ export function createSession(deps) {
       unmark(x.field);
       if (!userEdited(x.field.el)) leave(x.field, "didnt_stick");
     }
+    const here = current(filled);
+    // A section the user saved on this step (Dayforce's Update turns it into
+    // a summary, spec 041): its boxes left the page but stay filled — counted,
+    // with nothing left to show or undo — while the rest of the step is still
+    // there. A new step drawn in place (none of this fill's boxes left) never
+    // shows the last one's (spec 029).
+    const kept = new Set(here.map((x) => x.field.id));
+    const onPageNow = [...here, ...current(needYou)];
+    const saved = [...filled.values()]
+      .filter((x) => !kept.has(x.field.id) && !x.field.el?.isConnected && onPageNow.some((y) => (y.fill ?? 0) <= (x.fill ?? 0)))
+      .map((x) => ({ ...x.entry, saved: true, can_undo: false }));
     return {
       url: doc.location?.href || "",
       resume: resumeState,
       ...(coverState ? { cover_letter: coverState } : {}),
-      entries: current(filled).map((x) => x.entry),
+      entries: [...here.map((x) => x.entry), ...saved],
       need_you: current(needYou)
         // "Skills not added: …" stays listed beside the skills that were (spec 037).
         .filter((x) => (x.item.reason === "not_added" || !hasValue(x.field)) && !suggestions.has(x.field.id))
@@ -1003,6 +1169,7 @@ export function createSession(deps) {
     uploadResume,
     seedTried,
     fillKnown,
+    sameConfirmEmail,
     fillWithAi,
     report,
     fix,

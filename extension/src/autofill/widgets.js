@@ -41,6 +41,10 @@ export function writtenValue(el) {
 /** What a box shows, the same way for every kind ("Yes"/"No" for a tick box). */
 export function shownValue(el) {
   if (!el) return "";
+  // Ant Design's search box shows its choice beside it (Dayforce, spec 041).
+  if (el.matches?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]')) {
+    return (comboBox(el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item")?.textContent || "").trim();
+  }
   if (el.type === "checkbox" || el.type === "radio") return el.checked ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
   return String(el.value ?? "").trim();
@@ -370,8 +374,8 @@ function writeSelect(field, candidates) {
 }
 
 /** Every way of saying the answer EXACTLY first, then the looser matches. */
-function firstMatch(candidates, options) {
-  for (const strict of [true, false]) {
+function firstMatch(candidates, options, { strictOnly = false } = {}) {
+  for (const strict of strictOnly ? [true] : [true, false]) {
     for (const c of candidates) {
       const i = matchOption(c, options, { strict });
       if (i >= 0) return i;
@@ -548,6 +552,14 @@ async function until(test, ms) {
   }
 }
 
+// Ant Design's Select (Dayforce, spec 041): the list its box points at is a
+// hidden one for screen readers that holds a few values; the options people
+// see and click are rows beside it in the same pop-up.
+const RC_POPUP = ".ant-select-dropdown, .rc-select-dropdown";
+const RC_OPTION = ".ant-select-item-option, .rc-select-item-option";
+const CLOSING = /-leave\b|-dropdown-hidden\b/;
+const OPTION = `[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"], ${RC_OPTION}`;
+
 /** Where this dropdown's options are: its own list, else the open popup, else the page. */
 function optionScopes(field) {
   const el = field.el;
@@ -557,8 +569,9 @@ function optionScopes(field) {
     .flatMap((v) => String(v || "").split(/\s+/))
     .filter(Boolean)
     .map((id) => root.getElementById?.(id) || doc.getElementById(id))
-    .filter(Boolean);
-  if (owned.length) return { scopes: owned, owned: true };
+    .filter(Boolean)
+    .map((list) => list.closest?.(RC_POPUP) || list);
+  if (owned.length) return { scopes: [...new Set(owned)], owned: true };
   const pops = openPopups(doc);
   if (pops.length) return { scopes: pops, owned: true };
   return { scopes: [root, ...(root !== doc ? [doc] : [])], owned: false };
@@ -572,10 +585,15 @@ export function visibleOptions(field, before = null) {
   const seen = new Set();
   const out = [];
   for (const scope of scopes) {
-    for (const o of scope.querySelectorAll('[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"]')) {
+    for (const o of scope.querySelectorAll(OPTION)) {
+      // Ant Design's screen-reader copies of its options are never the ones
+      // clicked; a list on its way out (its closing animation) is closed.
+      const rc = o.closest(RC_OPTION);
+      const popup = o.closest(RC_POPUP);
+      if (popup && (!rc || CLOSING.test(popup.className || ""))) continue;
       // One option drawn as li > promptOption > promptLeafNode counts once.
-      const top = o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
-      if (seen.has(top) || top.getAttribute("aria-disabled") === "true") continue;
+      const top = rc || o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
+      if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || /-item-option-disabled\b/.test(top.className || "")) continue;
       if (before?.has(top) && !owned) continue;
       if (!shown(top)) continue; // a closed menu's options
       seen.add(top);
@@ -589,13 +607,24 @@ export function visibleOptions(field, before = null) {
   return out;
 }
 
+// A list that says it found nothing ("No data", "No options"): no need to wait on.
+const EMPTY_LIST = '.ant-select-item-empty, .rc-select-item-empty, [class*="menu-notice--no-options"], [class*="noOptionsMessage"]';
+
 async function waitForOptions(field, ms, before = null) {
-  const end = Date.now() + ms;
+  const start = Date.now();
+  const end = start + ms;
   for (;;) {
     const opts = visibleOptions(field, before);
     if (opts.length || Date.now() > end) return opts;
+    if (Date.now() - start > 300 && saysEmpty(field)) return opts;
     await sleep(60);
   }
+}
+
+/** This dropdown's open list says it has nothing for what was typed (spec 041). */
+function saysEmpty(field) {
+  const { scopes, owned } = optionScopes(field);
+  return owned && scopes.some((s) => [...s.querySelectorAll(EMPTY_LIST)].some(shown));
 }
 
 function openCombo(field) {
@@ -686,23 +715,39 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   openCombo(field);
   ours.set(el, before);
   let opts = await waitForOptions(field, typed ? 600 : wait, before);
-  let i = pick(opts);
+  // A box you search in shows only a few of its options at first: only an
+  // exact match counts there ("+1" is never the first "+1" in view, spec 041).
+  const search = typed && !field.pick && !el.readOnly;
+  let i = search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
   // 2) A typeahead: type each candidate until a matching option shows.
-  if (i < 0 && typed && !field.pick) {
+  if (i < 0 && search) {
     for (const c of candidates.slice(0, 3)) {
       setNativeValue(el, String(c), { blur: false });
       opts = await waitForOptions(field, wait, before);
       i = firstMatch([c, ...candidates], opts);
       if (i >= 0) break;
     }
+    // Nothing found by typing: the whole list again, for a looser match
+    // ("Job Boards > LinkedIn" is the list's "LinkedIn") — never a bare
+    // dialing code, which the first rows drawn may share ("AS +1").
+    if (i < 0) {
+      setNativeValue(el, "", { blur: false });
+      opts = await waitForOptions(field, 600, before);
+      i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
+    }
   }
   // 3) A long list that draws only what's in view: scroll for it.
-  if (i < 0 && !typed && opts.length) ({ i, opts } = await scrollForMatch(field, pick, before));
+  if (i < 0 && !search && opts.length) ({ i, opts } = await scrollForMatch(field, pick, before));
   if (i < 0) {
     await closeCombo(field, before);
     return { ok: false, reason: "no_option" };
   }
   const label = opts[i].label;
+  // An agreement or a self-ID answer is the user's to choose (as in a <select>).
+  if (untouchableChoice(label, field.kind, field.question)) {
+    await closeCombo(field, before);
+    return { ok: false, reason: "consent" };
+  }
   opts[i].click.scrollIntoView?.({ block: "nearest" });
   pointerClick(opts[i].click);
   await sleep(80);
@@ -710,7 +755,17 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
-  return { ok: same(actual, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+  return { ok: same(actual, label) || shortFor(field, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+}
+
+/** The box's own "chosen" element shows a short form of the option just
+ * chosen: Dayforce's "🇺🇸 +1" for "🇺🇸 + 1 United States" (spec 041) — the
+ * start of its words. Never what's typed in the box. */
+function shortFor(field, label) {
+  const chosen = comboBox(field.el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item");
+  const a = norm(textOf(chosen || field.el.ownerDocument.createElement("i"))).replace(/\+\s+(?=\d)/g, "+");
+  const l = norm(label).replace(/\+\s+(?=\d)/g, "+");
+  return a.length >= 2 && a !== l && l.startsWith(`${a} `);
 }
 
 /** Peek at a dropdown's options without choosing (for the AI's question). */
@@ -1127,7 +1182,7 @@ export function readField(field) {
       // the input, which holds only what's being typed. Never the whole box's
       // text (it can hold the label or other fields).
       const box = comboBox(el);
-      const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"]');
+      const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"], .ant-select-selection-item, .rc-select-selection-item');
       const shown = chosen ? textOf(chosen) : "";
       return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || "";
     }

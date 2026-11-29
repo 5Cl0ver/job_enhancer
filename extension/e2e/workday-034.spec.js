@@ -105,7 +105,7 @@ test("previously employed: No from a job history without the company; Address an
   await panel.getByRole("button", { name: "Autofill this page" }).click();
   await expect.poll(async () => (await form(page)).candidateIsPreviousWorker, { timeout: 10000 }).toBe("No");
   await expect(page.locator("#addressSection_addressLine1")).toHaveValue(PERSON.profile.address_line1);
-  expect((await needs(page))["Postal Code"]).toBe("no_data");
+  await expect.poll(async () => (await needs(page))["Postal Code"]).toBe("no_data");
 
   // "Not in your profile yet" → Add to profile → saved and filled.
   const row = panel.getByRole("listitem").filter({ hasText: "Postal Code" });

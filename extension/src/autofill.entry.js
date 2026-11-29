@@ -138,12 +138,17 @@ function startTouch(e) {
 }
 for (const type of ["keydown", "pointerdown", "paste", "drop"]) document.addEventListener(type, startTouch, true);
 
+// An address box the user types in mid-fill is theirs too: the end of the
+// fill never writes over it (spec 041 review). Job Catcher's own writes are
+// never trusted events.
+const EMAIL_BOX = 'input[type="email"], input[autocomplete~="email"], input[name*="mail" i], input[id*="mail" i]';
 function noteUser(e) {
-  if (!e.isTrusted || writingNow()) return;
+  if (!e.isTrusted || (writingNow() && !(e.type === "input" && controlOf(e)?.matches?.(EMAIL_BOX)))) return;
   const el = controlOf(e);
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
   if (e.type === "change") rememberEdit(el);
+  refreshReport();
 }
 for (const type of ["input", "change"]) document.addEventListener(type, noteUser, true);
 // A list drawn as a button: its choice shows in the button once made.
@@ -158,6 +163,47 @@ document.addEventListener(
       userEdited.add(btn);
       rememberEdit(btn);
     }, 1500);
+  },
+  true,
+);
+// Ant Design's dropdowns (Dayforce, spec 041): the user's ✕ (clear) and the
+// user's pick from its pop-up are clicks, never typing in its box — still the
+// user's own choice, so a fill never changes that box again. Seen as the
+// pointer goes down: Ant clears on mousedown and the ✕ is gone by the click.
+// A trusted press is always the user's (Job Catcher's own clicks never are),
+// even a moment after Job Catcher wrote something.
+function antChoice(box) {
+  if (!box) return;
+  userEdited.add(box);
+  // Kept for the tab once the choice shows (a redrawn step still knows it's theirs).
+  setTimeout(() => rememberEdit(box), 300);
+}
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    if (!e.isTrusted) return;
+    const target = e.composedPath?.()[0] || e.target;
+    const clear = target?.closest?.(".ant-select-clear, .rc-select-clear");
+    const pick = !clear && target?.closest?.(".ant-select-item-option, .rc-select-item-option");
+    let box = clear ? clear.closest(".ant-select, .rc-select")?.querySelector('input[role="combobox"]') : null;
+    if (pick) {
+      const list = pick.closest(".ant-select-dropdown, .rc-select-dropdown")?.querySelector('[role="listbox"][id]');
+      box = list ? document.querySelector(`[aria-controls="${CSS.escape(list.id)}"]`) : null;
+    }
+    antChoice(box);
+  },
+  true,
+);
+// A pick with the keyboard: Enter while its list is open.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!e.isTrusted || e.key !== "Enter" || e.isComposing) return;
+    const box = (e.composedPath?.()[0] || e.target)?.closest?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]');
+    if (box?.getAttribute("aria-expanded") !== "true") return;
+    // Only when an option is picked by it (the one the keys moved to).
+    const list = document.getElementById(box.getAttribute("aria-controls") || "")?.closest(".ant-select-dropdown, .rc-select-dropdown");
+    if (list?.querySelector(".ant-select-item-option-active, .rc-select-item-option-active")) antChoice(box);
   },
   true,
 );
@@ -223,14 +269,27 @@ const CONTROLS = "input:not([type=hidden]):not([type=submit]):not([type=button])
 
 function presenceNow() {
   // Count only controls on screen: a form opened later (a pop-up) changes it.
-  const n = [...document.querySelectorAll(CONTROLS)].filter((el) => el.getClientRects().length).length;
-  const sig = `${location.href}|${n}`;
+  // Which ones, too: a page that swaps one set for another of the same size
+  // (Dayforce's "Apply without an Account", spec 041) is looked at again.
+  const shown = [...document.querySelectorAll(CONTROLS)].filter((el) => el.getClientRects().length);
+  const n = shown.length;
+  const sig = `${location.href}|${n}|${controlsHash(shown)}`;
   const now = Date.now();
   if (sig === lastSig && (n > 0 || now - lastCheck < 10_000)) return lastPresence;
   lastSig = sig;
   lastCheck = now;
   lastPresence = { ...session.presence(taughtHere), inModal: !!openModal() };
   return lastPresence;
+}
+
+/** A cheap fingerprint of which controls are on screen (their ids, names, kinds). */
+function controlsHash(els) {
+  let h = 0;
+  for (const el of els) {
+    const part = `${el.id || el.getAttribute("name") || ""}:${el.tagName}:${el.getAttribute("type") || ""};`;
+    for (let i = 0; i < part.length; i++) h = (h * 31 + part.charCodeAt(i)) | 0;
+  }
+  return h;
 }
 
 /** Tell the background when this frame's form appears, changes or goes. */
@@ -250,6 +309,7 @@ function check() {
     lastSent = p.form ? key : "";
     send({ type: "formPresence", presence: { ...p, at: Date.now() } });
   }
+  refreshReport();
   // A new step of an application being filled: fill it too.
   if (p.app && keepOn && state !== "busy") {
     const step = session.stepFingerprint();
@@ -262,11 +322,33 @@ function check() {
 
 // ---- Filling ----------------------------------------------------------------
 
-/** `action`: after a panel action (Fix, Undo, Use…), never a fill's report (spec 037). */
-function report({ action = false } = {}) {
+/**
+ * After a fill, the panel follows the page (spec 041): a box the user filled
+ * leaves "Needs you", a section saved off the page (Dayforce's Update) stays
+ * counted. Sent once things are quiet, never mid-fill.
+ */
+let refreshTimer = null;
+function refreshReport() {
+  if (!usedHere) return;
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(() => {
+    if (state !== "busy" && isCurrent()) report({ refresh: true });
+  }, 700);
+}
+
+/**
+ * `action`: after a panel action (Fix, Undo, Use…), never a fill's report
+ * (spec 037). `refresh`: the page changed after a fill — never a fill's
+ * report either, and sent only when what it says changed (spec 041).
+ */
+let lastReported = "";
+function report({ action = false, refresh = false } = {}) {
   const r = session.report();
   lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length };
-  send({ type: "sessionUpdate", session: action ? { ...r, action: true } : r });
+  const said = JSON.stringify(r);
+  if (refresh && said === lastReported) return r;
+  lastReported = said;
+  send({ type: "sessionUpdate", session: action ? { ...r, action: true } : refresh ? { ...r, refresh: true } : r });
   return r;
 }
 
@@ -316,13 +398,28 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   return lastCopy;
 }
 
+// A file still going up (Ant Design's upload list, Dayforce): the site reads
+// the résumé when it's done, and fills the form from it (spec 041).
+const UPLOADING = ".ant-upload-list-item-uploading, .rc-upload-list-item-uploading";
+const uploading = () => [...document.querySelectorAll(UPLOADING)].some((el) => el.getClientRects().length > 0);
+
 /**
  * After the résumé upload: if the page rebuilds its form from it (form
  * controls added or removed), wait until that stops — quiet for `quietMs`, at
  * most `capMs`. A page that doesn't rebuild within `firstMs` isn't waited on;
- * other page changes (a ticker, an animation) never count.
+ * other page changes (a ticker, an animation) never count. A page still
+ * uploading the file (and reading it: Dayforce) is waited on until it's done,
+ * at most `uploadCapMs`, so its reading never rewrites what's filled after.
  */
-function settle({ firstMs = 700, quietMs = 500, capMs = 4000 } = {}) {
+async function settle({ firstMs = 700, quietMs = 500, capMs = 4000, uploadCapMs = 10_000 } = {}) {
+  await rebuilt({ firstMs, quietMs, capMs });
+  const end = Date.now() + uploadCapMs;
+  if (!uploading()) return;
+  while (uploading() && Date.now() < end) await new Promise((r) => setTimeout(r, 150));
+  await rebuilt({ firstMs: 300, quietMs, capMs });
+}
+
+function rebuilt({ firstMs, quietMs, capMs }) {
   const touchesForm = (nodes) =>
     [...nodes].some((n) => n.nodeType === 1 && (n.matches(CONTROLS) || n.querySelector?.(CONTROLS)));
   return new Promise((resolve) => {
@@ -406,14 +503,14 @@ async function fill(auto, nonce = null) {
     send({ type: "setKeepFilling", on: true });
   }
 
-  const { leftovers, seen } = await session.fillKnown(copy, {
+  const { leftovers, seen, step } = await session.fillKnown(copy, {
     auto,
     skipFiles,
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
   report();
-  lastStep = session.stepFingerprint();
+  lastStep = step;
   if (AI_IN_AUTOFILL && leftovers.length) {
     const n = Math.min(leftovers.length, 40);
     const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
@@ -452,6 +549,10 @@ async function superAutofill() {
 const ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
 
 let noticedAt = 0;
+// What this page last sent (spec 041): moving on and then closing the page
+// saves the same answers once, not twice.
+let noticedAnswers = "";
+let noticedProfile = "";
 function notice() {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
@@ -459,10 +560,18 @@ function notice() {
   // checkout or any other form that merely looks similar.
   if (!usedHere || !presenceNow().app) return;
   const answers = session.typedAnswers();
-  if (answers.length) send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+  const a = JSON.stringify(answers);
+  if (answers.length && a !== noticedAnswers) {
+    noticedAnswers = a;
+    send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+  }
   if (lastCopy) {
     const fields = session.typedProfile(lastCopy.values);
-    if (Object.keys(fields).length) send({ type: "profileNoticed", fields });
+    const f = JSON.stringify(fields);
+    if (Object.keys(fields).length && f !== noticedProfile) {
+      noticedProfile = f;
+      send({ type: "profileNoticed", fields });
+    }
   }
 }
 

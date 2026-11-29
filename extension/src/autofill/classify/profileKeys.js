@@ -136,6 +136,7 @@ const AUTOCOMPLETE = {
   "street-address": "address_line1",
   "address-line1": "address_line1",
   "address-line2": "address_line2",
+  "address-line3": "address_line3",
   "address-level2": "city",
   "address-level1": "state",
   "postal-code": "postal_code",
@@ -146,6 +147,10 @@ const AUTOCOMPLETE = {
 
 // Ordered: FIRST match wins, so specific beats generic.
 const RULES = [
+  // A name's prefix or suffix ("Mr", "Jr": Dayforce, spec 041): the profile
+  // has neither, so it stays empty — never "for you" when it's optional.
+  { key: "name_prefix", re: /^\W*(name\s*)?(prefix|salutation)\W*$/i },
+  { key: "name_suffix", re: /^\W*(name\s*)?suffix\W*$/i },
   { key: "email_confirm", re: /(confirm|re-?enter|re-?type|verify|repeat)\s*(your\s*)?e-?mail/i },
   { key: "preferred_name", re: /preferred[\s_-]*(first[\s_-]*)?name|nick[\s_-]*name|\bgo(es)? by\b/i },
   { key: "middle_name", re: /middle[\s_-]*(name|initial)/i },
@@ -185,6 +190,8 @@ const RULES = [
   // One combined "location" field (Greenhouse, Lever, Ashby) beats the
   // granular address keys.
   { key: "location", re: /^location\b|current location|where are you (located|based)|city,? state|location \(city\)/i },
+  // A third (or later) address line (Dayforce, spec 041): never line 1's copy.
+  { key: "address_line3", re: /address[\s_-]*line[\s_-]*[3-9]|\baddress[\s_-]*[3-9]\b/i },
   { key: "address_line2", re: /address[\s_-]*line[\s_-]*2|apartment|\bapt\b|\bunit\b|suite/i },
   { key: "address_line1", re: /address[\s_-]*line[\s_-]*1|street[\s_-]*address|^street|^address\b|^address line$|home address/i },
   { key: "city", re: /\bcity\b|\btown\b/i },
@@ -209,10 +216,10 @@ export const LEGAL_QUESTION = /sponsor|authori[sz]ed to work|work authori[sz]ati
  */
 // Address words are only the field's name when the question is short: "City"
 // yes, "Please state your salary expectations" no.
-const HEARD_ABOUT = /how did you (hear|find|learn|come across)|where did you (hear|find|see)|source of (this )?(application|referral)/i;
+export const HEARD_ABOUT = /how did you (hear|find|learn|come across)|where did you (hear|find|see)|source of (this )?(application|referral)/i;
 
 const SHORT_ONLY = new Set([
-  "city", "state", "country", "postal_code", "address_line1", "address_line2", "location",
+  "city", "state", "country", "postal_code", "address_line1", "address_line2", "address_line3", "location",
   "school", "degree", "field_of_study", "graduation_year",
 ]);
 
@@ -295,7 +302,7 @@ const US_STATES = {
   VA: "Virginia", WA: "Washington", WV: "West Virginia", WI: "Wisconsin", WY: "Wyoming",
 };
 
-function stateForms(v) {
+export function stateForms(v) {
   if (!v) return [];
   const s = String(v).trim();
   const code = s.length === 2 ? s.toUpperCase() : Object.keys(US_STATES).find((k) => US_STATES[k].toLowerCase() === s.toLowerCase());
@@ -416,6 +423,8 @@ export function profileValues(profile, email, today = new Date(), history = null
     preferred_name: list(p.first_name),
     last_name: list(p.last_name),
     middle_name: [],
+    name_prefix: [],
+    name_suffix: [],
     full_name: list([p.first_name, p.last_name].filter(Boolean).join(" ")),
     email: list(email),
     email_confirm: list(email),
@@ -425,6 +434,8 @@ export function profileValues(profile, email, today = new Date(), history = null
     contact_method: list(email ? "Email" : null, email ? "E-mail" : null),
     address_line1: list(p.address_line1),
     address_line2: list(p.address_line2),
+    // The profile has two address lines: a third stays empty.
+    address_line3: [],
     city: list(city),
     state: stateForms(p.state),
     postal_code: list(p.postal_code),
