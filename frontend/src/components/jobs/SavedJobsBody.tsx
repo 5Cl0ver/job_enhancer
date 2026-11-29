@@ -24,8 +24,12 @@ import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
 import { cn } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
 
-/** A press on these starts their own action, never a drag of the card. */
+/** A press on these starts their own action, never a drag of the card (the
+ *  title opens the job on a click but may start a drag: data-drag-ok). */
 const NO_DRAG = "button, a, input, select, textarea, [role='button'], [contenteditable='true']";
+/** The drag carries the job's id under its own type, and no text, so a drop on
+ *  a text box or the address bar doesn't paste anything. */
+const JOB_DRAG_TYPE = "application/x-job-id";
 
 const inputCls =
   "h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
@@ -213,7 +217,8 @@ export function SavedJobsBody() {
                   aria-roledescription="draggable job"
                   title="Drag onto a collection to move it"
                   onPointerDown={(e) => {
-                    pressedOnControl.current = !!(e.target as Element).closest(NO_DRAG);
+                    const control = (e.target as Element).closest(NO_DRAG);
+                    pressedOnControl.current = !!control && !control.hasAttribute("data-drag-ok");
                   }}
                   onDragStart={(e) => {
                     if (pressedOnControl.current) {
@@ -221,7 +226,8 @@ export function SavedJobsBody() {
                       return;
                     }
                     e.dataTransfer.effectAllowed = "move";
-                    e.dataTransfer.setData("text/plain", sj.job_listing.title);
+                    e.dataTransfer.setData(JOB_DRAG_TYPE, sj.id);
+                    e.dataTransfer.setData("text/plain", "");
                     setDragging(sj);
                   }}
                   onDragEnd={() => setDragging(null)}

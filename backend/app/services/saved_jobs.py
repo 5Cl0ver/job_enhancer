@@ -708,6 +708,11 @@ async def save_job(
     *,
     origin: str | None = None,
 ) -> SavedJob:
+    if data.collection_id is not None:
+        # Only into one of the user's own collections (404 otherwise).
+        from app.services.collections import get_collection
+
+        await get_collection(db, data.collection_id, user_id)
     sj = SavedJob(id=uuid.uuid4(), user_id=user_id, origin=origin, **data.model_dump())
     db.add(sj)
     try:

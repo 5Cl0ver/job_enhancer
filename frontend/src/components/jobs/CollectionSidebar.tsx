@@ -158,7 +158,7 @@ export function CollectionSidebar({ selectedId, onSelect, dragging, onDropJob }:
   return (
     // Desktop: a fixed-width vertical sidebar. Mobile: a full-width horizontal
     // scroll of chips so it never steals width from the job cards.
-    <aside className="w-full shrink-0 md:w-52">
+    <aside className="w-full shrink-0 md:sticky md:top-4 md:w-52 md:self-start">
       <p className="hidden px-2 pb-1 text-xs font-semibold uppercase tracking-wider text-muted-foreground md:block">
         Collections
       </p>

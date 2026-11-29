@@ -150,22 +150,75 @@ describe("Drag jobs into collections (043)", () => {
     wrap(<SavedJobsBody />);
     await screen.findByText("Systems Administrator");
     const from = card("Systems Administrator");
-    const button = from.querySelector("button") as HTMLElement;
+    const button = from.querySelector("button:not([data-drag-ok])") as HTMLElement;
     fireEvent.pointerDown(button);
     fireEvent.dragStart(from, { dataTransfer: dt() });
     expect(from).not.toHaveAttribute("data-dragging");
     expect(folder("IT Admin")).not.toHaveAttribute("data-drop-target");
   });
 
-  it("Move to on the job moves it without dragging (phones, keyboards)", async () => {
+  it("the drag carries the job id under its own type and no text", async () => {
+    wrap(<SavedJobsBody />);
+    await screen.findByText("Systems Administrator");
+    const from = card("Systems Administrator");
+    const data = dt();
+    fireEvent.pointerDown(from);
+    fireEvent.dragStart(from, { dataTransfer: data });
+    expect(data.setData).toHaveBeenCalledWith("application/x-job-id", "1");
+    expect(data.setData).toHaveBeenCalledWith("text/plain", "");
+  });
+
+  it("the title can start a drag (it still opens the job on a click)", async () => {
+    wrap(<SavedJobsBody />);
+    await screen.findByText("Systems Administrator");
+    const from = card("Systems Administrator");
+    const title = screen.getByText("Systems Administrator").closest("button") as HTMLElement;
+    fireEvent.pointerDown(title);
+    fireEvent.dragStart(from, { dataTransfer: dt() });
+    expect(from).toHaveAttribute("data-dragging", "true");
+  });
+
+  it("two quick drops each get their own toast", async () => {
+    wrap(<SavedJobsBody />);
+    await screen.findByText("Systems Administrator");
+    for (const title of ["Systems Administrator", "Help Desk Lead"]) {
+      const from = card(title);
+      fireEvent.pointerDown(from);
+      fireEvent.dragStart(from, { dataTransfer: dt() });
+      const to = title === "Help Desk Lead" ? "Saved" : "IT Admin";
+      fireEvent.drop(folder(to), { dataTransfer: dt() });
+      fireEvent.dragEnd(from);
+    }
+    await waitFor(() => expect(success).toHaveBeenCalledTimes(2));
+    expect(success.mock.calls.map((c) => c[0])).toEqual(["Moved to IT Admin", "Moved to Saved"]);
+  });
+
+  it("Move to on the job moves it only on Move (phones, keyboards)", async () => {
     wrap(<WhereFrom savedJob={JOBS[0] as unknown as SavedJob} />);
     const select = await screen.findByRole("combobox", { name: "Move to collection" });
     // The job's own collection isn't offered.
     expect(screen.queryByRole("option", { name: "Saved" })).not.toBeInTheDocument();
+    const move = screen.getByRole("button", { name: "Move" });
+    expect(move).toBeDisabled();
     await userEvent.selectOptions(select, "c2");
+    // Picking alone (or arrowing through the list) moves nothing.
+    expect(patch).not.toHaveBeenCalled();
+    await userEvent.click(move);
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith("/v1/saved-jobs/1", { collection_id: "c2" }),
     );
     await waitFor(() => expect(success).toHaveBeenCalledWith("Moved to IT Admin", expect.anything()));
+  });
+
+  it("no Move to when there's no other collection", async () => {
+    get.mockImplementation((path: string) => {
+      if (path.startsWith("/v1/collections")) return Promise.resolve([COLLECTIONS[0]]);
+      if (path.endsWith("/source"))
+        return Promise.resolve({ origin: null, collection: { id: "c1", name: "Saved" }, scout: null, email: null });
+      return Promise.resolve([]);
+    });
+    wrap(<WhereFrom savedJob={JOBS[0] as unknown as SavedJob} />);
+    expect(await screen.findByText("Saved", { selector: "span" })).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Move to collection" })).not.toBeInTheDocument();
   });
 });

@@ -404,6 +404,46 @@ async def test_move_to_collection_only_into_own(
 
 
 @pytest.mark.asyncio
+async def test_save_only_into_own_collection(
+    client: AsyncClient, sample_job: JobListing, db_session: AsyncSession
+):
+    """Saving (and adding a job by hand) into another user's collection is a
+    404 and saves nothing."""
+    from app.models.collection import Collection
+    from tests.api.test_scout_tracks import _other_user
+
+    other = await _other_user(db_session)
+    theirs = Collection(id=uuid.uuid4(), user_id=other.id, name="Not yours")
+    db_session.add(theirs)
+    await db_session.commit()
+
+    r = await client.post(
+        "/v1/saved-jobs/",
+        json={"job_listing_id": str(sample_job.id), "collection_id": str(theirs.id)},
+    )
+    assert r.status_code == 404
+    r = await client.post(
+        "/v1/saved-jobs/manual",
+        json={
+            "url": "https://careers.northwind.example/jobs/7",
+            "title": "Field Technician",
+            "company": "Northwind Labs",
+            "collection_id": str(theirs.id),
+        },
+    )
+    assert r.status_code == 404
+    assert (await client.get("/v1/saved-jobs/")).json() == []
+
+    mine = (await client.post("/v1/collections/", json={"name": "Dream jobs"})).json()
+    r = await client.post(
+        "/v1/saved-jobs/",
+        json={"job_listing_id": str(sample_job.id), "collection_id": mine["id"]},
+    )
+    assert r.status_code == 201
+    assert r.json()["collection_id"] == mine["id"]
+
+
+@pytest.mark.asyncio
 async def test_mark_applied_moves_job_to_applied(client: AsyncClient):
     """Auto-track: submit detected on an ATS page -> saved job moves to Applied."""
     await client.post(

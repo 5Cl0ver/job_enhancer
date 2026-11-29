@@ -28,9 +28,12 @@ export function WhereFrom({ savedJob }: { savedJob: SavedJob }) {
   const folder = source?.collection ?? null;
   const { data: collections = [] } = useCollections();
   const moveJob = useMoveJob();
+  const [moveTo, setMoveTo] = useState("");
+  const here = folder?.id ?? savedJob.collection_id ?? null;
+  const elsewhere = collections.filter((c) => c.id !== here);
   // Nothing to say about a job the app can't place that sits in no collection
   // and has nowhere to move to.
-  if (!origin && !folder && !scout && collections.length === 0) return null;
+  if (!origin && !folder && !scout && elsewhere.length === 0) return null;
 
   return (
     <section aria-label="Where this came from" className="space-y-2 rounded-xl border p-3 text-sm">
@@ -84,26 +87,37 @@ export function WhereFrom({ savedJob }: { savedJob: SavedJob }) {
             </span>
           </Link>
         )}
-        {collections.length > 0 && (
-          // The way to move a job without dragging: phones, keyboards (spec 043).
-          <select
-            aria-label="Move to collection"
-            className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:h-11"
-            value=""
-            onChange={(e) => {
-              const to = collections.find((c) => c.id === e.target.value);
-              if (to) moveJob({ id: savedJob.id, collection_id: folder?.id ?? savedJob.collection_id }, to);
+        {elsewhere.length > 0 && (
+          // The way to move a job without dragging: phones, keyboards (spec
+          // 043). Picking only chooses; Move does it, so arrowing through a
+          // closed list never moves the job by accident.
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const to = elsewhere.find((c) => c.id === moveTo);
+              if (!to) return;
+              moveJob({ id: savedJob.id, collection_id: here }, to);
+              setMoveTo("");
             }}
           >
-            <option value="">Move to…</option>
-            {collections
-              .filter((c) => c.id !== (folder?.id ?? savedJob.collection_id))
-              .map((c) => (
+            <select
+              aria-label="Move to collection"
+              className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:h-11"
+              value={moveTo}
+              onChange={(e) => setMoveTo(e.target.value)}
+            >
+              <option value="">Move to…</option>
+              {elsewhere.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
-          </select>
+            </select>
+            <Button type="submit" variant="outline" size="sm" disabled={!moveTo} className="pointer-coarse:h-11">
+              Move
+            </Button>
+          </form>
         )}
       </div>
 

@@ -12,22 +12,21 @@ export function useMoveJob() {
   return (job: Pick<SavedJob, "id" | "collection_id">, to: Pick<Collection, "id" | "name">) => {
     const from = job.collection_id ?? null;
     if (from === to.id) return; // already there: nothing to do
-    move.mutate(
-      { id: job.id, collectionId: to.id },
-      {
-        onSuccess: () =>
-          toast.success(`Moved to ${to.name}`, {
-            action: {
-              label: "Undo",
-              onClick: () =>
-                move.mutate(
-                  { id: job.id, collectionId: from },
-                  { onError: () => toast.error("Couldn't undo that. Try again.") },
-                ),
-            },
-          }),
-        onError: () => toast.error(`Couldn't move it to ${to.name}. Try again.`),
-      },
-    );
+    // mutateAsync per move: each move gets its own toast and Undo, even when
+    // two are dropped quickly (mutate's callbacks only fire for the latest).
+    move
+      .mutateAsync({ id: job.id, collectionId: to.id })
+      .then(() =>
+        toast.success(`Moved to ${to.name}`, {
+          action: {
+            label: "Undo",
+            onClick: () =>
+              move
+                .mutateAsync({ id: job.id, collectionId: from })
+                .catch(() => toast.error("Couldn't undo that. Try again.")),
+          },
+        }),
+      )
+      .catch(() => toast.error(`Couldn't move it to ${to.name}. Try again.`));
   };
 }
