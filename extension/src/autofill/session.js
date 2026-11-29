@@ -196,7 +196,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "email_changed", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
+const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
@@ -254,16 +254,6 @@ export function createSession(deps) {
   let runId = ""; // the Apply with Claude run this tab is filling, if any
   /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
   let fillNo = 0;
-  /** The address Job Catcher left in the page's Email box at the end of its
-   * fill (spec 041): the site changing it later is shown, never written over. */
-  let emailWanted = "";
-  let emailWantedKey = ""; // its question
-  /** The page's Email question (its key), the step, and what its box held
-   * just before Job Catcher put the résumé up (spec 041 review): only a
-   * change to that question on that step is the site's reading. */
-  let emailAtUpload = null;
-  /** This step of the application: the page's path (never the part after #) and its step's name. */
-  const stepKey = () => `${doc.location?.pathname || ""}|${stepName(doc)}`;
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   /** Where the résumé went up, and its name: a site may swap its box for the
@@ -480,17 +470,6 @@ export function createSession(deps) {
     fillNo++;
     const leftovers = [];
     const focusAtStart = deepActive();
-    // Email boxes listed "The site changed it" (spec 041): a press puts them
-    // back, and the listing starts afresh. A fill by itself never writes them.
-    const changedKeys = new Set();
-    if (!auto) {
-      for (const [id, x] of needYou) {
-        if (x.item.reason !== "email_changed") continue;
-        changedKeys.add(x.field.key);
-        needYou.delete(id);
-        unmark(x.field);
-      }
-    }
     if (!auto) declined.clear(); // a press means: fill again, undone ones too
     // A suggestion whose field left the page (a new step) is gone.
     for (const [id, x] of suggestions) if (!x.field.el.isConnected) suggestions.delete(id);
@@ -551,18 +530,6 @@ export function createSession(deps) {
       // a reload too (spec 036: the Phone Extension refilled on a revisit).
       if (!prefilled && field.kind !== "file" && userEdited(field.el)) return;
       const fieldCopy = confirmCopy(field);
-      // The page's own Email box, holding another address the site read from
-      // the résumé Job Catcher just put up here (Dayforce, spec 041): the
-      // profile's email wins. An address the site had before the upload (a
-      // signed-in account's) is left.
-      if (!auto && prefilled && (readSinceUpload(field) || changedKeys.has(field.key)) && !mine && !section && !taught.has(field.id) && !userEdited(field.el) && emailLike(field, "email") && field.id === emailBox()?.id) {
-        const d = resolve(field, fieldCopy);
-        if (!d.skip && d.values.length && !d.values.some((v) => sameEmail(readField(field), v))) {
-          const res = await fillOne(field, d.values, d.source);
-          if (res.ok) filled.get(field.id).entry.corrected = true;
-          return;
-        }
-      }
       // (Only on a press: on a step filled by itself, a filled box stays as it is.)
       if (prefilled && (auto || !part || taught.has(field.id) || userEdited(field.el))) {
         // Already holding what Job Catcher would put there (Chrome's own
@@ -657,20 +624,10 @@ export function createSession(deps) {
       }
     }
     if (sameStep()) await putBack();
-    // The site's reading of the résumé landing mid-fill and changing the
-    // address Job Catcher put in the Email box: put back now, in the press
-    // (spec 041). After the press nothing is written: the panel says so.
-    // Only on a press: a fill by itself never writes the email back.
-    if (!auto) {
-      const box = emailBox();
-      const ours = box ? current(filled).find((x) => x.field.el === box.el) : null;
-      if (ours && emailAtUpload && !userEdited(box.el) && !sameEmail(readField(box), ours.entry.value)) {
-        await fillOne(box, ours.values || [ours.entry.value], ours.entry.source);
-      }
-      await sameConfirmEmail();
-      emailWanted = emailAtUpload && ours ? String(ours.entry.value || "").trim() : "";
-      emailWantedKey = emailWanted ? ours.field.key : "";
-    }
+    // Confirm Email says what the Email box says now, whoever filled it (the
+    // site's reading of the résumé may have, mid-fill): on a press only
+    // (spec 041). The Email box itself is never written over.
+    if (!auto) await sameConfirmEmail();
     // The focus is never left in a box Job Catcher wrote (it moves into each
     // box it writes): the user's next keys go where they choose (spec 041 review).
     const active = deepActive();
@@ -686,17 +643,6 @@ export function createSession(deps) {
           .filter(Boolean)
           .join("|");
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length, step };
-  }
-
-  /**
-   * The page's Email question changed since Job Catcher put the résumé up:
-   * the same question on the same step (a box the site drew again counts;
-   * a later step's, holding a signed-in account's address, never does), and
-   * there was a box for it before the upload.
-   */
-  function readSinceUpload(field) {
-    const at = emailAtUpload;
-    return !!at && at.value !== null && at.key === field.key && at.step === stepKey() && !sameEmail(readField(field), at.value);
   }
 
   /** The element with the focus, inside shadow roots too. */
@@ -733,19 +679,21 @@ export function createSession(deps) {
   }
 
   /**
-   * "Confirm email" holds exactly what the page's Email box holds (spec 041),
-   * at the end of the fill. One the user typed in is theirs.
+   * "Confirm email" holds exactly what the page's Email box holds now
+   * (spec 041: Dayforce said "Email does not match"): a box on the same form,
+   * never one the user typed in or undid. The Email box is never changed.
    * @returns {Promise<number>} how many boxes it wrote (or tried to)
    */
   async function sameConfirmEmail() {
-    const email = pageEmail() || "";
+    const box = emailBox();
+    const email = box ? readField(box).trim() : "";
     let n = 0;
     if (!email) return n;
+    const form = box.el.closest?.("form") || null;
     for (const f of fields.values()) {
       if (!emailLike(f, "email_confirm") || !onPage(f) || userEdited(f.el) || declined.has(f.id)) continue;
-      const now = readField(f).trim();
-      // Empty and never Job Catcher's to fill (a sign-up page left it): left.
-      if (sameEmail(now, email) || (!now && !filled.has(f.id))) continue;
+      if ((f.el.closest?.("form") || null) !== form) continue;
+      if (sameEmail(readField(f), email)) continue;
       n++;
       await fillOne(f, [email], filled.get(f.id)?.entry.source || "profile");
     }
@@ -852,11 +800,7 @@ export function createSession(deps) {
       if (d.skip) continue;
       // One try (spec 037): a box that may have taken it is never tried
       // again, and never another box after it.
-      // The Email question (and what its box held) before the site could read
-      // the résumé (spec 041 review): kept once the résumé really went up.
-      const before = { key: emailBox()?.key ?? null, step: stepKey(), value: pageEmail() };
       const r = await attachFile(field, copy.resumeFile, "resume", d.source);
-      if (r.wrote) emailAtUpload = before;
       state(r.state);
       if (r.state === "failed") continue;
       attachedOn = here;
@@ -920,26 +864,6 @@ export function createSession(deps) {
       unmark(x.field);
       if (!userEdited(x.field.el)) leave(x.field, "didnt_stick");
     }
-    // The site changed the address Job Catcher left in the Email box, after
-    // the press (its reading of the résumé landed late, spec 041): never
-    // written over now — listed, and "Fill again" puts it back.
-    const box = emailWanted ? emailBox() : null;
-    if (box && box.key === emailWantedKey && hasValue(box) && !userEdited(box.el) && !sameEmail(readField(box), emailWanted)) {
-      const ours = current(filled).find((x) => x.field.el === box.el);
-      for (const [id, x] of filled) if (x === ours) filled.delete(id);
-      unmark(box);
-      leave(box, "email_changed");
-    }
-    // A listing that no longer holds: the user typed their own address, or
-    // the site put the profile's back.
-    current(needYou);
-    for (const [id, x] of needYou) {
-      if (x.item.reason !== "email_changed") continue;
-      if (!emailWanted || !x.field.el?.isConnected || userEdited(x.field.el) || sameEmail(readField(x.field), emailWanted)) {
-        needYou.delete(id);
-        unmark(x.field);
-      }
-    }
     const here = current(filled);
     // A section the user saved on this step (Dayforce's Update turns it into
     // a summary, spec 041): its boxes left the page but stay filled — counted,
@@ -958,7 +882,7 @@ export function createSession(deps) {
       entries: [...here.map((x) => x.entry), ...saved],
       need_you: current(needYou)
         // "Skills not added: …" stays listed beside the skills that were (spec 037).
-        .filter((x) => (x.item.reason === "not_added" || x.item.reason === "email_changed" || !hasValue(x.field)) && !suggestions.has(x.field.id))
+        .filter((x) => (x.item.reason === "not_added" || !hasValue(x.field)) && !suggestions.has(x.field.id))
         .map((x) => x.item),
       suggestions: current(suggestions)
         .filter((x) => !hasValue(x.field))

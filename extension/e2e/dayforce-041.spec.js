@@ -7,6 +7,9 @@
 // Every check reads the form's own state. Invented applicant only.
 import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
+
+// What the lab's résumé reading puts in the Email box (test/lab/dayforce-form/main.jsx).
+const RESUME_EMAIL = "wren.calloway@resume.example";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
 
@@ -78,10 +81,10 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
   });
   // The City the page emptied when the State changed is back (1e1b1eae).
   expect(p.city).toBe("Harborview");
-  // Dayforce read the résumé's address into the Email box: the profile's wins,
-  // and Confirm Email says the same (bfb50b44).
-  expect(p.email).toBe(PERSON.email);
-  expect(p.confirmEmail).toBe(PERSON.email);
+  // Dayforce read the résumé's address into the Email box: it's left, and
+  // Confirm Email says the same — no "Email does not match" (bfb50b44).
+  expect(p.email).toBe(RESUME_EMAIL);
+  expect(p.confirmEmail).toBe(RESUME_EMAIL);
   // No third address line copied from the first (bf359553); no prefix or suffix.
   expect(p.address3 ?? "").toBe("");
   expect(p.prefixId).toBeUndefined();
@@ -107,46 +110,31 @@ test("the résumé goes up once, and the fill waits for Dayforce to read it (1e1
   // Two "Import Resume" boxes, one résumé.
   expect(await page.evaluate(() => window.__uploads)).toBe(1);
   const p = await page.evaluate(() => window.__formData().personalInfo);
-  expect(p).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email, city: "Harborview", stateCode: "OR" });
+  expect(p).toMatchObject({ email: RESUME_EMAIL, confirmEmail: RESUME_EMAIL, city: "Harborview", stateCode: "OR" });
   // Its reading came first: no box was filled before it landed.
   const t = await page.evaluate(() => ({ read: window.__readAt, fill: window.__firstFillAt }));
   expect(t.read).toBeLessThan(t.fill);
   await page.close();
 });
 
-test("Dayforce's reading landing after the press: nothing written, the panel says so, Fill again puts it back", async () => {
+test("Dayforce's reading landing after the press: nothing is written by itself, even by Super autofill; Fill again makes the boxes match", async () => {
   // Longer than the press (its 10 s wait for the upload, then the fill).
-  test.setTimeout(90_000);
-  const page = await open("?importMs=24000");
-  expect((await ext.autofill(page)).ok).toBe(true);
-  expect(await page.evaluate(() => window.__readAt || 0)).toBe(0);
-  const email = () => page.evaluate(() => window.__formData().personalInfo);
-  await expect.poll(() => page.evaluate(() => window.__readAt || 0), { timeout: 20_000 }).toBeGreaterThan(0);
-  // The site's reading put the résumé's address in: listed, never written over.
-  await expect.poll(async () => (await fillState(page)).need.map((n) => `${n.label}:${n.reason}`), { timeout: 5_000 }).toContain("Email Address:email_changed");
-  await page.waitForTimeout(1500);
-  expect((await email()).email).toBe("wren.calloway@resume.example");
-  // Fill again: the profile's address, and Confirm Email says it too.
-  expect((await ext.autofill(page)).ok).toBe(true);
-  expect(await email()).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email });
-  expect((await fillState(page)).need.map((n) => n.reason)).not.toContain("email_changed");
-  await page.close();
-});
-
-test("Super autofill's next fill (after a section is saved) never writes the email back: it stays listed (review 4)", async () => {
   test.setTimeout(120_000);
   await ext.worker.evaluate(async () => chrome.storage.sync.set({ je_super: true }));
   const page = await open("?importMs=24000");
   expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await page.evaluate(() => window.__readAt || 0)).toBe(0);
+  const boxes = () => page.evaluate(() => window.__formData().personalInfo);
+  expect(await boxes()).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email });
   await expect.poll(() => page.evaluate(() => window.__readAt || 0), { timeout: 25_000 }).toBeGreaterThan(0);
-  await expect.poll(async () => (await fillState(page)).need.map((n) => n.reason), { timeout: 5_000 }).toContain("email_changed");
-  // Saving a section: Super autofill fills what changed, by itself.
+  // Saving a section: Super autofill fills what changed, by itself — never the email boxes.
   await page.getByRole("button", { name: "Update Employment History" }).click();
   await page.waitForTimeout(4000);
-  const p = await page.evaluate(() => window.__formData().personalInfo);
-  expect(p.email).toBe("wren.calloway@resume.example");
-  expect((await fillState(page)).need.map((n) => n.reason)).toContain("email_changed");
+  expect(await boxes()).toMatchObject({ email: RESUME_EMAIL, confirmEmail: PERSON.email });
+  // A press: Confirm Email follows the Email box; the Email box is left.
   await ext.worker.evaluate(async () => chrome.storage.sync.set({ je_super: false }));
+  expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await boxes()).toMatchObject({ email: RESUME_EMAIL, confirmEmail: RESUME_EMAIL });
   await page.close();
 });
 
