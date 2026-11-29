@@ -205,7 +205,7 @@ async def use_document_for_job(
     (its document: the free AI's or their own Claude's) becomes that job's own
     résumé, the same way Claude's does (spec 041). Using it again reuses its
     résumé. Raises LookupError unless the job, and a résumé document written
-    for THAT job, are the user's."""
+    for THAT job, are the user's; ValueError when it's too long."""
     sj = await db.scalar(
         select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
     )
@@ -221,6 +221,10 @@ async def use_document_for_job(
     )
     if doc is None:
         raise LookupError("Résumé not found for this job")
+    text = doc.edited_content or doc.content or ""
+    # Never a PDF drawn from something no résumé is (Claude's own cap).
+    if len(text) > MAX_CHARS:
+        raise ValueError("That résumé is too long (over 30,000 characters).")
     resume = await db.scalar(
         select(Resume).where(Resume.document_id == doc.id, Resume.user_id == user.id)
     )
@@ -234,7 +238,7 @@ async def use_document_for_job(
             document_id=doc.id,
         )
         db.add(resume)
-    _fill(resume, doc.edited_content or doc.content or "")
+    _fill(resume, text)
     await db.flush()
     sj.resume_id, sj.resume_usual = resume.id, False
     sj.updated_at = datetime.now(UTC)

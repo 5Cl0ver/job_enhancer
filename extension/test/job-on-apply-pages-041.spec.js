@@ -201,3 +201,11 @@ describe("which company a letter names, more shapes", () => {
     expect(letterProblems("Hi Jordan,\nhp is not a company here; 3m of cable.\nWren", ctx)).toEqual([]);
   });
 });
+
+describe("this job's company is named only as a name", () => {
+  it("'general' or 'home' in prose don't name General Motors or The Home Depot", () => {
+    expect(letterProblems("Hi Jordan,\nIn general I fix Acme printers.\nWren", { company: "General Motors", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not General Motors."]);
+    expect(letterProblems("Hi Jordan,\nI work from home on Acme tools.\nWren", { company: "The Home Depot", others: ["Acme Corp"] })).toEqual(["This letter mentions Acme Corp, not The Home Depot."]);
+    expect(letterProblems("Hi Jordan,\nGeneral Motors, after Acme, is next.\nWren", { company: "General Motors", others: ["Acme Corp"] })).toEqual([]);
+  });
+});

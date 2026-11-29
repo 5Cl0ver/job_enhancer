@@ -294,6 +294,8 @@ async def use_resume_document(
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
     await db.commit()
     return {"resume_id": str(resume.id), "filename": resume.filename}
 

@@ -22,10 +22,20 @@ const mainWords = (company: string) => tokens(company).filter((t) => !COMMON.has
 const coreOf = (company: string) => mainWords(company).join(" ").toLowerCase();
 /** A word as a whole word: a short capitals name only as it's written. */
 const hasWord = (text: string, w: string) => (w.length <= 2 ? ` ${tokens(text).join(" ")} `.includes(` ${w} `) : lower(text).includes(` ${w.toLowerCase()} `));
-/** This job's company is named: its first own word is enough ("Northwind" for Northwind Labs Holdings). */
+/** A word written as a name: with its capital, or in capitals ("Target", "TARGET", never "target"). */
+const asName = (text: string, w: string) => {
+  if (w.length <= 2) return hasWord(text, w);
+  const cap = w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
+  return tokens(text).some((t) => t === cap || t === w || t === w.toUpperCase());
+};
+/**
+ * This job's company is named: its first own word, written as a name, is
+ * enough ("Northwind" for Northwind Labs Holdings; never "general" in prose
+ * for General Motors).
+ */
 const namesThis = (text: string, company: string) => {
   const first = mainWords(company)[0];
-  return !!first && hasWord(text, first);
+  return !!first && asName(text, first);
 };
 /**
  * Another company is surely named: all its own words, in order; a one-word
@@ -35,10 +45,7 @@ const namesOther = (text: string, company: string) => {
   const own = mainWords(company);
   if (!own.length) return false;
   if (own.length > 1) return lower(text).includes(` ${own.join(" ").toLowerCase()} `);
-  const w = own[0];
-  if (w.length <= 2) return hasWord(text, w);
-  const cap = w.charAt(0).toUpperCase() + w.slice(1).toLowerCase();
-  return tokens(text).some((t) => t === cap || t === w || t === w.toUpperCase());
+  return asName(text, own[0]);
 };
 
 /**

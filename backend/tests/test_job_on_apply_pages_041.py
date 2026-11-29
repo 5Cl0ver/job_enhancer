@@ -187,3 +187,25 @@ async def test_only_your_own_resume_written_for_that_job(
     assert r.status_code == 404
     await db_session.refresh(b)
     assert b.resume_id is None
+
+
+@pytest.mark.asyncio
+async def test_a_resume_too_long_to_be_one_is_refused(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _job(db_session, test_user)
+    doc = await _resume_doc(db_session, test_user, sj)
+    doc.content = RESUME_MD + " " + "x" * 30_001
+    await db_session.commit()
+    r = await client.post(
+        f"/v1/saved-jobs/{sj.id}/resume/document", json={"document_id": str(doc.id)}
+    )
+    assert r.status_code == 422
+    await db_session.refresh(sj)
+    assert sj.resume_id is None
+    # Nor can one that long be saved from the user's own Claude.
+    big = await client.post(
+        "/v1/ai/documents/manual",
+        json={"document_type": "resume", "content": "x" * 30_001},
+    )
+    assert big.status_code == 422
