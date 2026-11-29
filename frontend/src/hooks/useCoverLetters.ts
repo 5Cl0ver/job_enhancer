@@ -14,6 +14,8 @@ export interface CoverLetterItem {
   job_title: string;
   company: string;
   created_at: string;
+  /** An uploaded letter's own file name (spec 042); null for a written one. */
+  file_name?: string | null;
 }
 
 export function useCoverLetters() {
@@ -51,6 +53,31 @@ export function useWriteJobCoverLetter() {
       qc.invalidateQueries({ queryKey: ["apply-run"] });
       // Saving again changes the job's own letter in place (spec 041): the
       // same id, new text, so every copy of it (one letter, a job's list) is old.
+      qc.invalidateQueries({ queryKey: ["documents"] });
+    },
+  });
+}
+
+/**
+ * Your own cover letter FILE for one job (spec 042): a PDF or Word file, kept
+ * and attached as it is. It becomes the job's letter.
+ */
+export function useUploadJobCoverLetter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ savedJobId, file }: { savedJobId: string; file: File }) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.post<{ id: string; filename: string }>(
+        `/v1/saved-jobs/${encodeURIComponent(savedJobId)}/cover-letter/upload`,
+        form,
+      );
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["cover-letters"] });
+      qc.invalidateQueries({ queryKey: ["saved-jobs"] });
+      qc.invalidateQueries({ queryKey: ["apply-run"] });
+      // Uploading again replaces the job's own file under the same id.
       qc.invalidateQueries({ queryKey: ["documents"] });
     },
   });

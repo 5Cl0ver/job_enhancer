@@ -41,6 +41,9 @@ function DocumentRow({ doc, company }: { doc: GeneratedDocument; company?: strin
   const text = docText(doc);
   const fromClaude = doc.model_used === CLAUDE_MODEL;
   const isEdited = !!doc.edited_content?.trim();
+  // Your own uploaded file (spec 042): it goes out as it is, under its name.
+  const uploaded = !!doc.file_name;
+  const fileName = doc.file_name || pdfName(LABEL[doc.document_type] ?? "Document", company);
 
   const copy = async () => {
     try {
@@ -150,10 +153,12 @@ function DocumentRow({ doc, company }: { doc: GeneratedDocument; company?: strin
                 {text}
               </p>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={startEditing} className="flex-1 sm:flex-none">
-                  <Pencil className="mr-1 h-4 w-4" aria-hidden />
-                  Edit
-                </Button>
+                {!uploaded && (
+                  <Button variant="outline" size="sm" onClick={startEditing} className="flex-1 sm:flex-none">
+                    <Pencil className="mr-1 h-4 w-4" aria-hidden />
+                    Edit
+                  </Button>
+                )}
                 <Button variant="outline" size="sm" onClick={copy} className="flex-1 sm:flex-none">
                   {copied ? (
                     <Check className="mr-1 h-4 w-4" aria-hidden />
@@ -165,11 +170,11 @@ function DocumentRow({ doc, company }: { doc: GeneratedDocument; company?: strin
                 <Button
                   variant="outline"
                   size="sm"
-                  onClick={() => view(documentFile(doc.id, pdfName(LABEL[doc.document_type] ?? "Document", company)))}
+                  onClick={() => view(documentFile(doc.id, fileName))}
                   className="flex-1 sm:flex-none"
                 >
                   <Eye className="mr-1 h-4 w-4" aria-hidden />
-                  View PDF
+                  {uploaded ? "View" : "View PDF"}
                 </Button>
               </div>
             </>

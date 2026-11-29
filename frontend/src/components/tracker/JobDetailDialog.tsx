@@ -13,6 +13,7 @@ import {
 import { JobEmails } from "@/components/email/JobEmails";
 import { JobActions } from "@/components/jobs/JobActions";
 import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
+import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 import { NameCheck, RenameButton } from "@/components/jobs/RenameJob";
 import { SameJobButton } from "@/components/jobs/SameJob";
 import { StagePicker } from "@/components/jobs/StagePicker";
@@ -122,7 +123,9 @@ export function JobDetailDialog({
         />
 
         <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact />
-        {/* The letter Job Catcher attaches, and "Write your own" (spec 041): as on the full page. */}
+        {/* The résumé and letter Job Catcher attaches, "Write your own" and
+            "Upload a file" (specs 041, 042): as on the full page. */}
+        <JobResumePicker jobListingId={savedJob.job_listing_id} />
         <JobCoverLetterPicker jobListingId={savedJob.job_listing_id} company={j.company} />
 
         {savedJob.notes && (

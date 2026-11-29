@@ -246,6 +246,65 @@ async def use_document_for_job(
     return resume
 
 
+async def upload_for_job(
+    db: AsyncSession,
+    user: User,
+    saved_job_id,
+    content: bytes,
+    mime: str,
+    filename: str,
+    text: str,
+) -> Resume:
+    """The user's own résumé FILE for one job (spec 042): Job Catcher uploads
+    it on this job's application, and only there. It is never the usual or
+    master résumé, and no other job changes. Raises LookupError unless the job
+    is the user's."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
+    )
+    if sj is None:
+        raise LookupError("Saved job not found")
+    # The job's own uploaded résumé, used by no other job: replaced in place,
+    # never one more résumé each time.
+    resume = None
+    if sj.resume_id is not None:
+        resume = await db.scalar(
+            select(Resume).where(
+                Resume.id == sj.resume_id,
+                Resume.user_id == user.id,
+                Resume.uploaded_for_job.is_(True),
+                Resume.is_active.is_(False),
+                Resume.is_master.is_(False),
+            )
+        )
+        if resume is not None and await db.scalar(
+            select(SavedJob.id).where(
+                SavedJob.user_id == user.id,
+                SavedJob.resume_id == resume.id,
+                SavedJob.id != sj.id,
+            )
+        ):
+            resume = None
+    if resume is None:
+        resume = Resume(user_id=user.id, is_active=False, uploaded_for_job=True)
+        db.add(resume)
+    resume.filename, resume.mime_type = filename, mime
+    resume.file_size_bytes, resume.file_data = len(content), content
+    resume.extracted_text = text
+    # Read into its sections again (spec 020), from this file.
+    resume.parsed_history, resume.parsed_history_at, resume.read_attempts = (
+        None,
+        None,
+        0,
+    )
+    resume.created_at = datetime.now(UTC)
+    await db.flush()
+    sj.resume_id, sj.resume_usual = resume.id, False
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return resume
+
+
 async def rerender(db: AsyncSession, doc: GeneratedDocument) -> None:
     """The document was edited: remake its résumé's PDF."""
     if doc.document_type != "resume":

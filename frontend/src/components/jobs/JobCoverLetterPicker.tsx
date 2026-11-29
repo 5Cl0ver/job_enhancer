@@ -1,13 +1,15 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Download, Eye, Loader2, Mail, Pencil, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { documentFile, pdfName, useFileViewer } from "@/components/common/FileViewer";
 import { saveBlob } from "@/components/common/PdfViewer";
+import { UploadFileButton, uploadError } from "@/components/jobs/UploadFileButton";
 import { useUpdateDocument } from "@/hooks/useAI";
 import {
   useCoverLetters,
   useSetJobCoverLetter,
+  useUploadJobCoverLetter,
   useWriteJobCoverLetter,
   type CoverLetterItem,
 } from "@/hooks/useCoverLetters";
@@ -37,7 +39,7 @@ function labelOf(letter: CoverLetterItem, jobListingId: string) {
  * is drawn from the text, so it's remade). Returns the buttons and the editor
  * separately, so the editor can take the row's full width.
  */
-function useLetterActions(id: string, filename: string) {
+function useLetterActions(id: string, filename: string, uploaded: boolean) {
   const [text, setText] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
   const [openFailed, setOpenFailed] = useState(false);
@@ -102,7 +104,8 @@ function useLetterActions(id: string, filename: string) {
         )}
         Download
       </Button>
-      {!editing && (
+      {/* An uploaded letter is its own file: it goes out as it is (spec 042). */}
+      {!editing && !uploaded && (
         <Button variant="outline" size="sm" className={button} disabled={opening} onClick={edit}>
           {opening ? (
             <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -157,8 +160,19 @@ function useLetterActions(id: string, filename: string) {
  * then View (in the app), Download and Edit text. The same row on the job
  * page, the application page and Settings.
  */
-export function CoverLetterRow({ id, filename, sub }: { id: string; filename: string; sub?: string }) {
-  const { buttons, editor } = useLetterActions(id, filename);
+export function CoverLetterRow({
+  id,
+  filename,
+  sub,
+  uploaded = false,
+}: {
+  id: string;
+  filename: string;
+  sub?: string;
+  /** Your own file (spec 042): View and Download, never Edit text. */
+  uploaded?: boolean;
+}) {
+  const { buttons, editor } = useLetterActions(id, filename, uploaded);
   return (
     <div className="space-y-2">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
@@ -180,22 +194,34 @@ export function CoverLetterRow({ id, filename, sub }: { id: string; filename: st
  * "Write your own" (spec 040): type or paste a letter, and it is this job's,
  * its PDF drawn like Claude's, so Job Catcher attaches it. No AI, no Docs.
  */
-function WriteLetter({ savedJobId, replaces }: { savedJobId: string; replaces: boolean }) {
+function WriteLetter({
+  savedJobId,
+  replaces,
+  beside,
+}: {
+  savedJobId: string;
+  replaces: boolean;
+  /** Shown next to "Write your own" while it's closed ("Upload a file"). */
+  beside?: ReactNode;
+}) {
   const [text, setText] = useState<string | null>(null);
   const write = useWriteJobCoverLetter();
   if (text === null) {
     return (
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-9 gap-1.5 pointer-coarse:h-11"
-        onClick={() => {
-          write.reset();
-          setText("");
-        }}
-      >
-        <Plus className="h-3.5 w-3.5" aria-hidden /> Write your own
-      </Button>
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 gap-1.5 pointer-coarse:h-11"
+          onClick={() => {
+            write.reset();
+            setText("");
+          }}
+        >
+          <Plus className="h-3.5 w-3.5" aria-hidden /> Write your own
+        </Button>
+        {beside}
+      </div>
     );
   }
   const tooLong = text.length > MAX_CHARS;
@@ -259,6 +285,7 @@ export function JobCoverLetterPicker({
   const { data: listed, isError: listFailed } = useCoverLetters();
   const letters = listed ?? [];
   const setLetter = useSetJobCoverLetter();
+  const upload = useUploadJobCoverLetter();
   const job = saved?.find((sj) => sj.job_listing_id === jobListingId);
   // Not a saved job (and no run to speak for it): nothing to show.
   if (!job && letter === undefined) return null;
@@ -272,8 +299,12 @@ export function JobCoverLetterPicker({
     ...letters.filter((l) => l.job_listing_id !== jobListingId),
   ];
   const own = !picked || picked.job_listing_id === jobListingId;
-  const filename = letterFileName(own ? company || picked?.company : picked?.company);
-  const sub = picked && (own ? `Written ${day(picked.created_at)}` : `Written for ${labelOf(picked, jobListingId)}`);
+  const uploaded = !!picked?.file_name;
+  // Your own file keeps its own name (spec 042).
+  const filename = picked?.file_name || letterFileName(own ? company || picked?.company : picked?.company);
+  const verb = uploaded ? "Uploaded" : "Written";
+  const sub =
+    picked && (own ? `${verb} ${day(picked.created_at)}` : `${verb} for ${labelOf(picked, jobListingId)}`);
 
   return (
     <section className={cn("space-y-3", !bare && "rounded-lg border p-4")}>
@@ -282,6 +313,7 @@ export function JobCoverLetterPicker({
           {!bare && <p className="text-sm font-medium">Cover letter for this job</p>}
           <p className="text-xs text-muted-foreground">Job Catcher attaches it, or pastes it into a cover-letter box.</p>
           {setLetter.isError && <p className="text-xs text-destructive">Couldn't save that. Try again.</p>}
+          {upload.isError && <p className="text-xs text-destructive">{uploadError(upload.error)}</p>}
         </div>
         {job && letters.length > 0 && (
           <select
@@ -301,7 +333,7 @@ export function JobCoverLetterPicker({
         )}
       </div>
       {chosen && (picked || letter) ? (
-        <CoverLetterRow key={chosen} id={chosen} filename={filename} sub={sub || undefined} />
+        <CoverLetterRow key={chosen} id={chosen} filename={filename} sub={sub || undefined} uploaded={uploaded} />
       ) : (
         <p className="text-sm text-muted-foreground">
           {letters.length
@@ -309,11 +341,26 @@ export function JobCoverLetterPicker({
             : listFailed
               ? "Couldn't load your cover letters. Try again later."
               : job
-                ? "None yet. Write your own, or Claude writes one when an application asks for it."
+                ? "None yet. Write your own or upload a file, or Claude writes one when an application asks for it."
                 : NO_LETTER_YET}
         </p>
       )}
-      {job && <WriteLetter savedJobId={job.id} replaces={!!chosen} />}
+      {job && (
+        <WriteLetter
+          savedJobId={job.id}
+          replaces={!!chosen}
+          beside={
+            <UploadFileButton
+              label="Upload a cover letter for this job"
+              busy={upload.isPending}
+              onFile={(file) => {
+                setLetter.reset();
+                upload.mutate({ savedJobId: job.id, file });
+              }}
+            />
+          }
+        />
+      )}
     </section>
   );
 }

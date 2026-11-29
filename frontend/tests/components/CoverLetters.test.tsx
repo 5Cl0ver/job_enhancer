@@ -145,7 +145,7 @@ describe("Cover letter for this job", () => {
     );
     renderIt(<JobCoverLetterPicker jobListingId="l1" />);
     expect(
-      await screen.findByText("None yet. Write your own, or Claude writes one when an application asks for it."),
+      await screen.findByText("None yet. Write your own or upload a file, or Claude writes one when an application asks for it."),
     ).toBeInTheDocument();
     expect(screen.getByText("Cover letter for this job")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).toBeNull();
