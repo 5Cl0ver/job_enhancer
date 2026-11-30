@@ -152,7 +152,10 @@ async function scoreFill(a) {
     vi.useRealTimers();
   }
   const fields = collectFields(doc, { visible });
-  const entries = session.report().entries;
+  const { entries, check = [] } = session.report();
+  // A page's own wrong value the engine lists as "check this" (spec 044) is
+  // flagged, not left as right: scored empty (the user's one press away).
+  const flagged = new Set(check.map((c) => c.id));
   if (dump) {
     for (const f of fields) console.log(`[${a.name}] ${f.kind.padEnd(8)} ${JSON.stringify(f.question)} = ${JSON.stringify(shown(f, entries, copy))}${before.get(f.id) ? `  (before: ${JSON.stringify(before.get(f.id))})` : ""}`);
   }
@@ -160,7 +163,9 @@ async function scoreFill(a) {
     const field = findBox(fields, box);
     if (!field) return { field: box.label, verdict: "empty", got: "(no box found)", want: box.expect };
     const got = shown(field, entries, copy);
-    return { field: box.label, verdict: verdict(got, box.expect), got, want: box.expect };
+    const v = verdict(got, box.expect);
+    if (v === "wrong" && flagged.has(field.id)) return { field: box.label, verdict: "empty", got: `${got} (flagged: check this)`, want: box.expect };
+    return { field: box.label, verdict: v, got, want: box.expect };
   });
 }
 

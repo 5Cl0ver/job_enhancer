@@ -24,7 +24,7 @@ import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { Trouble } from "@/views/Trouble";
 import { startPointing } from "@/views/Point";
-import { usePanel, type FillAlready, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Presence, type SavedAnswer } from "@/lib/store";
+import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
   profile: { label: "Profile", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
@@ -73,13 +73,13 @@ export function Apply({
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
 
-  const { entries, needYou, suggestions, already } = fill;
+  const { entries, needYou, suggestions, already, check } = fill;
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
   const emailIn = [...entries, ...already].some((e) => /e-?mail/i.test(e.label));
   const checkIt = (e: FillEntry) => (e.source === "ai" || e.source === "history") && !e.fixed;
   const toCheck = entries.filter(checkIt);
-  const checkCount = toCheck.length + suggestions.length;
+  const checkCount = toCheck.length + suggestions.length + check.length;
   const sure = entries.filter((e) => !checkIt(e));
 
   // The background fills every frame that holds a form and keeps the status
@@ -230,6 +230,9 @@ export function Apply({
 
       {checkCount > 0 && (
         <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
+          {check.map((c) => (
+            <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
+          ))}
           {suggestions.map((g) => (
             <SuggestionRow key={`${g.frameId}:${g.id}`} suggestion={g} />
           ))}
@@ -717,8 +720,8 @@ function Section({ title, count, tone, children }: { title: string; count: numbe
 function useAction() {
   const { tab } = usePanel();
   return React.useCallback(
-    (frameId: number, action: "fix" | "undo" | "show" | "use" | "useText", id: string, value?: string) =>
-      tab.id ? send({ type: "fillAction", tabId: tab.id, frameId, action, id, value }) : Promise.resolve(null),
+    (frameId: number, action: "fix" | "undo" | "show" | "use" | "useText" | "useWanted", id: string, value?: string, extra: { remember?: boolean } = {}) =>
+      tab.id ? send({ type: "fillAction", tabId: tab.id, frameId, action, id, value, ...extra }) : Promise.resolve(null),
     [tab.id],
   );
 }
@@ -854,9 +857,52 @@ function AlreadyRow({ item }: { item: FillAlready }) {
 // sites make them optional) go last; everything else keeps the page's order.
 const LAST_REASONS = new Set(["sensitive"]);
 
-/** The Needs-you list, the ones the page needs first (spec 044). */
-function needsFirst<T extends { reason: string }>(list: T[]): T[] {
-  return [...list.filter((n) => !LAST_REASONS.has(n.reason)), ...list.filter((n) => LAST_REASONS.has(n.reason))];
+/** The Needs-you list: the ones the page requires first, then the rest, voluntary ones last (spec 044). */
+function needsFirst<T extends { reason: string; required?: boolean }>(list: T[]): T[] {
+  const rank = (n: T) => (LAST_REASONS.has(n.reason) ? 2 : n.required ? 0 : 1);
+  return list.map((n, i) => ({ n, i })).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
+}
+
+/**
+ * A box the page filled with something else than your profile (spec 044):
+ * never counted as right. One press puts your profile's value in (Undo puts
+ * the page's back); leave it if the page's is the one you want.
+ */
+function CheckRow({ item }: { item: FillCheck }) {
+  const act = useAction();
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState(false);
+  return (
+    <li className="px-4 py-2.5">
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          <p className="break-words text-xs text-muted-foreground">{item.label}</p>
+          <p className="break-words font-medium">
+            <span className="text-muted-foreground">On the page: </span>
+            {item.value || "—"}
+          </p>
+          <p className="break-words text-xs text-muted-foreground">Your profile says {item.want}</p>
+          {failed && <p className="text-xs text-destructive">The page didn't take it. Change it on the page.</p>}
+        </div>
+        <Button variant="ghost" size="icon-sm" aria-label={`Show ${item.label} on the page`} title="Show on the page" onClick={() => act(item.frameId, "show", item.id)}>
+          <LocateFixed />
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          busy={busy}
+          onClick={async () => {
+            setBusy(true);
+            const r = await act(item.frameId, "useWanted", item.id);
+            setBusy(false);
+            setFailed(!r?.ok);
+          }}
+        >
+          Use mine
+        </Button>
+      </div>
+    </li>
+  );
 }
 
 // At most this many of a question's choices are listed in its row.
@@ -864,7 +910,7 @@ const CHOICES_SHOWN = 8;
 const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 
 // Profile answers "Add to profile" can save (the profile's own fields).
-const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
+const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18"]);
 
 /**
  * `letterJob`: the saved job this fill used (the page's own, or the one the
@@ -878,6 +924,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const [editing, setEditing] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const [addError, setAddError] = React.useState("");
+  // An answer given here is kept for next time unless switched off (spec 044).
+  const [keep, setKeep] = React.useState(true);
   // "Not in your profile yet" (spec 034): type it once here, it's saved to
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
@@ -961,20 +1009,33 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
         </>
       )}
       {editing && (
-        <Editor
-          label={`Answer for ${need.label}`}
-          options={need.options}
-          initial=""
-          onCancel={() => setEditing(false)}
-          onSave={async (v) => {
-            const r = await act(need.frameId, "fix", need.id, v);
-            if (r?.ok) setEditing(false);
-            return !!r?.ok;
-          }}
-        />
+        <>
+          <Editor
+            label={`Answer for ${need.label}`}
+            options={need.options}
+            initial=""
+            onCancel={() => setEditing(false)}
+            onSave={async (v) => {
+              const r = await act(need.frameId, "fix", need.id, v, { remember: keep });
+              if (r?.ok) setEditing(false);
+              return !!r?.ok;
+            }}
+          />
+          <label className="flex cursor-pointer items-center justify-between gap-3 pt-1.5 text-xs">
+            <span>Save for next time</span>
+            <Switch checked={keep} label="Save for next time" onCheckedChange={setKeep} />
+          </label>
+        </>
       )}
     </li>
   );
+}
+
+/** "How did you hear about us? → LinkedIn; …": what a Remember press kept, in words. */
+function said(list: { question_text: string; answer: string }[]): string {
+  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+  const shown = list.slice(0, 3).map((a) => `${cut(a.question_text, 60)} → ${cut(a.answer, 40)}`);
+  return shown.join("; ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
 }
 
 /** "Remember what I typed": the answers you gave, kept for next time. */
@@ -988,13 +1049,19 @@ function Remember() {
     if (!tab.id) return;
     setBusy(true);
     setNote("");
-    const found: typeof rows = [];
+    const found: NonNullable<typeof rows> = [];
+    const known: { question_text: string; answer: string }[] = [];
     for (const frameId of fill.frameIds) {
       const r = await send({ type: "fillAction", tabId: tab.id, frameId, action: "typed" });
-      for (const a of r?.answers || []) if (!found.some((f) => f.question_key === a.question_key)) found.push({ ...a, keep: true });
+      for (const a of (r?.answers || []) as { question_key: string; question_text: string; answer: string; known?: boolean }[]) {
+        if (found.some((f) => f.question_key === a.question_key) || known.some((k) => k.question_text === a.question_text)) continue;
+        // Kept already, just so (answered in the panel, or saved when you moved on): said, not asked again (spec 044).
+        if (a.known) known.push(a);
+        else found.push({ question_key: a.question_key, question_text: a.question_text, answer: a.answer, keep: true });
+      }
     }
     setBusy(false);
-    if (!found.length) setNote("Nothing new to remember yet: answer a question on the page first.");
+    if (!found.length) setNote(known.length ? `Already saved: ${said(known)}.` : "Nothing new to remember yet: answer a question on the page first.");
     setRows(found.length ? found : null);
   }
 
@@ -1005,7 +1072,8 @@ function Remember() {
     const r = await send({ type: "saveCustomAnswers", answers });
     setBusy(false);
     setRows(null);
-    setNote(r?.ok ? `Remembered ${answers.length}. They fill in next time.` : "Couldn't save them. Try again.");
+    // Exactly what was kept (spec 044).
+    setNote(r?.ok ? `Saved: ${said(answers)}. They fill in next time.` : "Couldn't save them. Try again.");
   }
 
   return (
@@ -1096,6 +1164,8 @@ function SuggestionRow({ suggestion }: { suggestion: FillSuggestion }) {
 
 const PROFILE_LABELS: Record<string, string> = {
   first_name: "First name",
+  middle_name: "Middle name",
+  preferred_name: "Preferred name",
   last_name: "Last name",
   phone: "Phone",
   address_line1: "Address",
@@ -1112,6 +1182,7 @@ const PROFILE_LABELS: Record<string, string> = {
   willing_to_relocate: "Willing to relocate",
   desired_salary: "Desired salary",
   notice_period: "Notice / start",
+  over_18: "18 or older",
 };
 const show = (v: string | number | boolean) => (v === true ? "Yes" : v === false ? "No" : String(v));
 

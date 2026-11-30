@@ -119,7 +119,7 @@ test("what you type is saved as you move on — answers and the profile's missin
   await expect.poll(() => api.state.profile.address_line1, { timeout: 8000 }).toBe("12 Ferry Lane");
   await expect
     .poll(() => api.state.answers.map((x) => `${x.question_key}=${x.answer}`), { timeout: 8000 })
-    .toContain("how did you hear about this opportunity=Employee Referral");
+    .toContain("@how_heard=Employee Referral");
   const panel = await panelFor(page);
   const saved = panel.getByTestId("saved-now");
   await expect(saved).toBeVisible({ timeout: 8000 });
@@ -161,6 +161,26 @@ test("Super autofill switched off: nothing fills without a press; switched on: t
   await next(page);
   await expect.poll(async () => (await form(page))["q-auth"], { timeout: 15000 }).toBe("Yes");
   await Promise.all([page.close(), panel.close()]);
+});
+
+test("keep filling is one application (spec 044): another job's application in the same tab waits for a press", async () => {
+  const OTHER = URL.replace("Field-Service-Technician_R-2041", "Bench-Technician_R-3377");
+  const html = readFileSync(join(ROOT, "test", "lab", "workday.html"), "utf8");
+  await ext.context.route(OTHER, (r) => r.fulfill({ status: 200, contentType: "text/html", body: html }));
+  const page = await ext.context.newPage();
+  await page.goto(URL);
+  await ext.autofill(page);
+  await expect.poll(async () => (await form(page)).addressSection_city, { timeout: 15000 }).toBe("Harborview");
+  // The same tab, a different job on the same site: nothing fills by itself.
+  await page.goto(OTHER);
+  await page.waitForTimeout(3000);
+  expect((await form(page)).addressSection_city ?? "").toBe("");
+  // A press fills it, and keep filling follows THIS application from now on.
+  await ext.autofill(page);
+  await expect.poll(async () => (await form(page)).addressSection_city, { timeout: 15000 }).toBe("Harborview");
+  await next(page);
+  await expect.poll(async () => (await form(page))["wx-title"], { timeout: 15000 }).toBeTruthy();
+  await page.close();
 });
 
 test("no AI (spec 020): an unknown question waits under Needs you, with no AI suggestion", async () => {

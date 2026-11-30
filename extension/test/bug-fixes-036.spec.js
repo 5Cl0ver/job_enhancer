@@ -226,10 +226,12 @@ describe("C: sponsorship gets the profile's answer, whatever the wording", () =>
     ]) expect([q, profileKeyFor(field(q))]).toEqual([q, "requires_sponsorship"]);
   });
 
-  it("a remembered relocation answer still fills (a preference, not a legal fact)", () => {
+  it("a remembered relocation answer fills when the profile has none; the profile's own comes first (spec 044)", () => {
     const q = field("Are you willing to relocate?", { kind: "select", options: [{ label: "Yes" }, { label: "No" }] });
     const values = profileValues({ ...PROFILE, willing_to_relocate: false });
-    expect(resolve(q, { values, answers: [{ question_key: q.key, answer: "Yes" }] }).values).toEqual(["Yes"]);
+    expect(resolve(q, { values, answers: [{ question_key: q.key, answer: "Yes" }] }).values).toEqual(["No"]);
+    const none = profileValues({ ...PROFILE, willing_to_relocate: null });
+    expect(resolve(q, { values: none, answers: [{ question_key: q.key, answer: "Yes" }] }).values).toEqual(["Yes"]);
   });
 
   it("each way the choices are worded finds the right one", () => {
@@ -240,10 +242,10 @@ describe("C: sponsorship gets the profile's answer, whatever the wording", () =>
     expect(matchOption("Yes", opts("Yes, I will require sponsorship", "No, I will not require sponsorship"))).toBe(0);
   });
 
-  it("a remembered @requires_sponsorship that contradicts the profile is offered, never filled", () => {
+  it("a remembered @requires_sponsorship that contradicts the profile is never filled: the profile is", () => {
     const q = field("Will you now or in the future require sponsorship?", { kind: "radio" });
     const d = resolve(q, { values: VALUES, answers: [{ question_key: "@requires_sponsorship", answer: "Yes" }] });
-    expect(d).toMatchObject({ skip: "unknown", offer: "Yes" });
+    expect(d).toMatchObject({ values: ["No"], source: "profile" });
     // One that agrees is used.
     expect(resolve(q, { values: VALUES, answers: [{ question_key: "@requires_sponsorship", answer: "No" }] }).values).toEqual(["No"]);
   });

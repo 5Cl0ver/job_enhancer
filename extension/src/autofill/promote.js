@@ -10,6 +10,7 @@
 //   - questions about one company, essays, private or agreement boxes;
 //   - boxes inside a past job's / school's / reference's block.
 import { IDENTITY_KEYS, learnKeyFor } from "./resolve.js";
+import { isJunk, meaningOf } from "./classify/kinds.js";
 
 const IN_BLOCK = /\b(employ|experience|work history|education|reference)/i;
 
@@ -38,13 +39,18 @@ export function promotions(taught, answers) {
     if (!learn || learn.scope !== "all") return;
     if (learn.profileKey && IDENTITY_KEYS.has(learn.profileKey)) return;
     if (have.has(learn.key)) return;
+    // Page junk ("(continued)", "No location found… Loading") is never an answer (spec 044).
+    if (isJunk(label) || isJunk(answer)) return;
     sites.set(learn.key, new Set([...(sites.get(learn.key) || []), t.site]));
     const at = Date.parse(t.updated_at || "") || order;
     const held = best.get(learn.key);
-    if (!held || at >= held.at) best.set(learn.key, { at, profile: !!learn.profileKey, item: { question_key: learn.key, question_text: label, answer } });
+    const value = learn.kind ? meaningOf(learn.kind, answer) : answer;
+    if (!held || at >= held.at) best.set(learn.key, { at, sure: !!learn.profileKey || !!learn.kind, item: { question_key: learn.key, question_text: label, answer: value } });
   });
-  // A box the profile answers (preferred name…) is promoted at once; any other
-  // question only when it was taught on two sites or more — a box taught on
-  // one site may have had no real label of its own ("Quick apply").
-  return [...best.entries()].filter(([key, x]) => x.profile || (sites.get(key)?.size || 0) >= 2).map(([, x]) => x.item);
+  // A box the profile answers (preferred name…) or a question of a known kind
+  // ("How did you hear about us?", spec 044) is promoted at once: the user's
+  // own answer, one site is enough. Any other question only when it was
+  // taught on two sites or more — a box taught on one site may have had no
+  // real label of its own ("Quick apply").
+  return [...best.entries()].filter(([key, x]) => x.sure || (sites.get(key)?.size || 0) >= 2).map(([, x]) => x.item);
 }

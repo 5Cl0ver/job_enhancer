@@ -190,6 +190,23 @@ export function matchOption(answer, options, { strict = false } = {}) {
   i = labels.findIndex((l, k) => usable(k) && l.length >= 4 && boundary(want, l));
   if (i >= 0) return i;
 
+  // The same name spaced or joined ("Linked In" ↔ "LinkedIn"), or a choice
+  // that names the answer as its own part after a category ("Internet -
+  // LinkedIn", "Social Media: LinkedIn", spec 044) — only when one does.
+  const squash = (s) => clean(s).replace(/[^a-z0-9+]/g, "");
+  const w = squash(answer);
+  if (w.length >= 3) {
+    i = options.findIndex((o, k) => usable(k) && squash(o.label) === w);
+    if (i >= 0) return i;
+    const partOf = (label) =>
+      String(label || "")
+        .split(/\s+[-–—:>|/]\s+|\s*[>|:]\s*|\s*\(\s*|\s*\)\s*/)
+        .map((p) => squash(p).replace(/(com|jobs?|website)$/, ""))
+        .some((p) => p === w || p === w.replace(/(com|jobs?|website)$/, ""));
+    const named = options.map((o, k) => (usable(k) && partOf(o.label) ? k : -1)).filter((k) => k >= 0);
+    if (named.length === 1) return named[0];
+  }
+
   // US states and the like: "OR" ↔ "Oregon" is handled by the caller's
   // aliases; here, shared words.
   const wWords = want.split(" ");

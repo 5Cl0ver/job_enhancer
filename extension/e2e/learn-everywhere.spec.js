@@ -90,7 +90,7 @@ test("typing over what Job Catcher filled teaches it too; a question about one c
   // Moving on saves what was typed (spec 018), now for every site (spec 020).
   await a.evaluate(() => window.dispatchEvent(new Event("pagehide")));
   await expect.poll(() => api.state.answers.map((x) => `${x.question_key}=${x.answer}`), { timeout: 8000 }).toEqual(
-    expect.arrayContaining(["@preferred_name=Ren", "how did you hear about us=A friend"]),
+    expect.arrayContaining(["@preferred_name=Ren", "@how_heard=A friend"]),
   );
   const team = api.state.answers.find((x) => x.answer === "Robotics");
   expect(team?.question_key).toMatch(/\|which team are you most excited about at our company$/);

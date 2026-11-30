@@ -1,13 +1,14 @@
 // Spec 020: correct a box once, right on every site. Invented people.
 import { describe, expect, it } from "vitest";
 import { learnKeyFor, learnedFor, resolve } from "../src/autofill/resolve.js";
-import { profileKeyFor } from "../src/autofill/classify/profileKeys.js";
+import { profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { normalizeQuestion } from "../src/autofill/classify/answers.js";
 import { promotions } from "../src/autofill/promote.js";
 
 const field = (question, extra = {}) => ({ question, key: normalizeQuestion(question), kind: "text", hints: {}, ...extra });
 const copy = (answers, values = {}) => ({ answers, values, site: "careers.example" });
-const PROFILE = { first_name: ["Wren"], last_name: ["Calloway"], preferred_name: ["Wren"], email: ["wren@example.com"] };
+// No preferred name of its own: the legal first name stands in (spec 044).
+const PROFILE = profileValues({ first_name: "Wren", last_name: "Calloway" }, "wren@example.com");
 
 describe("one key per kind of box", () => {
   it("every wording of preferred name is the same question", () => {
@@ -28,11 +29,12 @@ describe("one key per kind of box", () => {
     expect(learnKeyFor(field("Why do you want to work here?", { kind: "textarea" }), "x")?.scope).toBe("essay");
     expect(learnKeyFor(field("What is your gender?"), "x")).toBeNull();
     expect(learnKeyFor(field("I agree to the terms", { kind: "checkbox" }), "x")).toBeNull();
-    expect(learnKeyFor(field("How did you hear about us?"), "x")).toEqual({ scope: "all", key: "how did you hear about us" });
+    // A question of a known kind: kept under its meaning (spec 044).
+    expect(learnKeyFor(field("How did you hear about us?"), "x")).toEqual({ scope: "all", key: "@how_heard", profileKey: "how_heard" });
   });
 });
 
-describe("what's learned beats the profile", () => {
+describe("what's learned beats a stand-in, never the profile's own value (spec 044)", () => {
   it("a learned preferred name fills every preferred-name box, legal names keep the profile", () => {
     const answers = [{ question_key: "@preferred_name", answer: "Ren" }];
     for (const q of ["Preferred Name", "Preferred First Name", "Nickname"]) {
@@ -91,10 +93,12 @@ describe("answers taught on one site before spec 020 become answers everywhere",
       { site: "a.example", fingerprint: { label: "how did you hear about us" }, answer: "LinkedIn", updated_at: "2026-11-01T00:00:00Z" },
       { site: "b.example", fingerprint: { label: "how did you hear about us" }, answer: "A friend", updated_at: "2026-11-05T00:00:00Z" },
     ];
-    expect(promotions(t, [])[0].answer).toBe("A friend");
-    // Taught on one site only: it may have been a box with no label of its own.
-    expect(promotions([t[0]], [])).toEqual([]);
-    expect(promotions(t, [{ question_key: "how did you hear about us" }])).toEqual([]);
+    expect(promotions(t, [])[0]).toMatchObject({ question_key: "@how_heard", answer: "A friend" });
+    // A question of a known kind: the user's own answer, one site is enough (spec 044).
+    expect(promotions([t[0]], [])).toEqual([{ question_key: "@how_heard", question_text: "how did you hear about us", answer: "LinkedIn" }]);
+    expect(promotions(t, [{ question_key: "@how_heard" }])).toEqual([]);
+    // Any other question taught on one site only: it may have been a box with no label of its own.
+    expect(promotions([{ site: "a.example", fingerprint: { label: "which shift do you prefer" }, answer: "Nights" }], [])).toEqual([]);
   });
 
   it("company-only questions and past-job boxes stay where they were taught", () => {
@@ -142,8 +146,11 @@ describe("spec 020 correctness review", () => {
   });
 
   it("a learned value comes with its own other wordings, never the profile's old ones", () => {
-    const d = resolve(field("State"), { answers: [{ question_key: "@state", answer: "Washington" }], values: { state: ["Oregon", "OR"] }, site: "x" });
+    const d = resolve(field("State"), { answers: [{ question_key: "@state", answer: "Washington" }], values: { state: [] }, site: "x" });
     expect(d.values).toEqual(["Washington", "WA"]);
+    // The profile's value is the truth: a learned one never goes over it (spec 044).
+    const p = resolve(field("State"), { answers: [{ question_key: "@state", answer: "Washington" }], values: { state: ["Oregon", "OR"] }, site: "x" });
+    expect(p).toMatchObject({ values: ["Oregon", "OR"], source: "profile" });
   });
 });
 
@@ -156,14 +163,14 @@ describe("spec 020 correctness re-review", () => {
       site: "x",
     });
     expect(sponsor.values).toEqual(["No, I will need sponsorship"]);
-    // One that contradicts the profile's legal fact is only offered (spec 036).
+    // One that contradicts the profile's legal fact: the profile fills (spec 036, 044).
     const against = resolve(field("Are you authorized to work in the US?"), {
       answers: [{ question_key: "@authorized_to_work", answer: "No, I will need sponsorship" }],
       values: { authorized_to_work: ["Yes"] },
       site: "x",
     });
-    expect(against).toMatchObject({ skip: "unknown", offer: "No, I will need sponsorship" });
-    const state = resolve(field("State"), { answers: [{ question_key: "@state", answer: "Washington" }], values: { state: ["Oregon", "OR"] }, site: "x" });
+    expect(against).toMatchObject({ values: ["Yes"], source: "profile" });
+    const state = resolve(field("State"), { answers: [{ question_key: "@state", answer: "Washington" }], values: { state: [] }, site: "x" });
     expect(state.values).toEqual(["Washington", "WA"]);
   });
 

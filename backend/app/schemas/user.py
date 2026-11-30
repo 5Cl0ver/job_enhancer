@@ -110,13 +110,40 @@ class LanguageEntry(BaseModel):
         return v
 
 
+SENSITIVE_KINDS = ("gender", "hispanic", "race", "veteran", "disability", "sms_consent")
+
+
+class SensitiveAnswer(BaseModel):
+    """One sensitive question the user lets Job Catcher answer (spec 044): off
+    until turned on; its choices in order (the first one a site offers is
+    picked). A "decline" choice is only ever the user's own."""
+
+    on: bool = False
+    choices: list[str] = Field(default_factory=list, max_length=5)
+
+    @field_validator("choices")
+    @classmethod
+    def _short(cls, items: list[str]) -> list[str]:
+        out = [" ".join(i.split()) for i in items if i and i.strip()]
+        if any(len(i) > 120 for i in out):
+            raise ValueError("Each choice must be 120 characters or fewer")
+        return out
+
+
 class ApplicationProfileSchema(BaseModel):
     """The "profile vault": answers job applications always ask for. Everything
     optional — the user shares only what they want. Consumed by ATS autofill."""
 
     first_name: str | None = Field(None, max_length=100)
     last_name: str | None = Field(None, max_length=100)
+    # Spec 044: one name rule — legal first / middle / last / preferred.
+    middle_name: str | None = Field(None, max_length=100)
+    preferred_name: str | None = Field(None, max_length=100)
+    preferred_last_name: str | None = Field(None, max_length=100)
+    # The email applications get (empty = the account's email).
+    email: str | None = Field(None, max_length=320)
     phone: str | None = Field(None, max_length=50)
+    phone_country: str | None = Field(None, max_length=2)
     address_line1: str | None = Field(None, max_length=255)
     address_line2: str | None = Field(None, max_length=255)
     city: str | None = Field(None, max_length=100)
@@ -132,6 +159,54 @@ class ApplicationProfileSchema(BaseModel):
     desired_salary: int | None = Field(None, ge=0)
     notice_period: str | None = Field(None, max_length=100)
     languages: list[LanguageEntry] | None = Field(None, max_length=10)
+    start_date: str | None = Field(None, max_length=100)
+    how_heard: str | None = Field(None, max_length=100)
+    over_18: bool | None = None
+    sensitive_answers: dict[str, SensitiveAnswer] | None = None
+
+    @field_validator(
+        "middle_name",
+        "preferred_name",
+        "preferred_last_name",
+        "how_heard",
+        "start_date",
+    )
+    @classmethod
+    def _blank_is_none(cls, v: str | None) -> str | None:
+        v = " ".join((v or "").split())
+        return v or None
+
+    @field_validator("email")
+    @classmethod
+    def _email(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if "@" not in v or " " in v or "." not in v.rsplit("@", 1)[-1]:
+            raise ValueError("Enter a real email address")
+        return v
+
+    @field_validator("phone_country")
+    @classmethod
+    def _iso(cls, v: str | None) -> str | None:
+        v = (v or "").strip().upper()
+        if not v:
+            return None
+        if len(v) != 2 or not v.isalpha():
+            raise ValueError("Use the two-letter country code, like US")
+        return v
+
+    @field_validator("sensitive_answers")
+    @classmethod
+    def _known_kinds(
+        cls, v: dict[str, SensitiveAnswer] | None
+    ) -> dict[str, SensitiveAnswer] | None:
+        if not v:
+            return None
+        unknown = [k for k in v if k not in SENSITIVE_KINDS]
+        if unknown:
+            raise ValueError(f"Unknown sensitive question: {unknown[0]}")
+        return v
 
     @field_validator("linkedin_url", "github_url", "portfolio_url")
     @classmethod

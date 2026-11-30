@@ -221,9 +221,8 @@ describe("remembered answers", () => {
       <label for="q2">How did you hear about us?</label><input id="q2"></form>`);
     const s = session(doc);
     doc.querySelector("#q2").value = "LinkedIn";
-    expect(s.typedAnswers()).toEqual([
-      { question_key: "how did you hear about us", question_text: "How did you hear about us?", answer: "LinkedIn" },
-    ]);
+    // Kept under its meaning, for every site's wording of it (spec 044).
+    expect(s.typedAnswers()).toEqual([{ question_key: "@how_heard", question_text: "How did you hear about us?", answer: "LinkedIn" }]);
   });
 });
 

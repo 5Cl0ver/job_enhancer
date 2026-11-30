@@ -199,12 +199,26 @@ def _dates(line: str) -> dict | None:
     }
 
 
+# A page break's own lines (spec 044, an owner report): "Northwind Labs
+# (continued)" over the rest of a job, and a footer like "Alex Rivera · page 1
+# of 2" — never a job of their own, never part of a description.
+_PAGE_BREAK = re.compile(
+    r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$|\bpage\s+\d+\s*(?:of|/)\s*\d+\b|^\s*\d+\s*(?:of|/)\s*\d+\s*$|^\s*-?\s*\d{1,2}\s*-?\s*$",
+    re.IGNORECASE,
+)
+
+
+def _page_break(line: str) -> bool:
+    """Is this line only a page break's header or footer?"""
+    return bool(_PAGE_BREAK.search(line))
+
+
 def _sections(text: str) -> dict[str, list[str]]:
     out: dict[str, list[str]] = {}
     kind = "top"
     for raw in text[:MAX_TEXT].splitlines():
         line = raw.strip()[:MAX_LINE]
-        if not line:
+        if not line or _page_break(line):
             continue
         inline = _INLINE.match(line)
         if inline:

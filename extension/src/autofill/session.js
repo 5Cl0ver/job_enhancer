@@ -10,6 +10,12 @@ import { siteKey } from "./hosts.js";
 import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
+import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
+
+// A question the profile answers that is also kept by meaning (spec 044): how heard.
+const KIND_PROFILE = new Set(["how_heard"]);
+// Yes/No screening questions held back only for their words: answerable and kept.
+const STANDING_CHOICE = new Set(["background_check", "drug_test", "license"]);
 
 /** Case, spaces and punctuation don't count when deciding the user changed a box. */
 const loose = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "");
@@ -76,11 +82,11 @@ function unmark(field) {
 
 // Profile answers a typed value can teach (email is the account's own).
 export const LEARNABLE_PROFILE = new Set([
-  "first_name", "last_name", "phone", "address_line1", "address_line2", "city", "state",
+  "first_name", "last_name", "middle_name", "preferred_name", "phone", "address_line1", "address_line2", "city", "state",
   "postal_code", "country", "linkedin_url", "github_url", "portfolio_url",
-  "authorized_to_work", "requires_sponsorship", "willing_to_relocate", "desired_salary", "notice_period",
+  "authorized_to_work", "requires_sponsorship", "willing_to_relocate", "desired_salary", "notice_period", "over_18",
 ]);
-const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
+const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18"]);
 // Keys filled once per page (repeated education blocks: only the first).
 const ONCE_KEYS = new Set(["school", "degree", "field_of_study", "graduation_year", "current_company", "current_title", "resume_file", "cover_letter_file", "cover_letter", "resume_text"]);
 // Questions about a business, a recipient or someone's work line, not the user.
@@ -157,7 +163,7 @@ function sectionDecision(field, section, part, entry, copy) {
 
 // About the job applied for, never a past one: a past job's Salary box is
 // not the salary the user wants now (Dayforce, spec 041).
-const NOT_PAST = new Set(["desired_salary", "notice_period", "current_company", "current_title", "willing_to_relocate", "today_date"]);
+const NOT_PAST = new Set(["desired_salary", "notice_period", "current_company", "current_title", "willing_to_relocate", "today_date", "start_date", "start_date_month", "start_date_day", "start_date_year", "salary_period", "how_heard", "over_18"]);
 
 /** What a taught box gets: its profile answer or its typed text — never past a guard. */
 export function taughtDecision(field, t, copy) {
@@ -183,7 +189,9 @@ const QUIET_OPTIONAL = new Set(["job_history", "not_on_resume", "other_person"])
 // Boxes the profile has no place for (or rarely uses): an optional one left
 // empty is never "Not in your profile yet". Any other profile box is listed,
 // with Add to profile (spec 034).
-const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "address_line2", "address_line3"]);
+const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "address_line2", "address_line3", "preferred_last_name"]);
+// Never the user's to fill when the profile has nothing (someone's work line, spec 044): left empty quietly.
+const NEVER_LISTED = new Set(["work_phone"]);
 // How long the page gets to show or empty boxes after a fill (spec 041).
 const PASS_MS = 350;
 
@@ -203,7 +211,16 @@ const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "che
 const optionLabels = (f) => (f.kind === "checkbox" ? ["Yes", "No"] : (f.options || []).map((o) => o.label).filter(Boolean).slice(0, 60));
 // On a Create Account page only these are filled (spec 034): never a password.
 const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
-const shortLabel = (q) => (q.length > 90 ? q.slice(0, 89) + "…" : q) || "Unlabelled field";
+// The whole question (spec 044): the panel wraps it; only a page's wall of text is cut.
+const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
+
+/** A plain list showing its first choice only because nothing was picked
+ * (no choice marked as chosen in the page itself, spec 044). */
+function browserDefault(field) {
+  const el = field.el;
+  if (field.kind !== "select" || el?.tagName !== "SELECT" || el.multiple) return false;
+  return el.selectedIndex === 0 && ![...el.options].some((o) => o.defaultSelected) && hasValue(field);
+}
 
 /** Still on the page: in it, and not inside a step the site hid (spec 029). */
 function onPage(field) {
@@ -239,6 +256,10 @@ export function createSession(deps) {
   /** id → {field, item}: boxes that already held the right answer (Chrome's
    * own autofill, the page): "Already filled", never silently skipped (spec 034). */
   const already = new Map();
+  /** id → {field, values, item}: boxes the page filled differently from the profile ("check this", spec 044). */
+  const differs = new Map();
+  /** question key → answer the panel saved from this page (a Needs-you answer, a fix), for Remember. */
+  const savedHere = new Map();
   /** Fields the user undid: an automatic run (keep filling) leaves them alone. */
   const declined = new Set();
   /** The résumé on this page: attached / unverified / no_box / no_file / failed (spec 026, 037). */
@@ -299,6 +320,7 @@ export function createSession(deps) {
         needYou.clear();
         suggestions.clear();
         already.clear();
+        differs.clear();
       }
     }
     stepKeys = now;
@@ -312,7 +334,7 @@ export function createSession(deps) {
    */
   function current(map) {
     const gone = (x) => !onPage(x.field) && !x.field.el?.isConnected;
-    if ([...filled.values(), ...needYou.values(), ...suggestions.values(), ...already.values()].some(gone)) scan();
+    if ([...filled.values(), ...needYou.values(), ...suggestions.values(), ...already.values(), ...differs.values()].some(gone)) scan();
     const taken = new Set([...map.values()].filter((x) => onPage(x.field)).map((x) => x.field.el));
     const out = [];
     for (const x of map.values()) {
@@ -402,6 +424,7 @@ export function createSession(deps) {
     filled.set(field.id, { field, snap, values, fill: fillNo, entry: entryFor(field, source, res.actual, snap) });
     needYou.delete(field.id);
     already.delete(field.id);
+    differs.delete(field.id);
     mark(field, source);
     return res;
   }
@@ -449,7 +472,17 @@ export function createSession(deps) {
     needYou.set(field.id, {
       field,
       fill: fillNo,
-      item: { id: field.id, label: shortLabel(field.question), reason, kind: field.kind, options: optionLabels(field), ...(saved ? { saved } : {}), ...(key && reason === "no_data" ? { key } : {}) },
+      item: {
+        id: field.id,
+        label: shortLabel(field.question),
+        reason,
+        kind: field.kind,
+        options: optionLabels(field),
+        // Required ones are listed first in the panel (spec 044).
+        ...(field.hints?.required ? { required: true } : {}),
+        ...(saved ? { saved } : {}),
+        ...(key && reason === "no_data" ? { key } : {}),
+      },
     });
     if (reason !== "sensitive") mark(field, "need");
   }
@@ -457,7 +490,36 @@ export function createSession(deps) {
   /** A box that already held the right answer: listed, never filled again. */
   function alreadyFilled(field, value) {
     if (filled.has(field.id)) return;
+    differs.delete(field.id);
     already.set(field.id, { field, item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(value ?? "").slice(0, 200) } });
+  }
+
+  /**
+   * A box the page filled with something else than the profile says (an old
+   * email, a past city, spec 044): never counted as already right, never
+   * written over silently — "check this", with the profile's value one press
+   * away (useWanted).
+   */
+  function differsFrom(field, now, values) {
+    if (filled.has(field.id)) return;
+    already.delete(field.id);
+    differs.set(field.id, {
+      field,
+      values,
+      item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(now ?? "").slice(0, 200), want: String(values[0] ?? "").slice(0, 200) },
+    });
+  }
+
+  /** "Use my profile's" on a "check this" box: the profile's value goes in (Undo puts the page's back). */
+  async function useWanted(id) {
+    const x = differs.get(id);
+    if (!x || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
+    const res = await fillOne(x.field, x.values, "profile");
+    if (res.ok) {
+      filled.get(x.field.id).entry.corrected = true;
+      differs.delete(id);
+    }
+    return res;
   }
 
   /**
@@ -525,7 +587,9 @@ export function createSession(deps) {
       // A box the page filled itself: left alone — except a past job's or a
       // school's part, which is corrected from the résumé when it's wrong
       // (an applicant system's own résumé reading cuts titles; spec 020).
-      const prefilled = field.kind !== "file" && hasValue(field);
+      // (A list showing its first choice only because nothing was picked —
+      // iCIMS' "Hr." — holds nothing yet, spec 044.)
+      const prefilled = field.kind !== "file" && hasValue(field) && !(browserDefault(field) && !userEdited(field.el));
       // A box the user emptied stays empty, after a re-draw, a step change or
       // a reload too (spec 036: the Phone Extension refilled on a revisit).
       if (!prefilled && field.kind !== "file" && userEdited(field.el)) return;
@@ -533,11 +597,16 @@ export function createSession(deps) {
       // (Only on a press: on a step filled by itself, a filled box stays as it is.)
       if (prefilled && (auto || !part || taught.has(field.id) || userEdited(field.el))) {
         // Already holding what Job Catcher would put there (Chrome's own
-        // autofill put the email in): "Already filled", not silence (spec 034).
+        // autofill put the email in): "Already filled", not silence (spec 034)
+        // — only when it agrees with the profile; anything else there is
+        // "check this", never counted as right (spec 044).
         if (!mine && !part && !taught.has(field.id) && !userEdited(field.el)) {
           const d = resolve(field, fieldCopy);
           const now = readField(field);
-          if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key)) && d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
+          if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key))) {
+            if (d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
+            else if (!section && d.source === "profile" && d.key && !d.sensitive && field.kind !== "checkbox") differsFrom(field, now, d.values);
+          }
         }
         return;
       }
@@ -571,7 +640,9 @@ export function createSession(deps) {
         // A box for the cover letter, and no letter for this job (spec 037).
         if (d.key === "cover_letter_file" && d.skip === "no_data") coverState ||= "no_file";
         // A yes/no checkbox nobody requires: unticked already says no (spec 034).
-        if (d.quiet) return;
+        // A list on its first choice, or a box nobody's (a work phone), with
+        // nothing to put there: as it was (spec 044).
+        if (d.quiet || browserDefault(field) || (NEVER_LISTED.has(d.key) && !field.hints?.required)) return;
         if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) leftovers.push(field);
         // An optional box with nothing to put in it (Middle Name, a third
         // address line, a past job's supervisor or a school's GPA): left empty.
@@ -593,9 +664,18 @@ export function createSession(deps) {
         if (r.state === "failed") leave(field, "rejected");
         return;
       }
-      const res = await fillOne(field, d.values, d.source);
+      // A sensitive answer the user turned on (spec 044): the writer may pick
+      // it — for this write only, never left on the kept field (a later Fix
+      // or put-back can't pick a self-ID choice by it).
+      field.sensitiveOk = !!d.sensitive;
+      let res;
+      try {
+        res = await fillOne(field, d.values, d.source);
+      } finally {
+        field.sensitiveOk = false;
+      }
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
-      if (!res.ok) leave(field, res.reason || "rejected");
+      if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }
 
     place(list);
@@ -891,6 +971,11 @@ export function createSession(deps) {
       already: current(already)
         .filter((x) => hasValue(x.field) && !filled.has(x.field.id))
         .map((x) => x.item),
+      // Filled by the page with something else than the profile (spec 044):
+      // listed while it still differs and nobody changed it.
+      check: current(differs)
+        .filter((x) => hasValue(x.field) && !filled.has(x.field.id) && !userEdited(x.field.el) && !x.values.some((v) => agrees(x.field, readField(x.field), v)))
+        .map((x) => x.item),
       ...(isSignupPage(everything) ? { signup: true } : {}),
     };
   }
@@ -979,7 +1064,12 @@ export function createSession(deps) {
   const find = (id) => filled.get(id)?.field || needYou.get(id)?.field || fields.get(id) || scan().find((f) => f.id === id);
 
   /** Change one field to the user's choice (the panel's Fix). */
-  async function fix(id, value) {
+  /**
+   * Change one field to the user's choice (the panel's Fix, a Needs-you
+   * answer). `remember` (on unless the user turned "Save for next time"
+   * off): the answer is kept, so it fills next time (spec 044).
+   */
+  async function fix(id, value, { remember = true } = {}) {
     const field = find(id);
     if (!field) return { ok: false };
     const had = filled.get(id);
@@ -989,23 +1079,46 @@ export function createSession(deps) {
     const source = had?.entry.source === "profile" ? "profile" : "learned";
     filled.set(id, { field, snap, entry: { ...entryFor(field, source, res.actual, snap), fixed: true } });
     needYou.delete(id);
+    differs.delete(id);
     mark(field, source);
-    // A custom question's fix is remembered for next time (FR-014); one about
-    // this company ("Have you worked for us before?") for this company only.
-    // Never an agreement or a self-ID answer (they're never filled or fixed).
-    if (!profileKeyFor(field) && field.key && field.kind !== "file" && !pointRefusal(field) && !PRIVATE.test(field.question)) {
-      const site = siteKey(doc.location?.href || "");
-      const company = isCompanySpecific(field.question);
-      const answer = { question_text: field.question.slice(0, 500), answer: String(res.actual || value).slice(0, 2000) };
-      const answers = [];
-      // This company's question: this site only. A tick box: this site (it's
-      // ticked here next time) and, unless about this company, every site
-      // (only offered there). Anything else: every site.
-      if (site && (company || field.kind === "checkbox")) answers.push({ question_key: answerKey("site", site, field.key), ...answer });
-      if (!company) answers.push({ question_key: field.key, ...answer });
-      if (answers.length) await send({ type: "saveCustomAnswers", answers }).catch(() => null);
+    if (!remember) return res;
+    const answers = fixAnswers(field, String(res.actual || value));
+    if (answers.length) {
+      const r = await send({ type: "saveCustomAnswers", answers }).catch(() => null);
+      if (r?.ok) {
+        for (const a of answers) savedHere.set(a.question_key, a);
+        return { ...res, saved: answers.map((a) => a.question_key) };
+      }
     }
     return res;
+  }
+
+  /**
+   * What a fix keeps (FR-014, spec 044): a custom question's answer for every
+   * site, under its kind when it has one ("@how_heard": the user's meaning,
+   * "LinkedIn", never one site's "Internet - LinkedIn"); one about this
+   * company ("Have you worked for us before?") for this company only. Never
+   * an agreement, a self-ID answer, a private number or page junk; a profile
+   * box is the profile's (Add to profile), except the questions the profile
+   * answers by kind (how heard).
+   */
+  function fixAnswers(field, actual) {
+    const profileKey = profileKeyFor(field);
+    const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
+    if (profileKey && !kind) return [];
+    if (!field.key || field.kind === "file" || PRIVATE.test(field.question) && !kind) return [];
+    if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
+    if (isJunk(field.question) || isJunk(actual)) return [];
+    const site = siteKey(doc.location?.href || "");
+    const company = isCompanySpecific(field.question);
+    const answer = { question_text: field.question.slice(0, 500), answer: meaningOf(kind, actual).slice(0, 2000) };
+    const answers = [];
+    // This company's question: this site only. A tick box: this site (it's
+    // ticked here next time) and, unless about this company, every site
+    // (only offered there). Anything else: every site.
+    if (site && (company || field.kind === "checkbox")) answers.push({ question_key: answerKey("site", site, field.key), ...answer });
+    if (!company) answers.push({ question_key: kind ? `@${kind}` : field.key, ...answer });
+    return answers;
   }
 
   async function undo(id) {
@@ -1128,6 +1241,13 @@ export function createSession(deps) {
         out.push({ question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer, company: true });
         continue;
       }
+      // How heard: kept by meaning, like any question of a kind (spec 044).
+      if (KIND_PROFILE.has(profileKey)) {
+        const answer = readField(field).trim();
+        if (!answer || answer.length > 300 || isJunk(answer) || isJunk(field.question)) continue;
+        out.push({ question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
+        continue;
+      }
       if (profileKey) {
         if (!ours || IDENTITY_KEYS.has(profileKey) || COMPUTED_KEYS.has(profileKey) || FORMAT_KEYS.has(profileKey)) continue;
         const answer = readField(field).trim();
@@ -1144,15 +1264,36 @@ export function createSession(deps) {
       if (d.skip && d.skip !== "unknown" && !essay) continue;
       const answer = readField(field).trim();
       if (!answer || answer.length > (essay ? 4000 : 500)) continue;
+      // Page junk ("No location found… Loading", "(continued)") is never kept (spec 044).
+      if (isJunk(field.question) || (!essay && isJunk(answer))) continue;
+      // A question of a known kind: kept under its meaning, every site.
+      const company = isCompanySpecific(field.question);
+      const qkind = essay || company ? "" : questionKind(field.question, field.kind);
       out.push({
-        question_key: normalizeQuestion(field.question),
+        question_key: qkind ? `@${qkind}` : normalizeQuestion(field.question),
         question_text: field.question.slice(0, 500),
-        answer,
+        answer: meaningOf(qkind, answer),
         ...(essay ? { essay: true } : {}),
-        ...(isCompanySpecific(field.question) ? { company: true } : {}),
+        ...(company ? { company: true } : {}),
       });
     }
     return out;
+  }
+
+  /**
+   * "Remember what I typed" (spec 044): the answers on this page, each saying
+   * whether it's already kept just so (`known`) — saved from the panel a
+   * moment ago, or in the bank already — so the panel says exactly what it
+   * saved, or that it already had it.
+   * @param {Array<{question_key: string, answer: string}>} bank  the answers kept already
+   */
+  function rememberable(bank = []) {
+    const out = typedAnswers().filter((a) => !a.company);
+    const has = (a) => [...savedHere.values(), ...(bank || [])].some((b) => b.question_key === a.question_key && loose(b.answer) === loose(a.answer));
+    const seen = new Set(out.map((a) => a.question_key));
+    // Answered in the panel (Needs you): kept the moment it was answered.
+    for (const a of savedHere.values()) if (!seen.has(a.question_key) && !a.question_key.includes("|")) out.push({ ...a });
+    return out.map((a) => (has(a) ? { ...a, known: true } : a));
   }
 
   return {
@@ -1177,6 +1318,8 @@ export function createSession(deps) {
     undo,
     show,
     typedAnswers,
+    rememberable,
+    useWanted,
     typedProfile,
     useSuggestion,
     stepFingerprint,
