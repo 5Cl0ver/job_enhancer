@@ -17,18 +17,16 @@
       "expect": "Jose"
     },
     {
-      "label": "Phone Number",
+      "label": "Country code",
       "expect": [
         "+1",
         "United States"
       ],
-      "nth": 0,
-      "note": "the phone's country"
+      "note": "the phone's country (its own box, inside the Phone Number group)"
     },
     {
       "label": "Phone Number",
-      "expect": "(503) 555-0142",
-      "nth": 1
+      "expect": "(503) 555-0142"
     },
     {
       "label": "Country",

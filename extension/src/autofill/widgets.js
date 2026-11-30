@@ -253,6 +253,9 @@ async function writeChipsNow(field, items) {
   let added = 0;
   let had = 0;
   const skipped = [];
+  // How long this site takes to answer a search, once seen (spec 044: a
+  // skill it doesn't offer no longer waits the full time, each wording).
+  const pace = { slowestMs: 0 };
   for (const item of items) {
     const name = String(item ?? "").trim();
     if (!name) continue;
@@ -260,7 +263,7 @@ async function writeChipsNow(field, items) {
       skipped.push(name);
       continue;
     }
-    const got = await pickSkill(field.el, name, end);
+    const got = await pickSkill(field.el, name, end, pace);
     if (got === "added") added++;
     else if (got === "already") had++;
     else skipped.push(name);
@@ -273,7 +276,7 @@ async function writeChipsNow(field, items) {
 }
 
 /** How long a skill search waits for the site's results, and the whole box (tests shorten them). */
-export const CHIP_WAITS = { resultsMs: 2500, budgetMs: 30_000 };
+export const CHIP_WAITS = { resultsMs: 2500, minMs: 900, budgetMs: 30_000 };
 
 // The same skill, said another way (both ways round).
 const SKILL_ALIASES = [
@@ -333,14 +336,21 @@ export function skillWordings(skill) {
 }
 
 /** One skill: "added", "already" (a chip already), or "" (not offered). */
-async function pickSkill(input, skill, end) {
+async function pickSkill(input, skill, end, pace = { slowestMs: 0 }) {
   const { names, parts } = skillWordings(skill);
   const has = (n) => chipsOf(input).some((c) => sameSkill(n, c));
   if (names.some(has)) return "already";
-  const wait = () => Math.max(0, Math.min(CHIP_WAITS.resultsMs, end - Date.now()));
+  // Up to the full wait until the site has answered once; then a few times
+  // its slowest answer (never under CHIP_WAITS.minMs).
+  const cap = () => (pace.slowestMs ? Math.min(CHIP_WAITS.resultsMs, Math.max(CHIP_WAITS.minMs, 3 * pace.slowestMs)) : CHIP_WAITS.resultsMs);
+  const wait = () => Math.max(0, Math.min(cap(), end - Date.now()));
+  const seen = (res) => {
+    if (res.answeredMs) pace.slowestMs = Math.max(pace.slowestMs, res.answeredMs);
+    return res;
+  };
   for (const name of names) {
     if (Date.now() > end) return "";
-    const res = await searchPick(input, name, { wait: wait(), strict: true, also: names });
+    const res = seen(await searchPick(input, name, { wait: wait(), strict: true, also: names }));
     if (res.ok) return res.already ? "already" : "added";
   }
   let any = "";
@@ -350,7 +360,7 @@ async function pickSkill(input, skill, end) {
       any ||= "already";
       continue;
     }
-    const res = await searchPick(input, part, { wait: wait(), strict: true });
+    const res = seen(await searchPick(input, part, { wait: wait(), strict: true }));
     if (res.ok) any = "added";
   }
   return any;
@@ -897,10 +907,13 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
         const name = names[Math.min(level, names.length - 1)];
         let opts = [];
         let i = -1;
-        const end = Date.now() + wait;
+        const start = Date.now();
+        const end = start + wait;
         let shownAt = 0;
         while (Date.now() < end && count() === had) {
           opts = fresh();
+          // How long this site takes to answer a search (the next skill waits about that long).
+          if (!level && !answeredMs && (opts.length || noItems(doc))) answeredMs = Math.max(1, Date.now() - start);
           i = opts.length ? match(name, opts) : -1;
           if (i >= 0) break;
           // Strict: the results are in and it isn't there (or Workday says
@@ -923,6 +936,7 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
       }
       return "";
     };
+    let answeredMs = 0;
     search(want);
     let picked = await choose([want]);
     if (!picked && count() === had && path.length > 1) {
@@ -944,7 +958,8 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
     // Text left in the box (no match, or a page that keeps it) is cleared.
     if (box().value) setNativeValue(box(), "", { blur: false });
     await closeOpenLists(doc, 300);
-    return ok ? { ok: true, actual: picked || want } : { ok: false, reason: "no_option" };
+    const timing = answeredMs ? { answeredMs } : {};
+    return ok ? { ok: true, actual: picked || want, ...timing } : { ok: false, reason: "no_option", ...timing };
   });
 }
 
@@ -979,6 +994,16 @@ export const FILE_WAITS = { listMs: 8000, stepMs: 200 };
 async function writeFile(field, files) {
   const file = files.find((f) => f instanceof File);
   if (!file || !win(field.el).DataTransfer) return { ok: false, reason: "no_data" };
+  // A box switched off until "upload a résumé" is picked (Taleo, spec 044):
+  // that choice first, then the box once the page switches it on.
+  if (field.el.disabled && field.switchOn?.isConnected) {
+    const { id, ownerDocument: doc } = field.el;
+    // (The page may draw the box again when it switches it on: found by its id.)
+    const now = () => (field.el.isConnected || !id ? field.el : doc.getElementById(id) || field.el);
+    if (!field.switchOn.checked) clickChoice(field.switchOn);
+    if (!(await waitFor(() => !now().disabled, 2000))) return { ok: false, reason: "rejected" };
+    field.el = now();
+  }
   // What the card shows BEFORE: a returning applicant's old résumé there is
   // never taken for ours (spec 029).
   const before = cardState(field, file);
@@ -1143,6 +1168,10 @@ function dropOn(field, file) {
 
 // ---- Reading, snapshot, restore ------------------------------------------
 
+// What a list shows before anything is chosen, beyond "Select…": iCIMS's
+// "— Make a Selection —", Taleo's "Not Specified" (spec 044).
+const NO_CHOICE = /^[\s—–-]*(not specified|make a selection|select( one| an option)?|choose( one| an option)?|please (select|choose)( one)?)?[\s—–.-]*$/i;
+
 /** What the page shows in a field right now ("" when empty). */
 export function readField(field) {
   const el = field.el;
@@ -1161,7 +1190,9 @@ export function readField(field) {
     case "select": {
       const o = el.options[el.selectedIndex];
       const label = o ? o.textContent.trim() : "";
-      return isPlaceholderOption(label) && !o?.value ? "" : label;
+      if (isPlaceholderOption(label) && !o?.value) return "";
+      // Taleo's first "Not Specified" (value -1000) is no choice (spec 044).
+      return o && NO_CHOICE.test(label) && (!o.value || el.selectedIndex === 0 || /^-\d+$/.test(o.value)) ? "" : label;
     }
     case "radio":
     case "buttons":
@@ -1176,7 +1207,7 @@ export function readField(field) {
     case "combobox": {
       if (el.tagName !== "INPUT") {
         const t = textOf(el);
-        return isPlaceholderOption(t) ? "" : t;
+        return isPlaceholderOption(t) || NO_CHOICE.test(t) ? "" : t;
       }
       // react-select & co keep the choice in a "single value" element next to
       // the input, which holds only what's being typed. Never the whole box's
