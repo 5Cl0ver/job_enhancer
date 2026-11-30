@@ -5,7 +5,8 @@ attention count and Apply with Claude's ``report_problem`` all call it.
 
 - **One format.** A report is a bug or an idea with a title, a section, where
   it happened, steps, what happened, what was expected, a severity (bugs), its
-  source and the context filled in for the owner. No user is ever stored.
+  source and the context filled in for the owner. No user is ever stored,
+  but for "Report a problem" from a user (their id, so the owner can reply).
 - **Everything scrubbed and capped** with ``apply_problems.scrub``: passwords,
   codes, emails, phone, card and SSN numbers and key blobs never get in.
 - **Repeats merge.** Claude's run problems carry a plain fingerprint
@@ -667,6 +668,62 @@ async def create(
         context=clean_context(data.get("context")),
     )
     db.add(report)
+    await db.flush()
+    return report
+
+
+# "Report a problem" from anyone signed in (spec 044, FR-020): at most this
+# many new reports an hour from one person (kept in memory, as a hash).
+USER_PER_HOUR = 10
+_user_sent: dict[str, list[float]] = {}
+
+
+def user_can_report(user_id: str) -> bool:
+    """True, and counted, when this person is under their hourly cap."""
+    now = time.monotonic()
+    for key in [k for k, v in _user_sent.items() if not v or now - v[-1] > 3600]:
+        _user_sent.pop(key, None)
+    key = _sender_key(user_id)
+    times = [t for t in _user_sent.get(key, []) if now - t <= 3600]
+    if len(times) >= USER_PER_HOUR:
+        _user_sent[key] = times
+        return False
+    _user_sent[key] = [*times, now]
+    return True
+
+
+async def user_report(
+    db: AsyncSession,
+    *,
+    what: str,
+    place: str | None,
+    section: str,
+    context: dict[str, Any],
+    reporter: str,
+) -> BugReport:
+    """A problem a user reported from the app or Job Catcher: what they
+    wrote (scrubbed like every report; its first line is the title), the
+    page (no query) and the reporter's id, so the owner can follow up. The
+    inbox stays the owner's: the user never reads it back."""
+    text = scrub(what, ACTUAL_MAX, lines=True)
+    first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
+    if not first:
+        raise ValueError("Say what happened.")
+    report = await create(
+        db,
+        {
+            "type": BUG,
+            "title": first,
+            "section": section,
+            "place": place,
+            "actual": text,
+            "severity": "minor",
+            "context": context,
+        },
+        source="user",
+    )
+    # Set after cleaning: an id, never typed by the user.
+    report.context = {**(report.context or {}), "reporter": str(reporter)[:CONTEXT_MAX]}
     await db.flush()
     return report
 

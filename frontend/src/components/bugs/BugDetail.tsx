@@ -215,6 +215,7 @@ export function BugDetail({
     c.api_version && `server ${c.api_version}`,
     c.job_catcher && `Job Catcher ${c.job_catcher}`,
     c.playbook && `playbook ${c.playbook}`,
+    c.reporter && `from user ${c.reporter}`,
   ].filter(Boolean);
 
   return (

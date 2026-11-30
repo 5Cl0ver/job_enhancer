@@ -21,7 +21,7 @@ import { WhereFrom } from "@/components/jobs/WhereFrom";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { useJob } from "@/hooks/useJobs";
 import { JobDocuments } from "@/components/ai/JobDocuments";
-import { cn } from "@/lib/utils";
+import { cleanDescription, cn } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
 
 /** Descriptions longer than this start folded. */
@@ -55,6 +55,7 @@ export function JobDetailDialog({
   );
   const j: JobListing = fullListing ?? savedJob.job_listing;
   const pay = salaryText(j);
+  const desc = cleanDescription(j.description);
   const [showAll, setShowAll] = useState(false);
   const { data: stages = [] } = usePipelineStages();
 
@@ -122,11 +123,12 @@ export function JobDetailDialog({
           descriptionReady={!!fullListing || !loadingDescription}
         />
 
-        <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact />
         {/* The résumé and letter Job Catcher attaches, "Write your own" and
-            "Upload a file" (specs 041, 042): as on the full page. */}
+            "Upload a file" (specs 041, 042): as on the full page. One list:
+            résumés written for the job follow, only when there are some. */}
         <JobResumePicker jobListingId={savedJob.job_listing_id} />
         <JobCoverLetterPicker jobListingId={savedJob.job_listing_id} company={j.company} />
+        <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact besidePickers />
 
         {savedJob.notes && (
           <section className="space-y-2">
@@ -141,19 +143,19 @@ export function JobDetailDialog({
           <SectionTitle>Description</SectionTitle>
           {!fullListing && loadingDescription ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : j.description ? (
+          ) : desc ? (
             <>
               <p
                 className={cn(
                   "whitespace-pre-wrap break-words text-sm leading-relaxed text-foreground/90",
                   !showAll &&
-                    j.description.length > LONG_DESCRIPTION &&
+                    desc.length > LONG_DESCRIPTION &&
                     "max-h-40 overflow-hidden [mask-image:linear-gradient(to_bottom,black_55%,transparent)]",
                 )}
               >
-                {j.description}
+                {desc}
               </p>
-              {j.description.length > LONG_DESCRIPTION && (
+              {desc.length > LONG_DESCRIPTION && (
                 <Button
                   variant="ghost"
                   size="sm"

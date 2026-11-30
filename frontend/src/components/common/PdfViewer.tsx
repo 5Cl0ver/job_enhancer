@@ -7,6 +7,8 @@ import { cn } from "@/lib/utils";
 // Zoom steps, as a share of the viewer's width (1 = the page fits the width).
 const ZOOMS = [0.75, 1, 1.25, 1.5, 2, 3];
 const FIT = ZOOMS.indexOf(1);
+// Narrower than this, a page's text is too small to read at "fits the width".
+const READABLE_WIDTH = 560;
 // A phone browser drops canvases past ~16M pixels; stay well under, even
 // zoomed in on a 3x screen.
 const MAX_PIXELS = 8_000_000;
@@ -153,6 +155,18 @@ export function PdfViewer({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+
+  // A narrow viewer (a phone) starts zoomed so the text is readable, not a
+  // shrunk page (spec 044): about 600px wide, panned sideways. Once.
+  const fitted = useRef(false);
+  useEffect(() => {
+    if (fitted.current || !width) return;
+    fitted.current = true;
+    if (width < READABLE_WIDTH) {
+      const z = ZOOMS.findIndex((x) => x >= 1 && width * x >= READABLE_WIDTH);
+      setZoom(z === -1 ? ZOOMS.indexOf(2) : Math.min(z, ZOOMS.indexOf(2)));
+    }
+  }, [width]);
 
   const pageWidth = Math.round((width || 600) * ZOOMS[zoom]);
   const download = () => saveBlob(blob, filename);

@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Separator } from "@/components/ui/separator";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { useAiWritingOn } from "@/hooks/useUsage";
-import { cn, formatSalary } from "@/lib/utils";
+import { cleanDescription, cn, formatSalary } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
 
 interface JobDetailProps {
@@ -196,11 +196,11 @@ export function JobDetail({
 
       {/* Résumés and cover letters saved for this job — app-generated or written
           by Claude through the MCP connector. */}
-      <JobDocuments jobListingId={job.id} company={job.company} />
+      <JobDocuments jobListingId={job.id} company={job.company} besidePickers={isSaved} />
 
       {/* Description */}
       {job.description ? (
-        <Description text={job.description} />
+        <Description text={cleanDescription(job.description)} />
       ) : (
         <p className="text-sm text-muted-foreground italic">
           No description available. Visit the job posting for full details.

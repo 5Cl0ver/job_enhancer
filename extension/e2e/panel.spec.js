@@ -223,13 +223,13 @@ test("Greenhouse: another company's look-alike job is never linked; save this on
   await expect(panel.getByRole("heading", { name: "Software Engineer II, Fullstack (Ads Platform)" })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Save this job" })).toBeVisible();
   const opened = ext.context.waitForEvent("page");
-  await panel.getByRole("button", { name: "Open in app" }).click();
+  await panel.getByRole("button", { name: "Open in My Jobs" }).click();
   const appTab = await opened;
   await expect.poll(() => appTab.url()).toBe(`${api.url}/jobs/listing-3`);
   await appTab.close();
 
   // Not this job: the link goes, and stays gone for this page.
-  await panel.getByRole("button", { name: "Not this job" }).click();
+  await panel.getByRole("button", { name: "Wrong job" }).click();
   await expect(panel.getByRole("heading", { name: "Application in progress" })).toBeVisible();
   await panel.reload();
   await expect(panel.getByRole("heading", { name: "Application in progress" })).toBeVisible();

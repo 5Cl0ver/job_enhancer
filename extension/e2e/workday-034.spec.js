@@ -197,7 +197,7 @@ test("a Workday job page: the panel shows the job by itself, and Save saves it",
   expect(body).toMatchObject({ url: JOB, title: "Applications Developer II", company: "Northwind Labs", origin: "extension" });
   expect(body.description).toContain("Build and support the apps");
   // Now it's in My Jobs: the card gives way to the saved job.
-  await expect(panel.getByText("In My Jobs")).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText("In My Jobs", { exact: true })).toBeVisible({ timeout: 10000 });
   await Promise.all([page.close(), panel.close()]);
 });
 

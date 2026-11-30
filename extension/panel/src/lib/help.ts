@@ -15,7 +15,7 @@ export const HELP = {
     needs: "Nothing. It never submits: you always press Submit yourself.",
   },
   pointAtBox: {
-    title: "Point at a box",
+    title: "Teach a box",
     what: "Click any box on the page to see what Job Catcher thinks it is, and fix or teach the answer.",
     why: "Fix a box once and every application after fills it right.",
   },

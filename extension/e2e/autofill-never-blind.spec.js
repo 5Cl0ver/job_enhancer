@@ -98,9 +98,9 @@ test("never stuck: no form → Read the page again and Copy what Job Catcher saw
   const panel = await panelFor(page);
   await expect(panel.getByText(/No form on this page yet/)).toBeVisible({ timeout: 5000 });
   const trouble = panel.getByTestId("trouble");
-  await trouble.getByRole("button", { name: "Read the page again" }).click();
+  await trouble.getByRole("button", { name: "Look again" }).click();
   await expect(trouble.getByText(/Read again: /)).toBeVisible({ timeout: 5000 });
-  await trouble.getByRole("button", { name: "Copy what Job Catcher saw" }).click();
+  await trouble.getByRole("button", { name: "Copy page report" }).click();
   await expect(trouble.getByText(/never your answers|What Job Catcher saw/).first()).toBeVisible();
   // The report says why the sign-in box was left out.
   const { report } = await ext.bg({ type: "scanReport", tabId: await ext.tabIdOf(page) });
@@ -156,7 +156,7 @@ test("point at a box no reader can name, say what goes there: it fills, and next
   await expect(status(panel)).toHaveText(/Nothing here matched/, { timeout: 15000 });
 
   // Point → click the plain box → "Email".
-  await panel.getByRole("button", { name: "Point at a box", exact: true }).click();
+  await panel.getByRole("button", { name: "Teach a box", exact: true }).click();
   await expect(panel.getByTestId("pointing")).toBeVisible();
   await clickBox(page, page.locator("#mystery"));
   const ask = panel.getByTestId("what-goes-here");

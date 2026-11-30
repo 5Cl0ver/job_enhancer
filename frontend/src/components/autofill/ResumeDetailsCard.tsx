@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ComponentProps } from "react";
 import { Check, FileText, Loader2, Plus, RefreshCw, Trash2 } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,32 @@ const NEW_SCHOOL: SchoolEntry = { school: "", degree: "", field_of_study: "", st
 
 const num = (v: string) => (v.trim() ? Number(v) : null);
 const lines = (v: string) => v.split(/\n/).map((s) => s.trim()).filter(Boolean);
+
+/** A month box that reads "03", not "3" (spec 044), and types freely. */
+function MonthInput({
+  value,
+  onValue,
+  ...props
+}: Omit<ComponentProps<typeof Input>, "value" | "onChange"> & {
+  value: number | null;
+  onValue: (v: number | null) => void;
+}) {
+  // What's typed while the box has focus; padded again when it's left.
+  const [typing, setTyping] = useState<string | null>(null);
+  const shown = typing ?? (value != null ? String(value).padStart(2, "0") : "");
+  return (
+    <Input
+      {...props}
+      value={shown}
+      onFocus={() => setTyping(shown)}
+      onChange={(e) => {
+        setTyping(e.target.value);
+        onValue(num(e.target.value));
+      }}
+      onBlur={() => setTyping(null)}
+    />
+  );
+}
 const nativeSelect =
   "h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base focus:outline-none focus:ring-1 focus:ring-ring";
 
@@ -122,9 +148,9 @@ function DetailsEditor({ resumeId }: { resumeId: string }) {
             <Input aria-label={`Job ${i + 1} company`} placeholder="Company" value={j.company} onChange={(e) => setJob(i, { company: e.target.value })} />
             <Input aria-label={`Job ${i + 1} location`} placeholder="City, State" value={j.location} onChange={(e) => setJob(i, { location: e.target.value })} />
             <div className="grid grid-cols-4 gap-2">
-              <Input aria-label={`Job ${i + 1} start month`} placeholder="MM" inputMode="numeric" value={j.start_month ?? ""} onChange={(e) => setJob(i, { start_month: num(e.target.value) })} />
+              <MonthInput aria-label={`Job ${i + 1} start month`} placeholder="MM" inputMode="numeric" value={j.start_month} onValue={(v) => setJob(i, { start_month: v })} />
               <Input aria-label={`Job ${i + 1} start year`} placeholder="YYYY" inputMode="numeric" value={j.start_year ?? ""} onChange={(e) => setJob(i, { start_year: num(e.target.value) })} />
-              <Input aria-label={`Job ${i + 1} end month`} placeholder="MM" inputMode="numeric" disabled={j.current} value={j.end_month ?? ""} onChange={(e) => setJob(i, { end_month: num(e.target.value) })} />
+              <MonthInput aria-label={`Job ${i + 1} end month`} placeholder="MM" inputMode="numeric" disabled={j.current} value={j.end_month} onValue={(v) => setJob(i, { end_month: v })} />
               <Input aria-label={`Job ${i + 1} end year`} placeholder="YYYY" inputMode="numeric" disabled={j.current} value={j.end_year ?? ""} onChange={(e) => setJob(i, { end_year: num(e.target.value) })} />
             </div>
             <label className="flex items-center gap-2 text-sm">

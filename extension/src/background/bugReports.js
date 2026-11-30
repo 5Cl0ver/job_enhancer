@@ -1,5 +1,7 @@
 // Bugs & ideas (spec 032) from Job Catcher:
 //
+// - Anyone's "Report a problem" (`userReport`, spec 044): the same, with no
+//   picture, to the user route (the inbox stays the owner's to read).
 // - The owner's "Report a problem here" (`ownerReport`): what happened, the
 //   page it happened on (its site and path, never the query or fragment, where
 //   searches, tokens and names live) and Job Catcher's version.
@@ -59,6 +61,25 @@ export function ownerReport({ what, url, version, browser = "" }) {
       device: "computer",
     },
     source: "owner",
+  };
+}
+
+/**
+ * Anyone's "Report a problem" (spec 044), for POST /v1/bugs/report: their
+ * words (web addresses without their queries) and the page's site and path.
+ * No picture: that's the owner's only.
+ * @param {{what: string, url: string, version: string, browser?: string}} r
+ */
+export function userReport({ what, url, version, browser = "" }) {
+  return {
+    what: withoutQueries(what).trim().slice(0, ACTUAL_MAX),
+    section: "job_catcher",
+    place: placeOf(url),
+    context: {
+      job_catcher: String(version || "").slice(0, 80),
+      ...(browser ? { browser: String(browser).slice(0, 80) } : {}),
+      device: "computer",
+    },
   };
 }
 

@@ -51,10 +51,10 @@ select this `extension/` folder → pin the icon. Make sure the backend is runni
    panel's first button is **⚡ Autofill this page**. One press fills the form; one line
    under the button always says what's happening ("Form found", "Filling… 7 of 15",
    "Done", or what went wrong). Check the page, then submit it yourself. Shortcut:
-   **Alt+Shift+J** (the panel shows the key Chrome really gave it). If it ever misses: **Read the
-   page again**, **Point at a box** (click the box, choose what goes there: it fills, and fills by
-   itself next time, on every computer), or **Copy what Job Catcher saw** (the page's questions,
-   never your answers) and paste it to Claude.
+   **Alt+Shift+J** (the panel shows the key Chrome really gave it). If it ever misses: **Look
+   again**, **Teach a box** (click the box, choose what goes there: it fills, and fills by
+   itself next time, on every computer), or **Copy page report** (the page's questions,
+   never your answers) and paste it into **Report a problem** or to Claude.
 5. **It learns as you go:** what you answer is saved when you move on (Edit / Undo in the panel),
    and everything lives in the app's **Autofill memory** page: your profile, saved answers, boxes
    you taught. **Super autofill** (on by default) fills every next page after your first press.

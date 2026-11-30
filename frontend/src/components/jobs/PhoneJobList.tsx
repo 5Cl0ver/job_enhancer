@@ -4,8 +4,8 @@
  * box, and the filters in a sheet behind one button. Rows are drawn a page at
  * a time. The desktop's card list is SavedJobsBody.
  */
-import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookmarkX, Mail, Search, SlidersHorizontal, X } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
@@ -41,7 +41,7 @@ import {
 import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
 import { readPref, writePref } from "@/lib/prefs";
 import { stageTone } from "@/lib/stageStyle";
-import { cn } from "@/lib/utils";
+import { cn, savedWhen } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
 
 const ALL = "all";
@@ -76,22 +76,36 @@ function Chip({
   );
 }
 
+/**
+ * Back from a job (spec 044): the search, filters and scroll as you left
+ * them. Kept in this list's own history entry when a row is opened, so only
+ * Back brings them again; coming here any other way (a tab, a link, another
+ * account after a sign-out) is a fresh entry and starts clean.
+ */
+type Kept = { typed: JobFilters; scrollY: number };
+const keptIn = (state: unknown): Kept | null =>
+  (state as { jobsBack?: Kept } | null)?.jobsBack ?? null;
+
 function JobRow({
   savedJob,
   stageName,
   hasEmail,
+  onOpen,
 }: {
   savedJob: SavedJob;
   stageName: string | null;
   /** An email is behind this job's stage; its page shows it first. */
   hasEmail: boolean;
+  onOpen: () => void;
 }) {
   const j = savedJob.job_listing;
   const where = [j.company, j.is_remote ? "Remote" : j.location].filter(Boolean).join(" · ");
+  const when = savedWhen(savedJob);
   return (
     <li>
       <Link
         to={`/jobs/${j.id}`}
+        onClick={onOpen}
         className="-mx-4 flex min-h-16 items-center gap-3 px-4 py-2.5 active:bg-accent"
       >
         <div className="min-w-0 flex-1">
@@ -103,22 +117,25 @@ function JobRow({
         {hasEmail && (
           <Mail className="h-4 w-4 shrink-0 text-primary" aria-label="Has an email" />
         )}
-        {j.is_expired ? (
-          <span className="shrink-0 rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive">
-            Expired
-          </span>
-        ) : (
-          stageName && (
-            <span
-              className={cn(
-                "max-w-[40%] shrink-0 truncate rounded-full px-2 py-0.5 text-xs font-medium",
-                stageTone(stageName).chip,
-              )}
-            >
-              {stageName}
+        <div className="flex max-w-[40%] shrink-0 flex-col items-end gap-1">
+          {j.is_expired ? (
+            <span className="rounded-full bg-destructive/15 px-2 py-0.5 text-xs font-medium text-destructive">
+              Expired
             </span>
-          )
-        )}
+          ) : (
+            stageName && (
+              <span
+                className={cn(
+                  "max-w-full truncate rounded-full px-2 py-0.5 text-xs font-medium",
+                  stageTone(stageName).chip,
+                )}
+              >
+                {stageName}
+              </span>
+            )
+          )}
+          {when && <span className="whitespace-nowrap text-[11px] text-muted-foreground">{when}</span>}
+        </div>
       </Link>
     </li>
   );
@@ -136,7 +153,10 @@ export function PhoneJobList() {
   const jobsQuery = useSavedJobs({ collectionId: folder ?? undefined });
   const { data: stages = [] } = usePipelineStages();
   const { data: emails } = useJobEmailLatest();
-  const [typed, setTyped] = useState<JobFilters>(NO_FILTERS);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [back] = useState(() => keptIn(location.state));
+  const [typed, setTyped] = useState<JobFilters>(back?.typed ?? NO_FILTERS);
   const filters = useMemo(() => ({ ...typed, origin }), [typed, origin]);
   const [stage, setStage] = useState(() => readPref("jobsStage") ?? ALL);
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -144,6 +164,24 @@ export function PhoneJobList() {
   const jobs = useMemo(() => jobsQuery.data ?? [], [jobsQuery.data]);
   const filtered = useMemo(() => filterJobs(jobs, filters), [jobs, filters]);
   const counts = useMemo(() => stageCounts(filtered), [filtered]);
+  // Which stage chips show follows every job, not the search, so chips never
+  // come and go (and move) while you type (spec 044).
+  const allCounts = useMemo(() => stageCounts(jobs), [jobs]);
+  const restored = useRef(false);
+  const loaded = !jobsQuery.isLoading;
+  useEffect(() => {
+    if (restored.current || !loaded || !back?.scrollY) return;
+    restored.current = true;
+    window.scrollTo(0, back.scrollY);
+  }, [loaded, back]);
+  const keepPlace = () => {
+    // Into this entry, just before the row's link pushes the job's page.
+    const jobsBack: Kept = { typed, scrollY: window.scrollY };
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: { ...((location.state as object | null) ?? {}), jobsBack } },
+    );
+  };
   // A remembered stage that has since been deleted falls back to All.
   const active = stages.some((s) => s.id === stage) ? stage : ALL;
   const shown = active === ALL ? filtered : filtered.filter((sj) => sj.pipeline_stage_id === active);
@@ -183,12 +221,15 @@ export function PhoneJobList() {
               className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
               aria-hidden
             />
+            {/* A plain text box: a search box adds the phone's own clear (x)
+                beside ours (spec 044). */}
             <Input
-              type="search"
+              type="text"
+              inputMode="search"
               enterKeyHint="search"
               value={filters.q}
               onChange={(e) => set({ q: e.target.value })}
-              placeholder="Search jobs or companies"
+              placeholder="Find a job"
               aria-label="Search your jobs"
               className="h-11 pl-9 pr-10"
             />
@@ -220,7 +261,7 @@ export function PhoneJobList() {
             All <span className="tabular-nums opacity-80">{filtered.length}</span>
           </Chip>
           {stages
-            .filter((s) => (counts.get(s.id) ?? 0) > 0 || s.id === active)
+            .filter((s) => (allCounts.get(s.id) ?? 0) > 0 || s.id === active)
             .map((s) => (
               <Chip key={s.id} active={active === s.id} onClick={() => chooseStage(s.id)}>
                 <span className={cn("h-2 w-2 rounded-full", stageTone(s.name).dot)} aria-hidden />
@@ -275,6 +316,7 @@ export function PhoneJobList() {
                 key={sj.id}
                 savedJob={sj}
                 hasEmail={emails?.has(sj.id) ?? false}
+                onOpen={keepPlace}
                 // The stage is in the chip above when one is chosen.
                 stageName={
                   active === ALL ? (stageNames.get(sj.pipeline_stage_id ?? "") ?? null) : null
@@ -382,8 +424,8 @@ export function PhoneJobList() {
                 value={filters.applied}
                 onChange={(e) => set({ applied: e.target.value as AppliedFilter })}
               >
-                <option value="all">All</option>
-                <option value="not">Not applied</option>
+                <option value="all">Any</option>
+                <option value="not">Not yet</option>
                 <option value="applied">Applied</option>
               </select>
             </label>

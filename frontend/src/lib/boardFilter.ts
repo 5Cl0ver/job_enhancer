@@ -64,6 +64,20 @@ export function stageFor(job: SavedJob, stageIds: string[]): string | null {
   return stageIds[0] ?? null;
 }
 
+/**
+ * The stage a job shows as everywhere (spec 044): its own, or, with none
+ * yet, the first stage the board files it under (never Contact Further).
+ */
+export function shownStage<S extends { id: string; name: string }>(
+  stages: S[],
+  stageId: string | null,
+): S | undefined {
+  return (
+    stages.find((s) => s.id === stageId) ??
+    stages.find((s) => !/^contact\s*further$/i.test(s.name))
+  );
+}
+
 export interface TextPart {
   text: string;
   hit: boolean;

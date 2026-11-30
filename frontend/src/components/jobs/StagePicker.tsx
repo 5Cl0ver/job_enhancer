@@ -7,6 +7,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
+import { shownStage } from "@/lib/boardFilter";
 import { stageTone } from "@/lib/stageStyle";
 import { cn } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
@@ -19,7 +20,8 @@ import type { SavedJob } from "@/types/api";
 export function StagePicker({ savedJob, className }: { savedJob: SavedJob; className?: string }) {
   const { data: stages = [] } = usePipelineStages();
   const moveJob = useMoveJobStage();
-  const current = stages.find((s) => s.id === savedJob.pipeline_stage_id);
+  // No stage yet: the one the board files it under, so both say the same.
+  const current = shownStage(stages, savedJob.pipeline_stage_id);
   const tone = stageTone(current?.name);
 
   const move = (stageId: string) => {
@@ -31,7 +33,7 @@ export function StagePicker({ savedJob, className }: { savedJob: SavedJob; class
   };
 
   return (
-    <Select value={savedJob.pipeline_stage_id ?? ""} onValueChange={move}>
+    <Select value={current?.id ?? ""} onValueChange={move}>
       <SelectTrigger
         aria-label="Stage"
         className={cn(

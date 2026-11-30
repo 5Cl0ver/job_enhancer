@@ -16,7 +16,7 @@ import { createFillPresence } from "./background/fillPresence.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { createTabJobs } from "./background/tabJobs.js";
-import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf } from "./background/bugReports.js";
+import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { capture } from "./background/pagePhoto.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
@@ -1530,14 +1530,18 @@ async function reportProblem({ tabId, what, picture, page }) {
   if (!String(what || "").trim()) return { ok: false, error: "Say what happened." };
   const token = await getValidToken();
   if (!token) return { ok: false, error: "Sign in to Job Catcher first." };
-  // The owner only, before anything is captured (the server checks again).
-  const { je_is_owner } = await chrome.storage.local.get("je_is_owner");
-  if (je_is_owner !== true) return { ok: false, error: NOT_OWNER };
   const tab = tabId != null ? await chrome.tabs.get(tabId).catch(() => null) : null;
   if (!tab || !placeOf(tab.url)) return { ok: false, error: "Open the page the problem is on, then report it." };
   // The panel says which page the note was written on: never another one.
   if (page != null && placeOf(tab.url) !== page) {
     return { ok: false, error: "The page changed. Open the report again on this page." };
+  }
+  // Anyone signed in can report (spec 044); a picture is the owner's only,
+  // checked before anything is captured (the server checks again).
+  const { je_is_owner } = await chrome.storage.local.get("je_is_owner");
+  if (je_is_owner !== true) {
+    if (picture) return { ok: false, error: NOT_OWNER };
+    return userProblem({ token, what, url: tab.url });
   }
   // The picture first: the page as the owner sees it now.
   const photo = picture ? await pagePicture(tab) : { reason: "none" };
@@ -1570,6 +1574,25 @@ async function reportProblem({ tabId, what, picture, page }) {
     pictureSent = up?.ok ? "sent" : "failed";
   }
   return { ok: true, id, picture: pictureSent };
+}
+
+/** Anyone's report (spec 044): sent once to the user route, no picture. */
+async function userProblem({ token, what, url }) {
+  const body = userReport({ what, url, version: chrome.runtime.getManifest().version, browser: browserName() });
+  await wakeFetch(`${cfg.API_BASE}/health`, {}).catch(() => null);
+  let res;
+  try {
+    res = await fetchWithTimeout(
+      `${cfg.API_BASE}/v1/bugs/report`,
+      { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      60_000,
+    );
+  } catch {
+    return { ok: false, error: `${UNREACHABLE} If it went through, it reached us already.` };
+  }
+  if (res.status === 401) return { ok: false, error: "Job Catcher is signed out. Sign in again, then send." };
+  if (!res.ok) return { ok: false, error: friendlyApiError(res.status, await res.text().catch(() => "")) };
+  return { ok: true, id: null, picture: "none", user: true };
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {

@@ -69,7 +69,7 @@ export function isNoise(error: unknown, words: string, source = ""): boolean {
   return NOISE.some((re) => re.test(words));
 }
 
-function context() {
+export function appContext() {
   const phone =
     typeof window.matchMedia === "function" &&
     window.matchMedia("(max-width: 767px)").matches;
@@ -113,7 +113,7 @@ export async function reportCaught(
         kind,
         place: window.location.pathname,
         message: words.slice(0, MESSAGE_MAX),
-        context: context(),
+        context: appContext(),
       }),
     });
     return res.ok;

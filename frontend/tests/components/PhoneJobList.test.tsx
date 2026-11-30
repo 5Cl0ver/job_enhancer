@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { Link, MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
@@ -140,5 +140,48 @@ describe("PhoneJobList", () => {
     expect(await screen.findByText("No jobs match")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Clear search and filters" }));
     await waitFor(() => expect(rows()).toHaveLength(30));
+  });
+});
+
+describe("back from a job (spec 044)", () => {
+  function renderRoutes() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    function JobPage() {
+      const navigate = useNavigate();
+      return (
+        <>
+          <button type="button" onClick={() => navigate(-1)}>
+            Back
+          </button>
+          <Link to="/jobs">My Jobs tab</Link>
+        </>
+      );
+    }
+    return render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/jobs"]}>
+          <Routes>
+            <Route path="/jobs" element={<PhoneJobList />} />
+            <Route path="/jobs/:id" element={<JobPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+  }
+
+  it("keeps the search on Back, and only on Back", async () => {
+    const user = userEvent.setup();
+    renderRoutes();
+    await user.type(await screen.findByLabelText("Search your jobs"), "quillstone");
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await user.click(rows()[0]);
+    await user.click(await screen.findByRole("button", { name: "Back" }));
+    expect(await screen.findByLabelText("Search your jobs")).toHaveValue("quillstone");
+
+    // Arriving any other way (a tab, a link) starts clean.
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    await user.click(rows()[0]);
+    await user.click(await screen.findByRole("link", { name: "My Jobs tab" }));
+    expect(await screen.findByLabelText("Search your jobs")).toHaveValue("");
   });
 });

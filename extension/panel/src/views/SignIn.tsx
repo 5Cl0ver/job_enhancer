@@ -99,11 +99,11 @@ export function SignIn() {
       <Card className="flex flex-col gap-3">
         {connect.state === "waiting" ? (
           <div className="flex flex-col gap-3" data-testid="connect-waiting">
-            <p className="text-sm">Approve in the Job Enhancer tab. Check it shows this code:</p>
+            <p className="text-sm">Press Connect in the Job Enhancer tab. Check it shows this code:</p>
             <p className="text-center font-mono text-2xl font-bold tracking-widest" aria-label={`Code ${connect.code}`}>
               {connect.code}
             </p>
-            <Muted className="text-center">Waiting for you to approve…</Muted>
+            <Muted className="text-center">Waiting for you to press Connect…</Muted>
             <div className="flex gap-2">
               <Button variant="outline" className="flex-1" onClick={cancel}>
                 Cancel

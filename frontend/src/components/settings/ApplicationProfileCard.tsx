@@ -264,6 +264,11 @@ export function ApplicationProfileCard() {
                 </SelectTrigger>
                 <SelectContent className="max-h-72">
                   <SelectItem value={UNSET}>Not set</SelectItem>
+                  {/* A state typed before ("OR") stays when the country
+                      becomes the United States (spec 044): never cleared. */}
+                  {form.state && !(US_STATES as readonly string[]).includes(form.state) && (
+                    <SelectItem value={form.state}>{form.state}</SelectItem>
+                  )}
                   {US_STATES.map((s) => (
                     <SelectItem key={s} value={s}>
                       {s}

@@ -6,6 +6,27 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 /**
+ * When you saved a job, or applied: "Applied Nov 29" / "Saved Nov 28"
+ * (spec 044). "" when the date is missing or unreadable.
+ */
+export function savedWhen(job: { applied_at?: string | null; created_at?: string | null }): string {
+  const iso = job.applied_at || job.created_at;
+  const d = iso ? new Date(iso) : null;
+  if (!d || Number.isNaN(d.getTime())) return "";
+  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return `${job.applied_at ? "Applied" : "Saved"} ${day}`;
+}
+
+/**
+ * A saved description as shown: no leading blank space or literal "\n"
+ * text (an older save could start with one). Display only; the saved text
+ * is left as it is.
+ */
+export function cleanDescription(text?: string | null): string {
+  return (text ?? "").replace(/^(?:\s|\\[nrt])+/, "").trimEnd();
+}
+
+/**
  * "$80,299 – $104,389" (yearly) or "$50 – $100 /hr" (hourly).
  * Hourly listings must be labeled — a bare "$50" reads as an annual salary.
  */

@@ -76,12 +76,12 @@ export function PipelineColumn({
         onClick={() => setOpened(true)}
         title={`${stage.name}: no jobs. Drop a job here, or click to open.`}
         className={cn(
-          "flex w-10 shrink-0 snap-start flex-col items-center gap-2.5 rounded-xl bg-muted/40 py-3 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground",
+          "flex w-24 shrink-0 snap-start flex-col items-center gap-1.5 rounded-xl bg-muted/40 px-2 py-3 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground",
           isOver && "bg-primary/10 ring-2 ring-primary/60",
         )}
       >
         <span className={cn("h-2 w-2 rounded-full", tone.dot)} aria-hidden />
-        <span className="text-sm font-medium [writing-mode:vertical-rl]">{stage.name}</span>
+        <span className="break-words text-center text-xs font-medium leading-snug">{stage.name}</span>
         <span className="text-xs tabular-nums">0</span>
       </button>
     );
@@ -92,7 +92,7 @@ export function PipelineColumn({
       ref={setNodeRef}
       className={cn(
         // One quiet panel per stage; the stage's colour is the dot by its name.
-        "group/col flex min-h-0 w-[82vw] max-w-72 shrink-0 snap-start flex-col rounded-xl bg-muted/40 transition-colors sm:w-72",
+        "group/col flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-muted/40 transition-colors sm:w-72",
         isOver && "bg-primary/10 ring-2 ring-primary/60",
       )}
     >

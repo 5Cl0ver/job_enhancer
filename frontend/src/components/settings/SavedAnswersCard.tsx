@@ -110,12 +110,23 @@ function scopeOf(key: string): { label: string; tone: string } | null {
   return null;
 }
 
-export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string } = {}) {
+export function SavedAnswersCard({
+  initialQuery = "",
+  query,
+  onQueryChange,
+}: {
+  initialQuery?: string;
+  /** The page's own search box drives this one when given (spec 044). */
+  query?: string;
+  onQueryChange?: (q: string) => void;
+} = {}) {
   const { data: answers = [], isLoading } = useCustomAnswers();
   const save = useSaveCustomAnswer();
   const del = useDeleteCustomAnswer();
 
-  const [q, setQ] = useState(initialQuery);
+  const [ownQ, setOwnQ] = useState(initialQuery);
+  const q = query ?? ownQ;
+  const setQ = onQueryChange ?? setOwnQ;
   const [sort, setSort] = useState<"recent" | "used" | "az">("recent");
   const [activeCat, setActiveCat] = useState<CategoryId | "all">("all");
   const [edits, setEdits] = useState<Record<string, string>>({});
@@ -177,22 +188,36 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
     }));
   }, [filtered]);
 
+  // Which answers are saving now: one box's save never holds up another's.
+  const [saving, setSaving] = useState<Set<string>>(() => new Set());
   const onSave = (a: CustomAnswer) => {
-    const next = edits[a.question_key];
-    if (next == null || next === a.answer) return;
-    save.mutate(
-      { ...a, answer: next },
-      {
-        onSuccess: () => {
-          setEdits((e) => {
-            const { [a.question_key]: _drop, ...rest } = e;
-            return rest;
-          });
-          setSavedKey(a.question_key);
-          setTimeout(() => setSavedKey(null), 1500);
-        },
-      },
-    );
+    const key = a.question_key;
+    const sent = edits[key];
+    if (sent == null || sent === a.answer || saving.has(key)) return;
+    setSaving((s) => new Set(s).add(key));
+    // mutateAsync, not mutate: each save's own result arrives even when two
+    // run at once (mutate only calls back for the latest).
+    save
+      .mutateAsync({ ...a, answer: sent })
+      .then(() => {
+        // Typed more while it saved: that newer text stays, still to save.
+        setEdits((e) => {
+          if (e[key] !== sent) return e;
+          const { [key]: _drop, ...rest } = e;
+          return rest;
+        });
+        // Long enough to be seen (spec 044); the next edit replaces it.
+        setSavedKey(key);
+        setTimeout(() => setSavedKey((k) => (k === key ? null : k)), 5000);
+      })
+      .catch(() => {}) // the edit stays, with its Save button, to try again
+      .finally(() =>
+        setSaving((s) => {
+          const next = new Set(s);
+          next.delete(key);
+          return next;
+        }),
+      );
   };
 
   return (
@@ -220,7 +245,7 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
         ) : answers.length === 0 ? (
           <p className="rounded-lg border border-dashed py-8 text-center text-sm text-muted-foreground">
             Nothing learned yet. When you apply and tap{" "}
-            <span className="font-medium">“Remember my answers”</span> in the
+            <span className="font-medium">“Remember what I typed”</span> in the
             extension, your answers appear here.
           </p>
         ) : (
@@ -302,9 +327,24 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
                             key={a.question_key}
                             className="rounded-lg border bg-card p-3"
                           >
-                            <p className="mb-1.5 text-sm font-medium leading-snug">
-                              {a.question_text}
-                            </p>
+                            {/* Delete sits by the question, away from the
+                                answer box, so a thumb on the box never hits it. */}
+                            <div className="mb-1.5 flex items-start gap-2">
+                              <p className="min-w-0 flex-1 break-words text-sm font-medium leading-snug">
+                                {a.question_text}
+                              </p>
+                              <Button
+                                size="icon"
+                                variant="ghost"
+                                className="-mr-1 -mt-1 h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                                aria-label={`Delete the answer to ${a.question_text}`}
+                                title="Delete"
+                                onClick={() => del.mutate(a.question_key)}
+                                disabled={del.isPending}
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </Button>
+                            </div>
                             {scopeOf(a.question_key) && (
                               <p className={cn("mb-1.5 text-xs", scopeOf(a.question_key)!.tone)}>
                                 {scopeOf(a.question_key)!.label}
@@ -316,8 +356,10 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
                                 sent. Change it or delete it here.
                               </p>
                             )}
+                            {/* Saved when you leave the box, or with Save. */}
                             <textarea
-                              className="w-full min-h-[40px] resize-y rounded-md border bg-background px-3 py-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring"
+                              aria-label={`Answer to ${a.question_text}`}
+                              className="w-full min-h-[40px] resize-y rounded-md border bg-background px-3 py-2 text-sm text-foreground [field-sizing:content] focus:outline-none focus:ring-1 focus:ring-ring"
                               rows={1}
                               value={value}
                               onChange={(e) =>
@@ -326,15 +368,22 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
                                   [a.question_key]: e.target.value,
                                 }))
                               }
+                              onBlur={() => {
+                                if (changed && value.trim()) onSave(a);
+                              }}
                             />
-                            <div className="mt-1.5 flex items-center justify-between gap-2">
-                              <span className="flex items-center gap-2 text-xs text-muted-foreground">
+                            <div className="mt-1.5 flex min-h-8 items-center justify-between gap-2">
+                              <span
+                                className="flex items-center gap-2 text-xs text-muted-foreground"
+                                role="status"
+                                aria-live="polite"
+                              >
                                 {justSaved ? (
-                                  <span className="flex items-center gap-1 text-green-600">
+                                  <span className="flex items-center gap-1 font-medium text-green-700 dark:text-green-400">
                                     <Check className="h-3.5 w-3.5" /> Saved
                                   </span>
                                 ) : changed ? (
-                                  "Unsaved change"
+                                  "Not saved yet"
                                 ) : (
                                   <>
                                     <span
@@ -359,24 +408,15 @@ export function SavedAnswersCard({ initialQuery = "" }: { initialQuery?: string 
                                   <Button
                                     size="sm"
                                     onClick={() => onSave(a)}
-                                    disabled={save.isPending}
+                                    disabled={saving.has(a.question_key)}
                                   >
-                                    {save.isPending ? (
+                                    {saving.has(a.question_key) ? (
                                       <Loader2 className="h-4 w-4 animate-spin" />
                                     ) : (
                                       "Save"
                                     )}
                                   </Button>
                                 )}
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  className="text-muted-foreground hover:text-destructive"
-                                  onClick={() => del.mutate(a.question_key)}
-                                  disabled={del.isPending}
-                                >
-                                  <Trash2 className="mr-1 h-4 w-4" /> Delete
-                                </Button>
                               </div>
                             </div>
                           </li>
