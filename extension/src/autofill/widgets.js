@@ -1000,6 +1000,11 @@ async function writeFile(field, files) {
     const { id, ownerDocument: doc } = field.el;
     // (The page may draw the box again when it switches it on: found by its id.)
     const now = () => (field.el.isConnected || !id ? field.el : doc.getElementById(id) || field.el);
+    // Another choice of the same question already made (paste it, don't
+    // attach): the user's — the box is left and listed for them.
+    const name = field.switchOn.name;
+    const other = name && [...doc.querySelectorAll(`input[type="radio"][name="${name.replace(/["\\]/g, "\\$&")}"]`)].some((r) => r.checked && r !== field.switchOn);
+    if (other) return { ok: false, reason: "rejected" };
     if (!field.switchOn.checked) clickChoice(field.switchOn);
     if (!(await waitFor(() => !now().disabled, 2000))) return { ok: false, reason: "rejected" };
     field.el = now();
@@ -1172,6 +1177,10 @@ function dropOn(field, file) {
 // "— Make a Selection —", Taleo's "Not Specified" (spec 044).
 const NO_CHOICE = /^[\s—–-]*(not specified|make a selection|select( one| an option)?|choose( one| an option)?|please (select|choose)( one)?)?[\s—–.-]*$/i;
 
+// A drawn list's caption before a choice ("— Make a Selection —"); never a
+// real option like "Not Specified" a person may have chosen.
+const DRAWN_NO_CHOICE = /^[\s—–-]*(make a selection|select( one| an option)?|choose( one| an option)?|please (select|choose)( one)?)?[\s—–.-]*$/i;
+
 /** What the page shows in a field right now ("" when empty). */
 export function readField(field) {
   const el = field.el;
@@ -1192,7 +1201,7 @@ export function readField(field) {
       const label = o ? o.textContent.trim() : "";
       if (isPlaceholderOption(label) && !o?.value) return "";
       // Taleo's first "Not Specified" (value -1000) is no choice (spec 044).
-      return o && NO_CHOICE.test(label) && (!o.value || el.selectedIndex === 0 || /^-\d+$/.test(o.value)) ? "" : label;
+      return o && NO_CHOICE.test(label) && (!o.value || /^-\d+$/.test(o.value)) ? "" : label;
     }
     case "radio":
     case "buttons":
@@ -1207,7 +1216,7 @@ export function readField(field) {
     case "combobox": {
       if (el.tagName !== "INPUT") {
         const t = textOf(el);
-        return isPlaceholderOption(t) || NO_CHOICE.test(t) ? "" : t;
+        return isPlaceholderOption(t) || DRAWN_NO_CHOICE.test(t) ? "" : t;
       }
       // react-select & co keep the choice in a "single value" element next to
       // the input, which holds only what's being typed. Never the whole box's

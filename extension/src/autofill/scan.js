@@ -749,6 +749,18 @@ export function isSignupPage(fields) {
   return fields.some(emailBoxField);
 }
 
+const ALERT_WORDS = /job alerts?|subscribe|newsletter|sign[\s-]?up|notify me|talent (community|network)/i;
+
+/** Job-alert / newsletter wording around a box: its form, else a few levels up. */
+function nearSignup(el) {
+  let node = el.closest?.("form");
+  if (!node) {
+    node = el.parentElement;
+    for (let i = 0; node?.parentElement && i < 3; i++) node = node.parentElement;
+  }
+  return ALERT_WORDS.test(node ? textOf(node, 600) : "");
+}
+
 /** A box for an email address. */
 function emailBoxField(f) {
   return f.kind === "text" && (f.hints?.type === "email" || /\bemail\b/i.test(f.hints?.autocomplete || "") || EMAILISH.test(f.question || ""));
@@ -788,8 +800,10 @@ export function hasFormHere(fields, { isApplication }) {
   if (fields.filter((f) => PERSON_AUTOCOMPLETE.test(f.hints?.autocomplete || "")).length >= 2) return true;
   const onSystem = applicantHost(root.defaultView?.location?.href || "");
   if (fields.length >= 2 && onSystem) return true;
-  // An applicant system's "Enter Your Information" page: one email box and
-  // nothing else (iCIMS's login step, spec 044) is a form to fill.
-  if (onSystem && fields.length === 1 && emailBoxField(fields[0])) return true;
+  // iCIMS's "Enter Your Information" login step: one email box and nothing
+  // else is a form to fill (spec 044) — never a job-alert or newsletter
+  // sign-up. It's offered for a press only: it never counts as an
+  // application, so a step filled by itself (keep filling) never fills it.
+  if (onSystem?.name === "iCIMS" && fields.length === 1 && emailBoxField(fields[0]) && !nearSignup(fields[0].el)) return true;
   return isApplication();
 }

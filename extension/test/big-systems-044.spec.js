@@ -117,12 +117,23 @@ describe("Taleo", () => {
     }
   });
 
-  it("a list showing 'Not Specified' (value -1000) holds no answer yet", () => {
-    const doc = page(`<label for="c">Country</label><select id="c"><option value="-1000">Not Specified</option><option value="x1">United States</option></select>`);
-    const [f] = fieldsOf(doc);
+  it("another choice of the same question already made (paste, don't attach) is the user's: never switched", async () => {
+    const doc = page(UPLOAD.replace('<input type="radio" name="upload" id="up" value="2">', '<input type="radio" name="upload" id="paste" value="3" checked><input type="radio" name="upload" id="up" value="2">'));
+    const field = fieldsOf(doc).find((x) => x.kind === "file");
+    const file = new (doc.defaultView.File)(["%PDF"], "Wren_Calloway.pdf", { type: "application/pdf" });
+    expect(await writeField(field, [file])).toMatchObject({ ok: false, reason: "rejected" });
+    expect(doc.getElementById("paste").checked).toBe(true);
+    expect(doc.getElementById("up").checked).toBe(false);
+  });
+
+  it("a list showing 'Not Specified' (value -1000) holds no answer yet; a real 'Not Specified' chosen does", () => {
+    const doc = page(`<label for="c">Country</label><select id="c"><option value="-1000">Not Specified</option><option value="x1">United States</option></select>
+      <label for="v">Veteran</label><select id="v"><option value="ns">Not Specified</option><option value="y">Yes</option></select>`);
+    const [f, v] = fieldsOf(doc);
     expect(readField(f)).toBe("");
     doc.getElementById("c").value = "x1";
     expect(readField(f)).toBe("United States");
+    expect(readField(v)).toBe("Not Specified");
   });
 });
 
@@ -132,6 +143,10 @@ describe("iCIMS: 'Enter Your Information' (one email box)", () => {
     const opts = { isApplication: () => false };
     expect(hasFormHere(fieldsOf(page(html, "https://careers-lakeview.icims.com/jobs/1234/login")), opts)).toBe(true);
     expect(hasFormHere(fieldsOf(page(html, "https://news.example.com/subscribe")), opts)).toBe(false);
+    // Another applicant system, or iCIMS's job-alert sign-up: not a form.
+    expect(hasFormHere(fieldsOf(page(html, "https://hartwell.taleo.net/careersection/login")), opts)).toBe(false);
+    const alerts = `<form><h2>Sign up for job alerts</h2><label for="e">Email</label><input id="e" type="email"></form>`;
+    expect(hasFormHere(fieldsOf(page(alerts, "https://careers-lakeview.icims.com/jobs/intro")), opts)).toBe(false);
   });
 });
 
