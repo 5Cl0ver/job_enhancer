@@ -91,6 +91,8 @@ async def test_a_report_needs_words(client):
     assert (
         await client.post("/v1/bugs/report", json={"what": "x", "section": "email"})
     ).status_code == 422
+    # A blank one never counts toward the hourly cap.
+    assert svc._user_sent == {}
 
 
 @pytest.mark.asyncio

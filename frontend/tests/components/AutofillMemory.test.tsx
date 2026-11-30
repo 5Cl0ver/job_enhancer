@@ -6,12 +6,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const get = vi.fn();
 const patch = vi.fn();
 const del = vi.fn();
+const put = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   api: {
     get: (...args: unknown[]) => get(...args),
     post: vi.fn(),
-    put: vi.fn(),
+    put: (...args: unknown[]) => put(...args),
     patch: (...args: unknown[]) => patch(...args),
     delete: (...args: unknown[]) => del(...args),
   },
@@ -72,5 +73,36 @@ describe("Saved answers show where each is used", () => {
     wrap(<SavedAnswersCard initialQuery="worked for" />);
     expect(await screen.findByText("Only for opus.example")).toBeInTheDocument();
     expect(screen.queryByText("Which shift do you prefer?")).not.toBeInTheDocument(); // filtered
+  });
+});
+
+describe("Saved answers save on leave (spec 044)", () => {
+  const ANSWERS = [
+    { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings" },
+    { question_key: "how did you hear", question_text: "How did you hear about us?", answer: "A friend" },
+  ];
+
+  it("saves two boxes at once, and keeps what was typed while one saved", async () => {
+    get.mockResolvedValue(ANSWERS);
+    const pending: (() => void)[] = [];
+    put.mockReset().mockImplementation(
+      () => new Promise((done) => pending.push(() => done(ANSWERS))),
+    );
+    wrap(<SavedAnswersCard />);
+    const shift = await screen.findByLabelText("Answer to Which shift do you prefer?");
+    const heard = screen.getByLabelText("Answer to How did you hear about us?");
+
+    await userEvent.type(shift, " only");
+    await userEvent.click(heard); // leaves the first box: it saves
+    await userEvent.type(heard, " at work");
+    await userEvent.click(shift); // the second saves too, while the first is still saving
+    expect(put).toHaveBeenCalledTimes(2);
+
+    await userEvent.type(shift, "!"); // typed more while its save was out
+    pending.forEach((done) => done());
+    expect(await screen.findAllByText("Saved")).not.toHaveLength(0);
+    // The newer text stays, still to save.
+    expect(shift).toHaveValue("Mornings only!");
+    expect(screen.getAllByRole("button", { name: "Save" })).toHaveLength(1);
   });
 });

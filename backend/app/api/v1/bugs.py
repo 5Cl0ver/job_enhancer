@@ -94,6 +94,9 @@ async def report(
     its pass), into the owner's Bugs & ideas with the reporter's id. Scrubbed
     like every report; 10 an hour per person. Nothing is sent back: the inbox
     is the owner's to read."""
+    # Nothing said is refused before it counts toward the hour's reports.
+    if not data.what.strip():
+        raise HTTPException(status_code=422, detail="Say what happened.")
     if not svc.user_can_report(str(user.id)):
         raise HTTPException(
             status_code=429, detail="That's a lot of reports. Try again in an hour."

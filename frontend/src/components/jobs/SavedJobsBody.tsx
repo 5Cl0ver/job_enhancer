@@ -21,12 +21,13 @@ import {
   type JobFilters,
 } from "@/lib/jobFilters";
 import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
+import { CARD_CONTROLS, cardClickOpens } from "@/lib/cardClick";
 import { cn } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
 
 /** A press on these starts their own action, never a drag of the card (the
  *  title opens the job on a click but may start a drag: data-drag-ok). */
-const NO_DRAG = "button, a, input, select, textarea, [role='button'], [contenteditable='true']";
+const NO_DRAG = CARD_CONTROLS;
 /** The drag carries the job's id under its own type, and no text, so a drop on
  *  a text box or the address bar doesn't paste anything. */
 const JOB_DRAG_TYPE = "application/x-job-id";
@@ -259,11 +260,12 @@ export function SavedJobsBody() {
                   }}
                   onDragEnd={() => setDragging(null)}
                   // A click anywhere on the card opens it (spec 044), but on
-                  // its own buttons and links, or while selecting text.
+                  // its own buttons and links, or while selecting text. A
+                  // click in a dialog the card opened (a portal: it bubbles
+                  // here through React, not the page) isn't on the card.
                   onClick={(e) => {
-                    if ((e.target as Element).closest(NO_DRAG)) return;
-                    if (window.getSelection()?.toString()) return;
-                    setOpenId(sj.id);
+                    if (cardClickOpens(e.currentTarget, e.target, window.getSelection()?.toString()))
+                      setOpenId(sj.id);
                   }}
                   className={cn(
                     "cursor-pointer active:cursor-grabbing",

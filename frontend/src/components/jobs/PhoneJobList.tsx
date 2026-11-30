@@ -5,7 +5,7 @@
  * a time. The desktop's card list is SavedJobsBody.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookmarkX, Mail, Search, SlidersHorizontal, X } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
@@ -78,14 +78,13 @@ function Chip({
 
 /**
  * Back from a job (spec 044): the search, filters and scroll as you left
- * them. Kept only when a row is opened, and taken once on the way back.
+ * them. Kept in this list's own history entry when a row is opened, so only
+ * Back brings them again; coming here any other way (a tab, a link, another
+ * account after a sign-out) is a fresh entry and starts clean.
  */
-let kept: { typed: JobFilters; scrollY: number } | null = null;
-function takeKept() {
-  const k = kept;
-  kept = null;
-  return k;
-}
+type Kept = { typed: JobFilters; scrollY: number };
+const keptIn = (state: unknown): Kept | null =>
+  (state as { jobsBack?: Kept } | null)?.jobsBack ?? null;
 
 function JobRow({
   savedJob,
@@ -154,7 +153,9 @@ export function PhoneJobList() {
   const jobsQuery = useSavedJobs({ collectionId: folder ?? undefined });
   const { data: stages = [] } = usePipelineStages();
   const { data: emails } = useJobEmailLatest();
-  const [back] = useState(takeKept);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [back] = useState(() => keptIn(location.state));
   const [typed, setTyped] = useState<JobFilters>(back?.typed ?? NO_FILTERS);
   const filters = useMemo(() => ({ ...typed, origin }), [typed, origin]);
   const [stage, setStage] = useState(() => readPref("jobsStage") ?? ALL);
@@ -174,7 +175,12 @@ export function PhoneJobList() {
     window.scrollTo(0, back.scrollY);
   }, [loaded, back]);
   const keepPlace = () => {
-    kept = { typed, scrollY: window.scrollY };
+    // Into this entry, just before the row's link pushes the job's page.
+    const jobsBack: Kept = { typed, scrollY: window.scrollY };
+    navigate(
+      { pathname: location.pathname, search: location.search },
+      { replace: true, state: { ...((location.state as object | null) ?? {}), jobsBack } },
+    );
   };
   // A remembered stage that has since been deleted falls back to All.
   const active = stages.some((s) => s.id === stage) ? stage : ALL;

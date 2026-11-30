@@ -22,6 +22,7 @@ vi.mock("@/lib/api", () => ({
 
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { shownStage } from "@/lib/boardFilter";
+import { cardClickOpens } from "@/lib/cardClick";
 import { cleanDescription, savedWhen } from "@/lib/utils";
 
 beforeEach(() => post.mockReset());
@@ -76,5 +77,21 @@ describe("small display fixes", () => {
     ];
     expect(shownStage(stages, null)?.name).toBe("Interested");
     expect(shownStage(stages, "a")?.name).toBe("Applied");
+  });
+});
+
+describe("a click on a job card", () => {
+  it("opens it from the card, never from its controls, a selection or a dialog it opened", () => {
+    const card = document.createElement("div");
+    card.innerHTML = "<p>Springfield</p><button>Apply Now</button>";
+    const dialog = document.createElement("div"); // a portal: elsewhere on the page
+    dialog.innerHTML = "<p>Did you apply?</p>";
+    document.body.append(card, dialog);
+    expect(cardClickOpens(card, card.querySelector("p"))).toBe(true);
+    expect(cardClickOpens(card, card.querySelector("button"))).toBe(false);
+    expect(cardClickOpens(card, card.querySelector("p"), "Springfield")).toBe(false);
+    expect(cardClickOpens(card, dialog.querySelector("p"))).toBe(false);
+    card.remove();
+    dialog.remove();
   });
 });

@@ -188,23 +188,36 @@ export function SavedAnswersCard({
     }));
   }, [filtered]);
 
+  // Which answers are saving now: one box's save never holds up another's.
+  const [saving, setSaving] = useState<Set<string>>(() => new Set());
   const onSave = (a: CustomAnswer) => {
-    const next = edits[a.question_key];
-    if (next == null || next === a.answer) return;
-    save.mutate(
-      { ...a, answer: next },
-      {
-        onSuccess: () => {
-          setEdits((e) => {
-            const { [a.question_key]: _drop, ...rest } = e;
-            return rest;
-          });
-          // Long enough to be seen (spec 044); the next edit replaces it.
-          setSavedKey(a.question_key);
-          setTimeout(() => setSavedKey((k) => (k === a.question_key ? null : k)), 5000);
-        },
-      },
-    );
+    const key = a.question_key;
+    const sent = edits[key];
+    if (sent == null || sent === a.answer || saving.has(key)) return;
+    setSaving((s) => new Set(s).add(key));
+    // mutateAsync, not mutate: each save's own result arrives even when two
+    // run at once (mutate only calls back for the latest).
+    save
+      .mutateAsync({ ...a, answer: sent })
+      .then(() => {
+        // Typed more while it saved: that newer text stays, still to save.
+        setEdits((e) => {
+          if (e[key] !== sent) return e;
+          const { [key]: _drop, ...rest } = e;
+          return rest;
+        });
+        // Long enough to be seen (spec 044); the next edit replaces it.
+        setSavedKey(key);
+        setTimeout(() => setSavedKey((k) => (k === key ? null : k)), 5000);
+      })
+      .catch(() => {}) // the edit stays, with its Save button, to try again
+      .finally(() =>
+        setSaving((s) => {
+          const next = new Set(s);
+          next.delete(key);
+          return next;
+        }),
+      );
   };
 
   return (
@@ -356,7 +369,7 @@ export function SavedAnswersCard({
                                 }))
                               }
                               onBlur={() => {
-                                if (changed && value.trim() && !save.isPending) onSave(a);
+                                if (changed && value.trim()) onSave(a);
                               }}
                             />
                             <div className="mt-1.5 flex min-h-8 items-center justify-between gap-2">
@@ -395,9 +408,9 @@ export function SavedAnswersCard({
                                   <Button
                                     size="sm"
                                     onClick={() => onSave(a)}
-                                    disabled={save.isPending}
+                                    disabled={saving.has(a.question_key)}
                                   >
-                                    {save.isPending ? (
+                                    {saving.has(a.question_key) ? (
                                       <Loader2 className="h-4 w-4 animate-spin" />
                                     ) : (
                                       "Save"
