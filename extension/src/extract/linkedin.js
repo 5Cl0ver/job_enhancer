@@ -12,7 +12,7 @@
 // copy of this logic in ../../panel/src/lib/extractPage.js (`extractJobFromPage`), because that
 // function is injected into the page and must be self-contained (no imports).
 // Keep the two in sync — if LinkedIn changes, both need the same fix.
-import { textFrom, looksRemote } from "./util.js";
+import { textFrom, looksRemote, stripHtml } from "./util.js";
 
 const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
 
@@ -24,7 +24,7 @@ export function titleFromDocTitle(rawTitle) {
   const parts = clean(rawTitle)
     .split("|")
     .map((p) => clean(p).replace(/^\(\d+\)\s*/, "")) // drop the "(3) " unread badge
-    .filter((p) => p && !/^linkedin$/i.test(p));
+    .filter((p) => p && !/^linkedin( jobs)?$/i.test(p));
   if (parts.length < 2) return { title: "", company: "" }; // not a job view
   return { title: parts[0], company: parts[1] };
 }
@@ -106,9 +106,35 @@ function around(link, id, test) {
 const ABOUT = (box) => [...box.querySelectorAll("h1, h2, h3")].some((h) => /about the job/i.test(clean(h.textContent)));
 const COMPANY = (box) => !!box.querySelector('a[href*="/company/"]');
 
+/**
+ * The signed-out job page (spec 044): its tab title is "<title> at <company>
+ * — <place> | LinkedIn Jobs", never split for the job. Its top card's own
+ * classes (public markup, stable) name each part.
+ */
+function extractGuest(doc, url) {
+  const h1 = doc.querySelector("h1.top-card-layout__title, h1.topcard__title");
+  if (!h1) return null;
+  const title = clean(h1.textContent);
+  const company = clean(doc.querySelector(".topcard__org-name-link, .topcard__flavor a[href*='/company/']")?.textContent);
+  const location = [...doc.querySelectorAll(".topcard__flavor--bullet")]
+    .map((s) => clean(s.textContent))
+    .find((t) => t && !/applicant|ago\b/i.test(t)) || "";
+  const desc = doc.querySelector(".show-more-less-html__markup, .description__text");
+  return {
+    title,
+    company,
+    location,
+    description: desc ? stripHtml(desc.innerHTML).replace(/\s*(show more|show less)\s*$/i, "") : "",
+    is_remote: looksRemote(title, location),
+    url,
+  };
+}
+
 export function extractLinkedIn(doc, url) {
   const id = selectedJobId(url);
   if (id) return extractSelected(doc, id);
+  const guest = extractGuest(doc, url);
+  if (guest) return guest;
   const { title: docTitle, company: docCompany } = titleFromDocTitle(
     doc.querySelector("title")?.textContent || "",
   );

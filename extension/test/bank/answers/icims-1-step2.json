@@ -1,0 +1,107 @@
+{
+  "kind": "fill",
+  "site": "icims",
+  "step": 2,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Legal First Name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Middle Name",
+      "expect": "Jose"
+    },
+    {
+      "label": "Legal Last Name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "Preferred First Name",
+      "expect": "Alex"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Number",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Address",
+      "expect": "4821 Cedar Hollow Rd"
+    },
+    {
+      "label": "Address 2",
+      "expect": "Apt 12B"
+    },
+    {
+      "label": "City",
+      "expect": "Maplewood",
+      "nth": 1
+    },
+    {
+      "label": "Zip/Postal Code",
+      "expect": "97999"
+    },
+    {
+      "label": "Country",
+      "expect": "United States",
+      "nth": 1
+    },
+    {
+      "label": "State/Province",
+      "expect": "Oregon"
+    },
+    {
+      "label": "How did you hear about us",
+      "expect": "LinkedIn"
+    },
+    {
+      "label": "Desired Salary Amount",
+      "expect": "65000"
+    },
+    {
+      "label": "Desired Salary Time Frame",
+      "expect": [
+        "Yr",
+        "Year"
+      ]
+    },
+    {
+      "label": "Availability",
+      "expect": "2 weeks"
+    },
+    {
+      "label": "School",
+      "expect": "Maplewood Community College"
+    },
+    {
+      "label": "Degree",
+      "expect": "Associate"
+    },
+    {
+      "label": "Major",
+      "expect": "Computer Information Systems"
+    },
+    {
+      "label": "Start Date Year",
+      "expect": "2016"
+    },
+    {
+      "label": "End Date Year",
+      "expect": "2019"
+    },
+    {
+      "label": "Veterans' Preference Claim",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    }
+  ]
+}

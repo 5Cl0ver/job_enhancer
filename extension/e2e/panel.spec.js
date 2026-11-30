@@ -108,25 +108,27 @@ test("sign in, then sign out from Settings", async () => {
   await Promise.all([tab.close(), panel.close()]);
 });
 
-test("save a posting: read it, check the details, save to My Jobs", async () => {
+test("save a posting in one press, then open it in My Jobs (spec 044)", async () => {
   const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
   await panel.getByRole("button", { name: "Save this job" }).click();
-  await expect(panel.getByLabel("Job title")).toHaveValue("Field Service Technician");
-  await expect(panel.getByLabel("Company")).toHaveValue("Tidewell Labs");
-  await expect(panel.getByLabel("Pay from")).toHaveValue("52000");
-  await expect(panel.getByLabel("Description")).toHaveValue(/repair lab equipment/);
-  await panel.getByLabel("Location").fill("Harborview, OR (on-site)");
-  await panel.getByRole("button", { name: "Save to My Jobs" }).click();
   await expect(panel.getByText("Saved: Field Service Technician at Tidewell Labs")).toBeVisible();
+  // No form to check first: what the page says is saved, and changed in the app.
+  await expect(panel.getByLabel("Job title")).toHaveCount(0);
   const [{ body }] = api.calls("/v1/saved-jobs/manual");
   expect(body).toMatchObject({
     title: "Field Service Technician",
     company: "Tidewell Labs",
-    location: "Harborview, OR (on-site)",
     salary_min: 52000,
     salary_max: 64000,
     origin: "extension",
   });
+  expect(body.location).toMatch(/Harborview/);
+  expect(body.description).toMatch(/repair lab equipment/);
+  const opened = ext.context.waitForEvent("page");
+  await panel.getByRole("button", { name: "Open it in My Jobs" }).click();
+  const appTab = await opened;
+  await expect.poll(() => appTab.url()).toMatch(/\/jobs\/listing-\d+$/);
+  await appTab.close();
   await nav(panel, "My jobs");
   await expect(shown(panel).getByText("Field Service Technician")).toBeVisible();
   expect(errors).toEqual([]);
@@ -211,8 +213,8 @@ test("Greenhouse: another company's look-alike job is never linked; save this on
   await expect(panel.getByRole("button", { name: /mark applied/ })).toHaveCount(0);
 
   // Saving is always there.
+  // One press reads the page; a company it can't read is asked for first.
   await panel.getByRole("button", { name: "Not saved yet? Save this job" }).click();
-  await panel.getByRole("button", { name: "Save this job" }).click();
   await panel.getByLabel("Job title").fill("Software Engineer II, Fullstack (Ads Platform)");
   await panel.getByLabel("Company").fill("Opaline Pay");
   await panel.getByRole("button", { name: "Save to My Jobs" }).click();

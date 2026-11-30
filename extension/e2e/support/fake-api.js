@@ -229,7 +229,7 @@ export async function startFakeApi() {
         applied_at: null,
       });
       state.jobsVersion++;
-      return { status: 201, body: { id: `saved-${n}`, ...b } };
+      return { status: 201, body: { id: `saved-${n}`, job_listing_id: `listing-${n}`, ...b } };
     },
     "POST /v1/saved-jobs/backfill": () => ({ body: { updated: false } }),
     "POST /v1/saved-jobs/mark-applied": (b) => {

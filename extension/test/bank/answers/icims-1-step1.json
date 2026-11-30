@@ -1,0 +1,12 @@
+{
+  "kind": "fill",
+  "site": "icims",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    }
+  ]
+}

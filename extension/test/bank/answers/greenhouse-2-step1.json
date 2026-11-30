@@ -1,0 +1,83 @@
+{
+  "kind": "fill",
+  "site": "greenhouse",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "First Name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Last Name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Country",
+      "expect": [
+        "United States",
+        "+1"
+      ],
+      "note": "the phone's country"
+    },
+    {
+      "label": "Phone",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Location (City)",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "LinkedIn Profile",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    },
+    {
+      "label": "Will you now or in the future require sponsorship",
+      "expect": "No"
+    },
+    {
+      "label": "Gender",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    },
+    {
+      "label": "Are you Hispanic/Latino",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    },
+    {
+      "label": "Veteran Status",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    },
+    {
+      "label": "Please choose the country in which you are located",
+      "expect": "leave",
+      "note": "its choices have no United States"
+    },
+    {
+      "label": "What is your current country of residence",
+      "expect": "United States"
+    }
+  ]
+}

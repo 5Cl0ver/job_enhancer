@@ -10,15 +10,16 @@ Product context: [docs/FEATURES.md](../docs/FEATURES.md); install/use/test: [REA
 
 | File | Purpose |
 |---|---|
-| `src/extract/index.js` | `extractJob(document, url)` — orchestrator: JSON-LD → site selectors → generic, merged first-non-empty-wins. **Pure function** (no `chrome.*`) so it's unit-testable |
+| `src/extract/index.js` | `extractJob(document, url)` — orchestrator: the site's own reader → JSON-LD (also in a same-site frame: iCIMS) → microdata → board selectors → generic, merged first-non-empty-wins. Never a title or company from the tab title split at a separator, a hidden heading or the web address (spec 044). **Pure function** (no `chrome.*`) so it's unit-testable |
+| `src/extract/greenhouse.js` · `lever.js` · `ashby.js` · `icims.js` · `dayforce.js` · `microdata.js` | Spec 044 site readers: Greenhouse (heading, job__location, company around the exact title in "Job Application for … at …"), Lever (posting header + categories, company around the title), Ashby (`window.__appData` when it is this posting: every place, workplace type), iCIMS (the frame's heading, never its "UNAVAILABLE" JSON-LD title; the page's own address), Dayforce (`__NEXT_DATA__` when it is this job: the site's name without "Career", "Virtual" = remote), schema.org microdata (SmartRecruiters) |
 | `src/extract/jsonld.js` | Primary: parse schema.org `JobPosting` JSON-LD (handles arrays / `@graph`). Works across most boards |
 | `src/extract/indeed-embedded.js` | Indeed's reliable path: parses the job from its embedded JSON (`_initialData` on job pages, `mosaic-provider-jobcards` on feeds, open job by `?vjk=`), read from the bridge attribute or static `<script>` text |
 | `src/bridge.entry.js` → `dist/bridge.js` | **MAIN-world** content script (Indeed) — mirrors `window._initialData`/`window.mosaic` onto `<html data-je-embedded>` so the isolated extractor can read the page's own JS data |
 | `src/extract/indeed.js` / `linkedin.js` / `ziprecruiter.js` | Per-site selector fallbacks (ZipRecruiter: the open job in the search page's right pane) |
-| `src/extract/generic.js` | Universal `og:title` / `h1` fallback; refuses page chrome (search/home titles) |
+| `src/extract/generic.js` | Company career pages: the first VISIBLE `h1`, else `og:title` without its careers-site name; the company from that site name ("Acme.jobs", "Careers at Acme", a company icon), never the address; the place a page marks as one (a location box, a place icon); remote from the title and place only. Refuses page chrome (search/home titles) |
 | `src/extract/util.js` | `clean`, `stripHtml`, `textFrom`, `mergeJob`, remote detection; `cleanTitle` (drops "- Indeed.com" and the tab's place), `cleanDescription` (drops "… more" button text), `isBoardName`, `tidyJob` (the same tidy-up for the panel's reads) |
 | `src/extract/expand.js` | `expandMore(document)` — presses a description's own "See more" / "Read more" button before a Save (self-contained: the panel injects it too) |
-| `src/extract/workday.js` | Workday job pages (spec 034): after the page's JSON-LD, the posting header, locations and description by `data-automation-id`, the company from the Workday site's name, the posting's own address; `guessed` when only a heading was there |
+| `src/extract/workday.js` | `workdayCompany` (spec 044): a job-data name starting with a payroll code ("2100 Acme USA") gives way to the employer's own name (the word it shares with the site's address, else the site's name). Workday job pages (spec 034): after the page's JSON-LD, the posting header, locations and description by `data-automation-id`, the company from the Workday site's name, the posting's own address; `guessed` when only a heading was there |
 
 ## Runtime files
 
@@ -27,7 +28,7 @@ Product context: [docs/FEATURES.md](../docs/FEATURES.md); install/use/test: [REA
 | `manifest.json` | MV3 config: `side_panel` + `background` worker + `content_scripts` (`dist/content.js` on Indeed/LinkedIn/ZipRecruiter); permissions + `host_permissions` |
 | `src/content.entry.js` → `dist/content.js` | Injects the **Save** button on Indeed/LinkedIn/ZipRecruiter job pages (`#je-save-btn`); re-syncs when you switch jobs; asks the background `checkSaved` to show **blue "✓ Already saved"** proactively; falls back to a floating `#je-fab` if no header is found. While a **Claude Scout** run is open, sends each job page word for word (`scoutCapture`) |
 | `src/scoutCapture.js` | Pure: `scoutPayload` (the capture to send, or null while the description is a snippet), `scoutDone`; for companies' own sites `withPageFallback` (company from the site's name, description from the page's main text, only on a page that looks like a posting), `pageText`, `siteName`, `looksLikePosting` |
-| `src/scoutpage.entry.js` → `dist/scoutpage.js` | On other https sites (not the three boards, Google, Claude, the app or webmail): only while a Google Jobs or Local companies run is going (the background's cached `scoutAnySite`), sends the open job page word for word. The app refuses copies from other sites at any other time |
+| `src/scoutpage.entry.js` → `dist/scoutpage.js` | On other https sites (not the three boards, Google, Claude, the app or webmail): only while a Google Jobs or Local companies run is going (the background's cached `scoutAnySite`), sends the open job page word for word. The app refuses copies from other sites at any other time. Answers the panel's `extractJob` (spec 044), so every site's Save uses the tested extractor |
 | `src/orphan.js` | After an update: each content script claims the page (`claimPage`), stops when a newer copy takes over, and sweeps buttons left by copies from 0.27 and older |
 | `src/background/reinject.js` | On install/update, injects the current content scripts into already-open tabs (`matchesPattern`/`scriptsForUrl` honour the manifest's matches + exclusions; the page-world bridge is skipped) |
 | `src/inject.js` | Pure DOM helpers (title selectors, `findTitleEl`, `headingFor`) for anchoring the button — unit-tested against fixtures |
@@ -80,7 +81,7 @@ Vite + React 19 + Tailwind v4 + lucide, the same stack and tokens as `frontend/`
 | File | Purpose |
 |---|---|
 | `panel/src/App.tsx` | Shell: header, the four views, bottom bar; sign-in gate |
-| `panel/src/views/ThisPage.tsx` | Any page with a form → **Autofill this page** (first on an application, under Save otherwise) with its status line and real shortcut; no form → says so, with **Fill anyway** · Mark applied, Write for this job · a posting → **Save this job** (read → check details → save, duplicate warning) · Indeed My jobs → read, choose stages, **Sync** · elsewhere → what Job Catcher is for |
+| `panel/src/views/ThisPage.tsx` | Any page with a form → **Autofill this page** (first on an application, under Save otherwise) with its status line and real shortcut; no form → says so, with **Fill anyway** · Mark applied, Write for this job · a posting → **Save this job**: one press saves what the page says, then **Open it in My Jobs** (details change in the app); only a page missing the title or company, or a job already saved, shows the form first (spec 044) · Indeed My jobs → read, choose stages, **Sync** · elsewhere → what Job Catcher is for |
 | `panel/src/views/MyJobs.tsx` | Saved jobs (search, Mark applied, open) from the cheap change check |
 | `panel/src/views/Write.tsx` | Cover letter / tailored résumé by the free AI or **My Claude** (prompt copied → paste answer back → PDF); a tailored résumé is uploaded by the next Autofill |
 | `panel/src/views/Settings.tsx` · `SignIn.tsx` | Account, Claude Project link (synced with the app), version · sign-in |
@@ -96,6 +97,7 @@ Vite + React 19 + Tailwind v4 + lucide, the same stack and tokens as `frontend/`
 |---|---|
 | `build.mjs` | esbuild: bundles `src/*.entry.js` (+ `src/extract/*`) → `dist/`. `npm run build` / `npm run dev` |
 | `test/extract.spec.js` + `test/fixtures/` | Vitest unit tests: extractors vs saved HTML. `npm test` |
+| `test/bank/` (spec 044) | The test bank: real saved job pages and application steps (every name invented), `answers/*.json` (contract: `specs/044-job-catcher-goated/contracts/test-bank.md`), `profile-alex.json`. `bank.spec.js` runs the real extractor and fill engine, prints a score table per site and fails when a site drops below `baseline.json` (`UPDATE_BANK=1` rewrites it, `BANK_MISSES=1` lists misses, `BANK_DUMP=<page>` prints every box) |
 | `e2e/support/` | `launch.js` (test copy of the built extension + test `config.js`, never the repo's), `fake-api.js` (fake app server, invented applicant, recorded calls), `lab-server.js` (serves `test/lab/` + `test/fixtures/` on two origins) |
 | `e2e/*.spec.js` | Playwright in real Chromium against the fake server: the panel in every context + WCAG AA in both themes (`panel.spec.js`), the on-page Save button, bridge, Scout copies, a real 0.27 → current upgrade (`reinject.spec.js`). `npm run test:e2e`; CI runs them under xvfb |
 | `test/theme-drift.spec.js` | Fails if the panel's color tokens drift from the app's |

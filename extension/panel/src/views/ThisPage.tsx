@@ -4,7 +4,7 @@ import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Muted, SectionTitle, Select, Switch, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, type SavedJob } from "@/lib/context";
-import { send } from "@/lib/chrome";
+import { appUrl, send } from "@/lib/chrome";
 import { usePageJob } from "@/lib/pageJob";
 import { jobName, useJobSuggestion } from "@/lib/suggestion";
 import { usePanel } from "@/lib/store";
@@ -281,7 +281,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
 }
 
 async function readPage(tabId: number): Promise<ReadJob | null> {
-  // Indeed / LinkedIn / ZipRecruiter: the content script's tested extractJob().
+  // Every site: a content script answers with the tested extractJob() (spec 044).
   try {
     const viaContent = await chrome.tabs.sendMessage(tabId, { type: "extractJob" });
     if (viaContent?.ok && viaContent.job?.title) return viaContent.job as ReadJob;
@@ -330,6 +330,7 @@ function SaveJob({
   const [saving, setSaving] = React.useState(false);
   const [note, setNote] = React.useState<{ tone: "info" | "success" | "warning" | "error"; text: string } | null>(null);
   const [open, setOpen] = React.useState(!compact);
+  const [savedLink, setSavedLink] = React.useState<string | null>(null);
 
   const dup = draft ? findDuplicate(draft, saved.jobs) : null;
 
@@ -343,7 +344,7 @@ function SaveJob({
       setNote({ tone: "error", text: "Can't read this page. Open the job posting as a normal page and try again." });
       return;
     }
-    setDraft({
+    const found: Draft = {
       url: job.url || tab.url,
       title: job.title || "",
       company: job.company || "",
@@ -353,16 +354,26 @@ function SaveJob({
       salary_max: job.salary_max ? String(job.salary_max) : "",
       salary_period: job.salary_period || "",
       description: job.description || "",
-    });
-    if (!job.title || !job.company) setNote({ tone: "info", text: "Couldn't read much here. Fill in the details, then save." });
+    };
+    // One press (spec 044): what the page says is saved at once, and can be
+    // changed after in My Jobs. Only a page that didn't say enough, or a job
+    // already in My Jobs, is shown to check first.
+    if (found.title.trim() && found.company.trim() && !findDuplicate(found, saved.jobs)) {
+      await save(found);
+      return;
+    }
+    setDraft(found);
+    if (!job.title || !job.company) setNote({ tone: "info", text: "Couldn't read all of it. Add the title and company, then save." });
   }
 
-  async function save() {
-    if (!draft) return;
+  async function save(job: Draft | null = draft) {
+    if (!job) return;
+    const draft = job;
     if (!draft.title.trim() || !draft.company.trim()) {
       setNote({ tone: "warning", text: "Add at least a title and a company." });
       return;
     }
+    setSavedLink(null);
     const num = (v: string) => {
       const n = Number(v);
       return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
@@ -389,6 +400,9 @@ function SaveJob({
         text: res?.ok ? `Saved: ${draft.title.trim()} at ${draft.company.trim()}` : "Already in My Jobs.",
       });
       setDraft(null);
+      // Its page in the app, where every detail can be changed.
+      const listing = res?.saved?.job_listing_id;
+      if (listing && appUrl()) setSavedLink(`${appUrl()}/jobs/${encodeURIComponent(String(listing))}`);
       // The job saved from this page belongs to it, even when the server
       // handed back one saved before from another address.
       if (res?.ok && res.saved?.id) await onSaved(String(res.saved.id));
@@ -404,7 +418,15 @@ function SaveJob({
 
   if (compact && !open && !draft) {
     return (
-      <Button variant="link" size="sm" className="self-start" onClick={() => setOpen(true)}>
+      <Button
+        variant="link"
+        size="sm"
+        className="self-start"
+        onClick={() => {
+          setOpen(true);
+          void read();
+        }}
+      >
         <Save />
         {match ? "Save this page as a new job" : "Not saved yet? Save this job"}
       </Button>
@@ -417,11 +439,11 @@ function SaveJob({
         <>
           <div className="flex flex-col gap-0.5">
             <SectionTitle>Save this job</SectionTitle>
-            <Muted>Reads the posting on {site} so you can check it, then saves it to My Jobs.</Muted>
+            <Muted>Saves the posting on {site} to My Jobs in one press. You can change any detail after.</Muted>
           </div>
-          <Button onClick={read} busy={reading} variant={compact ? "outline" : "default"} className="w-full">
-            {!reading && <Save />}
-            {reading ? "Reading the page…" : "Save this job"}
+          <Button onClick={read} busy={reading || saving} variant={compact ? "outline" : "default"} className="w-full">
+            {!reading && !saving && <Save />}
+            {reading ? "Reading the page…" : saving ? "Saving…" : "Save this job"}
           </Button>
           <Muted className="flex items-center gap-1.5">
             <MousePointerClick className="size-3.5" aria-hidden />
@@ -467,7 +489,7 @@ function SaveJob({
             {(id) => <Textarea id={id} rows={6} value={draft.description} onChange={(e) => set("description", e.target.value)} />}
           </Field>
           <div className="flex gap-2">
-            <Button onClick={save} busy={saving} variant={dup ? "secondary" : "default"} className="flex-1">
+            <Button onClick={() => save()} busy={saving} variant={dup ? "secondary" : "default"} className="flex-1">
               {!saving && <Save />}
               {dup ? "Save a second copy" : "Save to My Jobs"}
             </Button>
@@ -479,6 +501,12 @@ function SaveJob({
       )}
 
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
+      {savedLink && (
+        <Button variant="link" size="sm" className="self-start" onClick={() => chrome.tabs.create({ url: savedLink }).catch(() => {})}>
+          <ExternalLink />
+          Open it in My Jobs
+        </Button>
+      )}
     </Card>
   );
 }
