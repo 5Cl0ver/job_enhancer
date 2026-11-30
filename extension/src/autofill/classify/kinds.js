@@ -19,6 +19,8 @@ const KINDS = [
     kind: "referred_by_employee",
     choice: true,
     re: /\b(were|was|are) you referred\b|referred (to (this|the) (job|position|role) )?by (a |an )?(current |present )?(employee|staff|team member|associate)|employee referral\b/i,
+    // Only by someone who works here: never a recruiter or a staffing agency.
+    also: /\b(employees?|staff( members?)?|team members?|associates?)\b/i,
   },
   // 21+ is never implied by 18+: its own kind, answered only by the user.
   { kind: "over_21", re: /\b(21|twenty[\s-]?one)\s*(years)?\s*(of age|old)?\s*(or|and)\s*(older|over|above)|at least (21|twenty[\s-]?one)\b|over (the age of )?(21|twenty[\s-]?one)\b|age of (21|twenty[\s-]?one)\b/i },
@@ -44,10 +46,19 @@ export function questionKind(question, kind = "") {
   const choice = ["radio", "select", "combobox", "buttons"].includes(kind);
   for (const k of KINDS) {
     if (k.choice && !choice) continue;
-    if (k.re.test(q)) return k.kind;
+    if (!k.re.test(q) || (k.also && !k.also.test(q))) continue;
+    // The opposite question ("Are you UNDER 18?", "Have you ever FAILED a
+    // background check?", "a SUSPENDED license"): a Yes would be a lie — the
+    // user's to answer, never a kind (spec 044 review).
+    if (k.kind !== "how_heard" && OPPOSITE.test(q)) return "";
+    return k.kind;
   }
   return "";
 }
+
+// Words that turn a screening question around (spec 044 review).
+const OPPOSITE =
+  /\bunder\b|\byounger than\b|\bless than\b|\bnot (yet )?(18|21|eighteen|twenty)|\bfail(s|ed|ing|ure)?\b|\bpositive\b|\brefus(e|ed|al)\b|\bsuspen(d|ded|sion)\b|\brevok(e|ed)|\brevocation\b|\bconvict(ed|ion)?\b|\bever been\b|\bdenied\b|\bdeclin(e|ed)\b|\bdisqualif|\bviolat|\bdui\b|\bdwi\b|\bcriminal\b|\barrest/i;
 
 /** Kinds answered Yes/No. */
 export const YES_NO_KINDS = new Set(["referred_by_employee", "over_18", "over_21", "background_check", "drug_test", "license"]);

@@ -664,9 +664,16 @@ export function createSession(deps) {
         if (r.state === "failed") leave(field, "rejected");
         return;
       }
-      // A sensitive answer the user turned on (spec 044): the writer may pick it.
-      if (d.sensitive) field.sensitiveOk = true;
-      const res = await fillOne(field, d.values, d.source);
+      // A sensitive answer the user turned on (spec 044): the writer may pick
+      // it — for this write only, never left on the kept field (a later Fix
+      // or put-back can't pick a self-ID choice by it).
+      field.sensitiveOk = !!d.sensitive;
+      let res;
+      try {
+        res = await fillOne(field, d.values, d.source);
+      } finally {
+        field.sensitiveOk = false;
+      }
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
       if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }

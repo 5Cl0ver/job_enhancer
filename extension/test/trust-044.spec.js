@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 import { matchOption, normalizeQuestion } from "../src/autofill/classify/answers.js";
 import { isJunk, meaningOf, questionKind } from "../src/autofill/classify/kinds.js";
 import { profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
-import { applicationOf, sameApplication } from "../src/autofill/application.js";
+import { applicationOf, followApplication, sameApplication } from "../src/autofill/application.js";
 import { learnKeyFor, resolve } from "../src/autofill/resolve.js";
 import { promotions } from "../src/autofill/promote.js";
 import { createSession } from "../src/autofill/session.js";
@@ -249,5 +249,81 @@ describe("keep filling is one application (FR-010)", () => {
   it("two linked saved jobs decide", () => {
     expect(sameApplication(at("https://a.example/x", "j1"), at("https://a.example/y", "j1"))).toBe(true);
     expect(sameApplication(at("https://a.example/apply?job=1", "j1"), at("https://a.example/apply?job=1", "j2"))).toBe(false);
+  });
+
+  it("a job id after the step part, or in the board's query, still tells jobs apart (review)", () => {
+    // Paylocity-style: the id comes after /Apply.
+    const pl = "https://recruiting.paylocity.com/Recruiting/Jobs/Apply/12345";
+    expect(sameApplication(at(pl), at(pl.replace("12345", "67890")))).toBe(false);
+    expect(sameApplication(at(pl), at(pl))).toBe(true);
+    // Greenhouse's embed and SuccessFactors' requisition id.
+    const gh = "https://boards.greenhouse.io/embed/job_app?for=acme&token=4567001";
+    expect(sameApplication(at(gh), at(gh.replace("4567001", "4567002")))).toBe(false);
+    expect(sameApplication(at(gh), at(gh.replace("for=acme", "for=northwind")))).toBe(false);
+    const sf = "https://career5.successfactors.com/career?company=acmeP&career_job_req_id=1201&career_ns=job_application";
+    expect(sameApplication(at(sf), at(sf.replace("1201", "1305")))).toBe(false);
+    // No ids at all: the same address only.
+    expect(sameApplication(at("https://a.example/apply?step=1"), at("https://a.example/apply?step=1"))).toBe(true);
+    expect(sameApplication(at("https://a.example/careers/apply?role=support"), at("https://a.example/careers/apply?role=desk"))).toBe(false);
+  });
+
+  it("two jobs in the same city are two applications (review)", () => {
+    const base = "https://northwind.wd5.myworkdayjobs.com/en-US/External/job/Maplewood-OR-97999";
+    expect(sameApplication(at(`${base}/Support-Analyst_R1234/apply`), at(`${base}/Help-Desk_R5678/apply`))).toBe(false);
+  });
+
+  it("a step with no id after one with an id (Taleo's flow.jsf) keeps filling; another job's posting ends it (review)", () => {
+    const start = at("https://acme.taleo.net/careersection/2/jobapply.ftl?job=12345&lang=en");
+    let held = { ...start, lastId: start.app.id };
+    const flow = at("https://acme.taleo.net/careersection/2/flow.jsf");
+    expect(sameApplication(held, flow)).toBe(true);
+    held = followApplication(held, flow);
+    expect(sameApplication(held, at("https://acme.taleo.net/careersection/2/flow.jsf"))).toBe(true);
+    expect(sameApplication(held, at("https://acme.taleo.net/careersection/2/jobapply.ftl?job=99999&lang=en"))).toBe(false);
+    expect(sameApplication(held, at("https://acme.taleo.net/careersection/2/jobapply.ftl?job=12345&lang=en"))).toBe(true);
+  });
+});
+
+describe("the opposite question is never answered by its kind (review)", () => {
+  const yn = (q, answers = []) => resolve(field(q, { kind: "radio", options: opts("Yes", "No") }), copy(PROFILE, answers));
+  const standing = ["@background_check", "@drug_test", "@license"].map((k) => ({ question_key: k, answer: "Yes" }));
+
+  it("under 18 or 21, failed checks, positive tests, suspended licenses: left to the user", () => {
+    for (const q of [
+      "Are you under the age of 18?",
+      "Are you under 21 years of age?",
+      "Are you younger than 18?",
+      "Have you ever failed a background check?",
+      "Have you ever tested positive on a drug test?",
+      "Have you ever refused a drug screen?",
+      "Do you have a driver's license that has been suspended or revoked?",
+      "Have you ever been convicted of a crime that would show on a background check?",
+    ]) {
+      expect(questionKind(q, "radio")).toBe("");
+      expect(yn(q, standing).values).toBeUndefined();
+    }
+    // The plain questions still are.
+    expect(yn("Are you 18 years of age or older?").values).toEqual(["Yes"]);
+    expect(yn("Are you willing to undergo a background check?", standing).values).toEqual(["Yes"]);
+  });
+
+  it("a recruiter or staffing agency referral is not an employee referral", () => {
+    expect(questionKind("Were you referred by a recruiter or staffing agency?", "select")).toBe("");
+    expect(questionKind("Were you referred by a current employee?", "select")).toBe("referred_by_employee");
+    expect(questionKind("Were you referred by a team member?", "select")).toBe("referred_by_employee");
+  });
+
+  it("a box once filled with a sensitive answer is never left open to self-ID choices", async () => {
+    const doc = parse(`<form><fieldset><legend>Gender</legend>
+      <label><input type="radio" name="g" value="m">Male</label><label><input type="radio" name="g" value="f">Female</label>
+      <label><input type="radio" name="g" value="d">Decline to self-identify</label></fieldset></form>`);
+    const s = session(doc);
+    const checked = () => doc.querySelector("input[name=g]:checked")?.value;
+    await s.fillKnown(copy({ ...PROFILE, sensitive_answers: { gender: { on: true, choices: ["Female"] } } }));
+    expect(checked()).toBe("f");
+    // The kept box is never left open: a Fix can't pick a self-ID choice by it.
+    const id = s.report().entries[0].id;
+    expect((await s.fix(id, "Male", { remember: false })).ok).toBe(false);
+    expect(checked()).toBe("f");
   });
 });

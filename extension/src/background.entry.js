@@ -26,7 +26,7 @@ import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
 import { promotions } from "./autofill/promote.js";
-import { applicationOf, sameApplication, siteOf } from "./autofill/application.js";
+import { applicationOf, followApplication, sameApplication, siteOf } from "./autofill/application.js";
 
 importScripts("/config.js");
 const cfg = self.JOB_ENHANCER_CONFIG;
@@ -1933,7 +1933,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // fills without a press.
           const where = await applicationIn(tab);
           await chrome.storage.session.set({
-            [keepKey(tabId)]: msg.on ? { on: true, ...where, until: Date.now() + KEEP_MS } : { on: false, userOff: msg.tabId != null, ...where },
+            [keepKey(tabId)]: msg.on ? { on: true, ...where, lastId: where.app.id, until: Date.now() + KEEP_MS } : { on: false, userOff: msg.tabId != null, ...where, lastId: where.app.id },
           });
           if (msg.tabId != null) chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: !!msg.on }).catch(() => {});
           chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
@@ -2002,11 +2002,16 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const here = await applicationIn(sender.tab, sender.tab?.url || sender.url || "");
         const rk = `je_resume:${tabId}`;
         const { [rk]: resume } = tabId != null ? await chrome.storage.session.get(rk) : {};
+        const same = !!keep && sameApplication(keep, here);
+        const on = !!keep?.on && same && (keep.until || 0) > Date.now();
+        // Each confirmed step becomes the one the next is compared with (a
+        // step with no id, like Taleo's flow.jsf, keeps the last id seen).
+        if (on) await chrome.storage.session.set({ [keepKey(tabId)]: followApplication(keep, here) });
         sendResponse({
           ok: true,
           resumeDone: !!resume && sameApplication(resume, here) && Date.now() - resume.at < KEEP_MS,
-          on: !!keep?.on && sameApplication(keep, here) && (keep.until || 0) > Date.now(),
-          userOff: !!keep?.userOff && sameApplication(keep, here),
+          on,
+          userOff: !!keep?.userOff && same,
         });
       } else if (msg.type === "formPresence") {
         if (sender.tab?.id != null) await presence.storePresence(sender.tab.id, sender.frameId ?? 0, msg.presence);
