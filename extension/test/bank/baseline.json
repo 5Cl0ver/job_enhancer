@@ -47,23 +47,23 @@
       "wrong": 0
     },
     "dayforce": {
-      "right": 26,
+      "right": 28,
       "wrong": 0
     },
     "greenhouse": {
-      "right": 19,
+      "right": 26,
       "wrong": 0
     },
     "icims": {
-      "right": 33,
-      "wrong": 4
+      "right": 45,
+      "wrong": 0
     },
     "lever": {
       "right": 10,
       "wrong": 0
     },
     "oracle": {
-      "right": 16,
+      "right": 22,
       "wrong": 0
     },
     "smartrecruiters": {
@@ -71,8 +71,8 @@
       "wrong": 0
     },
     "taleo": {
-      "right": 10,
-      "wrong": 2
+      "right": 15,
+      "wrong": 0
     }
   }
 }
