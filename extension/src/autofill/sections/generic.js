@@ -51,6 +51,40 @@ export function addControlFor(fields) {
   return null;
 }
 
+// Numbered link boxes ("Link 1", Oracle; "Website 2", "URL 1"): the user's
+// own links in order — LinkedIn, GitHub, portfolio, then the résumé's.
+const LINK_BOX = /^(link|url|website|web site|web address|social link)\s*#?\s*(\d+)$/i;
+
+/** The user's links, each once. */
+export function linksOf(copy) {
+  const v = copy?.values || {};
+  const out = [];
+  for (const u of [v.linkedin_url?.[0], v.github_url?.[0], v.portfolio_url?.[0], ...(copy?.history?.websites || [])]) {
+    const s = String(u || "").trim();
+    if (s && !out.some((o) => o.replace(/\/$/, "").toLowerCase() === s.replace(/\/$/, "").toLowerCase())) out.push(s);
+  }
+  return out;
+}
+
+/**
+ * Fill numbered link boxes, link N ← the user's Nth link. Only boxes the page
+ * shows; never a row added for them.
+ * @returns {Promise<number>} boxes filled
+ */
+export async function fillLinks(list, links, ctx) {
+  if (!links.length) return 0;
+  let n = 0;
+  for (const f of list) {
+    if (f.kind !== "text") continue;
+    const m = LINK_BOX.exec(String(f.question || "").trim());
+    const url = m && links[Number(m[2]) - 1];
+    if (!url) continue;
+    const res = await ctx.put(f, [url]);
+    if (res?.ok && !res.already) n++;
+  }
+  return n;
+}
+
 /**
  * Add job and school blocks to match the résumé's entries.
  * @param {{scan: () => object[], wait?: Function, auto?: boolean, addedBefore?: Function, added?: Function}} ctx

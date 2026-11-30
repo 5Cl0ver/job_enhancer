@@ -1,0 +1,130 @@
+<!doctype html>
+<!-- Lab page (invented company, spec 044): Workday's Application Questions,
+     where an answer shows the next question (Workday draws it only then).
+     Every question is a "Select One" list (button[aria-haspopup=listbox] in a
+     formField, its options in a pop-up drawn on a click):
+       authorized to work? Yes → sponsorship? No → relocate? Yes →
+       desired salary (a text box).
+     "Worked here before?" is asked from the start (its answer isn't known).
+     ?twoSteps: "Save and Continue" swaps in a second step at the same address,
+     with as many boxes as the first (the panel must still see it's new).
+     window.__formData() holds what the PAGE has taken; window.__maxOpen() the
+     most lists ever open at once; window.__openNow() the lists open now. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Application Questions - Northwind Labs Careers</title>
+    <style>
+      body { font: 14px system-ui; margin: 16px; }
+      .field { margin: 10px 0; }
+      .pop { position: absolute; background: #fff; border: 1px solid #888; z-index: 10; }
+      .pop ul { list-style: none; margin: 0; padding: 0; }
+      .pop li { height: 24px; line-height: 24px; padding: 0 6px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <div data-automation-id="mainContent">
+      <h1 data-automation-id="jobPostingHeader">Field Service Technician</h1>
+      <div data-automation-id="progressBar"><span data-automation-id="progressBarActiveStep">Application Questions</span></div>
+      <h2 id="step-title">Application Questions</h2>
+      <div id="questions"></div>
+      <button type="button" id="next" data-automation-id="pageFooterNextButton">Save and Continue</button>
+    </div>
+    <script>
+      const data = {};
+      window.__formData = () => JSON.parse(JSON.stringify(data));
+      let open = 0, maxOpen = 0;
+      window.__maxOpen = () => maxOpen;
+      window.__openNow = () => open;
+      const params = new URLSearchParams(location.search);
+      const box = document.getElementById("questions");
+
+      const list = (id, q) => `<div class="field" data-automation-id="formField-${id}"><fieldset><legend><div data-automation-id="richText"><p><b>${q}*</b></p></div></legend>
+        <button type="button" aria-haspopup="listbox" aria-expanded="false" id="${id}">Select One</button></fieldset></div>`;
+      const text = (id, q) => `<div class="field" data-automation-id="formField-${id}"><label for="${id}">${q}</label><input id="${id}"></div>`;
+
+      // What each answer shows next.
+      const NEXT = {
+        authorized: { Yes: () => list("sponsorship", "Will you now or in the future require sponsorship for employment visa status?") },
+        sponsorship: { No: () => list("relocate", "Are you willing to relocate?") },
+        relocate: { Yes: () => text("salary", "What is your desired salary?") },
+      };
+
+      function popup(btn) {
+        const pop = document.createElement("div");
+        pop.className = "pop";
+        pop.setAttribute("data-automation-activepopup", "true");
+        pop.innerHTML = `<ul role="listbox">${["Yes", "No"].map((o) => `<li role="option"><div data-automation-id="promptOption"><div data-automation-id="promptLeafNode">${o}</div></div></li>`).join("")}</ul>`;
+        const r = btn.getBoundingClientRect();
+        pop.style.left = `${r.left + scrollX}px`;
+        pop.style.top = `${r.bottom + scrollY}px`;
+        document.body.appendChild(pop);
+        open++;
+        maxOpen = Math.max(maxOpen, open);
+        btn.setAttribute("aria-expanded", "true");
+        const close = () => {
+          if (!pop.isConnected) return;
+          pop.remove();
+          open--;
+          btn.setAttribute("aria-expanded", "false");
+        };
+        for (const leaf of pop.querySelectorAll('[data-automation-id="promptLeafNode"]')) {
+          leaf.addEventListener("click", () => {
+            const answer = leaf.textContent;
+            btn.textContent = answer;
+            data[btn.id] = answer;
+            close();
+            // Workday draws the follow-up a moment later.
+            const html = NEXT[btn.id]?.[answer]?.();
+            const next = html && /\sid="([^"]+)"/.exec(html)[1];
+            if (html && !document.getElementById(next)) {
+              setTimeout(() => {
+                btn.closest(".field").insertAdjacentHTML("afterend", html);
+                wire();
+              }, 150);
+            }
+          });
+        }
+        return close;
+      }
+
+      function wire() {
+        for (const btn of document.querySelectorAll('button[aria-haspopup="listbox"]')) {
+          if (btn.dataset.wired) continue;
+          btn.dataset.wired = "1";
+          let close = null;
+          btn.addEventListener("click", () => {
+            if (btn.getAttribute("aria-expanded") === "true" && close) return close();
+            close = popup(btn);
+          });
+          btn.addEventListener("keydown", (e) => e.key === "Escape" && close?.());
+        }
+        for (const input of document.querySelectorAll("#questions input")) {
+          if (input.dataset.wired) continue;
+          input.dataset.wired = "1";
+          input.addEventListener("input", () => (data[input.id] = input.value));
+        }
+      }
+      document.addEventListener("click", (e) => {
+        if (e.target.closest?.('button[aria-haspopup], .pop')) return;
+        for (const p of document.querySelectorAll(".pop")) {
+          p.remove();
+          open--;
+        }
+        for (const b of document.querySelectorAll('button[aria-expanded="true"]')) b.setAttribute("aria-expanded", "false");
+      }, true);
+
+      box.innerHTML = list("workedHere", "Have you ever worked for Northwind Labs?") + list("authorized", "Are you legally authorized to work in the United States?");
+      wire();
+
+      // ?twoSteps: the next step at the same address, as many boxes as this one.
+      document.getElementById("next").addEventListener("click", () => {
+        if (!params.has("twoSteps")) return;
+        document.querySelector('[data-automation-id="progressBarActiveStep"]').textContent = "Voluntary Disclosures";
+        document.getElementById("step-title").textContent = "Voluntary Disclosures";
+        box.innerHTML = list("veteran", "Please select your veteran status") + list("hearAbout", "Which shift do you prefer?");
+        wire();
+      });
+    </script>
+  </body>
+</html>

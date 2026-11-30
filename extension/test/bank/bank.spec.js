@@ -6,7 +6,7 @@
 //   save pages: the real extractor (extractJob) reads the page; title,
 //               company, link, place, remote (and the description's shape)
 //               are scored right / wrong / empty.
-//   fill pages: the real fill engine (scan → resolve → write) fills the step
+//   fill pages: the real fill engine (sections, then scan → resolve → write) fills the step
 //               with the invented applicant (profile-alex.json); each box is
 //               scored right / wrong / empty by what the page then holds (the
 //               engine's own reader), else what the engine says it put there.
@@ -24,6 +24,7 @@ import { profileValues } from "../../src/autofill/classify/profileKeys.js";
 import { collectFields } from "../../src/autofill/scan.js";
 import { resolve } from "../../src/autofill/resolve.js";
 import { createSession } from "../../src/autofill/session.js";
+import { fillSections } from "../../src/autofill/sections/index.js";
 import { readField } from "../../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -140,7 +141,11 @@ async function scoreFill(a) {
   vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "Date", "performance"] });
   try {
     let done = false;
-    session.fillKnown(copy).finally(() => (done = true));
+    // As a press does (autofill.entry.js): the résumé sections, then the rest.
+    (async () => {
+      await fillSections(doc, copy, { session, auto: false, userEdited: () => false });
+      await session.fillKnown(copy);
+    })().finally(() => (done = true));
     // A fill still waiting after two minutes of page time is scored as it stands.
     for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
   } finally {

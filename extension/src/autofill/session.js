@@ -196,7 +196,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files"]);
+const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry"]);
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
@@ -607,11 +607,12 @@ export function createSession(deps) {
       await fillBox(field);
     }
     // Boxes the page shows or switches on while it's filled (Dayforce's
-    // State list once the Country is chosen, spec 041): a second look, twice
+    // State list once the Country is chosen, spec 041; a Workday question that
+    // shows the next one, spec 044): another look while new ones appear, six
     // at most, in the page's order — only while it's still this step (the
     // next one, drawn in place, gets its own fill).
     const sameStep = () => list.filter((f) => f.el.isConnected).length >= list.length * 0.8;
-    for (let pass = 0; pass < 2; pass++) {
+    for (let pass = 0; pass < 6; pass++) {
       await sleep(PASS_MS);
       if (!sameStep()) break;
       const all = scan();

@@ -3,7 +3,8 @@
 // job and school blocks are added here (sections/generic.js) and filled by
 // the general engine. Data: the CHOSEN résumé's details and the profile's
 // languages. No AI anywhere.
-import { addRows } from "./generic.js";
+import { addRows, fillLinks, linksOf } from "./generic.js";
+import { checkOracleTiles, isOracleTiles } from "./oracle.js";
 import { normalizeQuestion } from "../classify/answers.js";
 import { questionFor, sectionHeading } from "../scan.js";
 import { shownValue } from "../widgets.js";
@@ -73,6 +74,11 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait 
   // Workday's rows are its own; anywhere else the general engine fills the
   // blocks once they're there.
   if (isWorkdaySections(doc)) return (await fillWorkday(doc, data, ctx)).filled;
+  // Oracle's cards from its own résumé reading: the wrong ones are listed (spec 044).
+  if (isOracleTiles(doc)) {
+    ctx.scan();
+    checkOracleTiles(doc, data, ctx);
+  }
   await addRows(data, ctx);
-  return 0;
+  return fillLinks(ctx.scan(), linksOf(copy), ctx);
 }

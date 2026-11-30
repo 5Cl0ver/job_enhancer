@@ -55,7 +55,7 @@
       "wrong": 0
     },
     "icims": {
-      "right": 23,
+      "right": 33,
       "wrong": 4
     },
     "lever": {
@@ -63,15 +63,15 @@
       "wrong": 0
     },
     "oracle": {
-      "right": 14,
-      "wrong": 1
+      "right": 16,
+      "wrong": 0
     },
     "smartrecruiters": {
       "right": 0,
       "wrong": 0
     },
     "taleo": {
-      "right": 8,
+      "right": 10,
       "wrong": 2
     }
   }

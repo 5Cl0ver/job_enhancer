@@ -280,8 +280,39 @@ async function fillWebsite(ctx, row, url, n) {
   return text(ctx, input, url, `Websites ${n} · URL`);
 }
 
-async function fillCertification(ctx, row, name, n) {
-  return promptOrText(ctx, row.querySelector(FF("certification")) || row.querySelector(FF("certificationName")), name, `Certifications ${n} · Certification`);
+async function fillCertification(ctx, row, cert, n) {
+  return promptOrText(ctx, row.querySelector(FF("certification")) || row.querySelector(FF("certificationName")), certName(cert), `Certifications ${n} · Certification`);
+}
+
+/** A certification's name ("CompTIA A+", or {name: "CompTIA A+", year}). */
+const certName = (c) => String((typeof c === "string" ? c : c?.name) || "").trim();
+
+/** Does an entry hold anything to put in a row? (A nameless one never gets a row.) */
+function hasData(kind, e) {
+  if (kind === "certifications") return !!certName(e);
+  if (kind === "websites") return !!String(e || "").trim();
+  if (kind === "languages") return !!e?.language;
+  if (kind === "education") return !!(e?.school || e?.degree || e?.field_of_study);
+  return !!(e?.title || e?.company);
+}
+
+/** Does a row hold nothing at all (no text, no chip, no choice, no tick)? */
+export function rowEmpty(row) {
+  if (row.querySelector('[data-automation-id="selectedItem"]')) return false;
+  for (const el of row.querySelectorAll("input:not([type=hidden]), textarea")) {
+    if (el.type === "checkbox" || el.type === "radio" ? el.checked : (el.value || "").trim()) return false;
+  }
+  return [...row.querySelectorAll(LISTBOX)].every((b) => !readField({ el: b, kind: "combobox" }).trim());
+}
+
+const DELETE_ROW = '[data-automation-id="panel-set-delete-button"], button[aria-label^="Delete" i], button[aria-label^="Remove" i]';
+
+/** Take back a row Job Catcher added that stayed empty (its own Delete button). */
+async function dropRow(ctx, row) {
+  const del = [...row.querySelectorAll(DELETE_ROW)].find((b) => b.closest(ROW) === row) || [...row.querySelectorAll("button")].find((b) => /^(delete|remove)\b/i.test(textOf(b)));
+  if (!del) return false;
+  pointerClick(del);
+  return waitFor(() => !row.isConnected, ctx, 1500);
 }
 
 const FILL = { work: fillWork, education: fillEducation, languages: fillLanguage, websites: fillWebsite, certifications: fillCertification };
@@ -305,25 +336,45 @@ export async function fillWorkday(doc, data, ctx) {
   let filled = 0;
   const details = [];
   for (const kind of ["work", "education", "languages", "websites", "certifications"]) {
-    const entries = (data[kind] || []).slice(0, 10);
+    const entries = (data[kind] || []).filter((e) => hasData(kind, e)).slice(0, 10);
     let sec = workdaySections(doc).get(kind);
     if (!sec || !entries.length) continue;
-    // One row per entry, with the section's own Add button. A new step filled
-    // by itself (Super autofill) never re-adds rows already added once.
-    let guard = 0;
-    while (sec.rows.length < entries.length && sec.add && guard++ < 10 && !(ctx.auto && ctx.addedBefore?.(kind))) {
-      const before = sec.rows.length;
-      pointerClick(sec.add);
-      if (!(await waitFor(() => (workdaySections(doc).get(kind)?.rows.length || 0) > before, ctx))) break;
-      sec = workdaySections(doc).get(kind);
-    }
-    if (guard) ctx.added?.(kind);
-    for (let i = 0; i < sec.rows.length && i < entries.length; i++) {
-      if (await FILL[kind](ctx, sec.rows[i], entries[i], i + 1)) {
-        filled++;
-        details.push({ kind, row: i + 1 });
+    // One row per entry, added with the section's own Add button only when
+    // the entry needs it, and filled before the next (spec 044). A row Job
+    // Catcher added that nothing went into (a certification the site doesn't
+    // offer) is taken back — never an empty row left behind — or, when it
+    // can't be, used for the next entry. A new step filled by itself (Super
+    // autofill) never re-adds rows already added once.
+    const mayAdd = !(ctx.auto && ctx.addedBefore?.(kind));
+    let added = false;
+    let at = 0; // the row the next entry goes in
+    let spare = -1; // a row Job Catcher added that's still empty
+    for (const e of entries) {
+      sec = workdaySections(doc).get(kind) || sec;
+      let row = sec.rows[at];
+      if (!row) {
+        if (!mayAdd || !sec.add) break;
+        const before = sec.rows.length;
+        pointerClick(sec.add);
+        if (!(await waitFor(() => (workdaySections(doc).get(kind)?.rows.length || 0) > before, ctx))) break;
+        sec = workdaySections(doc).get(kind);
+        row = sec.rows[at];
+        added = true;
+        spare = at;
       }
+      if (await FILL[kind](ctx, row, e, at + 1)) {
+        filled++;
+        details.push({ kind, row: at + 1 });
+        at++;
+        continue;
+      }
+      if (at === spare && rowEmpty(row)) {
+        if (await dropRow(ctx, row)) spare = -1;
+        continue; // the next entry gets this place
+      }
+      at++;
     }
+    if (added) ctx.added?.(kind);
   }
   // Skills: a search prompt, one skill at a time, each the site's own entry
   // only, ~30 s for the box; the ones it doesn't offer are listed (spec 037).

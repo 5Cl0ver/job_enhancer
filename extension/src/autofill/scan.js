@@ -101,6 +101,13 @@ export function questionFor(el) {
   if (el.id) {
     const label = root.querySelector?.(`label[for="${esc(el.id)}"]`);
     const t = label && textOf(label);
+    // A label that names the whole group the box is in (Oracle's "Phone
+    // Number" over its Country code + number pair, spec 044): the box's own
+    // name says which part it is.
+    if (t && label.id && el.closest?.(`[aria-labelledby~="${esc(label.id)}"]`)) {
+      const own = byIds(root, el.getAttribute?.("aria-labelledby"), el) || clean(el.getAttribute?.("aria-label"));
+      if (own) return own;
+    }
     if (t) return t;
   }
   const wrap = el.closest?.("label");
@@ -362,6 +369,29 @@ export function uploadZone(el, visible = isVisible) {
   return null;
 }
 
+const SWITCH_WORDS = /\b(select|choose|upload|attach)\b.*\b(files?|r[ée]sum[ée]|cv)\b/i;
+const NOT_SWITCH = /indeed|linked\s?in|seek|import|profile data|do not|don't|later|without/i;
+
+/**
+ * The choice that switches a disabled upload box on (Taleo's "Select the
+ * resume file to upload" radio, spec 044): a radio near the box, named for
+ * uploading a file — never an import from another site, never "don't upload".
+ */
+export function uploadSwitch(input) {
+  let node = input.parentElement;
+  for (let depth = 0; node && depth < 4; depth++, node = node.parentElement) {
+    if (node.querySelectorAll("input[type=file]").length > 1) break;
+    const radios = [...node.querySelectorAll('input[type="radio"]')].filter((r) => !r.disabled);
+    const named = radios.filter((r) => {
+      const t = [labelForOption(r), r.getAttribute("title") || ""].join(" ");
+      return SWITCH_WORDS.test(t) && !NOT_SWITCH.test(t);
+    });
+    if (named.length === 1) return named[0];
+    if (radios.length) break;
+  }
+  return null;
+}
+
 /**
  * The text around an upload box that says what it's for, from the smallest
  * part of the page (up to 8 levels up) that holds this upload alone and has
@@ -412,9 +442,21 @@ export function collectFields(root, opts = {}) {
     required: isRequired(el),
   });
 
+  // An upload box switched off until its "upload a résumé" choice is picked
+  // (Taleo, spec 044): the box is listed, and writing it picks the choice
+  // first (widgets.js); the choice itself is part of the box, not a question.
+  const switches = new Map();
+  for (const el of els) {
+    if (el.tagName !== "INPUT" || el.type !== "file" || !el.disabled) continue;
+    const sw = uploadSwitch(el);
+    if (sw) switches.set(el, sw);
+  }
+  const switchOf = new Set(switches.values());
+
   for (const el of els) {
     const tag = el.tagName;
-    if (el.disabled || el.getAttribute?.("aria-disabled") === "true") continue;
+    if (switchOf.has(el)) continue;
+    if ((el.disabled && !switches.has(el)) || el.getAttribute?.("aria-disabled") === "true") continue;
 
     if (tag === "INPUT") {
       const type = (el.getAttribute("type") || "text").toLowerCase();
@@ -447,6 +489,7 @@ export function collectFields(root, opts = {}) {
           el,
           mark: zone || el,
           zone,
+          ...(switches.has(el) ? { switchOn: switches.get(el) } : {}),
           question: questionFor(el),
           hints: {
             ...hintsOf(el),
@@ -457,7 +500,7 @@ export function collectFields(root, opts = {}) {
         });
         continue;
       }
-      if (!visible(el) || el.readOnly) continue;
+      if (!visible(el) || el.readOnly || inStandInList(el)) continue;
       // Workday's search prompt (a multiselect: "How Did You Hear About
       // Us?", spec 036): what counts is the pills it adds, never the text
       // typed in its search box (Workday clears that on blur).
@@ -477,7 +520,7 @@ export function collectFields(root, opts = {}) {
       continue;
     }
     if (tag === "SELECT") {
-      if (!visible(el)) continue;
+      if (!visible(el) || standIn(el)) continue;
       const options = [...el.options].map((o) => ({ el: o, label: clean(o.textContent), value: o.value }));
       add({ id: fieldId(el), kind: "select", el, mark: el, options, question: questionFor(el), hints: hintsOf(el) });
       continue;
@@ -542,6 +585,31 @@ export function collectFields(root, opts = {}) {
   // Page order (groups were added last).
   const order = new Map(els.map((el, i) => [el, i]));
   return fields.sort((a, b) => (order.get(a.el) ?? 0) - (order.get(b.el) ?? 0));
+}
+
+// A list drawn over a hidden <select> (iCIMS: select.dropdown-hide, then
+// a[role=combobox] "…_icimsDropdown" and its pop-up with a search box): the
+// drawn list is the box a person uses, and the one filled (spec 044).
+const HIDDEN_CLASS = /(^|\s)(dropdown-hide|hidden|sr-only|visually-hidden|d-none)(\s|$)/;
+const DRAWN = '[role=combobox]:not(input):not(select), button[aria-haspopup="listbox"]';
+
+/** The drawn list standing in for this hidden-by-class <select>, if any. */
+export function standIn(select) {
+  if (!HIDDEN_CLASS.test(select.getAttribute?.("class") || "")) return null;
+  const kids = [...(select.parentElement?.children || [])];
+  const next = kids[kids.indexOf(select) + 1];
+  if (next?.matches?.(DRAWN)) return next;
+  return (select.id && select.parentElement?.querySelector?.(`[id^="${esc(select.id)}"]:is(${DRAWN})`)) || null;
+}
+
+/** A drawn list's own search box, inside its pop-up (iCIMS's "— Type to Search —"): part of that list. */
+function inStandInList(el) {
+  for (let n = el.parentElement, hop = 0; n && hop < 3; n = n.parentElement, hop++) {
+    const kids = [...(n.parentElement?.children || [])];
+    const at = kids.indexOf(n);
+    if (at >= 2 && kids[at - 1].matches?.(DRAWN) && kids[at - 2].tagName === "SELECT") return true;
+  }
+  return false;
 }
 
 const PHONEISH = /\btel\b|phone|mobile|\bcell\b/i;
@@ -630,8 +698,18 @@ export function comboBox(el) {
 
 function comboQuestion(el) {
   // Workday: the field's legend / label sits on the formField wrapper.
-  const field = el.closest?.("[data-automation-id^=formField], fieldset");
-  const legend = field?.querySelector?.("legend, label");
+  const ff = el.closest?.("[data-automation-id^=formField]");
+  const own = ff?.querySelector?.("legend, label");
+  if (own && textOf(own)) return textOf(own);
+  // A name of its own (iCIMS: aria-label="School") before the legend of the
+  // group around it ("Education (1)", spec 044): a group holds many boxes.
+  const root = el.getRootNode?.() || el.ownerDocument;
+  const named =
+    (el.id && textOf(root.querySelector?.(`label[for="${esc(el.id)}"]`) || el.ownerDocument.createElement("i"))) ||
+    byIds(root, el.getAttribute?.("aria-labelledby"), el) ||
+    clean(el.getAttribute?.("aria-label"));
+  if (named && !/^(select|choose|open|toggle|clear)\b/i.test(named)) return named;
+  const legend = el.closest?.("fieldset")?.querySelector?.("legend, label");
   return (legend && textOf(legend)) || questionFor(el);
 }
 
@@ -668,9 +746,24 @@ export function isSignupPage(fields) {
   const creating =
     passwordCount(doc) >= 2 || [...doc.querySelectorAll("h1, h2, h3, [role=heading]")].some((n) => CREATING.test(n.textContent || ""));
   if (!creating) return false;
-  return fields.some(
-    (f) => f.kind === "text" && (f.hints?.type === "email" || /\bemail\b/i.test(f.hints?.autocomplete || "") || EMAILISH.test(f.question || "")),
-  );
+  return fields.some(emailBoxField);
+}
+
+const ALERT_WORDS = /job alerts?|subscribe|newsletter|sign[\s-]?up|notify me|talent (community|network)/i;
+
+/** Job-alert / newsletter wording around a box: its form, else a few levels up. */
+function nearSignup(el) {
+  let node = el.closest?.("form");
+  if (!node) {
+    node = el.parentElement;
+    for (let i = 0; node?.parentElement && i < 3; i++) node = node.parentElement;
+  }
+  return ALERT_WORDS.test(node ? textOf(node, 600) : "");
+}
+
+/** A box for an email address. */
+function emailBoxField(f) {
+  return f.kind === "text" && (f.hints?.type === "email" || /\bemail\b/i.test(f.hints?.autocomplete || "") || EMAILISH.test(f.question || ""));
 }
 
 /** Does this page look like a job application (not a sign-in, a search, or a
@@ -705,6 +798,12 @@ export function hasFormHere(fields, { isApplication }) {
   if (passwordShown(root)) return fields.length >= 6 || isSignupPage(fields);
   if (fields.length >= 3) return true;
   if (fields.filter((f) => PERSON_AUTOCOMPLETE.test(f.hints?.autocomplete || "")).length >= 2) return true;
-  if (fields.length >= 2 && applicantHost(root.defaultView?.location?.href || "")) return true;
+  const onSystem = applicantHost(root.defaultView?.location?.href || "");
+  if (fields.length >= 2 && onSystem) return true;
+  // iCIMS's "Enter Your Information" login step: one email box and nothing
+  // else is a form to fill (spec 044) — never a job-alert or newsletter
+  // sign-up. It's offered for a press only: it never counts as an
+  // application, so a step filled by itself (keep filling) never fills it.
+  if (onSystem?.name === "iCIMS" && fields.length === 1 && emailBoxField(fields[0]) && !nearSignup(fields[0].el)) return true;
   return isApplication();
 }
