@@ -313,6 +313,14 @@ export async function startFakeApi() {
       state.jobsVersion++;
       return { body: { resume_id: resumeId, filename: state.resumes[resumeId].filename } };
     },
+    "PATCH /v1/saved-jobs/:id/listing": (b, req) => {
+      const id = decodeURIComponent(req.url.split("/")[3]);
+      const job = state.jobs.find((j) => j.id === id);
+      if (!job) return { status: 404, body: { detail: "Not found" } };
+      Object.assign(job, b);
+      state.jobsVersion++;
+      return { body: job };
+    },
     "PUT /v1/saved-jobs/:id/resume": (b, req) => {
       const id = decodeURIComponent(req.url.split("/")[3]);
       state.jobResumes[id] = b?.resume_id || (b?.usual ? "usual" : null);
@@ -467,6 +475,7 @@ export async function startFakeApi() {
     if (/^GET \/v1\/autofill\/resumes\/[^/]+\/file$/.test(key)) key = "GET /v1/autofill/resumes/:id/file";
     if (/^GET \/v1\/autofill\/resumes\/[^/]+\/details$/.test(key)) key = "GET /v1/autofill/resumes/:id/details";
     if (/^PUT \/v1\/saved-jobs\/[^/]+\/resume$/.test(key)) key = "PUT /v1/saved-jobs/:id/resume";
+    if (/^PATCH \/v1\/saved-jobs\/[^/]+\/listing$/.test(key)) key = "PATCH /v1/saved-jobs/:id/listing";
     if (/^POST \/v1\/saved-jobs\/[^/]+\/cover-letter\/write$/.test(key)) key = "POST /v1/saved-jobs/:id/cover-letter/write";
     if (/^POST \/v1\/saved-jobs\/[^/]+\/resume\/document$/.test(key)) key = "POST /v1/saved-jobs/:id/resume/document";
     if (/^GET \/v1\/autofill\/cover-letters\/[^/]+$/.test(key)) key = "GET /v1/autofill/cover-letters/:id";

@@ -118,7 +118,12 @@ export function extractJob(doc, url, depth = 0) {
     // Workday's job data names a payroll entity ("2100 Acme USA"), not the employer.
     if (isWorkday(url)) jsonld.company = workdayCompany(jsonld.company, url);
     // iCIMS: its job data's own address carries the frame's switches.
-    if (isIcims(host)) jsonld.url = icimsUrl(url);
+    // Its place beats the header's "Location" field, which some districts use
+    // for a department ("CUSTODIAL SERVICES").
+    if (isIcims(host)) {
+      jsonld.url = icimsUrl(url);
+      if (jsonld.location && ownData) ownData.location = "";
+    }
     candidates.push({ via: "jsonld", data: jsonld });
   }
 

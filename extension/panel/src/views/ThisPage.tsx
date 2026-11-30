@@ -331,6 +331,7 @@ function SaveJob({
   const [note, setNote] = React.useState<{ tone: "info" | "success" | "warning" | "error"; text: string } | null>(null);
   const [open, setOpen] = React.useState(!compact);
   const [savedLink, setSavedLink] = React.useState<string | null>(null);
+  const [savedCard, setSavedCard] = React.useState<SavedDetails | null>(null);
 
   const dup = draft ? findDuplicate(draft, saved.jobs) : null;
 
@@ -374,6 +375,7 @@ function SaveJob({
       return;
     }
     setSavedLink(null);
+    setSavedCard(null);
     const num = (v: string) => {
       const n = Number(v);
       return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
@@ -405,7 +407,18 @@ function SaveJob({
       if (listing && appUrl()) setSavedLink(`${appUrl()}/jobs/${encodeURIComponent(String(listing))}`);
       // The job saved from this page belongs to it, even when the server
       // handed back one saved before from another address.
-      if (res?.ok && res.saved?.id) await onSaved(String(res.saved.id));
+      if (res?.ok && res.saved?.id) {
+        // Check the details AFTER the save (spec 044): each one a tap to fix.
+        const pay = [num(draft.salary_min), num(draft.salary_max)].filter(Boolean).map((n) => `$${Number(n).toLocaleString("en-US")}`).join(" – ");
+        setSavedCard({
+          id: String(res.saved.id),
+          title: draft.title.trim(),
+          company: draft.company.trim(),
+          location: draft.location.trim(),
+          pay: pay ? `${pay}${draft.salary_period === "hourly" ? " an hour" : draft.salary_period === "yearly" ? " a year" : ""}` : "",
+        });
+        await onSaved(String(res.saved.id));
+      }
       reloadSaved();
     } else if (res?.error === "NOT_SIGNED_IN") {
       signedOut();
@@ -501,13 +514,108 @@ function SaveJob({
       )}
 
       {note && <Alert tone={note.tone}>{note.text}</Alert>}
-      {savedLink && (
+      {savedCard && <SavedCard job={savedCard} link={savedLink} onChange={setSavedCard} />}
+      {savedLink && !savedCard && (
         <Button variant="link" size="sm" className="self-start" onClick={() => chrome.tabs.create({ url: savedLink }).catch(() => {})}>
           <ExternalLink />
           Open it in My Jobs
         </Button>
       )}
     </Card>
+  );
+}
+
+interface SavedDetails {
+  id: string;
+  title: string;
+  company: string;
+  location: string;
+  pay: string;
+}
+
+/**
+ * What was just saved (spec 044): title, company, place and pay in a compact
+ * card, each fixed in one tap (pay in the app, where the job opens). Fixes
+ * change only this user's saved job.
+ */
+function SavedCard({ job, link, onChange }: { job: SavedDetails; link: string | null; onChange: (j: SavedDetails) => void }) {
+  const { reloadSaved, signedOut } = usePanel();
+  const [editing, setEditing] = React.useState<"title" | "company" | "location" | null>(null);
+  const [value, setValue] = React.useState("");
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  const open = () => link && chrome.tabs.create({ url: link }).catch(() => {});
+
+  async function fix() {
+    if (!editing) return;
+    const v = value.trim();
+    if (!v || v === job[editing]) return setEditing(null);
+    setBusy(true);
+    setError("");
+    const res = await send({ type: "fixSavedJob", id: job.id, patch: { [editing]: v } });
+    setBusy(false);
+    if (res?.ok) {
+      onChange({ ...job, [editing]: v });
+      setEditing(null);
+      reloadSaved();
+    } else if (res?.error === "NOT_SIGNED_IN") signedOut();
+    else setError(res?.error || "Couldn't save that. Try again.");
+  }
+
+  const rows: Array<{ key: "title" | "company" | "location" | "pay"; label: string; value: string }> = [
+    { key: "title", label: "Title", value: job.title },
+    { key: "company", label: "Company", value: job.company },
+    { key: "location", label: "Place", value: job.location },
+    { key: "pay", label: "Pay", value: job.pay },
+  ];
+  return (
+    <div className="flex flex-col gap-1 rounded-lg p-2 ring-1 ring-foreground/10" data-testid="saved-card">
+      <Muted>Wrong? Tap a detail to fix it.</Muted>
+      <dl className="flex flex-col">
+        {rows.map((r) => (
+          <div key={r.key} className="flex min-h-8 items-center gap-2">
+            <dt className="w-16 shrink-0 text-xs text-muted-foreground">{r.label}</dt>
+            <dd className="min-w-0 flex-1">
+              {editing === r.key ? (
+                <form
+                  className="flex gap-1"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    void fix();
+                  }}
+                >
+                  <Input aria-label={r.label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="h-7" />
+                  <Button type="submit" size="sm" busy={busy}>
+                    Save
+                  </Button>
+                </form>
+              ) : (
+                <button
+                  type="button"
+                  className="w-full cursor-pointer truncate rounded px-1 py-0.5 text-left text-sm hover:bg-muted"
+                  aria-label={`Fix ${r.label.toLowerCase()}: ${r.value || "not set"}`}
+                  onClick={() => {
+                    if (r.key === "pay") return void open();
+                    setValue(r.value);
+                    setError("");
+                    setEditing(r.key);
+                  }}
+                >
+                  {r.value || <span className="text-muted-foreground">Add</span>}
+                </button>
+              )}
+            </dd>
+          </div>
+        ))}
+      </dl>
+      {error && <Alert tone="error">{error}</Alert>}
+      {link && (
+        <Button variant="link" size="sm" className="self-start" onClick={open}>
+          <ExternalLink />
+          Open it in My Jobs
+        </Button>
+      )}
+    </div>
   );
 }
 

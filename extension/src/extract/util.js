@@ -301,7 +301,10 @@ const BOARD_TAIL = /\s*[-–—|·]\s*(indeed(\.com)?|linkedin|ziprecruiter|glas
 // "Systems Engineer - Clackamas, OR 97015" / "… - Remote": the tab title's place.
 const PLACE_TAIL = /\s+[-–—|]\s+([Rr]emote|[A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3},\s*[A-Z]{2}(?:\s+\d{5})?)\s*$/;
 // The expand/collapse buttons' own words that land at the end of a description.
-const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all)\s*$/i;
+const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all|expand|collapse|[A-Za-z])\s*$/i;
+// After the last sentence: a collapsed button's word ("… today. Expand") or
+// the one letter left of it ("… today. E", spec 044).
+const BUTTON_AFTER_SENTENCE = /([.!?:)"”])\s*(?:(?:see|show|read|view)\s+(?:more|less)|expand|collapse|[A-Za-z])\s*$/i;
 const BUTTON_TAIL = /\s*(?:…|\.\.\.)\s*(?:see |show |read )?more\s*$/i;
 
 /** A board's name, or nothing that could be a company. */
@@ -327,7 +330,7 @@ export function cleanDescription(s) {
   // Escaped line breaks a site's data left in ("\nWhat You'll Do") are real ones.
   const lines = cleanMultiline(asText(s).replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
   while (lines.length && BUTTON_LINE.test(lines[lines.length - 1].trim())) lines.pop();
-  if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "");
+  if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "").replace(BUTTON_AFTER_SENTENCE, "$1");
   return cleanMultiline(lines.join("\n"));
 }
 
@@ -336,11 +339,24 @@ function siteless(company) {
   return clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, "");
 }
 
+/**
+ * A place as a person writes it (spec 044): a label glued on by the page
+ * ("LocationsUS-OR-Maplewood") comes off, and an applicant system's code
+ * ("US-OR-Maplewood") reads "Maplewood, OR, US".
+ */
+export function cleanLocation(s) {
+  let t = clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, "");
+  const code = /^([A-Z]{2,3})-([A-Z]{2,3})-([A-Za-z][\w .'-]*)$/.exec(t);
+  if (code) t = `${code[3].replace(/-/g, " ").trim()}, ${code[2]}, ${code[1]}`;
+  return t;
+}
+
 /** The same tidy-up on a whole job, for readers outside mergeJob (the panel). */
 export function tidyJob(job) {
   if (!job) return job;
   const out = { ...job };
   out.title = cleanTitle(out.title);
+  out.location = cleanLocation(out.location);
   if (isBoardName(out.company)) out.company = "";
   out.company = siteless(out.company);
   out.description = cleanDescription(out.description);
@@ -365,6 +381,7 @@ export function mergeJob(candidates, url) {
     for (const c of candidates) {
       let v = clean(c.data?.[field]);
       if (field === "company") v = TRUSTED.has(c.via) ? v : isBoardName(v) ? "" : siteless(v);
+      if (field === "location") v = cleanLocation(v);
       if (field === "title") {
         v = cleanTitle(v);
         if (v && out.company && v.toLowerCase() === out.company.toLowerCase()) {

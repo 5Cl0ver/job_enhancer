@@ -124,6 +124,14 @@ test("save a posting in one press, then open it in My Jobs (spec 044)", async ()
   });
   expect(body.location).toMatch(/Harborview/);
   expect(body.description).toMatch(/repair lab equipment/);
+  // Checked after, not before: each detail is one tap to fix.
+  const card = panel.getByTestId("saved-card");
+  await expect(card.getByRole("button", { name: /^Fix pay: \$52,000 – \$64,000/ })).toBeVisible();
+  await card.getByRole("button", { name: "Fix company: Tidewell Labs" }).click();
+  await card.getByLabel("Company").fill("Tidewell Labs West");
+  await card.getByRole("button", { name: "Save" }).click();
+  await expect(card.getByRole("button", { name: "Fix company: Tidewell Labs West" })).toBeVisible();
+  expect(api.calls().filter((c) => c.path.endsWith("/listing")).map((c) => c.body)).toEqual([{ company: "Tidewell Labs West" }]);
   const opened = ext.context.waitForEvent("page");
   await panel.getByRole("button", { name: "Open it in My Jobs" }).click();
   const appTab = await opened;

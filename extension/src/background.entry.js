@@ -420,6 +420,26 @@ async function backfillJob(job) {
   return res.json();
 }
 
+// A detail the panel's saved card fixes in one tap (spec 044): this user's
+// saved job only (title, company, place), never the shared listing.
+async function fixSavedJob(id, patch) {
+  const token = await getValidToken();
+  if (!token) return { ok: false, error: "NOT_SIGNED_IN" };
+  const body = {};
+  for (const k of ["title", "company", "location"]) {
+    const v = typeof patch?.[k] === "string" ? patch[k].trim() : "";
+    if (v) body[k] = v;
+  }
+  if (!id || !Object.keys(body).length) return { ok: false, error: "Nothing to change" };
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(id)}/listing`, {
+    method: "PATCH",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  }).catch(() => null);
+  if (!res?.ok) return { ok: false, error: "Couldn't save that. Try again." };
+  return { ok: true, job: await res.json().catch(() => null) };
+}
+
 // Is this job already in the user's tracker? Lets the on-page button show an
 // "already saved" state before the user clicks. Returns { saved } or, if not
 // signed in, { saved:false, signedIn:false } (a non-error — the page still loads).
@@ -1799,6 +1819,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await autoSaveProfile(sender.tab.id, msg.fields || {});
         }
         sendResponse({ ok: true });
+      } else if (msg.type === "fixSavedJob") {
+        sendResponse(await fixSavedJob(msg.id, msg.patch));
       } else if (msg.type === "editSavedAnswer") {
         const out = await saveCustomAnswers([{ question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) }]);
         if (!out.error) {

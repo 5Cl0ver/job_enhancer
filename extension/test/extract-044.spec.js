@@ -3,7 +3,7 @@
 // on real saved pages). Invented companies only.
 import { describe, expect, it } from "vitest";
 import { extractJob } from "../src/extract/index.js";
-import { cleanDescription, companyFromSiteName, nameAround } from "../src/extract/util.js";
+import { cleanDescription, cleanLocation, companyFromSiteName, nameAround } from "../src/extract/util.js";
 import { workdayCompany } from "../src/extract/workday.js";
 
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
@@ -65,7 +65,22 @@ describe("iCIMS: the job is in a frame", () => {
   });
 });
 
+describe("places", () => {
+  it("a glued label comes off and a system's code reads as a place", () => {
+    expect(cleanLocation("LocationsUS-OR-Maplewood")).toBe("Maplewood, OR, US");
+    expect(cleanLocation("Location: US-OR-Cedar-Falls")).toBe("Cedar Falls, OR, US");
+    expect(cleanLocation("Remote, United States")).toBe("Remote, United States");
+  });
+});
+
 describe("descriptions", () => {
+  it("a collapsed button's word or last letter is dropped, a real ending kept", () => {
+    expect(cleanDescription("Help us grow. Apply today. E")).toBe("Help us grow. Apply today.");
+    expect(cleanDescription("Apply today.\nExpand")).toBe("Apply today.");
+    expect(cleanDescription("Apply today. Show more")).toBe("Apply today.");
+    expect(cleanDescription("You will own Plan B")).toBe("You will own Plan B");
+  });
+
   it("escaped line breaks become real ones", () => {
     expect(cleanDescription("\\nWhat You'll Do\\nBuild things")).toBe("What You'll Do\nBuild things");
   });

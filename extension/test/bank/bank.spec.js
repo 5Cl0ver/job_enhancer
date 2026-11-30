@@ -64,8 +64,12 @@ function scoreSave(a) {
   // The description's shape: no escaped line breaks, no words run together across blocks.
   const desc = String(job.description || "");
   const flat = norm(desc);
-  const clean = !/\\n|\\t/.test(desc) && (a.description_has || []).every((s) => flat.includes(norm(s)));
-  add("description", clean ? "right" : "wrong", desc.slice(0, 80), a.description_has || "clean");
+  // …and nothing after its last sentence (a collapsed button's word or letter).
+  const clean =
+    !/\\n|\\t/.test(desc) &&
+    (a.description_has || []).every((s) => flat.includes(norm(s))) &&
+    (!a.description_ends || flat.endsWith(norm(a.description_ends)));
+  add("description", clean ? "right" : "wrong", desc.slice(-80), a.description_ends || a.description_has || "clean");
   return rows;
 }
 

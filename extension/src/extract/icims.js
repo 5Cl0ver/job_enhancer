@@ -4,7 +4,7 @@
 // <city> | Careers", which is never read as the job. The frame's job data
 // names the company and place; its JSON-LD title can be "UNAVAILABLE", so the
 // title is the posting's own heading. PURE (DOM only).
-import { blockText, textFrom } from "./util.js";
+import { blockText, clean, cleanLocation, textFrom } from "./util.js";
 
 export const isIcims = (host) => /(^|\.)icims\.com$/i.test(host);
 
@@ -28,9 +28,23 @@ export function extractIcims(doc, url) {
   return {
     title,
     company: "",
-    location: "", // the frame's job data has it
+    // The job data has it; else the header's "Location(s)" field, its label
+    // read apart (glued, it saved as "LocationsUS-OR-Maplewood").
+    location: headerField(doc, /^(job )?locations?$/i),
     description: desc ? blockText(desc) : "",
     is_remote: /\bremote\b/i.test(title),
     url: icimsUrl(url),
   };
+}
+
+/** A posting header field's value by its label ("Locations" → "US-OR-Maplewood" → "Maplewood, OR, US"). */
+function headerField(doc, label) {
+  for (const el of doc.querySelectorAll(".iCIMS_JobHeaderTag, .iCIMS_JobHeaderGroup .header, .iCIMS_JobHeaderField")) {
+    const name = el.querySelector(".field-label, dt") || (el.matches("dt") ? el : null);
+    if (!name || !label.test(clean(name.textContent))) continue;
+    const value = el.querySelector("dd") || name.nextElementSibling;
+    const text = clean(value?.textContent || clean(el.textContent).slice(clean(name.textContent).length));
+    if (text) return cleanLocation(text);
+  }
+  return "";
 }
