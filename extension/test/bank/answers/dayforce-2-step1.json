@@ -1,0 +1,69 @@
+{
+  "kind": "fill",
+  "site": "dayforce",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Email Address",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Confirm Email Address",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "First Name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Middle Name",
+      "expect": "Jose"
+    },
+    {
+      "label": "Last Name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "LinkedIn Profile",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    },
+    {
+      "label": "Country dialing code",
+      "expect": "+1"
+    },
+    {
+      "label": "Mobile Phone Number",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Country",
+      "expect": "United States",
+      "nth": 0
+    },
+    {
+      "label": "State/Province",
+      "expect": "Oregon"
+    },
+    {
+      "label": "Address Line 1",
+      "expect": "4821 Cedar Hollow Rd"
+    },
+    {
+      "label": "Address Line 2",
+      "expect": "Apt 12B"
+    },
+    {
+      "label": "City",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "Zip / Postal Code",
+      "expect": "97999"
+    },
+    {
+      "label": "How did you hear about this job",
+      "expect": "LinkedIn"
+    }
+  ]
+}

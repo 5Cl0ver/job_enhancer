@@ -1,0 +1,49 @@
+{
+  "_note": "The invented test applicant the Tester Bot's answer key describes (names kept, every place, address and email invented). Fields the profile doesn't hold yet (middle/preferred name, how heard, start date, 18+, demographics) are here so the bank scores them as soon as filling reads them.",
+  "email": "alex.rivera@example.com",
+  "profile": {
+    "first_name": "Alejandro",
+    "middle_name": "Jose",
+    "last_name": "Rivera",
+    "preferred_name": "Alex",
+    "phone": "(503) 555-0142",
+    "phone_country": "US",
+    "address_line1": "4821 Cedar Hollow Rd",
+    "address_line2": "Apt 12B",
+    "city": "Maplewood",
+    "state": "OR",
+    "postal_code": "97999",
+    "country": "United States",
+    "linkedin_url": "https://www.linkedin.com/in/alex-rivera-example",
+    "github_url": null,
+    "portfolio_url": null,
+    "authorized_to_work": true,
+    "requires_sponsorship": false,
+    "willing_to_relocate": false,
+    "desired_salary": "65000",
+    "notice_period": "2 weeks",
+    "start_date": "2026-12-15",
+    "how_heard": "LinkedIn",
+    "over_18": true,
+    "gender": "Decline to answer",
+    "race": "Decline to answer",
+    "hispanic": "Decline to answer",
+    "veteran": "Decline to answer",
+    "disability": "Decline to answer"
+  },
+  "history": {
+    "work": [
+      { "title": "IT Support Specialist", "company": "Cedarline Tech Solutions", "location": "Maplewood, OR", "start_month": 3, "start_year": 2022, "end_month": null, "end_year": null, "current": true },
+      { "title": "Help Desk Technician", "company": "Willowmere Medical Group", "location": "Fernwick, OR", "start_month": 6, "start_year": 2019, "end_month": 2, "end_year": 2022, "current": false }
+    ],
+    "education": [
+      { "school": "Maplewood Community College", "degree": "Associate of Applied Science", "field_of_study": "Computer Information Systems", "start_month": 9, "start_year": 2016, "end_month": 6, "end_year": 2019 }
+    ],
+    "skills": ["Active Directory", "Windows 11", "macOS", "Microsoft 365", "Help desk ticketing", "TCP/IP", "PowerShell", "Hardware troubleshooting"],
+    "certifications": [
+      { "name": "CompTIA A+", "year": 2020 },
+      { "name": "CompTIA Network+", "year": 2021 }
+    ]
+  },
+  "answers": []
+}

@@ -1,0 +1,50 @@
+// iCIMS (*.icims.com, spec 044). The posting is drawn inside a frame from the
+// same site (…?in_iframe=1); the outer page holds only the careers shell and
+// a tab title like "Employment Services - <district> - <title> - <id> in
+// <city> | Careers", which is never read as the job. The frame's job data
+// names the company and place; its JSON-LD title can be "UNAVAILABLE", so the
+// title is the posting's own heading. PURE (DOM only).
+import { blockText, clean, cleanLocation, textFrom } from "./util.js";
+
+export const isIcims = (host) => /(^|\.)icims\.com$/i.test(host);
+
+/** The posting's page address, without the frame's own switches. */
+export function icimsUrl(url) {
+  try {
+    const u = new URL(url);
+    for (const k of ["in_iframe", "mobile", "needsRedirect", "width", "height", "bga", "jun1offset", "hashed"]) u.searchParams.delete(k);
+    u.hash = "";
+    return u.href.replace(/\?$/, "");
+  } catch {
+    return url;
+  }
+}
+
+/** The posting on an iCIMS page (the frame's document, or one that is the posting). */
+export function extractIcims(doc, url) {
+  const title = textFrom(doc, ["h1.iCIMS_Header", ".iCIMS_Header h1", ".iCIMS_JobHeaderGroup h1"]);
+  if (!title) return null;
+  const desc = doc.querySelector(".iCIMS_JobContent .iCIMS_InfoMsg_Job")?.parentElement || doc.querySelector(".iCIMS_JobContent");
+  return {
+    title,
+    company: "",
+    // The job data has it; else the header's "Location(s)" field, its label
+    // read apart (glued, it saved as "LocationsUS-OR-Maplewood").
+    location: headerField(doc, /^(job )?locations?$/i),
+    description: desc ? blockText(desc) : "",
+    is_remote: /\bremote\b/i.test(title),
+    url: icimsUrl(url),
+  };
+}
+
+/** A posting header field's value by its label ("Locations" → "US-OR-Maplewood" → "Maplewood, OR, US"). */
+function headerField(doc, label) {
+  for (const el of doc.querySelectorAll(".iCIMS_JobHeaderTag, .iCIMS_JobHeaderGroup .header, .iCIMS_JobHeaderField")) {
+    const name = el.querySelector(".field-label, dt") || (el.matches("dt") ? el : null);
+    if (!name || !label.test(clean(name.textContent))) continue;
+    const value = el.querySelector("dd") || name.nextElementSibling;
+    const text = clean(value?.textContent || clean(el.textContent).slice(clean(name.textContent).length));
+    if (text) return cleanLocation(text);
+  }
+  return "";
+}

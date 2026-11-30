@@ -1,0 +1,55 @@
+{
+  "kind": "fill",
+  "site": "oracle",
+  "step": 4,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Earliest Available Date Month",
+      "expect": [
+        "12",
+        "Dec"
+      ]
+    },
+    {
+      "label": "Earliest Available Date Day",
+      "expect": "15"
+    },
+    {
+      "label": "Earliest Available Date Year",
+      "expect": "2026"
+    },
+    {
+      "label": "Are you legally authorized to work",
+      "expect": "Yes"
+    },
+    {
+      "label": "I am Hispanic or Latino",
+      "expect": "leave"
+    },
+    {
+      "label": "Gender",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    },
+    {
+      "label": "Veteran Status",
+      "expect": [
+        "decline",
+        "don't wish",
+        "do not wish",
+        "not to disclose",
+        "prefer not"
+      ]
+    },
+    {
+      "label": "I agree to receive new job opportunities",
+      "expect": "needs_you"
+    }
+  ]
+}

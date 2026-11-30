@@ -1,0 +1,24 @@
+{
+  "kind": "fill",
+  "site": "ashby",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Name",
+      "expect": "Alejandro Rivera"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "City, State, Country",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "Please provide your LinkedIn profile link",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    }
+  ]
+}

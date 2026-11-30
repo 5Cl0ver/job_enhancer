@@ -1,0 +1,20 @@
+{
+  "kind": "fill",
+  "site": "taleo",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "1. Are you 21 years of age or older",
+      "expect": "Yes"
+    },
+    {
+      "label": "4. Please indicate your eligibility to work in the United States",
+      "expect": "without current or future visa sponsorship"
+    },
+    {
+      "label": "5. Were you referred by a current",
+      "expect": "No"
+    }
+  ]
+}

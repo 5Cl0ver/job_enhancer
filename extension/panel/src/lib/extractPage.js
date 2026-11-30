@@ -70,6 +70,9 @@ export function extractJobFromPage() {
     if (out.title && out.company) break;
   }
 
+  // Which source gave the title (spec 044): only job data is saved in one press.
+  out._via = out.title ? "jsonld" : "";
+
   // 1.5) Workday (spec 034; MIRRORS src/extract/workday.js): the posting
   // header, locations and description by their data-automation-id, the
   // company from the Workday site's name, the posting's own address (an
@@ -104,15 +107,12 @@ export function extractJobFromPage() {
     const desc = aid("jobPostingDescription");
     if (!out.description && desc) out.description = stripHtml(desc.innerHTML);
     out.guessed = !hadData;
+    if (!out._via && header) out._via = "workday";
   }
 
-  // 2) og:title is often "Company - Title" (Lever, many boards).
+  // 2) og:title: the job's own title on most pages. Never split at " - "
+  // into a company and half a title (spec 044): a title may hold " - ".
   const ogTitle = clean(meta('meta[property="og:title"]'));
-  if (ogTitle.includes(" - ")) {
-    const idx = ogTitle.indexOf(" - ");
-    if (!out.company) out.company = clean(ogTitle.slice(0, idx));
-    if (!out.title) out.title = clean(ogTitle.slice(idx + 3));
-  }
 
   // 2.5) LinkedIn: no JSON-LD, no og-tags, and randomized CSS classes. Anchor on
   // the things that DON'T change: the <title>, a lone "City, ST" span, and the
@@ -222,22 +222,20 @@ export function extractJobFromPage() {
 
   // 3) Headings / site name fallbacks (never on a LinkedIn list page, whose
   // headings are the results').
+  // Only a heading the person can see (a hidden "old browser" dialog's isn't
+  // the job), never the tab title (spec 044).
+  const seenHeading = [...document.querySelectorAll("h1, .posting-headline h2")].find((h) => h.getClientRects().length && clean(h.innerText));
   if (!out.title && !listId)
-    out.title =
-      [clean(document.querySelector("h1, .posting-headline h2, h2")?.innerText), ogTitle, clean(document.title)].find(
-        (t) => t && !resultsHeading(t),
-      ) || "";
+    out.title = [clean(seenHeading?.innerText), ogTitle].find((t) => t && !resultsHeading(t)) || "";
+  // The careers site's own name ("Acme.jobs", "Acme Careers"), never the web
+  // address or its first folder.
   if (!out.company && !listId) {
-    const hn = location.hostname;
-    if (/lever\.co$/.test(hn) || /greenhouse\.io$/.test(hn) || /ashbyhq\.com$/.test(hn)) {
-      out.company = clean(location.pathname.split("/").filter(Boolean)[0]);
-    }
-    out.company =
-      out.company ||
-      clean(meta('meta[property="og:site_name"]')) ||
-      clean(document.querySelector('[class*="company" i], [data-company]')?.innerText) ||
-      clean(hn.replace(/^www\./, "").split(".")[0]);
+    out.company = clean(meta('meta[property="og:site_name"]'))
+      .replace(/(\.jobs|\s+(careers?|jobs?))+$/i, "")
+      .replace(/^(jobs?|careers?)$/i, "");
   }
+
+  if (!out._via) out._via = isLinkedIn && out.title ? "linkedin" : "generic";
 
   // 4) Description fallback — the main content region. Skipped on LinkedIn,
   // where "main" is the whole feed (nav + Premium upsell), not the posting.

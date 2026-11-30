@@ -1,0 +1,65 @@
+{
+  "kind": "fill",
+  "site": "taleo",
+  "step": 3,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Source Type",
+      "expect": "LinkedIn"
+    },
+    {
+      "label": "First Name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Middle Name",
+      "expect": "Jose"
+    },
+    {
+      "label": "Last Name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "Street Address (line 1)",
+      "expect": "4821 Cedar Hollow Rd"
+    },
+    {
+      "label": "Address (line 2)",
+      "expect": "Apt 12B"
+    },
+    {
+      "label": "Country",
+      "expect": "United States"
+    },
+    {
+      "label": "State/Province",
+      "expect": "Oregon"
+    },
+    {
+      "label": "City",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "Zip/Postal Code",
+      "expect": "97999"
+    },
+    {
+      "label": "Cellular Number",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Home Phone Number",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Work Phone Number",
+      "expect": "leave",
+      "note": "not the applicant's work line"
+    },
+    {
+      "label": "Email Address",
+      "expect": "alex.rivera@example.com"
+    }
+  ]
+}

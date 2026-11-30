@@ -1,0 +1,16 @@
+{
+  "kind": "fill",
+  "site": "oracle",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Email Address",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "I agree with the terms and conditions",
+      "expect": "needs_you"
+    }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "kind": "fill",
+  "site": "oracle",
+  "step": 2,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Last Name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "First Name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Middle Name",
+      "expect": "Jose"
+    },
+    {
+      "label": "Phone Number",
+      "expect": [
+        "+1",
+        "United States"
+      ],
+      "nth": 0,
+      "note": "the phone's country"
+    },
+    {
+      "label": "Phone Number",
+      "expect": "(503) 555-0142",
+      "nth": 1
+    },
+    {
+      "label": "Country",
+      "expect": "United States"
+    },
+    {
+      "label": "Address1",
+      "expect": "4821 Cedar Hollow Rd"
+    },
+    {
+      "label": "Address2",
+      "expect": "Apt 12B"
+    },
+    {
+      "label": "City",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "State",
+      "expect": [
+        "Oregon",
+        "OR"
+      ]
+    },
+    {
+      "label": "Postal Code",
+      "expect": "97999"
+    }
+  ]
+}

@@ -90,6 +90,94 @@ export function cleanMultiline(s) {
     .trim();
 }
 
+/**
+ * Is an element shown to the person? Judged by what the DOM says (hidden,
+ * aria-hidden, an inline display:none / visibility:hidden on it or a parent),
+ * plus the browser's own check where there is one. A page's hidden "old
+ * browser" dialog heading is never its job's title.
+ */
+export function isShown(el) {
+  if (!el) return false;
+  if (typeof el.checkVisibility === "function" && el.ownerDocument?.defaultView?.getComputedStyle) {
+    try {
+      if (!el.checkVisibility()) return false;
+    } catch {
+      /* fall through to the DOM checks */
+    }
+  }
+  for (let n = el; n && n.nodeType === 1; n = n.parentElement) {
+    if (n.hasAttribute("hidden") || n.getAttribute("aria-hidden") === "true") return false;
+    const style = n.getAttribute("style") || "";
+    if (/display\s*:\s*none|visibility\s*:\s*hidden/i.test(style)) return false;
+  }
+  return true;
+}
+
+/** Text of an element with a gap between its blocks, never words glued across them. */
+export function blockText(el) {
+  return el ? stripHtml(el.innerHTML || "") : "";
+}
+
+/**
+ * JSON a page keeps in a script (`window.__appData = {…}`, Next.js's
+ * __NEXT_DATA__): the object after `marker`, or null. Reads one balanced
+ * object, so code after it on the same line doesn't matter.
+ */
+export function scriptJson(doc, selector, marker = "") {
+  for (const s of doc?.querySelectorAll?.(selector) || []) {
+    const text = s.textContent || "";
+    const at = marker ? text.indexOf(marker) : 0;
+    if (at < 0) continue;
+    const start = text.indexOf("{", at);
+    if (start < 0) continue;
+    let depth = 0;
+    let inString = false;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (inString) {
+        if (c === "\\") i++;
+        else if (c === '"') inString = false;
+      } else if (c === '"') inString = true;
+      else if (c === "{") depth++;
+      else if (c === "}" && --depth === 0) {
+        try {
+          return JSON.parse(text.slice(start, i + 1));
+        } catch {
+          break;
+        }
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * The other part of a page title that holds the job's own title: "Job
+ * Application for <title> at Acme" or "Acme - <title>" → "Acme". Only when
+ * the exact title is in it (a title is never split to make a company).
+ */
+export function nameAround(text, title) {
+  const t = clean(text);
+  const job = clean(title);
+  if (!t || !job || t.length <= job.length) return "";
+  const at = t.toLowerCase().indexOf(job.toLowerCase());
+  if (at < 0) return "";
+  const EDGE = /^(?:\s*(?:job application for|at\b|[-–—|·:]))+\s*|(?:\s*(?:\bat|[-–—|·:]))+\s*$/gi;
+  return clean(`${t.slice(0, at)} ${t.slice(at + job.length)}`.replace(EDGE, ""));
+}
+
+/**
+ * A company's name from its careers site's name: "Acme Careers", "Careers at
+ * Acme", "Acme.jobs", "Jobs - Careers at Acme" → "Acme"; "" when the site's
+ * name is only "Careers".
+ */
+export function companyFromSiteName(s) {
+  const name = clean(s)
+    .replace(/^(?:(?:jobs?|careers?)\s*(?:[-–—|·]\s*)?)+(?:at|@)\s+/i, "")
+    .replace(/(?:\.jobs|\s+(?:careers?|jobs?|career site))+$/i, "");
+  return /^(jobs?|careers?|job details|search jobs|home)?$/i.test(clean(name)) ? "" : clean(name);
+}
+
 /** First element matching any selector whose text/title is non-empty. */
 export function textFrom(root, selectors) {
   if (!root) return "";
@@ -172,6 +260,8 @@ const DESCRIPTION_HEADINGS = [
   /^job description/i,
   /^about the job/i,
   /^about the role/i,
+  /^(job )?description$/i,
+  /^job summary/i,
 ];
 
 /** The full description anchored on its heading (min 200 chars = a real one). */
@@ -205,13 +295,17 @@ export function parseJobTypes(text) {
 // page with no employer name otherwise saves "ZipRecruiter" as the company).
 // Structured posting data (JSON-LD, Indeed's own data) is trusted: LinkedIn
 // and Indeed hire people too.
-const BOARD_NAME = /^(indeed(\.com)?|linkedin|ziprecruiter|glassdoor|dice|monster|simplyhired|built ?in|careerbuilder)$/i;
+const BOARD_NAME = /^(indeed(\.com)?|linkedin( jobs)?|ziprecruiter|glassdoor|dice|monster|simplyhired|built ?in|careerbuilder|workday|greenhouse|lever|ashby|smartrecruiters|icims|dayforce( jobs)?|taleo)$/i;
 const TRUSTED = new Set(["jsonld", "indeed-embedded"]);
 const BOARD_TAIL = /\s*[-–—|·]\s*(indeed(\.com)?|linkedin|ziprecruiter|glassdoor|dice(\.com)?|monster|simplyhired|built ?in|careerbuilder)\s*$/i;
 // "Systems Engineer - Clackamas, OR 97015" / "… - Remote": the tab title's place.
 const PLACE_TAIL = /\s+[-–—|]\s+([Rr]emote|[A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3},\s*[A-Z]{2}(?:\s+\d{5})?)\s*$/;
 // The expand/collapse buttons' own words that land at the end of a description.
-const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all)\s*$/i;
+const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all|e(?:x(?:p(?:a(?:n(?:d)?)?)?)?)?|collapse)\s*$/i;
+// After the last sentence: a collapsed button's word ("… today. Expand") or
+// what's left of it ("… today. E", "Exp", spec 044). Only those words'
+// starts, and only after a sentence's end: "Grade: A" and "Plan B" stay.
+const BUTTON_AFTER_SENTENCE = /([.!?])\s*(?:(?:see|show|read|view)\s+(?:more|less)|e(?:x(?:p(?:a(?:n(?:d)?)?)?)?)?|collapse)\s*$/i;
 const BUTTON_TAIL = /\s*(?:…|\.\.\.)\s*(?:see |show |read )?more\s*$/i;
 
 /** A board's name, or nothing that could be a company. */
@@ -234,9 +328,10 @@ export function cleanTitle(s) {
 
 /** A description without the "… more" / "Show less" button text at its end. */
 export function cleanDescription(s) {
-  const lines = cleanMultiline(s).split("\n");
+  // Escaped line breaks a site's data left in ("\nWhat You'll Do") are real ones.
+  const lines = cleanMultiline(asText(s).replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
   while (lines.length && BUTTON_LINE.test(lines[lines.length - 1].trim())) lines.pop();
-  if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "");
+  if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "").replace(BUTTON_AFTER_SENTENCE, "$1");
   return cleanMultiline(lines.join("\n"));
 }
 
@@ -245,11 +340,24 @@ function siteless(company) {
   return clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, "");
 }
 
+/**
+ * A place as a person writes it (spec 044): a label glued on by the page
+ * ("LocationsUS-OR-Maplewood") comes off, and an applicant system's code
+ * ("US-OR-Maplewood") reads "Maplewood, OR, US".
+ */
+export function cleanLocation(s) {
+  let t = clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, "");
+  const code = /^([A-Z]{2,3})-([A-Z]{2,3})-([A-Za-z][\w .'-]*)$/.exec(t);
+  if (code) t = `${code[3].replace(/-/g, " ").trim()}, ${code[2]}, ${code[1]}`;
+  return t;
+}
+
 /** The same tidy-up on a whole job, for readers outside mergeJob (the panel). */
 export function tidyJob(job) {
   if (!job) return job;
   const out = { ...job };
   out.title = cleanTitle(out.title);
+  out.location = cleanLocation(out.location);
   if (isBoardName(out.company)) out.company = "";
   out.company = siteless(out.company);
   out.description = cleanDescription(out.description);
@@ -274,6 +382,7 @@ export function mergeJob(candidates, url) {
     for (const c of candidates) {
       let v = clean(c.data?.[field]);
       if (field === "company") v = TRUSTED.has(c.via) ? v : isBoardName(v) ? "" : siteless(v);
+      if (field === "location") v = cleanLocation(v);
       if (field === "title") {
         v = cleanTitle(v);
         if (v && out.company && v.toLowerCase() === out.company.toLowerCase()) {

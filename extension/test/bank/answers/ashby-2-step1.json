@@ -1,0 +1,28 @@
+{
+  "kind": "fill",
+  "site": "ashby",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Legal Name",
+      "expect": "Alejandro Rivera"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Phone",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Where do you plan on working from",
+      "expect": "Maplewood"
+    },
+    {
+      "label": "LinkedIn Profile",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    }
+  ]
+}

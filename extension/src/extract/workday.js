@@ -15,6 +15,24 @@ export function isWorkday(url) {
 }
 
 /**
+ * The employer's name on a Workday site (spec 044). Workday's job data names
+ * the hiring legal entity — "2100 Acme USA", "KR02 Acme HK Ltd. Korea Br" —
+ * a payroll code, never what the person knows the employer as. A name
+ * starting with such a code gives way to the site's own name: the word the
+ * code's name shares with the site's address ("Acme", as written there), else
+ * the site's name itself. A plain name ("Acme University") is kept.
+ */
+export function workdayCompany(name, url) {
+  const where = workdayAddress(url);
+  const site = tenantCompany(where?.tenant || "");
+  const n = clean(name);
+  if (!n) return site;
+  if (!/^\S*\d\S*\s/.test(n)) return n;
+  const tenant = (where?.tenant || "").replace(/\d+$/, "").toLowerCase();
+  return n.split(/[\s.,]+/).find((w) => tenant && w.toLowerCase() === tenant) || site;
+}
+
+/**
  * The job on a Workday page, from its own markup and address (JSON-LD is
  * read by the caller first). `guessed`: only a heading and the site's name
  * were there ("check this"). Null off Workday.

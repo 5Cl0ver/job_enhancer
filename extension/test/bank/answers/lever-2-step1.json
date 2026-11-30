@@ -1,0 +1,33 @@
+{
+  "kind": "fill",
+  "site": "lever",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Full name",
+      "expect": "Alejandro Rivera"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Phone",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "Current location",
+      "expect": "Maplewood",
+      "note": "an old learned place must never win"
+    },
+    {
+      "label": "Current company",
+      "expect": "Cedarline Tech Solutions"
+    },
+    {
+      "label": "LinkedIn URL",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    }
+  ]
+}

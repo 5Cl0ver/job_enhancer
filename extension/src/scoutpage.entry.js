@@ -9,6 +9,7 @@
 // Local companies run is going (cached for all tabs); only then is it sent. The
 // app checks the same again before keeping a copy.
 import { extractJob } from "./extract/index.js";
+import { expandMore } from "./extract/expand.js";
 import { SCOUT_MAX_FAILS, scoutDone, scoutPayload, withPageFallback } from "./scoutCapture.js";
 import { claimPage, runtimeGone } from "./orphan.js";
 
@@ -89,3 +90,26 @@ function send(payload) {
 
 const timer = setInterval(tick, TICK_MS);
 setTimeout(tick, 800);
+
+// The side panel's "Save this job" asks here first (spec 044), so every site
+// is read by the same tested extractJob() as Indeed / LinkedIn — its site
+// readers, the posting's frame (iCIMS), never the tab title split in two.
+// Highlighted text still wins as the description (read before anything is
+// pressed; expandMore leaves a highlight alone).
+try {
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.type !== "extractJob" || orphaned()) return;
+    const sel = (window.getSelection?.().toString() || "").trim();
+    (async () => {
+      if (expandMore(document)) await new Promise((r) => setTimeout(r, 500));
+      const job = extractJob(document, location.href);
+      if (sel.length > 40) job.description = sel;
+      return job;
+    })()
+      .then((job) => sendResponse({ ok: true, job }))
+      .catch((e) => sendResponse({ ok: false, error: String((e && e.message) || e) }));
+    return true;
+  });
+} catch {
+  /* orphaned */
+}

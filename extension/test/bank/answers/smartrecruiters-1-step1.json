@@ -1,0 +1,37 @@
+{
+  "kind": "fill",
+  "site": "smartrecruiters",
+  "step": 1,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "First name",
+      "expect": "Alejandro"
+    },
+    {
+      "label": "Last name",
+      "expect": "Rivera"
+    },
+    {
+      "label": "Email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Confirm your email",
+      "expect": "alex.rivera@example.com"
+    },
+    {
+      "label": "Phone number",
+      "expect": "(503) 555-0142"
+    },
+    {
+      "label": "LinkedIn",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    },
+    {
+      "label": "Location",
+      "expect": "Maplewood"
+    }
+  ],
+  "note": "The saved step's boxes are drawn inside the site's own web components: the copy holds none yet, so every box scores empty until the page is re-saved with them."
+}

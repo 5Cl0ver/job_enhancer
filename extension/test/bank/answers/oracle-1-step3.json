@@ -1,0 +1,12 @@
+{
+  "kind": "fill",
+  "site": "oracle",
+  "step": 3,
+  "profile": "alex",
+  "boxes": [
+    {
+      "label": "Link 1",
+      "expect": "https://www.linkedin.com/in/alex-rivera-example"
+    }
+  ]
+}
