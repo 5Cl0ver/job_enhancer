@@ -200,19 +200,26 @@ export function JobDocuments({
   jobListingId,
   company,
   compact = false,
+  besidePickers = false,
 }: {
   jobListingId: string | null | undefined;
   /** The job's company, for readable file names. */
   company?: string | null;
   /** Match the dialog's smaller section labels instead of the page's headings. */
   compact?: boolean;
+  /** Under the job's résumé and cover-letter pickers (spec 044): one list,
+   * not two. Cover letters are shown by their picker, so only the résumés
+   * written for the job are listed here, and nothing at all when none. */
+  besidePickers?: boolean;
 }) {
-  const { data: docs = [], isLoading, isError } = useJobDocuments(jobListingId);
+  const { data: all = [], isLoading, isError } = useJobDocuments(jobListingId);
   const aiOn = useAiWritingOn();
+  const docs = besidePickers ? all.filter((d) => d.document_type === "resume") : all;
 
   // No job to ask about — the query never ran, so claiming "nothing saved yet"
   // would be asserting something we never checked.
   if (!jobListingId) return null;
+  if (besidePickers && (isLoading || docs.length === 0)) return null;
 
   // Only surface the error state when there's nothing cached to show. A failed
   // background refetch must not blow away the list — that would unmount the rows
@@ -226,7 +233,8 @@ export function JobDocuments({
           compact ? "text-xs font-semibold text-muted-foreground" : "text-lg font-semibold",
         )}
       >
-        Documents{docs.length > 0 && ` (${docs.length})`}
+        {besidePickers ? "Résumés written for this job" : "Documents"}
+        {docs.length > 0 && ` (${docs.length})`}
       </h2>
 
       {isLoading ? (

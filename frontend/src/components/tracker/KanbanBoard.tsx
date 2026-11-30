@@ -158,7 +158,7 @@ function ResearchColumn({ jobs }: { jobs: SavedJob[] }) {
     <div
       ref={setNodeRef}
       className={cn(
-        "flex min-h-0 w-[82vw] max-w-72 shrink-0 snap-start flex-col rounded-xl bg-amber-500/10 transition-colors sm:w-72",
+        "flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-amber-500/10 transition-colors sm:w-72",
         isOver && "bg-amber-500/20 ring-2 ring-amber-400/70",
       )}
     >
@@ -418,7 +418,7 @@ export function KanbanBoard() {
         </EmptyState>
       )}
 
-      <div className="flex min-h-0 flex-1 snap-x gap-3 overflow-x-auto pb-2 sm:snap-none">
+      <div className="flex min-h-0 flex-1 snap-x snap-mandatory gap-3 overflow-x-auto pb-2 sm:snap-none">
         <DndContext
           sensors={sensors}
           collisionDetection={underPointer}

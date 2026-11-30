@@ -39,18 +39,18 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" busy={reading} onClick={readAgain}>
           {!reading && <RefreshCw />}
-          Read the page again
+          Look again
         </Button>
         {onPoint && (
           <Button variant="outline" size="sm" onClick={onPoint}>
             <MousePointerClick />
-            Point at a box
+            Teach a box
           </Button>
         )}
         {onPoint && <InfoBubble help={HELP.pointAtBox} />}
         <Button variant="ghost" size="sm" onClick={copy}>
           <ClipboardCopy />
-          Copy what Job Catcher saw
+          Copy page report
         </Button>
       </div>
       {read && (
@@ -60,7 +60,7 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
       )}
       {copied === "ok" && (
         <Muted role="status" aria-live="polite">
-          Copied. Paste it to Claude: it has the page's questions, never your answers.
+          Copied. Paste it into Report a problem below, or to Claude. It has the page's questions, never your answers.
         </Muted>
       )}
       {copied === "failed" && <Textarea readOnly value={text} rows={6} aria-label="What Job Catcher saw" />}

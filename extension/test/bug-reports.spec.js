@@ -13,6 +13,7 @@ import {
   ownerReport,
   placeOf,
   shortMessage,
+  userReport,
 } from "../src/background/bugReports.js";
 
 const PAGE = "https://www.acme.wd1.example/en-US/careers/job/123/apply?token=abc123&email=wren%40example.com#step2";
@@ -65,6 +66,19 @@ describe("the owner's report", () => {
     const linked = ownerReport({ what: "Broke on https://jobs.example/view/7?q=secret#top", url: PAGE, version: "1" });
     expect(linked.actual).toBe("Broke on jobs.example/view/7");
     expect(ownerReport({ what: "y".repeat(5000), url: PAGE, version: "1" }).actual).toHaveLength(2000);
+  });
+});
+
+describe("anyone's report (spec 044)", () => {
+  it("has their words, the page without its query and the version, never a picture", () => {
+    const body = userReport({ what: " Broke on https://jobs.example/view/7?q=secret \n", url: PAGE, version: "0.53.0", browser: "Chrome 131" });
+    expect(body).toEqual({
+      what: "Broke on jobs.example/view/7",
+      section: "job_catcher",
+      place: "acme.wd1.example/en-US/careers/job/123/apply",
+      context: { job_catcher: "0.53.0", browser: "Chrome 131", device: "computer" },
+    });
+    expect(JSON.stringify(body)).not.toContain("token");
   });
 });
 

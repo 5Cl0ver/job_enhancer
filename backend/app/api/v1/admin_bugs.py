@@ -30,7 +30,7 @@ from app.services import bug_reports as svc
 
 router = APIRouter()
 
-Source = Literal["owner", "owner_ai", "run", "caught"]
+Source = Literal["owner", "owner_ai", "run", "caught", "user"]
 
 
 async def _detail(

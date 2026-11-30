@@ -1,7 +1,8 @@
 // Bugs & ideas from Job Catcher (spec 032) in a real Chromium, against the
-// fake server: the owner's "Report a problem here" (the page without its
-// query, the version, a picture of the visible page), nobody else sees it,
-// and Job Catcher's own save failures are sent once, never "already saved".
+// fake server: the owner's "Report a problem" (the page without its query,
+// the version, a picture of the visible page), anyone else's with no picture
+// (spec 044), and Job Catcher's own save failures are sent once, never
+// "already saved".
 import { test, expect } from "@playwright/test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -66,7 +67,7 @@ test("the owner reports a problem with a picture of the page", async () => {
   const { tab, panel, errors } = await pageAndPanel("/lab/posting.html?ref=mail&token=abc123#apply");
   await expect(panel.getByRole("heading", { name: "Save this job" })).toBeVisible();
 
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   const form = panel.getByRole("form", { name: "Report a problem" });
   await expect(form.getByRole("button", { name: "Send" })).toBeDisabled();
   await form.getByLabel("What happened?").fill("Résumé didn't attach\nThe drop zone stayed empty.");
@@ -93,7 +94,7 @@ test("the owner reports a problem with a picture of the page", async () => {
   expect(sent.method).toBe("POST");
 
   // Again, without a picture: just the report.
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   await form.getByLabel("What happened?").fill("Save button missing");
   await form.getByRole("button", { name: "Send" }).click();
   await expect(panel.getByText("Sent to Bugs & ideas.", { exact: true })).toBeVisible({ timeout: 15000 });
@@ -106,7 +107,7 @@ test("the owner reports a problem with a picture of the page", async () => {
 test("a report that can't be sent says why, and the panel carries on", async () => {
   api.state.isOwner = true;
   const { tab, panel } = await pageAndPanel("/lab/posting.html");
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   api.override("/v1/admin/bugs", { status: 422, body: { detail: "Give it a title." } });
   await panel.getByLabel("What happened?").fill("Something odd");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -119,7 +120,7 @@ test("a report that can't be sent says why, and the panel carries on", async () 
 test("a report is sent once, never retried on a slow or waking server", async () => {
   api.state.isOwner = true;
   const { tab, panel } = await pageAndPanel("/lab/posting.html");
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   api.override("/v1/admin/bugs", { status: 503, body: { detail: "Waking up" } });
   await panel.getByLabel("What happened?").fill("Something odd");
   await panel.getByRole("button", { name: "Send" }).click();
@@ -131,7 +132,7 @@ test("a report is sent once, never retried on a slow or waking server", async ()
 test("moving to another page closes the form: a note is never sent with the wrong page", async () => {
   api.state.isOwner = true;
   const { tab, tabId, panel } = await pageAndPanel("/lab/posting.html");
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   await expect(panel.getByText("About localhost/lab/posting.html")).toBeVisible();
   await panel.getByLabel("What happened?").fill("Save button missing");
 
@@ -139,7 +140,7 @@ test("moving to another page closes the form: a note is never sent with the wron
   await expect(panel.getByText("The page changed, so the report closed.", { exact: false })).toBeVisible({ timeout: 10000 });
   await expect(panel.getByRole("form", { name: "Report a problem" })).toHaveCount(0);
   // Open again: the note is kept, now about this page.
-  await panel.getByRole("button", { name: "Report a problem here" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
   await expect(panel.getByText("About localhost/lab/classic.html")).toBeVisible();
   await expect(panel.getByLabel("What happened?")).toHaveValue("Save button missing");
   expect(api.state.bugs).toEqual([]);
@@ -155,17 +156,37 @@ test("moving to another page closes the form: a note is never sent with the wron
   await Promise.all([tab.close(), panel.close()]);
 });
 
-test("nobody else sees the link, and the background refuses them too", async () => {
-  const { tab, tabId, panel } = await pageAndPanel("/lab/posting.html");
+test("anyone signed in reports a problem (spec 044), with no picture", async () => {
+  const { tab, tabId, panel } = await pageAndPanel("/lab/posting.html?token=abc123");
   await expect(panel.getByRole("heading", { name: "Save this job" })).toBeVisible();
   await expect.poll(() => api.state.hellos.length).toBeGreaterThan(0);
   await panel.waitForTimeout(500);
-  await expect(panel.getByRole("button", { name: "Report a problem here" })).toHaveCount(0);
 
+  // From Settings: it opens under This page, about this page.
+  await panel.getByRole("navigation", { name: "Job Catcher" }).getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("button", { name: "Report a problem" }).click();
+  const form = panel.getByRole("form", { name: "Report a problem" });
+  await expect(form).toBeVisible();
+  await expect(panel.getByText("About localhost/lab/posting.html")).toBeVisible();
+  await expect(form.getByLabel("Add a picture of this page")).toHaveCount(0);
+  await form.getByLabel("What happened?").fill("The pay didn't show");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Sent. Thank you: we'll look into it.")).toBeVisible({ timeout: 15000 });
+  expect(api.calls("/v1/admin/bugs")).toHaveLength(0);
+  expect(api.state.bugs).toEqual([
+    {
+      id: "bug-1",
+      source: "user",
+      what: "The pay didn't show",
+      section: "job_catcher",
+      place: "localhost/lab/posting.html",
+      context: { job_catcher: VERSION, browser: expect.any(String), device: "computer" },
+    },
+  ]);
+
+  // A picture is the owner's only: refused before one is taken.
   const res = await ext.bg({ type: "reportProblem", tabId, what: "Not mine to send", picture: true });
   expect(res).toEqual({ ok: false, error: "Only the app's owner can send reports from here." });
-  // Refused before any picture is taken or anything is sent.
-  expect(api.calls("/v1/admin/bugs")).toHaveLength(0);
   expect(api.state.bugShots).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
 });

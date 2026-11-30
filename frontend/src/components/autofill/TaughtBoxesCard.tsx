@@ -77,7 +77,7 @@ export function TaughtBoxesCard() {
         {isLoading && <p className="text-sm text-muted-foreground">Loading…</p>}
         {!isLoading && boxes.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            None yet. When Job Catcher misses a box, press <b>Point at a box</b> in its
+            None yet. When Job Catcher misses a box, press <b>Teach a box</b> in its
             side panel, click the box, and say what goes there.
           </p>
         )}

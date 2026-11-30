@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { ChevronDown, Download, Trash2, Loader2, Check } from "lucide-react";
+import { Bug, ChevronDown, Download, Trash2, Loader2, Check } from "lucide-react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -25,6 +25,7 @@ import { ResumesCard } from "@/components/settings/ResumesCard";
 import { CoverLettersCard } from "@/components/settings/CoverLettersCard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
+import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { Switch } from "@/components/ui/switch";
 import { useOnboarding, useUpdateOnboarding } from "@/hooks/useOnboarding";
 import type { HelpKey } from "@/lib/help";
@@ -65,10 +66,34 @@ export default function SettingsPage() {
       <Section id="export" title="Export your data" help="settingsExport">
         <DataExportCard />
       </Section>
+      <Section id="report" title="Report a problem">
+        <ReportProblemCard />
+      </Section>
       <Section id="delete" title="Delete account">
         <DeleteAccountCard email={userEmail} />
       </Section>
     </div>
+  );
+}
+
+/** Report a problem (spec 044): anyone can tell us what went wrong. */
+function ReportProblemCard() {
+  const [open, setOpen] = useState(false);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Report a problem</CardTitle>
+        <CardDescription>
+          Something broken or confusing? Tell us in a few words and we&apos;ll look into it.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button variant="outline" className="gap-2" onClick={() => setOpen(true)}>
+          <Bug className="h-4 w-4" aria-hidden /> Report a problem
+        </Button>
+        <ReportProblemDialog open={open} onOpenChange={setOpen} />
+      </CardContent>
+    </Card>
   );
 }
 

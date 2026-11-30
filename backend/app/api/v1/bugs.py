@@ -1,4 +1,5 @@
-"""Errors the app and Job Catcher catch themselves (spec 032, research R6).
+"""Errors the app and Job Catcher catch themselves (spec 032, research R6),
+and "Report a problem" from anyone signed in (spec 044, ``POST /v1/bugs/report``).
 
 ``POST /v1/bugs/caught`` takes a crash or a failure from anyone signed in
 (the app) or a Job Catcher pass. It never stores who sent it, never returns
@@ -12,7 +13,7 @@ in memory, as a hash); past that, only a "too many" report counts them
 import logging
 from typing import Literal
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -66,3 +67,47 @@ async def caught(
         await db.rollback()
         kept = False
     return CaughtOut(kept=kept)
+
+
+class ReportIn(BaseModel):
+    """Report a problem (spec 044): what happened, in the user's words."""
+
+    what: str = Field(min_length=1, max_length=2000)
+    section: Literal["app", "job_catcher"] = "app"
+    place: str = Field(default="", max_length=2000)
+    context: BugContext = Field(default_factory=BugContext)
+
+
+class ReportOut(BaseModel):
+    sent: bool
+
+
+@router.post("/report", status_code=201, response_model=ReportOut)
+@_limiter.limit("5/minute")
+async def report(
+    request: Request,
+    data: ReportIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> ReportOut:
+    """Report a problem, from anyone signed in (the app, or Job Catcher with
+    its pass), into the owner's Bugs & ideas with the reporter's id. Scrubbed
+    like every report; 10 an hour per person. Nothing is sent back: the inbox
+    is the owner's to read."""
+    if not svc.user_can_report(str(user.id)):
+        raise HTTPException(
+            status_code=429, detail="That's a lot of reports. Try again in an hour."
+        )
+    try:
+        await svc.user_report(
+            db,
+            what=data.what,
+            place=data.place or None,
+            section=data.section,
+            context=data.context.model_dump(exclude_none=True),
+            reporter=str(user.id),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    await db.commit()
+    return ReportOut(sent=True)

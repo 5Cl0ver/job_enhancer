@@ -295,7 +295,7 @@ export function TaughtList() {
     <Card className="flex flex-col gap-2" data-testid="taught-list">
       <Muted className="font-medium uppercase tracking-wide">Boxes you taught</Muted>
       {error && <Muted>{error}</Muted>}
-      {items && !items.length && <Muted>None yet. When a box isn't filled, use “Point at a box” in This page.</Muted>}
+      {items && !items.length && <Muted>None yet. When a box isn't filled, use “Teach a box” in This page.</Muted>}
       <ul className="flex flex-col divide-y">
         {(items || []).map((t) => (
           <li key={t.id} className="flex items-center gap-2 py-2">

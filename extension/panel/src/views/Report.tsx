@@ -1,9 +1,10 @@
-// "Report a problem here" (spec 032): the app's owner only. A short note on
-// what happened, sent to Bugs & ideas with the page (its site and path, never
-// the query), Job Catcher's version and, if ticked, a picture of the page.
-// It sits under This page and never blocks the rest of the panel. A note is
-// always about the page it was written on: moving to another page closes the
-// form (the note is kept to send again here).
+// "Report a problem" (spec 032, for everyone since spec 044): a short note on
+// what happened, sent with the page (its site and path, never the query) and
+// Job Catcher's version. The owner's go to their Bugs & ideas and can carry a
+// picture of the page; anyone else's go to the same inbox, with no picture.
+// It sits under This page (Settings opens it there) and never blocks the
+// rest of the panel. A note is always about the page it was written on:
+// moving to another page closes the form (the note is kept to send again here).
 import * as React from "react";
 import { Bug, Send } from "lucide-react";
 import { Alert, Button, Field, Textarea } from "@/ui";
@@ -21,9 +22,11 @@ const PICTURE_SAYS: Record<string, string> = {
 
 type Said = { tone: "success" | "error" | "info"; text: string };
 
-export function ReportProblem() {
+/** `ask`: counts up when Settings' "Report a problem" is pressed: open the form. */
+export function ReportProblem({ ask = 0 }: { ask?: number }) {
   const { auth, tab } = usePanel();
   const page: string = placeOf(tab.url);
+  const owner = !!auth.isOwner;
   // The page the open form is about (null: closed).
   const [openOn, setOpenOn] = React.useState<string | null>(null);
   const [what, setWhat] = React.useState("");
@@ -43,18 +46,35 @@ export function ReportProblem() {
     // Only when the page changes (openOn and busy are read as they are then).
   }, [page]);
 
-  // Owner only, and only on a web page (there's a page to name).
-  if (!auth.isOwner || tab.id == null || !page) return null;
+  // Asked from Settings: open here (a web page), or say why not.
+  const formRef = React.useRef<HTMLDivElement>(null);
+  React.useEffect(() => {
+    if (!ask) return;
+    if (page && tab.id != null) {
+      setOpenOn((o) => o ?? page);
+      setSaid(null);
+      formRef.current?.scrollIntoView({ block: "nearest" });
+    } else {
+      setSaid({ tone: "info", text: "Open the page the problem is on, then press Report a problem." });
+    }
+    // Only when asked.
+  }, [ask]);
+
+  // Only on a web page (there's a page to name).
+  if (tab.id == null || !page) return said ? <Alert tone={said.tone}>{said.text}</Alert> : null;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     if (!what.trim() || busy || openOn == null) return;
     setBusy(true);
     setSaid(null);
-    const res = await send({ type: "reportProblem", tabId: tab.id, page: openOn, what: what.trim(), picture });
+    const res = await send({ type: "reportProblem", tabId: tab.id, page: openOn, what: what.trim(), picture: owner && picture });
     setBusy(false);
     if (res?.ok) {
-      setSaid({ tone: "success", text: PICTURE_SAYS[String(res.picture)] || PICTURE_SAYS.none });
+      setSaid({
+        tone: "success",
+        text: owner ? PICTURE_SAYS[String(res.picture)] || PICTURE_SAYS.none : "Sent. Thank you: we'll look into it.",
+      });
       setWhat("");
       setPicture(false);
       setOpenOn(null);
@@ -64,7 +84,7 @@ export function ReportProblem() {
   }
 
   return (
-    <div className="flex flex-col gap-2 border-t pt-3" data-testid="report-problem">
+    <div ref={formRef} className="flex flex-col gap-2 border-t pt-3" data-testid="report-problem">
       {openOn == null && (
         <button
           type="button"
@@ -75,7 +95,7 @@ export function ReportProblem() {
           }}
         >
           <Bug className="size-3.5" aria-hidden />
-          Report a problem here
+          Report a problem
         </button>
       )}
       {openOn != null && (
@@ -97,15 +117,19 @@ export function ReportProblem() {
               />
             )}
           </Field>
-          <label className="flex cursor-pointer items-center gap-2 text-xs">
-            <input
-              type="checkbox"
-              className="size-4 accent-[var(--primary)]"
-              checked={picture}
-              onChange={(e) => setPicture(e.target.checked)}
-            />
-            Add a picture of this page
-          </label>
+          {owner ? (
+            <label className="flex cursor-pointer items-center gap-2 text-xs">
+              <input
+                type="checkbox"
+                className="size-4 accent-[var(--primary)]"
+                checked={picture}
+                onChange={(e) => setPicture(e.target.checked)}
+              />
+              Add a picture of this page
+            </label>
+          ) : (
+            <p className="text-[11px] text-muted-foreground">Sent with this page's address and Job Catcher's version. Never your answers.</p>
+          )}
           <div className="flex gap-2">
             <Button type="submit" size="sm" busy={busy} disabled={!what.trim()}>
               {!busy && <Send />}

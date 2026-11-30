@@ -58,7 +58,7 @@ describe("Boxes you taught (Autofill memory)", () => {
   it("says how to teach one when there are none", async () => {
     get.mockResolvedValue([]);
     wrap(<TaughtBoxesCard />);
-    expect(await screen.findByText(/Point at a box/)).toBeInTheDocument();
+    expect(await screen.findByText(/Teach a box/)).toBeInTheDocument();
   });
 });
 

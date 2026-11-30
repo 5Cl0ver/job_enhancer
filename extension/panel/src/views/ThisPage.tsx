@@ -20,6 +20,10 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   const { tab, fill } = usePanel();
   const ctx = tab.ctx;
   const { match, hidden, notThisJob, linkAgain, savedHere } = usePageJob();
+  // Buttons keep their place (spec 044): once the fill card shows on a page,
+  // where it sits and whether Save is folded stay put. A press, or the lists
+  // changing under it, never moves Autofill from under the cursor.
+  const placed = React.useRef<{ url: string; top: boolean; compact: boolean } | null>(null);
 
   if (ctx.kind === "none") return <Elsewhere />;
   if (ctx.kind === "indeed-myjobs") return <IndeedSync key={tab.url} />;
@@ -41,15 +45,20 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   // reads it by itself and offers Save / Save & apply / Save & track.
   const workday = !match ? workdayAddress(tab.url) : null;
   const workdayJob = !!workday?.posting;
+  let place = { top: applying, compact: applying || !!match || fill.entries.length > 0 || workdayJob };
+  if (apply) {
+    if (placed.current?.url !== tab.url) placed.current = { url: tab.url, ...place };
+    place = placed.current;
+  }
   return (
     <div className="flex flex-col gap-3">
       {!match && <Suggested />}
       {fill.pick && <Point pick={fill.pick} />}
       {workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
-      {applying && apply}
+      {place.top && apply}
       {workdayJob && workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply onSaved={savedHere} />}
       {/* Linked to a saved job and no form to fill: say which, with its links. */}
-      {!applying && !apply && match && (
+      {!place.top && !apply && match && (
         <Card className="flex flex-col gap-1">
           <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">In My Jobs</span>
           <SectionTitle>{match.title}</SectionTitle>
@@ -59,9 +68,9 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
       )}
       {/* A fresh card per page: nothing carries over from the last one. Always
           there: a page linked to a saved job can still be saved as its own. */}
-      <SaveJob key={tab.url} compact={applying || !!match || fill.entries.length > 0 || workdayJob} site={ctx.site} match={match} onSaved={savedHere} />
+      <SaveJob key={tab.url} compact={place.compact} site={ctx.site} match={match} onSaved={savedHere} />
       {hidden.length > 0 && <Unlinked jobs={hidden} onLink={linkAgain} />}
-      {!applying && (apply || <NoForm known={!!p} />)}
+      {!place.top && (apply || <NoForm known={!!p} />)}
     </div>
   );
 }

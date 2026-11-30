@@ -202,12 +202,26 @@ export function Apply({
         <SuperAutofill tabId={tab.id} />
       </Card>
 
+      {/* Above the lists, so they shrinking as you answer never moves these
+          buttons from under the cursor (spec 044). */}
+      {(entries.length > 0 || needYou.length > 0) && (
+        <div className="flex flex-wrap items-center gap-2">
+          {entries.some((e) => e.can_undo) && (
+            <Button variant="outline" size="sm" onClick={undoAll}>
+              <Undo2 />
+              Undo all
+            </Button>
+          )}
+          <Remember />
+        </div>
+      )}
+
       <SavedNow />
       <Learned />
 
       {needYou.length > 0 && (
         <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
-          {needYou.map((n) => (
+          {needsFirst(needYou).map((n) => (
             <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
           ))}
         </Section>
@@ -251,18 +265,6 @@ export function Apply({
             </ul>
           )}
         </Card>
-      )}
-
-      {(entries.length > 0 || needYou.length > 0) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {entries.some((e) => e.can_undo) && (
-            <Button variant="outline" size="sm" onClick={undoAll}>
-              <Undo2 />
-              Undo all
-            </Button>
-          )}
-          <Remember />
-        </div>
       )}
 
       {fill.tracked && (
@@ -598,11 +600,11 @@ export function JobLinks({ match, onNotThis }: { match: SavedJob; onNotThis: (id
           onClick={() => chrome.tabs.create({ url: `${base}/jobs/${encodeURIComponent(match.job_listing_id)}` }).catch(() => {})}
         >
           <ExternalLink />
-          Open in app
+          Open in My Jobs
         </Button>
       )}
       <Button variant="link" size="sm" className="ml-auto text-muted-foreground" onClick={() => onNotThis(match.id)}>
-        Not this job
+        Wrong job
       </Button>
     </div>
   );
@@ -847,6 +849,19 @@ function AlreadyRow({ item }: { item: FillAlready }) {
   );
 }
 
+// Voluntary questions (gender, race, veteran…: only you answer, and most
+// sites make them optional) go last; everything else keeps the page's order.
+const LAST_REASONS = new Set(["sensitive"]);
+
+/** The Needs-you list, the ones the page needs first (spec 044). */
+function needsFirst<T extends { reason: string }>(list: T[]): T[] {
+  return [...list.filter((n) => !LAST_REASONS.has(n.reason)), ...list.filter((n) => LAST_REASONS.has(n.reason))];
+}
+
+// At most this many of a question's choices are listed in its row.
+const CHOICES_SHOWN = 8;
+const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
+
 // Profile answers "Add to profile" can save (the profile's own fields).
 const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate"]);
 
@@ -871,12 +886,15 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
   const letter = letterBox && !letterJob?.cover_letter_id && !!onLetter;
   const letterReady = letterBox && !!letterJob?.cover_letter_id;
+  // A dropdown's allowed answers, so you know what to type or pick (spec 044).
+  const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? need.options || [] : [];
   return (
     <li className="px-4 py-2.5">
-      <div className="flex items-center gap-2">
+      <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate font-medium">{need.label}</p>
-          <p className="truncate text-xs text-muted-foreground">
+          {/* The whole question, wrapped: two alike ones are told apart. */}
+          <p className="break-words font-medium">{need.label}</p>
+          <p className="text-xs text-muted-foreground">
             {need.reason === "choose_files"
               ? WHY.choose_files
               : letter
@@ -887,6 +905,12 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
                     ? "Upload a file"
                     : WHY[need.reason] || "Needs you"}
           </p>
+          {choices.length > 0 && (
+            <p className="mt-0.5 break-words text-xs text-muted-foreground" data-testid="need-choices">
+              <span className="font-medium text-foreground">Choices:</span> {choices.slice(0, CHOICES_SHOWN).join(" · ")}
+              {choices.length > CHOICES_SHOWN && ` · +${choices.length - CHOICES_SHOWN} more`}
+            </p>
+          )}
         </div>
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${need.label} on the page`} title="Show on the page" onClick={() => act(need.frameId, "show", need.id)}>
           <LocateFixed />

@@ -448,6 +448,11 @@ export async function startFakeApi() {
       state.bugShots.push({ id, type: req.headers["content-type"], bytes: Number(req.headers["content-length"] || 0) });
       return { status: 201, body: { id: `shot-${state.bugShots.length}`, size: 1 } };
     },
+    // Anyone's "Report a problem" (spec 044): kept with the rest, nothing sent back.
+    "POST /v1/bugs/report": (b) => {
+      state.bugs.push({ id: `bug-${state.bugs.length + 1}`, source: "user", ...b });
+      return { status: 201, body: { sent: true } };
+    },
     "POST /v1/bugs/caught": (b) => {
       state.caught.push(b);
       return { status: 202, body: { kept: true } };

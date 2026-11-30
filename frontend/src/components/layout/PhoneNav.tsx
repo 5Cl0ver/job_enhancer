@@ -7,7 +7,8 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
-import { ArrowLeft, LogOut, Menu } from "lucide-react";
+import { ArrowLeft, Bug, LogOut, Menu } from "lucide-react";
+import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { MORE, TABS, allowed, pageFor, signOut, subPageTitle } from "@/components/layout/nav";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import {
@@ -107,6 +108,7 @@ export function TabBar({
 }) {
   const { pathname } = useLocation();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const more = allowed(MORE, isAdmin);
   const onMorePage = more.some((item) => item.to === pageFor(pathname)?.to);
 
@@ -183,6 +185,20 @@ export function TabBar({
               </li>
             ))}
             <li className="mt-2 border-t pt-2">
+              {/* Anyone can tell us what went wrong (spec 044). */}
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreOpen(false);
+                  setReportOpen(true);
+                }}
+                className="flex min-h-12 w-full items-center gap-3 rounded-md px-2 text-base font-medium active:bg-accent"
+              >
+                <Bug className="h-5 w-5 text-muted-foreground" aria-hidden />
+                Report a problem
+              </button>
+            </li>
+            <li>
               <button
                 type="button"
                 onClick={signOut}
@@ -195,6 +211,7 @@ export function TabBar({
           </ul>
         </DialogContent>
       </Dialog>
+      <ReportProblemDialog open={reportOpen} onOpenChange={setReportOpen} />
     </>
   );
 }

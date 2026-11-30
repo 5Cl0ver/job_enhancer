@@ -93,9 +93,20 @@ export function UpdateCard({ version, latest }: { version: string; latest: strin
 }
 
 export function App() {
-  const { auth } = usePanel();
+  const { auth, tab, fill } = usePanel();
   const { match } = usePageJob();
   const [view, setView] = React.useState<View>("page");
+  // Settings' "Report a problem" opens the form under This page (spec 044).
+  const [reportAsk, setReportAsk] = React.useState(0);
+  // An application form in the tab opens on This page (spec 044), once per
+  // page: the user can still go elsewhere. Never away from a letter in Write.
+  const isForm = tab.ctx.kind === "application" || !!fill.presence?.app;
+  const shownFormOn = React.useRef("");
+  React.useEffect(() => {
+    if (!isForm || !tab.url || shownFormOn.current === tab.url) return;
+    shownFormOn.current = tab.url;
+    setView((v) => (v === "write" ? v : "page"));
+  }, [isForm, tab.url]);
   // An explicit ask from This page ("Write for this job", "Write one"): Write
   // always switches to its job. The tab's own job is only followed (spec 041).
   // Each ask keeps the account it was made under: another account's never
@@ -129,8 +140,8 @@ export function App() {
               setView("write");
             }}
           />
-          {/* The owner's "Report a problem here" (spec 032), under whatever the page offers. */}
-          <ReportProblem />
+          {/* "Report a problem" (spec 032, everyone since 044), under whatever the page offers. */}
+          <ReportProblem ask={reportAsk} />
         </div>
         <div hidden={view !== "jobs"}>
           <MyJobs />
@@ -139,7 +150,12 @@ export function App() {
           <Write key={auth.email} preferJob={preferJob} ask={ask?.email === auth.email ? ask : null} shown={view === "write"} />
         </div>
         <div hidden={view !== "settings"}>
-          <Settings />
+          <Settings
+            onReport={() => {
+              setView("page");
+              setReportAsk((n) => n + 1);
+            }}
+          />
         </div>
       </main>
 

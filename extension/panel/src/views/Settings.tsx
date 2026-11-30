@@ -1,12 +1,12 @@
 // "Settings": the account, the Claude Project link, and where things are.
 import { TaughtList } from "@/views/Point";
 import * as React from "react";
-import { ExternalLink, LogOut } from "lucide-react";
+import { Bug, ExternalLink, LogOut } from "lucide-react";
 import { Button, Card, Field, Input, Muted, SectionTitle } from "@/ui";
 import { appUrl, send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
-export function Settings() {
+export function Settings({ onReport }: { onReport?: () => void }) {
   const { auth, signedOut, claudeUrl, setClaudeUrl } = usePanel();
   const [leaving, setLeaving] = React.useState(false);
   const version = chrome.runtime.getManifest().version;
@@ -51,6 +51,17 @@ export function Settings() {
         </Field>
         <Muted>Write › My Claude opens your drafts here. The same link is used in the app.</Muted>
       </Card>
+
+      {/* Anyone can tell us (spec 044): opens the form under This page, about that page. */}
+      {onReport && (
+        <Card className="flex flex-col gap-2">
+          <Muted className="font-medium uppercase tracking-wide">Something wrong?</Muted>
+          <Button variant="outline" size="sm" className="self-start" onClick={onReport}>
+            <Bug />
+            Report a problem
+          </Button>
+        </Card>
+      )}
 
       <Muted className="text-center">Job Catcher v{version}</Muted>
     </div>

@@ -8,7 +8,7 @@ export type BugType = "bug" | "idea";
 export type BugSection =
   "app" | "job_catcher" | "email" | "scout" | "apply" | "other";
 export type BugSeverity = "blocker" | "major" | "minor";
-export type BugSource = "owner" | "owner_ai" | "run" | "caught";
+export type BugSource = "owner" | "owner_ai" | "run" | "caught" | "user";
 export type BugStatus =
   | "new"
   | "confirmed"
@@ -27,6 +27,8 @@ export interface BugContext {
   api_version?: string;
   job_catcher?: string;
   playbook?: string;
+  /** Report a problem from a user (spec 044): who sent it. */
+  reporter?: string;
 }
 
 /** One report, as the list has it (everything but its history). */
@@ -150,6 +152,7 @@ export const SOURCE_LABEL: Record<BugSource, string> = {
   owner_ai: "Your AI",
   run: "Claude in a run",
   caught: "Caught by the app",
+  user: "A user",
 };
 
 export const STATUS_LABEL: Record<BugStatus, string> = {

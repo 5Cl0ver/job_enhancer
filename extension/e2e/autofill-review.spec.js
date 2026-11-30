@@ -67,6 +67,28 @@ test("the panel lists every field it filled and what's left for you", async () =
   await Promise.all([page.close(), panel.close()]);
 });
 
+test("buttons keep their place (spec 044): above the lists, voluntary questions last, whole questions", async () => {
+  const { page, panel } = await filledWithPanel();
+  const needs = panel.getByRole("heading", { name: /Needs you/ });
+  await expect(needs).toBeVisible();
+  // Remember and Undo all sit above the lists, so answering never moves them.
+  const remember = panel.getByRole("button", { name: "Remember what I typed" });
+  expect((await remember.boundingBox()).y).toBeLessThan((await needs.boundingBox()).y);
+  // "Only you answer this" questions come after the ones the page needs.
+  const items = panel.getByRole("list").filter({ has: panel.getByText("How did you hear about this job?") }).getByRole("listitem");
+  const texts = await items.allInnerTexts();
+  const gender = texts.findIndex((t) => t.includes("Gender"));
+  const hear = texts.findIndex((t) => t.includes("How did you hear about this job?"));
+  expect(gender).toBeGreaterThan(hear);
+  expect(texts.slice(gender).every((t) => t.includes("Only you answer this"))).toBe(true);
+  // The question is never cut short with an ellipsis by the panel.
+  const label = items.filter({ hasText: "How did you hear about this job?" }).getByText("How did you hear about this job?");
+  expect(await label.evaluate((el) => getComputedStyle(el).textOverflow)).not.toBe("ellipsis");
+  // The Autofill card stays where it was after the press.
+  await expect(panel.getByRole("button", { name: "Fill again" })).toBeVisible();
+  await Promise.all([page.close(), panel.close()]);
+});
+
 test("Fix changes the page — a search dropdown included — and Undo puts it back", async () => {
   const { page, panel, form } = await filledWithPanel();
   await panel.getByRole("button", { name: /filled from your profile/ }).click();

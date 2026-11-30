@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { format, formatDistanceToNow } from "date-fns";
 import { emailLabel } from "@/lib/emailUpdates";
-import { formatSalary } from "@/lib/utils";
+import { cleanDescription, formatSalary, savedWhen } from "@/lib/utils";
 import type { JobEmailLatest } from "@/hooks/useEmailAccount";
 import { useToggleApplied } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -145,15 +145,23 @@ export function JobCard({
           </button>
         )}
 
-        {(job.description ?? job.description_preview) && (
+        {cleanDescription(job.description ?? job.description_preview) && (
           <p className="mt-2 line-clamp-3 text-sm text-muted-foreground">
-            {job.description ?? job.description_preview}
+            {cleanDescription(job.description ?? job.description_preview)}
           </p>
         )}
       </CardContent>
 
       <CardFooter className="flex items-center justify-between gap-2 pt-2">
-        {postedAgo && (
+        {/* A saved job says when you saved it, or applied (spec 044). */}
+        {savedJob ? (
+          savedWhen(savedJob) && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              <Clock className="h-3 w-3" aria-hidden />
+              {savedWhen(savedJob)}
+            </span>
+          )
+        ) : postedAgo && (
           <span className="flex items-center gap-1 text-xs text-muted-foreground">
             <Clock className="h-3 w-3" />
             {postedAgo}

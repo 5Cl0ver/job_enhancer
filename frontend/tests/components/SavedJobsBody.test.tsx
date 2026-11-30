@@ -120,7 +120,7 @@ describe("My Jobs list (computer)", () => {
     renderAt("/jobs");
     const pick = await screen.findByRole("combobox", { name: "Where from" });
     expect([...pick.querySelectorAll("option")].map((o) => o.textContent)).toEqual([
-      "From anywhere",
+      "Anywhere",
       "Claude Scout",
       "From an email",
     ]);
@@ -145,6 +145,28 @@ describe("My Jobs list (computer)", () => {
       "href",
       "/jobs/listing-1",
     );
+  });
+
+  it("opens the job from anywhere on its card, and says when it was saved (spec 044)", async () => {
+    renderAt("/jobs");
+    const card = (await screen.findByText("Help Desk Lead")).closest("[draggable]") as HTMLElement;
+    expect(within(card).getByText("Saved Nov 12")).toBeInTheDocument();
+    await userEvent.click(within(card).getByText("Springfield, IL"));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Help Desk Lead" })).toBeInTheDocument();
+  });
+
+  it("names every filter, and Clear keeps its place (spec 044)", async () => {
+    renderAt("/jobs");
+    await screen.findByText("Help Desk Lead");
+    for (const name of ["Search", "Place", "Pay", "Applied", "Where from"]) {
+      expect(screen.getByLabelText(name)).toBeInTheDocument();
+    }
+    // Hidden, not gone, while nothing is set: the toolbar doesn't shift.
+    expect(screen.queryByRole("button", { name: /Clear/ })).not.toBeInTheDocument();
+    expect(screen.getByText("Clear").closest("button")).toHaveClass("invisible");
+    await userEvent.type(screen.getByLabelText("Search"), "help");
+    expect(screen.getByRole("button", { name: /Clear/ })).not.toHaveClass("invisible");
   });
 
   it("closes the pop-up when a link in it goes somewhere else in the app", async () => {

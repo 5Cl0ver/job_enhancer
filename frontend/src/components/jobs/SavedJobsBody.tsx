@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { BookmarkX, SlidersHorizontal, X } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { BookmarkX, X } from "lucide-react";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { CollectionSidebar } from "@/components/jobs/CollectionSidebar";
 import { JobCard } from "@/components/jobs/JobCard";
@@ -33,6 +33,24 @@ const JOB_DRAG_TYPE = "application/x-job-id";
 
 const inputCls =
   "h-9 rounded-md border bg-background px-3 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring";
+
+/** A filter with its name above it, so "Any" is never a guess (spec 044). */
+function Labeled({
+  label,
+  className,
+  children,
+}: {
+  label: string;
+  className?: string;
+  children: ReactNode;
+}) {
+  return (
+    <label className={cn("flex flex-col gap-1", className)}>
+      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {children}
+    </label>
+  );
+}
 
 /** The saved-jobs list on a computer (folders + filters + card grid): the
  *  "List" view of My Jobs. A phone gets PhoneJobList instead. */
@@ -93,66 +111,72 @@ export function SavedJobsBody() {
       />
 
       <main className="min-w-0 flex-1">
-        {/* Filter bar */}
-        <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div className="hidden items-center gap-1.5 text-sm text-muted-foreground sm:flex">
-            <SlidersHorizontal className="h-4 w-4" />
-          </div>
-          <input
-            className={`${inputCls} w-full min-w-[160px] sm:w-auto sm:flex-1`}
-            placeholder="Search title or company…"
-            value={q}
-            onChange={(e) => set({ q: e.target.value })}
-          />
-          <input
-            className={`${inputCls} w-32`}
-            placeholder="Location / state"
-            value={loc}
-            onChange={(e) => set({ loc: e.target.value })}
-          />
-          <select className={inputCls} value={minPay} onChange={(e) => set({ minPay: Number(e.target.value) })}>
-            {PAY_OPTIONS.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          {jobTypes.length > 0 && (
-            <select className={inputCls} value={jobType} onChange={(e) => set({ jobType: e.target.value })}>
-              <option value="all">Any type</option>
-              {jobTypes.map((t) => (
-                <option key={t} value={t}>
-                  {t}
+        {/* Filter bar: every filter says what it is, and Clear keeps its
+            place (hidden, not removed) so nothing shifts under the cursor. */}
+        <div className="mb-4 flex flex-wrap items-end gap-2">
+          <Labeled label="Search" className="w-full min-w-[160px] sm:w-auto sm:flex-1">
+            <input
+              className={`${inputCls} w-full`}
+              placeholder="Title, company or words"
+              value={q}
+              onChange={(e) => set({ q: e.target.value })}
+            />
+          </Labeled>
+          <Labeled label="Place">
+            <input
+              className={`${inputCls} w-32`}
+              placeholder="City or state"
+              value={loc}
+              onChange={(e) => set({ loc: e.target.value })}
+            />
+          </Labeled>
+          <Labeled label="Pay">
+            <select className={inputCls} value={minPay} onChange={(e) => set({ minPay: Number(e.target.value) })}>
+              {PAY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
                 </option>
               ))}
             </select>
+          </Labeled>
+          {jobTypes.length > 0 && (
+            <Labeled label="Type">
+              <select className={inputCls} value={jobType} onChange={(e) => set({ jobType: e.target.value })}>
+                <option value="all">Any type</option>
+                {jobTypes.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </Labeled>
           )}
-          <select
-            className={inputCls}
-            value={applied}
-            onChange={(e) => set({ applied: e.target.value as AppliedFilter })}
-          >
-            <option value="all">All</option>
-            <option value="not">Not applied</option>
-            <option value="applied">Applied</option>
-          </select>
-          {origins.length > 0 && (
+          <Labeled label="Applied">
             <select
               className={inputCls}
-              aria-label="Where from"
-              value={origin}
-              onChange={(e) => setOrigin(e.target.value)}
+              value={applied}
+              onChange={(e) => set({ applied: e.target.value as AppliedFilter })}
             >
-              <option value={ANY_ORIGIN}>From anywhere</option>
-              {origins.map((o) => (
-                <option key={o} value={o}>
-                  {ORIGIN_LABEL[o]}
-                </option>
-              ))}
+              <option value="all">Any</option>
+              <option value="not">Not yet</option>
+              <option value="applied">Applied</option>
             </select>
+          </Labeled>
+          {origins.length > 0 && (
+            <Labeled label="Where from">
+              <select className={inputCls} value={origin} onChange={(e) => setOrigin(e.target.value)}>
+                <option value={ANY_ORIGIN}>Anywhere</option>
+                {origins.map((o) => (
+                  <option key={o} value={o}>
+                    {ORIGIN_LABEL[o]}
+                  </option>
+                ))}
+              </select>
+            </Labeled>
           )}
           <button
             type="button"
+            aria-pressed={remoteOnly}
             onClick={() => set({ remoteOnly: !remoteOnly })}
             className={`h-9 rounded-md border px-3 text-sm font-medium ${
               remoteOnly
@@ -160,17 +184,20 @@ export function SavedJobsBody() {
                 : "bg-background text-muted-foreground hover:bg-accent"
             }`}
           >
-            Remote
+            Remote only
           </button>
-          {activeFilters && (
-            <button
-              type="button"
-              onClick={clearFilters}
-              className="flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground"
-            >
-              <X className="h-3.5 w-3.5" /> Clear
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={clearFilters}
+            aria-hidden={!activeFilters}
+            tabIndex={activeFilters ? undefined : -1}
+            className={cn(
+              "flex h-9 items-center gap-1 rounded-md px-2 text-sm text-muted-foreground hover:text-foreground",
+              !activeFilters && "invisible",
+            )}
+          >
+            <X className="h-3.5 w-3.5" /> Clear
+          </button>
         </div>
 
         {isLoading ? (
@@ -231,8 +258,15 @@ export function SavedJobsBody() {
                     setDragging(sj);
                   }}
                   onDragEnd={() => setDragging(null)}
+                  // A click anywhere on the card opens it (spec 044), but on
+                  // its own buttons and links, or while selecting text.
+                  onClick={(e) => {
+                    if ((e.target as Element).closest(NO_DRAG)) return;
+                    if (window.getSelection()?.toString()) return;
+                    setOpenId(sj.id);
+                  }}
                   className={cn(
-                    "cursor-grab active:cursor-grabbing",
+                    "cursor-pointer active:cursor-grabbing",
                     dragging?.id === sj.id && "opacity-50",
                   )}
                   data-dragging={dragging?.id === sj.id ? "true" : undefined}
