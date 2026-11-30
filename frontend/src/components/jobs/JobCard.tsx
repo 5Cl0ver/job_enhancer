@@ -63,6 +63,7 @@ export function JobCard({
               <button
                 type="button"
                 onClick={onOpen}
+                data-drag-ok
                 className="text-left font-semibold leading-tight hover:underline"
               >
                 {/* On a span: a button doesn't clamp its own text in every browser. */}

@@ -9,7 +9,8 @@ import { Folder } from "lucide-react";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { Button } from "@/components/ui/button";
-import { useJobSource } from "@/hooks/useSavedJobs";
+import { useMoveJob } from "@/hooks/useMoveJob";
+import { useCollections, useJobSource } from "@/hooks/useSavedJobs";
 import { folderLink, originOf, runLink } from "@/lib/origin";
 import { sourceLabel } from "@/lib/scout";
 import type { SavedJob } from "@/types/api";
@@ -25,8 +26,14 @@ export function WhereFrom({ savedJob }: { savedJob: SavedJob }) {
   const scout = source?.scout ?? null;
   const email = source?.email ?? null;
   const folder = source?.collection ?? null;
-  // Nothing to say about a job the app can't place that sits in no collection.
-  if (!origin && !folder && !scout) return null;
+  const { data: collections = [] } = useCollections();
+  const moveJob = useMoveJob();
+  const [moveTo, setMoveTo] = useState("");
+  const here = folder?.id ?? savedJob.collection_id ?? null;
+  const elsewhere = collections.filter((c) => c.id !== here);
+  // Nothing to say about a job the app can't place that sits in no collection
+  // and has nowhere to move to.
+  if (!origin && !folder && !scout && elsewhere.length === 0) return null;
 
   return (
     <section aria-label="Where this came from" className="space-y-2 rounded-xl border p-3 text-sm">
@@ -79,6 +86,38 @@ export function WhereFrom({ savedJob }: { savedJob: SavedJob }) {
               In <span className="font-medium text-foreground">{folder.name}</span>
             </span>
           </Link>
+        )}
+        {elsewhere.length > 0 && (
+          // The way to move a job without dragging: phones, keyboards (spec
+          // 043). Picking only chooses; Move does it, so arrowing through a
+          // closed list never moves the job by accident.
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const to = elsewhere.find((c) => c.id === moveTo);
+              if (!to) return;
+              moveJob({ id: savedJob.id, collection_id: here }, to);
+              setMoveTo("");
+            }}
+          >
+            <select
+              aria-label="Move to collection"
+              className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:h-11"
+              value={moveTo}
+              onChange={(e) => setMoveTo(e.target.value)}
+            >
+              <option value="">Move to…</option>
+              {elsewhere.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <Button type="submit" variant="outline" size="sm" disabled={!moveTo} className="pointer-coarse:h-11">
+              Move
+            </Button>
+          </form>
         )}
       </div>
 
