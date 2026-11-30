@@ -1,8 +1,10 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
-// reason to leave it. PURE: unit-tested in test/fill-engine.spec.js.
-import { answerKey, closestAnswer, isCompanySpecific, yesNo } from "./classify/answers.js";
+// reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
+// test/trust-044.spec.js (one ordered source per key: the profile first).
+import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from "./classify/answers.js";
 import { formerEmployerAnswer } from "./classify/formerEmployer.js";
-import { HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, valueForms } from "./classify/profileKeys.js";
+import { DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
+import { questionKind } from "./classify/kinds.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -182,6 +184,10 @@ export function learnKeyFor(field, site) {
   if (isCompanySpecific(field.question) || COMPANY_KEYS.has(profileKey)) return site && field.key ? { scope: "site", key: answerKey("site", site, field.key) } : null;
   if (profileKey && COMPUTED_KEYS.has(profileKey)) return null;
   if (profileKey) return { scope: "all", key: `@${profileKey}`, profileKey };
+  // A question of a known kind ("Source", "How did you learn of this job?"):
+  // one key for its meaning, on every site (spec 044).
+  const kind = questionKind(field.question, field.kind);
+  if (kind) return { scope: "all", key: `@${kind}`, kind };
   if (!field.key || field.key.length < 3) return null;
   return { scope: "all", key: answerKey("all", site, field.key) };
 }
@@ -206,8 +212,10 @@ export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
     : null;
   if (own) return { ...own, tier: "site" };
   if (isCompanySpecific(field.question) || COMPANY_KEYS.has(profileKey)) return null;
-  if (profileKey) {
-    const byKey = find(`@${profileKey}`);
+  // The answer for this kind of box, or this kind of question (spec 044).
+  const kind = profileKey ? "" : questionKind(field.question, field.kind);
+  if (profileKey || kind) {
+    const byKey = find(`@${profileKey || kind}`);
     if (byKey) return { ...byKey, tier: "key" };
   }
   const plain = answers.filter((a) => !String(a.question_key).includes("|") && !String(a.question_key).startsWith("@"));
@@ -306,6 +314,16 @@ export function resolve(field, copy) {
     if (max > 0 && copy.resumeText.length > max) return { skip: "too_long", key: "resume_text" };
     return { values: [copy.resumeText], source: "profile", key: "resume_text" };
   }
+  if (guard === "sensitive" || guard === "consent") {
+    // A sensitive answer the user turned on (spec 044): their first choice
+    // the site offers; otherwise theirs to answer, as always.
+    const mine = sensitiveAnswer(field, copy);
+    if (mine) return mine;
+    // "Willing to take a drug test?", "Do you have a valid driver's
+    // license?": a Yes/No question, never a signature or a number (spec 044).
+    const standing = standingChoice(field, copy);
+    if (standing) return standing;
+  }
   if (guard) return { skip: guard };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec
@@ -321,12 +339,16 @@ export function resolve(field, copy) {
   // ("I currently have secondary employment", spec 034).
   if (field.kind === "checkbox") return yesNoBox(field, copy);
   const key = profileKeyFor(field); // never the user's own details for someone else
-  // What the user taught beats the profile (spec 020): correct a box once and
-  // every site asking it gets the correction.
+  // One ordered source per key (spec 044, research R2): the profile first; a
+  // learned answer only where the profile has no value (or only a stand-in,
+  // like the legal first name for a preferred one) — never over it.
+  const profileHas = !!key && (copy.values?.[key] || []).length > 0 && !copy.values?.fallback?.has(key);
   // A remembered answer that isn't this kind of box's ("LinkedIn" for the
   // LinkedIn link, spec 040) is never used.
   // Only in a box you type in: "Do you have a LinkedIn profile?" keeps its Yes.
-  const recalled = COMPUTED_KEYS.has(key) ? null : learnedFor(field, copy, key);
+  // (Pay is per job: this company's own answer still comes first.)
+  const raw = COMPUTED_KEYS.has(key) || (profileHas && !COMPANY_KEYS.has(key)) ? null : learnedFor(field, copy, key);
+  const recalled = raw && profileHas && raw.tier !== "site" ? null : raw;
   const learned = recalled && key && typedBox(field) && !fitsKey(key, recalled.answer) ? null : recalled;
   // The phone number remembered for an extension box (a Workday revisit
   // taken for the user's answer): never put back (spec 036).
@@ -341,6 +363,12 @@ export function resolve(field, copy) {
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
     return { values, source: "learned", learnKey: l.question_key, ...(key ? { key } : {}) };
   };
+  // "Highest level of education": the user's standing answer before the
+  // résumé's degree (spec 044).
+  if (key === "degree" && questionKind(field.question, field.kind) === "education_level") {
+    const standing = (copy.answers || []).find((a) => a.question_key === "@education_level");
+    if (standing) return use(standing);
+  }
   if (learned && learned.tier !== "close" && learned.tier !== "offer") return use(learned);
   if (key) {
     let values = copy.values[key] || [];
@@ -355,10 +383,72 @@ export function resolve(field, copy) {
     const former = formerEmployerAnswer(field.question, copy);
     if (former) return { values: [former], source: "history", key: "former_employer" };
   }
+  // A question of a known kind the profile can still answer (spec 044): the
+  // languages the user speaks, the highest degree on the résumé.
+  const kind = key ? "" : questionKind(field.question, field.kind);
+  if (kind === "languages" && typedBox(field)) {
+    const names = (copy.languages || []).map((l) => l?.language).filter(Boolean);
+    if (names.length) return { values: [names.join(", ")], source: "profile", key: "languages" };
+  }
+  if (kind === "education_level" && (copy.values?.degree || []).length) return { values: copy.values.degree, source: "profile", key: "degree" };
   const offer = learned?.tier === "offer" ? { offer: learned.answer } : {};
   if (key) return { skip: "no_data", key, ...offer };
   // A question about someone else: a remembered answer is fine, a guess from
   // the user's own data is not.
   if (OTHER_PERSON.test(field.question || "")) return { skip: "other_person" };
   return { skip: "unknown", ...offer };
+}
+
+const CHOICE_BOXES = new Set(["radio", "select", "combobox", "buttons"]);
+
+/**
+ * A sensitive question the user answers by themselves (spec 044): the first
+ * of their ordered choices the site offers. "Decline" only when it's one of
+ * their choices, and only a declining option for it; a choice never lands on
+ * a declining option by a loose match. None offered: theirs, as always.
+ */
+function sensitiveAnswer(field, copy) {
+  const kind = sensitiveKind(field);
+  const choices = kind ? copy.values?.[`sensitive_${kind}`] || [] : [];
+  if (!choices.length) return null;
+  const key = `sensitive_${kind}`;
+  if (field.kind === "checkbox") {
+    // A lone box ("Text me updates"): ticked only for a Yes.
+    if (kind !== "sms_consent") return null;
+    return /^yes$/i.test(String(choices[0]).trim()) ? { values: ["Yes"], source: "profile", key, sensitive: true } : { skip: "unknown", quiet: true };
+  }
+  if (!CHOICE_BOXES.has(field.kind)) return null;
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) {
+    // A list drawn only when opened: its words aren't known yet.
+    const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
+    return { values, source: "profile", key, sensitive: true };
+  }
+  for (const choice of choices) {
+    let i = -1;
+    if (DECLINE.test(choice)) i = options.findIndex((o) => DECLINE.test(o.label));
+    else {
+      i = matchOption(choice, options, { strict: true });
+      if (i < 0) i = matchOption(choice, options);
+      if (i >= 0 && DECLINE.test(options[i].label)) i = -1;
+    }
+    if (i >= 0) return { values: [options[i].label], source: "profile", key, sensitive: true };
+  }
+  return null;
+}
+
+/**
+ * A screening question held back only for its words ("background check",
+ * "driver's license"): when it's a Yes/No choice, the user's standing answer
+ * (spec 044), else theirs to answer (and saved for next time). An agreement
+ * among its choices keeps it the user's alone.
+ */
+function standingChoice(field, copy) {
+  const kind = questionKind(field.question, field.kind);
+  if (!["background_check", "drug_test", "license"].includes(kind)) return null;
+  const options = (field.options || []).map((o) => o?.label || "");
+  if (options.some((l) => untouchableChoice(l, field.kind, field.question))) return null;
+  const standing = (copy.answers || []).find((a) => a.question_key === `@${kind}`);
+  if (!standing) return { skip: "unknown", key: kind };
+  return { values: [standing.answer], source: "learned", learnKey: standing.question_key };
 }

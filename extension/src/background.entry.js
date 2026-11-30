@@ -26,6 +26,7 @@ import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
 import { promotions } from "./autofill/promote.js";
+import { applicationOf, sameApplication, siteOf } from "./autofill/application.js";
 
 importScripts("/config.js");
 const cfg = self.JOB_ENHANCER_CONFIG;
@@ -1000,20 +1001,12 @@ const pendingKey = (tabId) => `je_pending:${tabId}`;
 const keepKey = (tabId) => `je_keep:${tabId}`;
 const filesKey = (tabId) => `je_files:${tabId}`; // file boxes tried (spec 037)
 
-// Hosts that serve many companies' applications: the company is in the path.
-const SHARED_HOSTS = /(^|\.)(greenhouse\.io|lever\.co|ashbyhq\.com|smartrecruiters\.com|workable\.com|jobvite\.com)$/i;
 const KEEP_MS = 2 * 60 * 60 * 1000; // keep filling lasts an application, not forever
 
-/** Which application a page belongs to: its host (one company's Workday is
- *  vellacor.wd5.myworkdayjobs.com), plus the company's path on shared hosts. */
-function siteOf(url) {
-  try {
-    const u = new URL(url);
-    if (SHARED_HOSTS.test(u.hostname)) return `${u.hostname}/${u.pathname.split("/")[1] || ""}`;
-    return u.hostname;
-  } catch {
-    return "";
-  }
+/** The application a tab is on (spec 044): its saved job, and its address's job part. */
+async function applicationIn(tab, url = tab?.url) {
+  const job = tab?.url ? await linkedJob(tab).catch(() => null) : null;
+  return { job: job?.id || null, app: applicationOf(url || "") };
 }
 
 let pendingWrites = Promise.resolve();
@@ -1933,12 +1926,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "setKeepFilling") {
         // From the page (after a press) or the panel's switch.
         const tabId = msg.tabId ?? sender.tab?.id;
-        const url = msg.tabId != null ? (await chrome.tabs.get(msg.tabId).catch(() => null))?.url : sender.tab?.url;
+        const tab = msg.tabId != null ? await chrome.tabs.get(msg.tabId).catch(() => null) : sender.tab;
         if (tabId != null) {
+          // Tied to THIS application (spec 044): its saved job, else its
+          // address's job part — another job's application in the tab never
+          // fills without a press.
+          const where = await applicationIn(tab);
           await chrome.storage.session.set({
-            [keepKey(tabId)]: msg.on
-              ? { on: true, site: siteOf(url || ""), until: Date.now() + KEEP_MS }
-              : { on: false, userOff: msg.tabId != null, site: siteOf(url || "") },
+            [keepKey(tabId)]: msg.on ? { on: true, ...where, until: Date.now() + KEEP_MS } : { on: false, userOff: msg.tabId != null, ...where },
           });
           if (msg.tabId != null) chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: !!msg.on }).catch(() => {});
           chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
@@ -1969,7 +1964,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "resumeUploaded") {
         // The résumé is in this application: automatic steps never upload it again.
         if (sender.tab?.id != null) {
-          await chrome.storage.session.set({ [`je_resume:${sender.tab.id}`]: { site: siteOf(sender.tab.url || ""), at: Date.now() } });
+          await chrome.storage.session.set({ [`je_resume:${sender.tab.id}`]: { ...(await applicationIn(sender.tab)), at: Date.now() } });
         }
         sendResponse({ ok: true });
       } else if (msg.type === "fileTried") {
@@ -2003,15 +1998,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "getKeepFilling") {
         const tabId = sender.tab?.id;
         const { [keepKey(tabId)]: keep } = tabId != null ? await chrome.storage.session.get(keepKey(tabId)) : {};
-        // Only on the same site: the application, not wherever the tab goes next.
-        const here = siteOf(sender.tab?.url || sender.url || "");
+        // Only in the same application (spec 044): it ends when the job changes.
+        const here = await applicationIn(sender.tab, sender.tab?.url || sender.url || "");
         const rk = `je_resume:${tabId}`;
         const { [rk]: resume } = tabId != null ? await chrome.storage.session.get(rk) : {};
         sendResponse({
           ok: true,
-          resumeDone: !!resume && resume.site === here && Date.now() - resume.at < KEEP_MS,
-          on: !!keep?.on && keep.site === here && (keep.until || 0) > Date.now(),
-          userOff: !!keep?.userOff && keep.site === here,
+          resumeDone: !!resume && sameApplication(resume, here) && Date.now() - resume.at < KEEP_MS,
+          on: !!keep?.on && sameApplication(keep, here) && (keep.until || 0) > Date.now(),
+          userOff: !!keep?.userOff && sameApplication(keep, here),
         });
       } else if (msg.type === "formPresence") {
         if (sender.tab?.id != null) await presence.storePresence(sender.tab.id, sender.frameId ?? 0, msg.presence);
@@ -2160,7 +2155,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // From the side panel, to the frame that owns the field.
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await chrome.tabs
-          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value }, opts)
+          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}) }, opts)
           .catch(() => null);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "aiMapFields") {

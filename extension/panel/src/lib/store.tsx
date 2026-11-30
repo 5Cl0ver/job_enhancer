@@ -35,6 +35,8 @@ export interface FillNeed {
   options: string[];
   /** An essay answer saved before, offered with "Use saved answer" (spec 018). */
   saved?: string;
+  /** Required by the page: listed first (spec 044). */
+  required?: boolean;
   /** The profile answer a "Not in your profile yet" box wants (Add to profile, spec 034). */
   key?: string;
 }
@@ -45,6 +47,17 @@ export interface FillAlready {
   label: string;
   kind: string;
   value: string;
+}
+/** A box the page filled with something else than the profile (spec 044): "check this". */
+export interface FillCheck {
+  id: string;
+  frameId: number;
+  label: string;
+  kind: string;
+  /** What the page holds. */
+  value: string;
+  /** What the profile says. */
+  want: string;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {
@@ -129,9 +142,10 @@ export type Fill = {
   pick: Pick | null;
   saved: SavedAnswer[];
   already: FillAlready[];
+  check: FillCheck[];
   tracked: Tracked | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, saved: [], already: [], tracked: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, saved: [], already: [], check: [], tracked: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
 
@@ -181,18 +195,21 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
         need_you?: Omit<FillNeed, "frameId">[];
         suggestions?: Omit<FillSuggestion, "frameId">[];
         already?: Omit<FillAlready, "frameId">[];
+        check?: Omit<FillCheck, "frameId">[];
       }
     >;
     const entries: FillEntry[] = [];
     const needYou: FillNeed[] = [];
     const suggestions: FillSuggestion[] = [];
     const already: FillAlready[] = [];
+    const check: FillCheck[] = [];
     for (const [fid, f] of Object.entries(frames)) {
       const frameId = Number(fid);
       for (const e of f.entries || []) entries.push({ ...e, frameId });
       for (const n of f.need_you || []) needYou.push({ ...n, frameId });
       for (const g of f.suggestions || []) suggestions.push({ ...g, frameId });
       for (const a of f.already || []) already.push({ ...a, frameId });
+      for (const c of f.check || []) check.push({ ...c, frameId });
     }
     setFill({
       entries,
@@ -205,6 +222,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       pick: (res?.pick as Pick) || null,
       saved: (res?.saved as SavedAnswer[]) || [],
       already,
+      check,
       tracked: (res?.tracked as Tracked) || null,
     });
   }, []);

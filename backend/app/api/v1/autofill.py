@@ -259,7 +259,10 @@ class SchoolEntry(BaseModel):
     school: str = Field("", max_length=200)
     degree: str = Field("", max_length=200)
     field_of_study: str = Field("", max_length=200)
+    # Months too (spec 044): forms ask "Start Date Month" for a school.
+    start_month: int | None = Field(None, ge=1, le=12)
     start_year: int | None = Field(None, ge=1900, le=2100)
+    end_month: int | None = Field(None, ge=1, le=12)
     end_year: int | None = Field(None, ge=1900, le=2100)
 
 

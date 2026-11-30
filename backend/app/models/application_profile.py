@@ -31,7 +31,14 @@ class ApplicationProfile(Base):
     # Contact — ATS forms want first/last split (users.name is one string).
     first_name: Mapped[str | None] = mapped_column(String(100))
     last_name: Mapped[str | None] = mapped_column(String(100))
+    # One name rule (spec 044): each name to its own box on every site.
+    middle_name: Mapped[str | None] = mapped_column(String(100))
+    preferred_name: Mapped[str | None] = mapped_column(String(100))
+    preferred_last_name: Mapped[str | None] = mapped_column(String(100))
+    # The email applications get; null = the account's email.
+    email: Mapped[str | None] = mapped_column(String(320))
     phone: Mapped[str | None] = mapped_column(String(50))
+    phone_country: Mapped[str | None] = mapped_column(String(2))  # ISO, "US"
     address_line1: Mapped[str | None] = mapped_column(String(255))
     address_line2: Mapped[str | None] = mapped_column(String(255))
     city: Mapped[str | None] = mapped_column(String(100))
@@ -52,6 +59,13 @@ class ApplicationProfile(Base):
     # Preferences
     desired_salary: Mapped[int | None] = mapped_column(Integer)  # yearly USD
     notice_period: Mapped[str | None] = mapped_column(String(100))  # "2 weeks"
+    # Spec 044: a date ("2026-12-15") or words; the usual "how did you hear".
+    start_date: Mapped[str | None] = mapped_column(String(100))
+    how_heard: Mapped[str | None] = mapped_column(String(100))
+    over_18: Mapped[bool | None] = mapped_column(Boolean)
+    # Sensitive answers (spec 044): {kind: {on, choices}} for gender, hispanic,
+    # race, veteran, disability, sms_consent. Off unless the user turns one on.
+    sensitive_answers: Mapped[dict | None] = mapped_column(JSON)
 
     # Languages (spec 020): [{language, native, comprehension, reading,
     # speaking, writing, overall}], levels 1-5; Workday asks for them.

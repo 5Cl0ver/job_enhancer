@@ -192,8 +192,12 @@ export function eduValues(part, school, field) {
   if (part === "degree") return school.degree ? degreeForms(school.degree) : [];
   if (part === "field") return school.field_of_study ? [school.field_of_study] : [];
   const y = part === "start" ? school.start_year : school.end_year;
+  // The school's own months when the résumé details have them (spec 044).
+  const m = part === "start" ? school.start_month : school.end_month;
   if (!y) return [];
-  if (field.kind === "date") return [`${y}-${part === "start" ? "09" : "06"}-01`];
-  if (field.kind === "month") return [`${y}-${part === "start" ? "09" : "06"}`];
+  const q = field.question || "";
+  if (field.kind === "date") return [`${y}-${m ? pad(m) : part === "start" ? "09" : "06"}-01`];
+  if (field.kind === "month") return [`${y}-${m ? pad(m) : part === "start" ? "09" : "06"}`];
+  if (/\bmonth\b/i.test(q) && !/\byear\b/i.test(q)) return m ? [MONTHS[m - 1], pad(m), String(m)] : [];
   return [String(y)];
 }

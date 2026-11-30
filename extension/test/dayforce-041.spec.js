@@ -342,10 +342,11 @@ describe("Dayforce's Candidate Info boxes", () => {
     expect(needs(s)).toEqual([]);
   });
 
-  it("an Email box filled from the user's own saved answer stays theirs (review)", async () => {
+  it("an Email box filled from the user's own application email stays theirs (review, spec 044)", async () => {
     const doc = readsResume(60_000);
     const s = session(doc);
-    const taught = () => withResume({ answers: [{ question_key: "@email", answer: "sam.work@example.com" }] });
+    // The profile's application email, never a learned one, is the truth (spec 044).
+    const taught = () => withResume({ values: profileValues({ ...PROFILE, email: "sam.work@example.com" }, EMAIL) });
     await s.uploadResume(taught());
     await s.fillKnown(taught());
     expect(doc.querySelector("#em").value).toBe("sam.work@example.com");

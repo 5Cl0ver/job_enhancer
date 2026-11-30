@@ -1,5 +1,5 @@
 {
-  "_note": "The invented test applicant the Tester Bot's answer key describes (names kept, every place, address and email invented). Fields the profile doesn't hold yet (middle/preferred name, how heard, start date, 18+, demographics) are here so the bank scores them as soon as filling reads them.",
+  "_note": "The invented test applicant the Tester Bot's answer key describes (names kept, every place, address and email invented). The demographic questions use Sensitive answers (spec 044): turned on, with Decline to answer as the one choice.",
   "email": "alex.rivera@example.com",
   "profile": {
     "first_name": "Alejandro",
@@ -25,11 +25,13 @@
     "start_date": "2026-12-15",
     "how_heard": "LinkedIn",
     "over_18": true,
-    "gender": "Decline to answer",
-    "race": "Decline to answer",
-    "hispanic": "Decline to answer",
-    "veteran": "Decline to answer",
-    "disability": "Decline to answer"
+    "sensitive_answers": {
+      "gender": { "on": true, "choices": ["Decline to answer"] },
+      "race": { "on": true, "choices": ["Decline to answer"] },
+      "hispanic": { "on": true, "choices": ["Decline to answer"] },
+      "veteran": { "on": true, "choices": ["Decline to answer"] },
+      "disability": { "on": true, "choices": ["Decline to answer"] }
+    }
   },
   "history": {
     "work": [

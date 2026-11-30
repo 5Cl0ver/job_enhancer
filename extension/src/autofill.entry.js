@@ -233,8 +233,11 @@ let lastReport = { filled: 0, need: 0, already: 0 };
 // fills as it appears. It starts with a press when SUPER AUTOFILL is on (the
 // panel's checkbox, on by default, kept in chrome.storage.sync so every
 // computer has it — spec 018); off, nothing fills without a press.
-// Remembered per tab and site by the background, so it carries across loads.
+// Remembered per tab and APPLICATION by the background (spec 044: its saved
+// job, else its address without the step part), so it carries across loads
+// of that application's steps and ends when the job changes.
 let keepOn = false;
+let keepAt = ""; // the address keep filling was last confirmed for
 let keepUserOff = false; // switched off in the panel: a press doesn't turn it back on
 let usedHere = false; // autofill ran on this page (learning only notices then)
 let lastStep = "";
@@ -243,7 +246,6 @@ let lastCopy = null; // the profile's answers, for noticing typed ones
 let lastCopyAt = "";
 const choicesSeen = new Map(); // a dropdown's choices, once the fill opened it (spec 033)
 let taughtHere = []; // boxes the user taught on this site (spec 017)
-let resumeDone = false; // the résumé already went up in this application (spec 018)
 
 // ---- Status for the side panel ------------------------------------------------
 
@@ -310,6 +312,18 @@ function check() {
     send({ type: "formPresence", presence: { ...p, at: Date.now() } });
   }
   refreshReport();
+  // The address changed while keep filling is on (an applicant system moving
+  // in place): asked again whether it's still the same application — another
+  // job's never fills without a press (spec 044).
+  if (keepOn && location.href !== keepAt) {
+    keepAt = location.href;
+    keepOn = false;
+    send({ type: "getKeepFilling" }).then((r) => {
+      keepOn = !!r?.on;
+      if (keepOn) check();
+    });
+    return;
+  }
   // A new step of an application being filled: fill it too.
   if (p.app && keepOn && state !== "busy") {
     const step = session.stepFingerprint();
@@ -469,13 +483,12 @@ async function fill(auto, nonce = null) {
   }
 
   // The résumé first: many applicant systems read it and rewrite the form.
-  // On an automatic step of an application it already went up in: never again.
-  const skipFiles = auto && resumeDone;
+  // Every step a press covers gets it when the step has a résumé box (spec
+  // 044): a box already holding it, or tried once on this step, never twice.
   // The file boxes already tried on this tab (a reload, an update): never again (spec 037).
   const files = await send({ type: "getFilesTried" });
   session.seedTried(files?.tried, files?.run || "");
-  if (!skipFiles && (await session.uploadResume(copy, { auto }))) {
-    resumeDone = true;
+  if (await session.uploadResume(copy, { auto })) {
     send({ type: "resumeUploaded" });
     status({ phase: "filling", done: 0, total: 0, note: "Uploading your résumé…" }, { now: true });
     await settle();
@@ -498,14 +511,15 @@ async function fill(auto, nonce = null) {
   await fillSections(document, copy, { session, auto, userEdited: isUsers });
 
   // Super autofill: a press starts filling every next step of this application.
-  if (!auto && !keepOn && (await superAutofill())) {
+  // (Each press ties it to the application on screen now, spec 044.)
+  if (!auto && (await superAutofill())) {
     keepOn = true;
+    keepAt = location.href;
     send({ type: "setKeepFilling", on: true });
   }
 
   const { leftovers, seen, step } = await session.fillKnown(copy, {
     auto,
-    skipFiles,
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
@@ -629,16 +643,22 @@ try {
     }
     if (msg?.type === "fillAction") {
       const act = async () => {
-        if (msg.action === "fix") return { ok: (await session.fix(msg.id, msg.value)).ok };
+        if (msg.action === "fix") {
+          // A Needs-you answer is kept for next time unless the user said no (spec 044).
+          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false });
+          return { ok: r.ok, saved: r.saved || [] };
+        }
+        if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
         if (msg.action === "undo") return { undone: await session.undo(msg.id || null) };
         if (msg.action === "show") return { ok: session.show(msg.id) };
-        if (msg.action === "typed") return { answers: session.typedAnswers() };
+        if (msg.action === "typed") return { answers: session.rememberable(lastCopy?.answers || []) };
         if (msg.action === "use") return { ok: (await session.useSuggestion(msg.id)).ok };
         if (msg.action === "useText") return { ok: (await session.useText(msg.id, msg.value)).ok };
         // Add to profile (spec 034): the value just saved to the profile.
         if (msg.action === "useProfile") return { ok: (await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value])).ok };
         if (msg.action === "keep") {
           keepOn = !!msg.value;
+          keepAt = location.href;
           keepUserOff = !msg.value;
           return { ok: true };
         }
@@ -819,8 +839,8 @@ function start() {
   // Keep filling carries over from the last step's page (same tab, same site).
   send({ type: "getKeepFilling" }).then((r) => {
     keepOn = !!r?.on;
+    keepAt = location.href;
     keepUserOff = !!r?.userOff;
-    resumeDone = !!r?.resumeDone;
     if (keepOn) usedHere = true; // the application they're filling, next page
     if (keepOn) check();
   });

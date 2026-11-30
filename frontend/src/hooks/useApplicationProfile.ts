@@ -18,10 +18,33 @@ export interface LanguageEntry {
   writing: number | null;
 }
 
+/** The sensitive questions Job Catcher can answer once turned on (spec 044). */
+export const SENSITIVE_KINDS = ["gender", "hispanic", "race", "veteran", "disability", "sms_consent"] as const;
+export type SensitiveKind = (typeof SENSITIVE_KINDS)[number];
+
+/** One sensitive question: off until turned on; choices in order of preference. */
+export interface SensitiveAnswer {
+  on: boolean;
+  choices: string[];
+}
+
 export interface ApplicationProfile {
   first_name: string | null;
   last_name: string | null;
+  // One name rule (spec 044): legal first / middle / last, and the preferred ones.
+  middle_name?: string | null;
+  preferred_name?: string | null;
+  preferred_last_name?: string | null;
+  /** The email applications get; empty = the account's email. */
+  email?: string | null;
   phone: string | null;
+  /** The phone's country, as a two-letter code ("US"). */
+  phone_country?: string | null;
+  /** A date ("2026-12-15") or words ("2 weeks after an offer"). */
+  start_date?: string | null;
+  how_heard?: string | null;
+  over_18?: boolean | null;
+  sensitive_answers?: Partial<Record<SensitiveKind, SensitiveAnswer>> | null;
   address_line1: string | null;
   address_line2: string | null;
   postal_code: string | null;

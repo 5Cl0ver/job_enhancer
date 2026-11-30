@@ -124,7 +124,7 @@ test("answering a question from the panel fills the page and is remembered", asy
   await expect.poll(async () => (await form()).hearAbout).toBe("A friend at Quillstone");
   await expect
     .poll(() => api.state.answers.map((a) => a.question_key))
-    .toContain("how did you hear about this job");
+    .toContain("@how_heard"); // kept under its meaning (spec 044)
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -135,9 +135,10 @@ test("Remember what I typed: answers given on the page are kept after a press", 
   const row = panel.getByLabel("Answer to How did you hear about this job?");
   await expect(row).toHaveValue("Career fair");
   await panel.getByRole("button", { name: "Save answers" }).click();
-  await expect(panel.getByText(/Remembered 1/)).toBeVisible();
+  // It says exactly what it kept (spec 044).
+  await expect(panel.getByText("Saved: How did you hear about this job? → Career fair. They fill in next time.")).toBeVisible();
   expect(api.state.answers).toContainEqual(
-    expect.objectContaining({ question_key: "how did you hear about this job", answer: "Career fair" }),
+    expect.objectContaining({ question_key: "@how_heard", answer: "Career fair" }),
   );
 
   // ...and the next application fills it by itself.

@@ -45,6 +45,19 @@ const COMPLETENESS_KEYS: (keyof ApplicationProfile)[] = [
 // Radix Select forbids empty values — tri-state yes/no/unanswered sentinels.
 const UNSET = "unset";
 
+// The phone's country (spec 044): a site's code picker gets it, never the number.
+const PHONE_COUNTRIES: [string, string][] = [
+  ["US", "United States (+1)"],
+  ["CA", "Canada (+1)"],
+  ["MX", "Mexico (+52)"],
+  ["GB", "United Kingdom (+44)"],
+  ["IN", "India (+91)"],
+  ["DE", "Germany (+49)"],
+  ["AU", "Australia (+61)"],
+];
+// Common answers to "How did you hear about us?": each site's own wording is matched.
+const HOW_HEARD = ["LinkedIn", "Indeed", "Company website", "Glassdoor", "A friend", "Job fair"];
+
 /** Format a phone as the user types — "(555) 010-0199" like real forms do.
  *  Numbers starting with "+" format internationally. */
 function formatPhone(raw: string): string {
@@ -177,7 +190,12 @@ export function ApplicationProfileCard() {
   const handleSave = () => {
     if (!canSave) return;
     // Saving the profile is what "Check your profile" on Getting started means.
-    update.mutate(form, { onSuccess: () => reviewed.mutate({ profile_reviewed: true }) });
+    // Languages and Sensitive answers have their own cards (and Save): never
+    // sent back from here, so this card never undoes their changes.
+    const mine: Partial<ApplicationProfile> = { ...form };
+    delete mine.languages;
+    delete mine.sensitive_answers;
+    update.mutate(mine, { onSuccess: () => reviewed.mutate({ profile_reviewed: true }) });
   };
 
   return (
@@ -204,8 +222,25 @@ export function ApplicationProfileCard() {
             <Input id="ap-first" autoComplete="given-name" {...text("first_name")} />
           </div>
           <div className="space-y-1.5">
+            <Label htmlFor="ap-middle">Middle name</Label>
+            <Input id="ap-middle" autoComplete="additional-name" {...text("middle_name")} />
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="ap-last">Last name</Label>
             <Input id="ap-last" autoComplete="family-name" {...text("last_name")} />
+          </div>
+          {/* One name rule (spec 044): the name you go by, in its own box. */}
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-preferred">Name you go by</Label>
+            <Input id="ap-preferred" autoComplete="nickname" placeholder={form.first_name || "Same as first name"} {...text("preferred_name")} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-preferred-last">Last name you go by</Label>
+            <Input id="ap-preferred-last" placeholder={form.last_name || "Same as last name"} {...text("preferred_last_name")} />
+          </div>
+          <div className="space-y-1.5 sm:col-span-2">
+            <Label htmlFor="ap-email">Email for applications</Label>
+            <Input id="ap-email" type="email" autoComplete="email" placeholder="Your account email" {...text("email")} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ap-phone">Phone</Label>
@@ -224,6 +259,28 @@ export function ApplicationProfileCard() {
                 That doesn't look like a real phone number.
               </p>
             )}
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-phone-country">Phone country</Label>
+            <Select
+              value={form.phone_country ?? UNSET}
+              onValueChange={(v) => set("phone_country", v === UNSET ? null : v)}
+            >
+              <SelectTrigger id="ap-phone-country">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value={UNSET}>From my country</SelectItem>
+                {PHONE_COUNTRIES.map(([code, name]) => (
+                  <SelectItem key={code} value={code}>
+                    {name}
+                  </SelectItem>
+                ))}
+                {form.phone_country && !PHONE_COUNTRIES.some(([c]) => c === form.phone_country) && (
+                  <SelectItem value={form.phone_country}>{form.phone_country}</SelectItem>
+                )}
+              </SelectContent>
+            </Select>
           </div>
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="ap-addr1">Address line 1</Label>
@@ -391,6 +448,20 @@ export function ApplicationProfileCard() {
               </SelectContent>
             </Select>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-start">Earliest start date</Label>
+            <Input id="ap-start" type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date ?? "") ? form.start_date! : ""} onChange={(e) => set("start_date", e.target.value || null)} />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-heard">How you usually hear of jobs</Label>
+            <Input id="ap-heard" list="ap-heard-list" placeholder="LinkedIn" {...text("how_heard")} />
+            <datalist id="ap-heard-list">
+              {HOW_HEARD.map((h) => (
+                <option key={h} value={h} />
+              ))}
+            </datalist>
+          </div>
+          <TriState id="ap-over18" label="18 or older?" value={form.over_18 ?? null} onChange={(v) => set("over_18", v)} />
         </div>
 
         <div className="flex flex-wrap items-center gap-3">
@@ -418,7 +489,7 @@ export function ApplicationProfileCard() {
           </Button>
           {update.isError && (
             <span className="text-xs text-destructive">
-              Couldn't save — check the URLs start with https://
+              Couldn't save. Check the email, and that links start with https://
             </span>
           )}
           {fillFromResume.isError && (

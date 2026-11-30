@@ -6,12 +6,14 @@ import { SavedAnswersCard } from "@/components/settings/SavedAnswersCard";
 import { TaughtBoxesCard } from "@/components/autofill/TaughtBoxesCard";
 import { ResumeDetailsCard } from "@/components/autofill/ResumeDetailsCard";
 import { LanguagesCard } from "@/components/autofill/LanguagesCard";
+import { MoreAnswersCard } from "@/components/autofill/MoreAnswersCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { Input } from "@/components/ui/input";
 
 // A long page (spec 044): jump straight to a part of it.
 const PARTS = [
   { id: "profile", label: "Profile" },
+  { id: "more", label: "Screening & sensitive" },
   { id: "resume", label: "Résumé" },
   { id: "answers", label: "Answers" },
   { id: "taught", label: "Boxes you taught" },
@@ -92,6 +94,9 @@ export default function AutofillMemoryPage() {
       {/* Getting started's "Check your profile" opens here (#profile). */}
       <div id="profile" ref={profileRef} className="scroll-mt-16">
         <ApplicationProfileCard />
+      </div>
+      <div id="more" className="scroll-mt-16">
+        <MoreAnswersCard />
       </div>
       <div id="resume" className="scroll-mt-16">
         <ResumeDetailsCard />

@@ -16,7 +16,7 @@ import {
 
 const EMPTY: ResumeDetails = { work: [], education: [], skills: [], certifications: [], websites: [] };
 const NEW_JOB: WorkEntry = { title: "", company: "", location: "", start_month: null, start_year: null, end_month: null, end_year: null, current: false, description: "" };
-const NEW_SCHOOL: SchoolEntry = { school: "", degree: "", field_of_study: "", start_year: null, end_year: null };
+const NEW_SCHOOL: SchoolEntry = { school: "", degree: "", field_of_study: "", start_month: null, start_year: null, end_month: null, end_year: null };
 
 const num = (v: string) => (v.trim() ? Number(v) : null);
 const lines = (v: string) => v.split(/\n/).map((s) => s.trim()).filter(Boolean);
@@ -176,8 +176,11 @@ function DetailsEditor({ resumeId }: { resumeId: string }) {
             <Input aria-label={`School ${i + 1} name`} placeholder="School" value={s.school} onChange={(e) => setSchool(i, { school: e.target.value })} />
             <Input aria-label={`School ${i + 1} degree`} placeholder="Degree" value={s.degree} onChange={(e) => setSchool(i, { degree: e.target.value })} />
             <Input aria-label={`School ${i + 1} field`} placeholder="Field of study" value={s.field_of_study} onChange={(e) => setSchool(i, { field_of_study: e.target.value })} />
-            <div className="grid grid-cols-2 gap-2">
+            {/* Months too (spec 044): forms ask "Start Date Month" for a school. */}
+            <div className="grid grid-cols-4 gap-2">
+              <MonthInput aria-label={`School ${i + 1} start month`} placeholder="MM" inputMode="numeric" value={s.start_month ?? null} onValue={(v) => setSchool(i, { start_month: v })} />
               <Input aria-label={`School ${i + 1} start year`} placeholder="From (YYYY)" inputMode="numeric" value={s.start_year ?? ""} onChange={(e) => setSchool(i, { start_year: num(e.target.value) })} />
+              <MonthInput aria-label={`School ${i + 1} end month`} placeholder="MM" inputMode="numeric" value={s.end_month ?? null} onValue={(v) => setSchool(i, { end_month: v })} />
               <Input aria-label={`School ${i + 1} end year`} placeholder="To (YYYY)" inputMode="numeric" value={s.end_year ?? ""} onChange={(e) => setSchool(i, { end_year: num(e.target.value) })} />
             </div>
             <Button type="button" variant="ghost" size="sm" className="justify-self-end sm:col-span-2" aria-label={`Remove school ${i + 1}`} onClick={() => setDraft((d) => ({ ...d, education: d.education.filter((_, k) => k !== i) }))}>

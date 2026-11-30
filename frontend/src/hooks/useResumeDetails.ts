@@ -23,7 +23,9 @@ export interface SchoolEntry {
   school: string;
   degree: string;
   field_of_study: string;
+  start_month?: number | null;
   start_year: number | null;
+  end_month?: number | null;
   end_year: number | null;
 }
 

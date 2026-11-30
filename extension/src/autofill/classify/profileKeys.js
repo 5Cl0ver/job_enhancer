@@ -5,6 +5,9 @@
 // site; the HTML `autocomplete` attribute, when a site sets it, is even better.
 
 import { sponsorshipKey } from "./sponsorship.js";
+import { HEARD_ABOUT, questionKind } from "./kinds.js";
+
+export { HEARD_ABOUT };
 
 // ---- Never touch ----------------------------------------------------------
 
@@ -133,6 +136,7 @@ const AUTOCOMPLETE = {
   email: "email",
   tel: "phone",
   "tel-national": "phone",
+  "tel-country-code": "phone_country",
   "street-address": "address_line1",
   "address-line1": "address_line1",
   "address-line2": "address_line2",
@@ -152,7 +156,9 @@ const RULES = [
   { key: "name_prefix", re: /^\W*(name\s*)?(prefix|salutation)\W*$/i },
   { key: "name_suffix", re: /^\W*(name\s*)?suffix\W*$/i },
   { key: "email_confirm", re: /(confirm|re-?enter|re-?type|verify|repeat)\s*(your\s*)?e-?mail/i },
-  { key: "preferred_name", re: /preferred[\s_-]*(first[\s_-]*)?name|nick[\s_-]*name|\bgo(es)? by\b/i },
+  { key: "preferred_last_name", re: /preferred[\s_-]*(last|family|sur)[\s_-]*name/i },
+  // "What's the name you'd prefer us to use?" (Greenhouse, spec 044).
+  { key: "preferred_name", re: /preferred[\s_-]*(first[\s_-]*)?name|nick[\s_-]*name|\bgo(es)? by\b|name (that )?you(['’]?d| would)? (prefer|like)( us)?( to use)?|what (should|may) we call you/i },
   { key: "middle_name", re: /middle[\s_-]*(name|initial)/i },
   { key: "first_name", re: /first[\s_-]*name|given[\s_-]*name|forename/i },
   { key: "last_name", re: /last[\s_-]*name|surname|family[\s_-]*name/i },
@@ -162,7 +168,10 @@ const RULES = [
   { key: "contact_method", re: /(preferred|best)[\s_-]*(method|way|mode|means)[\s_-]*(of[\s_-]*)?contact|contact[\s_-]*(method|preference)|how (should|would you like|do you prefer) (we|us|to be) (to )?contact/i },
   { key: "phone_type", re: /(phone|device)[\s_-]*(device[\s_-]*)?type|type of phone/i },
   { key: "phone_country", re: /country[\s_-]*(phone[\s_-]*)?code|phone.*country|dialing code/i },
-  { key: "phone", re: /phone|mobile|telephone|\bcell\b/i },
+  // Someone's work line (Taleo's "Work Phone Number", spec 044): the profile
+  // has none, so it stays empty — never the user's own number.
+  { key: "work_phone", re: /\b(work|business|office)[\s_-]*(phone|telephone|tel)\b/i },
+  { key: "phone", re: /phone|mobile|telephone|\bcell(ular)?\b/i },
   { key: "linkedin_url", re: /linked[\s_-]*in/i },
   { key: "github_url", re: /git[\s_-]*hub/i },
   { key: "portfolio_url", re: /portfolio|personal[\s_-]*(web)?site|website|^url$|other (url|link)/i },
@@ -184,16 +193,24 @@ const RULES = [
   // Before the address rules: "Please state your salary…" is about salary.
   // A box for the résumé's skills (comma list): never a yes/no question about one.
   { key: "skills", re: /^(key |technical |relevant |professional |core |your )?skills( (and|&) (expertise|competencies|qualifications))?\s*(\(.*\))?\s*:?$|^list (of )?(your )?(key |relevant |technical )?skills[^?]*$/i },
+  // Per hour / per year beside the salary (iCIMS' "Desired Salary Time Frame").
+  { key: "salary_period", re: /(salary|pay|compensation|wage)[\s_-]*(time[\s_-]*frame|period|frequency|basis|unit|interval)\b/i },
   { key: "desired_salary", re: /desired[\s_-]*(salary|pay|compensation)|salary[\s_-]*(expectation|requirement)|expected[\s_-]*(salary|pay|compensation)|compensation[\s_-]*expect|^salary$/i },
-  { key: "notice_period", re: /notice[\s_-]*period|(earliest|available)[\s_-]*start|start[\s_-]*date|when can you start|availability to start/i },
+  // A date to start, split in boxes ("Earliest Available Date Month", Oracle).
+  { key: "start_date_month", re: /(start|available|availability)[\s\S]*\bmonth\W*$/i },
+  { key: "start_date_day", re: /(start|available|availability)[\s\S]*\bday\W*$/i },
+  { key: "start_date_year", re: /(start|available|availability)[\s\S]*\byear\W*$/i },
+  { key: "start_date", re: /(earliest|available|desired|possible|preferred)[\s_-]*(start|availab|date)|start[\s_-]*date|date[\s_-]*available|when (can|could|would) you (start|begin)|availability to start/i },
+  { key: "notice_period", re: /notice[\s_-]*period|how much notice|^\W*availability\W*$/i },
   { key: "today_date", re: /today['’]?s?[\s_-]*date|current[\s_-]*date|date[\s_-]*signed|signature[\s_-]*date|^date$/i },
   // One combined "location" field (Greenhouse, Lever, Ashby) beats the
   // granular address keys.
   { key: "location", re: /^location\b|current location|where are you (located|based)|city,? state|location \(city\)/i },
   // A third (or later) address line (Dayforce, spec 041): never line 1's copy.
   { key: "address_line3", re: /address[\s_-]*line[\s_-]*[3-9]|\baddress[\s_-]*[3-9]\b/i },
-  { key: "address_line2", re: /address[\s_-]*line[\s_-]*2|apartment|\bapt\b|\bunit\b|suite/i },
-  { key: "address_line1", re: /address[\s_-]*line[\s_-]*1|street[\s_-]*address|^street|^address\b|^address line$|home address/i },
+  // "Address (line 2)" (Taleo, spec 044) and "Address 2" are never the street.
+  { key: "address_line2", re: /address[\s_-]*\(?\s*line[\s_-]*2|\baddress[\s_-]*2\b|apartment|\bapt\b|\bunit\b|suite/i },
+  { key: "address_line1", re: /address[\s_-]*\(?\s*line[\s_-]*1|street[\s_-]*address|^street|^address\b|^address line$|home address/i },
   { key: "city", re: /\bcity\b|\btown\b/i },
   { key: "postal_code", re: /postal|\bzip\b|zip[\s_-]*code|post[\s_-]*code/i },
   { key: "country", re: /\bcountry\b/i },
@@ -201,7 +218,7 @@ const RULES = [
 ];
 
 /** Profile keys answered Yes/No. */
-export const BOOL_KEYS = new Set(["authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "willing_to_relocate"]);
+export const BOOL_KEYS = new Set(["authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "willing_to_relocate", "over_18"]);
 
 /** Legal facts: they belong in the profile, never learned from a box (spec 036). */
 export const LEGAL_KEYS = new Set(["authorized_to_work", "requires_sponsorship", "no_sponsorship_needed"]);
@@ -216,7 +233,6 @@ export const LEGAL_QUESTION = /sponsor|authori[sz]ed to work|work authori[sz]ati
  */
 // Address words are only the field's name when the question is short: "City"
 // yes, "Please state your salary expectations" no.
-export const HEARD_ABOUT = /how did you (hear|find|learn|come across)|where did you (hear|find|see)|source of (this )?(application|referral)/i;
 
 const SHORT_ONLY = new Set([
   "city", "state", "country", "postal_code", "address_line1", "address_line2", "address_line3", "location",
@@ -249,13 +265,22 @@ const CONTACT_KINDS = new Set(["radio", "select", "buttons", "combobox", "text"]
 export function profileKeyFor(field) {
   const key = profileKeyOf(field);
   if (key === "contact_method" && field.kind && !CONTACT_KINDS.has(field.kind)) return null;
-  return key === "phone" && isPhoneExtension(field) ? null : key;
+  // A list beside the number ("Phone Number" over Oracle's code picker):
+  // its country code, never the number itself (spec 044).
+  if (key === "phone" && (field.kind === "combobox" || field.kind === "select")) return "phone_country";
+  return (key === "phone" || key === "work_phone") && isPhoneExtension(field) ? null : key;
 }
 
 function profileKeyOf(field) {
   // Someone else's details (a reference, an emergency contact) aren't yours,
   // and "How did you hear about us (LinkedIn, …)?" isn't your LinkedIn link.
-  if (OTHER_PERSON.test(field.question || "") || HEARD_ABOUT.test(field.question || "")) return null;
+  // (Its own key: the profile's answer, else the one learned for it, spec 044.)
+  if (HEARD_ABOUT.test(field.question || "")) return "how_heard";
+  // 18 or older is the profile's; 21 or older never follows from it.
+  const age = questionKind(field.question, field.kind);
+  if (age === "over_18") return "over_18";
+  if (age === "over_21") return null;
+  if (OTHER_PERSON.test(field.question || "")) return null;
   const ac = String(field.hints?.autocomplete || "").toLowerCase();
   for (const token of ac.split(/\s+/)) if (AUTOCOMPLETE[token]) return AUTOCOMPLETE[token];
   if (field.hints?.type === "email") {
@@ -411,6 +436,61 @@ function usPhone(p) {
   return !phone.startsWith("+") || phone.startsWith("+1");
 }
 
+// ---- Sensitive answers (spec 044) -------------------------------------------
+// Self-identification and text-message consent stay the user's ("Only you
+// answer this") unless the user turned one on in Autofill memory, with an
+// ordered list of choices: the first the site offers is picked.
+
+export const SENSITIVE_KINDS = ["gender", "hispanic", "race", "veteran", "disability", "sms_consent"];
+
+/** Which sensitive question this is (its words, its heading), or "". */
+export function sensitiveKind(field) {
+  const own = String(field?.question || "");
+  const around = [own, field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");
+  const test = (re) => re.test(own) || (!/\w{3}/.test(own.replace(/please|select|choose|one|an option/gi, "")) && re.test(around));
+  if (/sexual orientation|lgbtq?|transgender|pronoun|date of birth|birth ?date|\bdob\b|marital|religio|pregnan/i.test(own)) return "";
+  if (test(/hispanic|latin[ox]/i)) return "hispanic";
+  if (test(/\bgender\b|\bsex\b/i)) return "gender";
+  if (test(/\brace\b|racial|ethnic/i)) return "race";
+  if (test(/veteran|military|armed forces/i)) return "veteran";
+  if (test(/disab(?:led|ilit)|handicap/i)) return "disability";
+  if (/\b(text|sms)\b[\s\S]*\b(messages?|me|updates|alerts|notifications)\b|\breceive (text|sms)\b/i.test(own)) return "sms_consent";
+  return "";
+}
+
+/** A choice that declines to answer ("Decline to self-identify", "I don't wish to answer"). */
+export const DECLINE = /\bdecline\b|\b(do not|don['’]?t) wish\b|\bprefer not\b|\bchoose not\b|\bnot (to )?(disclose|answer|say|self[- ]?identify)\b|\bwish not\b|\brather not\b/i;
+
+/** Ways a site words "I'd rather not say", for a list whose choices aren't known yet. */
+export const DECLINE_FORMS = ["Decline to answer", "Decline to self-identify", "I don't wish to answer", "I do not wish to answer", "Prefer not to say", "I prefer not to answer"];
+
+/** A profile key whose value is only a stand-in (the legal first name for a
+ * preferred one): a learned answer for it is better (spec 044). */
+function fallbackKeys(p) {
+  const soft = new Set(["phone_type", "contact_method"]);
+  if (!p.preferred_name) soft.add("preferred_name");
+  if (!p.preferred_last_name) soft.add("preferred_last_name");
+  if (!p.phone_country) soft.add("phone_country");
+  return soft;
+}
+
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** A start date as boxes take it: "12/15/2026" (and the ISO date), its parts. */
+function startDate(raw) {
+  const s = String(raw ?? "").trim();
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+  if (!m) return { text: s ? [s] : [], month: [], day: [], year: [] };
+  const [, y, mo, d] = m;
+  const name = MONTHS[Number(mo) - 1] || "";
+  return {
+    text: [`${mo}/${d}/${y}`, s],
+    month: [mo, String(Number(mo)), name, name.slice(0, 3)].filter(Boolean),
+    day: [d, String(Number(d))],
+    year: [y],
+  };
+}
+
 export function profileValues(profile, email, today = new Date(), history = null) {
   const p = profile || {};
   const edu = history?.education?.[0] || {};
@@ -418,19 +498,41 @@ export function profileValues(profile, email, today = new Date(), history = null
   const list = (...vals) => vals.filter((x) => x != null && String(x).trim() !== "").map(String);
   const city = p.city || "";
   const stateFull = stateForms(p.state)[0] || "";
-  return {
+  // The application email (spec 044): the profile's, else the account's.
+  const mail = String(p.email || "").trim() || email;
+  const start = startDate(p.start_date);
+  const sensitive = {};
+  for (const kind of SENSITIVE_KINDS) {
+    const s = p.sensitive_answers?.[kind];
+    sensitive[`sensitive_${kind}`] = s?.on ? list(...(s.choices || [])).slice(0, 5) : [];
+  }
+  const out = {
     first_name: list(p.first_name),
-    preferred_name: list(p.first_name),
+    // One name rule (spec 044): each name to its own box; the preferred name
+    // is the legal first name only when the profile has none.
+    preferred_name: list(p.preferred_name || p.first_name),
+    preferred_last_name: list(p.preferred_last_name || p.last_name),
     last_name: list(p.last_name),
-    middle_name: [],
+    middle_name: list(p.middle_name),
     name_prefix: [],
     name_suffix: [],
     full_name: list([p.first_name, p.last_name].filter(Boolean).join(" ")),
-    email: list(email),
-    email_confirm: list(email),
+    email: list(mail),
+    email_confirm: list(mail),
     phone: list(p.phone),
+    // Nobody's work line: the profile has none.
+    work_phone: [],
     phone_type: list(p.phone ? "Mobile" : null, p.phone ? "Cell" : null),
-    phone_country: list(...(usPhone(p) ? US_DIAL : [])),
+    phone_country: list(...(p.phone_country ? (/^us$/i.test(p.phone_country) ? US_DIAL : [p.phone_country]) : usPhone(p) ? US_DIAL : [])),
+    how_heard: list(p.how_heard),
+    over_18: list(yn(p.over_18)),
+    start_date: list(...start.text, ...(start.text.length ? [] : [p.notice_period])),
+    start_date_month: start.month,
+    start_date_day: start.day,
+    start_date_year: start.year,
+    // A yearly salary (the profile keeps it per year): "per year" beside it.
+    salary_period: list(...(p.desired_salary ? ["Yearly", "Year", "Yr.", "Annually", "Annual", "Per year", "Salary"] : [])),
+    ...sensitive,
     contact_method: list(email ? "Email" : null, email ? "E-mail" : null),
     address_line1: list(p.address_line1),
     address_line2: list(p.address_line2),
@@ -466,4 +568,6 @@ export function profileValues(profile, email, today = new Date(), history = null
     current_company: list(job.current ? job.company : null),
     current_title: list(job.current ? job.title : null),
   };
+  Object.defineProperty(out, "fallback", { value: fallbackKeys(p), enumerable: false });
+  return out;
 }
