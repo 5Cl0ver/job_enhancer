@@ -71,6 +71,8 @@ PASS_ROUTES = {
     ("POST", "/v1/extension/hello"),
     # Job Catcher's own failures, kept with no user (spec 032).
     ("POST", "/v1/bugs/caught"),
+    # Anyone's "Report a problem" from Job Catcher (spec 044).
+    ("POST", "/v1/bugs/report"),
     # The owner's "Report a problem here": a report and its picture. The
     # route itself still refuses anyone but the owner (spec 032).
     ("POST", "/v1/admin/bugs"),
