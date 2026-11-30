@@ -301,10 +301,11 @@ const BOARD_TAIL = /\s*[-–—|·]\s*(indeed(\.com)?|linkedin|ziprecruiter|glas
 // "Systems Engineer - Clackamas, OR 97015" / "… - Remote": the tab title's place.
 const PLACE_TAIL = /\s+[-–—|]\s+([Rr]emote|[A-Z][A-Za-z.'-]*(?:\s+[A-Z][A-Za-z.'-]*){0,3},\s*[A-Z]{2}(?:\s+\d{5})?)\s*$/;
 // The expand/collapse buttons' own words that land at the end of a description.
-const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all|expand|collapse|[A-Za-z])\s*$/i;
+const BUTTON_LINE = /^(?:…|\.\.\.)?\s*(?:(?:see|show|read|view)\s+(?:more|less)(?:\s+details)?|(?:…|\.\.\.)\s*more|more|less|show all|e(?:x(?:p(?:a(?:n(?:d)?)?)?)?)?|collapse)\s*$/i;
 // After the last sentence: a collapsed button's word ("… today. Expand") or
-// the one letter left of it ("… today. E", spec 044).
-const BUTTON_AFTER_SENTENCE = /([.!?:)"”])\s*(?:(?:see|show|read|view)\s+(?:more|less)|expand|collapse|[A-Za-z])\s*$/i;
+// what's left of it ("… today. E", "Exp", spec 044). Only those words'
+// starts, and only after a sentence's end: "Grade: A" and "Plan B" stay.
+const BUTTON_AFTER_SENTENCE = /([.!?])\s*(?:(?:see|show|read|view)\s+(?:more|less)|e(?:x(?:p(?:a(?:n(?:d)?)?)?)?)?|collapse)\s*$/i;
 const BUTTON_TAIL = /\s*(?:…|\.\.\.)\s*(?:see |show |read )?more\s*$/i;
 
 /** A board's name, or nothing that could be a company. */

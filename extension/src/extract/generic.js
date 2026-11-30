@@ -37,10 +37,12 @@ function visibleTitle(doc) {
 
 // A material icon's word ("place", "corporate_fare") just before the value it names.
 const PLACE_ICON = /^(place|location_on|location_city|pin_drop|room)$/;
-const COMPANY_ICON = /^(corporate_fare|business|apartment|domain|work)$/;
+const COMPANY_ICON = /^(corporate_fare|apartment|domain)$/;
+// Menus, headers and forms hold icons too ("work" for a jobs link): never there.
+const CHROME_BOX = "nav, header, footer, form, [role='navigation'], [role='menu'], [role='menubar']";
 function besideIcon(doc, icon) {
   for (const i of doc.querySelectorAll("i, span.material-icons, span[class*='icon' i]")) {
-    if (!icon.test(clean(i.textContent)) || !isShown(i.parentElement)) continue;
+    if (!icon.test(clean(i.textContent)) || i.closest(CHROME_BOX) || !isShown(i.parentElement)) continue;
     const t = clean(i.nextElementSibling?.textContent || "");
     if (t) return t;
   }
@@ -52,7 +54,7 @@ const PLACE_LIKE = /[A-Za-z]{2}.*,\s*[A-Za-z]|\b(remote|virtual|hybrid)\b/i;
 function markedPlace(doc) {
   const sel = "[itemprop='jobLocation'], [class*='location' i], [data-testid*='location' i], [aria-label='location' i]";
   for (const el of doc.querySelectorAll(sel)) {
-    if (el.closest("nav, header, footer, form, select, li li") || !isShown(el)) continue;
+    if (el.closest(CHROME_BOX) || el.closest("select, li li") || !isShown(el)) continue;
     const t = clean(el.textContent).replace(/^locations?\s*:?\s*/i, "");
     if (t.length >= 3 && t.length <= 80 && PLACE_LIKE.test(t)) return t;
   }

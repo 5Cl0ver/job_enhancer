@@ -79,6 +79,9 @@ describe("descriptions", () => {
     expect(cleanDescription("Apply today.\nExpand")).toBe("Apply today.");
     expect(cleanDescription("Apply today. Show more")).toBe("Apply today.");
     expect(cleanDescription("You will own Plan B")).toBe("You will own Plan B");
+    expect(cleanDescription("Pay scale. Grade: A")).toBe("Pay scale. Grade: A");
+    expect(cleanDescription("We use Plan B. A")).toBe("We use Plan B. A");
+    expect(cleanDescription("Apply today. Exp")).toBe("Apply today.");
   });
 
   it("escaped line breaks become real ones", () => {

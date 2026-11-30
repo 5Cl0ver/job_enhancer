@@ -172,6 +172,8 @@ type ReadJob = Partial<Omit<Draft, "salary_min" | "salary_max" | "salary_period"
   salary_period?: string | null;
   /** Read from the heading and the site's name only (no job data): check it. */
   guessed?: boolean;
+  /** Which reader gave the title (extractJob): "generic" = a guess from headings. */
+  _via?: string;
 };
 
 /**
@@ -356,10 +358,12 @@ function SaveJob({
       salary_period: job.salary_period || "",
       description: job.description || "",
     };
-    // One press (spec 044): what the page says is saved at once, and can be
-    // changed after in My Jobs. Only a page that didn't say enough, or a job
-    // already in My Jobs, is shown to check first.
-    if (found.title.trim() && found.company.trim() && !findDuplicate(found, saved.jobs)) {
+    // One press (spec 044): a posting read from its site's own job data (a
+    // site reader, JSON-LD, microdata) is saved at once and checked after.
+    // A guess from headings (any page: an article, a list), a page that
+    // didn't say enough, or a job already in My Jobs is shown first.
+    const fromJobData = !!job._via && job._via !== "generic";
+    if (fromJobData && found.title.trim() && found.company.trim() && !findDuplicate(found, saved.jobs)) {
       await save(found);
       return;
     }

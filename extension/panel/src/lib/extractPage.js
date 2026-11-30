@@ -70,6 +70,9 @@ export function extractJobFromPage() {
     if (out.title && out.company) break;
   }
 
+  // Which source gave the title (spec 044): only job data is saved in one press.
+  out._via = out.title ? "jsonld" : "";
+
   // 1.5) Workday (spec 034; MIRRORS src/extract/workday.js): the posting
   // header, locations and description by their data-automation-id, the
   // company from the Workday site's name, the posting's own address (an
@@ -104,6 +107,7 @@ export function extractJobFromPage() {
     const desc = aid("jobPostingDescription");
     if (!out.description && desc) out.description = stripHtml(desc.innerHTML);
     out.guessed = !hadData;
+    if (!out._via && header) out._via = "workday";
   }
 
   // 2) og:title: the job's own title on most pages. Never split at " - "
@@ -230,6 +234,8 @@ export function extractJobFromPage() {
       .replace(/(\.jobs|\s+(careers?|jobs?))+$/i, "")
       .replace(/^(jobs?|careers?)$/i, "");
   }
+
+  if (!out._via) out._via = isLinkedIn && out.title ? "linkedin" : "generic";
 
   // 4) Description fallback — the main content region. Skipped on LinkedIn,
   // where "main" is the whole feed (nav + Premium upsell), not the posting.
