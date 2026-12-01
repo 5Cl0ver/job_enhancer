@@ -62,6 +62,8 @@ export interface FillCheck {
   value: string;
   /** What the profile says. */
   want: string;
+  /** A place box (location, city): "Use my profile's place" (0.55.1). */
+  place?: boolean;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {

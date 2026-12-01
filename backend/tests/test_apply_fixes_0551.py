@@ -13,6 +13,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.user import User
+from app.schemas.apply import FIX_RESULT_REASONS
 from app.services import apply_driver as drv
 from tests.test_apply_driver_045 import (
     BASE,
@@ -207,13 +208,40 @@ async def test_an_error_by_a_box_while_looked_over_goes_to_needs_you(
 
 
 @pytest.mark.asyncio
+async def test_a_reason_the_app_doesnt_know_is_an_error_never_a_hang(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """Review: the page side can say consent / no_data / unverified (or a
+    newer Job Catcher something else): never a 422 that leaves the fix "sent"."""
+    assert drv.FIX_REASONS == FIX_RESULT_REASONS
+    rid, fix = await _needs_phone_type(client, db_session, test_user)
+    r = await client.post(
+        f"{BASE}/{rid}/fill-results",
+        json={
+            "fixes": [
+                {
+                    "id": fix["id"],
+                    "ok": False,
+                    "reason": "consent",
+                    "options": ["x"] * 90,
+                }
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "needs_you"
+    got = (await _run(client, rid))["fixes"][-1]
+    assert got["status"] == "failed" and got["why"] == drv.FIX_WHY["error"]
+
+
+@pytest.mark.asyncio
 async def test_results_for_an_ended_run_are_ignored_and_bad_input_refused(
     client: AsyncClient, db_session: AsyncSession, test_user: User
 ):
     rid, fix = await _needs_phone_type(client, db_session, test_user)
+    # A body that isn't a result at all is refused…
     r = await client.post(
-        f"{BASE}/{rid}/fill-results",
-        json={"fixes": [{"id": fix["id"], "ok": False, "reason": "made_up"}]},
+        f"{BASE}/{rid}/fill-results", json={"fixes": [{"id": fix["id"]}]}
     )
     assert r.status_code == 422
     await client.post(f"{BASE}/{rid}/stop")

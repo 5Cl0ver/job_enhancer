@@ -100,6 +100,10 @@ const WAITING = new Set(["needs_you", "final_check"]);
 export const FIX_MS = 20_000;
 export const FIX_WAIT_MS = 20_000;
 const ERRORS_MS = 4_000;
+// Why a fix didn't go in, in the app's words (apply_driver.FIX_REASONS); any
+// other reason the page gives (consent, no_data, unverified…) is "error".
+const FIX_REASONS = new Set(["no_option", "not_here", "yours", "timeout", "error"]);
+export const fixReason = (reason) => (FIX_REASONS.has(reason) ? reason : "error");
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -951,7 +955,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
         continue;
       }
       if (r.ok) made++;
-      results.push({ id: f.id, ok: !!r.ok, ...(r.ok ? {} : { reason: r.reason || "error" }), ...(r.options?.length ? { options: r.options } : {}) });
+      results.push({ id: f.id, ok: !!r.ok, ...(r.ok ? {} : { reason: fixReason(r.reason) }), ...(r.options?.length ? { options: r.options.slice(0, 60) } : {}) });
     }
     if (!results.length) return;
     await update(driveKey(data.run_id), (s) => ({ ...s, tried: { ...(s.tried || {}), ...tried } }));

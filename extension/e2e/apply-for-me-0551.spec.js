@@ -17,6 +17,7 @@ let lab;
 let ext;
 
 const stepUrl = (job, n) => lab.url(`/lab/apply-0551.html?job=${job}&step=${n}`);
+const prefilledUrl = () => lab.url(`/lab/apply-0551.html?job=63&step=1&loc=${encodeURIComponent("Fernwick, OR")}`);
 
 test.beforeAll(async () => {
   api = await startFakeApi();
@@ -25,6 +26,7 @@ test.beforeAll(async () => {
   api.state.jobs = [
     { id: "saved-l", job_listing_id: "listing-l", title: "Sound Technician", company: "Ferrowind Audio", url: stepUrl(61, 1), applied_at: null },
     { id: "saved-w", job_listing_id: "listing-w", title: "Sound Technician", company: "Ferrowind Audio", url: stepUrl(62, 2), applied_at: null },
+    { id: "saved-p", job_listing_id: "listing-p", title: "Sound Technician", company: "Ferrowind Audio", url: prefilledUrl(), applied_at: null },
   ];
   api.state.jobsVersion++;
 });
@@ -88,9 +90,24 @@ test("a Lever-like place box: the profile's city (never an old saved answer), it
   }
 });
 
+test("a place the page already holds is never written over by the run's press: 'check this' instead", async () => {
+  test.setTimeout(90_000);
+  api.state.applyRun = appRun("r53", "saved-p");
+  const page = await ext.context.newPage();
+  await page.goto(prefilledUrl());
+  await page.bringToFront();
+  await expect.poll(() => page.inputValue("#email"), { timeout: 30_000 }).toBe("wren@example.com");
+  await expect.poll(() => reports("r53").some((r) => box(r, "Current location")), { timeout: 15_000 }).toBe(true);
+  const one = reports("r53").filter((r) => box(r, "Current location")).at(-1);
+  expect(box(one, "Current location")).toMatchObject({ a: "Fernwick, OR", check: true });
+  expect(await page.inputValue("#location-input")).toBe("Fernwick, OR");
+  await page.close();
+});
+
 test("a Workday-like list whose choices show only when opened: Needs you gets its choices; an answer none matches comes back fast", async () => {
   test.setTimeout(90_000);
   api.state.applyRun = appRun("r52", "saved-w");
+  api.state.badFillResults = 0;
   const page = await ext.context.newPage();
   await page.goto(stepUrl(62, 2));
   await page.bringToFront();
@@ -117,5 +134,7 @@ test("a Workday-like list whose choices show only when opened: Needs you gets it
   api.state.applyRun = appRun("r52", "saved-w", { drive: { fixes: [{ id: "fx-home", step: "s1", q: "Phone Device Type", k: 1, to: "Home Cellular" }] } });
   await expect.poll(() => page.textContent("#phone-type"), { timeout: 20_000 }).toBe("Home Cellular");
   await expect.poll(() => results("r52").flatMap((r) => r.fixes || []).find((f) => f.id === "fx-home"), { timeout: 15_000 }).toMatchObject({ ok: true });
+  // Every report was one the app takes (never a 422 that leaves a fix "sent").
+  expect(api.state.badFillResults).toBe(0);
   await page.close();
 });

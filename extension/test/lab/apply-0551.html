@@ -34,7 +34,8 @@
       const at = Math.min(2, Math.max(1, Number(params.get("step") || 1)));
       document.title = `Sound Technician - Ferrowind Audio - Apply`;
       document.getElementById("step-name").textContent = ["My Information", "Contact"][at - 1];
-      const PLACES = ["Harborview, Oregon, United States", "Harborview, Maine, United States", "Fernwick, Oregon, United States"];
+      // Another state's Harborview comes first: only the one in the profile's state is it.
+      const PLACES = ["Harborview, Maine, United States", "Harborview, Oregon, United States", "Fernwick, Oregon, United States"];
       const steps = [
         `<h2>My Information</h2>
          <ul>
@@ -61,7 +62,10 @@
       else next.href = `${location.pathname}?job=${job}&step=${at + 1}`;
 
       // Step 1: Lever's place box. Suggestions show a moment after typing.
+      // ?loc=…: the box already holds a place (the site's reading of an old
+      // résumé, or what the user typed before).
       const loc = document.getElementById("location-input");
+      if (loc && params.get("loc")) loc.value = params.get("loc");
       if (loc) {
         const box = document.querySelector(".dropdown-container");
         const results = document.querySelector(".dropdown-results");

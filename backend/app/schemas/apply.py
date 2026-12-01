@@ -4,7 +4,11 @@ dicts from services/apply_runs.view (documented in the spec's plan)."""
 import uuid
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
+
+# Why Job Catcher couldn't put an Apply for me answer in (0.55.1); the app's
+# words for each are apply_driver.FIX_WHY.
+FIX_RESULT_REASONS = ("no_option", "not_here", "yours", "timeout", "error")
 
 
 class ApplyStart(BaseModel):
@@ -189,9 +193,24 @@ class FixResultIn(BaseModel):
 
     id: str = Field(min_length=1, max_length=40)
     ok: bool
-    reason: Literal["no_option", "not_here", "yours", "timeout", "error"] | None = None
-    # The box's choices, when no choice matched the answer.
-    options: list[str] = Field(default_factory=list, max_length=60)
+    # Any short reason Job Catcher gives: one it doesn't name here is "error"
+    # (a newer or older Job Catcher never gets a 422, so a fix never stays
+    # "sent" for ever).
+    reason: str | None = Field(default=None, max_length=40)
+    # The box's choices, when no choice matched the answer (extra ones dropped).
+    options: list[str] = Field(default_factory=list)
+
+    @field_validator("reason")
+    @classmethod
+    def _known_reason(cls, v: str | None) -> str | None:
+        if v is None:
+            return None
+        return v if v in FIX_RESULT_REASONS else "error"
+
+    @field_validator("options")
+    @classmethod
+    def _few_options(cls, v: list[str]) -> list[str]:
+        return [str(o)[:200] for o in v[:60]]
 
 
 class FillResultsIn(BaseModel):

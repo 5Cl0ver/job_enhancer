@@ -7,7 +7,7 @@
 // DOM only; happy-dom covers the simple kinds (test/fill-engine.spec.js), the
 // browser lab covers the rest (e2e/autofill-*.spec.js).
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
-import { untouchableChoice } from "./classify/profileKeys.js";
+import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, comboBox, textOf } from "./scan.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -192,6 +192,25 @@ function suggestionsIn(box) {
   return [...scope.querySelectorAll(SUGGESTION)].filter((el) => shown(el) && textOf(el));
 }
 
+/**
+ * Does a suggestion name this place? Its own name first ("Maplewood" of
+ * "Maplewood, OR"), and every region after it too, in any of its forms
+ * ("OR" / "Oregon", "USA" / "United States") as whole words: never
+ * "Maplewood, Maine" for Maplewood, OR. Null when there's no place name.
+ */
+export function placeMatcher(value) {
+  const parts = String(value ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  const place = norm(parts[0] || "");
+  if (!place) return null;
+  const regions = parts.slice(1).map((p) => [...new Set([p, ...stateForms(p), ...countryForms(p)])].map(norm).filter(Boolean));
+  return (text) => {
+    // The suggestion's own place name is exactly it ("Harborview Heights" isn't Harborview).
+    if (norm(String(text ?? "").split(",")[0]) !== place) return false;
+    const words = ` ${norm(text)} `;
+    return regions.every((forms) => forms.some((f) => words.includes(` ${f} `)));
+  };
+}
+
 async function writeTypeahead(field, [value]) {
   const el = field.el;
   const box = suggestBoxOf(el);
@@ -201,13 +220,12 @@ async function writeTypeahead(field, [value]) {
     /* fine */
   }
   setNativeValue(el, String(value), { blur: false });
-  // The place's own name, before its region: "Maplewood" of "Maplewood, OR".
-  const place = norm(String(value).split(",")[0]);
+  const fits = placeMatcher(value);
   let pick = null;
   const end = Date.now() + SUGGEST_WAITS.ms;
-  while (place && !pick && Date.now() < end) {
+  while (fits && !pick && Date.now() < end) {
     await sleep(SUGGEST_WAITS.stepMs);
-    pick = suggestionsIn(box).find((o) => norm(textOf(o)).startsWith(place)) || null;
+    pick = suggestionsIn(box).find((o) => fits(textOf(o))) || null;
   }
   if (pick) {
     pointerClick(pick);

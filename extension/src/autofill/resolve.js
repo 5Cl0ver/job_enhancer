@@ -406,6 +406,16 @@ export function resolve(field, copy) {
 
 const fold = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 
+// The status words a place box's old label carried (Lever's "No location
+// found. Try entering a different location", "Loading", 0.55.1).
+const STATUS_NOISE = /no (location|locations|results?|matches|options) found|try entering a different (location|search)|please try again|searching|loading/g;
+
+/** Is this text (a saved question's words after the box's own) only that status noise? */
+function onlyStatusNoise(rest) {
+  const t = fold(rest);
+  return !!t && !t.replace(STATUS_NOISE, " ").trim();
+}
+
 /**
  * A remembered answer for a box the profile answers that disagrees with the
  * profile (0.55.1): {key, answer} to offer "Forget it", else null. "Maplewood,
@@ -415,9 +425,16 @@ export function staleAnswer(field, copy, key, values) {
   let learned = learnedFor(field, copy, key);
   // Saved under the box's old, noisy label ("Current location No location
   // found… Loading", before 0.55.1): the same question with words after it.
+  // Only when what follows is that status noise alone: never another question.
   if (!learned || learned.tier === "offer") {
     const own = field.key && field.key.length >= 4 ? field.key : "";
-    learned = own ? (copy.answers || []).find((a) => String(a.question_key || "").startsWith(`${own} `)) || null : null;
+    learned =
+      (own &&
+        (copy.answers || []).find((a) => {
+          const k = String(a.question_key || "");
+          return k.startsWith(`${own} `) && onlyStatusNoise(k.slice(own.length));
+        })) ||
+      null;
   }
   if (!learned || !String(learned.answer ?? "").trim()) return null;
   const said = fold(learned.answer);

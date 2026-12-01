@@ -928,7 +928,7 @@ function CheckRow({ item }: { item: FillCheck }) {
             setFailed(!r?.ok);
           }}
         >
-          Use mine
+          {item.place ? "Use my profile's place" : "Use mine"}
         </Button>
       </div>
     </li>

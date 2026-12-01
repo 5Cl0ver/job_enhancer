@@ -514,7 +514,15 @@ export function createSession(deps) {
     differs.set(field.id, {
       field,
       values,
-      item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(now ?? "").slice(0, 200), want: String(values[0] ?? "").slice(0, 200) },
+      item: {
+        id: field.id,
+        label: shortLabel(field.question),
+        kind: field.kind,
+        value: String(now ?? "").slice(0, 200),
+        want: String(values[0] ?? "").slice(0, 200),
+        // Where the user lives (0.55.1): "Use my profile's place".
+        ...(PLACE_KEYS.has(profileKeyFor(field)) ? { place: true } : {}),
+      },
     });
   }
 
@@ -522,6 +530,8 @@ export function createSession(deps) {
   async function useWanted(id) {
     const x = differs.get(id);
     if (!x || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
+    // A place box that suggests as you type gets its suggestion picked (0.55.1).
+    x.field.place = PLACE_KEYS.has(profileKeyFor(x.field));
     const res = await fillOne(x.field, x.values, "profile");
     if (res.ok) {
       filled.get(x.field.id).entry.corrected = true;
@@ -613,15 +623,11 @@ export function createSession(deps) {
           const now = readField(field);
           if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key))) {
             if (d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
-            else if (!auto && !section && d.source === "profile" && PLACE_KEYS.has(d.key)) {
-              // Where the user lives, put there by the site (its reading of an
-              // old résumé, 0.55.1): the profile wins on a press (Undo puts
-              // the site's back).
-              field.place = true;
-              const res = await fillOne(field, d.values, d.source);
-              if (res.ok) filled.get(field.id).entry.corrected = true;
-              else differsFrom(field, readField(field), d.values);
-            } else if (!section && d.source === "profile" && d.key && !d.sensitive && field.kind !== "checkbox") differsFrom(field, now, d.values);
+            // (A place the page holds that isn't the profile's — the site's
+            // reading of an old résumé, or what the user typed before — is
+            // "check this" too, with the profile's place one tap away: never
+            // written over by a press, 0.55.1 review.)
+            else if (!section && d.source === "profile" && d.key && !d.sensitive && field.kind !== "checkbox") differsFrom(field, now, d.values);
           }
         }
         return;

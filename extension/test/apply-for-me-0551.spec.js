@@ -13,7 +13,8 @@ import { collectFields } from "../src/autofill/scan.js";
 import { createSession } from "../src/autofill/session.js";
 import { boxError, stepBoxes } from "../src/autofill/stepSheet.js";
 import { appRunView } from "../src/background/stepReport.js";
-import { FIX_MS, createApplyRun } from "../src/background/applyRun.js";
+import { FIX_MS, createApplyRun, fixReason } from "../src/background/applyRun.js";
+import { placeMatcher } from "../src/autofill/widgets.js";
 
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
 const scan = (doc) => collectFields(doc, { visible: () => true });
@@ -54,6 +55,12 @@ describe("2.1 / 2.6: a box's own question, never the page's status words", () =>
     }
   });
 
+  it("a group's options are never cut out of its question's own words ('Now' in 'Know', 'Other' in 'Otherwise')", () => {
+    const doc = parse(`<form><div><p>Do you know any other languages? Otherwise, when could you start?</p>
+      <label><input type="radio" name="s" value="n">Now</label><label><input type="radio" name="s" value="o">Other</label></div></form>`);
+    expect(scan(doc).find((f) => f.kind === "radio").question).toBe("Do you know any other languages? Otherwise, when could you start?");
+  });
+
   it("a checkbox with no words of its own never reads 'on'", () => {
     const doc = parse(`<form><fieldset><legend>I agree to be contacted about other roles</legend><input type="checkbox" id="c1"></fieldset></form>`);
     const box = scan(doc).find((f) => f.kind === "checkbox");
@@ -80,18 +87,36 @@ describe("2.1: the profile's place wins over an old saved answer", () => {
     expect(resolve(field("Current location"), copy(same)).stale).toBeUndefined();
   });
 
-  it("a place the site filled from an old résumé is put right on a press (Undo puts it back)", async () => {
-    const doc = parse(`<form><label for="loc">Location</label><input id="loc" value="Fernwick, OR"></form>`);
-    const s = createSession({ doc, send: vi.fn(async () => ({ ok: true })), visible: () => true });
-    await s.fillKnown(copy());
-    expect(doc.querySelector("#loc").value).toBe("Maplewood, OR");
-    const [entry] = s.report().entries;
-    expect(entry).toMatchObject({ source: "profile", corrected: true, can_undo: true });
-    // On a step filled by itself it's only "check this", as before (spec 044).
-    const doc2 = parse(`<form><label for="loc">Location</label><input id="loc" value="Fernwick, OR"></form>`);
-    const s2 = createSession({ doc: doc2, send: vi.fn(async () => ({ ok: true })), visible: () => true });
-    await s2.fillKnown(copy(), { auto: true });
-    expect(doc2.querySelector("#loc").value).toBe("Fernwick, OR");
+  it("a place the page already holds is never written over, on a press too: 'check this', the profile's place one tap away", async () => {
+    for (const auto of [false, true]) {
+      const doc = parse(`<form><label for="loc">Location</label><input id="loc" value="Fernwick, OR"></form>`);
+      const s = createSession({ doc, send: vi.fn(async () => ({ ok: true })), visible: () => true });
+      await s.fillKnown(copy(), { auto });
+      expect(doc.querySelector("#loc").value).toBe("Fernwick, OR");
+      const r = s.report();
+      expect(r.entries).toEqual([]);
+      expect(r.check).toEqual([expect.objectContaining({ label: "Location", value: "Fernwick, OR", want: "Maplewood, OR", place: true })]);
+      // "Use my profile's place": one tap.
+      expect((await s.useWanted(r.check[0].id)).ok).toBe(true);
+      expect(doc.querySelector("#loc").value).toBe("Maplewood, OR");
+    }
+  });
+
+  it("'Forget it' finds an answer saved under the box's old status noise, never another question", () => {
+    const other = [{ question_key: normalizeQuestion("Current location of your last employer"), answer: "Fernwick, OR" }];
+    expect(resolve(field("Current location"), copy(other)).stale).toBeUndefined();
+    const loading = [{ question_key: normalizeQuestion("Current location Loading"), answer: "Fernwick, OR" }];
+    expect(resolve(field("Current location"), copy(loading)).stale?.answer).toBe("Fernwick, OR");
+  });
+
+  it("a suggestion is the place only when its region matches too", () => {
+    const fits = placeMatcher("Harborview, OR");
+    expect(fits("Harborview, Oregon, United States")).toBe(true);
+    expect(fits("Harborview, OR, USA")).toBe(true);
+    expect(fits("Harborview, Maine, United States")).toBe(false);
+    expect(fits("Harborview Heights, Oregon")).toBe(false);
+    expect(placeMatcher("Harborview, OR, USA")("Harborview, Oregon, United States")).toBe(true);
+    expect(placeMatcher("Harborview")("Harborview, Maine")).toBe(true);
   });
 
   it("a box filled after it was left for the user no longer looks unfilled", async () => {
@@ -191,6 +216,13 @@ describe("2.3: a fix always resolves, within seconds", () => {
     const t = setup({ fixResult: { ok: false, reason: "no_option", options: ["Home", "Home Cellular"] } });
     await runLoop(t);
     expect(results(t.calls)).toContainEqual({ fixes: [{ id: "x1", ok: false, reason: "no_option", options: ["Home", "Home Cellular"] }] });
+  });
+
+  it("a reason the app doesn't know (consent, no_data, unverified) goes as 'error', never one it refuses", async () => {
+    expect(["consent", "no_data", "unverified", undefined, "no_option"].map(fixReason)).toEqual(["error", "error", "error", "error", "no_option"]);
+    const t = setup({ fixResult: { ok: false, reason: "consent" } });
+    await runLoop(t);
+    expect(results(t.calls)).toContainEqual({ fixes: [{ id: "x1", ok: false, reason: "error" }] });
   });
 
   it("put in: the app hears it went in", async () => {
