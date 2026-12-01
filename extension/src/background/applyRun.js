@@ -94,6 +94,12 @@ const SAME_REPORT_MS = 60_000;
 // The run's statuses where a box the user filled on the page (or a Needs-you
 // answer) sends the step again: the app is waiting on it.
 const WAITING = new Set(["needs_you", "final_check"]);
+// A fix the user sent (0.55.1): put in within FIX_MS, else "timeout"; one
+// whose step doesn't show on the run's tab for FIX_WAIT_MS comes back to
+// the user. The page's errors are looked for this often.
+export const FIX_MS = 20_000;
+export const FIX_WAIT_MS = 20_000;
+const ERRORS_MS = 4_000;
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -796,14 +802,19 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
       return true;
     }
     if (linked !== data.saved_job_id || look) return false;
-    // Another tab has the run while it's still on the application: it keeps it.
+    // Another tab has the run while it's still on the application: it keeps
+    // it — unless the user opened the application again and is looking at
+    // this one, not that one ("Open the application again", 0.55.1).
     if (held?.tabId != null) {
       const other = await c.tabs.get(held.tabId).catch(() => null);
-      if (other?.url && (await stillOn(data, held, other.url, await jobOf(other).catch(() => null)))) return false;
+      const lookingHere = !!tab.active && !other?.active;
+      if (!lookingHere && other?.url && (await stillOn(data, held, other.url, await jobOf(other).catch(() => null)))) return false;
     }
-    // The run's job's own page: this tab is the run's now.
+    // The run's job's own page: this tab is the run's now. While the run is
+    // filling, the step on it fills at once (`fresh`, drive).
     const app = applicationOf(tab.url);
-    await update(bindKey(data.run_id), () => ({ tabId: tab.id, url: tab.url, job: linked, app, lastId: app.id || "", linked: true }));
+    const fresh = FILL_STATUSES.has(data.status);
+    await update(bindKey(data.run_id), () => ({ tabId: tab.id, url: tab.url, job: linked, app, lastId: app.id || "", linked: true, ...(fresh ? { fresh: true } : {}) }));
     await addRunTab(data.run_id, tab.id);
     // Never before the files are OK'd (the loop's first fill turns it on then).
     if (FILL_STATUSES.has(data.status)) keepOn(tab.id).catch(() => {});
@@ -831,25 +842,79 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (!tab) return;
     const d = data.drive || {};
     const st = (await readKey(driveKey(data.run_id))) || {};
+    const held = (await readKey(bindKey(data.run_id))) || {};
     const fixes = (d.fixes || []).filter((f) => f?.id && f.q && !st.tried?.[f.id]);
-    if (fixes.length) await putFixes(data, tab, fixes, st);
     const goOn = Number(d.go_on?.n) || 0;
     const rose = !!d.fill && !st.fillWas && goOn === (Number(st.goOn) || 0) && !fixes.length;
+    // Work on a tab in the background goes slowly (Chrome barely runs a page
+    // there): it's still tried, and the user is told to switch to the tab —
+    // the tab is never pulled forward (0.55.1).
+    const work = fixes.length > 0 || rose || !!held.fresh;
+    const hidden = work && !(await showing(tab));
+    if (hidden !== !!st.hidden) await tellHidden(data.run_id, hidden);
+    // Time in the background never counts against a fix's wait.
+    if (hidden && Object.keys(st.waitSince || {}).length) await update(driveKey(data.run_id), (s) => ({ ...s, waitSince: {} }));
+    const known = !!st.cur && st.cur.url === tab.url;
+    if (held.fresh && !rose && !fillingNow(tab.id) && !(known && fixes.length)) {
+      // A new tab took the run ("Open the application again"): its step
+      // fills now (fixes waiting go in once it's reported), and its fixes
+      // get their full wait there.
+      await update(driveKey(data.run_id), (s) => ({ ...s, waitSince: {} }));
+      await fillNow(data, tab);
+    }
+    if (held.fresh) await update(bindKey(data.run_id), (h) => ({ ...h, fresh: false }));
+    if (fixes.length) await putFixes(data, tab, fixes, (await readKey(driveKey(data.run_id))) || st, { hidden });
     if (!!d.fill !== !!st.fillWas || goOn !== (Number(st.goOn) || 0)) {
       await update(driveKey(data.run_id), (s) => ({ ...s, fillWas: !!d.fill, goOn }));
     }
     // The files were just OK'd (or the run started filling again with nothing
     // to fix): the step on screen fills now; the next ones by themselves.
-    if (rose && !fillingNow(tab.id)) {
-      await update(bindKey(data.run_id), (h) => ({ ...h, off: false }));
-      await keepOn(tab.id).catch(() => {});
-      fillingTabs.add(tab.id);
-      try {
-        await press(tab.id);
-      } finally {
-        fillingTabs.delete(tab.id);
-      }
+    if (rose && !fillingNow(tab.id)) await fillNow(data, tab);
+    await watchErrors(data, tab);
+  }
+
+  /** Fill the step on the run's tab now; its next steps fill by themselves. */
+  async function fillNow(data, tab) {
+    await update(bindKey(data.run_id), (h) => ({ ...h, off: false }));
+    await keepOn(tab.id).catch(() => {});
+    fillingTabs.add(tab.id);
+    try {
+      await press(tab.id);
+    } finally {
+      fillingTabs.delete(tab.id);
     }
+  }
+
+  /** Is the tab the one showing in its window (and the window not minimised)? */
+  async function showing(tab) {
+    const now = await c.tabs.get(tab.id).catch(() => null);
+    if (!now?.active) return false;
+    const win = c.windows?.get ? await c.windows.get(now.windowId).catch(() => null) : null;
+    return win?.state !== "minimized";
+  }
+
+  /** The app hears whether filling waits for the application's tab to show. */
+  async function tellHidden(runId, hidden) {
+    const res = await api(`/v1/apply/runs/${runId}/fill-results`, { method: "POST", body: JSON.stringify({ fixes: [], hidden }) }).catch(() => null);
+    if (res?.ok) await update(driveKey(runId), (s) => ({ ...s, hidden }));
+  }
+
+  // The site's errors by its boxes ("Error - Degree required") go to the app
+  // within a few seconds of showing (0.55.1).
+  const errorsAt = new Map(); // runId → when last looked
+  async function watchErrors(data, tab) {
+    if (fillingNow(tab.id) || Date.now() - (errorsAt.get(data.run_id) || 0) < ERRORS_MS) return;
+    errorsAt.set(data.run_id, Date.now());
+    const frames = await readSheet(tab.id);
+    const sig = frames
+      .flatMap((f) => f.boxes || [])
+      .filter((b) => b?.err)
+      .map((b) => `${b.q}\u0001${b.err}`)
+      .join("\u0002");
+    const st = (await readKey(driveKey(data.run_id))) || {};
+    if (sig === (st.errSig || "")) return;
+    await update(driveKey(data.run_id), (s) => ({ ...s, errSig: sig }));
+    if (sig) await reportStep(tab.id, { force: true });
   }
 
   /**
@@ -859,37 +924,67 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
    * the one box the app means, in the frame that reported it. A fix for
    * another step waits for that step. Each is tried once.
    */
-  async function putFixes(data, tab, fixes, st) {
+  async function putFixes(data, tab, fixes, st, { hidden = false } = {}) {
+    // How long each fix has waited for its step here (never while the tab is
+    // in the background): past FIX_WAIT_MS it comes back to the user (never
+    // "Putting your answers in…" for ever).
+    const since = { ...(st.waitSince || {}) };
+    for (const f of fixes) since[f.id] ??= Date.now();
+    if (!hidden) await update(driveKey(data.run_id), (s) => ({ ...s, waitSince: { ...since, ...(s.waitSince || {}) } }));
+    const overdue = hidden ? [] : fixes.filter((f) => Date.now() - since[f.id] > FIX_WAIT_MS);
+    const results = overdue.map((f) => ({ id: f.id, ok: false, reason: "not_here" }));
     const cur = st.cur;
     const key = data.drive?.step || cur?.key || null;
-    if (!cur || cur.url !== tab.url || (cur.key && key && cur.key !== key)) return;
-    const mine = fixes.filter((f) => !f.step || f.step === cur.key);
-    if (!mine.length) return;
-    const frames = await readSheet(tab.id);
-    if (stepSig(stepReportParts({ url: tab.url, frames }).body.boxes) !== cur.sig) return;
+    const ready = cur && cur.url === tab.url && !(cur.key && key && cur.key !== key);
+    const mine = ready ? fixes.filter((f) => (!f.step || f.step === cur.key) && !overdue.includes(f)) : [];
+    const frames = mine.length ? await readSheet(tab.id) : [];
+    const same = mine.length && stepSig(stepReportParts({ url: tab.url, frames }).body.boxes) === cur.sig;
     let made = 0;
-    const tried = {};
-    for (const f of mine.slice(0, 20)) {
+    const tried = Object.fromEntries(overdue.map((f) => [f.id, true]));
+    for (const f of same ? mine.slice(0, 20) : []) {
       tried[f.id] = true;
       const at = fixTarget(cur.places, f);
-      if (at && (await putFix(tab.id, at.frameId, { q: f.q, k: at.k, to: f.to, keep: f.keep }))) made++;
+      const r = at ? await putFix(tab.id, at.frameId, { q: f.q, k: at.k, to: f.to, keep: f.keep }) : { ok: false, reason: "not_here" };
+      // Too slow in a background tab: tried again once the tab shows.
+      if (hidden && r.reason === "timeout") {
+        delete tried[f.id];
+        continue;
+      }
+      if (r.ok) made++;
+      results.push({ id: f.id, ok: !!r.ok, ...(r.ok ? {} : { reason: r.reason || "error" }), ...(r.options?.length ? { options: r.options } : {}) });
     }
+    if (!results.length) return;
     await update(driveKey(data.run_id), (s) => ({ ...s, tried: { ...(s.tried || {}), ...tried } }));
-    // The step again, with the fixes in it: the app marks them done.
+    // What happened to each: the app marks it done, or brings it back to the
+    // user with why ("No choice matches 'Mobile'") within seconds (0.55.1).
+    const res = await api(`/v1/apply/runs/${data.run_id}/fill-results`, { method: "POST", body: JSON.stringify({ fixes: results.slice(0, 40) }) }).catch(() => null);
+    if (!res?.ok) state.at = 0;
+    // The step again, with the fixes in it.
     if (made) await reportStep(tab.id, { force: true });
   }
 
-  /** One fix in its box, in that frame only. */
+  /**
+   * One fix in its box, in that frame only: {ok} or {ok: false, reason,
+   * options?}. Never longer than FIX_MS (a page in the background, a list
+   * that never opens): then "timeout".
+   */
   async function putFix(tabId, frameId, fix) {
-    try {
-      const results = await c.scripting.executeScript({
+    let timer;
+    const late = new Promise((r) => {
+      timer = setTimeout(() => r({ ok: false, reason: "timeout" }), FIX_MS);
+    });
+    const put = c.scripting
+      .executeScript({
         target: { tabId, frameIds: [frameId] },
         func: (f) => globalThis.__jecAutofill?.fixBox?.(f) || null,
         args: [{ q: String(fix.q), k: fix.k || 1, to: String(fix.to), keep: fix.keep !== false }],
-      });
-      return results.some((r) => r?.result?.ok);
-    } catch {
-      return false;
+      })
+      .then((results) => results.map((r) => r?.result).find(Boolean) || { ok: false, reason: "not_here" })
+      .catch(() => ({ ok: false, reason: "error" }));
+    try {
+      return await Promise.race([put, late]);
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -973,7 +1068,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     // Only a look: the panel's reads never take or move the run.
     const onTab = !!tab && (await appTab(data, tab, { look: true }));
     const st = (await readKey(driveKey(data.run_id))) || {};
-    const view = appRunView(data, { steps: Number(st.step) || 0, filling: onTab && fillingNow(tab.id), onTab });
+    const view = appRunView(data, { steps: Number(st.step) || 0, filling: onTab && fillingNow(tab.id), onTab, hidden: !!st.hidden });
     return { runId: data.run_id, jobId: data.saved_job_id || null, status: data.status || "", onTab, ...view };
   }
 

@@ -373,7 +373,12 @@ export function resolve(field, copy) {
   if (key) {
     let values = copy.values[key] || [];
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
-    if (values.length) return { values, source: "profile", key };
+    if (values.length) {
+      // An old remembered answer that says otherwise ("Fernwick, OR" where
+      // the profile now says Maplewood, 0.55.1): never used; offered to forget.
+      const old = profileHas && !COMPANY_KEYS.has(key) && !COMPUTED_KEYS.has(key) ? staleAnswer(field, copy, key, values) : null;
+      return { values, source: "profile", key, ...(old ? { stale: old } : {}) };
+    }
   }
   if (learned?.tier === "close") return use(learned);
   // "Have you previously been employed by Northwind?" (spec 034): from the
@@ -397,6 +402,30 @@ export function resolve(field, copy) {
   // the user's own data is not.
   if (OTHER_PERSON.test(field.question || "")) return { skip: "other_person" };
   return { skip: "unknown", ...offer };
+}
+
+const fold = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+
+/**
+ * A remembered answer for a box the profile answers that disagrees with the
+ * profile (0.55.1): {key, answer} to offer "Forget it", else null. "Maplewood,
+ * OR, USA" agrees with the profile's "Maplewood, OR"; "Fernwick, OR" doesn't.
+ */
+export function staleAnswer(field, copy, key, values) {
+  let learned = learnedFor(field, copy, key);
+  // Saved under the box's old, noisy label ("Current location No location
+  // found… Loading", before 0.55.1): the same question with words after it.
+  if (!learned || learned.tier === "offer") {
+    const own = field.key && field.key.length >= 4 ? field.key : "";
+    learned = own ? (copy.answers || []).find((a) => String(a.question_key || "").startsWith(`${own} `)) || null : null;
+  }
+  if (!learned || !String(learned.answer ?? "").trim()) return null;
+  const said = fold(learned.answer);
+  const agrees = values.some((v) => {
+    const f = fold(v);
+    return !!f && (said === f || said.startsWith(`${f} `) || f.startsWith(`${said} `));
+  });
+  return agrees ? null : { key: learned.question_key, answer: String(learned.answer).slice(0, 200) };
 }
 
 const CHOICE_BOXES = new Set(["radio", "select", "combobox", "buttons"]);

@@ -65,7 +65,8 @@ export function stepBoxes(fields, read, report = {}, { mine = () => false, choic
       // A Needs-you answer or a Fix the user made in the panel is theirs.
       const from = entry.fixed ? "you" : FROM[entry.source];
       if (from) row.from = from;
-      if (!entry.fixed && CHECK_SOURCES.has(entry.source)) row.check = true;
+      // A place typed where no suggestion matched it (0.55.1): "check this".
+      if (!entry.fixed && (CHECK_SOURCES.has(entry.source) || entry.unsure)) row.check = true;
     } else if (isMine && a) {
       row.from = "you";
     }
@@ -76,10 +77,56 @@ export function stepBoxes(fields, read, report = {}, { mine = () => false, choic
       row.options = opts.map((o) => o.slice(0, CHOICE_CHARS));
       if (TYPED.has(f.kind) && f.el?.tagName === "INPUT") row.free = true;
     }
+    // The site's own error by the box ("Error - Degree required", 0.55.1).
+    const err = boxError(f);
+    if (err) row.err = err;
     out.push(row);
     if (out.length >= MAX_BOXES) break;
   }
+  // The résumé the page shows as attached, once its box is gone (Workday
+  // hides it after an upload, 0.55.1): its own row.
+  const name = tidy(report.resume_name, 200);
+  if (name && out.length < MAX_BOXES && !out.some((r) => r.a === name)) out.push({ q: "Résumé", a: name, by: "job_catcher", from: "profile" });
   return out;
+}
+
+// Where a form writes a box's error: Workday's error line, an alert, the
+// usual error classes.
+const ERROR_NEAR = '[data-automation-id="errorMessage"], [role="alert"], .error-message, .field-error, .invalid-feedback';
+const ERROR_WORDS = /\berror\b|\brequired\b|\binvalid\b|\bplease (enter|select|choose|fill)\b|\bmust\b/i;
+// A box's own part of the form: its Workday field, its question's block.
+const BOX_PART = '[data-automation-id^="formField"], .application-question, .form-group, fieldset';
+
+function shownNode(n) {
+  if (!n || n.hidden || n.style?.display === "none" || n.closest?.("[hidden], [aria-hidden='true']")) return false;
+  return typeof n.checkVisibility === "function" ? n.checkVisibility() : true;
+}
+
+/**
+ * The error the site shows for this box, in its own words, or "": what its
+ * aria-errormessage / aria-describedby names when it reads as an error, else
+ * an error line in the box's own part of the form. Short, one line.
+ */
+export function boxError(f) {
+  const el = f?.el;
+  if (!el?.getAttribute) return "";
+  const root = el.getRootNode?.() || el.ownerDocument;
+  const invalid = el.getAttribute("aria-invalid") === "true";
+  const ids = [el.getAttribute("aria-errormessage"), el.getAttribute("aria-describedby")].flatMap((v) => String(v || "").split(/\s+/)).filter(Boolean);
+  for (const id of ids) {
+    const n = root?.getElementById?.(id) || el.ownerDocument?.getElementById?.(id);
+    const t = shownNode(n) ? tidy(n.textContent, 160) : "";
+    if (t && (n.matches?.(ERROR_NEAR) || (invalid && ERROR_WORDS.test(t)))) return t;
+  }
+  const part = el.closest?.(BOX_PART);
+  if (!part) return "";
+  // Only the box's own part: never one holding several questions.
+  if (part.querySelectorAll("input:not([type=hidden]), select, textarea, button[aria-haspopup]").length > 4) return "";
+  for (const n of part.querySelectorAll(ERROR_NEAR)) {
+    const t = shownNode(n) ? tidy(n.textContent, 160) : "";
+    if (t && ERROR_WORDS.test(t)) return t;
+  }
+  return "";
 }
 
 /** Is the site's last Submit showing on this page (a frame of it)? */

@@ -184,6 +184,24 @@ class FinalOkIn(BaseModel):
     )
 
 
+class FixResultIn(BaseModel):
+    """What happened to one of the user's fixes on the page (0.55.1)."""
+
+    id: str = Field(min_length=1, max_length=40)
+    ok: bool
+    reason: Literal["no_option", "not_here", "yours", "timeout", "error"] | None = None
+    # The box's choices, when no choice matched the answer.
+    options: list[str] = Field(default_factory=list, max_length=60)
+
+
+class FillResultsIn(BaseModel):
+    """Job Catcher on an app run (0.55.1): what happened to the fixes it
+    had, and whether filling waits for the application's tab to show."""
+
+    fixes: list[FixResultIn] = Field(default_factory=list, max_length=40)
+    hidden: bool | None = None
+
+
 class StepReportIn(BaseModel):
     """Job Catcher filled the step on screen (an app run's step report).
 

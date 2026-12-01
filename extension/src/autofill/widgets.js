@@ -161,6 +161,66 @@ function writeText(field, [value]) {
   return { ok: kept || same(actual, value) || (field.hints?.maxLength && !!actual), actual };
 }
 
+// ---- Place boxes that suggest as you type (0.55.1) -------------------------
+// Lever's "Current location", a Google Places box: the place is typed, then
+// the suggestion that is it is picked. None shows: the typed words stay and
+// the box is "check this" (`unsure`), never a guess at another place.
+
+const SUGGEST_BOX = '.dropdown-results, [role="listbox"], .pac-container';
+const SUGGESTION = '[role="option"], .pac-item, .dropdown-results > *';
+export const SUGGEST_WAITS = { ms: 2500, stepMs: 80 };
+
+/** The list a place box shows its suggestions in, or null. */
+export function suggestBoxOf(input) {
+  if (input?.tagName !== "INPUT") return null;
+  const root = input.getRootNode?.() || input.ownerDocument;
+  const ids = [input.getAttribute("aria-controls"), input.getAttribute("aria-owns")].flatMap((v) => String(v || "").split(/\s+/)).filter(Boolean);
+  for (const id of ids) {
+    const n = root.getElementById?.(id) || input.ownerDocument.getElementById(id);
+    if (n) return n;
+  }
+  let n = input.parentElement;
+  for (let i = 0; n && i < 3; i++, n = n.parentElement) {
+    const box = n.querySelector(SUGGEST_BOX);
+    if (box && !box.contains(input)) return box;
+  }
+  return null;
+}
+
+function suggestionsIn(box) {
+  const scope = box.matches(SUGGEST_BOX) ? box.parentElement || box : box;
+  return [...scope.querySelectorAll(SUGGESTION)].filter((el) => shown(el) && textOf(el));
+}
+
+async function writeTypeahead(field, [value]) {
+  const el = field.el;
+  const box = suggestBoxOf(el);
+  try {
+    el.focus?.({ preventScroll: true });
+  } catch {
+    /* fine */
+  }
+  setNativeValue(el, String(value), { blur: false });
+  // The place's own name, before its region: "Maplewood" of "Maplewood, OR".
+  const place = norm(String(value).split(",")[0]);
+  let pick = null;
+  const end = Date.now() + SUGGEST_WAITS.ms;
+  while (place && !pick && Date.now() < end) {
+    await sleep(SUGGEST_WAITS.stepMs);
+    pick = suggestionsIn(box).find((o) => norm(textOf(o)).startsWith(place)) || null;
+  }
+  if (pick) {
+    pointerClick(pick);
+    await sleep(SUGGEST_WAITS.stepMs);
+    const actual = readField(field);
+    if (actual.trim()) return { ok: true, actual };
+  }
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  const actual = readField(field);
+  return { ok: same(actual, value), actual, unsure: true };
+}
+
 // ---- Dates ---------------------------------------------------------------
 
 function toDate(value, now = new Date()) {
@@ -749,6 +809,8 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   // 3) A long list that draws only what's in view: scroll for it.
   if (i < 0 && !search && opts.length) ({ i, opts } = await scrollForMatch(field, pick, before));
   if (i < 0) {
+    // The choices it showed: a "no choice matches" can name them (0.55.1).
+    if (opts.length && !search) field.options = opts.map((o) => ({ el: o.el, label: o.label }));
     await closeCombo(field, before);
     return { ok: false, reason: "no_option" };
   }
@@ -1349,6 +1411,7 @@ async function writeFieldNow(field, candidates) {
   try {
     switch (field.kind) {
       case "text":
+        return field.place && suggestBoxOf(field.el) ? await writeTypeahead(field, candidates) : writeText(field, candidates);
       case "textarea":
       case "editable":
         return writeText(field, candidates);

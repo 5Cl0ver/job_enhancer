@@ -28,6 +28,8 @@ function cleanBox(b) {
   if (SOURCES.has(b.from)) row.from = b.from;
   if (b.required === true) row.required = true;
   if (b.check === true) row.check = true;
+  // The site's error by the box (0.55.1).
+  if (typeof b.err === "string" && b.err.trim()) row.err = text(b.err.trim(), 160);
   if (Array.isArray(b.options) && b.options.length) {
     row.options = b.options.slice(0, MAX_CHOICES).map((o) => text(o, CHOICE_CHARS));
     if (b.free === true) row.free = true;
@@ -115,15 +117,17 @@ export const FILL_STATUSES = new Set(["filling", "needs_you", "review", "final_c
 /**
  * What the side panel says about an open app run, in plain words.
  * @param {{status?: string, drive?: {go_on?: {n?: number}|null, fixes?: any[], final_ok?: boolean}}} data  GET /v1/apply/active
- * @param {{steps?: number, filling?: boolean, onTab?: boolean}} [local]  steps reported here, a fill going on, the tab is the run's
+ * @param {{steps?: number, filling?: boolean, onTab?: boolean, hidden?: boolean}} [local]  steps reported here, a fill going on, the tab is the run's, filling waits for the run's tab to show
  * @returns {{tone: "work"|"you"|"app"|"done", text: string, open: boolean, stop: boolean}}
  */
-export function appRunView(data, { steps = 0, filling = false, onTab = true } = {}) {
+export function appRunView(data, { steps = 0, filling = false, onTab = true, hidden = false } = {}) {
   const status = data?.status || "";
   const drive = data?.drive || {};
   const n = steps + 1;
   if (status === "prepare") return { tone: "app", text: "Waiting for you to OK the files in Job Enhancer", open: true, stop: true };
   if (status === "sent") return { tone: "done", text: "Sent. It's in Applied now.", open: true, stop: false };
+  // Filling waits while the application's tab is in the background (0.55.1).
+  if (!onTab && hidden && status === "filling") return { tone: "you", text: "Switch to the application tab to keep filling", open: true, stop: true };
   if (!onTab) return { tone: "app", text: "Applying for you in another tab", open: true, stop: true };
   if (status === "needs_you") return { tone: "you", text: `Step ${Math.max(1, steps)} needs you: answer below, or in Job Enhancer`, open: true, stop: true };
   if (status === "review") return { tone: "app", text: "Waiting for your OK in Job Enhancer", open: true, stop: true };

@@ -37,7 +37,7 @@ function pageJobCompany(doc) {
   }
 }
 import { startApplyMode } from "./autofill/applyMode.js";
-import { pageAnswers, stepName } from "./autofill/applyPage.js";
+import { choicesOf, pageAnswers, stepName } from "./autofill/applyPage.js";
 import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
 
@@ -853,7 +853,10 @@ globalThis.__jecAutofill = {
     const r = await session.fix(field.id, String(fix.to), { remember: fix.keep !== false });
     usedHere = true;
     report({ action: true });
-    return { ok: !!r.ok };
+    if (r.ok) return { ok: true };
+    // Why not, and the box's choices (0.55.1): "No choice matches 'Mobile' — pick one: Home, Home Cellular".
+    const options = (r.options?.length ? r.options : choicesOf(field, choicesSeen)).slice(0, 60);
+    return { ok: false, reason: r.reason || "rejected", ...(options.length ? { options } : {}) };
   },
 };
 

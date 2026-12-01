@@ -450,6 +450,8 @@ export async function startFakeApi() {
     "POST /v1/apply/runs/:id/live": () => ({ status: 204 }),
     // Apply for me (spec 045): Job Catcher's step report gets the run's state back.
     "POST /v1/apply/runs/:id/step-report": () => ({ body: { status: state.applyRun.status, drive: state.applyRun.drive || {} } }),
+    // What happened to the user's fixes, and whether filling waits for the tab (0.55.1).
+    "POST /v1/apply/runs/:id/fill-results": () => ({ body: { status: state.applyRun.status } }),
     "POST /v1/apply/runs/:id/stop": () => {
       state.applyRun = { run_id: null };
       return { body: { status: "stopped" } };
@@ -531,7 +533,7 @@ export async function startFakeApi() {
     log.push({ method: req.method, path, body, at: Date.now() });
     let key = `${req.method} ${path}`;
     if (/^GET \/v1\/ai\/documents\/[^/]+\/pdf$/.test(key)) key = "GET /v1/ai/documents/:id/pdf";
-    const apply = key.match(/^POST \/v1\/apply\/(requests|runs)\/[^/]+\/(claim|photo|result|event|live|step-report|stop)$/);
+    const apply = key.match(/^POST \/v1\/apply\/(requests|runs)\/[^/]+\/(claim|photo|result|event|live|step-report|fill-results|stop)$/);
     if (apply) key = `POST /v1/apply/${apply[1]}/:id/${apply[2]}`;
     if (/^POST \/v1\/admin\/bugs\/[^/]+\/shots$/.test(key)) key = "POST /v1/admin/bugs/:id/shots";
     const botWork = key.match(/^POST \/v1\/bots\/work\/[^/]+\/(rows|posting|problem|done)$/);

@@ -8,6 +8,7 @@ import {
   chipOf,
   filesOkBody,
   fillingLine,
+  letterOptions,
   needFixes,
   needKey,
   openChecks,
@@ -227,5 +228,27 @@ describe("final check and receipt", () => {
     expect(logRun([r("a", "filling"), r("b", "stopped"), r("c", "sent")])?.id).toBe("c");
     expect(logRun([r("a", "filling"), r("b", "stopped")])).toBeUndefined();
     expect(logRun([r("a", "not_sent")])?.id).toBe("a");
+  });
+});
+
+describe("0.55.1: answers never hang, the tab, other letters", () => {
+  const sent = (at: string) => ({ id: "f", step: "a", q: "Phone Device Type", k: 1, now: "", to: "Mobile", status: "sent" as const, at, sent_at: at });
+  const NOW = Date.parse("2026-12-01T10:00:30Z");
+
+  it("waiting for the application's tab says to switch to it", () => {
+    const r = run({ pages: [page(1, "a")], tab_hidden: true, fixes: [sent("2026-12-01T10:00:20Z")] });
+    expect(fillingLine(r, NOW)).toBe("Switch to the application tab to keep filling.");
+  });
+
+  it("answers still not in after a while: says so, never just 'Putting your answers in…'", () => {
+    expect(fillingLine(run({ pages: [page(1, "a")], fixes: [sent("2026-12-01T10:00:20Z")] }), NOW)).toBe("Putting your answers in…");
+    expect(fillingLine(run({ pages: [page(1, "a")], fixes: [sent("2026-12-01T09:59:30Z")] }), NOW)).toMatch(/hasn't put your answers in yet/);
+  });
+
+  it("offers this job's saved letters first, then the user's others, never the one shown", () => {
+    const l = (id: string, job: string | null, at: string) => ({ id, job_listing_id: job, created_at: at });
+    const got = letterOptions([l("a", "l1", "2026-11-01"), l("b", "l2", "2026-11-05"), l("c", "l1", "2026-11-09"), l("d", null, "2026-11-02")], "l1", "a");
+    expect(got.forJob.map((x) => x.id)).toEqual(["c"]);
+    expect(got.others.map((x) => x.id)).toEqual(["b", "d"]);
   });
 });

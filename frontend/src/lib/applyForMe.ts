@@ -103,9 +103,22 @@ export function appNeedsYou(run: ApplyRunShort): boolean {
 const GO_ON = new Set(["page", "continue"]);
 const FILL_EVENTS = new Set(["files_ok", "page", "continue", "fixes_sent", "went_back", "not_sent", "needs_you", "step_check"]);
 
+/** How long answers may take to go in before the app says something's wrong
+ * (Job Catcher gives up on one after 20 s itself, 0.55.1). */
+export const FIX_LATE_MS = 25_000;
+
 /** While Job Catcher fills: what's going on right now, in one line. */
-export function fillingLine(run: Pick<ApplyRun, "pages" | "events" | "fixes">): string {
-  if ((run.fixes ?? []).some((f) => f.status === "sent")) return "Putting your answers in…";
+export function fillingLine(run: Pick<ApplyRun, "pages" | "events" | "fixes" | "tab_hidden">, now: number = Date.now()): string {
+  // Filling waits while the application's tab is in the background (0.55.1).
+  if (run.tab_hidden) return "Switch to the application tab to keep filling.";
+  const sent = (run.fixes ?? []).filter((f) => f.status === "sent");
+  if (sent.length) {
+    const since = Math.min(...sent.map((f) => Date.parse(f.sent_at || f.at) || now));
+    if (now - since > FIX_LATE_MS) {
+      return "Job Catcher hasn't put your answers in yet. Is the application open in Chrome? Open it again, or answer on the page.";
+    }
+    return "Putting your answers in…";
+  }
   const n = run.pages.length;
   if (!n) return "Open the application: Job Catcher fills step 1 by itself.";
   const last = [...run.events].reverse().find((e) => FILL_EVENTS.has(e.kind));
@@ -151,6 +164,24 @@ export function pickLetter(proposed: RunFile | null, jobLetterId: string | null,
     return { id: jobLetterId, filename: jobLetterName || "Cover letter", from: "job" } as RunFile;
   }
   return null;
+}
+
+/**
+ * The user's other letters to offer at the files step (0.55.1): ones written
+ * for this job first (newest first), then the rest — never the one already
+ * shown as this job's.
+ */
+export function letterOptions<T extends { id: string; job_listing_id: string | null; created_at: string }>(
+  letters: T[],
+  listingId: string,
+  shownId: string | null | undefined,
+): { forJob: T[]; others: T[] } {
+  const rest = letters.filter((l) => l.id !== shownId);
+  const newest = (a: T, b: T) => String(b.created_at).localeCompare(String(a.created_at));
+  return {
+    forJob: rest.filter((l) => l.job_listing_id === listingId).sort(newest),
+    others: rest.filter((l) => l.job_listing_id !== listingId).sort(newest),
+  };
 }
 
 /** The files-ok body, or null while the letter isn't decided yet. */

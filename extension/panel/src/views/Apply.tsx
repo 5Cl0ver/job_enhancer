@@ -77,7 +77,8 @@ export function Apply({
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
   const emailIn = [...entries, ...already].some((e) => /e-?mail/i.test(e.label));
-  const checkIt = (e: FillEntry) => (e.source === "ai" || e.source === "history") && !e.fixed;
+  // An unsure place, or an old saved answer to forget, is shown up top too (0.55.1).
+  const checkIt = (e: FillEntry) => (e.source === "ai" || e.source === "history" || !!e.unsure || !!e.stale) && !e.fixed;
   const toCheck = entries.filter(checkIt);
   const checkCount = toCheck.length + suggestions.length + check.length;
   const sure = entries.filter((e) => !checkIt(e));
@@ -808,6 +809,8 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           </Button>
         )}
       </div>
+      {entry.unsure && !entry.fixed && <p className="mt-1 text-[11px] text-muted-foreground">No suggestion matched it on the site: check this one.</p>}
+      {entry.stale && <StaleAnswer stale={entry.stale} />}
       {editing && entry.source !== "ai" && (
         <button
           type="button"
@@ -831,6 +834,33 @@ function EntryRow({ entry }: { entry: FillEntry }) {
         />
       )}
     </li>
+  );
+}
+
+/**
+ * An old saved answer that disagrees with the profile (0.55.1): the profile's
+ * went in; one press forgets the old one so it never comes back.
+ */
+function StaleAnswer({ stale }: { stale: { key: string; answer: string } }) {
+  const [state, setState] = React.useState<"idle" | "busy" | "done" | "error">("idle");
+  if (state === "done") return <p className="mt-1 text-[11px] text-muted-foreground">Forgotten.</p>;
+  return (
+    <div className="mt-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted-foreground">
+      <span className="min-w-0 break-words">Your profile won over an old saved answer: “{stale.answer}”.</span>
+      <button
+        type="button"
+        disabled={state === "busy"}
+        className="cursor-pointer text-primary underline underline-offset-2 disabled:opacity-50"
+        onClick={async () => {
+          setState("busy");
+          const r = (await send({ type: "forgetStaleAnswer", question_key: stale.key })) as { ok?: boolean } | null;
+          setState(r?.ok ? "done" : "error");
+        }}
+      >
+        Forget it
+      </button>
+      {state === "error" && <span className="text-destructive">Couldn't forget it. Try again.</span>}
+    </div>
   );
 }
 

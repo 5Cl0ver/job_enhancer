@@ -24,6 +24,10 @@ export interface FillEntry {
   fixed?: boolean;
   /** Its box left the page while the step stayed (a section saved with Dayforce's Update, spec 041). */
   saved?: boolean;
+  /** An old saved answer the profile overrode (0.55.1): offered to forget. */
+  stale?: { key: string; answer: string };
+  /** A place typed where no suggestion matched it (0.55.1): check it. */
+  unsure?: boolean;
 }
 /** A field left for the user, and why. */
 export interface FillNeed {
