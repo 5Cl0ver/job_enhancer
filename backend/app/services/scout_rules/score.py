@@ -6,11 +6,11 @@ skills 4, experience 2, title and level 2, recency 1, pay and location 1
 between the title match and the level; pay-and-location between pay and
 place. Each part earns a share of its weight:
 
-- title: best rapidfuzz match against the type's titles (related titles
-  count a little less); no titles → half.
-- skills: how many of the type's key skills the posting names; with no key
-  skills, the résumé's coverage of the posting's keywords (match.py); with
-  neither, half.
+- title: how close the title's field words are to the type's titles
+  (``titles.py``; related titles count a little less); no titles → half.
+- skills: a blend of how many of the type's key skills the posting names and
+  how much of what the posting asks the résumé and "Have it" skills cover
+  (``match.py`` words, soft skills left out); nothing to compare → half.
 - level: at the type's levels full; no level word most; a step up little.
 - experience: years asked within the user's full; up to 2 over half; more
   none; nothing asked full.
@@ -18,20 +18,22 @@ place. Each part earns a share of its weight:
   unlisted pay as met); clearly under none.
 - place: fits or can't tell full; clearly outside none.
 - recency: today full, fading to none after 30 days; unknown half.
+
+Two caps keep "great" honest (spec 049 FR-003): a title that isn't close to
+any of the user's, or skills that could be compared and came out low,
+score below the bar however well the rest fits. Nothing to compare is no
+evidence either way: it doesn't cap.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
-from rapidfuzz import fuzz
-
 from app.services import match
-from app.services.scout_rules import levels, pay, place, posted, years
+from app.services.scout_rules import levels, pay, place, posted, titles, years
 from app.services.scout_rules.decide import as_posting, mode_lines
 from app.services.scout_rules.facts import RUBRIC, Criteria, Posting, RowFacts
-from app.services.scout_rules.text import fold
 
 PARTS = ("title", "skills", "level", "years", "pay", "place", "recency")
 # Which rubric weight each part shares.
@@ -45,6 +47,36 @@ _WEIGHT_OF = {
     "recency": ("recency", 1.0),
 }
 RELATED_FACTOR = 0.85
+# The bar a "great" result reaches when the caller doesn't say (bots' MIN_FIT).
+DEFAULT_BAR = 6
+# Compared skills below this share: never "great".
+MIN_SKILL_EVIDENCE = 0.2
+# General strengths every posting and résumé names: they never count.
+SOFT_SKILLS = frozenset(
+    {
+        "communication",
+        "communication skills",
+        "teamwork",
+        "team player",
+        "leadership",
+        "collaboration",
+        "documentation",
+        "problem solving",
+        "problem-solving",
+        "critical thinking",
+        "mentoring",
+        "cross-functional",
+        "time management",
+        "attention to detail",
+        "interpersonal skills",
+        "multitasking",
+        "organization",
+        "organizational skills",
+        "self-starter",
+        "adaptability",
+        "work ethic",
+    }
+)
 _RECENCY = ((1, 1.0), (3, 0.8), (7, 0.6), (14, 0.4), (30, 0.2))
 
 
@@ -73,41 +105,66 @@ def _title(title: str, criteria: Criteria) -> tuple[float, str]:
     t = criteria.track
     if not t.titles and not t.related:
         return 0.5, ""
-    key = fold(title)
-    best, best_name = 0.0, ""
-    for names, factor in ((t.titles, 1.0), (t.related, RELATED_FACTOR)):
-        for name in names:
-            ratio = fuzz.token_set_ratio(key, fold(name)) / 100 * factor
-            if ratio > best:
-                best, best_name = ratio, name
-    share = min(1.0, max(0.0, (best - 0.5) / 0.4))
+    near, _ = titles.best(title, t.titles, t.related)
+    if near < titles.CLOSE:
+        return 0.0, "Title doesn't match your titles"
+    sim, best_name = titles.best(title, t.titles, t.related, RELATED_FACTOR)
+    share = 0.25 + 0.75 * max(0.0, sim - titles.CLOSE) / (1 - titles.CLOSE)
     if share >= 0.75:
         return share, f"Title matches {best_name}"
-    if share > 0:
-        return share, f"Title is close to {best_name}"
-    return 0.0, "Title doesn't match your titles"
+    return share, f"Title is close to {best_name}"
+
+
+def _soft(skill: str) -> bool:
+    return " ".join(skill.lower().split()) in SOFT_SKILLS
 
 
 def _skills(
-    text: str, criteria: Criteria, resume_text: str | None
-) -> tuple[float, str]:
-    skills = criteria.track.skills
-    if skills:
-        found = [s for s in skills if match._contains(text, s.lower())]
+    text: str,
+    criteria: Criteria,
+    resume_text: str | None,
+    have: Iterable[str] = (),
+    *,
+    opened: bool = True,
+) -> tuple[float, str, bool]:
+    """(share, why, compared): a blend of the key skills the posting names
+    and how much of the skills it names the résumé and "Have it" skills
+    cover. When nothing could be compared (an unopened posting, or one that
+    names none of the key skills and no skill the word lists know: a nurse's
+    or a welder's posting, for now) it's half, and no evidence either way."""
+    if not opened:
+        return 0.5, "", False
+    key = [s for s in criteria.track.skills if not _soft(s)]
+    found = [s for s in key if match._contains(text, s.lower())]
+    own = {s.lower() for s in have if s and not _soft(s)}
+    asked = [k for k in match.extract_keywords(text) if not _soft(k)]
+    asked += [s for s in sorted(own) if s not in asked and match._contains(text, s)]
+    if not found and not asked:
+        return 0.5, "", False
+    shares: list[float] = []
+    whys: list[str] = []
+    if key:
         # Postings rarely name every skill: 60% of them counts as all.
-        share = min(1.0, len(found) / max(1.0, 0.6 * len(skills)))
-        if not found:
-            return 0.0, "None of your key skills named"
-        names = ", ".join(found[:4])
-        return share, f"Has {len(found)} of {len(skills)} key skills: {names}"
-    if resume_text and text:
-        result = match.match_resume(resume_text, text)
-        if result.matched or result.missing:
-            return (
-                result.score / 100,
-                f"Your résumé covers {result.score}% of its skills",
-            )
-    return 0.5, ""
+        shares.append(min(1.0, len(found) / max(1.0, 0.6 * len(key))))
+        if found:
+            names = ", ".join(found[:4])
+            whys.append(f"Has {len(found)} of {len(key)} key skills: {names}")
+        else:
+            whys.append("None of your key skills named")
+    if asked and (resume_text or own):
+        covered = [
+            k
+            for k in asked
+            if any(n in own for n in match.names_of(k))
+            or (resume_text and match._contains(resume_text, k))
+        ]
+        shares.append(len(covered) / len(asked))
+        mine = "Your résumé covers" if resume_text else "Your skills cover"
+        whys.append(f"{mine} {len(covered)} of the {len(asked)} skills it names")
+    if not shares:
+        why = "No skills of yours to compare: add your résumé or key skills"
+        return 0.5, why, False
+    return sum(shares) / len(shares), "; ".join(whys), True
 
 
 def _level(p: Posting, criteria: Criteria) -> tuple[float, str]:
@@ -188,13 +245,23 @@ def score(
     posting: Posting | RowFacts | Mapping,
     criteria: Criteria,
     resume_text: str | None = None,
+    *,
+    have: Iterable[str] = (),
+    bar: int = DEFAULT_BAR,
 ) -> Score:
-    """A posting's rule score out of 10, its parts and the reasons."""
+    """A posting's rule score out of 10, its parts and the reasons.
+
+    ``have``: the user's "Have it" skills (``skill_inventory``). ``bar``: the
+    score a "great" result reaches; an off-title job, or one with no real
+    skill evidence, stays below it."""
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
+    skill, skill_why, compared = _skills(
+        text, criteria, resume_text, have, opened=bool((p.text or "").strip())
+    )
     shares = {
         "title": _title(p.title, criteria),
-        "skills": _skills(text, criteria, resume_text),
+        "skills": (skill, skill_why),
         "level": _level(p, criteria),
         "years": _years(p.text, criteria),
         "pay": _pay(p, criteria),
@@ -211,5 +278,10 @@ def score(
     total_weight = sum(p.weight for p in parts.values())
     earned = sum(p.earned for p in parts.values())
     total = round(10 * earned / total_weight) if total_weight else 0
+    off_title = parts["title"].weight > 0 and shares["title"][0] == 0
+    low = compared and skill < MIN_SKILL_EVIDENCE
+    no_skills = parts["skills"].weight > 0 and low
+    if off_title or no_skills:
+        total = min(total, bar - 1)
     reasons = tuple(p.why for p in parts.values() if p.why)
     return Score(max(0, min(10, total)), parts, reasons)
