@@ -32,8 +32,19 @@ export interface ResumePiece {
   tags: string[];
   locked: boolean;
   default_on: boolean;
+  /** The user changed its text or skills. */
+  edited: boolean;
+  /** False: its line left the master; kept because the user changed it. */
+  in_master: boolean;
   position: number;
   text_hash: string;
+}
+
+export interface ImportCounts {
+  added: number;
+  kept: number;
+  removed: number;
+  set_aside: number;
 }
 
 export interface ResumePieces {
@@ -42,6 +53,8 @@ export interface ResumePieces {
   stale: boolean;
   /** In résumé order. */
   pieces: ResumePiece[];
+  /** What a read just did (only on "Read it again"). */
+  result?: ImportCounts | null;
 }
 
 export interface PiecePatch {
@@ -66,6 +79,15 @@ export function useReimportPieces() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<ResumePieces>("/v1/resume-pieces/import", {}),
+    onSuccess: (data) => qc.setQueryData(KEY, data),
+  });
+}
+
+/** Remove a piece that's no longer in the master. */
+export function useRemovePiece() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.delete<ResumePieces>(`/v1/resume-pieces/${encodeURIComponent(id)}`),
     onSuccess: (data) => qc.setQueryData(KEY, data),
   });
 }

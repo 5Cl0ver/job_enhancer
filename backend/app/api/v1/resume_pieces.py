@@ -6,6 +6,7 @@ take new text.
 """
 
 import uuid
+from dataclasses import asdict
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -15,6 +16,7 @@ from app.middleware.auth import get_current_user
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.resume_block import (
+    ImportCounts,
     MasterRef,
     ResumePieceOut,
     ResumePiecePatch,
@@ -27,7 +29,9 @@ router = APIRouter()
 
 
 def _out(master: Resume | None, blocks: list) -> ResumePiecesOut:
-    stale = master is not None and any(b.source_resume_id != master.id for b in blocks)
+    stale = master is not None and any(
+        b.source_resume_id != master.id for b in blocks if b.in_master
+    )
     return ResumePiecesOut(
         master=MasterRef(id=master.id, filename=master.filename) if master else None,
         stale=stale,
@@ -61,10 +65,33 @@ async def import_pieces(
     """Read the master again: new lines added, your edits and skills kept."""
     master = await master_profile.master_resume(db, user.id)
     try:
-        await svc.import_master(db, user.id, master)
+        result = await svc.import_master(db, user.id, master)
     except svc.NoMaster as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
+    out = _out(master, await svc.list_blocks(db, user.id))
+    out.result = ImportCounts(**asdict(result))
+    return out
+
+
+@router.delete("/{piece_id}", response_model=ResumePiecesOut)
+async def remove_piece(
+    piece_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ResumePiecesOut:
+    """Remove a piece that's no longer in the master (only those: the rest
+    come from the master and are turned off instead)."""
+    blocks = await svc.list_blocks(db, user.id)
+    block = next((b for b in blocks if b.id == piece_id), None)
+    if block is None:
+        raise HTTPException(status_code=404, detail="That piece isn't yours.")
+    try:
+        await svc.remove_set_aside(db, block)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    await db.commit()
+    master = await master_profile.master_resume(db, user.id)
     return _out(master, await svc.list_blocks(db, user.id))
 
 
@@ -91,10 +118,10 @@ async def update_piece(
             raise ValueError("A fact from your résumé is always used.")
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if text is not None:
-        block.text = text
-    if tags is not None:
-        block.tags = tags
+    if text is not None and text != block.text:
+        block.text, block.edited = text, True
+    if tags is not None and tags != list(block.tags or []):
+        block.tags, block.edited = tags, True
     if data.default_on is not None:
         block.default_on = data.default_on
     if data.move is not None:

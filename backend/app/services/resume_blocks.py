@@ -524,6 +524,9 @@ class ImportResult:
     added: int = 0
     kept: int = 0
     removed: int = 0
+    # Pieces the user edited or re-tagged whose line left the master: kept,
+    # marked "not in your master anymore", for the user to remove.
+    set_aside: int = 0
 
 
 async def list_blocks(db: AsyncSession, user_id: uuid.UUID) -> list[ResumeBlock]:
@@ -538,51 +541,83 @@ async def list_blocks(db: AsyncSession, user_id: uuid.UUID) -> list[ResumeBlock]
 async def import_master(
     db: AsyncSession, user_id: uuid.UUID, resume: Resume | None = None
 ) -> ImportResult:
-    """Read the master résumé into pieces. A piece already there (same text
-    as read) is kept with the user's edits, tags and on/off; new lines are
-    added; pieces whose line is gone from the master are removed."""
+    """Read the master résumé into pieces.
+
+    - A piece already there (same text as read) is kept with the user's
+      edits, tags, on/off and place: the user's order is never undone.
+    - A new line is added right after the piece before it in the master.
+    - A piece whose line left the master is removed, unless the user edited
+      or re-tagged it: then it is kept aside (``in_master`` false) until the
+      user removes it.
+    Two reads at once never store a piece twice (one row per user and
+    ``text_hash``; the second insert is skipped)."""
     resume = resume or await master_profile.master_resume(db, user_id)
     if resume is None or not (resume.extracted_text or "").strip():
         raise NoMaster("Add your master résumé first (Settings › Résumés).")
     pieces = read_pieces(resume.extracted_text or "", resume.parsed_history)
     if not pieces:
         raise NoMaster("Couldn't find anything to read in your master résumé.")
+    rows = await list_blocks(db, user_id)
     existing: dict[str, ResumeBlock] = {}
-    gone: list[ResumeBlock] = []  # a second copy (two reads at once): removed
-    for b in await list_blocks(db, user_id):
+    gone: list[ResumeBlock] = []
+    # Doubles can't be stored any more (unique index); should old ones exist,
+    # the most recently changed copy is the one kept.
+    for b in sorted(rows, key=lambda b: b.updated_at or b.created_at, reverse=True):
         if b.text_hash in existing:
             gone.append(b)
         else:
             existing[b.text_hash] = b
     result = ImportResult()
+
+    # The user's order, with new lines slotted in after their master neighbour.
+    order: list[ResumeBlock | dict] = [b for b in rows if not any(b is g for g in gone)]
+    after: ResumeBlock | dict | None = None
     for p in pieces:
         row = existing.pop(p.text_hash, None)
-        if row is None:
-            db.add(
-                ResumeBlock(
-                    user_id=user_id,
-                    source_resume_id=resume.id,
-                    kind=p.kind,
-                    section=p.section,
-                    prefix=p.prefix,
-                    role_ref=p.role_ref,
-                    text=p.text,
-                    tags=p.tags,
-                    locked=p.locked,
-                    default_on=True,
-                    position=p.position,
-                    text_hash=p.text_hash,
-                )
-            )
-            result.added += 1
+        if row is not None:
+            row.source_resume_id = resume.id
+            row.kind, row.section, row.prefix = p.kind, p.section, p.prefix
+            row.role_ref, row.locked, row.in_master = p.role_ref, p.locked, True
+            if p.locked:
+                row.text = p.text  # a fact is always the master's own words
+            result.kept += 1
+            after = row
             continue
-        row.source_resume_id = resume.id
-        row.kind, row.section, row.prefix = p.kind, p.section, p.prefix
-        row.role_ref, row.locked, row.position = p.role_ref, p.locked, p.position
-        if p.locked:
-            row.text = p.text  # a fact is always the master's own words
-        result.kept += 1
-    gone += existing.values()
+        new = {
+            "id": uuid.uuid4(),
+            "user_id": user_id,
+            "source_resume_id": resume.id,
+            "kind": p.kind,
+            "section": p.section,
+            "prefix": p.prefix,
+            "role_ref": p.role_ref,
+            "text": p.text,
+            "tags": p.tags,
+            "locked": p.locked,
+            "default_on": True,
+            "edited": False,
+            "in_master": True,
+            "text_hash": p.text_hash,
+        }
+        at = next((i for i, x in enumerate(order) if x is after), -1)
+        order.insert(at + 1, new)
+        after = new
+    for b in existing.values():  # left the master
+        if b.edited:
+            b.in_master = False
+            result.set_aside += 1
+        else:
+            gone.append(b)
+    order = [x for x in order if not any(x is g for g in gone)]
+    for i, x in enumerate(order):
+        if isinstance(x, dict):
+            x["position"] = i
+        elif x.position != i:
+            x.position = i  # renumbered, same order
+    added = [x for x in order if isinstance(x, dict)]
+    if added:
+        res = await db.execute(_insert_skipping_doubles(db, added))
+        result.added = res.rowcount if res.rowcount and res.rowcount > 0 else 0
     if gone:
         await db.execute(
             delete(ResumeBlock).where(ResumeBlock.id.in_([b.id for b in gone]))
@@ -590,12 +625,36 @@ async def import_master(
         result.removed = len(gone)
     await db.flush()
     logger.info(
-        "resume pieces read: added=%d kept=%d removed=%d",
+        "resume pieces read: added=%d kept=%d removed=%d set_aside=%d",
         result.added,
         result.kept,
         result.removed,
+        result.set_aside,
     )
     return result
+
+
+def _insert_skipping_doubles(db: AsyncSession, values: list[dict]):
+    """INSERT … ON CONFLICT (user_id, text_hash) DO NOTHING."""
+    if db.get_bind().dialect.name == "postgresql":
+        from sqlalchemy.dialects.postgresql import insert
+    else:
+        from sqlalchemy.dialects.sqlite import insert
+    return (
+        insert(ResumeBlock)
+        .values(values)
+        .on_conflict_do_nothing(index_elements=["user_id", "text_hash"])
+    )
+
+
+async def remove_set_aside(db: AsyncSession, block: ResumeBlock) -> None:
+    """Remove a piece that is no longer in the master (the user said so)."""
+    if block.in_master:
+        raise ValueError(
+            "This piece is in your master résumé. Turn it off instead, or "
+            "change your master résumé."
+        )
+    await db.delete(block)
 
 
 def clean_tags(tags: Iterable[str]) -> list[str]:

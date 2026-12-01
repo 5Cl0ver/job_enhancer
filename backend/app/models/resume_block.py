@@ -24,6 +24,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.dialects.postgresql import UUID
@@ -49,6 +50,10 @@ KINDS = (
 
 class ResumeBlock(Base):
     __tablename__ = "resume_blocks"
+    # One row per user and piece: two reads at once never store a copy.
+    __table_args__ = (
+        UniqueConstraint("user_id", "text_hash", name="uq_resume_blocks_user_hash"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
@@ -85,6 +90,15 @@ class ResumeBlock(Base):
     )
     # Used in a built résumé unless the user turns it off for one job.
     default_on: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=True, server_default="true"
+    )
+    # The user changed its text or skills: never removed without asking.
+    edited: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # False once its line left the master and the user had edited it: kept
+    # aside, shown as "not in your master anymore" with a Remove button.
+    in_master: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
     position: Mapped[int] = mapped_column(Integer, nullable=False, default=0)

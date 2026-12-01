@@ -357,28 +357,84 @@ class TestImport:
             "**Support Engineer** · Contoso Retail | 2019 – 2022"
         )
 
-    async def test_a_doubled_read_is_cleaned_up(self, db_session, test_user):
+    async def test_two_reads_at_once_never_store_a_copy(
+        self, db_session, test_user, monkeypatch
+    ):
         await _master(db_session, test_user, NEW_LAYOUT)
         await rb.import_master(db_session, test_user.id)
         await db_session.commit()
-        # Two first looks at once could store every piece twice.
-        for b in await _blocks(db_session, test_user):
-            db_session.add(
-                ResumeBlock(
-                    user_id=b.user_id,
-                    kind=b.kind,
-                    text=b.text,
-                    tags=[],
-                    position=b.position,
-                    text_hash=b.text_hash,
-                )
-            )
+        bullet = next(
+            b
+            for b in await _blocks(db_session, test_user)
+            if b.text.startswith("Cut deploy")
+        )
+        bullet.text, bullet.edited = "Cut deploy time by 60%.", True
+        await db_session.commit()
+
+        # A second read that started before the first one stored anything.
+        real = rb.list_blocks
+        calls = {"n": 0}
+
+        async def nothing_yet(db, user_id):
+            calls["n"] += 1
+            return [] if calls["n"] == 1 else await real(db, user_id)
+
+        monkeypatch.setattr(rb, "list_blocks", nothing_yet)
+        result = await rb.import_master(db_session, test_user.id)
+        await db_session.commit()
+        monkeypatch.setattr(rb, "list_blocks", real)
+        assert result.added == 0  # every insert was skipped
+        rows = await _blocks(db_session, test_user)
+        assert len(rows) == len(rb.read_pieces(NEW_LAYOUT))
+        assert [b.text for b in rows if b.id == bullet.id] == [
+            "Cut deploy time by 60%."
+        ]
+
+    async def test_your_order_survives_a_new_read(self, db_session, test_user):
+        master = await _master(db_session, test_user, NEW_LAYOUT)
+        await rb.import_master(db_session, test_user.id)
+        await db_session.commit()
+        rows = await _blocks(db_session, test_user)
+        moved = next(b for b in rows if b.text.startswith("Moved 40"))
+        assert rb.move(rows, moved, "down")
+        await db_session.commit()
+        master.extracted_text = NEW_LAYOUT.replace(
+            "- Cut deploy time 60% with GitHub Actions.\n",
+            "- Cut deploy time 60% with GitHub Actions.\n- Added canary releases.\n",
+        )
         await db_session.commit()
         result = await rb.import_master(db_session, test_user.id)
         await db_session.commit()
-        count = len(rb.read_pieces(NEW_LAYOUT))
-        assert result.removed == count
-        assert len(await _blocks(db_session, test_user)) == count
+        assert (result.added, result.removed) == (1, 0)
+        texts = [b.text for b in rb.ordered(await _blocks(db_session, test_user))]
+        i = texts.index("Cut deploy time 60% with GitHub Actions.")
+        # Still moved; the new line sits right after its master neighbour.
+        assert texts[i : i + 3] == [
+            "Cut deploy time 60% with GitHub Actions.",
+            "Added canary releases.",
+            "Moved 40 services to Kubernetes on AWS with Terraform.",
+        ]
+
+    async def test_an_edited_piece_whose_line_left_is_kept_aside(
+        self, db_session, test_user
+    ):
+        master = await _master(db_session, test_user, NEW_LAYOUT)
+        await rb.import_master(db_session, test_user.id)
+        await db_session.commit()
+        rows = await _blocks(db_session, test_user)
+        oncall = next(b for b in rows if b.text.startswith("Ran the on-call"))
+        oncall.tags, oncall.edited = ["incident response"], True
+        master.extracted_text = NEW_LAYOUT.replace(
+            "- Ran the on-call rotation for six teams.\n", ""
+        ).replace("- Wrote SQL reports for the support team.\n", "")
+        await db_session.commit()
+        result = await rb.import_master(db_session, test_user.id)
+        await db_session.commit()
+        assert (result.removed, result.set_aside) == (1, 1)
+        rows = await _blocks(db_session, test_user)
+        aside = [b for b in rows if not b.in_master]
+        assert [b.id for b in aside] == [oncall.id]
+        assert not any(b.text.startswith("Wrote SQL") for b in rows)
 
     async def test_no_master_says_so(self, db_session, test_user):
         with pytest.raises(rb.NoMaster):
@@ -408,7 +464,7 @@ def _piece(body: dict, start: str) -> dict:
 class TestApi:
     async def test_no_master_yet(self, client):
         body = await _get(client)
-        assert body == {"master": None, "stale": False, "pieces": []}
+        assert body == {"master": None, "stale": False, "pieces": [], "result": None}
         res = await client.post("/v1/resume-pieces/import")
         assert res.status_code == 400
         assert "master résumé" in res.json()["detail"]
@@ -533,6 +589,34 @@ class TestApi:
         assert res.json()["stale"] is False
         assert res.json()["pieces"][0]["text"].startswith("# Casey Morrow")
 
+    async def test_set_aside_pieces_wait_for_remove(
+        self, client, db_session, test_user
+    ):
+        master = await _master(db_session, test_user, NEW_LAYOUT)
+        oncall = _piece(await _get(client), "Ran the on-call")
+        res = await client.patch(
+            f"/v1/resume-pieces/{oncall['id']}", json={"tags": ["on-call"]}
+        )
+        assert _piece(res.json(), "Ran the on-call")["edited"] is True
+        # A piece in the master can't be removed, only turned off.
+        res = await client.delete(f"/v1/resume-pieces/{oncall['id']}")
+        assert res.status_code == 400
+
+        master.extracted_text = NEW_LAYOUT.replace(
+            "- Ran the on-call rotation for six teams.\n", ""
+        )
+        await db_session.commit()
+        res = await client.post("/v1/resume-pieces/import")
+        body = res.json()
+        assert body["result"] == {"added": 0, "kept": 14, "removed": 0, "set_aside": 1}
+        aside = _piece(body, "Ran the on-call")
+        assert aside["in_master"] is False and aside["tags"] == ["on-call"]
+        assert body["stale"] is False
+
+        res = await client.delete(f"/v1/resume-pieces/{aside['id']}")
+        assert res.status_code == 200
+        assert not any(p["text"].startswith("Ran") for p in res.json()["pieces"])
+
     async def test_export_has_the_pieces(self, client, db_session, test_user):
         await _master(db_session, test_user, NEW_LAYOUT)
         await _get(client)
@@ -576,20 +660,26 @@ def test_migration_round_trip(tmp_path):
         "tags",
         "locked",
         "default_on",
+        "edited",
+        "in_master",
         "position",
         "text_hash",
         "created_at",
         "updated_at",
     }
-    con.execute(
+    insert = (
         "INSERT INTO resume_blocks (id, user_id, kind, text, tags, text_hash)"
-        " VALUES (?, ?, 'bullet', 'Wrote things.', '[]', 'h')",
-        ("b" * 32, "a" * 32),
+        " VALUES (?, ?, 'bullet', 'Wrote things.', '[]', 'h')"
     )
+    con.execute(insert, ("b" * 32, "a" * 32))
     row = con.execute(
-        "SELECT section, prefix, locked, default_on, position FROM resume_blocks"
+        "SELECT section, prefix, locked, default_on, edited, in_master, position"
+        " FROM resume_blocks"
     ).fetchone()
-    assert row == ("", "", 0, 1, 0)
+    assert row == ("", "", 0, 1, 0, 1, 0)
+    # One row per user and piece.
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute(insert, ("c" * 32, "a" * 32))
     con.commit()
     con.close()
 
@@ -608,5 +698,6 @@ def test_migration_postgres_offline_sql():
     assert "ALTER TABLE resume_blocks ENABLE ROW LEVEL SECURITY" in up
     assert "ON DELETE CASCADE" in up
     assert "ON DELETE SET NULL" in up
+    assert "uq_resume_blocks_user_hash" in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
     assert "DROP TABLE resume_blocks" in down

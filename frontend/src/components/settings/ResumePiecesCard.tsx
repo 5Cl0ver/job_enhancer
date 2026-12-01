@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ArrowDown, ArrowUp, Loader2, Lock, Pencil, Plus, RefreshCw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Loader2, Lock, Pencil, Plus, RefreshCw, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -9,10 +9,22 @@ import { cn } from "@/lib/utils";
 import {
   type PiecePatch,
   type ResumePiece,
+  type ImportCounts,
   useReimportPieces,
+  useRemovePiece,
   useResumePieces,
   useUpdatePiece,
 } from "@/hooks/useResumePieces";
+
+/** What "Read it again" did, in a few words. */
+export function countsText(c: ImportCounts): string {
+  const parts = [
+    c.added && `${c.added} new`,
+    c.removed && `${c.removed} gone`,
+    c.set_aside && `${c.set_aside} you changed kept aside`,
+  ].filter(Boolean);
+  return parts.length ? `Done: ${parts.join(", ")}.` : "Done: nothing changed.";
+}
 
 const ENTRIES = new Set(["role", "project", "education"]);
 const TAGGABLE = new Set(["bullet", "opener", "project"]);
@@ -68,7 +80,16 @@ export function ResumePiecesCard() {
   const { data, isError } = useResumePieces();
   const reimport = useReimportPieces();
   const update = useUpdatePiece();
+  const removePiece = useRemovePiece();
   const [error, setError] = useState("");
+  const [counts, setCounts] = useState<ImportCounts | null>(null);
+
+  const remove = (id: string) => {
+    setError("");
+    removePiece.mutate(id, {
+      onError: (e) => setError(e instanceof Error ? e.message : "Couldn't remove it. Try again."),
+    });
+  };
 
   const change = (id: string, patch: PiecePatch, done?: () => void) => {
     setError("");
@@ -116,7 +137,9 @@ export function ResumePiecesCard() {
                 disabled={reimport.isPending}
                 onClick={() => {
                   setError("");
+                  setCounts(null);
                   reimport.mutate(undefined, {
+                    onSuccess: (d) => setCounts(d.result ?? null),
                     onError: (e) => setError(e instanceof Error ? e.message : "Couldn't read it. Try again."),
                   });
                 }}
@@ -129,6 +152,11 @@ export function ResumePiecesCard() {
                 Read it again
               </Button>
             </div>
+            {counts && (
+              <p role="status" className="text-sm text-muted-foreground">
+                {countsText(counts)}
+              </p>
+            )}
             {error && (
               <p role="alert" className="text-sm text-destructive">
                 {error}
@@ -142,7 +170,13 @@ export function ResumePiecesCard() {
             )}
             <div className="divide-y rounded-lg border">
               {sections.map((s) => (
-                <SectionBlock key={s.name || "_"} section={s} busy={update.isPending} onChange={change} />
+                <SectionBlock
+                  key={s.name || "_"}
+                  section={s}
+                  busy={update.isPending || removePiece.isPending}
+                  onChange={change}
+                  onRemove={remove}
+                />
               ))}
             </div>
           </>
@@ -156,10 +190,12 @@ function SectionBlock({
   section,
   busy,
   onChange,
+  onRemove,
 }: {
   section: Section;
   busy: boolean;
   onChange: (id: string, patch: PiecePatch, done?: () => void) => void;
+  onRemove: (id: string) => void;
 }) {
   const entries = new Set(section.pieces.filter((p) => ENTRIES.has(p.kind)).map((p) => p.text_hash));
   // Siblings (same parent) decide which way each piece can move.
@@ -189,6 +225,7 @@ function SectionBlock({
               last={i === siblings.length - 1}
               busy={busy}
               onChange={onChange}
+              onRemove={onRemove}
             />
           );
         })}
@@ -204,6 +241,7 @@ function PieceRow({
   last,
   busy,
   onChange,
+  onRemove,
 }: {
   piece: ResumePiece;
   child: boolean;
@@ -211,6 +249,7 @@ function PieceRow({
   last: boolean;
   busy: boolean;
   onChange: (id: string, patch: PiecePatch, done?: () => void) => void;
+  onRemove: (id: string) => void;
 }) {
   const [editing, setEditing] = useState(false);
   const label = piece.kind === "skills_row" ? LABEL.exec(piece.text) : null;
@@ -218,6 +257,28 @@ function PieceRow({
   const [draft, setDraft] = useState(editable);
   const shown = plainText(piece.text);
   const name = KIND_NAME[piece.kind] ?? "Piece";
+
+  // Its line left the master, but the user had changed it: kept until removed.
+  if (!piece.in_master) {
+    return (
+      <li className={cn("rounded-md border border-dashed p-2", child && "ml-4")}>
+        <p className="text-sm break-words">{shown}</p>
+        <div className="mt-1 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs text-muted-foreground">Not in your master anymore</span>
+          <Button
+            size="sm"
+            variant="outline"
+            className="gap-1 text-destructive hover:text-destructive"
+            disabled={busy}
+            aria-label={`Remove: ${shown}`}
+            onClick={() => onRemove(piece.id)}
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden /> Remove
+          </Button>
+        </div>
+      </li>
+    );
+  }
 
   if (piece.kind === "group") {
     return (

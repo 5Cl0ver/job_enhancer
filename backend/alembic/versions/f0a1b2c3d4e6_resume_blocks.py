@@ -7,7 +7,10 @@ Create Date: 2026-11-30
 - resume_blocks: the master résumé as pieces (header, openers, job headers
   and bullets, skills rows, education, certifications, projects). Facts are
   locked; bullets carry skill tags; text_hash (of the text as read) lets a
-  re-read keep the user's edits instead of adding copies.
+  re-read keep the user's edits instead of adding copies, and is unique per
+  user so two reads at once never store a copy. edited marks pieces the user
+  changed; in_master is false for an edited piece whose line left the master
+  (kept aside until the user removes it).
 Additive.
 """
 
@@ -48,6 +51,8 @@ def upgrade() -> None:
         sa.Column("tags", sa.JSON(), nullable=False),
         sa.Column("locked", sa.Boolean(), nullable=False, server_default=sa.false()),
         sa.Column("default_on", sa.Boolean(), nullable=False, server_default=sa.true()),
+        sa.Column("edited", sa.Boolean(), nullable=False, server_default=sa.false()),
+        sa.Column("in_master", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("position", sa.Integer(), nullable=False, server_default="0"),
         sa.Column("text_hash", sa.String(64), nullable=False),
         sa.Column(
@@ -62,6 +67,7 @@ def upgrade() -> None:
             nullable=False,
             server_default=sa.func.now(),
         ),
+        sa.UniqueConstraint("user_id", "text_hash", name="uq_resume_blocks_user_hash"),
     )
     op.create_index("ix_resume_blocks_user_id", "resume_blocks", ["user_id"])
 

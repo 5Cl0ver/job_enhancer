@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const get = vi.fn();
 const post = vi.fn();
 const patch = vi.fn();
+const del = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -13,7 +14,7 @@ vi.mock("@/lib/api", () => ({
     post: (...a: unknown[]) => post(...a),
     patch: (...a: unknown[]) => patch(...a),
     put: vi.fn(),
-    delete: vi.fn(),
+    delete: (...a: unknown[]) => del(...a),
   },
   ApiError: class extends Error {},
   getAccessToken: vi.fn().mockResolvedValue("token"),
@@ -34,6 +35,8 @@ function piece(p: Partial<ResumePiece> & Pick<ResumePiece, "kind" | "text">): Re
     tags: [],
     locked: false,
     default_on: true,
+    edited: false,
+    in_master: true,
     position: n,
     text_hash: `h${n}`,
     ...p,
@@ -70,6 +73,7 @@ beforeEach(() => {
   get.mockImplementation(() => Promise.resolve(data));
   patch.mockImplementation(() => Promise.resolve(data));
   post.mockImplementation(() => Promise.resolve({ ...data, stale: false }));
+  del.mockImplementation(() => Promise.resolve(data));
 });
 
 function renderIt() {
@@ -161,6 +165,30 @@ describe("ResumePiecesCard (047 A)", () => {
     expect(await screen.findByText("Your master résumé changed.")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Read it again" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/resume-pieces/import", {}));
+  });
+
+  it("says what a read did", async () => {
+    post.mockImplementation(() =>
+      Promise.resolve({ ...data, result: { added: 2, kept: 5, removed: 1, set_aside: 1 } }),
+    );
+    renderIt();
+    await userEvent.setup().click(await screen.findByRole("button", { name: "Read it again" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Done: 2 new, 1 gone, 1 you changed kept aside.",
+    );
+  });
+
+  it("keeps a changed piece that left the master until you remove it", async () => {
+    data.pieces.push(
+      piece({ kind: "bullet", prefix: "- ", text: "Ran the on-call rotation.", edited: true, in_master: false }),
+    );
+    renderIt();
+    const { user, list } = await openSection("experience");
+    const row = within(list).getByText("Ran the on-call rotation.").closest("li")!;
+    expect(within(row).getByText("Not in your master anymore")).toBeInTheDocument();
+    expect(within(row).queryByRole("button", { name: /Edit:/ })).toBeNull();
+    await user.click(within(row).getByRole("button", { name: "Remove: Ran the on-call rotation." }));
+    expect(del).toHaveBeenCalledWith("/v1/resume-pieces/p6");
   });
 
   it("strips Markdown marks for reading", () => {

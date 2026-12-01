@@ -16,6 +16,9 @@ class ResumePieceOut(BaseModel):
     tags: list[str]
     locked: bool
     default_on: bool
+    edited: bool
+    # False: its line left the master; kept because the user changed it.
+    in_master: bool
     position: int
     text_hash: str
 
@@ -27,12 +30,21 @@ class MasterRef(BaseModel):
     filename: str
 
 
+class ImportCounts(BaseModel):
+    added: int
+    kept: int
+    removed: int
+    set_aside: int
+
+
 class ResumePiecesOut(BaseModel):
     # The master résumé the pieces come from; null = there is none yet.
     master: MasterRef | None
     # The master changed since the pieces were read: offer to read it again.
     stale: bool = False
     pieces: list[ResumePieceOut]
+    # What a read just did (POST /import only).
+    result: ImportCounts | None = None
 
 
 class ResumePiecePatch(BaseModel):
