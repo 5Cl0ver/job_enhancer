@@ -122,37 +122,40 @@ async def next_order(
     one, or one taken but not reported on for ``WORKING_STALE``. The oldest
     running run goes first; inside it the boards take turns (``fair_pick``)."""
     cutoff = (now or _now()) - WORKING_STALE
+    to_hand = (
+        BotWorkOrder.user_id == user_id,
+        or_(
+            BotWorkOrder.status == ORDER_QUEUED,
+            and_(
+                BotWorkOrder.status == ORDER_WORKING,
+                or_(
+                    BotWorkOrder.polled_at.is_(None),
+                    BotWorkOrder.polled_at < cutoff,
+                ),
+            ),
+        ),
+    )
+    # The oldest running run with a search to hand out first; only its
+    # searches are locked.
+    run_id = await db.scalar(
+        select(BotWorkOrder.run_id)
+        .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+        .where(*to_hand, ScoutRun.driver == DRIVER_BOT, ScoutRun.status == RUN_RUNNING)
+        .order_by(ScoutRun.started_at, ScoutRun.id)
+        .limit(1)
+    )
+    if run_id is None:
+        return None
     candidates = list(
         await db.scalars(
             select(BotWorkOrder)
-            .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
-            .where(
-                BotWorkOrder.user_id == user_id,
-                or_(
-                    BotWorkOrder.status == ORDER_QUEUED,
-                    and_(
-                        BotWorkOrder.status == ORDER_WORKING,
-                        or_(
-                            BotWorkOrder.polled_at.is_(None),
-                            BotWorkOrder.polled_at < cutoff,
-                        ),
-                    ),
-                ),
-                ScoutRun.driver == DRIVER_BOT,
-                ScoutRun.status == RUN_RUNNING,
-            )
-            .order_by(
-                ScoutRun.started_at,
-                BotWorkOrder.created_at,
-                BotWorkOrder.title,
-                BotWorkOrder.id,
-            )
-            .with_for_update(of=BotWorkOrder, skip_locked=True)
+            .where(*to_hand, BotWorkOrder.run_id == run_id)
+            .order_by(BotWorkOrder.created_at, BotWorkOrder.title, BotWorkOrder.id)
+            .with_for_update(skip_locked=True)
         )
     )
     if not candidates:
         return None
-    run_id = candidates[0].run_id
     last_turn = dict(
         (
             await db.execute(

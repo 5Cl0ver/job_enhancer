@@ -85,6 +85,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   let busy = false;
   let tabId = null; // the bot's own tab
   let stopRun = null; // the run the user stopped
+  let stopUnsent = false; // that Stop never reached the app: sent again when its run hands out work
+  const opening = new Set(); // sites whose check tab is being opened (a double press opens one)
   let lastWork = 0;
   let timer = null;
   let handed = false; // the user took the bot's tab: no more work this time
@@ -106,7 +108,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   // ---- what must survive the worker ----------------------------------------------
   async function saveLive() {
     beatAt = now();
-    await chrome.storage.session.set({ [LIVE_KEY]: { tabId, stopRun, busyAt: busy ? now() : 0 } }).catch(() => {});
+    await chrome.storage.session.set({ [LIVE_KEY]: { tabId, stopRun, stopUnsent, busyAt: busy ? now() : 0 } }).catch(() => {});
   }
   async function loadLive() {
     return (await chrome.storage.session.get(LIVE_KEY).catch(() => ({})))[LIVE_KEY] || {};
@@ -190,7 +192,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     for (const [site, v] of Object.entries(needsYou)) {
       if (!clearedThere(server, site, v)) continue;
       delete needsYou[site];
-      if (runOver(server, v) && v?.tabId != null) close.push(v.tabId);
+      if (runOver(server, v) && v?.tabId != null) close.push([v.tabId, site]);
     }
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     const changed = !same(needsYou, s.needsYou || {}) || !same({ ...server, at: 0 }, { ...(s.server || {}), at: 0 });
@@ -199,11 +201,17 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     await closeLeft(close);
   }
 
-  /** Close tabs left for the user at a check, except one they're looking at. */
-  async function closeLeft(ids) {
-    for (const id of ids) {
+  /**
+   * Close tabs left for the user at a check ([tabId, site] pairs), except one
+   * they're looking at or have since taken somewhere else (no longer on the
+   * board's own hosts): that tab is theirs.
+   */
+  async function closeLeft(pairs) {
+    for (const [id, site] of pairs) {
       const tab = await tabAlive(id);
-      if (tab && !tab.active) await shut([id]);
+      if (!tab || tab.active) continue;
+      const at = tab.pendingUrl || tab.url || "";
+      if (allowed(site, at)) await shut([id]);
     }
   }
 
@@ -215,7 +223,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     for (const [site, v] of Object.entries(needsYou)) {
       if (v?.run_id && v.run_id !== runId) continue;
       delete needsYou[site];
-      if (v?.tabId != null) close.push(v.tabId);
+      if (v?.tabId != null) close.push([v.tabId, site]);
     }
     const server = s.server ? { ...s.server, skipped: (s.server.skipped || []).filter((k) => k.run_id !== runId), runs: (s.server.runs || []).filter((r) => r !== runId) } : null;
     await setState({ needsYou, server });
@@ -498,7 +506,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     if (r.ok || over(r)) {
       const now2 = await getState();
       const v = now2.needsYou?.[order.site];
-      if (v && v.at === entry.at) await setState({ needsYou: { ...now2.needsYou, [order.site]: { ...v, reported: true } } });
+      if (v && v.at === entry.at) {
+        // The app's last word on the site (from before the check) is stale
+        // now: it waits for the user, so the fresh check stays shown.
+        const server = now2.server ? { ...now2.server, sites: { ...(now2.server.sites || {}), [order.site]: "needs_you" } } : null;
+        await setState({ needsYou: { ...now2.needsYou, [order.site]: { ...v, reported: true } }, server });
+      }
     }
   }
 
@@ -704,7 +717,10 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     if (busy || (live.busyAt && now() - live.busyAt < BUSY_STALE_MS && live.busyAt > beatAt)) return;
     busy = true;
     handed = false;
-    if (stopRun == null && live.stopRun) stopRun = live.stopRun; // a Stop is never forgotten
+    if (stopRun == null && live.stopRun) {
+      stopRun = live.stopRun; // a Stop is never forgotten
+      stopUnsent = !!live.stopUnsent;
+    }
     try {
       await saveLive();
       // A tab a stopped worker left behind (still in the bot's group, the user
@@ -717,7 +733,16 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         // The same search handed back in one go (its reports were refused): wait for the next poll.
         if (!order || done.has(order.id)) break;
         done.add(order.id);
-        if (stopRun && stopRun !== order.run_id) stopRun = null;
+        if (stopRun && stopRun === order.run_id) {
+          // A search of a run the user stopped: the app never heard that Stop
+          // (it couldn't be reached). Say it again; never read the search.
+          if (stopUnsent) await sendStop(order.run_id);
+          break;
+        }
+        if (stopRun && stopRun !== order.run_id) {
+          stopRun = null;
+          stopUnsent = false;
+        }
         lastWork = now();
         await runOrder(order);
         // A Stop ends this go; a search ended elsewhere doesn't: the next one is read.
@@ -758,9 +783,19 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const id = runId || s.run?.run_id || Object.values(s.needsYou || {}).find((v) => v?.run_id)?.run_id;
     if (!id) return { ok: false, error: "No bot run is going" };
     // The tab closes at once while the app hears; the search sees the Stop.
-    const [r] = await Promise.all([call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {}), halt(id)]);
+    stopUnsent = true;
+    const [sent] = await Promise.all([sendStop(id), halt(id)]);
     await endChecks(id);
-    return r.ok || over(r) ? { ok: true } : { ok: false, error: "Couldn't reach Job Enhancer to stop the run. It stopped here." };
+    return sent ? { ok: true } : { ok: false, error: "Couldn't reach Job Enhancer to stop the run. It stopped here, and I'll tell it again." };
+  }
+
+  /** Tell the app the run is stopped. True once it has heard (or the run was already over). */
+  async function sendStop(id) {
+    const r = await call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {});
+    const heard = r.ok || over(r);
+    if (heard && stopRun === id) stopUnsent = false;
+    await saveLive();
+    return heard;
   }
 
   /**
@@ -797,6 +832,17 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
    * the bot's group), and is remembered as the check's tab.
    */
   async function openTab(site) {
+    // A second press while the first is still opening the tab: one tab only.
+    if (opening.has(site)) return { ok: true };
+    opening.add(site);
+    try {
+      return await showCheckTab(site);
+    } finally {
+      opening.delete(site);
+    }
+  }
+
+  async function showCheckTab(site) {
     const s = await getState();
     const check = s.needsYou?.[site];
     if (!check) return { ok: false, error: "Nothing is waiting on that site now." };

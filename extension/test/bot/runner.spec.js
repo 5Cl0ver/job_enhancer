@@ -6,7 +6,7 @@
 // unless the user is looking at one.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createBotRunner } from "../../src/bot/runner.js";
-import { fakeApp, fakeChrome } from "./fake-chrome.js";
+import { fakeApp, fakeChrome, reply } from "./fake-chrome.js";
 
 const SEARCH = "https://www.indeed.com/jobs?q=help+desk";
 const order = (more = {}) => ({ id: "o1", run_id: "run-1", site: "indeed", title: "help desk", search_url: SEARCH, page_limit: 1, posting_limit: 40, ...more });
@@ -195,6 +195,70 @@ describe("Stop", () => {
     expect(await runner.dismiss("indeed")).toEqual({ ok: true });
     expect(fake.state().needsYou).toEqual({});
     expect(fake.tabs.has(left)).toBe(true);
+  });
+});
+
+describe("review fixes (050 D)", () => {
+  it("a fresh check stays shown though the app's last word said the site was fine", async () => {
+    let asked = 0;
+    const { runner } = setup({
+      read: () => ({ check: { kind: "verify" } }),
+      routes: {
+        // First answer: the order, with Indeed fine. After that the app can't be reached.
+        "GET /v1/bots/work": () => (asked++ === 0 ? { order: order(), runs: ["run-1"], sites: { indeed: "ok" }, skipped: [] } : reply(503)),
+        "POST /v1/bots/work/o1/problem": { site: "indeed", status: "check" },
+      },
+    });
+    fake.userTab();
+    await runner.poll();
+    expect(fake.state().needsYou.indeed.reported).toBe(true);
+    expect((await runner.view()).needsYou.map((s) => s.site)).toEqual(["indeed"]);
+  });
+
+  it("a check tab the user took somewhere else is never closed with its run", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], { runs: [], sites: {}, skipped: [] }) } });
+    fake.userTab();
+    const moved = fake.userTab("https://news.example.com/story", false);
+    const still = fake.userTab(SEARCH, false);
+    fake.setState({
+      needsYou: {
+        indeed: { message: "m", tabId: moved, url: SEARCH, run_id: "run-1", at: Date.now(), reported: true },
+        ziprecruiter: { message: "m", tabId: still, url: null, run_id: "run-1", at: Date.now(), reported: true },
+      },
+    });
+    // ZipRecruiter's tab is still on ZipRecruiter: it closes with its run.
+    fake.tabs.get(still).url = "https://www.ziprecruiter.com/jobs-search?search=x";
+    await runner.poll();
+    expect(fake.state().needsYou).toEqual({});
+    expect(fake.tabs.has(moved)).toBe(true);
+    expect(fake.tabs.has(still)).toBe(false);
+  });
+
+  it("a Stop the app never heard is sent again when that run hands out a search, which is never read", async () => {
+    let stops = 0;
+    const { runner, app } = setup({
+      read: () => ({ rows: [] }),
+      routes: {
+        "POST /v1/bots/runs/run-1/stop": () => (stops++ === 0 ? reply(503) : { status: "stopped" }),
+        "GET /v1/bots/work": handOut([order()]),
+      },
+    });
+    fake.userTab();
+    fake.setState({ run: { run_id: "run-1" } });
+    expect((await runner.stop("run-1")).ok).toBe(false);
+    await runner.poll();
+    expect(stops).toBe(2);
+    expect(fake.calls.some(([n]) => n === "tabs.create")).toBe(false); // the search was never opened
+    expect(app.seen.some((c) => /\/work\/o1\//.test(c.path))).toBe(false);
+    expect((await fake.chrome.storage.session.get("je_bot_live")).je_bot_live.stopUnsent).toBe(false);
+  });
+
+  it("two quick presses of Open the tab open one tab", async () => {
+    const { runner } = setup({ routes: {} });
+    fake.userTab();
+    fake.setState({ needsYou: { indeed: { message: "m", tabId: 999, url: SEARCH, run_id: "run-1", at: Date.now() } } });
+    await Promise.all([runner.openTab("indeed"), runner.openTab("indeed")]);
+    expect(fake.calls.filter(([n]) => n === "tabs.create")).toHaveLength(1);
   });
 });
 

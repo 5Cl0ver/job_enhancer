@@ -213,3 +213,9 @@ async def test_a_used_daily_limit_is_said_but_not_offered_again(
         "skipped": "today's limit is used",
         "retry": False,
     }
+    # Continue on that site (offered nowhere, but the route is open) never
+    # hands a used-up day back to the run.
+    assert (await client.post("/v1/bots/health/indeed/continue")).status_code == 200
+    view = (await client.get(f"/v1/bots/runs/{run.id}")).json()
+    assert "indeed" not in {o["site"] for o in view["orders"]}
+    assert view["by_source"]["indeed"]["skipped"] == "today's limit is used"

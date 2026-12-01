@@ -505,7 +505,14 @@ async def retry_skipped(db: AsyncSession, user_id: uuid.UUID, site: str) -> int:
     for run in running.all():
         await lock(db, run)
         by = dict((run.stats or {}).get("by_source") or {})
-        if run.status != RUN_RUNNING or not (by.get(site) or {}).get("skipped"):
+        left_out = by.get(site) or {}
+        # Only a board left out for a reason the user can clear (a check, a
+        # page it couldn't read); a used daily limit is never handed back.
+        if (
+            run.status != RUN_RUNNING
+            or not left_out.get("skipped")
+            or not left_out.get("retry")
+        ):
             continue
         new = [o for o in _orders(run, run.criteria or {}, {}) if o.site == site]
         db.add_all(new)
