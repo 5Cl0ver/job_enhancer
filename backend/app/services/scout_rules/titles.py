@@ -18,6 +18,7 @@ Pure: strings in, a number in 0–1 out.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from functools import cache
 
@@ -55,8 +56,14 @@ FILLERS = frozenset(
         *("m", "w", "d", "f", "x", "h", "fur", "und", "de", "la", "le", "des"),
         *("du", "en", "y", "e"),
         *("i", "ii", "iii", "iv", "v", "hq", "us", "usa"),
+        # grades, classes and shifts ("3rd Grade", "Class A", "2nd Shift")
+        *("grade", "grades", "class", "shift"),
     ]
 )
+# "3rd", "1st", "2nd": a grade or shift, not the work.
+_ORDINAL = re.compile(r"^\d+(st|nd|rd|th)$")
+# Words for a grade, class or shift; a letter after them goes too.
+_SCALE_WORDS = frozenset(("grade", "grades", "class", "shift", "level", "tier"))
 # Phrases that name one field, read as one word (longest first).
 _PHRASES: dict[str, tuple[str, ...]] = {
     "itsupport": (
@@ -114,8 +121,12 @@ def read(title: str) -> tuple[frozenset[str], frozenset[str]]:
         text = text.replace(f" {phrase} ", f" {token} ")
     field: set[str] = set()
     role: set[str] = set()
-    for w in text.split():
-        if w.isdigit() or w in FILLERS:
+    words = text.split()
+    for i, w in enumerate(words):
+        if w.isdigit() or w in FILLERS or _ORDINAL.match(w):
+            continue
+        # "Class A" (a licence class), "Grade 3": not the work.
+        if len(w) == 1 and i and words[i - 1] in _SCALE_WORDS:
             continue
         (role if w in ROLE_WORDS else field).add(w)
     return frozenset(field), frozenset(role)
@@ -166,6 +177,17 @@ def best(
             if s > top:
                 top, top_name = s, name
     return top, top_name
+
+
+def overlaps(title: str, names: Iterable[str]) -> bool:
+    """Does the title share any field word with one of ``names``? The title
+    filter for sources that list every job a company has."""
+    key = f" {fold(title)} "
+    for name in names:
+        n = fold(name)
+        if n and (f" {n} " in key or similarity(title, name) > 0):
+            return True
+    return False
 
 
 def close(title: str, names: Iterable[str]) -> bool:

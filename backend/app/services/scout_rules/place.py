@@ -228,8 +228,10 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
             worldwide = True
             continue
         # A state code that is also a filler word ("Maplecrest, OR",
-        # "Carmel, IN") is the state, not "or" / "in".
-        code = part.strip().isupper() and words.upper() in t["state_abbr"]
+        # "Carmel, IN") is the state, not "or" / "in" — only when the part is
+        # that code alone, never inside "REMOTE OR HYBRID".
+        alone = part.strip()
+        code = alone == words.upper() and alone in t["state_abbr"]
         # Fillers out otherwise: "NY HQ" → "ny".
         key = words if _lookup(words) or code else _strip(words, t["fillers"])
         if not key:

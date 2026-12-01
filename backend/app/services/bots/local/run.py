@@ -150,7 +150,7 @@ async def _read_feed(
     before = tally["found"]
     query = replace(eng.query_of(ctx.c), board=feed.board, company=feed.company)
     try:
-        await eng._read(db, ctx, client, source, query, tally)
+        await eng._read(db, ctx, client, source, query, tally, by_company=True)
     except SourceError as exc:
         feed.last_status = "not_found" if exc.status in (404, 410) else "error"
         if exc.retry:
@@ -272,7 +272,9 @@ async def run_local(
                     continue  # the feeds step read it in this run already
                 await _read_feed(db, ctx, client, source, feed, tally)
             if checked.postings:
-                staying = await eng.judge_rows(db, ctx, checked.postings, tally)
+                staying = await eng.judge_rows(
+                    db, ctx, checked.postings, tally, by_company=True
+                )
                 for _, item in staying:
                     await eng.judge_posting(db, ctx, item, tally)
 

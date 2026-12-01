@@ -10,7 +10,7 @@ place. Each part earns a share of its weight:
   (``titles.py``; related titles count a little less); no titles → half.
 - skills: a blend of how many of the type's key skills the posting names and
   how much of what the posting asks the résumé and "Have it" skills cover
-  (``match.py`` words, soft skills left out); nothing to compare → none.
+  (``match.py`` words, soft skills left out); nothing to compare → half.
 - level: at the type's levels full; no level word most; a step up little.
 - experience: years asked within the user's full; up to 2 over half; more
   none; nothing asked full.
@@ -20,8 +20,9 @@ place. Each part earns a share of its weight:
 - recency: today full, fading to none after 30 days; unknown half.
 
 Two caps keep "great" honest (spec 049 FR-003): a title that isn't close to
-any of the user's, or a posting with no real skill evidence, scores below
-the bar however well the rest fits.
+any of the user's, or skills that could be compared and came out low,
+score below the bar however well the rest fits. Nothing to compare is no
+evidence either way: it doesn't cap.
 """
 
 from __future__ import annotations
@@ -48,7 +49,7 @@ _WEIGHT_OF = {
 RELATED_FACTOR = 0.85
 # The bar a "great" result reaches when the caller doesn't say (bots' MIN_FIT).
 DEFAULT_BAR = 6
-# Below this skills share there's no real skill evidence: never "great".
+# Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
 # General strengths every posting and résumé names: they never count.
 SOFT_SKILLS = frozenset(
@@ -123,15 +124,26 @@ def _skills(
     criteria: Criteria,
     resume_text: str | None,
     have: Iterable[str] = (),
-) -> tuple[float, str]:
-    """A blend of the key skills the posting names and how much of what it
-    asks the résumé and "Have it" skills cover. Nothing to compare is 0, not
-    half: an unknown is no evidence."""
+    *,
+    opened: bool = True,
+) -> tuple[float, str, bool]:
+    """(share, why, compared): a blend of the key skills the posting names
+    and how much of the skills it names the résumé and "Have it" skills
+    cover. When nothing could be compared (an unopened posting, or one that
+    names none of the key skills and no skill the word lists know: a nurse's
+    or a welder's posting, for now) it's half, and no evidence either way."""
+    if not opened:
+        return 0.5, "", False
+    key = [s for s in criteria.track.skills if not _soft(s)]
+    found = [s for s in key if match._contains(text, s.lower())]
+    own = {s.lower() for s in have if s and not _soft(s)}
+    asked = [k for k in match.extract_keywords(text) if not _soft(k)]
+    asked += [s for s in sorted(own) if s not in asked and match._contains(text, s)]
+    if not found and not asked:
+        return 0.5, "", False
     shares: list[float] = []
     whys: list[str] = []
-    key = [s for s in criteria.track.skills if not _soft(s)]
     if key:
-        found = [s for s in key if match._contains(text, s.lower())]
         # Postings rarely name every skill: 60% of them counts as all.
         shares.append(min(1.0, len(found) / max(1.0, 0.6 * len(key))))
         if found:
@@ -139,23 +151,20 @@ def _skills(
             whys.append(f"Has {len(found)} of {len(key)} key skills: {names}")
         else:
             whys.append("None of your key skills named")
-    own = {s.lower() for s in have if s and not _soft(s)}
-    if resume_text or own:
-        asked = [k for k in match.extract_keywords(text) if not _soft(k)]
-        asked += [s for s in sorted(own) if s not in asked and match._contains(text, s)]
-        if asked:
-            covered = [
-                k
-                for k in asked
-                if any(n in own for n in match.names_of(k))
-                or (resume_text and match._contains(resume_text, k))
-            ]
-            shares.append(len(covered) / len(asked))
-            mine = "Your résumé covers" if resume_text else "Your skills cover"
-            whys.append(f"{mine} {len(covered)} of the {len(asked)} skills it names")
+    if asked and (resume_text or own):
+        covered = [
+            k
+            for k in asked
+            if any(n in own for n in match.names_of(k))
+            or (resume_text and match._contains(resume_text, k))
+        ]
+        shares.append(len(covered) / len(asked))
+        mine = "Your résumé covers" if resume_text else "Your skills cover"
+        whys.append(f"{mine} {len(covered)} of the {len(asked)} skills it names")
     if not shares:
-        return 0.0, "No skills of yours to compare: add your résumé or key skills"
-    return sum(shares) / len(shares), "; ".join(whys)
+        why = "No skills of yours to compare: add your résumé or key skills"
+        return 0.5, why, False
+    return sum(shares) / len(shares), "; ".join(whys), True
 
 
 def _level(p: Posting, criteria: Criteria) -> tuple[float, str]:
@@ -247,9 +256,12 @@ def score(
     skill evidence, stays below it."""
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
+    skill, skill_why, compared = _skills(
+        text, criteria, resume_text, have, opened=bool((p.text or "").strip())
+    )
     shares = {
         "title": _title(p.title, criteria),
-        "skills": _skills(text, criteria, resume_text, have),
+        "skills": (skill, skill_why),
         "level": _level(p, criteria),
         "years": _years(p.text, criteria),
         "pay": _pay(p, criteria),
@@ -267,7 +279,8 @@ def score(
     earned = sum(p.earned for p in parts.values())
     total = round(10 * earned / total_weight) if total_weight else 0
     off_title = parts["title"].weight > 0 and shares["title"][0] == 0
-    no_skills = parts["skills"].weight > 0 and shares["skills"][0] < MIN_SKILL_EVIDENCE
+    low = compared and skill < MIN_SKILL_EVIDENCE
+    no_skills = parts["skills"].weight > 0 and low
     if off_title or no_skills:
         total = min(total, bar - 1)
     reasons = tuple(p.why for p in parts.values() if p.why)

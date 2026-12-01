@@ -251,13 +251,16 @@ def search_titles(c: dict) -> list[str]:
 
 
 def title_fits(title: str, c: dict) -> bool:
-    """A title close to one the user searches for (its titles or related
-    ones): field words must overlap, a shared "Specialist" isn't enough."""
+    """A title in some way one the user searches for (its titles or related
+    ones): any field word in common keeps it ("3rd Grade Teacher" for
+    "Elementary Teacher"); a shared "Specialist" alone doesn't. Used only to
+    drop from sources that list a company's every job; how close it is
+    counts in the score."""
     track = c.get("track") or {}
     names = list(track.get("titles") or []) + list(track.get("related") or [])
     if not any(fold(n) for n in names):
         return True  # nothing to compare: keep when in doubt
-    return titles_mod.close(title, names)
+    return titles_mod.overlaps(title, names)
 
 
 def query_of(c: dict) -> Query:
@@ -611,10 +614,17 @@ async def judge_rows(
     items: Sequence[Item],
     tally: dict,
     *,
+    by_company: bool = False,
     dropped: list[dict] | None = None,
 ) -> list[tuple[int, Item]]:
     """The row rules on every item: (index, item) of those that stay. Drops
-    are stored as they're made (and listed in ``dropped`` with their index)."""
+    are stored as they're made (and listed in ``dropped`` with their index).
+
+    ``by_company``: the source lists a company's every job without searching
+    by title (company feeds, careers pages): titles in no way the user's are
+    dropped. Title-searched sources (APIs, boards) are never dropped on title;
+    an off-title job there is scored, and its title score of 0 keeps it below
+    the bar."""
     tally["found"] += len(items)
     staying: list[tuple[int, Item]] = []
     gone = dropped if dropped is not None else []
@@ -632,7 +642,7 @@ async def judge_rows(
         if skip_companies and fold(item.company) in skip_companies:
             drop(i, item, COMPANY_SKIPPED, f"{item.company} is a company you skip")
             continue
-        if not title_fits(item.title, ctx.c):
+        if by_company and not title_fits(item.title, ctx.c):
             drop(i, item, TITLE_OFF, "Not one of your titles")
             continue
         decision = decide_row(item.row(), ctx.criteria)
@@ -760,11 +770,13 @@ async def _read(
     source: Source,
     query: Query,
     tally: dict,
+    *,
+    by_company: bool = False,
 ) -> None:
     items = await call(
         lambda: source.fetch(client, query), source.timeout * 2, source.tries
     )
-    staying = await judge_rows(db, ctx, items, tally)
+    staying = await judge_rows(db, ctx, items, tally, by_company=by_company)
     opened = 0
     for _, row_item in staying:
         item = row_item
@@ -834,7 +846,7 @@ async def _feeds(
         tally = _tally()
         query = replace(base, board=feed.board, company=feed.company)
         try:
-            await _read(db, ctx, client, source, query, tally)
+            await _read(db, ctx, client, source, query, tally, by_company=True)
         except SourceError as exc:
             feed.last_status = "not_found" if exc.status in (404, 410) else "error"
             if exc.retry:

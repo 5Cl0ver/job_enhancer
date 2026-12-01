@@ -544,7 +544,12 @@ async def offers(
     if not rows:
         return []
     track = await db.get(ResumeTrack, bot.resume_track_id)
-    own = list(bot.titles or []) or list(track.target_titles if track else [])
+    # Every title the user stands for, so no offer leaves out one of its words.
+    own = [
+        *(bot.titles or []),
+        *((track.target_titles or []) if track else []),
+        *((track.related_titles or []) if track else []),
+    ]
     r = rules_mod.bot_rules(bot.rules)
     excluded = r["exclude"] + list(
         ((track.skip_rules if track else None) or {}).get("exclude") or []
