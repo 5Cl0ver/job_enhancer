@@ -217,6 +217,13 @@ async def test_start_view_drops_stop_and_scout_history(
     job = found["items"][0]
     assert job["driver"] == "bot" and job["score_parts"]["total"] == job["fit"]
     assert job["can_save"] is True
+    # Find's one Results list (spec 049): narrowed to this bot, or to Claude's.
+    mine_only = f"/v1/scout/findings?run=all&status=new&bot={bot['id']}"
+    ids = [i["id"] for i in (await client.get(mine_only)).json()["items"]]
+    assert ids == [job["id"]]
+    claude_only = "/v1/scout/findings?run=all&status=new&bot=claude"
+    assert (await client.get(claude_only)).json()["items"] == []
+    assert (await client.get("/v1/scout/findings?bot=nope")).status_code == 422
 
     # Saving it puts it in My Jobs, as any Scout find.
     r = await client.post(f"/v1/scout/findings/{job['id']}/save", json={})

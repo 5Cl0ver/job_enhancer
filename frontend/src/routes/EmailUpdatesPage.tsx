@@ -107,7 +107,7 @@ export default function EmailUpdatesPage() {
   return (
     <div className="container mx-auto max-w-3xl md:px-4 md:py-6">
       <header className="mb-6 space-y-1 max-md:hidden">
-        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">Email updates <InfoBubble topic="emailUpdates" /></h1>
+        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">Inbox <InfoBubble topic="emailUpdates" /></h1>
         <p className="text-sm text-muted-foreground">
           What your inbox says about your applications.
         </p>

@@ -9,6 +9,7 @@ import { AlertTriangle, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
+import { FIND } from "@/lib/find";
 
 /** Where one item's tap goes, and its words. */
 export function needsLink(item: NeedsYouItem): { to: string; label: string } {
@@ -16,9 +17,9 @@ export function needsLink(item: NeedsYouItem): { to: string; label: string } {
     case "apply":
       return { to: item.run_id ? `/apply/${item.run_id}` : "/jobs", label: "Continue" };
     case "site_check":
-      return { to: "/bots", label: "Open Bots" };
+      return { to: FIND.bots, label: "Open Find" };
     case "results":
-      return { to: "/search", label: "Look" };
+      return { to: `${FIND.results}?status=new`, label: "Look" };
     case "email":
       return { to: "/email-updates", label: "Open" };
     default:

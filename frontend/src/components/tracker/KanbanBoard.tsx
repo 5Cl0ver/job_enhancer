@@ -410,7 +410,7 @@ export function KanbanBoard() {
           title="No saved jobs yet"
           action={
             <Button asChild size="sm">
-              <Link to="/search">Find jobs</Link>
+              <Link to="/find">Find jobs</Link>
             </Button>
           }
         >

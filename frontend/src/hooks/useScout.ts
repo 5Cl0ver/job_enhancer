@@ -353,6 +353,7 @@ export function useFindings(filters: FindingFilters, limit = 100) {
   });
   if (filters.run) params.set("run", filters.run);
   if (filters.track) params.set("track", filters.track);
+  if (filters.bot) params.set("bot", filters.bot);
   return useQuery<FindingPage>({
     queryKey: ["scout-findings", filters, limit],
     queryFn: () => api.get<FindingPage>(`/v1/scout/findings?${params}`),

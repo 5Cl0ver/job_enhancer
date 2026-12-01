@@ -1,6 +1,6 @@
 /**
  * The phone's frame: a slim title bar at the top and a five-slot tab bar at the
- * bottom (My Jobs · Email · Find Jobs · Ask · More). Ask slides up the Ask
+ * bottom (My Jobs · Inbox · Find · Ask · More; spec 049 part F reshapes it). Ask slides up the Ask
  * bar and anything waiting for your OK (spec 048 B). More slides up a sheet with
  * every other page and Sign out. All of it is hidden from 768px up, where the
  * sidebar takes over.
@@ -11,7 +11,16 @@ import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Bug, LogOut, Menu } from "lucide-react";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { PhoneAskTab } from "@/components/ask/PhoneAsk";
-import { MORE, TABS, allowed, pageFor, signOut, subPageTitle } from "@/components/layout/nav";
+import {
+  MORE,
+  TABS,
+  allowed,
+  isTopLevel,
+  pageFor,
+  signOut,
+  subPageTitle,
+} from "@/components/layout/nav";
+import { FIND } from "@/lib/find";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import {
   Dialog,
@@ -43,8 +52,9 @@ export function TopBar({ extra }: { extra?: React.ReactNode } = {}) {
   const { pathname } = useLocation();
   const navigate = useNavigate();
   const page = pageFor(pathname);
-  // One level down (a job's own page): show a way back.
-  const inner = !!page && pathname !== page.to;
+  // One level down (a job's own page): show a way back. Find's views
+  // (Results, History, …) are top level.
+  const inner = !!page && !isTopLevel(pathname);
   // Back to wherever you came from (My Jobs, Matches, an email). Opened
   // straight from a link there is nowhere to go back to, so go up to the list.
   const back = () => {
@@ -137,7 +147,7 @@ export function TabBar({
                   {item.to === "/email-updates" && (
                     <CountBadge count={emailCount} className="absolute -top-1 right-0" />
                   )}
-                  {item.to === "/search" && (
+                  {item.to === FIND.bots && (
                     <CountBadge count={scoutCount} className="absolute -top-1 right-0" />
                   )}
                 </span>

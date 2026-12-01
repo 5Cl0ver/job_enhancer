@@ -21,6 +21,9 @@ import {
   whenWords,
 } from "@/lib/bots";
 
+/** A finger-sized button on a phone (44px). */
+const big = "pointer-coarse:min-h-11 max-md:h-11";
+
 export function BotCard({
   bot,
   health,
@@ -84,7 +87,7 @@ export function BotCard({
       <OfferBanner botId={bot.id} />
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={runNow} disabled={start.isPending || running || bot.paused}>
+        <Button size="sm" className={big} onClick={runNow} disabled={start.isPending || running || bot.paused}>
           {running ? (
             <RotateCw className="animate-spin" aria-hidden />
           ) : (
@@ -92,11 +95,11 @@ export function BotCard({
           )}
           {running ? "Running" : "Run now"}
         </Button>
-        <Button size="sm" variant="outline" onClick={togglePause} disabled={update.isPending}>
+        <Button size="sm" variant="outline" className={big} onClick={togglePause} disabled={update.isPending}>
           {bot.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
           {bot.paused ? "Resume" : "Pause"}
         </Button>
-        <Button size="sm" variant="ghost" asChild>
+        <Button size="sm" variant="ghost" className={big} asChild>
           <Link to={`/bots/${bot.id}/edit`}>
             <Pencil aria-hidden /> Edit
           </Link>

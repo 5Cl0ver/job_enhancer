@@ -26,10 +26,10 @@ export function JobResumeType({ jobListingId }: { jobListingId: string }) {
   if (tracks.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        <Link to="/search?tab=scout" className="text-primary underline underline-offset-2">
-          Set up resume types
+        <Link to="/me/resumes" className="text-primary underline underline-offset-2">
+          Set up résumé types
         </Link>{" "}
-        to tag jobs with the resume you'll apply with.
+        to tag jobs with the résumé you'll apply with.
       </p>
     );
 

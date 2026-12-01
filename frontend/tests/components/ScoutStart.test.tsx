@@ -433,7 +433,7 @@ describe("Claude Scout start", () => {
     serve({ "/v1/scout/tracks": [], "/v1/scout/missions": [] });
     renderStart();
     expect(
-      await screen.findByRole("button", { name: /set up resume types/i }),
+      await screen.findByRole("button", { name: /set up résumé types/i }),
     ).toBeInTheDocument();
   });
 
@@ -448,7 +448,7 @@ describe("Claude Scout start", () => {
     renderStart();
     await user.click(
       await screen.findByRole("button", {
-        name: "Or let Claude pick from your resume",
+        name: "Or let Claude pick from your résumé",
       }),
     );
     const form = await screen.findByRole("dialog");

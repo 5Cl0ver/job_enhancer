@@ -188,7 +188,7 @@ function NeverThisSite({ url }: { url: string | null | undefined }) {
         <span className="min-w-0 [overflow-wrap:anywhere]">
           {host} is on your{" "}
           <Link
-            to="/search?tab=scout&view=instructions#sites-to-skip"
+            to="/find/claude?view=rules#sites-to-skip"
             className="font-medium text-primary underline underline-offset-2"
           >
             Sites to skip

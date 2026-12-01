@@ -1,5 +1,6 @@
 /**
- * Claude Scout → Results: every job Scout found, in one place. Grouped Best /
+ * Find → Results (spec 049): one list for every bot, Claude's searches and the
+ * saved searches, filtered by who found it. Grouped Best /
  * Possible / Long shots against each run's own bar (the app works the groups
  * out, so phone and computer match), filtered by run, resume type and what
  * the user did with it. Each job opens, is kept (saved to My Jobs) or skipped; on a phone a new
@@ -10,6 +11,8 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/components/scout/errorText";
+import { SavedSearchResults } from "@/components/find/SavedSearchResults";
+import { useBots } from "@/hooks/useBots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -53,36 +56,59 @@ const BAND_STYLE: Record<Band, string> = {
   long_shot: "",
 };
 
-/** Filters live in the address, so "See results" and the back button work. */
-function useFilters(): [FindingFilters, (f: Partial<FindingFilters>) => void] {
+/** Saved searches' new matches, in the From filter. */
+const SAVED = "saved";
+
+/** Filters live in the address, so "See results" and the back button work.
+ * `from` is which hunter: a bot's id, "claude", "saved" (saved searches) or
+ * every one (spec 049: one Results list for all of them). */
+function useFilters(): [
+  FindingFilters & { from: string | null },
+  (f: Partial<FindingFilters & { from: string | null }>) => void,
+] {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") as FindingStatus | null;
-  const filters: FindingFilters = {
-    run: params.get("run") ?? "last",
+  const filters = {
+    // Every run by default: many bots run every day (spec 049).
+    run: params.get("run") ?? ALL,
     track: params.get("type"),
-    status: status && STATUSES.includes(status) ? status : "new",
-    sort: params.get("sort") === "newest" ? "newest" : "fit",
+    from: params.get("from"),
+    status: status && STATUSES.includes(status) ? status : ("new" as FindingStatus),
+    sort: params.get("sort") === "newest" ? ("newest" as const) : ("fit" as const),
   };
-  const set = (change: Partial<FindingFilters>) =>
+  const set = (change: Partial<FindingFilters & { from: string | null }>) =>
     setParams(
       (p) => {
         const next = { ...filters, ...change };
         p.set("run", next.run ?? ALL);
         if (next.track) p.set("type", next.track);
         else p.delete("type");
+        if (next.from) p.set("from", next.from);
+        else p.delete("from");
         p.set("status", next.status);
         p.set("sort", next.sort);
         return p;
       },
       { replace: true },
     );
-  return [{ ...filters, run: filters.run === ALL ? null : filters.run }, set];
+  const from = filters.from === ALL ? null : filters.from;
+  return [
+    {
+      ...filters,
+      from,
+      bot: from && from !== SAVED ? from : null,
+      run: filters.run === ALL ? null : filters.run,
+    },
+    set,
+  ];
 }
 
 export function ScoutResults() {
   const [filters, setFilters] = useFilters();
   const [limit, setLimit] = useState(PAGE);
   const { data: tracks } = useTracks();
+  const { data: bots } = useBots();
+  const savedOnly = filters.from === SAVED;
   const { data, isLoading, isError } = useFindings(filters, limit);
   const [showLong, setShowLong] = useState(false);
   const phone = useIsPhone();
@@ -90,9 +116,40 @@ export function ScoutResults() {
   const oneRun = filters.run && filters.run !== "last";
   const runName = oneRun ? data?.items[0]?.run_name : null;
 
+  const fromSelect = (
+    <Select
+      value={filters.from ?? ALL}
+      onValueChange={(v) => setFilters({ from: v === ALL ? null : v })}
+    >
+      <SelectTrigger aria-label="Found by" className="pointer-coarse:min-h-11">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={ALL}>All bots and searches</SelectItem>
+        {bots?.map((b) => (
+          <SelectItem key={b.id} value={b.id}>
+            {b.name}
+          </SelectItem>
+        ))}
+        <SelectItem value="claude">Claude searches for me</SelectItem>
+        <SelectItem value={SAVED}>Saved searches</SelectItem>
+      </SelectContent>
+    </Select>
+  );
+
+  // Saved searches find board jobs, not bot finds: their own short list.
+  if (savedOnly)
+    return (
+      <div className="space-y-4">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">{fromSelect}</div>
+        <SavedSearchResults />
+      </div>
+    );
+
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {fromSelect}
         <Select
           value={filters.run ?? ALL}
           onValueChange={(v) => setFilters({ run: v === ALL ? null : v })}
@@ -114,11 +171,11 @@ export function ScoutResults() {
           value={filters.track ?? ALL}
           onValueChange={(v) => setFilters({ track: v === ALL ? null : v })}
         >
-          <SelectTrigger aria-label="Resume type">
+          <SelectTrigger aria-label="Résumé type">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value={ALL}>All resume types</SelectItem>
+            <SelectItem value={ALL}>All résumé types</SelectItem>
             {tracks?.map((t) => (
               <SelectItem key={t.id} value={t.id}>
                 {t.name}
@@ -239,10 +296,13 @@ export function ScoutResults() {
           </Button>
         ) : (
           <p className="text-center text-sm text-muted-foreground">
-            Showing the first {MAX_SHOWN}. Pick a run or a resume type to see
+            Showing the first {MAX_SHOWN}. Pick a run or a résumé type to see
             the rest.
           </p>
         ))}
+
+      {/* The same list goes on with the saved searches' new matches. */}
+      {!filters.from && filters.status === "new" && <SavedSearchResults quiet />}
     </div>
   );
 }
@@ -250,7 +310,7 @@ export function ScoutResults() {
 function empty(f: FindingFilters): string {
   const where = f.run === "last" ? " from the last run" : "";
   if (f.status === "new")
-    return `No new jobs${where}. Start a search on the Start tab, or look at All runs.`;
+    return `No new jobs${where}. Your bots look on their schedule — or press Run now on one in Find.`;
   return `No ${STATUS_LABEL[f.status].toLowerCase()} jobs${where}.`;
 }
 

@@ -191,9 +191,11 @@ export function sectionForPath(pathname: string, search = ""): BugSection {
   if (pathname.startsWith("/job-catcher") || pathname.startsWith("/autofill"))
     return "job_catcher";
   if (pathname.startsWith("/apply/")) return "apply";
+  // Find's bots and Claude's searches (spec 049); the board search is the app.
   if (
-    pathname.startsWith("/search") &&
-    new URLSearchParams(search).get("tab") === "scout"
+    (pathname.startsWith("/find") && !pathname.startsWith("/find/boards")) ||
+    pathname.startsWith("/bots") ||
+    (pathname.startsWith("/search") && new URLSearchParams(search).get("tab") === "scout")
   )
     return "scout";
   if (pathname.startsWith("/settings")) return "other";

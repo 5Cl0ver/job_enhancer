@@ -3,12 +3,13 @@ import { DashboardLayout } from "@/routes/DashboardLayout";
 import { Login } from "@/routes/Login";
 import { AuthCallback } from "@/routes/AuthCallback";
 import OAuthConsent from "@/routes/OAuthConsent";
-import { SearchPage } from "@/routes/SearchPage";
+import { FindPage } from "@/routes/FindPage";
+import { LegacyRedirect } from "@/routes/LegacyRedirect";
+import MePage from "@/routes/MePage";
+import ResumesPage from "@/routes/ResumesPage";
 import MyJobsPage from "@/routes/MyJobsPage";
 import { JobDetailPage } from "@/routes/JobDetailPage";
 import { ApplyRunPage } from "@/routes/ApplyRunPage";
-import MatchesPage from "@/routes/MatchesPage";
-import BotsPage from "@/routes/BotsPage";
 import BotEditPage from "@/routes/BotEditPage";
 import BotRunPage from "@/routes/BotRunPage";
 import AnalyticsPage from "@/routes/AnalyticsPage";
@@ -25,21 +26,19 @@ import ResetPasswordPage from "@/routes/ResetPasswordPage";
 import WelcomePage from "@/routes/WelcomePage";
 import { CrashScreen } from "@/components/bugs/CrashScreen";
 import { RequireAuth } from "@/routes/RequireAuth";
-import { useIsPhone } from "@/hooks/useIsPhone";
 import { useOnboarding } from "@/hooks/useOnboarding";
 
 /**
  * Where the app opens: a new account's Welcome (spec 019) until it's finished
- * or skipped; then on a phone you check on your jobs, at a desk you search.
- * Only the front door does this, so links, new tabs and Job Catcher's "Open
- * in app" always land where they point.
+ * or skipped; then Today & My Jobs (spec 049: Today is the first area, on a
+ * phone and at a desk). Only the front door does this, so links, new tabs and
+ * Job Catcher's "Open in app" always land where they point.
  */
 export function Home() {
-  const phone = useIsPhone();
   const { data, isLoading } = useOnboarding();
   if (isLoading) return null;
   if (data && !data.welcome.done) return <Navigate to="/welcome" replace />;
-  return <Navigate to={phone ? "/jobs" : "/search"} replace />;
+  return <Navigate to="/jobs" replace />;
 }
 
 // A page that breaks shows the crash screen (spec 032) and is reported.
@@ -90,7 +89,16 @@ export const router = createBrowserRouter([
         errorElement: crash,
         children: [
           { index: true, element: <Home /> },
-          { path: "search", element: <SearchPage /> },
+          // Find (spec 049): bots, one Results, one History, the job boards.
+          { path: "find", element: <FindPage view="bots" /> },
+          { path: "find/results", element: <FindPage view="results" /> },
+          { path: "find/history", element: <FindPage view="history" /> },
+          { path: "find/boards", element: <FindPage view="boards" /> },
+          { path: "find/claude", element: <FindPage view="claude" /> },
+          // Old addresses keep working: each lands on its Find view.
+          { path: "search", element: <LegacyRedirect /> },
+          { path: "bots", element: <LegacyRedirect /> },
+          { path: "matches", element: <LegacyRedirect /> },
           // Saved + Tracker are one page now — same jobs, List/Board views.
           { path: "jobs", element: <MyJobsPage /> },
           { path: "jobs/:id", element: <JobDetailPage /> },
@@ -100,8 +108,6 @@ export const router = createBrowserRouter([
             path: "tracker",
             element: <Navigate to="/jobs?view=board" replace />,
           },
-          { path: "matches", element: <MatchesPage /> },
-          { path: "bots", element: <BotsPage /> },
           { path: "bots/new", element: <BotEditPage /> },
           { path: "bots/:botId/edit", element: <BotEditPage /> },
           { path: "bots/runs/:runId", element: <BotRunPage /> },
@@ -111,6 +117,9 @@ export const router = createBrowserRouter([
           { path: "autofill", element: <AutofillMemoryPage /> },
           { path: "job-catcher", element: <JobCatcherPage /> },
           { path: "settings", element: <SettingsPage /> },
+          // Me (spec 049): a list of its parts for now; résumé types live here.
+          { path: "me", element: <MePage /> },
+          { path: "me/resumes", element: <ResumesPage /> },
           { path: "admin", element: <AdminPage /> },
           { path: "admin/bugs", element: <AdminBugsPage /> },
         ],

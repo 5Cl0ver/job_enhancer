@@ -34,17 +34,18 @@ import { HELP } from "@/lib/help";
 import type { Onboarding } from "@/hooks/useOnboarding";
 
 function state(over: Partial<Onboarding> = {}, done: string[] = []): Onboarding {
-  const items = (["resume", "profile", "job_catcher", "first_job", "email", "claude"] as const).map((key, i) => ({
+  const keys = ["resume", "profile", "first_bot", "job_catcher", "first_job", "email", "claude"] as const;
+  const items = keys.map((key, i) => ({
     key,
     done: done.includes(key),
-    required: i < 4,
+    required: i < 5,
   }));
   return {
     welcome: { step: 0, done: false },
     checklist_hidden: false,
     items,
     required_done: items.filter((i) => i.required && i.done).length,
-    required_total: 4,
+    required_total: 5,
     ...over,
   };
 }
@@ -195,12 +196,21 @@ describe("Getting started", () => {
     onboarding = state({}, ["resume"]);
     wrap(<GettingStarted />, "/search");
     const card = await screen.findByTestId("getting-started");
-    expect(within(card).getByText("1 of 4 done")).toBeInTheDocument();
+    expect(within(card).getByText("1 of 5 done")).toBeInTheDocument();
     const next = within(card).getByRole("link", { name: "Check your profile" });
     expect(next).toHaveClass("font-medium");
     expect(next).toHaveAttribute("href", "/autofill#profile");
     expect(within(card).getAllByText("Optional")).toHaveLength(2);
     expect(within(card).getByRole("link", { name: "Add your résumé, done" })).toBeInTheDocument();
+    // Spec 049: making a bot is part of getting started.
+    expect(within(card).getByRole("link", { name: "Make your first bot" })).toHaveAttribute(
+      "href",
+      "/bots/new",
+    );
+    expect(within(card).getByRole("link", { name: "Save your first job" })).toHaveAttribute(
+      "href",
+      "/find",
+    );
   });
 
   it("I'm all set hides it", async () => {
@@ -212,7 +222,7 @@ describe("Getting started", () => {
   });
 
   it("is gone once everything required is done, even with optional ones left", async () => {
-    onboarding = state({}, ["resume", "profile", "job_catcher", "first_job"]);
+    onboarding = state({}, ["resume", "profile", "first_bot", "job_catcher", "first_job"]);
     wrap(<GettingStarted />, "/search");
     await waitFor(() => expect(get).toHaveBeenCalled());
     expect(screen.queryByTestId("getting-started")).not.toBeInTheDocument();
@@ -254,7 +264,7 @@ describe("the front door", () => {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/welcome" element={<p>Welcome page</p>} />
-              <Route path="/search" element={<p>Find jobs</p>} />
+              <Route path="/jobs" element={<p>Today and my jobs</p>} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>,
@@ -264,6 +274,7 @@ describe("the front door", () => {
     expect(await screen.findByText("Welcome page")).toBeInTheDocument();
     first.unmount();
     at(true);
-    expect(await screen.findByText("Find jobs")).toBeInTheDocument();
+    // Spec 049: Today & My Jobs is the first area, on any screen.
+    expect(await screen.findByText("Today and my jobs")).toBeInTheDocument();
   });
 });

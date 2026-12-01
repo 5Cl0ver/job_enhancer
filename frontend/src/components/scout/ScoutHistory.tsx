@@ -46,7 +46,7 @@ export function ScoutHistory() {
   if (!runs?.length)
     return (
       <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-        No searches run yet. Start one from the Start tab.
+        No runs yet. Every run of your bots and of Claude's searches shows here.
       </p>
     );
 

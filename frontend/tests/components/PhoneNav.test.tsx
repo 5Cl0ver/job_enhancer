@@ -31,23 +31,24 @@ function renderBar(
 }
 
 describe("phone tab bar", () => {
-  it("has My Jobs, Email, Find Jobs, Ask and More, in that order", () => {
+  it("has My Jobs, Inbox, Find, Ask and More, in that order", () => {
     renderBar();
     const bar = screen.getByRole("navigation", { name: "Main" });
     const slots = [...bar.querySelectorAll("a, button")].map((el) => el.textContent);
-    expect(slots).toEqual(["My Jobs", "Email", "Find Jobs", "Ask", "More"]);
-    expect(within(bar).getByRole("link", { name: "Email" })).toHaveAttribute(
+    expect(slots).toEqual(["My Jobs", "Inbox", "Find", "Ask", "More"]);
+    expect(within(bar).getByRole("link", { name: "Inbox" })).toHaveAttribute(
       "href",
       "/email-updates",
     );
+    expect(within(bar).getByRole("link", { name: "Find" })).toHaveAttribute("href", "/find");
   });
 
   it("shows how many email updates wait, and nothing at zero", () => {
     const { unmount } = renderBar({ emailCount: 4 });
-    expect(screen.getByRole("link", { name: /Email/ })).toHaveTextContent("4");
+    expect(screen.getByRole("link", { name: /Inbox/ })).toHaveTextContent("4");
     unmount();
     renderBar({ emailCount: 0 });
-    expect(screen.getByRole("link", { name: /Email/ })).toHaveTextContent(/^Email$/);
+    expect(screen.getByRole("link", { name: /Inbox/ })).toHaveTextContent(/^Inbox$/);
   });
 
   it("More opens a sheet with the other pages and Sign out", async () => {
@@ -60,12 +61,12 @@ describe("phone tab bar", () => {
       .getAllByRole("link")
       .map((el) => el.textContent);
     expect(pages).toEqual([
-      "Bots",
-      "Matches",
-      "Analytics",
-      "AI Apply",
+      "Me",
       "Autofill memory",
+      "Résumés",
       "Job Catcher",
+      "AI Apply",
+      "Analytics",
       "Settings",
     ]);
     expect(within(sheet).getByRole("button", { name: "Sign out" })).toBeInTheDocument();
@@ -100,7 +101,17 @@ describe("phone tab bar", () => {
 describe("phone top bar", () => {
   it("names the page", () => {
     renderBar({}, "/email-updates");
-    expect(screen.getByRole("banner")).toHaveTextContent("Email Updates");
+    expect(screen.getByRole("banner")).toHaveTextContent("Inbox");
+  });
+
+  it("Find's views are top level; a bot's pages have a way back (spec 049)", () => {
+    const { unmount } = renderBar({}, "/find/results");
+    expect(screen.getByRole("banner")).toHaveTextContent("Find");
+    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
+    unmount();
+    renderBar({}, "/bots/new");
+    expect(screen.getByRole("banner")).toHaveTextContent("New bot");
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
   });
 
   it("offers a way back from a job's own page", () => {

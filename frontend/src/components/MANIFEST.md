@@ -21,11 +21,19 @@ separator, skeleton, sonner (toasts), switch, table, tabs, textarea. On touch sc
 centred box from 768px and a bottom sheet below it (scrolls inside, footer pinned). Themed via CSS variables in
 `src/globals.css`; use `cn()` from `lib/utils`.
 
-## `scout/` — Claude Scout (Find Jobs → Claude Scout)
+## `find/` and `today/` — Find and the one Today (spec 049)
 
 | File | Purpose |
 |------|---------|
-| `ScoutPanel.tsx` | The Claude Scout tab: views Start · History · Resume types (`?view=`) |
+| `find/FindBots.tsx` | Find → Bots: your bots, "Claude searches for me" as a bot card, saved searches as bot cards (Make it a bot), Make your first bot |
+| `find/SavedSearchResults.tsx` | Saved searches' new jobs inside Find's one Results list (Save, Mark these seen) |
+| `today/TodayCard.tsx` | The one Today on My Jobs and Find: Getting started, waiting OKs, new finds (Keep), needs you, follow-ups |
+
+## `scout/` — Claude Scout ("Claude searches for me" on Find)
+
+| File | Purpose |
+|------|---------|
+| `ScoutResults.tsx` / `ScoutHistory.tsx` | Find's one Results list (filter by bot, Claude or saved searches) and one History |
 | `ScoutStart.tsx` | Saved searches (create/edit/delete, each with "Save into" and "save without asking"), Start (queues a run), the open run: the one line to say to Claude in Chrome + live progress; finished searches whose good fits are waiting, each with its review |
 | `RunReview.tsx` | The review: Claude's good fits ticked, the rest unticked, the collection pre-filled, one "Save N to My Jobs" button; `SavedNote` says where they went, with a link |
 | `FolderSelect.tsx` | "Save into": the search's own collection, one of the user's, or a new one named on the spot |
@@ -55,7 +63,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `LiveRun.tsx` | Checklist per source, feed from the run log, Pause bot / Stop, needs-you Continue, receipt + promise |
 | `Triage.tsx` | Results: swipe stack on a phone, list with Keep/Skip and K/S on a computer; reason chips on skip |
 | `FilteredOut.tsx`, `LevelWords.tsx` | Drops grouped by reason with one-tap rule changes; a résumé type's level words |
-| `OfferBanner.tsx`, `TodayCard.tsx`, `SummarySettings.tsx`, `BotBits.tsx` | Learned-rule offer (yes/no), Today card, morning summary settings, pill / dots / score ring |
+| `OfferBanner.tsx`, `SummarySettings.tsx`, `BotBits.tsx` | Learned-rule offer (yes/no), morning summary settings, pill / dots / score ring |
 
 ## `ask/` — the Ask bar and confirmations (spec 048 B)
 
@@ -65,7 +73,6 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `AskPreview.tsx` | What a command will do; Confirm for changes (run / stop a bot, Apply for me) through the buttons' own hooks; open a screen pre-filled; answers in place |
 | `ConfirmTray.tsx` | "Waiting for your OK": an AI's requests with Confirm / Decline (timed-out ones greyed), the count, the computer's tray button |
 | `NeedsList.tsx` | What needs you (the `needs_you` action), one tap each |
-| `CheckInCard.tsx` | The daily check-in on My Jobs: bots' new finds (Keep), needs you, waiting OKs, follow-ups due |
 | `PhoneAsk.tsx` | The phone's Ask tab and sheet |
 
 ## `layout/`
@@ -129,7 +136,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `FileViewer.tsx` | `FileViewerDialog` / `useFileViewer`: one of the user's own files (résumé, document PDF) fetched with the sign-in token and shown in `PdfViewer` (a box on a computer, a tall sheet on a phone); `resumeFile` / `documentFile` paths; `pdfName` (a readable file name, never an id) |
 
 ## `onboarding/` — the Welcome and Getting started (spec 019)
-| `ResumeStep.tsx` upload, read (no AI), check name/phone/city/LinkedIn, "We found N jobs" · `JobCatcherStep.tsx` get it (computer) or send the link (phone), Connected ✓ by itself · `ExtrasStep.tsx` email and Claude, optional · `GettingStarted.tsx` the checklist card on Find Jobs and My Jobs (I'm all set, Open the welcome again) |
+| `ResumeStep.tsx` upload, read (no AI), check name/phone/city/LinkedIn, "We found N jobs" · `JobCatcherStep.tsx` get it (computer) or send the link (phone), Connected ✓ by itself · `ExtrasStep.tsx` email and Claude, optional · `GettingStarted.tsx` the checklist inside Today, with Make your first bot (I'm all set, Open the welcome again) |
 
 ## `ai/` (final phase)
 | File | Purpose |

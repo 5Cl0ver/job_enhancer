@@ -44,7 +44,7 @@ export default function WelcomePage() {
   const skip = () =>
     update.mutate(
       { welcome_done: true },
-      { onSuccess: () => navigate("/"), onError: () => navigate("/search") },
+      { onSuccess: () => navigate("/"), onError: () => navigate("/find") },
     );
 
   if (isError && step === null) {
@@ -53,7 +53,7 @@ export default function WelcomePage() {
         <p className="text-sm text-muted-foreground">Couldn't load your setup. Check your connection.</p>
         <div className="flex gap-2">
           <Button onClick={() => refetch()}>Try again</Button>
-          <Button variant="ghost" onClick={() => navigate("/search")}>
+          <Button variant="ghost" onClick={() => navigate("/find")}>
             Skip, do it later
           </Button>
         </div>
@@ -149,7 +149,7 @@ function Done() {
       <p className="text-muted-foreground">Here's where to start.</p>
       <div className="grid gap-3 sm:grid-cols-2">
         <Button asChild size="lg" className="gap-2">
-          <Link to="/search">
+          <Link to="/find">
             <Search className="h-4 w-4" aria-hidden /> Find jobs
           </Link>
         </Button>

@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 import { Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { FIND } from "@/lib/find";
 
 interface SearchBarProps {
   defaultQuery?: string;
@@ -28,7 +29,7 @@ export function SearchBar({ defaultQuery = "", defaultLocation = "" }: SearchBar
         params.delete("location");
       }
       params.set("page", "1");
-      navigate(`/search?${params.toString()}`);
+      navigate(`${FIND.boards}?${params.toString()}`);
     },
     [query, location, navigate, searchParams],
   );

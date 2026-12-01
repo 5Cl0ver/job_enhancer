@@ -50,7 +50,7 @@ export function folderLink(collectionId: string): string {
   return `/jobs?folder=${encodeURIComponent(collectionId)}`;
 }
 
-/** Scout's History opened on one run. */
+/** Find's History opened on one run. */
 export function runLink(runId: string): string {
-  return `/search?tab=scout&view=history&run=${encodeURIComponent(runId)}`;
+  return `/find/history?run=${encodeURIComponent(runId)}`;
 }

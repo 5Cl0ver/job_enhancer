@@ -99,7 +99,7 @@ describe("WhereFrom", () => {
     expect(screen.getByText(/on LinkedIn/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "See the search that found it" })).toHaveAttribute(
       "href",
-      "/search?tab=scout&view=history&run=run-1",
+      "/find/history?run=run-1",
     );
     expect(screen.getByRole("link", { name: /In IT Admin/ })).toHaveAttribute(
       "href",

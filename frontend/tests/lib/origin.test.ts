@@ -62,6 +62,6 @@ describe("the Where-from filter", () => {
 describe("links between pages", () => {
   it("opens My Jobs on a collection and History on a run", () => {
     expect(folderLink("c 1")).toBe("/jobs?folder=c%201");
-    expect(runLink("r1")).toBe("/search?tab=scout&view=history&run=r1");
+    expect(runLink("r1")).toBe("/find/history?run=r1");
   });
 });
