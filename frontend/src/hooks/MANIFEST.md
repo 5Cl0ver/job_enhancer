@@ -32,6 +32,7 @@ optimistic updates where useful.
 | `useSkippedSites.ts` | `useSkippedSites`, `useSiteSuggestions`, `useAddSkippedSite` (409 → `NeedsConfirm` with the reason), `useRemoveSkippedSite`; `siteOf` / `onSite` (spec 024) | `/v1/skipped-sites` |
 | `useApply.ts` | Apply with Claude (spec 022): `useApplyRun` (live every 3 s while open), `useOpenApply` (banner), `useJobApplyRuns`, `useStartApply` (409 → `BusyError` with the open run's title and company, spec 036), answers / help-done / decision / sent / stop, spec 033: `useAddFix` / `useEditFix` / `useRemoveFix` / `useSendFixes` (fixes that wait on the run), `useContinue` (Page by page), `useSetMode`, facts, master / delete résumé, `usePhoto` (authed blob URL); spec 045 (Apply for me): `useStartAppApply` (409 → `BusyError`), `useFilesOk`, `useStepOk`, `useStepFixes` (with `keep`, Save for next time), `useFinalOk` (`accept_open`) |
 
+| `useAssistant.ts` | Assistant (spec 048 B): `usePending`, `useConfirmAction` / `useDeclineAction`, `useNeedsYou`, `useAskData` (the Ask bar's lists) |
 | `useBots.ts` | Job Bots (spec 046 E): bots CRUD, start / stop, `useBotRun` (live every 2.5 s while running), drops, health + Continue, `useRuleChange`, `useOffers`, `useToday`, notify prefs |
 
 **How this folder connects:** consumed by `routes/*` and `components/*`; every

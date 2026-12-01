@@ -2,7 +2,7 @@
  * The part of My Jobs' view that lives in the address bar, so other pages can
  * link straight to it: `?folder=<collection id>` and `?origin=<where from>`.
  */
-import { useCallback } from "react";
+import { useCallback, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
 import { ORIGINS, type Origin } from "@/lib/origin";
 
@@ -49,4 +49,26 @@ export function useJobsParams() {
   );
 
   return { folder, origin, setFolder, setOrigin, clear };
+}
+
+/**
+ * `?applied=1` (the Ask bar's "show my applied jobs", spec 048 B): turn on the
+ * Applied filter once, then drop it from the address so the filter is the
+ * user's own again.
+ */
+export function useAppliedLink(onApplied: () => void) {
+  const [params, setParams] = useSearchParams();
+  const asked = params.get("applied") === "1";
+  useEffect(() => {
+    if (!asked) return;
+    onApplied();
+    setParams(
+      (p) => {
+        p.delete("applied");
+        return p;
+      },
+      { replace: true },
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [asked, setParams]);
 }

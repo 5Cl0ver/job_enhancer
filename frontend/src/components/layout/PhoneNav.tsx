@@ -1,6 +1,7 @@
 /**
- * The phone's frame: a slim title bar at the top and a four-slot tab bar at the
- * bottom (My Jobs · Email · Find Jobs · More). More slides up a sheet with
+ * The phone's frame: a slim title bar at the top and a five-slot tab bar at the
+ * bottom (My Jobs · Email · Find Jobs · Ask · More). Ask slides up the Ask
+ * bar and anything waiting for your OK (spec 048 B). More slides up a sheet with
  * every other page and Sign out. All of it is hidden from 768px up, where the
  * sidebar takes over.
  */
@@ -9,6 +10,7 @@ import { createPortal } from "react-dom";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import { ArrowLeft, Bug, LogOut, Menu } from "lucide-react";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
+import { PhoneAskTab } from "@/components/ask/PhoneAsk";
 import { MORE, TABS, allowed, pageFor, signOut, subPageTitle } from "@/components/layout/nav";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import {
@@ -144,6 +146,8 @@ export function TabBar({
             )}
           </NavLink>
         ))}
+        {/* The Ask bar and requests waiting for your OK (spec 048 B). */}
+        <PhoneAskTab tabClass={TAB} pillClass={PILL} />
         <button
           type="button"
           aria-haspopup="dialog"

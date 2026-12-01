@@ -6,7 +6,14 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({ auth: { signOut: vi.fn().mockResolvedValue({}) } }),
 }));
+// The Ask tab asks what waits for the user's OK (spec 048 B): nothing here.
+vi.mock("@/lib/api", () => ({
+  api: { get: vi.fn().mockResolvedValue([]), post: vi.fn() },
+  ApiError: class extends Error {},
+  API_BASE: "http://localhost:8000",
+}));
 
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { TabBar, TopBar } from "@/components/layout/PhoneNav";
 
 function renderBar(
@@ -14,19 +21,21 @@ function renderBar(
   path = "/jobs",
 ) {
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <TopBar />
-      <TabBar emailCount={props.emailCount ?? 0} isAdmin={props.isAdmin ?? false} bugsCount={props.bugsCount} />
-    </MemoryRouter>,
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <MemoryRouter initialEntries={[path]}>
+        <TopBar />
+        <TabBar emailCount={props.emailCount ?? 0} isAdmin={props.isAdmin ?? false} bugsCount={props.bugsCount} />
+      </MemoryRouter>
+    </QueryClientProvider>,
   );
 }
 
 describe("phone tab bar", () => {
-  it("has My Jobs, Email, Find Jobs and More, in that order", () => {
+  it("has My Jobs, Email, Find Jobs, Ask and More, in that order", () => {
     renderBar();
     const bar = screen.getByRole("navigation", { name: "Main" });
     const slots = [...bar.querySelectorAll("a, button")].map((el) => el.textContent);
-    expect(slots).toEqual(["My Jobs", "Email", "Find Jobs", "More"]);
+    expect(slots).toEqual(["My Jobs", "Email", "Find Jobs", "Ask", "More"]);
     expect(within(bar).getByRole("link", { name: "Email" })).toHaveAttribute(
       "href",
       "/email-updates",

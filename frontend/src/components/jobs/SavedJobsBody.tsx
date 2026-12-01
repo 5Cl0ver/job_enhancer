@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useJobEmailLatest } from "@/hooks/useEmailAccount";
 import { useMoveJob } from "@/hooks/useMoveJob";
-import { ANY_ORIGIN, useJobsParams } from "@/hooks/useJobsParams";
+import { ANY_ORIGIN, useAppliedLink, useJobsParams } from "@/hooks/useJobsParams";
 import { useCollections, useSavedJobs, useUnsaveJob } from "@/hooks/useSavedJobs";
 import { useShowMore } from "@/hooks/useShowMore";
 import {
@@ -82,6 +82,7 @@ export function SavedJobsBody() {
   const [typed, setTyped] = useState<JobFilters>(NO_FILTERS);
   const filters = useMemo(() => ({ ...typed, origin }), [typed, origin]);
   const set = (patch: Partial<JobFilters>) => setTyped((f) => ({ ...f, ...patch }));
+  useAppliedLink(() => set({ applied: "applied" }));
   const { q, loc, minPay, jobType, applied, remoteOnly } = filters;
   const origins = useMemo(() => originChoices(savedJobs, origin), [savedJobs, origin]);
 

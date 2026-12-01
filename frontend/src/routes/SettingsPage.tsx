@@ -26,6 +26,7 @@ import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
 import { CoverLettersCard } from "@/components/settings/CoverLettersCard";
 import { LetterPiecesCard } from "@/components/settings/LetterPiecesCard";
 import { SkillsCard } from "@/components/settings/SkillsCard";
+import { TalkToYourAICard } from "@/components/settings/TalkToYourAICard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
@@ -62,6 +63,7 @@ export default function SettingsPage() {
         <AutofillMemoryLink />
       </Section>
       <Section id="claude" title="Claude" help="settingsClaude">
+        <TalkToYourAICard />
         <ConnectClaudeCard />
         <ClaudeProjectCard />
         <SitesToSkipLink />
