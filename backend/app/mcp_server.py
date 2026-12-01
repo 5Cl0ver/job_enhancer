@@ -23,6 +23,7 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import Any
 
+from fastapi import HTTPException
 from fastmcp import FastMCP
 from fastmcp.server.auth.providers.supabase import SupabaseProvider
 from fastmcp.server.dependencies import get_access_token
@@ -36,10 +37,10 @@ from app.models.generated_document import GeneratedDocument
 from app.models.saved_job import ORIGIN_CLAUDE, SavedJob
 from app.models.user import User
 from app.schemas.saved_job import ManualJobCreate
+from app.services import actions, cover_letters, master_profile, onboarding, scout_log
 from app.services import apply_runs as apply_svc
 from app.services import bug_reports as bug_svc
 from app.services import collections as col_svc
-from app.services import cover_letters, master_profile, onboarding, scout_log
 from app.services import saved_jobs as sj_svc
 from app.services import scout_runs as scout_svc
 from app.services import tracker as tracker_svc
@@ -214,7 +215,10 @@ mcp = FastMCP(
         "posting text from the page itself, and tells you what to do next. "
         "When the user asks you to apply to their job (Apply with Claude), call "
         "get_apply_brief first and follow its playbook step by step: never "
-        "press a final Submit until wait_for_you or the user says submit."
+        "press a final Submit until wait_for_you or the user says submit. "
+        "The app's own actions (bots, Apply for me, the résumé and letter "
+        "builders, needs_you) are tools too; mark_applied, add_fact and "
+        "edit_fact only ask, and the user confirms them in the app."
     ),
     auth=_build_auth(),
 )
@@ -400,20 +404,30 @@ async def save_draft(job_id: str, document_type: str, content: str) -> dict:
 
 @mcp.tool
 async def set_status(job_id: str, stage: str) -> dict:
-    """Move a saved job to a pipeline stage BY NAME (e.g. "Applied", "Interview",
-    "Rejected"). Only do this when the user confirms the change."""
+    """Move a saved job to a pipeline stage BY NAME (e.g. "Interview",
+    "Rejected"). Only do this when the user confirms the change. Applied is
+    the user's to say: for it this returns needs_confirm, and the job moves
+    once the user confirms in the app."""
     async with _session_user() as (db, user):
-        stage_rows, col_rows = await _rows(db, user)
-        match = next(
-            (s for s in stage_rows if s.name.lower() == stage.strip().lower()), None
-        )
-        if match is None:
-            names = ", ".join(s.name for s in stage_rows)
-            raise ValueError(f"No stage named '{stage}'. Your stages: {names}")
-        sj = await tracker_svc.move_job_to_stage(db, _uuid(job_id), match.id, user.id)
+        ctx = actions.Ctx(db=db, user=user, via=actions.VIA_AI)
+        try:
+            out = await actions.call(
+                ctx, "set_status", {"job_id": job_id, "stage": stage}
+            )
+        except HTTPException as exc:
+            await db.rollback()
+            raise ValueError(str(exc.detail)) from None
         await db.commit()
-        _, cols = _maps(stage_rows, col_rows)
-        return _job_summary(sj, match.name, cols.get(sj.collection_id))
+        if out.get("needs_confirm"):
+            return out
+        stage_rows, col_rows = await _rows(db, user)
+        stages, cols = _maps(stage_rows, col_rows)
+        sj = await sj_svc.get_saved_job(
+            db, _uuid(job_id), user.id, with_description=False
+        )
+        return _job_summary(
+            sj, stages.get(sj.pipeline_stage_id), cols.get(sj.collection_id)
+        )
 
 
 @mcp.tool
@@ -1394,6 +1408,241 @@ async def add_bug_report(
         return out
 
 
+# --------------------------------------------------------------------------- #
+# Assistant tools (spec 048): the app's own actions, the same ones its
+# buttons use (services/actions). mark_applied, add_fact and edit_fact only
+# ask: the user confirms in the app. Nothing here submits an application.
+# --------------------------------------------------------------------------- #
+async def _act(name: str, **sent: Any) -> dict:
+    async with _session_user() as (db, user):
+        ctx = actions.Ctx(db=db, user=user, via=actions.VIA_AI)
+        try:
+            out = await actions.call(
+                ctx, name, {k: v for k, v in sent.items() if v is not None}
+            )
+        except HTTPException as exc:
+            await db.rollback()
+            raise ValueError(str(exc.detail)) from None
+        await db.commit()
+    for later in ctx.after_commit:
+        later()
+    return out
+
+
+@mcp.tool
+async def list_bots() -> dict:
+    """The user's job bots: each one's id, name, status (working, sleeping,
+    needs_you, paused, idle), job titles, place, next run and last run."""
+    return await _act("list_bots")
+
+
+@mcp.tool
+async def run_bot(bot: str) -> dict:
+    """Start one of the user's job bots now. ``bot``: its id or its name (see
+    list_bots). Returns the new run (its run_id is what bot_results and
+    stop_bot take)."""
+    return await _act("run_bot", bot=bot)
+
+
+@mcp.tool
+async def stop_bot(bot: str | None = None, run_id: str | None = None) -> dict:
+    """Stop a bot's run: pass the bot's id or name (its running run stops),
+    or a run_id."""
+    return await _act("stop_bot", bot=bot, run_id=run_id)
+
+
+@mcp.tool
+async def bot_results(
+    bot: str | None = None,
+    run_id: str | None = None,
+    status: str = "new",
+    limit: int = 20,
+) -> dict:
+    """The jobs a bot found, best fit first: the bot's last run (``bot``: id
+    or name), one run (``run_id``), or the latest run of any kind. ``status``:
+    new (not looked at yet), saved, or passed. Each result has a result_id
+    for keep_result / skip_result, its fit, why it fits and its gaps."""
+    return await _act("bot_results", bot=bot, run_id=run_id, status=status, limit=limit)
+
+
+@mcp.tool
+async def keep_result(result_id: str) -> dict:
+    """Keep a found job: it is saved into My Jobs (the bot's folder). Returns
+    the saved job's id (saved_job_id), which the job tools take."""
+    return await _act("keep_result", result_id=result_id)
+
+
+@mcp.tool
+async def skip_result(result_id: str) -> dict:
+    """Not for the user: the found job leaves New, and later runs skip it."""
+    return await _act("skip_result", result_id=result_id)
+
+
+@mcp.tool
+async def match_job(job_id: str) -> dict:
+    """How well the user's master résumé covers a saved job: a 0-100 score,
+    the skills it shows, the skills missing, the missing ones the user said
+    they have, and the ones not asked about yet. No AI, no changes."""
+    return await _act("match_job", job_id=job_id)
+
+
+@mcp.tool
+async def build_resume(job_id: str) -> dict:
+    """Build a résumé for a saved job from the user's OWN résumé pieces (no
+    AI, nothing invented). A preview: the Markdown, the match before and
+    after, skills added from the ones the user has. Nothing is saved; call
+    approve_resume to make it the job's résumé."""
+    return await _act("build_resume", job_id=job_id)
+
+
+@mcp.tool
+async def approve_resume(job_id: str) -> dict:
+    """Make the built résumé (as build_resume showed it) the job's résumé.
+    The user can change the job's résumé back any time (set_job_resume)."""
+    return await _act("approve_resume", job_id=job_id)
+
+
+@mcp.tool
+async def build_letter(
+    job_id: str,
+    hook: str | None = None,
+    story: str | None = None,
+    close: str | None = None,
+    hello_name: str = "",
+) -> dict:
+    """Build a cover letter for a saved job from the user's OWN stories (no
+    AI). A preview with the other pieces each part could use (pass their ids
+    as hook / story / close, or "none"); ``hello_name``: the hiring
+    manager's name, when known. Nothing is saved; see approve_letter."""
+    return await _act(
+        "build_letter",
+        job_id=job_id,
+        hook=hook,
+        story=story,
+        close=close,
+        hello_name=hello_name,
+    )
+
+
+@mcp.tool
+async def approve_letter(
+    job_id: str,
+    hook: str | None = None,
+    story: str | None = None,
+    close: str | None = None,
+    hello_name: str = "",
+) -> dict:
+    """Make the built letter (same choices as build_letter) the job's cover
+    letter."""
+    return await _act(
+        "approve_letter",
+        job_id=job_id,
+        hook=hook,
+        story=story,
+        close=close,
+        hello_name=hello_name,
+    )
+
+
+@mcp.tool
+async def list_resumes() -> dict:
+    """The user's résumés: id, file name, which one is the master, and which
+    were made for one job."""
+    return await _act("list_resumes")
+
+
+@mcp.tool
+async def set_job_resume(job_id: str, resume_id: str | None = None) -> dict:
+    """The résumé a saved job is applied with (see list_resumes); leave
+    resume_id empty for the user's usual one."""
+    return await _act("set_job_resume", job_id=job_id, resume_id=resume_id)
+
+
+@mcp.tool
+async def start_apply_for_me(job_id: str, mode: str = "page") -> dict:
+    """Start Apply for me on a saved job: the app and the user's Job Catcher
+    fill the application, no AI. ``mode``: "page" (the user looks over each
+    step) or "keep" (fill every step, look at the end). It waits for the
+    files' OK first (continue_apply). It never submits: the final check and
+    the site's Submit are always the user's own."""
+    return await _act("start_apply_for_me", job_id=job_id, mode=mode)
+
+
+@mcp.tool
+async def apply_status(run_id: str | None = None) -> dict:
+    """An Apply for me run's status (the open one when no run_id): the job,
+    the files, boxes that need the user, the step to look over, the final
+    check, and what's next."""
+    return await _act("apply_status", run_id=run_id)
+
+
+@mcp.tool
+async def continue_apply(
+    run_id: str | None = None,
+    resume_id: str | None = None,
+    cover_letter_id: str | None = None,
+    no_letter: bool = False,
+) -> dict:
+    """Move an Apply for me run on, when the user says so: OK the files at
+    the start (optionally another résumé / letter, or no_letter), or "Looks
+    good" on a step. It can't OK the final check: that is the user's, in the
+    app."""
+    return await _act(
+        "continue_apply",
+        run_id=run_id,
+        resume_id=resume_id,
+        cover_letter_id=cover_letter_id,
+        no_letter=no_letter,
+    )
+
+
+@mcp.tool
+async def answer_needs_you(answers: list[dict], run_id: str | None = None) -> dict:
+    """Answer the boxes an Apply for me run needs the user for (see
+    apply_status "needs"), with the USER's own answers, never guesses. Each
+    answer: {"question": the box's question as listed, "answer": what it
+    should hold, "step": optional}. Job Catcher puts them in."""
+    return await _act("answer_needs_you", run_id=run_id, answers=answers)
+
+
+@mcp.tool
+async def stop_apply(run_id: str | None = None) -> dict:
+    """Stop an application (the open one when no run_id). Nothing is sent."""
+    return await _act("stop_apply", run_id=run_id)
+
+
+@mcp.tool
+async def mark_applied(job_id: str) -> dict:
+    """Ask to mark a saved job as applied, only when the user says they sent
+    it. Nothing changes yet: this returns needs_confirm and a confirm_id, and
+    the user confirms in the app."""
+    return await _act("mark_applied", job_id=job_id)
+
+
+@mcp.tool
+async def add_fact(question: str, answer: str) -> dict:
+    """Ask to remember a fact about the user that applications are filled
+    from (e.g. "Earliest start date?" "June 1"): only what the user told
+    you, word for word. Nothing changes yet: this returns needs_confirm, and
+    the user confirms in the app."""
+    return await _act("add_fact", question=question, answer=answer)
+
+
+@mcp.tool
+async def edit_fact(fact_id: str, answer: str) -> dict:
+    """Ask to change a fact the app keeps about the user. Nothing changes
+    yet: this returns needs_confirm, and the user confirms in the app."""
+    return await _act("edit_fact", fact_id=fact_id, answer=answer)
+
+
+@mcp.tool
+async def needs_you() -> dict:
+    """Everything waiting on the user: their application's next step, sites
+    that stopped a bot for a check, found jobs to look at, email updates,
+    and requests waiting for their OK."""
+    return await _act("needs_you")
+
+
 def build_mcp_app():
     """The MCP ASGI app, or None when the connector is disabled (MCP_PUBLIC_URL
     unset). The MCP endpoint lives at the internal path '/mcp' and the OAuth
@@ -1405,6 +1654,31 @@ def build_mcp_app():
         return None
     return mcp.http_app(path="/mcp")
 
+
+ASSISTANT_TOOLS = (
+    list_bots,
+    run_bot,
+    stop_bot,
+    bot_results,
+    keep_result,
+    skip_result,
+    match_job,
+    build_resume,
+    approve_resume,
+    build_letter,
+    approve_letter,
+    list_resumes,
+    set_job_resume,
+    start_apply_for_me,
+    apply_status,
+    continue_apply,
+    answer_needs_you,
+    stop_apply,
+    mark_applied,
+    add_fact,
+    edit_fact,
+    needs_you,
+)
 
 SCOUT_TOOLS = (
     get_scout_brief,
@@ -1423,4 +1697,12 @@ def scout_tool_descriptions() -> list[dict]:
     return [
         {"name": t.__name__, "description": inspect.getdoc(t) or ""}
         for t in SCOUT_TOOLS
+    ]
+
+
+def assistant_tool_descriptions() -> list[dict]:
+    """Each assistant tool's name and description, exactly as an AI sees them."""
+    return [
+        {"name": t.__name__, "description": inspect.getdoc(t) or ""}
+        for t in ASSISTANT_TOOLS
     ]

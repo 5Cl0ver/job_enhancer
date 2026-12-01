@@ -14,17 +14,14 @@ import base64
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from slowapi import Limiter
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from starlette.concurrency import run_in_threadpool
 
 from app.database import get_db
 from app.middleware.auth import get_current_user
-from app.models.generated_document import GeneratedDocument
 from app.models.job_listing import JobListing
-from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.schemas.resume_block import (
@@ -36,10 +33,10 @@ from app.schemas.resume_block import (
     BuildScore,
     SkillOut,
 )
-from app.services import apply_resume, master_profile
-from app.services import resume_blocks as blocks_svc
+from app.services import apply_resume
 from app.services import resume_builder as svc
 from app.services import skill_inventory as skills_svc
+from app.services.actions import prepare
 from app.utils.rate_limit import rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -47,67 +44,13 @@ _limiter = Limiter(key_func=rate_limit_key)
 
 router = APIRouter()
 
-MODEL = "builder"
-
-
-async def _job(
-    db: AsyncSession, user: User, saved_job_id: uuid.UUID
-) -> tuple[SavedJob, JobListing]:
-    sj = await db.scalar(
-        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
-    )
-    listing = await db.get(JobListing, sj.job_listing_id) if sj else None
-    if sj is None or listing is None:
-        raise HTTPException(status_code=404, detail="That job isn't yours.")
-    return sj, listing
-
-
-async def _pieces(db: AsyncSession, user: User) -> list:
-    """The master's pieces, read again first when there are none yet or the
-    master changed since they were read (a new job, a corrected fact): a
-    résumé is never built from an old master. Reading again keeps the user's
-    edits, tags, on/off and order."""
-    rows = await blocks_svc.list_blocks(db, user.id)
-    master = await master_profile.master_resume(db, user.id)
-    stale = master is None or any(
-        b.in_master and b.source_resume_id != master.id for b in rows
-    )
-    if rows and not stale:
-        return rows
-    try:
-        await blocks_svc.import_master(db, user.id, master)
-    except blocks_svc.NoMaster as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    await db.commit()
-    return await blocks_svc.list_blocks(db, user.id)
+MODEL = prepare.BUILDER
 
 
 async def _build(
     db: AsyncSession, user: User, saved_job_id: uuid.UUID, data: BuildChoices
 ) -> tuple[SavedJob, JobListing, svc.Built]:
-    sj, listing = await _job(db, user, saved_job_id)
-    rows = await _pieces(db, user)
-    choices = svc.Choices(
-        on=dict(data.on), order=list(data.order), skills_off=list(data.skills_off)
-    )
-    have = skills_svc.have(await skills_svc.list_skills(db, user.id))
-    try:
-        # Drawing the pages to fit the budget takes a moment: off the loop.
-        built = await run_in_threadpool(
-            svc.build,
-            rows,
-            listing.description or "",
-            title=listing.title or "",
-            choices=choices,
-            have=have,
-        )
-    except svc.Invented as exc:
-        logger.error("resume builder: no-invention check failed")
-        raise HTTPException(
-            status_code=422,
-            detail="Something went wrong building it, so nothing was saved.",
-        ) from exc
-    return sj, listing, built
+    return await prepare.build_resume_for(db, user, saved_job_id, data)
 
 
 def _pdf(built: svc.Built) -> bytes:
@@ -164,29 +107,6 @@ async def build_preview(
     )
 
 
-async def _made_before(
-    db: AsyncSession, user: User, listing: JobListing
-) -> tuple[uuid.UUID | None, uuid.UUID | None]:
-    """The (document, résumé) the builder made for this job before, if any."""
-    doc = await db.scalar(
-        select(GeneratedDocument)
-        .where(
-            GeneratedDocument.user_id == user.id,
-            GeneratedDocument.job_listing_id == listing.id,
-            GeneratedDocument.document_type == "resume",
-            GeneratedDocument.model_used == MODEL,
-        )
-        .order_by(GeneratedDocument.created_at.desc())
-        .limit(1)
-    )
-    if doc is None:
-        return None, None
-    resume_id = await db.scalar(
-        select(Resume.id).where(Resume.user_id == user.id, Resume.document_id == doc.id)
-    )
-    return doc.id, resume_id
-
-
 @router.post("/{saved_job_id}/resume/build/approve", response_model=BuildApproved)
 @_limiter.limit("10/minute")
 async def approve(
@@ -197,19 +117,8 @@ async def approve(
     db: AsyncSession = Depends(get_db),
 ) -> BuildApproved:
     """Make the built résumé (with your choices) this job's résumé."""
-    sj, listing, built = await _build(db, user, saved_job_id, data or BuildChoices())
-    if built.layout_problem:
-        raise HTTPException(status_code=422, detail=built.layout_problem)
-    person = await apply_resume.person_name(db, user)
-    resume, doc = await apply_resume.save_for_job(
-        db,
-        user,
-        sj,
-        built.markdown,
-        None,
-        model=MODEL,
-        filename=svc.file_name(person, listing.title or ""),
-        reuse=await _made_before(db, user, listing),
+    resume, doc, built = await prepare.approve_resume_for(
+        db, user, saved_job_id, data or BuildChoices()
     )
     await db.commit()
     logger.info("resume builder: approved for a job (score %d)", built.after.score)

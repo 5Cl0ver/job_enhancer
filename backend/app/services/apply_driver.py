@@ -305,6 +305,12 @@ def final_checklist(
     names = expected_names(profile)
     chosen = profile.get("sensitive_answers") or {}
     required, wrong_names, sensitive = [], [], []
+    # The boxes a connected AI's fixes filled (spec 048).
+    by_ai = {
+        (f.get("step"), sheet_svc.norm(f.get("q")))
+        for f in fixes or []
+        if isinstance(f, dict) and f.get("by") == "ai"
+    }
     for step in steps:
         for row in step.get("rows") or []:
             if sheet_svc.is_required(row) and _empty(row):
@@ -323,7 +329,10 @@ def final_checklist(
             picks = (
                 [_fold(c) for c in (setting or {}).get("choices") or []] if on else []
             )
-            if not on and row.get("by") == "job_catcher":
+            if (step["key"], sheet_svc.norm(row.get("q"))) in by_ai:
+                # A personal answer an AI put in: always the user's to look at.
+                sensitive.append(_box(step, row))
+            elif not on and row.get("by") == "job_catcher":
                 # Off: only the user answers it; Job Catcher filled it anyway.
                 sensitive.append(_box(step, row))
             elif on and picks and _fold(row.get("a")) not in picks:
@@ -867,6 +876,12 @@ async def step_fixes(
             made["keep"] = False
         else:
             made.pop("keep", None)
+        if f.get("by") == "ai":
+            # Asked for by a connected AI (spec 048): the final check flags a
+            # personal box it filled.
+            made["by"] = "ai"
+        else:
+            made.pop("by", None)
         ids.append(made["id"])
     run.fixes = sheet_svc.send(run.fixes, set(ids), now)
     _leave_needs(run)
