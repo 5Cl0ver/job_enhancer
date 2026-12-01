@@ -606,11 +606,13 @@ async def start(
     # imports this module.
     from app.services import apply_tailor
 
-    # No résumé of its own: one built for the job is proposed (049 C).
-    files = await apply_tailor.propose(
-        db, user, sj, await proposed_files(db, user.id, sj)
-    )
+    # Today's files first: building may commit (reading the master's
+    # pieces), and the run must never be left without its files.
+    files = await proposed_files(db, user.id, sj)
     _drive(run, files=files, steps={}, go_on=None, final=None)
+    await db.flush()
+    # No résumé of its own: one built for the job is proposed (049 C).
+    _drive(run, files=await apply_tailor.propose(db, user, sj, files))
     await db.flush()
     return run
 
@@ -634,8 +636,29 @@ async def files_ok(
         raise ValueError("The files are already OK'd.")
     files = dict((run.drive or {}).get("files") or {})
     built = files.get("built") or {}
-    use_resume = resume_id is None and built.get("resume")
-    use_letter = not no_letter and cover_letter_id is None and built.get("letter")
+    sj = await runs._saved_job(db, run)
+    # A built file goes only while the job still has none of its own: one
+    # saved for the job during prepare (a pick, the builder sheet) wins.
+    use_resume = resume_id is None and built.get("resume") and not sj.resume_id
+    use_letter = (
+        not no_letter
+        and cover_letter_id is None
+        and built.get("letter")
+        and not sj.cover_letter_id
+    )
+    if resume_id is None and built.get("resume") and sj.resume_id:
+        own = await _resume_info(db, user_id, sj.resume_id)
+        if own:
+            files["resume"] = {**own, "from": "job"}
+    if (
+        not no_letter
+        and cover_letter_id is None
+        and built.get("letter")
+        and sj.cover_letter_id
+    ):
+        own = await _letter_info(db, user_id, sj.cover_letter_id)
+        if own:
+            files["letter"], files["no_letter"] = {**own, "from": "job"}, False
     if resume_id is not None:
         picked = await _resume_info(db, user_id, resume_id)
         if picked is None:
@@ -652,7 +675,6 @@ async def files_ok(
         raise ValueError("Pick a cover letter, or No letter.")
     if use_resume or use_letter:
         user = await db.get(User, user_id)
-        sj = await runs._saved_job(db, run)
         if use_resume:
             files["resume"] = await apply_tailor.save_resume(
                 db, user, sj, built["resume"]

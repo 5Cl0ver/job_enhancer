@@ -49,6 +49,11 @@ FINAL_CHECK_IS_YOURS = (
     "press the site's Submit yourself."
 )
 
+FILES_ARE_YOURS = (
+    "A résumé was built for this job: OK the files in Job Enhancer, where you "
+    "can read them."
+)
+
 # What is waiting, and on whom, in plain words.
 NEXT = {
     APPLY_PREPARE: "OK the résumé and letter to start filling (a résumé built "
@@ -168,6 +173,14 @@ async def continue_apply(ctx: Ctx, data: ContinueIn) -> dict:
     """Move an Apply for me run on: OK the files at the start, or say Looks
     good on a step. Never the final check: that is the user's own."""
     run = _driven_by_app(await _app_run(ctx, data.run_id))
+    if (
+        ctx.via == VIA_AI
+        and run.status == APPLY_PREPARE
+        and ((run.drive or {}).get("files") or {}).get("built")
+    ):
+        # Files built for the job (049 C) are saved as the job's at this OK:
+        # only the user, who can read them, OKs them.
+        raise HTTPException(status_code=409, detail=FILES_ARE_YOURS)
     with guard():
         if run.status == APPLY_PREPARE:
             run = await driver.files_ok(

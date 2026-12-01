@@ -47,10 +47,11 @@ NOTES = {
 }
 
 
-def wants_build(files: dict[str, Any] | None) -> bool:
-    """Build only when the job has no résumé of its own."""
+def wants_build(files: dict[str, Any] | None, *, usual: bool = False) -> bool:
+    """Build only when the job has no résumé of its own, and the user didn't
+    choose "your usual résumé" for it (``usual``)."""
     resume = (files or {}).get("resume") or {}
-    return resume.get("from") != "job"
+    return not usual and resume.get("from") != "job"
 
 
 def has_stories(blocks: list) -> bool:
@@ -118,15 +119,26 @@ async def _build_letter(db, user: User, sj: SavedJob) -> dict[str, Any] | None:
 
 async def propose(db, user: User, sj: SavedJob, files: dict[str, Any]) -> dict:
     """The run's files with what was built for the job (or the note why
-    not). Nothing is saved."""
+    not). Nothing is saved. Never raises: any error building means today's
+    files with the "failed" note (the run must always have its files)."""
     files = {**files, "built": None, "note": None}
-    if not wants_build(files):
+    if not wants_build(files, usual=bool(sj.resume_usual)):
         return files
-    resume, why = await _build_resume(db, user, sj)
+    try:
+        resume, why = await _build_resume(db, user, sj)
+    except Exception:
+        logger.exception("apply tailor: building the résumé broke")
+        resume, why = None, "failed"
     if resume is None:
         files["note"] = NOTES[why or "failed"]
         return files
-    letter = await _build_letter(db, user, sj) if not files.get("letter") else None
+    letter = None
+    if not files.get("letter"):
+        try:
+            letter = await _build_letter(db, user, sj)
+        except Exception:
+            # The résumé still goes; the user picks a letter as before.
+            logger.exception("apply tailor: building the letter broke")
     files["built"] = {"resume": resume, "letter": letter}
     logger.info(
         "apply tailor: built for a job (match %d → %d, letter %s)",

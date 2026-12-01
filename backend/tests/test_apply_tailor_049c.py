@@ -9,6 +9,7 @@ nothing can be built, today's order with a one-line note.
 import uuid
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -43,6 +44,10 @@ def test_build_only_when_the_job_has_no_resume_of_its_own():
     assert apply_tailor.wants_build({"resume": {"id": "t", "from": "type"}})
     assert apply_tailor.wants_build({"resume": None})
     assert not apply_tailor.wants_build({"resume": {"id": "j", "from": "job"}})
+    # "Your usual résumé" chosen for the job: never built for.
+    assert not apply_tailor.wants_build(
+        {"resume": {"id": "m", "from": "master"}}, usual=True
+    )
 
 
 def test_the_view_keeps_the_match_not_the_text():
@@ -305,17 +310,101 @@ async def test_a_restarted_run_builds_again_and_saves_once(
 async def test_an_earlier_builder_resume_is_updated_not_copied(
     client: AsyncClient, db_session: AsyncSession, test_user: User
 ):
-    # Built in the builder sheet, then set back to the usual résumé.
+    # Built in the builder sheet, then taken off the job.
     sj = await _builder_job(db_session, test_user)
     r = await client.post(f"/v1/saved-jobs/{sj.id}/resume/build/approve", json={})
     made = r.json()["resume_id"]
-    sj.resume_id, sj.resume_usual = None, True
+    sj.resume_id = None
     await db_session.commit()
     run = await _start(client, sj)
     assert run["files"]["built"]["resume"]
     r = await client.post(f"{BASE}/{run['id']}/files-ok", json={"no_letter": True})
     assert r.json()["files"]["resume"]["id"] == made
     assert await _builder_docs(db_session, test_user, "resume") == 1
+
+
+@pytest.mark.asyncio
+async def test_your_usual_resume_is_never_built_for(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _builder_job(db_session, test_user)
+    sj.resume_usual = True
+    await db_session.commit()
+    files = (await _start(client, sj))["files"]
+    assert files["built"] is None and files["note"] is None
+    assert files["resume"]["from"] == "master"
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_building_still_gives_the_run_its_files(
+    client: AsyncClient, db_session: AsyncSession, test_user: User, monkeypatch
+):
+    def broken(*a, **k):
+        raise RuntimeError("the page drawing broke")
+
+    monkeypatch.setattr(resume_builder, "build", broken)
+    sj = await _builder_job(db_session, test_user)
+    run = await _start(client, sj)
+    files = run["files"]
+    assert files["built"] is None and files["resume"]["from"] == "master"
+    assert files["note"] == apply_tailor.NOTES["failed"]
+    r = await client.post(f"{BASE}/{run['id']}/files-ok", json={"no_letter": True})
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_an_unexpected_error_building_the_letter_keeps_the_resume(
+    client: AsyncClient, db_session: AsyncSession, test_user: User, monkeypatch
+):
+    def broken(*a, **k):
+        raise RuntimeError("letter broke")
+
+    monkeypatch.setattr(letters, "build", broken)
+    sj = await _builder_job(db_session, test_user)
+    await _story(db_session, test_user)
+    built = (await _start(client, sj))["files"]["built"]
+    assert built["resume"] and built["letter"] is None
+
+
+@pytest.mark.asyncio
+async def test_files_saved_for_the_job_during_prepare_win(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _builder_job(db_session, test_user)
+    await _story(db_session, test_user)
+    run = await _start(client, sj)
+    assert run["files"]["built"]["resume"] and run["files"]["built"]["letter"]
+    # While the files wait, the user gives the job its own résumé and letter.
+    mine = Resume(
+        user_id=test_user.id,
+        filename="Quinn - mine.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=3,
+    )
+    letter = GeneratedDocument(
+        user_id=test_user.id,
+        job_listing_id=sj.job_listing_id,
+        document_type="cover_letter",
+        content="Hello team, my own words.",
+    )
+    db_session.add_all([mine, letter])
+    await db_session.flush()
+    sj.resume_id, sj.cover_letter_id = mine.id, letter.id
+    await db_session.commit()
+
+    r = await client.post(f"{BASE}/{run['id']}/files-ok", json={})
+    assert r.status_code == 200, r.text
+    files = r.json()["files"]
+    assert files["resume"] == {
+        "id": str(mine.id),
+        "filename": "Quinn - mine.pdf",
+        "from": "job",
+    }
+    assert files["letter"]["id"] == str(letter.id)
+    assert await _builder_docs(db_session, test_user, "resume") == 0
+    assert await _builder_docs(db_session, test_user, "cover_letter") == 0
+    await db_session.refresh(sj)
+    assert sj.resume_id == mine.id and sj.cover_letter_id == letter.id
 
 
 # --------------------------------------------------------------------------- #
@@ -337,9 +426,28 @@ async def test_the_ai_tool_gets_the_same_build(
     await db_session.refresh(sj)
     assert sj.resume_id is None
 
-    run = await actions.call(ctx, "continue_apply", {})
-    assert run["status"] == "filling"
-    assert run["files"]["resume"]["from"] == "built"
-    await db_session.commit()
+    # Only the user OKs files built for the job: the AI never read them.
+    with pytest.raises(HTTPException) as caught:
+        await actions.call(ctx, "continue_apply", {})
+    assert caught.value.status_code == 409
+    assert "OK the files in Job Enhancer" in caught.value.detail
+    await db_session.refresh(sj)
+    assert sj.resume_id is None and sj.cover_letter_id is None
+
+    # The user's own OK in the app saves them.
+    r = await client.post(f"{BASE}/{run['run_id']}/files-ok", json={})
+    assert r.status_code == 200, r.text
     await db_session.refresh(sj)
     assert sj.resume_id is not None and sj.cover_letter_id is not None
+
+
+@pytest.mark.asyncio
+async def test_the_ai_still_oks_files_when_nothing_was_built(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _job(db_session, test_user, letter=True, own_resume=True)
+    ctx = Ctx(db=db_session, user=test_user, via="ai")
+    await actions.call(ctx, "start_apply_for_me", {"job_id": str(sj.id)})
+    await db_session.commit()
+    run = await actions.call(ctx, "continue_apply", {})
+    assert run["status"] == "filling"
