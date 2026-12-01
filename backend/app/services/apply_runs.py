@@ -1012,6 +1012,11 @@ async def continue_step(
     """Page by page: the owner looked the step over and pressed Continue. Its
     waiting fixes go to Claude, and Claude carries on."""
     run = await _locked(db, user_id, run_id)
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): Looks good, the driver's way.
+        from app.services import apply_driver
+
+        return await apply_driver.step_ok(db, user_id, run_id)
     if run.status not in APPLY_OPEN or not run.paused_step:
         raise ValueError("Claude isn't waiting for your look right now.")
     key = run.paused_step
@@ -1047,6 +1052,21 @@ async def set_mode(
     if run.mode == mode:
         return run
     run.mode = mode
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): a step waiting for a look goes on at once.
+        from app.services import apply_driver
+
+        _event(
+            run,
+            "mode",
+            "You switched to Keep going: every step fills, fixes at the end."
+            if mode == APPLY_MODE_KEEP
+            else "You switched to Page by page: each step waits for your look.",
+        )
+        if mode == APPLY_MODE_KEEP and run.status == APPLY_REVIEW and run.paused_step:
+            return await apply_driver.step_ok(db, user_id, run_id)
+        await db.flush()
+        return run
     if mode == APPLY_MODE_KEEP and run.paused_step:
         run.sheet = sheet_svc.check_step(
             _ensure_sheet(run), run.paused_step, now=_iso(_now()), keep=True

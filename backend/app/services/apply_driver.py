@@ -359,6 +359,38 @@ def open_items(items: list[dict[str, Any]]) -> list[str]:
     return [i["key"] for i in items if not i.get("ok")]
 
 
+_SECOND_LEVEL = {"co", "com", "org", "net", "ac", "gov", "edu"}
+
+
+def site_of(host: str) -> str:
+    """A host's registrable site ("careers.acme.com" → "acme.com",
+    "jobs.acme.co.uk" → "acme.co.uk"). A simple rule, no suffix list."""
+    labels = [x for x in (host or "").lower().split(".") if x]
+    if len(labels) >= 3 and labels[-2] in _SECOND_LEVEL and len(labels[-1]) == 2:
+        return ".".join(labels[-3:])
+    return ".".join(labels[-2:])
+
+
+def site_allowed(host: str, hosts: list[str], *, late: bool) -> bool:
+    """Whether a step report's page belongs to the application: a site it is
+    already on; or, before the final check, the application's own flow (the
+    same company site as one it's on, or a known application site like
+    Workday, onto which the company's Apply leads). A shared application
+    site's other tenants never count as the same site. At the final check
+    and after, no new site joins (the confirmation check trusts them)."""
+    if not host:
+        return False
+    if runs._on_host(host, hosts):
+        return True
+    if late:
+        return False
+    if runs._apply_site(host):
+        return True
+    return any(
+        site_of(host) == site_of(h) and not runs._apply_site(h) for h in hosts if h
+    )
+
+
 def submit_allowed(run: ApplyRun) -> bool:
     """The only time Job Catcher lets the site's Submit through on an app
     run: the user OK'd the final check, and nobody has pressed it since
@@ -696,6 +728,13 @@ async def step_report(
     url = runs._text(payload.get("url"), 2000)
     if not public_web_url(url):
         raise ValueError("That page isn't a web page.")
+    if not site_allowed(
+        runs._host(url),
+        run.apply_hosts or [],
+        late=run.status in (APPLY_FINAL_CHECK, APPLY_SUBMITTING),
+    ):
+        # The Submit guard and the confirmation check trust these sites.
+        raise ValueError("That page isn't part of this application.")
     rows, checks = _report_rows(payload.get("boxes"))
     title = runs._text(payload.get("title"), 120)
     label = runs._text(payload.get("step"), 120) or None

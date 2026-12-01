@@ -60,10 +60,11 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    # A run in a new status ends as stopped, so the old index holds.
+    # Every open app run ends as stopped: without the driver column it would
+    # look like a Claude run (and one in a new status would break the old
+    # index).
     op.execute(
-        "UPDATE apply_runs SET status = 'stopped' "
-        "WHERE status IN ('prepare', 'final_check')"
+        f"UPDATE apply_runs SET status = 'stopped' WHERE driver = 'app' AND {_OPEN}"
     )
     op.drop_index("uq_apply_runs_one_open", table_name="apply_runs")
     _one_open(_OPEN_BEFORE)

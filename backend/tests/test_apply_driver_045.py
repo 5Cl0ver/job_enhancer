@@ -1052,3 +1052,93 @@ async def test_each_step_has_one_page_in_the_apply_log(
     # Only the newest photo request waits; the older ones were replaced.
     assert [r.status for r in reqs].count("pending") == 1
     assert "careers.northwind.example" in (await _state(db_session, test_user))["hosts"]
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: Continue / Keep going on an app run, which sites join
+# --------------------------------------------------------------------------- #
+
+
+@pytest.mark.asyncio
+async def test_the_old_continue_route_goes_on_like_looks_good(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    rid, _sj = await _filling(client, db_session, test_user)
+    assert (await _report(client, rid)).json()["status"] == "review"
+    r = await client.post(f"{BASE}/{rid}/continue")
+    assert r.status_code == 200 and r.json()["status"] == "filling"
+    assert r.json()["paused_step"] is None
+    assert (await _state(db_session, test_user))["drive"]["go_on"]["n"] == 1
+
+
+@pytest.mark.asyncio
+async def test_keep_going_while_a_step_waits_goes_on(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    rid, _sj = await _filling(client, db_session, test_user)
+    assert (await _report(client, rid)).json()["status"] == "review"
+    r = await client.patch(f"{BASE}/{rid}/mode", json={"mode": "keep"})
+    assert r.status_code == 200
+    assert r.json()["status"] == "filling" and r.json()["mode"] == "keep"
+    assert (await _state(db_session, test_user))["drive"]["go_on"]["n"] == 1
+    # The next step doesn't stop for a look.
+    r = await _report(client, rid, step="Questions", boxes=[_box("Years", "4")])
+    assert r.json()["status"] == "filling"
+    # Back to Page by page: the next step waits again.
+    r = await client.patch(f"{BASE}/{rid}/mode", json={"mode": "page"})
+    assert r.json()["status"] == "filling"
+    r = await _report(client, rid, step="Links", boxes=[_box("Website", "x.example")])
+    assert r.json()["status"] == "review"
+
+
+@pytest.mark.parametrize(
+    ("host", "hosts", "late", "ok"),
+    [
+        ("careers.northwind.example", ["careers.northwind.example"], True, True),
+        ("jobs.northwind.example", ["careers.northwind.example"], False, True),
+        ("jobs.northwind.example", ["careers.northwind.example"], True, False),
+        ("northwind.wd5.myworkdayjobs.com", ["careers.northwind.example"], False, True),
+        ("northwind.wd5.myworkdayjobs.com", ["careers.northwind.example"], True, False),
+        ("evil.example", ["careers.northwind.example"], False, False),
+        # Another company's tenant on a shared application site.
+        (
+            "globex.wd1.myworkdayjobs.com",
+            ["northwind.wd5.myworkdayjobs.com"],
+            True,
+            False,
+        ),
+        ("apply.northwind.co.uk", ["jobs.northwind.co.uk"], False, True),
+        ("apply.globex.co.uk", ["jobs.northwind.co.uk"], False, False),
+        ("", ["careers.northwind.example"], False, False),
+    ],
+)
+def test_which_sites_join_the_application(host, hosts, late, ok):
+    assert drv.site_allowed(host, hosts, late=late) is ok
+
+
+@pytest.mark.asyncio
+async def test_a_step_on_another_site_is_refused(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    rid, _sj = await _filling(client, db_session, test_user, mode="keep")
+    r = await _report(client, rid, url="https://evil.example/apply")
+    assert r.status_code == 400 and "isn't part" in r.json()["detail"]
+    # The company's own other site, and its Workday, join the application.
+    r = await _report(client, rid, url="https://jobs.northwind.example/apply")
+    assert r.status_code == 200
+    workday = "https://northwind.wd5.myworkdayjobs.com/en-US/External/apply"
+    r = await _report(client, rid, step="Questions", boxes=FINAL[:1], url=workday)
+    assert r.status_code == 200
+    hosts = (await _state(db_session, test_user))["hosts"]
+    assert "jobs.northwind.example" in hosts
+    assert "northwind.wd5.myworkdayjobs.com" in hosts
+    assert "evil.example" not in hosts
+    # From the final check on, no new site joins.
+    r = await _report(client, rid, step="Review", boxes=FINAL, url=STEP_2, final=True)
+    assert r.json()["status"] == "final_check"
+    r = await _report(client, rid, url="https://apply.northwind.example/next")
+    assert r.status_code == 400
+    await client.post(f"{BASE}/{rid}/final-ok")
+    r = await _report(client, rid, url="https://apply.northwind.example/next")
+    assert r.status_code == 400
+    assert (await _run(client, rid))["status"] == "submitting"

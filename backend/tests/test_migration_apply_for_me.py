@@ -53,11 +53,24 @@ def test_round_trip(tmp_path):
                 "INSERT INTO apply_runs (id, user_id, status, driver) VALUES"
                 f" ('{'e' * 32}', '{USER}', '{status}', 'app')"
             )
+    # Other users: an app run filling, a Claude run filling.
+    con.execute(
+        "INSERT INTO apply_runs (id, user_id, status, driver) VALUES"
+        f" ('{'f' * 32}', '{'1' * 32}', 'filling', 'app'),"
+        f" ('{'0' * 32}', '{'2' * 32}', 'filling', 'claude')"
+    )
+    con.commit()
     con.close()
     _ok(_alembic(db, "downgrade", PREV))
     con = sqlite3.connect(db)
     rows = dict(con.execute("SELECT id, status FROM apply_runs").fetchall())
-    assert rows == {RUN: "sent", "d" * 32: "stopped"}
+    # Every open app run stops; Claude's runs are left as they were.
+    assert rows == {
+        RUN: "sent",
+        "d" * 32: "stopped",
+        "f" * 32: "stopped",
+        "0" * 32: "filling",
+    }
     cols = {r[1] for r in con.execute("PRAGMA table_info(apply_runs)")}
     assert "driver" not in cols and "drive" not in cols
     cols = {r[1] for r in con.execute("PRAGMA table_info(saved_jobs)")}
@@ -72,5 +85,6 @@ def test_postgres_offline_sql():
     assert "ADD COLUMN applied_receipt JSON" in up
     assert "'prepare', 'final_check'" in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
+    assert "WHERE driver = 'app' AND status IN ('waiting'" in down
     assert "DROP COLUMN driver" in down
     assert "DROP COLUMN applied_receipt" in down
