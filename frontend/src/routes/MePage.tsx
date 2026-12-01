@@ -12,6 +12,7 @@ const ME_LINKS: { to: string; name: string; sub: string }[] = [
   { to: "/settings#resumes", name: "Résumé files & cover letters", sub: "Upload résumés, your letters and stories" },
   { to: "/settings#claude", name: "My AI", sub: "Connect Claude or another AI" },
   { to: "/settings#email", name: "Email connection", sub: "Read employer emails" },
+  { to: "/ai-apply", name: "AI Apply", sub: "Tailored résumé and letter for a job" },
   { to: "/job-catcher", name: "Job Catcher", sub: "The browser helper that saves and fills" },
   { to: "/analytics", name: "Analytics", sub: "How your search is going" },
   { to: "/settings", name: "Account", sub: "Look, export, report a problem, delete" },

@@ -300,5 +300,6 @@ describe("Me", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Me" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Résumés, types & skills/ })).toHaveAttribute("href", "/me/resumes");
     expect(screen.getByRole("link", { name: /Profile & answers/ })).toHaveAttribute("href", "/autofill");
+    expect(screen.getByRole("link", { name: /AI Apply/ })).toHaveAttribute("href", "/ai-apply");
   });
 });
