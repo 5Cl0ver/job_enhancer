@@ -4,8 +4,8 @@
 // first fill once the files are OK'd, never another job's application.
 import { describe, it, expect, vi } from "vitest";
 import { Window } from "happy-dom";
-import { boxForFix, finalSubmitShown, stepBoxes } from "../src/autofill/stepSheet.js";
-import { appRunView, bestFileState, stepReportBody } from "../src/background/stepReport.js";
+import { boxForFix, finalSubmitShown, norm, stepBoxes } from "../src/autofill/stepSheet.js";
+import { appRunView, bestFileState, fixTarget, stepReportBody, stepReportParts, stepSig } from "../src/background/stepReport.js";
 import { createApplyRun } from "../src/background/applyRun.js";
 
 function page(html, url = "https://careers.tidewell.example/apply?job=4711") {
@@ -96,6 +96,24 @@ describe("the step sheet (page side)", () => {
     expect(boxForFix(boxes, { q: "Start date", k: 3 })).toBeNull();
     expect(boxForFix(boxes, { q: "Phone" })).toBeNull();
   });
+
+  it("lists every box, the same question twice included, so k means the same on both sides", () => {
+    const boxes = [
+      { id: "p", question: "Start date", hints: { type: "password" } },
+      { id: "a", question: "Start date" },
+      { id: "c", question: "Start date" },
+    ];
+    const rows = stepBoxes(boxes, () => "");
+    expect(rows).toEqual([{ q: "Start date", a: "" }, { q: "Start date", a: "" }]);
+    // A private box is never counted: the 2nd row is the 2nd box found.
+    expect(boxForFix(boxes, { q: "Start date", k: 2 })?.id).toBe("c");
+  });
+
+  it("folds a question the way the app does", () => {
+    expect(norm("Email *")).toBe("email");
+    expect(norm("Phone (required)")).toBe("phone");
+    expect(norm("  How did you hear about us? ")).toBe("how did you hear about us");
+  });
 });
 
 describe("the step report (background side)", () => {
@@ -134,6 +152,23 @@ describe("the step report (background side)", () => {
     expect(body.boxes).toHaveLength(150);
     expect(body.final).toBe(false);
     expect(body.resume).toBeUndefined();
+  });
+
+  it("knows which frame each box came from, so a fix goes to that box only", () => {
+    const { body, places } = stepReportParts({
+      url: "https://x.example/a",
+      frames: [
+        { frameId: 0, boxes: [{ q: "Start date", a: "" }, { q: "Card number", a: "" }, { q: "Start date", a: "" }] },
+        { frameId: 4, boxes: [{ q: "Start date *", a: "" }] },
+      ],
+    });
+    expect(body.boxes.map((b) => b.q)).toEqual(["Start date", "Start date", "Start date *"]);
+    expect(fixTarget(places, { q: "Start date", k: 1 })).toEqual({ frameId: 0, k: 1 });
+    expect(fixTarget(places, { q: "Start date", k: 2 })).toEqual({ frameId: 0, k: 2 });
+    // The app's 3rd "Start date" is the frame's own first one.
+    expect(fixTarget(places, { q: "start date", k: 3 })).toEqual({ frameId: 4, k: 1 });
+    expect(fixTarget(places, { q: "Start date", k: 4 })).toBeNull();
+    expect(stepSig(body.boxes)).toBe("start date\u0001start date\u0001start date");
   });
 
   it("the best file state wins", () => {
@@ -190,10 +225,10 @@ describe("the background, for an app run", () => {
     const calls = [];
     const api = vi.fn(async (path, init = {}) => {
       calls.push([init.method || "GET", path, init.body ? JSON.parse(init.body) : undefined]);
-      if (path === "/v1/apply/active") return { ok: true, json: async () => state };
+      if (path === "/v1/apply/active") return { ok: true, json: async () => ({ ...state }) };
       if (path.endsWith("/step-report")) {
         // Keep going: the app says go on to the next step.
-        state.drive = { ...state.drive, go_on: { n: 1 } };
+        state.drive = { ...state.drive, go_on: { n: 1 }, step: "my information" };
         return { ok: true, json: async () => ({ status: state.status, drive: state.drive }) };
       }
       return { ok: true, json: async () => ({}) };
@@ -201,9 +236,15 @@ describe("the background, for an app run", () => {
     const jobOf = vi.fn(async (tab) => jobs[tab.url] ?? null);
     const press = vi.fn(async () => ({ ok: true }));
     const keepOn = vi.fn(async () => {});
-    const runner = createApplyRun({ api, press, fillSession: vi.fn(async () => ({ frames: { 0: { resume: "attached" } } })), jobOf, keepOn, chrome: c });
-    return { runner, c, list, state, calls, press, keepOn, jobOf };
+    const keepOff = vi.fn(async () => {});
+    const runner = createApplyRun({ api, press, fillSession: vi.fn(async () => ({ frames: { 0: { resume: "attached" } } })), jobOf, keepOn, keepOff, chrome: c });
+    return { runner, c, list, state, calls, press, keepOn, keepOff, jobOf };
   }
+  // The tab moves to a page (the background reads it too).
+  const go = (list, url) => {
+    list[0].url = url;
+    return { ...list[0] };
+  };
   const reports = (calls) => calls.filter(([m, p]) => m === "POST" && p.endsWith("/step-report"));
 
   it("takes the tab showing the run's job, then each step of that application, never another job's", async () => {
@@ -220,15 +261,61 @@ describe("the background, for an app run", () => {
     expect(await runner.keepFor({ id: 9, url: STEP2 })).toBe(false);
   });
 
-  it("follows the application onto an applicant system the company's Apply led to", async () => {
+  it("moves to another site only straight from the job's own page, once", async () => {
     const { runner, list } = setup({ jobs: { [STEP1]: "job-a" } });
     expect(await runner.keepFor({ ...list[0] })).toBe(true);
+    // The company's Apply leads to its applicant system: followed.
     const workday = "https://tidewell.wd5.myworkdayjobs.com/en-US/careers/job/R2041/apply";
-    expect(await runner.keepFor({ ...list[0], url: workday })).toBe(true);
+    expect(await runner.keepFor(go(list, workday))).toBe(true);
     // Its Submit is locked there too, before the app has heard of the site.
-    expect(await runner.tick({ ...list[0], url: workday })).toMatchObject({ active: true, guard: true });
-    // An unknown site that isn't an applicant system: not the run's.
-    expect(await runner.keepFor({ ...list[0], url: "https://shop.example/checkout" })).toBe(false);
+    expect(await runner.tick(go(list, workday))).toMatchObject({ active: true, guard: true });
+    // From there, another site — another applicant system's job, a board's
+    // Easy Apply, any site — is never the run's.
+    expect(await runner.keepFor(go(list, "https://boards.greenhouse.io/otherco/jobs/123"))).toBe(false);
+    expect(await runner.keepFor(go(list, "https://www.linkedin.com/jobs/view/4455/apply"))).toBe(false);
+    expect(await runner.keepFor(go(list, "https://shop.example/checkout"))).toBe(false);
+    // Its own next step still is.
+    expect(await runner.keepFor(go(list, `${workday}/step2`))).toBe(true);
+  });
+
+  it("on one shared applicant host, another company's job is another site", async () => {
+    const acme = "https://boards.greenhouse.io/acme/jobs/111";
+    const { runner, list } = setup({ jobs: { [acme]: "job-a" } });
+    expect(await runner.keepFor(go(list, acme))).toBe(true);
+    expect(await runner.keepFor(go(list, `${acme}?step=2`))).toBe(true); // a step of it (not the job's page)
+    expect(await runner.keepFor(go(list, "https://boards.greenhouse.io/otherco/jobs/123"))).toBe(false);
+  });
+
+  it("another tab showing the job never takes the run from a tab still on the application", async () => {
+    const { runner, list, c } = setup({ jobs: { [STEP1]: "job-a" } });
+    list.push({ id: 9, windowId: 1, active: false, url: STEP1, title: "Apply" });
+    expect(await runner.keepFor({ ...list[0] })).toBe(true);
+    expect(await runner.keepFor({ ...list[1] })).toBe(false);
+    // The panel's read of tab 9 never moves it either.
+    expect((await runner.panelState(9)).onTab).toBe(false);
+    expect(c.storage.session.set.mock.calls.flat().some((o) => o["je_app_tab:r9"]?.tabId === 9)).toBe(false);
+    // Tab 7 leaves the application (another job): tab 9 may take it.
+    list[0].url = "https://careers.tidewell.example/apply?job=5822&step=1";
+    expect(await runner.keepFor({ ...list[1] })).toBe(true);
+  });
+
+  it("the panel's read never takes a tab", async () => {
+    const { runner, c } = setup({ jobs: { [STEP1]: "job-a" } });
+    expect((await runner.panelState(7)).onTab).toBe(false);
+    expect(c.storage.session.set).not.toHaveBeenCalled();
+  });
+
+  it("Stop, or the run ending, turns keep filling off in its tab", async () => {
+    const a = setup({ jobs: { [STEP1]: "job-a" } });
+    await a.runner.keepFor({ ...a.list[0] });
+    expect(await a.runner.stop("r9")).toEqual({ ok: true });
+    expect(a.keepOff).toHaveBeenCalledWith(7);
+    const b = setup({ jobs: { [STEP1]: "job-a" } });
+    await b.runner.keepFor({ ...b.list[0] });
+    b.state.status = "sent";
+    await b.runner.active(true);
+    await vi.waitFor(() => expect(b.keepOff).toHaveBeenCalledWith(7));
+    expect(b.keepOff).toHaveBeenCalledTimes(1);
   });
 
   it("never before the files are OK'd, and not for a Claude run", async () => {
@@ -352,17 +439,40 @@ describe("the background loop, for an app run", () => {
     expect(keepOn).toHaveBeenCalledWith(7);
   });
 
-  it("puts the user's fixes in their boxes, once, and sends the step again", async () => {
+  // The step last reported: the app's key for it, and where its boxes are.
+  const reported = (key, more = {}) => ({ key, url: STEP1, sig: "first name", places: [{ frameId: 3, q: "first name", k: 1 }], ...more });
+
+  it("puts the user's fixes in their boxes, once, in the frame that reported it, and sends the step again", async () => {
     const fix = { id: "x1", step: "s1", q: "First name", k: 1, to: "Wren" };
-    const d = { fill: true, go_on: null, fixes: [fix], final_ok: false };
+    const d = { fill: true, step: "s1", go_on: null, fixes: [fix], final_ok: false };
     const { runner, c, calls, press, list } = setup([d, d, d, null]);
     await runner.keepFor({ ...list[0] });
+    await c.storage.session.set({ "je_app_drive:r9": { cur: reported("s1") } });
     await runLoop(runner);
     const fixCalls = c.scripting.executeScript.mock.calls.filter(([o]) => o.args);
     expect(fixCalls).toHaveLength(1);
+    expect(fixCalls[0][0].target).toEqual({ tabId: 7, frameIds: [3] });
     expect(fixCalls[0][0].args[0]).toEqual({ q: "First name", k: 1, to: "Wren" });
     expect(calls.filter(([m, p]) => m === "POST" && p.endsWith("/step-report"))).toHaveLength(1);
     // With fixes waiting, the step isn't filled all over again.
     expect(press).not.toHaveBeenCalled();
+  });
+
+  it("a fix for another step waits; none goes in while the page shows something else", async () => {
+    const other = { id: "x2", step: "s2", q: "First name", k: 1, to: "Wren" };
+    const d = { fill: true, step: "s1", go_on: null, fixes: [other], final_ok: false };
+    const a = setup([d, d, null]);
+    await a.runner.keepFor({ ...a.list[0] });
+    await a.c.storage.session.set({ "je_app_drive:r9": { cur: reported("s1") } });
+    await runLoop(a.runner);
+    expect(a.c.scripting.executeScript.mock.calls.filter(([o]) => o.args)).toHaveLength(0);
+
+    // The fix's own step was reported, but the page has moved on since.
+    const mine = { ...other, step: "s1" };
+    const b = setup([{ ...d, fixes: [mine] }, null]);
+    await b.runner.keepFor({ ...b.list[0] });
+    await b.c.storage.session.set({ "je_app_drive:r9": { cur: reported("s1", { sig: "years of experience" }) } });
+    await runLoop(b.runner);
+    expect(b.c.scripting.executeScript.mock.calls.filter(([o]) => o.args)).toHaveLength(0);
   });
 });

@@ -647,6 +647,10 @@ async def test_a_fix_goes_back_through_job_catcher(
         json={"fixes": [{"q": "Email", "to": "alex.r@example.com"}]},
     )
     assert r.json()["status"] == "filling" and r.json()["paused_step"] is None
+    # Job Catcher hears which step it last reported, to match fixes to it (045 B).
+    drive = (await _state(db_session, test_user))["drive"]
+    assert drive["step"] == key
+    assert drive["fixes"][0]["step"] == key
     fix = r.json()["fixes"][0]
     assert fix["step"] == key and fix["status"] == "sent"
     # Job Catcher put it in: the step comes back for a look.

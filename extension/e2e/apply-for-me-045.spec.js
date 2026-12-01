@@ -53,8 +53,9 @@ const appRun = (id, more = {}) => ({
   cover_letter_id: "cl-run",
   live: false,
   requests: [],
-  drive: { fill: true, go_on: null, fixes: [], final_ok: false },
   ...more,
+  // `step`: the app's key for the step last reported (this lab's first step).
+  drive: { fill: true, step: "s1", go_on: null, fixes: [], final_ok: false, ...(more.drive || {}) },
 });
 const reports = (id) => api.calls(`/v1/apply/runs/${id}/step-report`).map((c) => c.body);
 const events = (id, kind) => api.calls(`/v1/apply/runs/${id}/event`).filter((c) => c.body?.kind === kind);
@@ -151,6 +152,14 @@ test("another job's application in the run's tab is never filled by itself", asy
   await expect.poll(() => page.inputValue("#first"), { timeout: 30_000 }).toBe("Wren");
   await expect.poll(() => reports("r2").length, { timeout: 15_000 }).toBeGreaterThan(0);
 
+  // A box the user changed on the page is theirs: a fix from the app never writes over it.
+  await page.fill("#last", "Calloway-Reyes");
+  await page.locator("#last").blur();
+  api.state.applyRun = appRun("r2", { drive: { fixes: [{ id: "fx9", step: "s1", q: "Last name", k: 1, to: "Calloway" }] } });
+  await page.waitForTimeout(5000);
+  expect(await page.inputValue("#last")).toBe("Calloway-Reyes");
+  api.state.applyRun = appRun("r2");
+
   // The same tab moves to another saved job's application.
   const sent = reports("r2").length;
   await page.goto(stepUrl(5822, 1));
@@ -161,8 +170,16 @@ test("another job's application in the run's tab is never filled by itself", asy
   // The panel says the run is in another tab.
   expect((await ext.bg({ type: "getAppRun", tabId: await ext.tabIdOf(page) }))?.run?.text).toMatch(/another tab/);
 
-  // Stop, from the panel: the run ends in the app.
+  // Back on the run's application, then Stop from the panel: the run ends in
+  // the app, and its next step no longer fills by itself.
+  await page.goto(stepUrl(4711, 1));
+  await expect.poll(async () => (await ext.bg({ type: "getAppRun", tabId: await ext.tabIdOf(page) }))?.run?.onTab, { timeout: 15_000 }).toBe(true);
   await ext.bg({ type: "stopAppRun", runId: "r2" });
   expect(api.calls("/v1/apply/runs/r2/stop")).toHaveLength(1);
+  await page.click("#next");
+  await page.waitForURL(stepUrl(4711, 2));
+  await page.waitForTimeout(6000);
+  expect(await page.evaluate(() => document.getElementById("resume").files.length)).toBe(0);
+  expect(await page.inputValue("#linkedin")).toBe("");
   await page.close();
 });

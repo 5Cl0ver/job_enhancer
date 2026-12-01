@@ -427,11 +427,14 @@ def public(run: ApplyRun) -> dict[str, Any]:
 
 def for_job_catcher(run: ApplyRun) -> dict[str, Any]:
     """What Job Catcher does on an app run (045 B): fill the step on screen
-    while filling; press the form's Next/Continue once for each new ``go_on``
-    (never Submit); put in the user's fixes."""
+    while filling; on a new ``go_on`` tell the user to press the form's Next
+    (Job Catcher never presses Next, Continue or Submit); put in the user's
+    fixes while the page shows their ``step`` (``step``: the key of the step
+    last reported)."""
     drive = run.drive or {}
     return {
         "fill": run.status == APPLY_FILLING,
+        "step": drive.get("last"),
         "go_on": drive.get("go_on"),
         "fixes": [
             {
@@ -755,7 +758,9 @@ async def step_report(
         "checks": checks,
         "at": runs._iso(runs._now()),
     }
-    _drive(run, steps=steps)
+    # The step this report was filed under (045 B): Job Catcher puts a fix in
+    # only while the page shows the fix's own step.
+    _drive(run, steps=steps, last=key)
     page = _page_for(run, key, url, title or runs._step_title(run, key), rows)
     await runs._request(db, run, REQUEST_PHOTO, url, page["n"])
     final_step = ((run.drive or {}).get("final") or {}).get("step")

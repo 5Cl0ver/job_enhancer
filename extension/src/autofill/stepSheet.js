@@ -37,10 +37,10 @@ export function stepBoxes(fields, read, report = {}, { mine = () => false, choic
   const entries = new Map((report.entries || []).map((e) => [e.id, e]));
   const checks = new Set((report.check || []).map((c) => c.id));
   const out = [];
-  const seen = new Set();
-  for (const f of fields || []) {
+  // One row per box, never merged: the app tells a question asked twice
+  // apart by its place (`k`), counted the same way as boxForFix.
+  for (const f of (fields || []).filter(sheetable)) {
     const q = tidy(f.question, 300);
-    if (!q || PRIVATE.test(q) || f.hints?.type === "password" || f.hints?.autocomplete === "one-time-code") continue;
     let a;
     try {
       a = read(f);
@@ -52,9 +52,6 @@ export function stepBoxes(fields, read, report = {}, { mine = () => false, choic
     if (Array.isArray(a)) a = a.join(", ");
     if (typeof a === "boolean") a = a ? "Yes" : "No";
     a = String(a ?? "").trim().slice(0, 2000);
-    const key = `${q}\u0000${a}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
     const row = { q, a };
     const entry = f.id != null ? entries.get(f.id) : null;
     let isMine = false;
@@ -96,10 +93,16 @@ export function finalSubmitShown(doc) {
   return false;
 }
 
+/** A box that goes on the sheet: it has a question, and it isn't private. */
+export function sheetable(f) {
+  const q = tidy(f?.question, 300);
+  return !!q && !PRIVATE.test(q) && f.hints?.type !== "password" && f.hints?.autocomplete !== "one-time-code";
+}
+
 /**
- * Put one of the user's fixes in its box: the `k`-th box asking `q` on the
- * page (the same question twice on one step is told apart by `k`). Returns
- * the box, or null when it isn't on this page.
+ * The box for one of the user's fixes, in this frame: the `k`-th box on the
+ * sheet asking `q` (counted over the same boxes stepBoxes lists, so `k`
+ * means the same here as in the frame's rows). Null when it isn't here.
  * @param {Array<{question:string}>} fields
  * @param {{q:string, k?:number}} fix
  */
@@ -108,19 +111,24 @@ export function boxForFix(fields, fix) {
   if (!want) return null;
   const k = Number.isInteger(fix?.k) && fix.k > 0 ? fix.k : 1;
   let n = 0;
-  for (const f of fields || []) {
-    if (norm(f.question) !== want) continue;
+  for (const f of (fields || []).filter(sheetable)) {
+    if (norm(tidy(f.question, 300)) !== want) continue;
     n += 1;
     if (n === k) return f;
   }
   return null;
 }
 
-/** A question as the app compares it: case, spaces, a trailing "*" ignored. */
+// apply_sheet._REQUIRED: a "required" mark in a question.
+const REQUIRED_MARK = /\(\s*required\s*\)|\brequired\b|\*/gi;
+
+/** A question's key exactly as the app makes it (apply_sheet.norm): case,
+ * punctuation and "required" marks folded. */
 export function norm(q) {
   return String(q ?? "")
-    .replace(/\s+/g, " ")
-    .replace(/[\s*:]+$/, "")
+    .replace(REQUIRED_MARK, " ")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}_]+/gu, " ")
     .trim()
-    .toLowerCase();
+    .slice(0, 200);
 }

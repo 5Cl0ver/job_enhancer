@@ -659,6 +659,14 @@ const applyRun = createApplyRun({
   // application it is; the run's tab keeps filling each step by itself.
   jobOf: async (tab) => (await linkedJob(tab).catch(() => null))?.id || null,
   keepOn: (tabId) => chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: true }).catch(() => null),
+  // The run stopped or ended: its tab's next steps never fill by themselves
+  // (the keep filling its first press turned on ends too).
+  keepOff: async (tabId) => {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    if (tab) await chrome.storage.session.set({ [keepKey(tabId)]: { on: false, ...(await applicationIn(tab)) } });
+    await chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: false }).catch(() => null);
+    chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
+  },
 });
 // The worker just started (a reload, an update, Chrome stopped it): an open
 // run's requests are carried on at once, not at the next page tick (spec 040).

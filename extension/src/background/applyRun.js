@@ -36,9 +36,10 @@
 // Apply for me (spec 045): a run the app drives (`driver: "app"`), no AI.
 // - Its tab: the one showing the run's saved job's application (the saved
 //   job the page links to), then every step of THAT application in the same
-//   tab (044's rule: its job, else its address's job id), on the run's sites
-//   or an applicant system it moves on to. Another job's application, in any
-//   tab, is never the run's and never fills by itself.
+//   tab (044's rule: its job, else its address's job id); another site only
+//   straight from a page linked to the job (its Apply leading to the
+//   applicant system). Another job's application, in any tab, is never the
+//   run's and never fills by itself. Stopped or ended: keep filling is off.
 // - On that tab each step fills by itself (044's keep filling, bound to this
 //   application), the run's résumé and letter only into their own boxes.
 //   When the files are OK'd, the step on screen fills at once.
@@ -48,15 +49,15 @@
 //   The app answers with what's next; its photo requests are claimed as for
 //   Claude. A Needs-you answer or a box the user filled on a waiting step
 //   sends the step again.
-// - The app's `drive`: `fixes` are put in their boxes and the step is sent
-//   again; `go_on` is only said in the panel (Job Catcher never presses Next,
+// - The app's `drive`: `fixes` are put in their boxes (only while the page
+//   shows the fix's own step, in the frame that reported that box, never a
+//   box the user changed) and the step is sent again; `go_on` is only said in the panel (Job Catcher never presses Next,
 //   Continue or Submit: the user does); `final_ok` is the Submit lock
 //   lifting (the guard, as for Claude).
 import { CHOICE_CHARS, MAX_CHOICES, onRunHost, shotPlan } from "../autofill/applyPage.js";
-import { APPLICANT_HOSTS } from "../autofill/hosts.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "../autofill/application.js";
 import { CAPTURE_GAP_MS, capture as captureTab } from "./pagePhoto.js";
-import { FILL_STATUSES, appRunView, stepReportBody } from "./stepReport.js";
+import { FILL_STATUSES, appRunView, fixTarget, stepReportParts, stepSig } from "./stepReport.js";
 
 export const APPLY_ALARM = "je-apply-wake";
 const OPEN_TTL = 2_000;
@@ -119,22 +120,12 @@ function hostOf(url) {
  *   chrome?: typeof chrome,
  * }} deps
  */
-/** Is this an applicant system's page (Workday, Greenhouse…)? */
-function applicantSite(url) {
-  let u;
-  try {
-    u = new URL(url);
-  } catch {
-    return false;
-  }
-  return APPLICANT_HOSTS.some((h) => h.host.test(u.hostname) && (!h.path || h.path.test(u.pathname)));
-}
-
 /**
  * Also (spec 045): `jobOf(tab)` → the saved job id the page links to, or
- * null; `keepOn(tabId)` → turn keep filling on in the tab's pages.
+ * null; `keepOn(tabId)` / `keepOff(tabId)` → turn keep filling on / off in
+ * the tab's pages.
  */
-export function createApplyRun({ api, press, fillSession, onRunFill = async () => {}, filling = () => false, jobOf = async () => null, keepOn = async () => {}, chrome: c = globalThis.chrome }) {
+export function createApplyRun({ api, press, fillSession, onRunFill = async () => {}, filling = () => false, jobOf = async () => null, keepOn = async () => {}, keepOff = async () => {}, chrome: c = globalThis.chrome }) {
   let state = { at: 0, ttl: IDLE_TTL, data: { run_id: null }, okAt: 0 };
   let asking = null;
   let looping = false;
@@ -158,6 +149,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
         } else {
           if (!res || !res.ok) throw new Error("no answer");
           const data = (await res.json()) || { run_id: null };
+          heard(state.data, data);
           state = { at: Date.now(), ttl: data.run_id ? OPEN_TTL : IDLE_TTL, data, okAt: Date.now() };
           wakeAlarm(!!data.run_id);
         }
@@ -730,29 +722,48 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
   }
 
   /**
-   * Is this tab the app run's application? The page linking to the run's
-   * saved job takes the run (that tab, from then on); then each step of the
-   * same application in that tab (its job, else its address's job id), on
-   * the run's sites or an applicant system it moves on to. A page linked to
-   * another saved job, or another job's application, never is.
+   * Does the bound tab's page still belong to the run's application? Its
+   * saved job; else, on the same site, the same application (044's
+   * sameApplication); a new site only straight from a page linked to the
+   * run's saved job (the company's Apply leading to its applicant system),
+   * once — after that hop the next site change needs that link again.
    */
-  async function appTab(data, tab) {
+  function stillOn(data, held, url, linked) {
+    if (linked) return linked === data.saved_job_id;
+    const here = { job: linked || null, app: applicationOf(url) };
+    if (held.app?.site === siteOf(url)) return sameApplication(held, here);
+    return !!held.linked;
+  }
+
+  /**
+   * Is this tab the app run's application? The page linking to the run's
+   * saved job takes the run when no tab has it (or its tab is closed or
+   * off the application); then each page of that application in that tab
+   * (stillOn). A page linked to another saved job never is. `look`: only
+   * look, never take or follow (the panel's reads).
+   */
+  async function appTab(data, tab, { look = false } = {}) {
     if (data.driver !== "app" || !data.run_id || tab?.id == null || !/^https?:/i.test(tab.url || "")) return false;
     const linked = await jobOf(tab).catch(() => null);
     if (linked && linked !== data.saved_job_id) return false;
-    const here = { job: linked || null, app: applicationOf(tab.url) };
     const held = await readKey(bindKey(data.run_id));
     if (held?.tabId === tab.id) {
-      let ok = linked === data.saved_job_id;
-      if (!ok && held.app?.site === siteOf(tab.url)) ok = sameApplication(held, here);
-      else if (!ok) ok = onRunHost(hostOf(tab.url), data.hosts) || applicantSite(tab.url);
-      if (!ok) return false;
-      if (held.url !== tab.url) await update(bindKey(data.run_id), (h) => ({ ...followApplication(h, here), tabId: tab.id, url: tab.url }));
+      if (!stillOn(data, held, tab.url, linked)) return false;
+      if (!look && held.url !== tab.url) {
+        const here = { job: linked || null, app: applicationOf(tab.url) };
+        await update(bindKey(data.run_id), (h) => ({ ...followApplication(h, here), tabId: tab.id, url: tab.url, linked: linked === data.saved_job_id }));
+      }
       return true;
     }
-    if (linked !== data.saved_job_id) return false;
+    if (linked !== data.saved_job_id || look) return false;
+    // Another tab has the run while it's still on the application: it keeps it.
+    if (held?.tabId != null) {
+      const other = await c.tabs.get(held.tabId).catch(() => null);
+      if (other?.url && stillOn(data, held, other.url, await jobOf(other).catch(() => null))) return false;
+    }
     // The run's job's own page: this tab is the run's now.
-    await update(bindKey(data.run_id), () => ({ tabId: tab.id, url: tab.url, job: linked, app: here.app, lastId: here.app.id || "" }));
+    const app = applicationOf(tab.url);
+    await update(bindKey(data.run_id), () => ({ tabId: tab.id, url: tab.url, job: linked, app, lastId: app.id || "", linked: true }));
     await addRunTab(data.run_id, tab.id);
     // Never before the files are OK'd (the loop's first fill turns it on then).
     if (FILL_STATUSES.has(data.status)) keepOn(tab.id).catch(() => {});
@@ -780,18 +791,8 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (!tab) return;
     const d = data.drive || {};
     const st = (await readKey(driveKey(data.run_id))) || {};
-    const fixes = (d.fixes || []).filter((f) => f?.id && f.q && st.tried?.[f.id] !== tab.url);
-    if (fixes.length) {
-      let made = 0;
-      const tried = {};
-      for (const f of fixes.slice(0, 20)) {
-        tried[f.id] = tab.url;
-        if (await putFix(tab.id, f)) made++;
-      }
-      await update(driveKey(data.run_id), (s) => ({ ...s, tried: { ...(s.tried || {}), ...tried } }));
-      // The step again, with the fixes in it: the app marks them done.
-      if (made) await reportStep(tab.id, { force: true });
-    }
+    const fixes = (d.fixes || []).filter((f) => f?.id && f.q && !st.tried?.[f.id]);
+    if (fixes.length) await putFixes(data, tab, fixes, st);
     const goOn = Number(d.go_on?.n) || 0;
     const rose = !!d.fill && !st.fillWas && goOn === (Number(st.goOn) || 0) && !fixes.length;
     if (!!d.fill !== !!st.fillWas || goOn !== (Number(st.goOn) || 0)) {
@@ -800,6 +801,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     // The files were just OK'd (or the run started filling again with nothing
     // to fix): the step on screen fills now; the next ones by themselves.
     if (rose && !fillingNow(tab.id)) {
+      await update(bindKey(data.run_id), (h) => ({ ...h, off: false }));
       await keepOn(tab.id).catch(() => {});
       fillingTabs.add(tab.id);
       try {
@@ -810,11 +812,38 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     }
   }
 
-  /** One fix in its box, in whichever frame has it. */
-  async function putFix(tabId, fix) {
+  /**
+   * The user's fixes for the step on screen: only while the page still shows
+   * the step last reported (same address, same questions), only fixes for
+   * that step (`step`, the app's key; none = the step on screen), each into
+   * the one box the app means, in the frame that reported it. A fix for
+   * another step waits for that step. Each is tried once.
+   */
+  async function putFixes(data, tab, fixes, st) {
+    const cur = st.cur;
+    const key = data.drive?.step || cur?.key || null;
+    if (!cur || cur.url !== tab.url || (cur.key && key && cur.key !== key)) return;
+    const mine = fixes.filter((f) => !f.step || f.step === cur.key);
+    if (!mine.length) return;
+    const frames = await readSheet(tab.id);
+    if (stepSig(stepReportParts({ url: tab.url, frames }).body.boxes) !== cur.sig) return;
+    let made = 0;
+    const tried = {};
+    for (const f of mine.slice(0, 20)) {
+      tried[f.id] = true;
+      const at = fixTarget(cur.places, f);
+      if (at && (await putFix(tab.id, at.frameId, { q: f.q, k: at.k, to: f.to }))) made++;
+    }
+    await update(driveKey(data.run_id), (s) => ({ ...s, tried: { ...(s.tried || {}), ...tried } }));
+    // The step again, with the fixes in it: the app marks them done.
+    if (made) await reportStep(tab.id, { force: true });
+  }
+
+  /** One fix in its box, in that frame only. */
+  async function putFix(tabId, frameId, fix) {
     try {
       const results = await c.scripting.executeScript({
-        target: { tabId, allFrames: true },
+        target: { tabId, frameIds: [frameId] },
         func: (f) => globalThis.__jecAutofill?.fixBox?.(f) || null,
         args: [{ q: String(fix.q), k: fix.k || 1, to: String(fix.to) }],
       });
@@ -851,7 +880,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
       return results
         .filter((r) => r?.result)
         .sort((a, b) => (a.frameId || 0) - (b.frameId || 0))
-        .map((r) => r.result);
+        .map((r) => ({ ...r.result, frameId: r.frameId || 0 }));
     } catch {
       return [];
     }
@@ -872,7 +901,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (!frames.length) return;
     const session = await fillSession(tabId).catch(() => ({ frames: {} }));
     const files = Object.values(session?.frames || {}).map((f) => ({ resume: f?.resume, cover_letter: f?.cover_letter }));
-    const body = stepReportBody({ url: tab.url, title: tab.title, frames, files });
+    const { body, places } = stepReportParts({ url: tab.url, title: tab.title, frames, files });
     if (!body.boxes.length && !body.final) return;
     const said = JSON.stringify(body);
     const st = (await readKey(driveKey(data.run_id))) || {};
@@ -882,13 +911,15 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
       state.at = 0;
       return;
     }
-    // Which step this is (for the panel's "Step 2"): its questions.
-    const sig = body.boxes.map((b) => b.q).join("\u0001");
+    const out = await res.json().catch(() => null);
+    // Which step this is (for the panel's "Step 2"): its questions. The app's
+    // key for it and where each box is, for the fixes that come back.
+    const sig = stepSig(body.boxes);
+    const cur = { key: out?.drive?.step || null, url: tab.url, sig, places };
     await update(driveKey(data.run_id), (s) => {
       const sigs = (s.sigs || []).includes(sig) ? s.sigs : [...(s.sigs || []), sig].slice(-40);
-      return { ...s, said, saidAt: Date.now(), sigs, step: sigs.indexOf(sig) + 1 };
+      return { ...s, said, saidAt: Date.now(), sigs, step: sigs.indexOf(sig) + 1, cur };
     });
-    const out = await res.json().catch(() => null);
     if (out?.status && state.data.run_id === data.run_id) state.data = { ...state.data, status: out.status, drive: out.drive || state.data.drive };
     state.at = 0; // hear what's next at once (a photo request, a lock)
     if (!looping) loop();
@@ -899,7 +930,8 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     const data = await active();
     if (data.driver !== "app" || !data.run_id) return null;
     const tab = tabId != null ? await c.tabs.get(tabId).catch(() => null) : null;
-    const onTab = !!tab && (await appTab(data, tab));
+    // Only a look: the panel's reads never take or move the run.
+    const onTab = !!tab && (await appTab(data, tab, { look: true }));
     const st = (await readKey(driveKey(data.run_id))) || {};
     const view = appRunView(data, { steps: Number(st.step) || 0, filling: onTab && fillingNow(tab.id), onTab });
     return { runId: data.run_id, jobId: data.saved_job_id || null, status: data.status || "", onTab, ...view };
@@ -911,7 +943,24 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (!runId || data.run_id !== runId) return { ok: false };
     const res = await api(`/v1/apply/runs/${runId}/stop`, { method: "POST", body: "{}" }).catch(() => null);
     state.at = 0;
+    if (res?.ok) await letGo(runId);
     return { ok: !!res?.ok };
+  }
+
+  /** The run stopped, ended, or isn't filling any more: its tab's steps
+   * stop filling by themselves (keep filling off there). Once per change. */
+  async function letGo(runId) {
+    const held = await readKey(bindKey(runId));
+    if (held?.tabId == null || held.off) return;
+    await update(bindKey(runId), (h) => ({ ...h, off: true }));
+    await keepOff(held.tabId).catch(() => {});
+  }
+
+  /** What the app said changed: an app run leaving its filling statuses lets go of its tab. */
+  function heard(before, now) {
+    if (before?.driver !== "app" || !before.run_id || !FILL_STATUSES.has(before.status)) return;
+    if (now?.run_id === before.run_id && FILL_STATUSES.has(now.status)) return;
+    letGo(before.run_id).catch(() => {});
   }
 
   return { tick, event, active, loop, wake, resumeFor, inRun, coverLetterFor, runFor, tabOpened, tabLanded, keepFor, stepFilled, panelState, stop };

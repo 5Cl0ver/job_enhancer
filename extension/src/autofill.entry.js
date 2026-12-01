@@ -841,12 +841,14 @@ globalThis.__jecAutofill = {
     const boxes = stepBoxes(session.scan(), readField, report, { mine: (f) => !!f.el && isUsers(f.el), choices: choicesSeen });
     return { boxes, final: finalSubmitShown(document), step: TOP ? stepName(document) : "" };
   },
-  // A fix the user made in the app (spec 045): only that box changes; it's
-  // kept for next time like a Needs-you answer (spec 044).
+  // A fix the user made in the app (spec 045): only that box changes, never
+  // one the user typed in or chose on the page themselves (their edit wins);
+  // it's kept for next time like a Needs-you answer (spec 044).
   fixBox: async (fix) => {
     if (!isCurrent() || !fix?.q || fix.to == null) return { ok: false };
     const field = boxForFix(session.scan(), fix);
     if (!field) return { ok: false, reason: "not_here" };
+    if (field.el && isUsers(field.el)) return { ok: false, reason: "yours" };
     const r = await session.fix(field.id, String(fix.to), { remember: true });
     usedHere = true;
     report({ action: true });

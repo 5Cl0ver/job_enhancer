@@ -3,6 +3,7 @@
 // step-report), and what the side panel says about an open app run.
 // PURE: unit-tested in test/apply-for-me-045.spec.js.
 import { CHOICE_CHARS, MAX_CHOICES } from "../autofill/applyPage.js";
+import { norm } from "../autofill/stepSheet.js";
 
 // The same cleaning as the live view: never passwords or card numbers.
 export const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|card number|credit card|\bcvv\b|\bcvc\b/i;
@@ -44,12 +45,30 @@ function cleanBox(b) {
  *   files?: Array<{resume?: string, cover_letter?: string}>,
  * }} input
  */
-export function stepReportBody({ url, title = "", frames = [], files = [] }) {
+export function stepReportBody(input) {
+  return stepReportParts(input).body;
+}
+
+/**
+ * The step report, and where each of its boxes is on the page (`places`,
+ * one per box: the frame it came from and which box asking that question
+ * it is in that frame, as boxForFix counts them), so a fix for the app's
+ * `k`-th box goes to that one box only.
+ * @param {Parameters<typeof stepReportBody>[0] & {frames: Array<{frameId?: number}>}} input
+ */
+export function stepReportParts({ url, title = "", frames = [], files = [] }) {
   const boxes = [];
+  const places = [];
   for (const f of frames) {
+    const inFrame = new Map(); // question → boxes seen in this frame
     for (const b of f?.boxes || []) {
+      const q = norm(b?.q);
+      const local = (inFrame.get(q) || 0) + 1;
+      inFrame.set(q, local);
       const row = cleanBox(b);
-      if (row) boxes.push(row);
+      if (!row) continue;
+      boxes.push(row);
+      places.push({ frameId: f?.frameId ?? 0, q, k: local });
       if (boxes.length >= MAX_BOXES) break;
     }
     if (boxes.length >= MAX_BOXES) break;
@@ -66,7 +85,27 @@ export function stepReportBody({ url, title = "", frames = [], files = [] }) {
   const letter = bestFileState(files.map((f) => f?.cover_letter));
   if (resume) body.resume = resume;
   if (letter) body.cover_letter = letter;
-  return body;
+  return { body, places };
+}
+
+/** Which step the page shows, by its questions (never its answers: a fix
+ * changes those). */
+export function stepSig(boxes) {
+  return (boxes || []).map((b) => norm(b?.q)).join("\u0001");
+}
+
+/**
+ * Where a fix goes: the app's `k`-th box asking `q` on the step reported
+ * (counted like the app, over the boxes sent), as {frameId, k} in its frame;
+ * null when it isn't on that step.
+ */
+export function fixTarget(places, fix) {
+  const want = norm(fix?.q);
+  const k = Number.isInteger(fix?.k) && fix.k > 0 ? fix.k : 1;
+  if (!want) return null;
+  const same = (places || []).filter((p) => p.q === want);
+  const at = same[k - 1];
+  return at ? { frameId: at.frameId, k: at.k } : null;
 }
 
 // The run's statuses Job Catcher fills new steps in (never "prepare": the
