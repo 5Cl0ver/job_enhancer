@@ -169,4 +169,5 @@ def test_postgres_offline_sql():
 
 def test_one_head():
     out = _ok(_alembic(None, "heads", url="postgresql+asyncpg://x@offline.invalid/x"))
-    assert out.stdout.split() == [HEAD, "(head)"]
+    # Exactly one head (a later migration may sit on top of this one).
+    assert out.stdout.count("(head)") == 1
