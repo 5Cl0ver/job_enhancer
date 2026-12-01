@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Loader2 } from "lucide-react";
+import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   LEVEL_LABEL,
@@ -12,25 +12,37 @@ import { cn } from "@/lib/utils";
 
 const LEVELS: SkillLevel[] = ["have", "some", "no"];
 
+/** The cards to show: every skill asked so far, in the order first asked.
+ * One answered here stays in its place (marked) even after the server's list
+ * drops it, so nothing moves under the pointer. */
+export function keepPlaces(shown: SkillOut[], next: SkillOut[]): SkillOut[] {
+  const known = new Set(shown.map((s) => s.skill));
+  const added = next.filter((s) => !known.has(s.skill));
+  return added.length ? [...shown, ...added] : shown;
+}
+
 /**
  * Quick cards (spec 047 C): this job's skills your résumé doesn't show yet.
  * Each is answered once (Have it / A little / No) and never asked again, on
  * any job. "Have it" lets the résumé builder add it to one of your skills
- * rows (only there, never as a new line).
+ * rows (only there, never as a new line). No answer is picked for you: every
+ * button starts the same. An answered card keeps its place, marked.
  */
 export function SkillCards({ skills, className }: { skills: SkillOut[]; className?: string }) {
   const set = useSetSkill();
-  // Answered here: hidden at once, before the list comes back without it.
-  const [done, setDone] = useState<Set<string>>(new Set());
+  const [cards, setCards] = useState<SkillOut[]>(skills);
+  const [answers, setAnswers] = useState<Record<string, SkillLevel>>({});
   const [busy, setBusy] = useState<string | null>(null);
-  const shown = skills.filter((s) => !done.has(s.skill));
-  if (!shown.length) return null;
+  // New skills from the server join at the end; answered ones stay put.
+  const all = keepPlaces(cards, skills);
+  if (all !== cards) setCards(all);
+  if (!all.length) return null;
   const answer = (s: SkillOut, level: SkillLevel) => {
     setBusy(s.skill);
     set.mutate(
       { skill: s.skill, level },
       {
-        onSuccess: () => setDone((d) => new Set(d).add(s.skill)),
+        onSuccess: () => setAnswers((a) => ({ ...a, [s.skill]: level })),
         onSettled: () => setBusy(null),
       },
     );
@@ -45,29 +57,44 @@ export function SkillCards({ skills, className }: { skills: SkillOut[]; classNam
         </p>
       </div>
       <ul className="space-y-1.5">
-        {shown.map((s) => (
-          <li key={s.skill} className="flex flex-col gap-2 rounded-md bg-muted/40 p-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="flex items-center gap-1.5 text-sm font-medium">
-              {s.label}
-              {busy === s.skill && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />}
-            </span>
-            <div className="grid grid-cols-3 gap-1.5 sm:flex">
-              {LEVELS.map((level) => (
-                <Button
-                  key={level}
-                  size="sm"
-                  variant={level === "have" ? "default" : "outline"}
-                  className="h-8 px-3 pointer-coarse:h-10"
-                  disabled={busy !== null}
-                  aria-label={`${s.label}: ${LEVEL_LABEL[level]}`}
-                  onClick={() => answer(s, level)}
-                >
-                  {LEVEL_LABEL[level]}
-                </Button>
-              ))}
-            </div>
-          </li>
-        ))}
+        {all.map((s) => {
+          const done = answers[s.skill];
+          return (
+            <li
+              key={s.skill}
+              data-answered={done ? "true" : undefined}
+              className="flex min-h-11 flex-col gap-2 rounded-md bg-muted/40 p-2 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <span className="flex min-w-0 items-center gap-1.5 break-words text-sm font-medium">
+                {s.label}
+                {busy === s.skill && <Loader2 className="h-3.5 w-3.5 animate-spin text-muted-foreground" aria-hidden />}
+              </span>
+              {done ? (
+                // Same height as the buttons, so the cards below don't move.
+                <p className="flex h-8 items-center gap-1.5 text-sm text-muted-foreground pointer-coarse:h-10" role="status">
+                  <Check className="h-4 w-4 text-green-600" aria-hidden />
+                  {LEVEL_LABEL[done]}
+                </p>
+              ) : (
+                <div className="grid grid-cols-3 gap-1.5 sm:flex">
+                  {LEVELS.map((level) => (
+                    <Button
+                      key={level}
+                      size="sm"
+                      variant="outline"
+                      className="h-8 px-3 pointer-coarse:h-10"
+                      disabled={busy !== null}
+                      aria-label={`${s.label}: ${LEVEL_LABEL[level]}`}
+                      onClick={() => answer(s, level)}
+                    >
+                      {LEVEL_LABEL[level]}
+                    </Button>
+                  ))}
+                </div>
+              )}
+            </li>
+          );
+        })}
       </ul>
       {set.isError && <p className="text-xs text-destructive">Couldn't save that. Try again.</p>}
     </section>
@@ -77,6 +104,9 @@ export function SkillCards({ skills, className }: { skills: SkillOut[]; classNam
 /** The cards on a job's page: only when there's something to ask. */
 export function JobSkillCards({ savedJobId }: { savedJobId: string }) {
   const { data } = useJobSkills(savedJobId);
-  if (!data?.ask?.length) return null;
-  return <SkillCards skills={data.ask} />;
+  // Once shown, it stays (answered cards marked) instead of vanishing.
+  const [asked, setAsked] = useState(false);
+  if (!asked && data?.ask?.length) setAsked(true);
+  if (!asked) return null;
+  return <SkillCards skills={data?.ask ?? []} />;
 }

@@ -4,7 +4,7 @@
  * and each card's states. Invented jobs and bots; the API is mocked.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -68,12 +68,13 @@ const BOTS = [
   },
 ];
 
+let saved: unknown[] = SAVED;
 let pending: unknown[] = [];
 let needs: { count: number; items: unknown[] } = { count: 0, items: [] };
 let today: unknown = { headline: "Quiet day", counts: { new: 0, great: 0, filtered: 0 }, needs_you: [], top: [] };
 
 function route(path: string): unknown {
-  if (path.startsWith("/v1/saved-jobs")) return SAVED;
+  if (path.startsWith("/v1/saved-jobs")) return saved;
   if (path === "/v1/bots") return BOTS;
   if (path === "/v1/scout/tracks") return [{ id: "t1", name: "IT Support" }];
   if (path === "/v1/actions/pending") return pending;
@@ -119,6 +120,7 @@ beforeEach(() => {
   post.mockReset();
   get.mockImplementation((p: string) => Promise.resolve(route(p)));
   pending = [];
+  saved = SAVED;
   needs = { count: 0, items: [] };
   today = { headline: "Quiet day", counts: { new: 0, great: 0, filtered: 0 }, needs_you: [], top: [] };
 });
@@ -254,6 +256,91 @@ describe("Ask bar", () => {
     await user.type(screen.getByRole("combobox"), "what needs me?{Enter}");
     const link = await screen.findByRole("link", { name: /Continue/ });
     expect(link).toHaveAttribute("href", "/apply/r1");
+  });
+
+  it("Which one? chips keep what tells twin jobs apart in view", async () => {
+    const twin = (id: string, location: string) => ({
+      ...SAVED[0],
+      id: `s${id}`,
+      job_listing_id: `l${id}`,
+      job_listing: {
+        ...SAVED[0].job_listing,
+        id: `l${id}`,
+        title: "Desktop Support Technician I",
+        company: "Brightwater Health",
+        location,
+      },
+    });
+    saved = [twin("7", "Lakeview, OR"), twin("8", "Fernhill, OR")];
+    const user = userEvent.setup();
+    renderWith(<AskBar />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/saved-jobs/?"));
+    await user.type(screen.getByRole("combobox"), "apply to desktop support technician i{Enter}");
+    expect(await screen.findByText("Which one?")).toBeInTheDocument();
+    const chips = within(screen.getByRole("listbox")).getAllByRole("button");
+    expect(chips).toHaveLength(2);
+    // The full words for screen readers and on hover...
+    expect(chips[0]).toHaveAccessibleName(/^apply to Desktop Support Technician I at Brightwater Health \(/);
+    expect(chips[0]).toHaveAttribute("title", chips[0].getAttribute("aria-label"));
+    // ...and the telling part in its own span that gives way last.
+    const details = screen.getAllByTestId("chip-detail");
+    const words = details.map((d) => d.textContent ?? "");
+    expect(new Set(words).size).toBe(2);
+    expect(words.join(" ")).toMatch(/Lakeview, OR/);
+    expect(words.join(" ")).toMatch(/Fernhill, OR/);
+    for (const d of details) expect(d).toHaveClass("shrink-[0.01]");
+    for (const c of chips) expect(c).toHaveClass("max-w-full", "min-w-0");
+  });
+
+  it("Enter right after the last key keeps that key (nothing dropped)", async () => {
+    const job = SAVED[0];
+    saved = [
+      { ...job, job_listing: { ...job.job_listing, title: "Desktop Support Technician I" } },
+      {
+        ...job,
+        id: "s2",
+        job_listing_id: "l2",
+        job_listing: { ...job.job_listing, id: "l2", title: "Desktop Support Technician II" },
+      },
+    ];
+    renderWith(<AskBar />);
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/saved-jobs/?"));
+    const box = screen.getByRole("combobox") as HTMLInputElement;
+    // Typed fast: the last key lands in the box and Enter comes at once.
+    act(() => {
+      fireEvent.change(box, { target: { value: "match desktop support technician ii" } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    });
+    expect(await screen.findByLabelText("What will happen")).toHaveTextContent("Desktop Support Technician II");
+    expect(box.value).toBe("match Desktop Support Technician II at Acme Widgets");
+  });
+
+  it("phone sheet: the answer card and box fit a 393px screen", async () => {
+    needs = {
+      count: 1,
+      items: [
+        {
+          kind: "results",
+          title: "Your bot found 12 jobs to look at for IT Support Specialist near Lakeview",
+          detail: "Indeed and ZipRecruiter, with Desktop Support Technician I at Brightwater Health",
+        },
+      ],
+    };
+    const user = userEvent.setup();
+    renderWith(<PhoneAskTab tabClass="" pillClass="" />);
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    await user.type(screen.getByRole("combobox"), "what needs me?{Enter}");
+    const look = await screen.findByRole("link", { name: /Look/ });
+    const row = look.closest("li")!;
+    // The row wraps (the button drops under the words); the words wrap.
+    expect(row).toHaveClass("flex-wrap", "min-w-0");
+    const title = within(row).getByText(/Your bot found 12 jobs/);
+    expect(title).toHaveClass("break-words");
+    expect(title).not.toHaveClass("truncate");
+    expect(screen.getByLabelText("What will happen")).toHaveClass("min-w-0");
+    expect(screen.getByRole("combobox")).toHaveClass("min-w-0", "w-full");
+    // The sheet's scroll area: one column that may shrink to the screen.
+    expect(screen.getByRole("dialog").innerHTML).toContain("max-md:grid-cols-[minmax(0,1fr)]");
   });
 
   it("unknown words say Try: with commands", async () => {

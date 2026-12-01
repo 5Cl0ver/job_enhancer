@@ -1,6 +1,11 @@
 """Unit tests for resume ↔ job-description match scoring."""
 
-from app.services.match import extract_keywords, match_resume, skills_in_resume
+from app.services.match import (
+    extract_keywords,
+    is_soft,
+    match_resume,
+    skills_in_resume,
+)
 
 JOB = """We're hiring a Full-Stack Engineer. You'll build customer-facing web
 apps with React and TypeScript on the frontend and Python (FastAPI) services
@@ -47,9 +52,22 @@ def test_match_scores_coverage_and_lists_missing():
     # Redis / code reviews are in the job but not the resume.
     assert "redis" in result.missing
     assert 0 < result.score < 100
-    assert result.score == round(
-        len(result.matched) / (len(result.matched) + len(result.missing)) * 100
+    hard_matched = [k for k in result.matched if not is_soft(k)]
+    hard = hard_matched + [k for k in result.missing if not is_soft(k)]
+    assert result.score == round(len(hard_matched) / len(hard) * 100)
+
+
+def test_soft_skills_never_raise_the_score():
+    job = "Help desk role: troubleshooting, documentation and communication, SQL."
+    without = match_resume("Wrote SQL reports.", job)
+    with_soft = match_resume(
+        "Wrote SQL reports. Documentation, communication, troubleshooting.", job
     )
+    assert "documentation" in with_soft.matched  # still listed
+    assert "help desk" in without.missing
+    assert with_soft.score == without.score == 50
+    # A posting that names only soft skills has nothing to score.
+    assert match_resume("Communication.", "Great communication skills.").score == 0
 
 
 def test_no_keywords_means_zero_score_not_crash():

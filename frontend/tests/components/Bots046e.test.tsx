@@ -624,6 +624,27 @@ describe("Triage", () => {
     expect(post).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Why skip?" })).not.toBeInTheDocument();
   });
+
+  it("phone: a press on the posting link is never a swipe", async () => {
+    phone.value = true;
+    wrap(<Triage runId="r1" folderLabel="IT Support" />);
+    const card = await screen.findByTestId("swipe-card");
+    const link = within(card).getByRole("link", { name: /Open posting/ });
+    fireEvent.pointerDown(link, { clientX: 100 });
+    fireEvent.pointerMove(card, { clientX: 300 });
+    fireEvent.pointerUp(card, { clientX: 300 });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("phone: Keep / Skip are big, and the card keeps its height when titles wrap", async () => {
+    phone.value = true;
+    wrap(<Triage runId="r1" folderLabel="IT Support" />);
+    const card = await screen.findByTestId("swipe-card");
+    expect(screen.getByText(/swipe right to keep \(saves to My Jobs\), left to skip/)).toBeInTheDocument();
+    for (const name of [/Keep/, /Skip/]) expect(screen.getByRole("button", { name })).toHaveClass("h-12");
+    expect(card).toHaveClass("min-h-64");
+    expect(within(card).getByRole("heading")).toHaveClass("line-clamp-2", "min-h-[2lh]");
+  });
 });
 
 // --------------------------------------------------------------------------

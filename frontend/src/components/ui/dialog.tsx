@@ -61,7 +61,7 @@ const DialogContent = React.forwardRef<
       {/* From 768px this wrapper isn't there (`contents`): the children sit
           straight in the box's grid. On a phone it is the part that scrolls;
           the side padding leaves room for focus rings. */}
-      <div className="md:contents max-md:-mx-1 max-md:grid max-md:min-h-0 max-md:gap-[inherit] max-md:overflow-y-auto max-md:overflow-x-hidden max-md:px-1">
+      <div className="md:contents max-md:-mx-1 max-md:grid max-md:min-h-0 max-md:grid-cols-[minmax(0,1fr)] max-md:gap-[inherit] max-md:overflow-y-auto max-md:overflow-x-hidden max-md:px-1">
         {children}
       </div>
       <DialogPrimitive.Close className="absolute right-3 top-3 rounded-sm p-1 opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground pointer-coarse:p-3">

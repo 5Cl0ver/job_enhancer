@@ -6,7 +6,7 @@
  * from the score's parts, soft flags, freshness, and the other sources that
  * listed it. Skip reasons teach the bot (offers, no AI).
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Heart, X } from "lucide-react";
 import { toast } from "sonner";
 import { ScoreRing } from "@/components/bots/BotBits";
@@ -16,14 +16,12 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { useFindings, usePassFinding, useSaveFinding } from "@/hooks/useScout";
+import { useSwipe } from "@/hooks/useSwipe";
 import { freshness, siteLabel, SKIP_REASONS, whyChips } from "@/lib/bots";
 import type { FindingItem } from "@/lib/scout";
 import { cn } from "@/lib/utils";
 
-/** How far a card must travel to count as a swipe. */
-export const SWIPE_PX = 90;
-
-function JobFace({ f }: { f: FindingItem }) {
+function JobFace({ f, stack = false }: { f: FindingItem; stack?: boolean }) {
   const chips = whyChips(f);
   const fresh = freshness(f);
   return (
@@ -31,8 +29,12 @@ function JobFace({ f }: { f: FindingItem }) {
       <div className="flex items-start gap-3">
         <ScoreRing score={f.fit} />
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold leading-snug">{f.title}</h3>
-          <p className="text-sm text-muted-foreground">
+          {/* In the stack, two lines kept for the title either way, so
+              the buttons don't jump when the next title wraps. */}
+          <h3 className={cn("font-semibold leading-snug", stack && "line-clamp-2 min-h-[2lh] break-words")} title={f.title}>
+            {f.title}
+          </h3>
+          <p className={cn("text-sm text-muted-foreground", stack && "truncate")}>
             {f.company}
             {f.location ? ` · ${f.location}` : ""}
           </p>
@@ -188,32 +190,27 @@ export function Triage({ runId, folderLabel }: { runId: string; folderLabel: str
 
 type T = ReturnType<typeof useTriage>;
 
-/** The phone's card stack: the top card follows the finger. */
+/** The phone's card stack: the top card follows the finger. Swipe right
+ * keeps it (saved to My Jobs), left skips it; the Keep / Skip buttons below
+ * do the same with a tap. */
 export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
   const top = items[0];
-  const [dx, setDx] = useState(0);
   const [asking, setAsking] = useState(false);
-  const from = useRef<number | null>(null);
+  const swipe = useSwipe({
+    enabled: !asking,
+    onRight: () => t.keep(top),
+    onLeft: () => setAsking(true),
+  });
 
   useEffect(() => {
-    setDx(0);
     setAsking(false);
   }, [top?.id]);
 
-  const end = () => {
-    const moved = dx;
-    from.current = null;
-    if (moved > SWIPE_PX) t.keep(top);
-    else if (moved < -SWIPE_PX) {
-      setDx(0);
-      setAsking(true);
-    } else setDx(0);
-  };
-
+  const { dx } = swipe;
   return (
     <div className="space-y-3">
       <p className="text-center text-xs text-muted-foreground">
-        {items.length} to sort · swipe right to keep, left to skip
+        {items.length} to sort · swipe right to keep (saves to My Jobs), left to skip
       </p>
       <div className="relative">
         {items[1] && (
@@ -222,19 +219,12 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
         <article
           aria-label={top.title}
           data-testid="swipe-card"
-          className="relative touch-pan-y select-none rounded-xl border bg-card p-4 shadow-md transition-transform"
-          style={{ transform: `translateX(${dx}px) rotate(${dx / 30}deg)` }}
-          onPointerDown={(e) => {
-            from.current = e.clientX;
-          }}
-          onPointerMove={(e) => {
-            if (from.current != null) setDx(e.clientX - from.current);
-          }}
-          onPointerUp={end}
-          onPointerCancel={() => {
-            from.current = null;
-            setDx(0);
-          }}
+          className={cn(
+            "relative min-h-64 touch-pan-y select-none rounded-xl border bg-card p-4 shadow-md",
+            !swipe.dragging && "transition-transform",
+          )}
+          style={swipe.style}
+          {...swipe.handlers}
         >
           {dx > 30 && (
             <span className="absolute right-3 top-3 rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">
@@ -246,7 +236,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
               SKIP
             </span>
           )}
-          <JobFace f={top} />
+          <JobFace f={top} stack />
         </article>
       </div>
       {asking ? (
@@ -259,10 +249,14 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
         />
       ) : (
         <div className="grid grid-cols-2 gap-3">
-          <Button variant="outline" size="lg" onClick={() => setAsking(true)}>
+          <Button variant="outline" size="lg" className="h-12 pointer-coarse:h-12" onClick={() => setAsking(true)}>
             <X aria-hidden /> Skip
           </Button>
-          <Button size="lg" onClick={() => t.keep(top)}>
+          <Button
+            size="lg"
+            className="h-12 pointer-coarse:h-12"
+            onClick={() => t.keep(top)}
+          >
             <Heart aria-hidden /> Keep
           </Button>
         </div>

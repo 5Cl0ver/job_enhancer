@@ -319,22 +319,29 @@ def mentions(text: str, term: str) -> bool:
     return _contains(text, term)
 
 
+def is_soft(term: str) -> bool:
+    """A general strength ("communication", "documentation"), not a hard skill."""
+    return term.lower() in _SOFT
+
+
 @dataclass
 class MatchResult:
-    score: int  # 0-100 (% of the job's keywords covered by the resume)
+    score: int  # 0-100 (% of the job's hard skills covered by the resume)
     matched: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
 
 
 def match_resume(resume_text: str, description: str) -> MatchResult:
-    """Which of the job's keywords does the resume cover?"""
+    """Which of the job's keywords does the resume cover?
+
+    ``matched`` and ``missing`` list every keyword, soft ones too (a user may
+    still list "communication"), but the score counts only hard skills: saying
+    "communication" never raises the match."""
     keywords = extract_keywords(description)
     if not keywords:
         return MatchResult(score=0)
     matched = [k for k in keywords if _contains(resume_text, k)]
     missing = [k for k in keywords if k not in matched]
-    return MatchResult(
-        score=round(len(matched) / len(keywords) * 100),
-        matched=matched,
-        missing=missing,
-    )
+    hard = [k for k in keywords if not is_soft(k)]
+    score = round(sum(1 for k in hard if k in matched) / len(hard) * 100) if hard else 0
+    return MatchResult(score=score, matched=matched, missing=missing)

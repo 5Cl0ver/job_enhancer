@@ -2,7 +2,8 @@
  * Claude Scout → Results: every job Scout found, in one place. Grouped Best /
  * Possible / Long shots against each run's own bar (the app works the groups
  * out, so phone and computer match), filtered by run, resume type and what
- * the user did with it. Each job opens, saves to My Jobs, or is passed on.
+ * the user did with it. Each job opens, is kept (saved to My Jobs) or skipped; on a phone a new
+ * job swipes right to keep, left to skip.
  */
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
@@ -25,6 +26,8 @@ import {
   useSaveFinding,
   useTracks,
 } from "@/hooks/useScout";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { useSwipe } from "@/hooks/useSwipe";
 import {
   BAND_HINT,
   BAND_LABEL,
@@ -37,6 +40,7 @@ import {
   STATUS_LABEL,
   STATUSES,
 } from "@/lib/scout";
+import { cn } from "@/lib/utils";
 
 const ALL = "all";
 const PAGE = 100;
@@ -81,6 +85,7 @@ export function ScoutResults() {
   const { data: tracks } = useTracks();
   const { data, isLoading, isError } = useFindings(filters, limit);
   const [showLong, setShowLong] = useState(false);
+  const phone = useIsPhone();
   const counts = data?.counts;
   const oneRun = filters.run && filters.run !== "last";
   const runName = oneRun ? data?.items[0]?.run_name : null;
@@ -166,6 +171,11 @@ export function ScoutResults() {
         </p>
       )}
 
+      {phone && data?.items.some((f) => f.status === "new") && (
+        <p className="text-xs text-muted-foreground">
+          Swipe a job right to keep it (saves to My Jobs), left to skip.
+        </p>
+      )}
       {data &&
         data.items.length > 0 &&
         (filters.sort === "newest" ? (
@@ -252,7 +262,7 @@ function FindingList({
   showRun: boolean;
 }) {
   return (
-    <ul className="divide-y rounded-lg border bg-card">
+    <ul className="divide-y overflow-hidden rounded-lg border bg-card">
       {items.map((f) => (
         <FindingCard key={f.id} finding={f} showRun={showRun} />
       ))}
@@ -261,7 +271,9 @@ function FindingList({
 }
 
 const linkClass =
-  "inline-flex items-center gap-1 text-sm text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11";
+  "inline-flex items-center gap-1 text-sm text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11 max-md:min-h-11";
+/** A phone gets finger-sized buttons (44px) even with a mouse. */
+const big = "pointer-coarse:min-h-11 max-md:h-11 max-md:px-5 max-md:text-sm";
 
 export function FindingCard({
   finding: f,
@@ -272,6 +284,7 @@ export function FindingCard({
 }) {
   const save = useSaveFinding();
   const pass = usePassFinding();
+  const phone = useIsPhone();
   const facts = findingFacts(f);
   const title = f.title || "Untitled job (open it to see)";
   const passOrUndo = (undo: boolean) =>
@@ -281,9 +294,40 @@ export function FindingCard({
         onError: (e) => toast.error(errorText(e, "Couldn't change that job.")),
       },
     );
+  const keep = (anyway = false) =>
+    save.mutate(
+      anyway ? { findingId: f.id, anyway: true } : { findingId: f.id },
+      {
+        onSuccess: (r) =>
+          toast.success(
+            r.already
+              ? "That job was already in My Jobs."
+              : anyway
+                ? `Saved to My Jobs › ${r.folder.name}. The full posting is added when you open it.`
+                : `Saved to My Jobs › ${r.folder.name}`,
+          ),
+        onError: (e) => toast.error(errorText(e, "Couldn't save that job.")),
+      },
+    );
+  const canKeep = f.status === "new" && (f.can_save || f.can_save_anyway);
+  // On a phone a new job swipes: right keeps it, left skips it.
+  const swipe = useSwipe({
+    enabled: phone && f.status === "new" && !save.isPending && !pass.isPending,
+    onRight: canKeep ? () => keep(!f.can_save) : undefined,
+    onLeft: () => passOrUndo(false),
+  });
 
   return (
-    <li className="space-y-1.5 p-3 sm:p-4">
+    <li
+      data-testid="finding-card"
+      className={cn(
+        "space-y-1.5 bg-card p-3 sm:p-4",
+        phone && f.status === "new" && "touch-pan-y select-none",
+        !swipe.dragging && "transition-transform",
+      )}
+      style={swipe.style}
+      {...swipe.handlers}
+    >
       <div className="flex items-start gap-3">
         <Badge
           variant={f.band === "long_shot" ? "secondary" : "default"}
@@ -337,51 +381,24 @@ export function FindingCard({
         {f.status === "new" && f.can_save && (
           <Button
             size="sm"
-            className="gap-1.5 pointer-coarse:min-h-11"
+            className={cn("gap-1.5", big)}
+            title="Keep it: saved to My Jobs"
             disabled={save.isPending}
-            onClick={() =>
-              save.mutate(
-                { findingId: f.id },
-                {
-                  onSuccess: (r) =>
-                    toast.success(
-                      r.already
-                        ? "That job was already in My Jobs."
-                        : `Saved to My Jobs › ${r.folder.name}`,
-                    ),
-                  onError: (e) =>
-                    toast.error(errorText(e, "Couldn't save that job.")),
-                },
-              )
-            }
+            onClick={() => keep()}
           >
             {save.isPending && (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
             )}
-            Save to My Jobs
+            Keep
           </Button>
         )}
         {f.status === "new" && !f.can_save && f.can_save_anyway && (
           <Button
             size="sm"
             variant="outline"
-            className="gap-1.5 pointer-coarse:min-h-11"
+            className={cn("gap-1.5", big)}
             disabled={save.isPending}
-            onClick={() =>
-              save.mutate(
-                { findingId: f.id, anyway: true },
-                {
-                  onSuccess: (r) =>
-                    toast.success(
-                      r.already
-                        ? "That job was already in My Jobs."
-                        : `Saved to My Jobs › ${r.folder.name}. The full posting is added when you open it.`,
-                    ),
-                  onError: (e) =>
-                    toast.error(errorText(e, "Couldn't save that job.")),
-                },
-              )
-            }
+            onClick={() => keep(true)}
           >
             {save.isPending && (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -403,23 +420,23 @@ export function FindingCard({
         {f.status === "new" && (
           <Button
             size="sm"
-            variant="ghost"
-            className="pointer-coarse:min-h-11"
+            variant="outline"
+            className={big}
             disabled={pass.isPending}
             onClick={() => passOrUndo(false)}
           >
-            Pass
+            Skip
           </Button>
         )}
         {f.status === "passed" && (
           <Button
             size="sm"
             variant="outline"
-            className="pointer-coarse:min-h-11"
+            className={big}
             disabled={pass.isPending}
             onClick={() => passOrUndo(true)}
           >
-            Undo pass
+            Undo skip
           </Button>
         )}
       </div>

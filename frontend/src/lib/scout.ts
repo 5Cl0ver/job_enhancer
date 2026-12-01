@@ -509,7 +509,7 @@ export const BAND_HINT: Record<Band, string> = {
 export const STATUS_LABEL: Record<FindingStatus, string> = {
   new: "New",
   saved: "Saved",
-  passed: "Passed",
+  passed: "Skipped",
   hidden: "Hidden",
 };
 

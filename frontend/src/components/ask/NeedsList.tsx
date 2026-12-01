@@ -52,17 +52,22 @@ export function NeedsList({
     return quiet ? null : <p className="text-sm text-muted-foreground">Nothing needs you right now.</p>;
   }
   return (
-    <ul className="space-y-2" aria-label="Needs you">
+    <ul className="min-w-0 space-y-2" aria-label="Needs you">
       {items.map((item, i) => {
         const link = needsLink(item);
         return (
-          <li key={`${item.kind}-${item.run_id ?? item.site ?? i}`} className="flex items-center gap-3 rounded-lg border bg-card p-3">
-            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
-            <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium">{item.title}</p>
-              <p className="truncate text-xs text-muted-foreground">{item.detail}</p>
+          // On a narrow phone the button drops under the words instead of
+          // pushing past the edge; the words wrap, never cut.
+          <li
+            key={`${item.kind}-${item.run_id ?? item.site ?? i}`}
+            className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3"
+          >
+            <AlertTriangle className="h-4 w-4 shrink-0 self-start text-amber-500" aria-hidden />
+            <div className="min-w-0 flex-1 basis-40">
+              <p className="break-words text-sm font-medium">{item.title}</p>
+              <p className="break-words text-xs text-muted-foreground">{item.detail}</p>
             </div>
-            <Button asChild size="sm" variant="outline" className="shrink-0 gap-1 pointer-coarse:h-11">
+            <Button asChild size="sm" variant="outline" className="ml-auto shrink-0 gap-1 pointer-coarse:h-11">
               <Link to={link.to} onClick={onGo}>
                 {link.label} <ChevronRight className="h-3.5 w-3.5" aria-hidden />
               </Link>

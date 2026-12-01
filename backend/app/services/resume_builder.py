@@ -41,7 +41,15 @@ from typing import Protocol
 
 from app.services import match
 from app.services.apply_resume import check_layout, plain
-from app.services.resume_blocks import ENTRIES, Piece, assemble, ordered, tags_for
+from app.services.resume_blocks import (
+    ENTRIES,
+    Piece,
+    assemble,
+    is_skills_line,
+    ordered,
+    section_type,
+    tags_for,
+)
 from app.services.resume_pdf import (
     _label_row,
     _split_header,
@@ -65,6 +73,8 @@ KEEP_ONE_FOR = 3
 MAX_SHOWN_SKILLS = 4
 _WORD = re.compile(r"[a-z][a-z0-9+#]*(?:[.-][a-z0-9+#]+)*")
 _ITEM_SPLIT = re.compile(r",(?![^()]*\))")
+#: How a skills row may separate its items, most common first.
+_SEPS = (",", ";", "|", "•", "·")
 _TITLE_STOP = frozenset(
     {"senior", "junior", "lead", "level", "with", "from", "remote", "hybrid", "team"}
 )
@@ -145,19 +155,57 @@ class Built:
 # --------------------------------------------------------------------------- #
 # The no-invention check
 # --------------------------------------------------------------------------- #
-def _items(items: str) -> list[str]:
-    """A row's items: split at commas, never inside brackets."""
-    return [i.strip() for i in _ITEM_SPLIT.split(items) if i.strip()]
+def _items(items: str, sep: str = ",") -> list[str]:
+    """A row's items: split at ``sep`` (commas never inside brackets), with a
+    sentence's closing period left off."""
+    parts = _ITEM_SPLIT.split(items) if sep == "," else items.split(sep)
+    return [i.strip().rstrip(".").strip() for i in parts if i.strip(" .")]
+
+
+def _row_parts(text: str) -> tuple[str, str, str] | None:
+    """(label, items, separator) of a skills row's text: "**Tools:** a, b",
+    "Skills: a, b" or an unlabeled "a, b" (label ""). None when empty."""
+    if (row := _label_row(text)) or (row := is_skills_line(text)):
+        label, items = row
+    else:
+        label, items = "", text.strip()
+    if not items.strip(" ."):
+        return None
+    return label, items, next((c for c in _SEPS if c in items), ",")
+
+
+def _row_items(text: str) -> list[str]:
+    row = _row_parts(text)
+    return _items(row[1], row[2]) if row else []
 
 
 def _row_key(line: str) -> tuple[str, str, tuple[str, ...]] | None:
     """(prefix, label, sorted items) of a skills row line, else None."""
     prefix = "- " if line.startswith("- ") else ""
-    row = _label_row(line[len(prefix) :])
+    row = _row_parts(line[len(prefix) :])
     if row is None:
         return None
-    label, items = row
-    return prefix, label, tuple(sorted(Counter(_items(items)).elements()))
+    label, items, sep = row
+    return prefix, label, tuple(sorted(Counter(_items(items, sep)).elements()))
+
+
+def is_row(p: PieceIn) -> bool:
+    """A piece that is one of the user's skills rows: read as one, or (pieces
+    read before such rows were known) a line of a skills section, or a
+    "Skills: a, b" line anywhere."""
+    if p.kind == "skills_row":
+        return True
+    if p.kind not in ("line", "bullet"):
+        return False
+    return section_type(p.section) == "skills" or bool(is_skills_line(p.text))
+
+
+def _grown(text: str, extra: Sequence[str]) -> str:
+    """A row's text with ``extra`` items added at the end, the row's way."""
+    row = _row_parts(text)
+    sep = row[2] if row else ","
+    joint = f"{sep} " if sep in (",", ";") else f" {sep} "
+    return f"{text.rstrip().rstrip('.')}{joint}{joint.join(extra)}"
 
 
 def _have_names(have: Iterable[str]) -> dict[str, str]:
@@ -223,7 +271,7 @@ def check_no_invention(
         lines.add(line)
         if p.section:
             lines.add(f"## {p.section}")
-        if p.kind == "skills_row" and (key := _row_key(line)):
+        if is_row(p) and (key := _row_key(line)):
             rows.add(key)
         if p.locked:
             facts.append(line)
@@ -386,16 +434,20 @@ def _add_have(
         (left_out if k in off else wanted).append((k, written))
     if not wanted:
         return [], left_out
-    rows = [
-        p
-        for p in final
-        if p.kind == "skills_row" and on[p.text_hash] and _label_row(p.text)
-    ]
+    rows = [p for p in final if is_row(p) and on[p.text_hash] and _row_items(p.text)]
     if not rows:
         return None, left_out
-    target = max(rows, key=lambda p: (len(hits.get(p.text_hash, [])), -final.index(p)))
-    label, items = _label_row(target.text)  # type: ignore[misc]
-    grown = f"**{label}:** {items}, {', '.join(w for _, w in wanted)}"
+
+    def fit(p: PieceIn) -> tuple:
+        """A real list over one-skill lines; of the lists, the one showing the
+        most of the posting's skills (then the first); of one-skill lines,
+        the last (the list grows at its end)."""
+        i, many = final.index(p), len(_row_items(p.text)) > 1
+        shows = len(hits.get(p.text_hash, [])) if many else 0
+        return many, shows, -i if many else i
+
+    target = max(rows, key=fit)
+    grown = _grown(texts.get(target.text_hash, target.text), [w for _, w in wanted])
     texts[target.text_hash] = _reorder_row(
         grown, [*before.matched, *(k for k, _ in wanted)]
     )
@@ -431,7 +483,7 @@ def build(
     hits: dict[str, list[str]] = {}
     score: dict[str, float] = {}
     for p in pieces:
-        if p.kind in CHOOSABLE or p.kind == "skills_row":
+        if p.kind in CHOOSABLE or is_row(p):
             hits[p.text_hash] = _hits(p, matched)
             overlap = len(words & set(_WORD.findall(p.text.lower())))
             score[p.text_hash] = 10 * len(hits[p.text_hash]) + 3 * overlap
@@ -530,11 +582,7 @@ def build(
         for i, p in zip(idx, ps, strict=True):
             final[i] = p
 
-    texts = {
-        p.text_hash: _reorder_row(p.text, matched)
-        for p in final
-        if p.kind == "skills_row"
-    }
+    texts = {p.text_hash: _reorder_row(p.text, matched) for p in final if is_row(p)}
     added, left_out = _add_have(final, on, texts, hits, before, posting, have, choices)
     if added is None:
         added = []

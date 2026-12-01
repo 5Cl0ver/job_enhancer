@@ -68,6 +68,14 @@ _PLAIN_LABEL = re.compile(r"^([A-Za-z][^:]{0,40}):\s+(\S.*)$")
 # A short ALL-CAPS line after the first heading: a heading the reader doesn't
 # know by name ("AWARDS & HONORS").
 _CAPS_HEADING = re.compile(r"^[A-Z][A-Z &/,'-]{2,39}$")
+# "Skills: Python, SQL" / "Technical Skills: …": a skills row written on one
+# line, with or without a list mark, anywhere in the résumé.
+_SKILLS_LINE = re.compile(
+    r"^(?:[-*•]\s+)?((?:technical |core |key |hard |soft |it )?skills"
+    r"(?:\s*(?:&|and)\s*(?:tools|technologies|abilities))?|technologies|"
+    r"technical proficienc(?:y|ies)|(?:core |key )?competencies)\s*:\s*(\S.*)$",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -103,7 +111,13 @@ def _norm(text: str) -> str:
     return " ".join(_strip_md(text).split()).lower()
 
 
-def _section_type(name: str) -> str:
+def is_skills_line(text: str) -> tuple[str, str] | None:
+    """("Skills", "Python, SQL") for a plain "Skills: Python, SQL" line."""
+    m = _SKILLS_LINE.match(_strip_md(text).strip())
+    return (m.group(1).strip(), m.group(2).strip()) if m else None
+
+
+def section_type(name: str) -> str:
     """What a section holds, from its heading."""
     n = name.upper()
     if re.search(r"EDUCATION|ACADEMIC", n):
@@ -176,7 +190,7 @@ def _from_markdown(text: str) -> list[Piece]:
                 flush_header()
                 in_header = False
             section = _strip_md(s[3:]).strip().upper()[:80]
-            stype, parent = _section_type(section), None
+            stype, parent = section_type(section), None
             continue
         if in_header:
             header.append(s)
@@ -199,7 +213,7 @@ def _from_markdown(text: str) -> list[Piece]:
                 locked=stype == "education",
                 **kw,
             )
-        elif _label_row(s):
+        elif _label_row(s) or (is_skills_line(s) and not _LIST.match(s)):
             b.add("skills_row", s, **kw)
         elif _split_header(s) and stype not in ("summary", "skills"):
             kind = {"education": "education", "certs": "cert", "projects": "project"}
@@ -252,7 +266,15 @@ def _plain_sections(text: str) -> list[tuple[str, str, list[str]]]:
             after_top and _CAPS_HEADING.fullmatch(line)
         ):
             name = line.rstrip(":").strip().upper()[:80]
-            out.append((name, _section_type(name), []))
+            out.append((name, section_type(name), []))
+            continue
+        if is_skills_line(line) and out[-1][1] != "skills":
+            # "Skills: Python, SQL" between other lines: a skills row, then
+            # back to the section it sat in.
+            name, kind, _ = out[-1]
+            out.append(("SKILLS", "skills", [line]))
+            if kind != "top":
+                out.append((name, kind, []))
             continue
         out[-1][2].append(line)
     return out
@@ -400,6 +422,8 @@ def _from_plain(text: str, history: dict | None) -> list[Piece]:
             elif stype == "skills":
                 m = _PLAIN_LABEL.match(text_)
                 row = f"**{m.group(1).strip()}:** {m.group(2).strip()}" if m else text_
+                if not m and (sk := is_skills_line(line)):
+                    row = f"**{sk[0]}:** {sk[1]}"
                 b.add("skills_row", row, section=section, prefix=prefix)
             else:
                 b.add(
@@ -445,6 +469,47 @@ def read_pieces(text: str, history: dict | None = None) -> list[Piece]:
         if p.kind in TAGGABLE:
             p.tags = tags_for(p.text)
     return pieces
+
+
+def _loose(text: str) -> str:
+    return " ".join(re.sub(r"[^\w]+", " ", _strip_md(text).lower()).split())
+
+
+def descriptions_for(
+    work: Sequence[dict], text: str, history: dict | None = None
+) -> list[str]:
+    """For each job in ``work`` (title, company), its bullets in the résumé
+    ``text`` as one "What you did" text ("• one\n• two"), or "" when the
+    résumé has no job naming that title and company. Only the résumé's own
+    lines; nothing written."""
+    pieces = read_pieces(text, history)
+    roles: list[tuple[str, list[str]]] = []
+    for p in pieces:
+        if p.kind == "role":
+            bullets = [
+                q.text
+                for q in pieces
+                if q.role_ref == p.text_hash and q.kind in ("bullet", "line")
+            ]
+            roles.append((_loose(p.text), bullets))
+    out: list[str] = []
+    for job in work:
+        names = [_loose(str(job.get(k) or "")) for k in ("title", "company")]
+        names = [n for n in names if n]
+        found = next(
+            (b for role, b in roles if names and all(n in role for n in names)),
+            [],
+        )
+        lines: list[str] = []
+        size = 0
+        for b in found:
+            line = f"• {_strip_md(b).strip()}"
+            if size + len(line) + 1 > resume_reader.MAX_DESCRIPTION:
+                break
+            lines.append(line)
+            size += len(line) + 1
+        out.append("\n".join(lines))
+    return out
 
 
 # --------------------------------------------------------------------------- #

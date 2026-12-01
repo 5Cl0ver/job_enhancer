@@ -240,7 +240,7 @@ export function AskPreview({ command, onDone }: { command: Command; onDone: () =
   return (
     <section
       aria-label="What will happen"
-      className="space-y-3 rounded-xl border bg-card p-3 shadow-sm"
+      className="min-w-0 space-y-3 break-words rounded-xl border bg-card p-3 shadow-sm"
     >
       <p className="text-sm">{previewText(command)}</p>
       {body}

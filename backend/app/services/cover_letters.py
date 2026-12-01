@@ -405,9 +405,20 @@ def _name(p: ApplicationProfile | None) -> str:
     return re.sub(r"\s+", " ", name).strip()[:120]
 
 
+def _signer(p: ApplicationProfile | None) -> str:
+    """The name the user goes by: their preferred first (and last) name when
+    the profile has one, else the legal one."""
+    if p is None:
+        return ""
+    first = (p.preferred_name or "").strip() or p.first_name
+    last = (p.preferred_last_name or "").strip() or p.last_name
+    name = " ".join(x for x in [first, last] if x)
+    return re.sub(r"\s+", " ", name).strip()[:120]
+
+
 async def signer_name(db: AsyncSession, user_id: uuid.UUID) -> str:
-    """The name a letter is signed with: the profile's first and last name."""
-    return _name(await _profile(db, user_id))
+    """The name a letter is signed with: the one the user goes by."""
+    return _signer(await _profile(db, user_id))
 
 
 async def file_name(db: AsyncSession, user_id: uuid.UUID) -> str:
