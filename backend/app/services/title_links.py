@@ -18,8 +18,9 @@ import logging
 import uuid
 from collections.abc import Sequence
 
-from sqlalchemy import or_, select
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy import func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -39,13 +40,13 @@ HARVEST_FINDINGS = 200
 KEEP_COUNTED = 1
 APPLY_COUNTED = 3
 NOTHING_TO_LINK = 4
-_FALLBACK_KEY = b"job-enhancer-title-links"
 
 
-def _secret() -> bytes:
-    """The sketch's hash key: a server secret when one is set."""
-    raw = settings.notify_secret or settings.mail_enc_key
-    return raw.encode() if raw else _FALLBACK_KEY
+def _secret() -> bytes | None:
+    """The sketch's hash key (``TITLE_LINKS_KEY``, its own secret); None
+    when it isn't set: then nothing is counted."""
+    raw = settings.title_links_key.strip()
+    return raw.encode() if raw else None
 
 
 def field_of(criteria: dict | None) -> str:
@@ -116,46 +117,72 @@ async def learned(
 
 
 async def _count(
-    db: AsyncSession, field: str, pair: tuple[str, str], user_id, keeps: int, applies
+    db: AsyncSession,
+    secret: bytes,
+    field: str,
+    pair: tuple[str, str],
+    user_id,
+    keeps: int,
+    applies: int,
 ) -> None:
-    bit = tl.user_bit(_secret(), str(user_id), field, *pair)
-    for _ in range(2):  # a new pair another user made at the same time: retry
-        row = await db.scalar(
-            select(TitleLink).where(
-                TitleLink.field == field,
-                TitleLink.title_a == pair[0],
-                TitleLink.title_b == pair[1],
-            )
-        )
-        if row is not None:
-            row.keeps += keeps
-            row.applies += applies
-            row.people_sketch = int(row.people_sketch or 0) | bit
-            return
-        try:
-            async with db.begin_nested():
-                db.add(
-                    TitleLink(
-                        id=uuid.uuid4(),
-                        field=field,
-                        title_a=pair[0],
-                        title_b=pair[1],
-                        keeps=keeps,
-                        applies=applies,
-                        people_sketch=bit,
-                    )
-                )
-            return
-        except IntegrityError:
-            continue
+    """One statement: a new pair is inserted, a known one gets the counts
+    added and the person's bit OR'ed in — two people at once never lose a
+    count (Postgres ON CONFLICT; SQLite has the same clause for tests)."""
+    bit = tl.user_bit(secret, str(user_id), field, *pair)
+    dialect = db.get_bind().dialect.name
+    insert = pg_insert if dialect == "postgresql" else sqlite_insert
+    stmt = insert(TitleLink).values(
+        id=uuid.uuid4(),
+        field=field,
+        title_a=pair[0],
+        title_b=pair[1],
+        keeps=keeps,
+        applies=applies,
+        people_sketch=bit,
+    )
+    stmt = stmt.on_conflict_do_update(
+        index_elements=[TitleLink.field, TitleLink.title_a, TitleLink.title_b],
+        set_={
+            "keeps": TitleLink.keeps + stmt.excluded.keeps,
+            "applies": TitleLink.applies + stmt.excluded.applies,
+            "people_sketch": TitleLink.people_sketch.op("|")(
+                stmt.excluded.people_sketch
+            ),
+            "updated_at": func.now(),
+        },
+    )
+    await db.execute(stmt)
+
+
+async def _claim(db: AsyncSession, finding_id, old: int, new: int) -> bool:
+    """Move one find from ``old`` to ``new`` only if no one else did first:
+    the find whose state really changed is the one that counts."""
+    result = await db.execute(
+        update(ScoutFinding)
+        .where(ScoutFinding.id == finding_id, ScoutFinding.linked == old)
+        .values(linked=new)
+        .execution_options(synchronize_session=False)
+    )
+    return result.rowcount == 1
 
 
 async def harvest(db: AsyncSession, user_id: uuid.UUID) -> int:
     """Count the user's newly kept and applied search finds into the shared
-    title links, once per job. Returns how many links were counted."""
+    title links, once per job. Off (counts nothing) without
+    ``TITLE_LINKS_KEY``. Returns how many links were counted."""
+    secret = _secret()
+    if secret is None:
+        return 0
     rows = (
         await db.execute(
-            select(ScoutFinding, ScoutRun.criteria, SavedJob.applied_at)
+            select(
+                ScoutFinding.id,
+                ScoutFinding.title,
+                ScoutFinding.search_title,
+                ScoutFinding.linked,
+                ScoutRun.criteria,
+                SavedJob.applied_at,
+            )
             .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
             .join(SavedJob, SavedJob.id == ScoutFinding.saved_job_id)
             .where(
@@ -168,20 +195,21 @@ async def harvest(db: AsyncSession, user_id: uuid.UUID) -> int:
         )
     ).all()
     counted = 0
-    for finding, criteria, applied_at in rows:
-        if finding.linked == KEEP_COUNTED and applied_at is None:
+    for fid, title, search_title, linked, criteria, applied_at in rows:
+        if linked == KEEP_COUNTED and applied_at is None:
             continue
-        searched = tl.searched_title(
-            finding.title, _run_titles(criteria), finding.search_title
-        )
-        pair = tl.link_pair(searched, finding.title)
+        searched = tl.searched_title(title, _run_titles(criteria), search_title)
+        pair = tl.link_pair(searched, title)
         if pair is None:
-            finding.linked = NOTHING_TO_LINK
+            await _claim(db, fid, linked, NOTHING_TO_LINK)
             continue
-        keeps = int(finding.linked == 0)
         applies = int(applied_at is not None)
-        await _count(db, field_of(criteria), pair, user_id, keeps, applies)
-        finding.linked = APPLY_COUNTED if applies else KEEP_COUNTED
+        if not await _claim(
+            db, fid, linked, APPLY_COUNTED if applies else KEEP_COUNTED
+        ):
+            continue  # another harvest counted it
+        keeps = int(linked == 0)
+        await _count(db, secret, field_of(criteria), pair, user_id, keeps, applies)
         counted += 1
     await db.flush()
     if counted:

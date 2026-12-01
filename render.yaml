@@ -55,5 +55,10 @@ services:
         sync: false # e.g. mailto:you@your-domain
       - key: APP_PUBLIC_URL
         sync: false # the app's address for links (default: first allowed origin)
+      # Shared title links (spec 049 G): keys the anonymous people sketch.
+      # Generated once by Render; never change it (people would count twice).
+      # Blank = shared title links are off.
+      - key: TITLE_LINKS_KEY
+        generateValue: true
       - key: DEBUG
         value: "false"

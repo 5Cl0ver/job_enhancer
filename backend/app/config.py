@@ -85,6 +85,11 @@ class Settings(BaseSettings):
     vapid_subject: str = ""
     app_public_url: str = ""
 
+    # Shared title links (spec 049 G): the key for the anonymous "how many
+    # people" sketch (any long random string, set once, never changed). Empty
+    # = keeps and applies are not counted into shared title links at all.
+    title_links_key: str = ""
+
     # Server
     debug: bool = False
     # Comma-separated origins in .env (e.g. "http://localhost:5173,http://x.com").

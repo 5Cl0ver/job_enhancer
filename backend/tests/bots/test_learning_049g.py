@@ -24,6 +24,12 @@ from tests.test_migration_email_sync import _alembic, _ok
 TITLES = ["IT Support Specialist", "Help Desk Analyst", "Desktop Support Technician"]
 
 
+@pytest.fixture(autouse=True)
+def _links_key(monkeypatch):
+    """A dummy key: shared title links are on in these tests."""
+    monkeypatch.setattr(title_links.settings, "title_links_key", "test-only-key")
+
+
 # --------------------------------------------------------------------------- #
 # Pure: credit, order, nudge
 # --------------------------------------------------------------------------- #
@@ -127,6 +133,33 @@ def test_clean_title_and_pairs():
         "help desk analyst",
     )
     assert tl.display("it support specialist") == "IT Support Specialist"
+
+
+@pytest.mark.parametrize(
+    ("title", "clean"),
+    [
+        ("Software Engineer at Northwind Labs", "software engineer"),
+        ("Software Engineer @ Northwind", "software engineer"),
+        ("Registered Nurse for Maplecrest Clinic", "registered nurse"),
+        ("Welder in Maplecrest", "welder"),
+        ("Help Desk Analyst- Remote", "help desk analyst"),
+    ],
+)
+def test_clean_title_cuts_company_and_place(title, clean):
+    assert tl.clean_title(title) == clean
+
+
+def test_only_job_title_words_are_ever_linked():
+    # Cut at " at ": the company never reaches the pair.
+    assert tl.link_pair("Software Developer", "Software Engineer at Stripe") == (
+        "software developer",
+        "software engineer",
+    )
+    # A hospital and a place written into the title: not stored at all.
+    assert tl.link_pair("Registered Nurse", "RN Mercy Hospital Austin TX") is None
+    assert tl.link_pair("Jordan Avery", "Help Desk Analyst") is None
+    assert tl.known_title("it support specialist")
+    assert not tl.known_title("help desk analyst northwind")
 
 
 def test_sketch_counts_people_not_keeps():
@@ -314,6 +347,65 @@ async def test_links_are_counted_once_and_anonymous(
     }
     text = " ".join(str(getattr(link, c)) for c in cols)
     assert str(test_user.id) not in text and test_user.email not in text
+
+
+async def _kept_find(client, db_session, engine, track):  # noqa: F811
+    bot = (await client.post("/v1/bots", json=body(track, titles=TITLES[:1]))).json()
+    run_id = await _run(
+        client, engine, bot["id"], [item("remotive", 1, title="Help Desk Analyst")]
+    )
+    db_session.expunge_all()
+    found = (await client.get(f"/v1/scout/findings?run={run_id}&status=new")).json()
+    fid = found["items"][0]["id"]
+    assert (
+        await client.post(f"/v1/scout/findings/{fid}/save", json={})
+    ).status_code == 200
+    return uuid.UUID(fid)
+
+
+@pytest.mark.asyncio
+async def test_no_key_counts_nothing(
+    client,
+    db_session,
+    engine,
+    track,  # noqa: F811
+    test_user,
+    monkeypatch,
+):
+    monkeypatch.setattr(title_links.settings, "title_links_key", "")
+    fid = await _kept_find(client, db_session, engine, track)
+    assert await title_links.harvest(db_session, test_user.id) == 0
+    assert (await db_session.scalars(select(TitleLink))).all() == []
+    finding = await db_session.get(ScoutFinding, fid)
+    assert finding.linked == 0  # counted later, once a key is set
+
+
+@pytest.mark.asyncio
+async def test_a_find_is_claimed_once_and_counts_add_up(
+    client,
+    db_session,
+    engine,
+    track,  # noqa: F811
+    test_user,
+):
+    fid = await _kept_find(client, db_session, engine, track)
+    # Two harvests racing: only the one whose claim changed the row counts.
+    assert await title_links._claim(db_session, fid, 0, title_links.KEEP_COUNTED)
+    assert not await title_links._claim(db_session, fid, 0, title_links.KEEP_COUNTED)
+    assert await title_links.harvest(db_session, test_user.id) == 0
+
+    # The upsert adds counts and ORs people in, in one statement.
+    pair = ("it support specialist", "help desk analyst")
+    for person, keeps, applies in (("p1", 1, 0), ("p2", 1, 1), ("p1", 0, 1)):
+        await title_links._count(db_session, b"k", "", pair, person, keeps, applies)
+    await db_session.flush()
+    row = (await db_session.scalars(select(TitleLink))).one()
+    await db_session.refresh(row)
+    assert (row.keeps, row.applies) == (2, 2)
+    assert 1 <= tl.people(row.people_sketch) <= 2
+    assert row.people_sketch == tl.user_bit(b"k", "p1", "", *pair) | tl.user_bit(
+        b"k", "p2", "", *pair
+    )
 
 
 # --------------------------------------------------------------------------- #

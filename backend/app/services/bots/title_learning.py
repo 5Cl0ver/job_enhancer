@@ -28,9 +28,12 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from functools import cache
+from pathlib import Path
 
 from rapidfuzz import fuzz
 
@@ -55,7 +58,40 @@ SKETCH_BITS = 62
 # Kept in a run's snapshot: companies with keeps, most first.
 MAX_COMPANIES = 50
 
-_CUT = re.compile(r"\s(?:-|–|—|\||/)\s|[(\[,:]")
+# Where a title's own words end: " - Remote", "(Austin)", ", TX", " at Acme",
+# "@ Acme", " for Acme", " in Austin", "Engineer- Remote".
+_CUT = re.compile(
+    r"\s(?:-|–|—|\||/)\s|[-–—]\s|[(\[,:@]|\s(?:at|for|in)\s",
+    re.IGNORECASE,
+)
+# Small words a title may hold between its job words.
+_JOINERS = frozenset({"of", "and", "the", "to", "a", "an", "on", "with", "or"})
+
+
+@cache
+def _vocabulary() -> frozenset[str]:
+    """Every word a shared title link may hold: the title rules' role, level
+    and field-phrase words plus ``title_words.json``."""
+    data = json.loads((Path(__file__).with_name("title_words.json")).read_text("utf-8"))
+    phrases = {w for ps in titles_mod._PHRASES.values() for p in ps for w in p.split()}
+    return frozenset(
+        {fold(w) for w in data["words"]}
+        | set(titles_mod.ROLE_WORDS)
+        | set(titles_mod._PHRASES)
+        | phrases
+        | _JOINERS
+        | _LEVEL_NOISE
+    )
+
+
+def known_title(title_key: str) -> bool:
+    """Is every word of a cleaned title a job-title word? Anything else (a
+    company, place or person word) keeps the title out of shared links."""
+    words = title_key.split()
+    vocab = _vocabulary()
+    return bool(words) and all(w in vocab for w in words)
+
+
 _LEVEL_NOISE = frozenset(
     {
         "i",
@@ -334,10 +370,11 @@ class Link:
 
 
 def link_pair(searched: str | None, job_title: str) -> tuple[str, str] | None:
-    """(title_a, title_b) as stored, or None when they're the same title (or
-    either is empty): nothing to learn."""
+    """(title_a, title_b) as stored, or None when they're the same title,
+    either is empty, or either holds a word that isn't a job-title word (a
+    company, place or person word is never stored)."""
     a, b = clean_title(searched), clean_title(job_title)
-    if not a or not b or a == b:
+    if not a or not b or a == b or not (known_title(a) and known_title(b)):
         return None
     return a, b
 
