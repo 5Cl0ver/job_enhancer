@@ -56,6 +56,17 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `FilteredOut.tsx`, `LevelWords.tsx` | Drops grouped by reason with one-tap rule changes; a résumé type's level words |
 | `OfferBanner.tsx`, `TodayCard.tsx`, `SummarySettings.tsx`, `BotBits.tsx` | Learned-rule offer (yes/no), Today card, morning summary settings, pill / dots / score ring |
 
+## `ask/` — the Ask bar and confirmations (spec 048 B)
+
+| File | What |
+|---|---|
+| `AskBar.tsx` | The Ask bar (no AI): chips from your own data, ↑↓ Enter Esc, `/` to focus; Enter shows a preview |
+| `AskPreview.tsx` | What a command will do; Confirm for changes (run / stop a bot, Apply for me) through the buttons' own hooks; open a screen pre-filled; answers in place |
+| `ConfirmTray.tsx` | "Waiting for your OK": an AI's requests with Confirm / Decline (timed-out ones greyed), the count, the computer's tray button |
+| `NeedsList.tsx` | What needs you (the `needs_you` action), one tap each |
+| `CheckInCard.tsx` | The daily check-in on My Jobs: bots' new finds (Keep), needs you, waiting OKs, follow-ups due |
+| `PhoneAsk.tsx` | The phone's Ask tab and sheet |
+
 ## `layout/`
 | File | Purpose |
 |---|---|

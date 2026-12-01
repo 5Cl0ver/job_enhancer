@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
 import { Download, Eye, Loader2, Mail, Pencil, Plus, Wand2 } from "lucide-react";
 import { LetterBuilderSheet } from "@/components/jobs/LetterBuilderSheet";
 import { Button } from "@/components/ui/button";
@@ -289,6 +290,21 @@ export function JobCoverLetterPicker({
   const upload = useUploadJobCoverLetter();
   const [building, setBuilding] = useState(false);
   const job = saved?.find((sj) => sj.job_listing_id === jobListingId);
+  // `?build=letter` (the Ask bar's "write my letter for …", spec 048 B)
+  // opens the builder once, like `?build=resume` does for the résumé.
+  const [params, setParams] = useSearchParams();
+  const askedToBuild = !bare && params.get("build") === "letter";
+  useEffect(() => {
+    if (!askedToBuild || !job) return;
+    setBuilding(true);
+    setParams(
+      (p) => {
+        p.delete("build");
+        return p;
+      },
+      { replace: true },
+    );
+  }, [askedToBuild, job, setParams]);
   // Not a saved job (and no run to speak for it): nothing to show.
   if (!job && letter === undefined) return null;
   // Nothing until the letters are in: never a flash of "None yet".

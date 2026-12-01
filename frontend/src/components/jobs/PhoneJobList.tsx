@@ -24,7 +24,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useJobEmailLatest } from "@/hooks/useEmailAccount";
-import { ANY_ORIGIN, useJobsParams } from "@/hooks/useJobsParams";
+import { ANY_ORIGIN, useAppliedLink, useJobsParams } from "@/hooks/useJobsParams";
 import { useCollections, useSavedJobs } from "@/hooks/useSavedJobs";
 import { useShowMore } from "@/hooks/useShowMore";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -193,6 +193,7 @@ export function PhoneJobList() {
   const origins = useMemo(() => originChoices(jobs, origin), [jobs, origin]);
 
   const set = (patch: Partial<JobFilters>) => setTyped((f) => ({ ...f, ...patch }));
+  useAppliedLink(() => set({ applied: "applied" }));
   const chooseStage = (id: string) => {
     setStage(id);
     writePref("jobsStage", id === ALL ? null : id);

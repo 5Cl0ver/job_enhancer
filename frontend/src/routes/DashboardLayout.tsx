@@ -10,6 +10,9 @@ import { useAttention } from "@/hooks/useAttention";
 import { useProfile } from "@/hooks/useProfile";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { AddBugButton } from "@/components/bugs/AddBugSheet";
+import { AskBar } from "@/components/ask/AskBar";
+import { ConfirmTrayButton } from "@/components/ask/ConfirmTray";
+import { useIsPhone } from "@/hooks/useIsPhone";
 
 // The persistent app frame. On a desktop that's a sidebar beside the page. On a
 // phone the sidebar would eat over half the screen, so the frame becomes a slim
@@ -30,6 +33,7 @@ function Frame() {
   const { data: profile } = useProfile();
   const { data: attention } = useAttention();
   const isAdmin = profile?.role === "admin";
+  const phone = useIsPhone();
   const emailCount = attention?.email_review ?? 0;
   // Good fits from Claude Scout waiting to be ticked and saved (on Find Jobs).
   const scoutCount = attention?.scout_review ?? 0;
@@ -85,6 +89,16 @@ function Frame() {
 
         <div className="flex min-w-0 flex-1 flex-col">
           <TopBar extra={isAdmin ? <AddBugButton variant="icon" /> : undefined} />
+          {/* The Ask bar (spec 048 B), on a computer: across the top, with
+              what's waiting for your OK beside it. A phone has its Ask tab. */}
+          {!phone && (
+            <div className="sticky top-0 z-30 hidden items-center gap-3 border-b bg-background/95 px-8 py-2.5 backdrop-blur md:flex">
+              <AskBar slashKey />
+              <div className="ml-auto">
+                <ConfirmTrayButton />
+              </div>
+            </div>
+          )}
           <ApplyBanner />
           {/* An out-of-date Job Catcher, on every page (spec 034). */}
           <UpdateBanner />

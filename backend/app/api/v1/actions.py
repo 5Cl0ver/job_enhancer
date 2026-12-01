@@ -20,7 +20,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
-from app.services.actions import Ctx, confirmations
+from app.services.actions import Ctx, call, confirmations
 
 router = APIRouter()
 _bearer = HTTPBearer(auto_error=False)
@@ -59,6 +59,17 @@ async def pending(
 ) -> list[dict]:
     """The requests waiting for the user's OK, oldest first."""
     out = await confirmations.pending(Ctx(db=db, user=user))
+    await db.commit()  # keep any just expired
+    return out
+
+
+@router.get("/needs-you")
+async def needs_you(
+    user: User = Depends(app_user), db: AsyncSession = Depends(get_db)
+) -> dict:
+    """Everything waiting on the user (the ``needs_you`` action), for the
+    Ask bar's "what needs me?" and the daily check-in (spec 048 B)."""
+    out = await call(Ctx(db=db, user=user), "needs_you")
     await db.commit()  # keep any just expired
     return out
 

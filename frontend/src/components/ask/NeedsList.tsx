@@ -1,0 +1,75 @@
+/**
+ * What needs you (spec 048 B), from the `needs_you` action: the application
+ * waiting on you, sites that stopped a bot for a check, found jobs to look
+ * at, email updates. Each has one tap to go there. Requests waiting for your
+ * OK are shown by the ConfirmTray, not here.
+ */
+import { Link } from "react-router-dom";
+import { AlertTriangle, ChevronRight } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
+
+/** Where one item's tap goes, and its words. */
+export function needsLink(item: NeedsYouItem): { to: string; label: string } {
+  switch (item.kind) {
+    case "apply":
+      return { to: item.run_id ? `/apply/${item.run_id}` : "/jobs", label: "Continue" };
+    case "site_check":
+      return { to: "/bots", label: "Open Bots" };
+    case "results":
+      return { to: "/search", label: "Look" };
+    case "email":
+      return { to: "/email-updates", label: "Open" };
+    default:
+      return { to: "/", label: "Open" };
+  }
+}
+
+export function NeedsList({
+  onGo,
+  quiet = false,
+}: {
+  /** Called when a link is tapped (the Ask bar closes). */
+  onGo?: () => void;
+  /** Nothing at all when nothing needs you (the check-in card). */
+  quiet?: boolean;
+}) {
+  const { data, isLoading, isError, refetch } = useNeedsYou();
+  if (isLoading) return quiet ? null : <Skeleton className="h-14 w-full" />;
+  if (isError) {
+    return quiet ? null : (
+      <p className="text-sm text-muted-foreground">
+        Couldn't check. The server may be waking up.{" "}
+        <button type="button" className="font-medium text-primary underline" onClick={() => void refetch()}>
+          Try again
+        </button>
+      </p>
+    );
+  }
+  const items = (data?.items ?? []).filter((i) => i.kind !== "confirm");
+  if (items.length === 0) {
+    return quiet ? null : <p className="text-sm text-muted-foreground">Nothing needs you right now.</p>;
+  }
+  return (
+    <ul className="space-y-2" aria-label="Needs you">
+      {items.map((item, i) => {
+        const link = needsLink(item);
+        return (
+          <li key={`${item.kind}-${item.run_id ?? item.site ?? i}`} className="flex items-center gap-3 rounded-lg border bg-card p-3">
+            <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" aria-hidden />
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-sm font-medium">{item.title}</p>
+              <p className="truncate text-xs text-muted-foreground">{item.detail}</p>
+            </div>
+            <Button asChild size="sm" variant="outline" className="shrink-0 gap-1 pointer-coarse:h-11">
+              <Link to={link.to} onClick={onGo}>
+                {link.label} <ChevronRight className="h-3.5 w-3.5" aria-hidden />
+              </Link>
+            </Button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}

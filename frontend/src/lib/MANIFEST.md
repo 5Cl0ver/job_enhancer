@@ -31,6 +31,9 @@ Shared utilities and external-service clients.
 
 | `bots.ts` | Job Bots (spec 046 E): API shapes + pure helpers — `botSummary`, `statusPill`, `healthDots`, `checklist`, `receipt`, `whyChips`, `freshness`, `dropFix`, `groupDrops`, templates (tested) |
 | `push.ts` | Web push on/off for this device (registers `public/sw.js` only on opt-in), `deviceLabel` |
+| `ask.ts` | The Ask bar's grammar (spec 048 B, no AI): `parse`, `suggest`, `phrase`, `routeFor`, name matching over your jobs / bots / résumé types / places |
+| `confirmTray.ts` | Which "Waiting for your OK" cards to show (timed-out ones kept greyed), time left |
+| `checkIn.ts` | The daily check-in's follow-ups due (lib/nextAction's rule) |
 
 **How this folder connects:** `api.ts` is called by every hook in `hooks/`;
 `supabase/client.ts` is used by `api.ts` and the auth routes
