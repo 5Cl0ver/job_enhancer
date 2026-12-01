@@ -22,7 +22,19 @@ import { useRenameJob } from "@/hooks/useSavedJobs";
 import { cn } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
 
-function RenameForm({ savedJob, onDone }: { savedJob: SavedJob; onDone: () => void }) {
+/** What the form is opened for: the job's name, or just its posting link
+ * (spec 050: "No posting link — add one" puts the cursor in the link). */
+export type RenameFocus = "name" | "link";
+
+function RenameForm({
+  savedJob,
+  onDone,
+  focus = "name",
+}: {
+  savedJob: SavedJob;
+  onDone: () => void;
+  focus?: RenameFocus;
+}) {
   const j = savedJob.job_listing;
   const rename = useRenameJob();
   const fromEmail = savedJob.origin === "email";
@@ -63,7 +75,7 @@ function RenameForm({ savedJob, onDone }: { savedJob: SavedJob; onDone: () => vo
   return (
     <form onSubmit={submit} className="space-y-4">
       <DialogHeader>
-        <DialogTitle>Fix this job&apos;s name</DialogTitle>
+        <DialogTitle>{focus === "link" ? "Add the posting link" : "Fix this job's name"}</DialogTitle>
         <DialogDescription>
           {fromEmail
             ? "The app read these from an email. Change anything that's wrong."
@@ -107,6 +119,7 @@ function RenameForm({ savedJob, onDone }: { savedJob: SavedJob; onDone: () => vo
             {/* An empty link changes nothing: say so rather than ignore it quietly. */}
             <Input
               id="rename-link"
+              autoFocus={focus === "link"}
               // Not type="url": the browser's own check would block the form
               // without saying why in words that match the rest of it.
               inputMode="url"
@@ -143,16 +156,18 @@ export function RenameJob({
   savedJob,
   open,
   onOpenChange,
+  focus = "name",
 }: {
   savedJob: SavedJob;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  focus?: RenameFocus;
 }) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         {open && (
-          <RenameForm savedJob={savedJob} onDone={() => onOpenChange(false)} />
+          <RenameForm savedJob={savedJob} focus={focus} onDone={() => onOpenChange(false)} />
         )}
       </DialogContent>
     </Dialog>
@@ -196,7 +211,7 @@ export function AddPostingLink({
         <Pencil className="h-3.5 w-3.5" aria-hidden />
         No posting link — add one
       </Button>
-      <RenameJob savedJob={savedJob} open={open} onOpenChange={setOpen} />
+      <RenameJob savedJob={savedJob} open={open} onOpenChange={setOpen} focus="link" />
     </>
   );
 }

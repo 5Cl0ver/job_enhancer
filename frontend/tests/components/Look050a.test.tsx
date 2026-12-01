@@ -6,13 +6,14 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { get, post, del, toasts } = vi.hoisted(() => ({
+const { get, post, del, exitSend, toasts } = vi.hoisted(() => ({
   get: vi.fn(),
   post: vi.fn(),
   del: vi.fn(),
+  exitSend: vi.fn(),
   toasts: [] as { text: string; opts: Record<string, unknown> }[],
 }));
 
@@ -26,6 +27,7 @@ vi.mock("@/lib/api", () => ({
   },
   ApiError: class ApiError extends Error {},
   getAccessToken: vi.fn().mockResolvedValue("token"),
+  sendOnExit: (...a: unknown[]) => exitSend(...a),
   API_BASE: "http://localhost:8000",
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: {} }) }));
@@ -33,14 +35,19 @@ vi.mock("sonner", () => ({
   toast: Object.assign(
     (text: string, opts: Record<string, unknown> = {}) => {
       toasts.push({ text, opts });
+      return toasts.length;
     },
-    { success: vi.fn(), error: vi.fn() },
+    { success: vi.fn(), error: vi.fn(), dismiss: vi.fn() },
   ),
 }));
 
 import { TodayCard } from "@/components/today/TodayCard";
 import { JobCard } from "@/components/jobs/JobCard";
 import { SavedJobsBody } from "@/components/jobs/SavedJobsBody";
+import { SaveButton } from "@/components/jobs/SaveButton";
+import { AddPostingLink } from "@/components/jobs/RenameJob";
+import { JobDetailPage } from "@/routes/JobDetailPage";
+import { resetUndoRemoves } from "@/hooks/useUndoRemove";
 
 const FIND_A = {
   id: "f1",
@@ -79,6 +86,7 @@ function serve(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  resetUndoRemoves();
   toasts.length = 0;
   routes = {
     "/v1/notify/today": {
@@ -170,6 +178,28 @@ describe("Today's new finds", () => {
     );
   });
 
+  it("a kept job stays in its place; the next find doesn't slide under your finger", async () => {
+    post.mockResolvedValue({ finding_id: "f1", saved_job_id: "s1", already: false, folder: { id: null, name: "IT" } });
+    const user = userEvent.setup();
+    wrap(<TodayCard />);
+    await user.click(await screen.findByRole("button", { name: /Keep Service Desk Analyst/ }));
+    // The server's next Today no longer has it, and has a new one on top.
+    routes["/v1/notify/today"] = {
+      headline: "",
+      counts: { new: 2, great: 2, filtered: 0, to_review: 6 },
+      needs_you: [],
+      top: [{ ...FIND_B, id: "f9", title: "Field Technician" }, FIND_B],
+    };
+    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    await waitFor(() =>
+      expect(get.mock.calls.filter(([p]) => p === "/v1/notify/today").length).toBeGreaterThan(1),
+    );
+    const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
+    expect(rows[0]).toMatch(/Service Desk Analyst.*Kept/);
+    expect(rows[1]).toMatch(/IT Technician/);
+    expect(screen.queryByText("Field Technician")).not.toBeInTheDocument();
+  });
+
   it("no link to the list you're already on", async () => {
     wrap(<TodayCard />, "/find/results?status=new");
     await screen.findByRole("region", { name: "Today" });
@@ -216,10 +246,21 @@ function saved(id: string, title: string) {
 }
 
 describe("one Apply per job", () => {
-  it("a job card has the one Apply, not the old Apply Now", () => {
-    wrap(<JobCard job={LISTING as never} />);
+  it("a job card has the one Apply, not the old Apply Now, and asks nothing per card", () => {
+    wrap(<JobCard job={LISTING as never} savedJob={saved("1", "Systems Administrator") as never} isSaved />);
     expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
     expect(screen.queryByText(/Apply Now/)).not.toBeInTheDocument();
+    expect(get.mock.calls.some(([p]) => String(p).startsWith("/v1/apply/runs"))).toBe(false);
+  });
+
+  it("no posting link: 'add one' opens the link form, cursor in the link", async () => {
+    const user = userEvent.setup();
+    const sj = saved("1", "Systems Administrator");
+    wrap(<AddPostingLink savedJob={{ ...sj, job_listing: { ...sj.job_listing, apply_url: "" } } as never} />);
+    await user.click(screen.getByRole("button", { name: /No posting link — add one/ }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByRole("heading", { name: "Add the posting link" })).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Link")).toHaveFocus();
   });
 
   it("the job's pop-up: one Apply, the posting a small link beside it", async () => {
@@ -280,5 +321,96 @@ describe("Remove with Undo", () => {
     await act(async () => (t.opts.onAutoClose as () => void)());
     expect(del).toHaveBeenCalledWith("/v1/saved-jobs/2");
     expect(del).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Remove with Undo, everywhere", () => {
+  beforeEach(() => {
+    get.mockImplementation((path: string) => {
+      if (path.startsWith("/v1/saved-jobs"))
+        return Promise.resolve([saved("1", "Systems Administrator"), saved("2", "Help Desk Lead")]);
+      if (path.startsWith("/v1/jobs/")) return Promise.resolve({ ...LISTING, id: "listing-2", title: "Help Desk Lead" });
+      return serve(path);
+    });
+    del.mockResolvedValue(undefined);
+  });
+
+  it("closing the tab inside the Undo window still deletes (keepalive)", async () => {
+    const user = userEvent.setup();
+    wrap(<SavedJobsBody />);
+    const card = (await screen.findByText("Help Desk Lead")).closest("[draggable]") as HTMLElement;
+    await user.click(within(card).getByRole("button", { name: /Remove/ }));
+    await waitFor(() => expect(toasts.some((t) => t.text === "Job removed")).toBe(true));
+    // The token is read early, while there is still time.
+    await act(async () => {});
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(exitSend).toHaveBeenCalledWith("/v1/saved-jobs/2", "DELETE", "token");
+    // The toast closing afterwards sends nothing more.
+    const t = toasts.find((x) => x.text === "Job removed")!;
+    await act(async () => (t.opts.onAutoClose as () => void)());
+    expect(del).not.toHaveBeenCalled();
+    expect(exitSend).toHaveBeenCalledTimes(1);
+  });
+
+  it("Undo pressed: closing the tab deletes nothing", async () => {
+    const user = userEvent.setup();
+    wrap(<SavedJobsBody />);
+    const card = (await screen.findByText("Help Desk Lead")).closest("[draggable]") as HTMLElement;
+    await user.click(within(card).getByRole("button", { name: /Remove/ }));
+    const t = await waitFor(() => toasts.find((x) => x.text === "Job removed")!);
+    await act(async () => (t.opts.action as { onClick: () => void }).onClick());
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(exitSend).not.toHaveBeenCalled();
+  });
+
+  it("the job page's Remove goes back to My Jobs, with Undo", async () => {
+    function Where() {
+      const loc = useLocation();
+      return <span data-testid="where">{loc.pathname}</span>;
+    }
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/jobs/listing-2"]}>
+          <Routes>
+            <Route path="/jobs/:id" element={<JobDetailPage />} />
+            <Route path="/jobs" element={<SavedJobsBody />} />
+          </Routes>
+          <Where />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: /Remove/ }));
+    expect(screen.getByTestId("where")).toHaveTextContent(/^\/jobs$/);
+    const t = toasts.find((x) => x.text === "Job removed");
+    expect(t).toBeDefined();
+    expect(del).not.toHaveBeenCalled();
+    // Gone from My Jobs while the toast is up; Undo brings it back.
+    expect(await screen.findByText("Systems Administrator")).toBeInTheDocument();
+    expect(screen.queryByText("Help Desk Lead")).not.toBeInTheDocument();
+    await act(async () => (t!.opts.action as { onClick: () => void }).onClick());
+    expect(await screen.findByText("Help Desk Lead")).toBeInTheDocument();
+    expect(del).not.toHaveBeenCalled();
+  });
+
+  it("a Saved button: unsave waits for Undo; pressing Save again is Undo", async () => {
+    const user = userEvent.setup();
+    wrap(<SaveButton jobId="listing-2" />);
+    await user.click(await screen.findByRole("button", { name: /Saved/ }));
+    expect(await screen.findByRole("button", { name: /^Save$/ })).toBeInTheDocument();
+    expect(toasts.some((t) => t.text === "Job removed")).toBe(true);
+    await user.click(screen.getByRole("button", { name: /^Save$/ }));
+    expect(await screen.findByRole("button", { name: /Saved/ })).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(del).not.toHaveBeenCalled();
+    expect(exitSend).not.toHaveBeenCalled();
   });
 });

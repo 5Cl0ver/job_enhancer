@@ -461,7 +461,8 @@ async def mark_emailed(job_id: str) -> dict:
 
 @mcp.tool
 async def flag_for_research(job_id: str, flagged: bool = True) -> dict:
-    """Add (or remove) a job from the 'Contact Further' research shortlist."""
+    """Add (or remove) a job from the 'Reach out' research shortlist (once
+    called 'Contact Further')."""
     async with _session_user() as (db, user):
         sj = await sj_svc.get_saved_job(db, _uuid(job_id), user.id)
         sj.flagged_for_research = flagged

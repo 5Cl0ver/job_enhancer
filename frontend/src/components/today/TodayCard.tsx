@@ -139,9 +139,9 @@ function FindRow({
           {job.location && <p className="text-xs text-muted-foreground">{job.location}</p>}
           {reasons.length > 0 && (
             <ul className="space-y-1 text-xs" aria-label="Why">
-              {reasons.map((r) => (
+              {reasons.map((r, i) => (
                 <li
-                  key={r.text}
+                  key={`${i}-${r.text}`}
                   className={r.plus ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300"}
                 >
                   {r.plus ? "+" : "−"} {r.text}
@@ -180,6 +180,9 @@ export function TodayCard() {
   const [kept, setKept] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
+  // Once you keep one, the rows stay put (a kept one says Kept in its place)
+  // until you leave: the next find never slides under your finger.
+  const [held, setHeld] = useState<TodayJob[] | null>(null);
 
   const followUps = useMemo(
     () =>
@@ -190,7 +193,7 @@ export function TodayCard() {
       ),
     [saved, stages, profile?.follow_up_days],
   );
-  const finds = (today?.top ?? []).filter((j) => !skipped.has(j.id)).slice(0, 3);
+  const finds = (held ?? today?.top ?? []).filter((j) => !skipped.has(j.id)).slice(0, 3);
   const hasFinds = finds.length > 0;
   const hide = hasFinds ? SHOWN_AS_FINDS : [];
   const needsCount = (needs?.items ?? []).filter(
@@ -201,6 +204,7 @@ export function TodayCard() {
     return null;
 
   const keep = (id: string) => {
+    setHeld((h) => h ?? today?.top ?? []);
     setBusy((s) => add(s, id));
     save.mutate(
       { findingId: id },

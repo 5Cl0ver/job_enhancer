@@ -113,7 +113,12 @@ function ClaudeBotCard() {
 function SavedSearchBot({ match }: { match: SearchMatches }) {
   const remove = useDeleteSavedSearch();
   // Delete waits for the Undo toast to go (spec 050).
-  const undo = useUndoRemove((id) => remove.mutateAsync(id), "Couldn't delete it");
+  const undo = useUndoRemove({
+    scope: "saved-searches",
+    path: (id) => `/v1/saved-searches/${id}`,
+    remove: (id) => remove.mutateAsync(id),
+    failText: "Couldn't delete it",
+  });
   const { search, new_count } = match;
   if (undo.hidden.has(search.id)) return null;
 

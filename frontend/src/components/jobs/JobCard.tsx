@@ -235,7 +235,13 @@ export function JobCard({
             </Button>
           )}
           {/* The one Apply, the same chooser as the job's page (spec 050). */}
-          <ApplyChooser job={job} savedJob={savedJob} className="h-7 text-xs max-md:min-h-11" showApplied={false} />
+          <ApplyChooser
+            job={job}
+            savedJob={savedJob}
+            className="h-7 text-xs max-md:min-h-11"
+            showApplied={false}
+            lazy
+          />
         </div>
       </CardFooter>
     </Card>

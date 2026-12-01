@@ -15,7 +15,7 @@ import { ApplyWithClaudeDialog } from "@/components/apply/ApplyWithClaudeButton"
 import { ApplyButton, useOpenPosting, webUrl } from "@/components/jobs/ApplyButton";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
-import { useJobApplyRuns } from "@/hooks/useApply";
+import { useJobApplyRuns, useOpenApply } from "@/hooks/useApply";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { isOpenApply } from "@/lib/apply";
 import { cn } from "@/lib/utils";
@@ -87,12 +87,17 @@ export function ApplyChooser({
   className,
   showApplied = true,
   noLink = null,
+  lazy = false,
 }: {
   job: JobListing;
   savedJob: SavedJob | null | undefined;
   className?: string;
   /** Shown in Apply's place when the job has no posting link (spec 050). */
   noLink?: React.ReactNode;
+  /** On a list of cards (spec 050): no request per job. An application
+   * already going is read from the one open-run check the top banner
+   * polls anyway (only one runs at a time). */
+  lazy?: boolean;
   /** The quiet "I applied" after opening the posting; off where the stage is
    * one tap away (the phone's pinned bar). */
   showApplied?: boolean;
@@ -101,12 +106,18 @@ export function ApplyChooser({
   const aiConnected = useAiConnected();
   const posting = useOpenPosting(job, { showApplied });
   const forMe = useApplyForMe(savedJob?.id ?? "", { lookup: false });
-  const { data: runs = [] } = useJobApplyRuns(savedJob?.id);
+  const { data: runs = [] } = useJobApplyRuns(lazy ? undefined : savedJob?.id);
+  // Read from the cache the banner keeps fresh: no request, no timer per card.
+  const { data: openRun } = useOpenApply(false);
   const [choosing, setChoosing] = useState(false);
   const [myAi, setMyAi] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const fromEmail = savedJob?.origin === "email";
-  const going = runs.find(isOpenApply);
+  const going = lazy
+    ? openRun && savedJob && openRun.job.job_id === savedJob.id && isOpenApply(openRun)
+      ? openRun
+      : undefined
+    : runs.find(isOpenApply);
   const ways = applyWays({ saved: !!savedJob, hasPosting: !!webUrl(job.apply_url), aiConnected });
 
   // Made from an email: its link is that email, not a posting.

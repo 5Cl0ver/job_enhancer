@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useJobEmailLatest } from "@/hooks/useEmailAccount";
 import { useMoveJob } from "@/hooks/useMoveJob";
 import { ANY_ORIGIN, useAppliedLink, useJobsParams } from "@/hooks/useJobsParams";
-import { useCollections, useSavedJobs, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { savedJobPath, useCollections, useSavedJobs, useUnsaveJob } from "@/hooks/useSavedJobs";
 import { useShowMore } from "@/hooks/useShowMore";
 import { useUndoRemove } from "@/hooks/useUndoRemove";
 import {
@@ -71,7 +71,12 @@ export function SavedJobsBody() {
   });
   const unsaveJob = useUnsaveJob();
   // Remove waits for the Undo toast to go (spec 050), so a mis-tap loses nothing.
-  const undo = useUndoRemove((id) => unsaveJob.mutateAsync(id), "Couldn't remove the job");
+  const undo = useUndoRemove({
+    scope: "saved-jobs",
+    path: savedJobPath,
+    remove: (id) => unsaveJob.mutateAsync(id),
+    failText: "Couldn't remove the job",
+  });
   const savedJobs = useMemo(
     () => (allSaved ?? []).filter((sj) => !undo.hidden.has(sj.id)),
     [allSaved, undo.hidden],

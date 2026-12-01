@@ -132,4 +132,15 @@ export const api = {
     }),
 };
 
+/**
+ * A request that must outlive the page (the tab is closing): a keepalive
+ * fetch with a token read earlier, since there's no time left to await one.
+ * Nothing comes back; the next load shows the result.
+ */
+export function sendOnExit(path: string, method: string, token: string | null): void {
+  const headers: Record<string, string> = {};
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  void fetch(`${API_BASE}${path}`, { method, headers, keepalive: true }).catch(() => {});
+}
+
 export { ApiError, API_BASE };
