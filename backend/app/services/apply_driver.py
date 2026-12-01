@@ -443,6 +443,7 @@ def for_job_catcher(run: ApplyRun) -> dict[str, Any]:
                 "q": f.get("q"),
                 "k": f.get("k", 1),
                 "to": f["to"],
+                "keep": f.get("keep") is not False,
             }
             for f in run.fixes or []
             if isinstance(f, dict) and f.get("status") == "sent" and f.get("to")
@@ -861,6 +862,11 @@ async def step_fixes(
             to=to,
             now=now,
         )
+        if f.get("keep") is False:
+            # "Save for next time" off: Job Catcher puts it in, keeps nothing.
+            made["keep"] = False
+        else:
+            made.pop("keep", None)
         ids.append(made["id"])
     run.fixes = sheet_svc.send(run.fixes, set(ids), now)
     _leave_needs(run)

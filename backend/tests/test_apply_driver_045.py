@@ -1146,3 +1146,34 @@ async def test_a_step_on_another_site_is_refused(
     r = await _report(client, rid, url="https://apply.northwind.example/next")
     assert r.status_code == 400
     assert (await _run(client, rid))["status"] == "submitting"
+
+
+@pytest.mark.asyncio
+async def test_save_for_next_time_reaches_job_catcher(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """045 C: "Save for next time" is on unless the user turns it off; Job
+    Catcher is told per fix whether to keep the answer."""
+    rid, _sj = await _filling(client, db_session, test_user)
+    boxes = [
+        *INFO,
+        _box("Phone", "", required=True, options=["Mobile", "Home"]),
+        _box("Pronouns", "", required=True),
+    ]
+    r = await _report(client, rid, boxes=boxes)
+    assert r.json()["status"] == "needs_you"
+    r = await client.post(
+        f"{BASE}/{rid}/step-fixes",
+        json={
+            "fixes": [
+                {"q": "Phone", "to": "Mobile"},
+                {"q": "Pronouns", "to": "They/them", "keep": False},
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    drive = (await _state(db_session, test_user))["drive"]
+    assert {f["q"]: f["keep"] for f in drive["fixes"]} == {
+        "Phone": True,
+        "Pronouns": False,
+    }

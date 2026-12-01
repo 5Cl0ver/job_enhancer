@@ -168,6 +168,8 @@ class StepFixIn(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     k: int = Field(default=1, ge=1, le=120)
     to: str = Field(min_length=1, max_length=2000)
+    # "Save for next time" (on by default): Job Catcher keeps the answer.
+    keep: bool = True
 
 
 class StepFixesIn(BaseModel):
