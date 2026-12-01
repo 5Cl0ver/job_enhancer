@@ -7,6 +7,7 @@
 // results or a posting, and nothing on it is touched.
 import { expandMore } from "../extract/expand.js";
 import { detectCheck } from "./checks.js";
+import { isLocal, onSite } from "./hosts.js";
 import * as indeed from "./readers/indeed.js";
 import * as linkedin from "./readers/linkedin.js";
 import * as ziprecruiter from "./readers/ziprecruiter.js";
@@ -45,7 +46,11 @@ export function readPage(doc, url, site, what) {
   } catch {
     return { rows: [], nextUrl: null, total: null, hasResults: true, shape: { reader_threw: true } };
   }
-  const out = { rows: res.rows, nextUrl: res.nextUrl, total: res.total, hasResults: res.hasResults };
-  if (!res.rows.length && res.hasResults) out.shape = res.shape();
+  // Only links on the board's own https hosts: a row or next page pointing
+  // anywhere else is dropped (a lab page's own links count for the tests).
+  const ok = (link) => onSite(site, link, { local: isLocal(url) });
+  const rows = res.rows.filter((r) => ok(r.url));
+  const out = { rows, nextUrl: res.nextUrl && ok(res.nextUrl) ? res.nextUrl : null, total: res.total, hasResults: res.hasResults };
+  if (!rows.length && res.hasResults) out.shape = res.shape();
   return out;
 }

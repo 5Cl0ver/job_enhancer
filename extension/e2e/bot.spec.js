@@ -204,4 +204,117 @@ test("Stop ends the run and closes the bot's tab", async () => {
   expect(reports("posting")).toHaveLength(0);
   expect(reports("rows").map(orderOf)).toEqual(["o1"]);
   await expect(panel.getByTestId("bot-card")).toHaveCount(0);
+  // The Stop is kept where a restarted worker finds it.
+  expect(await ext.worker.evaluate(async () => (await chrome.storage.session.get("je_bot_live")).je_bot_live?.stopRun)).toBe("run-1");
+});
+
+/** Every page the bot's tab loaded, in order (lab pages and anything else). */
+async function watchBotLoads() {
+  await ext.worker.evaluate(() => {
+    self.__loads = [];
+    chrome.tabs.onUpdated.addListener((id, info, tab) => {
+      if (info.status === "loading" && tab.url) self.__loads.push({ at: Date.now(), url: tab.url });
+    });
+  });
+  return () => ext.worker.evaluate(() => self.__loads);
+}
+
+test("a wait before every page load, the first page and the next search too", async () => {
+  // Two searches whose pages are empty: nothing to open, only waits between loads.
+  api.state.botOrders = [order("o1", "indeed", "/lab/blank-frame.html"), order("o2", "indeed", "/lab/blank-frame.html?again")];
+  await userTab();
+  const loads = await watchBotLoads();
+  const asked = Date.now();
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => reports("done").length, { timeout: 20_000 }).toBe(2);
+  const seen = (await loads()).filter((l) => l.url.includes("/lab/blank-frame.html"));
+  expect(seen).toHaveLength(2);
+  // The tests' copy waits 100 ms where users wait 8–15 s: a wait before the first load…
+  expect(seen[0].at - asked).toBeGreaterThanOrEqual(100);
+  // …and between searches, never back to back.
+  expect(seen[1].at - seen[0].at).toBeGreaterThanOrEqual(100);
+  const pages = await ext.worker.evaluate(async () => (await chrome.storage.local.get("je_bot_daily_pages")).je_bot_daily_pages);
+  expect(pages.sites.indeed).toBe(2);
+});
+
+test("the daily cap on results pages stops a site, empty searches included", async () => {
+  await ext.worker.evaluate(() => {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    return chrome.storage.local.set({ je_bot_daily_pages: { day: `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`, sites: { ziprecruiter: 29 } } });
+  });
+  // The one page left today is read; the next page and the next search are not.
+  api.state.botOrders = [order("o1", "ziprecruiter", "/lab/bot/zip-p1.html"), order("o2", "ziprecruiter", "/lab/bot/zip-p2.html")];
+  api.state.botOpen = () => [];
+  await userTab();
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => reports("done").length, { timeout: 20_000 }).toBe(2);
+  expect(reports("rows").map((c) => new URL(c.body.page_url).pathname)).toEqual(["/lab/bot/zip-p1.html"]);
+  const [first, second] = reports("done");
+  expect(first.body.counts).toMatchObject({ pages: 1, limit_reached: 1 });
+  expect(second.body.counts).toMatchObject({ pages: 0, limit_reached: 1 });
+});
+
+test("the user going to the bot's tab makes it theirs: never closed, and the bot stops for now", async () => {
+  api.state.botOrders = [order("o1", "ziprecruiter", "/lab/bot/zip-p1.html"), order("o2", "ziprecruiter", "/lab/bot/zip-p2.html")];
+  // While the server answers the rows, the user clicks the bot's tab.
+  api.override("/v1/bots/work/o1/rows", async () => {
+    const [tab] = await botTabs();
+    await ext.worker.evaluate((id) => chrome.tabs.update(id, { active: true }), tab.id);
+    return { body: { open: [0], dropped: [] } };
+  });
+  await userTab();
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => reports("done").map(orderOf), { timeout: 20_000 }).toEqual(["o1"]);
+  expect(reports("done")[0].body.counts).toMatchObject({ user_on_tab: 1 });
+  // No posting opened in the user's tab, the next search not started, the tab still there and out of the bot's group.
+  expect(reports("posting")).toHaveLength(0);
+  expect(api.state.botOrders[1].status).toBe("queued");
+  const tabs = await botTabs();
+  expect(tabs).toHaveLength(1);
+  expect(tabs[0].active).toBe(true);
+  expect(tabs[0].groupId).toBe(-1);
+  expect(new URL(tabs[0].url).pathname).toBe("/lab/bot/zip-p1.html");
+});
+
+test("a tab a stopped worker left behind is closed at the next poll, only if it's still the bot's", async () => {
+  const left = await ext.worker.evaluate(async (url) => {
+    const win = await chrome.windows.getLastFocused({ windowTypes: ["normal"] });
+    const bot = await chrome.tabs.create({ windowId: win.id, url, active: false });
+    const groupId = await chrome.tabs.group({ tabIds: [bot.id] });
+    await chrome.tabGroups.update(groupId, { title: "Job Catcher bot" });
+    await chrome.storage.session.set({ je_bot_live: { tabId: bot.id, stopRun: null, busyAt: 0 } });
+    return bot.id;
+  }, lab.url("/lab/bot/zip-p2.html"));
+  await userTab();
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => ext.worker.evaluate(async (id) => !!(await chrome.tabs.get(id).catch(() => null)), left)).toBe(false);
+
+  // A remembered tab the user has since taken (not in the group) is left alone.
+  const theirs = await ext.worker.evaluate(async (url) => {
+    const t = await chrome.tabs.create({ url, active: false });
+    await chrome.storage.session.set({ je_bot_live: { tabId: t.id, stopRun: null, busyAt: 0 } });
+    return t.id;
+  }, lab.url("/lab/bot/zip-p2.html"));
+  await ext.bg({ type: "botPoll" });
+  await new Promise((r) => setTimeout(r, 1000));
+  expect(await ext.worker.evaluate(async (id) => !!(await chrome.tabs.get(id).catch(() => null)), theirs)).toBe(true);
+});
+
+test("never goes off the board: an off-site search, row or next page is dropped", async () => {
+  api.state.botOrders = [
+    { ...order("o1", "indeed", "/x"), search_url: "https://elsewhere.example/jobs?q=help" },
+    order("o2", "ziprecruiter", "/lab/bot/zip-offsite.html"),
+  ];
+  await userTab();
+  const loads = await watchBotLoads();
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => reports("done").length, { timeout: 20_000 }).toBe(2);
+  expect(reports("done")[0].body.counts).toMatchObject({ off_site: 1, pages: 0 });
+  // Only the on-site row was sent; the off-site next page was never followed.
+  const rows = reports("rows");
+  expect(rows).toHaveLength(1);
+  expect(rows[0].body.rows.map((r) => r.title)).toEqual(["Help Desk Analyst"]);
+  expect(rows[0].body.next_url).toBeNull();
+  expect((await loads()).some((l) => l.url.includes("elsewhere.example"))).toBe(false);
 });

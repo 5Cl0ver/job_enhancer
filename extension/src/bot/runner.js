@@ -9,13 +9,19 @@
 //   checks and reports.
 // - ONE visible tab in the user's current window, opened in the background
 //   (never the tab the user is on), in a tab group named "Job Catcher bot"
-//   with the same words in front of its title. While the user is looking at
-//   that tab, the bot waits. Closing it is the same as pressing Stop.
+//   with the same words in front of its title. If the user goes to that tab,
+//   it's theirs: the bot lets go of it (never closes it) and stops for now.
+//   Closing it is the same as pressing Stop. Its tab, a Stop and "working"
+//   are kept in chrome.storage.session, so a worker Chrome restarted never
+//   forgets a Stop and tidies a tab it left behind.
+// - Only https pages on the board's own hosts (hosts.js): a search, row or
+//   next page pointing anywhere else is dropped.
 // - Per order: the search page → its rows to the server → the postings the
 //   server wants opened, one at a time, in the same tab → the next page, up to
-//   the order's page limit → done. A steady pace and a per-site daily limit
-//   counted across runs (pace.js). At the limit the site stops for the day
-//   and the order says limit_reached.
+//   the order's page limit → done. A wait before EVERY page load (the first
+//   page of each search too), and per-site daily limits on postings and on
+//   results pages, counted across runs (pace.js). At a limit the site stops
+//   for the day and the order says limit_reached.
 // - A site check (checks.js) stops that site at once and asks the user
 //   ("Needs you"); its tab is left open for them and nothing on it is touched.
 //   The site carries on only after the user's Continue (here or in the app).
@@ -25,21 +31,24 @@
 // - It only goes to addresses and presses a posting's own "See more". It
 //   never types, submits, applies or saves anything on a site.
 import { checkWords } from "./checks.js";
-import { countPosting, dailyLimit, dayOf, pageLimit, roomToday, waitMs, waitsFor } from "./pace.js";
+import { onSite } from "./hosts.js";
+import { countPosting, dailyLimit, dailyPageLimit, dayOf, pageLimit, roomToday, waitMs, waitsFor } from "./pace.js";
 
 export const BOT_ALARM = "je-bot-wake";
 export const LABELS = { indeed: "Indeed", ziprecruiter: "ZipRecruiter", linkedin: "LinkedIn" };
 export const GROUP_TITLE = "Job Catcher bot";
 const STATE_KEY = "je_bot_state";
-const DAILY_KEY = "je_bot_daily";
+const DAILY_KEY = "je_bot_daily"; // postings opened per site per day
+const PAGES_KEY = "je_bot_daily_pages"; // results pages loaded per site per day
+const LIVE_KEY = "je_bot_live"; // {tabId, stopRun, busyAt}: survives a worker restart
+const BUSY_STALE_MS = 30_000; // a "working" mark older than this was a stopped worker's
+const BEAT_MS = 5_000;
 const POLL_ACTIVE_MS = 15_000; // while a run had work lately…
 const ACTIVE_FOR_MS = 5 * 60_000; // …for this long
 const LOAD_MS = 45_000; // a page that never finishes loading is read as it is
 const SETTLE_MS = 1_500; // boards draw their lists after "load"
 const EMPTY_AGAIN_MS = 4_000; // a page with results but no rows: look once more
 const EXPAND_MS = 1_000;
-const ON_TAB_STEP_MS = 2_000; // the user is on the bot's tab: look again
-const ON_TAB_MAX_MS = 10 * 60_000;
 const MAX_ORDERS = 30; // orders in one go
 const NEEDS_YOU_MS = 24 * 3600_000;
 
@@ -60,7 +69,24 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   let stopRun = null; // the run the user stopped
   let lastWork = 0;
   let timer = null;
+  let handed = false; // the user took the bot's tab: no more work this time
+  let beatAt = 0;
   const fast = (ms) => (testPaceMs != null ? Math.min(ms, testPaceMs) : ms);
+  // The lab pages on this computer count only in the browser tests' copy.
+  const allowed = (site, url) => onSite(site, url, { local: testPaceMs != null });
+
+  // ---- what must survive the worker ----------------------------------------------
+  async function saveLive() {
+    beatAt = now();
+    await chrome.storage.session.set({ [LIVE_KEY]: { tabId, stopRun, busyAt: busy ? now() : 0 } }).catch(() => {});
+  }
+  async function loadLive() {
+    return (await chrome.storage.session.get(LIVE_KEY).catch(() => ({})))[LIVE_KEY] || {};
+  }
+  async function setTab(id) {
+    tabId = id;
+    await saveLive();
+  }
 
   // ---- state the panel shows -------------------------------------------------
   async function getState() {
@@ -159,7 +185,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         if (!win) return "gone";
         // In the user's window, beside their tabs, NOT active: they keep the tab they're on.
         tab = await chrome.tabs.create({ windowId: win.id, url, active: false });
-        tabId = tab.id;
+        await setTab(tab.id);
         await labelGroup(tab);
       }
     } catch {
@@ -183,8 +209,16 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
 
   async function closeTab() {
     const id = tabId;
-    tabId = null;
+    await setTab(null);
     if (id != null) await chrome.tabs.remove(id).catch(() => {});
+  }
+
+  /** Is this the bot's tab, still in its labeled group, and not in front? */
+  async function leftBehind(id) {
+    const tab = await tabAlive(id);
+    if (!tab || tab.active || tab.groupId == null || tab.groupId < 0) return null;
+    const group = await chrome.tabGroups?.get(tab.groupId).catch(() => null);
+    return group?.title === GROUP_TITLE ? tab : null;
   }
 
   /** Run the page reader in the bot's tab (its own copy, injected on demand). */
@@ -203,20 +237,22 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     }
   }
 
-  /** The user is looking at the bot's tab: wait until they leave it. */
-  async function waitOffTab(order) {
-    const until = now() + ON_TAB_MAX_MS;
-    for (;;) {
-      const tab = await tabAlive(tabId);
-      if (!tab) return true; // closed: handled by the next step
-      if (!tab.active) return true;
-      if (stopped(order) || now() > until) return false;
-      await sleep(fast(ON_TAB_STEP_MS));
-    }
+  /**
+   * The user went to the bot's tab: it's theirs now. The bot lets go of it
+   * (out of its group, never closed) and stops for this time.
+   */
+  async function handIfUserOn() {
+    const tab = await tabAlive(tabId);
+    if (!tab?.active) return false;
+    await chrome.tabs.ungroup(tab.id).catch(() => {});
+    await setTab(null);
+    handed = true;
+    return true;
   }
 
   async function visit(order, url, what) {
-    if (!(await waitOffTab(order))) return { away: true };
+    if (!allowed(order.site, url)) return { offSite: true };
+    if (await handIfUserOn()) return { handed: true };
     if ((await go(url)) === "gone") return { gone: true };
     if (what === "posting") {
       const ex = await inject("expand", order.site);
@@ -228,11 +264,17 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
 
   // ---- pace --------------------------------------------------------------------
   const stopped = (order) => !!order && stopRun === order.run_id;
-  /** Wait, looking for a Stop every half second. False when stopped. */
+  /**
+   * Wait, looking for a Stop every half second. Each tick makes a Chrome call
+   * (which keeps the worker alive through the wait) and now and then marks
+   * the loop as working. False when stopped.
+   */
   async function pause(range, order) {
     const until = now() + fast(waitMs(range, rand));
     while (now() < until) {
       if (stopped(order)) return false;
+      await chrome.runtime.getPlatformInfo().catch(() => {});
+      if (now() - beatAt >= BEAT_MS) await saveLive();
       await sleep(Math.min(500, Math.max(1, until - now())));
     }
     return !stopped(order);
@@ -242,6 +284,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
   async function countOne(site) {
     await chrome.storage.local.set({ [DAILY_KEY]: countPosting(await daily(), site, now()) });
+  }
+  async function dailyPages() {
+    return (await chrome.storage.local.get(PAGES_KEY))[PAGES_KEY] || null;
+  }
+  async function countPage(site) {
+    await chrome.storage.local.set({ [PAGES_KEY]: countPosting(await dailyPages(), site, now()) });
   }
 
   // ---- one order -----------------------------------------------------------------
@@ -255,7 +303,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const s = await getState();
     // The tab is the user's now: they do the check in it. The next search gets a new tab.
     const left = tabId;
-    tabId = null;
+    await setTab(null);
     await setState({ needsYou: { ...s.needsYou, [order.site]: { message: checkWords(label), tabId: left, at: now() } } });
   }
 
@@ -289,11 +337,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const limit = dailyLimit(site, order);
     const counts = { pages: 0, rows: 0, postings: 0, unread: 0 };
     let room = roomToday(await daily(), site, limit, now());
+    const pagesToday = () => dailyPages().then((store) => roomToday(store, site, dailyPageLimit(site), now()));
     const markLimit = async () => {
       const st = await getState();
       await setState({ limited: { ...st.limited, [site]: dayOf(now()) } });
     };
-    if (room <= 0) {
+    if (room <= 0 || (await pagesToday()) <= 0) {
       await markLimit();
       await finish(order, { ...counts, limit_reached: 1 });
       return;
@@ -302,19 +351,29 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       setRun({ run_id: order.run_id, order_id: order.id, site, label, title: order.title || "", page, pages, rows: counts.rows, postings: counts.postings, phase });
 
     let url = order.search_url;
+    if (!allowed(site, url)) {
+      // Not this board's own https address: never loaded.
+      await finish(order, { ...counts, off_site: 1 });
+      return;
+    }
     let page = 0;
     let limitHit = false;
     while (url && page < pages) {
-      if (page > 0) {
-        await progress(page, "waiting");
-        if (!(await pause(waits.page, order))) return;
+      if ((await pagesToday()) <= 0) {
+        limitHit = true;
+        break;
       }
+      // A wait before every page, the first of each search too.
+      await progress(page, "waiting");
+      if (!(await pause(waits.page, order))) return;
       page += 1;
       await progress(page);
       let res = await visit(order, url, "results");
       if (res.gone) return onGone(order);
       if (stopped(order)) return;
-      if (res.away) return finish(order, { ...counts, user_on_tab: 1 });
+      if (res.handed) return finish(order, { ...counts, user_on_tab: 1 });
+      if (res.offSite) break;
+      await countPage(site);
       if (res.check) return onCheck(order, res.check);
       if (res.error) {
         await report(order, "problem", { kind: "error", site, page_shape: { page_error: true } });
@@ -345,13 +404,17 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
           limitHit = true;
           break;
         }
+        if (!allowed(site, r.url)) {
+          counts.off_site = (counts.off_site || 0) + 1;
+          continue;
+        }
         await progress(page, "waiting");
         if (!(await pause(waits.posting, order))) return;
         await progress(page);
         const got = await visit(order, r.url, "posting");
         if (got.gone) return onGone(order);
         if (stopped(order)) return;
-        if (got.away) return finish(order, { ...counts, user_on_tab: 1 });
+        if (got.handed) return finish(order, { ...counts, user_on_tab: 1 });
         // Opened: it counts toward today's limit, read or not.
         room -= 1;
         await countOne(site);
@@ -366,9 +429,9 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         await progress(page);
       }
       if (limitHit) break;
-      url = res.nextUrl;
+      url = res.nextUrl && allowed(site, res.nextUrl) ? res.nextUrl : null;
     }
-    if (limitHit || room <= 0) await markLimit();
+    if (limitHit || room <= 0 || (await pagesToday()) <= 0) await markLimit();
     await finish(order, limitHit || room <= 0 ? { ...counts, limit_reached: 1 } : counts);
   }
 
@@ -381,8 +444,21 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   /** Ask for work and do it. One loop at a time. */
   async function poll() {
     if (busy) return;
+    const live = await loadLive();
+    // Another copy of this worker still marked working a moment ago: leave it.
+    if (busy || (live.busyAt && now() - live.busyAt < BUSY_STALE_MS && live.busyAt > beatAt)) return;
     busy = true;
+    handed = false;
+    if (stopRun == null && live.stopRun) stopRun = live.stopRun; // a Stop is never forgotten
     try {
+      await saveLive();
+      // A tab a stopped worker left behind: closed, only if it's still the
+      // bot's (in its group) and the user isn't on it.
+      if (tabId == null && live.tabId != null) {
+        const left = await leftBehind(live.tabId);
+        if (left) await chrome.tabs.remove(left.id).catch(() => {});
+        await setTab(null);
+      }
       // Chrome open = a normal window to show the tab in. None: the work waits.
       if (!(await userWindow())) return;
       const done = new Set();
@@ -394,7 +470,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         if (stopRun && stopRun !== order.run_id) stopRun = null;
         lastWork = now();
         await runOrder(order);
-        if (stopped(order)) break;
+        if (stopped(order) || handed) break;
       }
     } catch (e) {
       console.warn("JE bot: a search stopped early", e?.name || "error");
@@ -402,7 +478,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       busy = false;
       await closeTab();
       await setRun(null).catch(() => {});
-      later();
+      // The user took the tab: wait for the next alarm, not the quick re-poll.
+      if (!handed) later();
     }
   }
 
@@ -426,6 +503,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const id = runId || s.run?.run_id;
     if (!id) return { ok: false, error: "No bot run is going" };
     stopRun = id;
+    await saveLive();
     const r = await call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {});
     if (!busy) await closeTab();
     return r.ok || over(r) ? { ok: true } : { ok: false, error: "Couldn't reach Job Enhancer to stop the run. It stopped here." };

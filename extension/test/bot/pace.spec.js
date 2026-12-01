@@ -1,6 +1,23 @@
 // The bot's pace and daily limits (spec 046 C, FR-011): pure rules.
 import { describe, expect, it } from "vitest";
-import { countPosting, dailyLimit, dayOf, pageLimit, roomToday, usedToday, waitMs, waitsFor } from "../../src/bot/pace.js";
+import { countPosting, dailyLimit, dailyPageLimit, dayOf, pageLimit, roomToday, usedToday, waitMs, waitsFor } from "../../src/bot/pace.js";
+
+describe("results pages per day", () => {
+  it("has a fixed, safe cap per site, LinkedIn lowest", () => {
+    expect(dailyPageLimit("indeed")).toBe(30);
+    expect(dailyPageLimit("ziprecruiter")).toBe(30);
+    expect(dailyPageLimit("linkedin")).toBe(10);
+    expect(dailyPageLimit("linkedin")).toBeLessThan(dailyPageLimit("indeed"));
+  });
+
+  it("counts pages across runs in a day store of their own", () => {
+    const at = new Date(2026, 10, 30, 9, 0).getTime();
+    let store = null;
+    for (let i = 0; i < 10; i++) store = countPosting(store, "linkedin", at);
+    expect(roomToday(store, "linkedin", dailyPageLimit("linkedin"), at)).toBe(0);
+    expect(roomToday(store, "indeed", dailyPageLimit("indeed"), at)).toBe(30);
+  });
+});
 
 describe("waits", () => {
   it("defaults to 8–15 s a page and 6–12 s a posting", () => {

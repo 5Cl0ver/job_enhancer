@@ -25,6 +25,18 @@ export const DAILY_RANGES = {
   linkedin: [20, 30],
 };
 const DEFAULT_DAILY = [40, 80];
+/**
+ * Results pages per site per day, counted across runs and searches (empty
+ * searches too). Not set by an order: fixed, safe, LinkedIn lowest.
+ */
+export const DAILY_PAGES = { indeed: 30, ziprecruiter: 30, linkedin: 10 };
+const DEFAULT_DAILY_PAGES = 30;
+
+/** The site's results-pages-per-day limit. */
+export function dailyPageLimit(site) {
+  return DAILY_PAGES[site] ?? DEFAULT_DAILY_PAGES;
+}
+
 /** Results pages per search: [default, highest]. */
 export const PAGE_RANGES = { linkedin: [2, 3] };
 const DEFAULT_PAGES = [3, 5];
