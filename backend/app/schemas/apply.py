@@ -137,3 +137,60 @@ class FactOut(BaseModel):
 
 class FactIn(BaseModel):
     answer: str = Field(min_length=1, max_length=2000)
+
+
+# --------------------------------------------------------------------------- #
+# Apply for me (spec 045): runs the app drives, no AI
+# --------------------------------------------------------------------------- #
+
+FileState = Literal["attached", "unverified", "no_box", "no_file", "failed"]
+
+
+class AppStart(BaseModel):
+    saved_job_id: uuid.UUID
+    # Page by page (each step waits for "Looks good") or Keep going.
+    mode: Literal["page", "keep"] = "page"
+
+
+class FilesOkIn(BaseModel):
+    """The files OK: the ones shown, or others the user picked."""
+
+    resume_id: uuid.UUID | None = None
+    cover_letter_id: uuid.UUID | None = None
+    no_letter: bool = False
+
+
+class StepFixIn(BaseModel):
+    """One box and what it should hold. ``step`` defaults to the step being
+    looked at (or the one that needs the user)."""
+
+    step: str | None = Field(default=None, max_length=200)
+    q: str = Field(min_length=1, max_length=300)
+    k: int = Field(default=1, ge=1, le=120)
+    to: str = Field(min_length=1, max_length=2000)
+
+
+class StepFixesIn(BaseModel):
+    fixes: list[StepFixIn] = Field(min_length=1, max_length=30)
+
+
+class FinalOkIn(BaseModel):
+    # OK anyway with items still open (Job Catcher can't read every box).
+    accept_open: bool = False
+
+
+class StepReportIn(BaseModel):
+    """Job Catcher filled the step on screen (an app run's step report).
+
+    ``boxes``: [{q, a, required?, options?, free?, by?, from?, check?}] where
+    ``from`` is profile | saved | taught | you | resume and ``check`` is Job
+    Catcher's "check this" flag. ``final``: the site's last Submit button is
+    on this step."""
+
+    url: str = Field(max_length=2000)
+    title: str | None = Field(default=None, max_length=300)
+    step: str | None = Field(default=None, max_length=300)
+    boxes: list[dict] = Field(default_factory=list, max_length=300)
+    final: bool = False
+    resume: FileState | None = None
+    cover_letter: FileState | None = None

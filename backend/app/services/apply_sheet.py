@@ -54,6 +54,9 @@ FIX_STATES = ("waiting", "sent", "done", "gone", "declined")
 FLAGS = ("claude", "guess", "agreement", "only_you")
 # What the owner checks before Submit, most important first.
 CHECK_TAGS = ("agreement", "only_you", "guess", "empty")
+# Where a value Job Catcher put in came from (spec 045): the profile, a saved
+# answer, one the user taught it, the user's own typing, the résumé.
+SOURCES = ("profile", "saved", "taught", "you", "resume")
 
 _PLACEHOLDER = re.compile(
     r"^(?:[-—–_.\s]+|select(?: one| an? option| one or more)?"
@@ -435,6 +438,9 @@ def _apply(row: dict, item: dict, src: str) -> None:
                 row.pop(flag, None)
     if item.get("by") == "job_catcher":
         row["by"] = "job_catcher"
+    if src == "jc" and item.get("from") in SOURCES:
+        # Where Job Catcher's value came from (spec 045, Apply for me).
+        row["from"] = item["from"]
     if src == "jc" and isinstance(item.get("required"), bool):
         # The form says it's required (Job Catcher's live reading, spec 038).
         if item["required"]:
@@ -643,6 +649,14 @@ def to_look_at(sheet: dict | None, key: str, fixes: Any = None) -> bool:
         ):
             return True
     return False
+
+
+def is_required(row: dict[str, Any]) -> bool:
+    """The form marks the box required (Job Catcher says so, or its label
+    carries the "*" / "(required)")."""
+    return row.get("required") is True or bool(
+        _REQUIRED.search(str(row.get("q") or ""))
+    )
 
 
 def counts(sheet: dict | None) -> dict[str, int]:

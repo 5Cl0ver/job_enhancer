@@ -4,6 +4,7 @@ import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     ForeignKey,
@@ -98,6 +99,9 @@ class SavedJob(Base):
     )
     notes: Mapped[str | None] = mapped_column(Text)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # How the app knows it was sent (spec 045, Apply for me): {at,
+    # confirmation (the site's own words, or null), run_id, how}.
+    applied_receipt: Mapped[dict | None] = mapped_column(JSON)
     last_stage_change: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

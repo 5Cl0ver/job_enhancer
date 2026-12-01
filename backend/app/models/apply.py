@@ -53,6 +53,11 @@ APPLY_SUBMITTING = "submitting"
 APPLY_SENT = "sent"
 APPLY_NOT_SENT = "not_sent"
 APPLY_STOPPED = "stopped"
+# Apply for me (spec 045): a run the app drives, no AI. The user OKs the files
+# first ("prepare") and looks everything over before the site's last Submit
+# ("final_check"); the Submit lock lifts only after that OK.
+APPLY_PREPARE = "prepare"
+APPLY_FINAL_CHECK = "final_check"
 APPLY_OPEN = (
     APPLY_WAITING,
     APPLY_READING,
@@ -63,6 +68,8 @@ APPLY_OPEN = (
     APPLY_NEEDS_YOU,
     APPLY_REVIEW,
     APPLY_SUBMITTING,
+    APPLY_PREPARE,
+    APPLY_FINAL_CHECK,
 )
 APPLY_ENDED = (APPLY_SENT, APPLY_NOT_SENT, APPLY_STOPPED)
 # One open run per user, held by the database too (two quick presses).
@@ -72,6 +79,12 @@ OPEN_SQL = "status IN (" + ", ".join(f"'{s}'" for s in APPLY_OPEN) + ")"
 APPLY_MODE_PAGE = "page"  # pauses after each step for the owner's look
 APPLY_MODE_KEEP = "keep"  # fills every step, fixes at the end
 APPLY_MODES = (APPLY_MODE_PAGE, APPLY_MODE_KEEP)
+
+# Who moves a run on (spec 045): Claude in Chrome through the connector, or
+# the app itself (services/apply_driver) with Job Catcher filling each step.
+DRIVER_CLAUDE = "claude"
+DRIVER_APP = "app"
+DRIVERS = (DRIVER_CLAUDE, DRIVER_APP)
 
 REQUEST_PHOTO = "photo"
 REQUEST_FILL = "fill"
@@ -183,6 +196,13 @@ class ApplyRun(Base):
     paused_step: Mapped[str | None] = mapped_column(String(200))
     # Job Catcher saw the page change: Claude is working (the stall check).
     live_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Spec 045: "claude" (Apply with Claude) or "app" (Apply for me, no AI).
+    driver: Mapped[str] = mapped_column(
+        String(10), nullable=False, default=DRIVER_CLAUDE, server_default="claude"
+    )
+    # An app run's own state (services/apply_driver): {files, steps, go_on,
+    # final}. Null on Claude runs.
+    drive: Mapped[dict | None] = mapped_column(JSON)
     note: Mapped[str | None] = mapped_column(Text)
     playbook_version: Mapped[str] = mapped_column(String(20), nullable=False)
     created_at: Mapped[datetime] = _now_col()

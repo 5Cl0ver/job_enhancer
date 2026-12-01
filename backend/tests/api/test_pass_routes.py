@@ -68,6 +68,8 @@ PASS_ROUTES = {
     ("POST", "/v1/apply/requests/{request_id}/result"),
     ("POST", "/v1/apply/runs/{run_id}/event"),
     ("POST", "/v1/apply/runs/{run_id}/live"),
+    # Job Catcher's step reports on an Apply for me run (spec 045).
+    ("POST", "/v1/apply/runs/{run_id}/step-report"),
     ("POST", "/v1/extension/hello"),
     # Job Catcher's own failures, kept with no user (spec 032).
     ("POST", "/v1/bugs/caught"),

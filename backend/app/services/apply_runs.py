@@ -10,6 +10,11 @@ Job Catcher is its eyes and hands on the page:
 (A résumé the user picked at the start skips the questions, the writing and
 the résumé review: reading ─► filling. Spec 025.)
 
+(Apply for me, spec 045: a run with ``driver == "app"`` has no Claude at all;
+services/apply_driver moves it on: prepare ─► filling ⇄ needs_you / review ─►
+final_check ─► submitting ─► sent. The few places here that differ for it
+say so; Claude's tools refuse it.)
+
 - **Claude** calls the connector tools (app/mcp_server.py), which call the
   functions here. Nothing it says is trusted for the end: it can only finish
   a run as sent after the user's OK was recorded (in the app or a chat).
@@ -46,6 +51,7 @@ from app.models.apply import (
     APPLY_NEEDS_YOU,
     APPLY_NOT_SENT,
     APPLY_OPEN,
+    APPLY_PREPARE,
     APPLY_QUESTIONS,
     APPLY_READING,
     APPLY_RESUME_REVIEW,
@@ -55,6 +61,9 @@ from app.models.apply import (
     APPLY_SUBMITTING,
     APPLY_WAITING,
     APPLY_WRITING,
+    DRIVER_APP,
+    DRIVER_CLAUDE,
+    DRIVERS,
     REQUEST_DONE,
     REQUEST_FAILED,
     REQUEST_FILL,
@@ -424,6 +433,12 @@ async def for_agent(
         raise ValueError(
             f"This application has ended ({run.status}). Nothing more to do."
         )
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): the app and Job Catcher run it, no AI.
+        raise ValueError(
+            "This application is one the app runs by itself (Apply for me). "
+            "Nothing for you to do on it."
+        )
     if run.status == APPLY_WAITING and not start:
         raise ValueError("This application hasn't started. Call get_apply_brief first.")
     run.claude_at = _now()  # "Claude seems to have stopped" reads this
@@ -493,12 +508,18 @@ async def create_run(
     saved_job_id: uuid.UUID,
     resume_id: uuid.UUID | None = None,
     mode: str = APPLY_MODE_PAGE,
+    *,
+    driver: str = DRIVER_CLAUDE,
 ) -> ApplyRun:
     """Start an application. With ``resume_id`` the user picked the résumé
     (spec 025): it becomes the job's, and Claude goes straight to filling.
-    ``mode`` (spec 033): Page by page (the default) or Keep going."""
+    ``mode`` (spec 033): Page by page (the default) or Keep going.
+    ``driver`` (spec 045): an "app" run (Apply for me) starts at "prepare",
+    the files OK; services/apply_driver moves it on."""
     from app.services.apply_playbook import APPLY_PLAYBOOK_VERSION
 
+    if driver not in DRIVERS:
+        raise ValueError("driver must be claude or app")
     sj = await sj_svc.get_saved_job(db, saved_job_id, user.id)
     picked = None
     if resume_id is not None:
@@ -512,7 +533,7 @@ async def create_run(
     run = ApplyRun(
         user_id=user.id,
         saved_job_id=sj.id,
-        status=APPLY_WAITING,
+        status=APPLY_PREPARE if driver == DRIVER_APP else APPLY_WAITING,
         questions=[],
         pages=[],
         events=[],
@@ -520,11 +541,18 @@ async def create_run(
         sheet={},
         fixes=[],
         mode=mode if mode in APPLY_MODES else APPLY_MODE_PAGE,
+        driver=driver,
         playbook_version=APPLY_PLAYBOOK_VERSION,
         last_activity_at=_now(),
     )
     _add_host(run, _apply_url(sj))
-    _event(run, "pressed", "You pressed Apply with Claude.")
+    _event(
+        run,
+        "pressed",
+        "You pressed Apply for me."
+        if driver == DRIVER_APP
+        else "You pressed Apply with Claude.",
+    )
     if picked is not None:
         run.resume_id, run.resume_picked = picked.id, True
         sj.resume_id, sj.resume_usual = picked.id, False
@@ -984,6 +1012,11 @@ async def continue_step(
     """Page by page: the owner looked the step over and pressed Continue. Its
     waiting fixes go to Claude, and Claude carries on."""
     run = await _locked(db, user_id, run_id)
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): Looks good, the driver's way.
+        from app.services import apply_driver
+
+        return await apply_driver.step_ok(db, user_id, run_id)
     if run.status not in APPLY_OPEN or not run.paused_step:
         raise ValueError("Claude isn't waiting for your look right now.")
     key = run.paused_step
@@ -1019,6 +1052,21 @@ async def set_mode(
     if run.mode == mode:
         return run
     run.mode = mode
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): a step waiting for a look goes on at once.
+        from app.services import apply_driver
+
+        _event(
+            run,
+            "mode",
+            "You switched to Keep going: every step fills, fixes at the end."
+            if mode == APPLY_MODE_KEEP
+            else "You switched to Page by page: each step waits for your look.",
+        )
+        if mode == APPLY_MODE_KEEP and run.status == APPLY_REVIEW and run.paused_step:
+            return await apply_driver.step_ok(db, user_id, run_id)
+        await db.flush()
+        return run
     if mode == APPLY_MODE_KEEP and run.paused_step:
         run.sheet = sheet_svc.check_step(
             _ensure_sheet(run), run.paused_step, now=_iso(_now()), keep=True
@@ -1601,6 +1649,13 @@ async def not_sent(db: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID) -> A
     run = await _locked(db, user_id, run_id)
     if run.status not in (APPLY_SUBMITTING, APPLY_REVIEW) or not run.review:
         raise ValueError("This application isn't being sent.")
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): back to the final check, Submit locked.
+        from app.services import apply_driver
+
+        apply_driver.back_to_final_check(run)
+        await db.flush()
+        return run
     if run.status == APPLY_SUBMITTING:
         # Claude pressed it and the site said no (a missing box): Claude fixes
         # it and presses once more, with the user's OK given here.
@@ -1619,10 +1674,22 @@ async def not_sent(db: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID) -> A
     return run
 
 
-async def _end_sent(db: AsyncSession, run: ApplyRun, text: str) -> None:
+async def _end_sent(
+    db: AsyncSession, run: ApplyRun, text: str, *, confirmation: str | None = None
+) -> None:
     _set(run, APPLY_SENT)
     run.finished_at = _now()
     _event(run, "sent", text)
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): the job keeps how the app knows it was sent.
+        sj = await db.get(SavedJob, run.saved_job_id)
+        if sj is not None:
+            sj.applied_receipt = {
+                "at": _iso(run.finished_at),
+                "confirmation": confirmation,
+                "run_id": str(run.id),
+                "how": "confirmed" if confirmation else "you",
+            }
     stage = await db.scalar(
         select(PipelineStage).where(
             PipelineStage.user_id == run.user_id, PipelineStage.name == "Applied"
@@ -1665,7 +1732,14 @@ async def view(db: AsyncSession, run: ApplyRun, *, full: bool = True) -> dict[st
         "mode": run.mode or APPLY_MODE_PAGE,
         "paused_step": run.paused_step,
         "paused_title": _step_title(run, run.paused_step) if run.paused_step else None,
+        # Spec 045: who moves it on ("claude" or "app", Apply for me).
+        "driver": run.driver or DRIVER_CLAUDE,
     }
+    if run.driver == DRIVER_APP:
+        from app.services import apply_driver
+
+        # The files to OK, the boxes that need the user, the final check.
+        out.update(apply_driver.public(run))
     if not full:
         return out
     photos = {
@@ -1678,7 +1752,15 @@ async def view(db: AsyncSession, run: ApplyRun, *, full: bool = True) -> dict[st
     }
     pages = []
     for page in run.pages or []:
-        ids = [pid for pid in page.get("photo_ids", []) if pid in photos]
+        if run.driver == DRIVER_APP:
+            # Apply for me (spec 045): no Claude call files the photos on the
+            # page, so each step shows the photos Job Catcher took of it.
+            ids = sorted(
+                (pid for pid, (n, _part) in photos.items() if n == page.get("n")),
+                key=lambda pid: photos[pid][1],
+            )
+        else:
+            ids = [pid for pid in page.get("photo_ids", []) if pid in photos]
         pages.append({**page, "photo_ids": ids})
     out.update(
         questions=[
@@ -1779,7 +1861,9 @@ def claude_stopped(run: ApplyRun) -> bool:
     filling (spec 033: Claude clicks through a long page in Chrome without a
     connector call). Job Catcher seeing the page change counts as Claude
     working. Never while the user is asked "Did it go through?" (a new chat
-    might press Submit a second time)."""
+    might press Submit a second time). Never on an app run (spec 045)."""
+    if run.driver == DRIVER_APP:
+        return False
     if run.status not in APPLY_OPEN or not _claudes_turn(run) or ask_if_sent(run):
         return False
     last = _aware(run.claude_at) or _aware(run.started_at)
@@ -1820,6 +1904,10 @@ def ask_if_sent(run: ApplyRun) -> bool:
     pressed = review.get("pressed_at")
     if pressed and _now() - datetime.fromisoformat(pressed) > PRESSED_GRACE:
         return True
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): the user presses Submit, and the app only
+        # asks when that press wasn't followed by a confirmation.
+        return False
     return (
         run.status == APPLY_SUBMITTING
         and _now() - _aware(run.last_activity_at) > ASK_IF_SENT_AFTER
@@ -3748,6 +3836,11 @@ def _guarded(run: ApplyRun) -> bool:
     """Submit buttons are blocked until the user's OK."""
     if run.status not in APPLY_OPEN:
         return False
+    if run.driver == DRIVER_APP:
+        # Apply for me (spec 045): only the final check's OK lifts it.
+        from app.services import apply_driver
+
+        return not apply_driver.submit_allowed(run)
     if run.status == APPLY_SUBMITTING:
         # Once pressed, locked again: a second press would apply twice.
         return bool((run.review or {}).get("pressed_at"))
@@ -3771,7 +3864,7 @@ async def extension_state(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any
             .limit(5)
         )
     )
-    return {
+    out: dict[str, Any] = {
         "run_id": str(run.id),
         "status": run.status,
         "guard": _guarded(run),
@@ -3799,7 +3892,16 @@ async def extension_state(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any
             }
             for r in reqs
         ],
+        # Spec 045: "app" = Apply for me; Job Catcher fills each step itself.
+        "driver": run.driver or DRIVER_CLAUDE,
     }
+    if run.driver == DRIVER_APP:
+        from app.services import apply_driver
+
+        out["drive"] = apply_driver.for_job_catcher(run)
+        # The letter the user OK'd for this run ("No letter" = none).
+        out["cover_letter_id"] = apply_driver.letter_id(run)
+    return out
 
 
 async def _run_resume_id(db: AsyncSession, run: ApplyRun) -> str | None:
@@ -4088,7 +4190,12 @@ async def extension_event(
                 **(run.review or {}),
                 "confirmed": {"words": seen, "at": _iso(_now())},
             }
-            await _end_sent(db, run, f"Sent, confirmed. Job Catcher saw: “{seen}”.")
+            await _end_sent(
+                db,
+                run,
+                f"Sent, confirmed. Job Catcher saw: “{seen}”.",
+                confirmation=seen,
+            )
             await db.flush()
             # A photo of the confirmation (still served for two minutes).
             try:
