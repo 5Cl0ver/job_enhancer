@@ -32,6 +32,8 @@ optimistic updates where useful.
 | `useSkippedSites.ts` | `useSkippedSites`, `useSiteSuggestions`, `useAddSkippedSite` (409 → `NeedsConfirm` with the reason), `useRemoveSkippedSite`; `siteOf` / `onSite` (spec 024) | `/v1/skipped-sites` |
 | `useApply.ts` | Apply with Claude (spec 022): `useApplyRun` (live every 3 s while open), `useOpenApply` (banner), `useJobApplyRuns`, `useStartApply` (409 → `BusyError` with the open run's title and company, spec 036), answers / help-done / decision / sent / stop, spec 033: `useAddFix` / `useEditFix` / `useRemoveFix` / `useSendFixes` (fixes that wait on the run), `useContinue` (Page by page), `useSetMode`, facts, master / delete résumé, `usePhoto` (authed blob URL) |
 
+| `useBots.ts` | Job Bots (spec 046 E): bots CRUD, start / stop, `useBotRun` (live every 2.5 s while running), drops, health + Continue, `useRuleChange`, `useOffers`, `useToday`, notify prefs |
+
 **How this folder connects:** consumed by `routes/*` and `components/*`; every
 request flows through `lib/api.ts` (which attaches the Supabase Bearer token).
 The `QueryClientProvider` is set up in `src/providers.tsx`.

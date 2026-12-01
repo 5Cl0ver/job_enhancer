@@ -8,4 +8,6 @@
 - ``schedule`` when a bot runs by itself (pure)
 - ``config``   limits, sources and pay made safe (pure)
 - ``service``  the user's actions (bots, runs, drops, companies)
+- ``rules``    a bot's own rules and a type's level words, one tap at a time
+- ``learn``    rules offered after repeated skips (pure, no AI)
 """

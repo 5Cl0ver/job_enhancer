@@ -17,6 +17,7 @@ from app.api.v1 import (
     extension,
     jobs,
     letter_builder,
+    notify,
     onboarding,
     resume_builder,
     resume_pieces,
@@ -71,6 +72,7 @@ api_router.include_router(email.router, prefix="/email", tags=["Email"])
 api_router.include_router(attention.router, prefix="/attention", tags=["Attention"])
 api_router.include_router(scout.router, prefix="/scout", tags=["Scout"])
 api_router.include_router(bots.router, prefix="/bots", tags=["Job Bots"])
+api_router.include_router(notify.router, prefix="/notify", tags=["Morning summary"])
 api_router.include_router(
     skipped_sites.router, prefix="/skipped-sites", tags=["Sites to skip"]
 )

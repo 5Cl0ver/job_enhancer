@@ -8,6 +8,7 @@ import { KanbanBoard } from "@/components/tracker/KanbanBoard";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { cn } from "@/lib/utils";
 import { GettingStarted } from "@/components/onboarding/GettingStarted";
+import { TodayCard } from "@/components/bots/TodayCard";
 
 type View = "list" | "board";
 
@@ -119,8 +120,10 @@ export default function MyJobsPage() {
       )}
 
       {view === "list" && (
-        <div className="mb-4">
+        <div className="mb-4 space-y-4">
           <GettingStarted />
+          {/* The bots' morning summary, only when there's news (spec 046 E). */}
+          <TodayCard hideWhenQuiet />
         </div>
       )}
       {view === "board" ? <KanbanBoard /> : phone ? <PhoneJobList /> : <SavedJobsBody />}

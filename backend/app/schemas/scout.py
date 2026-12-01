@@ -40,6 +40,19 @@ def _levels(v: list[str]) -> list[str]:
     return [level for level in LEVEL_ORDER if level in chosen]
 
 
+class LevelWords(BaseModel):
+    """A résumé type's own level words for the job bots (spec 046): words
+    that make a title too senior, and words that never count as a level."""
+
+    too_senior: list[str] = Field(default_factory=list, max_length=30)
+    fine: list[str] = Field(default_factory=list, max_length=30)
+
+    @field_validator("too_senior", "fine")
+    @classmethod
+    def _words(cls, v: list[str]) -> list[str]:
+        return _clean_list(v, 30, 40)
+
+
 class SkipRules(BaseModel):
     """What Claude Scout should pass over for this resume type."""
 
@@ -114,6 +127,8 @@ class TrackUpdate(BaseModel):
     notes: str | None = Field(None, max_length=2000)
     levels: list[Level] | None = None
     years: int | None = Field(None, ge=0, le=40)
+    # The job bots' level words for this type (spec 046 E).
+    level_words: LevelWords | None = None
 
     @field_validator("name")
     @classmethod
@@ -147,6 +162,7 @@ class TrackOut(BaseModel):
     min_pay: int | None
     levels: list[str] = Field(default_factory=lambda: ["entry", "mid"])
     years: int | None = None
+    level_words: LevelWords | None = None
     resume_id: uuid.UUID | None
     # The attached resume's file name, so the page can show it without a lookup.
     resume_filename: str | None = None
@@ -348,6 +364,17 @@ class SaveFindingIn(_Where):
     anyway: bool = False
 
 
+SkipReason = Literal[
+    "contract", "too_senior", "too_far", "pay", "not_my_field", "company", "other"
+]
+
+
+class PassIn(BaseModel):
+    """Why the user skipped a job (a reason chip, spec 046 E); optional."""
+
+    reason: SkipReason | None = None
+
+
 class FindingSaved(BaseModel):
     finding_id: uuid.UUID
     saved_job_id: uuid.UUID | None
@@ -446,6 +473,10 @@ class FindingItem(BaseModel):
     score_parts: dict | None = None
     flags: list[dict] | None = None
     attribution: str | None = None
+    # Spec 046 E: the other sources that listed the same job, and the reason
+    # chip the user picked when skipping it.
+    also_on: list[str] = Field(default_factory=list)
+    skip_reason: str | None = None
     found_at: datetime
 
 

@@ -81,6 +81,7 @@ from app.services import scout_runs as runs
 from app.services import skipped_sites as sites_svc
 from app.services.bots import config, health
 from app.services.bots import feeds as feeds_svc
+from app.services.bots.rules import bot_rules
 from app.services.bots.sources import APIS as API_SOURCES
 from app.services.bots.sources import FEEDS as FEED_SOURCES
 from app.services.bots.sources import Item, Query, Source, SourceError
@@ -116,8 +117,10 @@ REPEAT, TITLE_OFF, IN_MY_JOBS, SEEN_BEFORE = (
     "in_my_jobs",
     "seen_before",
 )
+COMPANY_SKIPPED = "company_skipped"
 DROP_LABELS = {
     **REASONS,
+    COMPANY_SKIPPED: "A company you skip",
     REPEAT: "Listed twice",
     TITLE_OFF: "Not one of your titles",
     IN_MY_JOBS: "Already in My Jobs",
@@ -218,6 +221,14 @@ async def bot_criteria(
     if bot.titles:
         c["track"]["titles"] = list(bot.titles)
     c["track"]["level_words"] = dict(track.level_words or {})
+    # The bot's own rules (046 E): its excluded words join the type's, and
+    # companies the user skips are dropped by name.
+    own = bot_rules(bot.rules)
+    if own["exclude"]:
+        skip = dict(c["track"].get("skip") or {})
+        skip["exclude"] = list(skip.get("exclude") or []) + own["exclude"]
+        c["track"]["skip"] = skip
+    c["skip_companies"] = own["skip_companies"]
     return c
 
 
@@ -608,9 +619,13 @@ async def judge_rows(
             {"i": i, **_drop(db, ctx, tally, item, STAGE_ROW, reason, why, detail)}
         )
 
+    skip_companies = {fold(n) for n in ctx.c.get("skip_companies") or [] if fold(n)}
     for i, item in enumerate(items):
         if _repeat(ctx, item):
             drop(i, item, REPEAT, "Listed twice in this run")
+            continue
+        if skip_companies and fold(item.company) in skip_companies:
+            drop(i, item, COMPANY_SKIPPED, f"{item.company} is a company you skip")
             continue
         if feed and not title_fits(item.title, ctx.c):
             drop(i, item, TITLE_OFF, "Not one of the titles you search for")

@@ -1,0 +1,674 @@
+/**
+ * Job Bots (spec 046 E): the API's shapes and the pure helpers behind the
+ * Bots pages — the plain-English bot card, status pills, site health dots,
+ * the live run checklist and receipt, "why" chips, freshness, and the
+ * one-tap rule change for a filtered-out job. No React here: tested alone.
+ */
+import type { FindingItem } from "@/lib/scout";
+
+export type SourceKey = "feeds" | "apis" | "indeed" | "ziprecruiter" | "linkedin";
+export const SOURCE_ORDER: SourceKey[] = [
+  "feeds",
+  "apis",
+  "indeed",
+  "ziprecruiter",
+  "linkedin",
+];
+export const SOURCE_LABEL: Record<SourceKey, string> = {
+  feeds: "Company job lists",
+  apis: "Job APIs",
+  indeed: "Indeed",
+  ziprecruiter: "ZipRecruiter",
+  linkedin: "LinkedIn",
+};
+export const SOURCE_HINT: Record<SourceKey, string> = {
+  feeds: "Straight from companies' own sites — often hours before the boards",
+  apis: "Adzuna, JSearch, Remotive and more, read on our server",
+  indeed: "Read in your own browser by Job Catcher, slowly",
+  ziprecruiter: "Read in your own browser by Job Catcher, slowly",
+  linkedin: "Off unless you turn it on",
+};
+export const LINKEDIN_NOTE =
+  "LinkedIn doesn't allow automated reading. I'll go slowly and stop if it asks for a check, but there's some risk to your LinkedIn account. Turn on?";
+export const PROMISE = "I never apply and never sneak past a site.";
+
+/** Company job lists (applicant systems) and their names. */
+export const FEED_SITES: Record<string, string> = {
+  greenhouse: "Greenhouse",
+  lever: "Lever",
+  ashby: "Ashby",
+  smartrecruiters: "SmartRecruiters",
+  recruitee: "Recruitee",
+  workday: "Workday",
+};
+const BOARD_SITES = ["indeed", "ziprecruiter", "linkedin"];
+const API_LABELS: Record<string, string> = {
+  adzuna: "Adzuna",
+  jsearch: "JSearch",
+  remotive: "Remotive",
+  jobicy: "Jobicy",
+};
+
+export type BotStatus = "working" | "sleeping" | "needs_you" | "paused" | "idle";
+
+export interface BotPlace {
+  text?: string | null;
+  country?: string | null;
+  region?: string | null;
+  city?: string | null;
+}
+export interface BotPay {
+  amount: number;
+  currency: string;
+  period: "hour" | "day" | "week" | "month" | "year";
+}
+export interface BotSchedule {
+  mode: "off" | "daily" | "weekdays";
+  time?: string | null;
+  tz?: string | null;
+}
+export interface BotRules {
+  exclude: string[];
+  skip_companies: string[];
+  dismissed: string[];
+}
+export interface BotRunSummary {
+  id: string;
+  status: string;
+  started_at: string | null;
+  finished_at: string | null;
+  found: number;
+  kept: number;
+  great: number;
+  note: string | null;
+}
+export interface Bot {
+  id: string;
+  name: string;
+  resume_track_id: string;
+  titles: string[];
+  place: BotPlace | null;
+  radius: number | null;
+  radius_unit: "mi" | "km";
+  remote: "any" | "only" | "no";
+  min_pay: BotPay | null;
+  posted_within_days: number;
+  sources: Record<SourceKey, boolean>;
+  limits: Record<string, Record<string, number>>;
+  schedule: BotSchedule;
+  paused: boolean;
+  rules?: BotRules;
+  status: BotStatus;
+  next_run_at: string | null;
+  last_run: BotRunSummary | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface BotInput {
+  name: string;
+  resume_track_id: string;
+  titles: string[];
+  place: BotPlace | null;
+  radius: number | null;
+  radius_unit: "mi" | "km";
+  remote: "any" | "only" | "no";
+  min_pay: BotPay | null;
+  posted_within_days: number;
+  sources: Record<SourceKey, boolean>;
+  linkedin_confirmed?: boolean;
+  limits?: Record<string, Record<string, number>>;
+  schedule: BotSchedule;
+}
+
+export interface SourceTally {
+  found?: number;
+  opened?: number;
+  kept?: number;
+  great?: number;
+  dropped?: Record<string, number>;
+  skipped?: string;
+  error?: string;
+  attribution?: string;
+}
+export interface WorkOrder {
+  id: string;
+  site: string;
+  title: string;
+  status: "queued" | "working" | "waiting" | "done" | "skipped" | "stopped";
+  why: string | null;
+  counts?: { pages?: number; opened?: number; total?: number };
+  limits?: {
+    page_limit?: number;
+    posting_limit?: number;
+    min_wait_ms_page?: number;
+    min_wait_ms_posting?: number;
+  };
+}
+export interface BotRun {
+  id: string;
+  bot_id: string | null;
+  name: string;
+  status: string;
+  note: string | null;
+  started_at: string | null;
+  finished_at: string | null;
+  found: number;
+  opened: number;
+  kept: number;
+  great: number;
+  dropped: { reason: string; label: string; count: number }[];
+  by_source: Record<string, SourceTally>;
+  orders: WorkOrder[];
+  needs_you: { site: string; problem: string | null; since: string | null }[];
+}
+
+export interface Drop {
+  id: string;
+  source: string;
+  stage: string;
+  reason: string;
+  label: string;
+  why: string;
+  title: string;
+  company: string;
+  place: string | null;
+  pay_text: string | null;
+  url: string | null;
+  detail?: Record<string, string | number>;
+  created_at: string;
+}
+
+export interface SiteHealth {
+  site: string;
+  status: "ok" | "needs_you" | "not_reading" | "limit_reached" | "off";
+  last_ok_at: string | null;
+  last_problem_at: string | null;
+  problem: string | null;
+  failures_in_row: number;
+  waiting_since: string | null;
+}
+
+export interface Offer {
+  key: string;
+  kind: "exclude_word" | "skip_company";
+  value: string;
+  count: number;
+  text: string;
+}
+
+export type RuleKind =
+  | "exclude_word"
+  | "unexclude_word"
+  | "skip_company"
+  | "allow_level_word"
+  | "block_level_word"
+  | "min_pay"
+  | "radius"
+  | "remote"
+  | "add_title"
+  | "dismiss";
+export interface RuleInput {
+  kind: RuleKind;
+  value?: string;
+  amount?: number;
+}
+
+export interface Today {
+  headline: string;
+  counts: { new: number; great: number; filtered: number };
+  needs_you: string[];
+  top: {
+    id: string;
+    title: string;
+    company: string;
+    fit: number;
+    band: string;
+    source: string;
+    why: string[];
+  }[];
+}
+
+export interface NotifyPrefs {
+  time: string;
+  tz: string;
+  push_on: boolean;
+  email_on: boolean;
+  push_ready: boolean;
+  email_ready: boolean;
+  vapid_key: string | null;
+  devices: number;
+}
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
+/** "8:00" from "08:00". */
+export function clock(time: string | null | undefined): string {
+  const m = /^(\d\d):(\d\d)$/.exec(time ?? "");
+  if (!m) return "8:00";
+  return `${Number(m[1])}:${m[2]}`;
+}
+
+const PERIOD_WORD: Record<BotPay["period"], string> = {
+  hour: "an hour",
+  day: "a day",
+  week: "a week",
+  month: "a month",
+  year: "a year",
+};
+
+export function money(amount: number, currency = "USD"): string {
+  try {
+    return new Intl.NumberFormat(undefined, {
+      style: "currency",
+      currency,
+      maximumFractionDigits: 0,
+    }).format(amount);
+  } catch {
+    return `${Math.round(amount)} ${currency}`;
+  }
+}
+
+export function payWords(pay: BotPay | null): string | null {
+  if (!pay || !pay.amount) return null;
+  return `${money(pay.amount, pay.currency)} ${PERIOD_WORD[pay.period]}`;
+}
+
+export function placeWords(
+  b: Pick<Bot, "place" | "radius" | "radius_unit" | "remote">,
+): string {
+  if (b.remote === "only") return "remote only";
+  const where = b.place?.text || [b.place?.city, b.place?.region].filter(Boolean).join(", ");
+  let out = where
+    ? b.radius
+      ? `within ${b.radius} ${b.radius_unit} of ${where}`
+      : `in ${where}`
+    : "anywhere";
+  if (b.remote === "any" && where) out += " or remote";
+  if (b.remote === "no") out += ", on-site only";
+  return out;
+}
+
+export function scheduleWords(s: BotSchedule | null | undefined): string {
+  if (!s || s.mode === "off") return "when you press Start";
+  const at = clock(s.time);
+  return s.mode === "weekdays" ? `every weekday at ${at}` : `every day at ${at}`;
+}
+
+/** "IT Support within 25 mi of Maplecrest, every weekday at 8:00". */
+export function botSummary(
+  b: Pick<Bot, "titles" | "place" | "radius" | "radius_unit" | "remote" | "schedule">,
+  trackName?: string,
+): string {
+  const what =
+    b.titles.length > 0
+      ? b.titles.length > 2
+        ? `${b.titles.slice(0, 2).join(", ")} +${b.titles.length - 2}`
+        : b.titles.join(" or ")
+      : trackName || "Jobs";
+  return `${what} ${placeWords(b)}, ${scheduleWords(b.schedule)}`;
+}
+
+export type Tone = "green" | "yellow" | "red" | "grey" | "blue";
+
+/** The status pill: Working / Sleeping until 8:00 / Needs you / Paused. */
+export function statusPill(
+  b: Pick<Bot, "status" | "next_run_at">,
+  now: Date = new Date(),
+): { label: string; tone: Tone } {
+  switch (b.status) {
+    case "working":
+      return { label: "Working", tone: "blue" };
+    case "needs_you":
+      return { label: "Needs you", tone: "red" };
+    case "paused":
+      return { label: "Paused", tone: "grey" };
+    case "sleeping": {
+      if (!b.next_run_at) return { label: "Sleeping", tone: "grey" };
+      return { label: `Sleeping until ${whenWords(b.next_run_at, now)}`, tone: "grey" };
+    }
+    default:
+      return { label: "Ready", tone: "grey" };
+  }
+}
+
+/** "8:00" today, "Tue 8:00" another day. */
+export function whenWords(iso: string, now: Date = new Date()): string {
+  const at = new Date(iso);
+  const time = `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}`;
+  if (at.toDateString() === now.toDateString()) return time;
+  const day = at.toLocaleDateString(undefined, { weekday: "short" });
+  return `${day} ${time}`;
+}
+
+/** "14 new · 3 great" for a bot's last run. */
+export function lastRunLine(r: BotRunSummary | null): string | null {
+  if (!r) return null;
+  if (r.status === "running") return "Running now";
+  return `${r.kept} new · ${r.great} great`;
+}
+
+// ---------------------------------------------------------------------------
+// Site health
+// ---------------------------------------------------------------------------
+const HEALTH_WORDS: Record<SiteHealth["status"], [Tone, string]> = {
+  ok: ["green", "Reading fine"],
+  limit_reached: ["yellow", "Daily limit reached — back tomorrow"],
+  off: ["yellow", "Off for now"],
+  needs_you: ["red", "Wants you to confirm it's you"],
+  not_reading: ["red", "Not reading right — skipped and reported"],
+};
+const TONE_RANK: Record<Tone, number> = { green: 0, grey: 0, blue: 0, yellow: 1, red: 2 };
+
+export function siteLabel(site: string): string {
+  if (site in SOURCE_LABEL) return SOURCE_LABEL[site as SourceKey];
+  return FEED_SITES[site] ?? API_LABELS[site] ?? site.charAt(0).toUpperCase() + site.slice(1);
+}
+
+export interface HealthDot {
+  key: SourceKey;
+  label: string;
+  tone: Tone;
+  reason: string;
+}
+
+/** One dot per source the bot uses. Company lists and APIs show the worst
+ * of the sites behind them; a site never read yet is green. */
+export function healthDots(
+  sources: Record<SourceKey, boolean>,
+  health: SiteHealth[],
+): HealthDot[] {
+  const out: HealthDot[] = [];
+  for (const key of SOURCE_ORDER) {
+    if (!sources[key]) continue;
+    const members = health.filter((h) =>
+      key === "feeds"
+        ? h.site in FEED_SITES
+        : key === "apis"
+          ? !(h.site in FEED_SITES) && !BOARD_SITES.includes(h.site)
+          : h.site === key,
+    );
+    let tone: Tone = "green";
+    let reason = members.length ? "Reading fine" : "Not read yet";
+    for (const h of members) {
+      const [t, words] = HEALTH_WORDS[h.status] ?? ["green", "Reading fine"];
+      if (TONE_RANK[t] > TONE_RANK[tone]) {
+        tone = t;
+        const who = key === "feeds" || key === "apis" ? `${siteLabel(h.site)}: ` : "";
+        reason = `${who}${h.problem && t === "red" ? h.problem : words}`;
+      }
+    }
+    out.push({ key, label: SOURCE_LABEL[key], tone, reason });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// The live run
+// ---------------------------------------------------------------------------
+export type StepState = "done" | "working" | "waiting" | "needs_you" | "skipped" | "error";
+export interface Step {
+  key: string;
+  label: string;
+  state: StepState;
+  text: string;
+}
+
+/** "greenhouse:acme" → "Greenhouse · acme"; "adzuna" → "Adzuna". */
+export function sourceName(key: string): string {
+  const [site, board] = key.split(":");
+  const label = siteLabel(site);
+  return board ? `${label} · ${board}` : label;
+}
+
+function readText(t: SourceTally): string {
+  return `${t.found ?? 0} read · ${t.kept ?? 0} new`;
+}
+
+/** One row per source the run touched: ✓ Greenhouse 42 read · 5 new,
+ * ⟳ Indeed page 2 of 3, ⚠ needs you. */
+export function checklist(run: BotRun): Step[] {
+  const steps: Step[] = [];
+  for (const [key, t] of Object.entries(run.by_source ?? {})) {
+    if (t.skipped) {
+      steps.push({ key, label: sourceName(key), state: "skipped", text: `Skipped: ${t.skipped}` });
+    } else if (t.error) {
+      steps.push({
+        key,
+        label: sourceName(key),
+        state: "error",
+        text: `Couldn't read it (${t.error}); moved on`,
+      });
+    } else {
+      steps.push({ key, label: sourceName(key), state: "done", text: readText(t) });
+    }
+  }
+  const waiting = new Set(run.needs_you.map((n) => n.site));
+  for (const o of run.orders ?? []) {
+    const label = `${siteLabel(o.site)}${o.title ? ` · ${o.title}` : ""}`;
+    const pages = o.counts?.pages ?? 0;
+    const of = o.limits?.page_limit;
+    let state: StepState = "done";
+    let text = "";
+    if (o.status === "waiting" || (waiting.has(o.site) && o.status !== "done")) {
+      state = "needs_you";
+      text = `${siteLabel(o.site)} wants you to confirm it's you — open it, then press Continue`;
+    } else if (o.status === "working") {
+      state = "working";
+      text = `Page ${pages + 1}${of ? ` of ${of}` : ""}`;
+    } else if (o.status === "queued") {
+      state = "waiting";
+      text = "Waiting its turn — needs Chrome open with Job Catcher";
+    } else if (o.status === "skipped" || o.status === "stopped") {
+      state = "skipped";
+      text = o.why || (o.status === "stopped" ? "Stopped" : "Skipped");
+    } else {
+      const t = run.by_source?.[o.site];
+      text = t ? readText(t) : `${pages} page${pages === 1 ? "" : "s"} read`;
+    }
+    steps.push({ key: o.id, label, state, text });
+  }
+  if (run.status === "running" && steps.every((s) => s.state !== "working")) {
+    steps.push({ key: "_next", label: "Next source", state: "working", text: "Reading…" });
+  }
+  return steps;
+}
+
+/** The run receipt: what it read, how fast, its limits. */
+export function receipt(run: BotRun, bot?: Pick<Bot, "limits"> | null): string[] {
+  const out: string[] = [];
+  const sources = Object.keys(run.by_source ?? {}).length;
+  out.push(
+    `Read ${plural(run.found, "job")} from ${plural(sources + (run.orders?.length ?? 0), "source")}; opened ${run.opened}; kept ${run.kept} (${run.great} great).`,
+  );
+  const dropped = run.dropped.reduce((n, d) => n + d.count, 0);
+  if (dropped) out.push(`Filtered out ${dropped}, each with its reason.`);
+  if (run.started_at) {
+    const end = run.finished_at ? new Date(run.finished_at) : new Date();
+    const secs = Math.max(1, Math.round((end.getTime() - new Date(run.started_at).getTime()) / 1000));
+    out.push(`Took ${secs < 90 ? `${secs} s` : `${Math.round(secs / 60)} min`}.`);
+  }
+  const pages = (run.orders ?? []).reduce((n, o) => n + (o.counts?.pages ?? 0), 0);
+  const waits = (run.orders ?? [])
+    .map((o) => o.limits?.min_wait_ms_page)
+    .filter((n): n is number => typeof n === "number");
+  if (run.orders?.length) {
+    const pace = waits.length ? ` at least ${Math.round(Math.min(...waits) / 1000)} s apart` : "";
+    out.push(`In your browser: ${plural(pages, "page")} read${pace}.`);
+  }
+  const limits = bot?.limits ?? {};
+  const daily = BOARD_SITES.filter((s) => limits[s]?.postings_per_day != null).map(
+    (s) => `${siteLabel(s)} ${limits[s].postings_per_day}/day`,
+  );
+  if (daily.length) out.push(`Daily limits: ${daily.join(", ")}.`);
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// Results
+// ---------------------------------------------------------------------------
+const MINUS = ["doesn't", "above yours", "under your", "none of your", "asks "];
+
+/** "+ Title matches", "+ 6 of 8 skills", "− Asks 8+ years; you have 5". */
+export function whyChips(
+  f: Pick<FindingItem, "why_fit" | "gaps"> & { flags?: { text?: string }[] | null },
+): { text: string; plus: boolean }[] {
+  const parts = (f.why_fit ?? "")
+    .split(";")
+    .map((p) => p.trim())
+    .filter(Boolean)
+    .map((text) => ({ text, plus: !MINUS.some((m) => text.toLowerCase().includes(m)) }));
+  const flags = (f.flags ?? []).map((x) => x.text).filter((t): t is string => !!t);
+  const seen = new Set(parts.map((p) => p.text.toLowerCase()));
+  for (const t of flags) if (!seen.has(t.toLowerCase())) parts.push({ text: t, plus: false });
+  return parts;
+}
+
+/** "Posted 2 hours ago" (found today), "Posted 3 days ago", and for a
+ * company's own list "On the company's site — may not be on LinkedIn yet". */
+export function freshness(
+  f: Pick<FindingItem, "posted" | "found_at" | "source">,
+  now: Date = new Date(),
+): string[] {
+  const out: string[] = [];
+  if (f.posted === "today") {
+    const hours = Math.max(0, Math.round((now.getTime() - new Date(f.found_at).getTime()) / 3600000));
+    out.push(hours < 1 ? "Posted within the hour" : `Posted today · found ${plural(hours, "hour")} ago`);
+  } else if (f.posted) {
+    out.push(`Posted ${f.posted}`);
+  }
+  if (f.source in FEED_SITES) out.push("On the company's site — may not be on LinkedIn yet");
+  return out;
+}
+
+export const SKIP_REASONS: { value: string; label: string }[] = [
+  { value: "not_my_field", label: "Not my field" },
+  { value: "too_senior", label: "Too senior" },
+  { value: "contract", label: "Contract" },
+  { value: "pay", label: "Pay too low" },
+  { value: "too_far", label: "Too far" },
+  { value: "company", label: "This company" },
+  { value: "other", label: "Other" },
+];
+
+// ---------------------------------------------------------------------------
+// The Filtered-out bin
+// ---------------------------------------------------------------------------
+const PER_YEAR: Record<BotPay["period"], number> = {
+  hour: 2080,
+  day: 260,
+  week: 52,
+  month: 12,
+  year: 1,
+};
+
+/** The one tap that would have kept a filtered-out job, or null. */
+export function dropFix(
+  d: Pick<Drop, "reason" | "detail" | "title">,
+  bot: Pick<Bot, "min_pay" | "radius" | "radius_unit" | "remote">,
+  trackName = "this résumé type",
+): { label: string; rule: RuleInput } | null {
+  const word = d.detail?.word != null ? String(d.detail.word) : null;
+  switch (d.reason) {
+    case "too_senior":
+      return word
+        ? {
+            label: `Allow “${word}” titles for ${trackName}`,
+            rule: { kind: "allow_level_word", value: word },
+          }
+        : null;
+    case "excluded":
+      return word
+        ? { label: `Stop leaving out “${word}”`, rule: { kind: "unexclude_word", value: word } }
+        : null;
+    case "pay_too_low": {
+      const top = Number(d.detail?.yearly_top);
+      if (!bot.min_pay || !top) return { label: "Remove the minimum pay", rule: { kind: "min_pay", amount: 0 } };
+      const per = PER_YEAR[bot.min_pay.period] ?? 1;
+      const amount = Math.floor(top / per);
+      return {
+        label: `Lower minimum pay to ${money(amount, bot.min_pay.currency)} ${PERIOD_WORD[bot.min_pay.period]}`,
+        rule: { kind: "min_pay", amount },
+      };
+    }
+    case "too_far": {
+      const r = (bot.radius ?? 25) * 2;
+      return { label: `Look up to ${r} ${bot.radius_unit} away`, rule: { kind: "radius", amount: r } };
+    }
+    case "not_remote":
+      return { label: "Show on-site jobs too", rule: { kind: "remote", value: "any" } };
+    case "remote":
+      return { label: "Show remote jobs too", rule: { kind: "remote", value: "any" } };
+    case "title_off":
+      return {
+        label: `Add “${d.title}” to this bot's titles`,
+        rule: { kind: "add_title", value: d.title.slice(0, 100) },
+      };
+    default:
+      return null;
+  }
+}
+
+export interface DropGroup {
+  reason: string;
+  label: string;
+  items: Drop[];
+}
+
+export function groupDrops(drops: Drop[]): DropGroup[] {
+  const groups = new Map<string, DropGroup>();
+  for (const d of drops) {
+    const g = groups.get(d.reason) ?? { reason: d.reason, label: d.label, items: [] };
+    g.items.push(d);
+    groups.set(d.reason, g);
+  }
+  return [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+}
+
+// ---------------------------------------------------------------------------
+// Starter templates
+// ---------------------------------------------------------------------------
+export interface Template {
+  key: string;
+  name: string;
+  titles: string[];
+  /** Set when the template is one of the user's own résumé types. */
+  trackId?: string;
+}
+
+/** A few fields so anyone can start in one tap (any field, anywhere). */
+export const GENERIC_TEMPLATES: Template[] = [
+  { key: "it", name: "IT Support", titles: ["IT Support Specialist", "Help Desk Technician"] },
+  { key: "nurse", name: "Nursing", titles: ["Registered Nurse", "Staff Nurse"] },
+  { key: "retail", name: "Retail", titles: ["Retail Associate", "Store Associate"] },
+  { key: "dev", name: "Software", titles: ["Software Developer", "Web Developer"] },
+  { key: "warehouse", name: "Warehouse", titles: ["Warehouse Associate", "Forklift Operator"] },
+  {
+    key: "service",
+    name: "Customer service",
+    titles: ["Customer Service Representative", "Call Center Agent"],
+  },
+  { key: "accounting", name: "Accounting", titles: ["Staff Accountant", "Bookkeeper"] },
+  { key: "teaching", name: "Teaching", titles: ["Teacher", "Teaching Assistant"] },
+];
+
+export const DEFAULT_SOURCES: Record<SourceKey, boolean> = {
+  feeds: true,
+  apis: true,
+  indeed: true,
+  ziprecruiter: true,
+  linkedin: false,
+};
+
+export function localZone(): string {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  } catch {
+    return "UTC";
+  }
+}

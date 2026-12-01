@@ -5,6 +5,7 @@ import {
   Briefcase,
   MailCheck,
   Puzzle,
+  Radar,
   Search,
   Settings,
   Shield,
@@ -29,6 +30,7 @@ export type NavItem = {
 export const NAV: NavItem[] = [
   { to: "/search", label: "Find Jobs", icon: Search },
   { to: "/jobs", label: "My Jobs", icon: Briefcase },
+  { to: "/bots", label: "Bots", icon: Radar },
   { to: "/matches", label: "Matches", icon: Sparkles, help: "matches" },
   { to: "/email-updates", label: "Email Updates", short: "Email", icon: MailCheck, help: "emailUpdates" },
   { to: "/analytics", label: "Analytics", icon: BarChart3, help: "analytics" },

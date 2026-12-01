@@ -134,6 +134,10 @@ class Bot(Base):
     paused: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Rules the user added from the Filtered-out bin or a skip suggestion
+    # (046 E): {"exclude": [words], "skip_companies": [names], "dismissed":
+    # [suggestion keys]}. Null: none.
+    rules: Mapped[dict | None] = mapped_column(JSON)
     # The scheduled time the bot last ran for: each one runs once.
     last_scheduled_for: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     last_run_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

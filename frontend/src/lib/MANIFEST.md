@@ -28,6 +28,9 @@ Shared utilities and external-service clients.
 | `appVersion.ts` | `APP_VERSION`: `__APP_VERSION__` from `vite.config.ts` (Vercel's commit, 7 characters) or `dev` |
 | `emailSections.ts` | A job's emails in sections (spec 027): `sectionOf`, `groupBySection`, `latestLine`, `isNew` (pure, tested) |
 
+| `bots.ts` | Job Bots (spec 046 E): API shapes + pure helpers — `botSummary`, `statusPill`, `healthDots`, `checklist`, `receipt`, `whyChips`, `freshness`, `dropFix`, `groupDrops`, templates (tested) |
+| `push.ts` | Web push on/off for this device (registers `public/sw.js` only on opt-in), `deviceLabel` |
+
 **How this folder connects:** `api.ts` is called by every hook in `hooks/`;
 `supabase/client.ts` is used by `api.ts` and the auth routes
 (`RequireAuth`, `Login`, `AuthCallback`, `DashboardLayout`).

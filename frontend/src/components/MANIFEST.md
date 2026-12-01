@@ -45,6 +45,17 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `ResumeTypes.tsx` | Resume types: five suggested types to start, cards, add/edit/delete dialog, resume upload that keeps the main resume, View (in the app viewer) |
 | `JobResumeType.tsx` | Resume type picker on a saved job's page |
 
+## `bots/` — Job Bots (spec 046 E)
+
+| File | What |
+|---|---|
+| `BotCard.tsx` | Mission control card: name, plain-English summary, status pill, last run, next run, health dots, Run now / Pause / Edit |
+| `BotEditor.tsx` | New / edit bot: one sentence with tappable parts, starter templates (résumé types + fields), LinkedIn risk note, Start → first run + live view |
+| `LiveRun.tsx` | Checklist per source, feed from the run log, Pause bot / Stop, needs-you Continue, receipt + promise |
+| `Triage.tsx` | Results: swipe stack on a phone, list with Keep/Skip and K/S on a computer; reason chips on skip |
+| `FilteredOut.tsx`, `LevelWords.tsx` | Drops grouped by reason with one-tap rule changes; a résumé type's level words |
+| `OfferBanner.tsx`, `TodayCard.tsx`, `SummarySettings.tsx`, `BotBits.tsx` | Learned-rule offer (yes/no), Today card, morning summary settings, pill / dots / score ring |
+
 ## `layout/`
 | File | Purpose |
 |---|---|

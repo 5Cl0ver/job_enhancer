@@ -46,6 +46,7 @@ from app.models.extension import (  # noqa: E402, F401
 from app.models.generated_document import GeneratedDocument  # noqa: E402, F401
 from app.models.job_listing import JobListing  # noqa: E402, F401
 from app.models.letter_block import LetterBlock  # noqa: E402, F401
+from app.models.notify import NotifyPrefs, PushSubscription  # noqa: E402, F401
 from app.models.onboarding import UserOnboarding  # noqa: E402, F401
 from app.models.pipeline_stage import PipelineStage  # noqa: E402, F401
 from app.models.resume import Resume  # noqa: E402, F401
@@ -78,6 +79,8 @@ __all__ = [
     "CompanyFeed",
     "ScoutDrop",
     "SiteHealth",
+    "NotifyPrefs",
+    "PushSubscription",
     "BugReport",
     "BugReportEvent",
     "BugReportLink",

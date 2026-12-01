@@ -39,5 +39,21 @@ services:
       - key: MAIL_ENC_KEY
         sync: false # Fernet key for email auto-status. Generate with:
         # python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+      # Morning summary (spec 046 E) — all optional; each channel is off
+      # while its keys are blank, and the in-app Today card always works.
+      - key: NOTIFY_SECRET
+        sync: false # any long random string; signs unsubscribe / keep links
+      - key: RESEND_API_KEY
+        sync: false # email digest through Resend's free tier
+      - key: DIGEST_FROM
+        sync: false # e.g. "Job Enhancer <summary@your-domain>"
+      - key: VAPID_PUBLIC_KEY
+        sync: false # web push key pair, base64url raw P-256
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false # e.g. mailto:you@your-domain
+      - key: APP_PUBLIC_URL
+        sync: false # the app's address for links (default: first allowed origin)
       - key: DEBUG
         value: "false"
