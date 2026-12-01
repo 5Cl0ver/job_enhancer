@@ -27,6 +27,15 @@ from app.services.scout_rules.facts import Criteria, Drop, Flag, Keep, Posting, 
 from app.services.scout_rules.text import fold, padded
 from app.services.skipped_sites import host_of
 
+# Pay that grows with commission, tips, OTE or a bonus: the total is unknown,
+# so it never drops a job (a one-off sign-on or referral bonus doesn't count).
+_VARIABLE_PAY = re.compile(
+    r"\b(?:commissions?|tips?|gratuit\w*|ote|on[- ]target|incentives?|uncapped"
+    r"|piece[- ]?rate|profit[- ]shar\w*"
+    r"|(?<!sign-on )(?<!sign on )(?<!signon )(?<!signing )(?<!referral )"
+    r"(?<!relocation )bonus(?:es)?)\b",
+    re.IGNORECASE,
+)
 # A labeled place line: "Location: Remote", "Workplace type: Hybrid".
 _PLACE_LINE = re.compile(
     r"(?:^|\n)[-*•\s]*(?:job\s+|work\s+)?(?:locations?|workplace(?:\s+type)?"
@@ -115,7 +124,8 @@ def mode_lines(text: str) -> str:
 
 
 def _pay(text: str, criteria: Criteria, *, field: bool = True) -> Drop | None:
-    if not criteria.min_pay:
+    if not criteria.min_pay or _VARIABLE_PAY.search(text or ""):
+        # Base + commission, tips, OTE or a bonus: total pay is unknown.
         return None
     currency = criteria.pay_currency
     # Amounts with no currency are in the search country's (unknown: unclear).

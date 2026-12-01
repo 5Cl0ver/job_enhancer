@@ -287,3 +287,33 @@ def test_bad_rubric_weight_falls_back():
     s = score({"title": "Clerk"}, c)
     assert s.parts["skills"].weight == 4
     assert s.parts["recency"].weight == 1
+
+
+# Base + commission, tips, OTE or a bonus: total pay is unknown, never a drop.
+@pytest.mark.parametrize(
+    "text",
+    [
+        "$12/hr base + commission",
+        "$10 tips + $15",
+        "$9/hr plus tips",
+        "$25,000 - $35,000 + bonus",
+        "$30,000 base, uncapped commission",
+        "$28k OTE",
+        "$11 per hour + gratuities",
+        "£20,000 + incentives",
+    ],
+)
+def test_variable_pay_never_drops(text):
+    assert isinstance(decide_row({"title": "Clerk", "pay": text}, US), Keep)
+    posting = {"title": "Clerk", "text": f"Pay: {text}"}
+    assert isinstance(decide_posting(posting, US), Keep)
+
+
+def test_a_one_off_bonus_still_lets_low_pay_drop():
+    drop = decide_row({"title": "Clerk", "pay": "$15/hr; $1,000 sign-on bonus"}, US)
+    assert drop.reason == "pay_too_low"
+
+
+def test_variable_pay_still_counts_in_the_score():
+    s = score({"title": "Clerk", "pay": "$9/hr plus tips"}, US)
+    assert s.parts["pay"].earned == 0
