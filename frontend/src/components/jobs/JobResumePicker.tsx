@@ -4,6 +4,7 @@ import { Eye, FileText, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { resumeFile, useFileViewer } from "@/components/common/FileViewer";
 import { ResumeBuilderSheet } from "@/components/jobs/ResumeBuilderSheet";
+import { JobSkillCards } from "@/components/jobs/SkillCards";
 import { UploadFileButton, uploadError } from "@/components/jobs/UploadFileButton";
 import { useResumes } from "@/hooks/useAI";
 import { useSetJobResume, useUploadJobResume } from "@/hooks/useResumeDetails";
@@ -131,6 +132,8 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
           </Button>
         )}
       </div>
+      {/* Spec 047 C: this job's skills your résumé doesn't show, asked once. */}
+      <JobSkillCards savedJobId={job.id} />
       {viewer}
       <ResumeBuilderSheet
         savedJobId={job.id}

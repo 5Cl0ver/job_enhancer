@@ -16,12 +16,14 @@ from app.api.v1 import (
     email,
     extension,
     jobs,
+    letter_builder,
     onboarding,
     resume_builder,
     resume_pieces,
     saved_jobs,
     saved_searches,
     scout,
+    skill_inventory,
     skipped_sites,
     tracker,
     usage,
@@ -45,6 +47,18 @@ api_router.include_router(
 )
 api_router.include_router(
     resume_builder.router, prefix="/saved-jobs", tags=["Résumé builder"]
+)
+api_router.include_router(
+    skill_inventory.router, prefix="/skill-inventory", tags=["Résumé builder"]
+)
+api_router.include_router(
+    skill_inventory.job_router, prefix="/saved-jobs", tags=["Résumé builder"]
+)
+api_router.include_router(
+    letter_builder.blocks_router, prefix="/letter-blocks", tags=["Résumé builder"]
+)
+api_router.include_router(
+    letter_builder.router, prefix="/saved-jobs", tags=["Résumé builder"]
 )
 api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])

@@ -24,6 +24,8 @@ import { EmailConnectCard } from "@/components/settings/EmailConnectCard";
 import { ResumesCard } from "@/components/settings/ResumesCard";
 import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
 import { CoverLettersCard } from "@/components/settings/CoverLettersCard";
+import { LetterPiecesCard } from "@/components/settings/LetterPiecesCard";
+import { SkillsCard } from "@/components/settings/SkillsCard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
@@ -49,10 +51,12 @@ export default function SettingsPage() {
       <Section id="resumes" title="Résumés">
         <ResumesCard />
         <ResumePiecesCard />
+        <SkillsCard />
         <ReviewResumesCard />
       </Section>
       <Section id="cover-letters" title="Cover letters">
         <CoverLettersCard />
+        <LetterPiecesCard />
       </Section>
       <Section id="profile" title="Application profile & saved answers">
         <AutofillMemoryLink />

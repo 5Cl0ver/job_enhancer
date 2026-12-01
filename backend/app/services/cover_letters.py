@@ -32,6 +32,7 @@ KIND = "cover_letter"
 MODEL = "claude-connector"
 USER_MODEL = "user"  # the user's own letter (spec 040)
 UPLOAD_MODEL = "upload"  # the user's own letter, uploaded as a file (spec 042)
+BUILDER_MODEL = "builder"  # put together from the user's own pieces (spec 047 C)
 MIN_CHARS = 150
 MAX_CHARS = 4_000  # what Claude saves: about 250 words, with room
 MAX_WORDS = 330
@@ -95,38 +96,62 @@ def _stiff(text: str) -> bool:
     return bool(_STIFF_START.match(first) or _BARE_GREETING.match(first))
 
 
+#: Each rule check_letter holds a letter to, by code, with the reason Claude
+#: is given. The letter builder (spec 047 C) shows the same rules to the user
+#: as friendly warnings (``letter_builder.WARNINGS``).
+_REASONS = {
+    "short": (
+        "That cover letter is too short. Write 3–4 short paragraphs and a "
+        "sign-off with the user's name."
+    ),
+    "long": "Keep the cover letter under about 250 words.",
+    "markup": (
+        "Write only the letter, as plain paragraphs: the app puts the "
+        "user's name and contact on top."
+    ),
+    "stiff_start": (
+        'No "Dear …", "To whom it may concern" or "Hi team". Open with a '
+        'direct line about the role, or "Hi <name>," only when you know the '
+        "hiring manager's name."
+    ),
+    "stiff_phrase": (
+        'Don\'t write "I am writing to express my interest". Say something '
+        "specific about the role and the user instead."
+    ),
+    "placeholder": (
+        "The letter still has a [placeholder]. Use real words from the job "
+        "and the master profile, or leave that part out."
+    ),
+}
+
+
+def letter_problems(content: str) -> list[str]:
+    """Every rule the letter breaks, by code (see ``_REASONS``), in the
+    order ``check_letter`` checks them."""
+    text = (content or "").replace("\r\n", "\n").strip()
+    out: list[str] = []
+    if len(text) < MIN_CHARS:
+        out.append("short")
+    if len(text) > MAX_CHARS or len(text.split()) > MAX_WORDS:
+        out.append("long")
+    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    if any(ln.startswith(("#", ">")) for ln in lines):
+        out.append("markup")
+    if _stiff(text):
+        out.append("stiff_start")
+    if _STIFF_ANYWHERE.search(text.replace("**", "").replace("__", "")):
+        out.append("stiff_phrase")
+    if _PLACEHOLDER.search(text):
+        out.append("placeholder")
+    return out
+
+
 def check_letter(content: str) -> str:
     """The letter, or ValueError with a plain reason Claude can fix."""
     text = (content or "").replace("\r\n", "\n").strip()
-    if len(text) < MIN_CHARS:
-        raise ValueError(
-            "That cover letter is too short. Write 3–4 short paragraphs and a "
-            "sign-off with the user's name."
-        )
-    if len(text) > MAX_CHARS or len(text.split()) > MAX_WORDS:
-        raise ValueError("Keep the cover letter under about 250 words.")
-    lines = [ln.strip() for ln in text.splitlines() if ln.strip()]
-    if any(ln.startswith(("#", ">")) for ln in lines):
-        raise ValueError(
-            "Write only the letter, as plain paragraphs: the app puts the "
-            "user's name and contact on top."
-        )
-    if _stiff(text):
-        raise ValueError(
-            'No "Dear …", "To whom it may concern" or "Hi team". Open with a '
-            'direct line about the role, or "Hi <name>," only when you know the '
-            "hiring manager's name."
-        )
-    if _STIFF_ANYWHERE.search(text.replace("**", "").replace("__", "")):
-        raise ValueError(
-            'Don\'t write "I am writing to express my interest". Say something '
-            "specific about the role and the user instead."
-        )
-    if _PLACEHOLDER.search(text):
-        raise ValueError(
-            "The letter still has a [placeholder]. Use real words from the job "
-            "and the master profile, or leave that part out."
-        )
+    problems = letter_problems(text)
+    if problems:
+        raise ValueError(_REASONS[problems[0]])
     return text
 
 
@@ -209,11 +234,17 @@ async def save_for_job(
 
 
 async def write_for_job(
-    db: AsyncSession, user_id: uuid.UUID, saved_job_id: uuid.UUID, content: str
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    saved_job_id: uuid.UUID,
+    content: str,
+    model: str = USER_MODEL,
 ) -> GeneratedDocument:
     """The user's own letter for one job (spec 040), typed or pasted in the
     app: it becomes the job's letter, so Job Catcher attaches its PDF. Their
-    words as they are (``check_edit``), never Claude's rules."""
+    words as they are (``check_edit``), never Claude's rules. ``model`` is
+    ``BUILDER_MODEL`` for a letter put together from their own pieces (spec
+    047 C); each kind is changed in place on its job, never another kind."""
     text = check_edit(content.replace("\r\n", "\n"))
     sj = await db.scalar(
         select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
@@ -222,7 +253,7 @@ async def write_for_job(
         raise LookupError("Saved job not found")
     # The job's own letter the user wrote before, used by no other job: it's
     # changed in place, never one more version each time (spec 041).
-    mine = await _own_user_letter(db, user_id, sj)
+    mine = await _own_user_letter(db, user_id, sj, model=model)
     if mine is not None:
         mine.content, mine.edited_content = text, None
         sj.updated_at = datetime.now(UTC)
@@ -233,7 +264,7 @@ async def write_for_job(
         job_listing_id=sj.job_listing_id,
         document_type=KIND,
         content=text,
-        model_used=USER_MODEL,
+        model_used=model,
     )
     db.add(doc)
     await db.flush()
@@ -372,6 +403,11 @@ async def _profile(db: AsyncSession, user_id: uuid.UUID) -> ApplicationProfile |
 def _name(p: ApplicationProfile | None) -> str:
     name = " ".join(x for x in [p and p.first_name, p and p.last_name] if x)
     return re.sub(r"\s+", " ", name).strip()[:120]
+
+
+async def signer_name(db: AsyncSession, user_id: uuid.UUID) -> str:
+    """The name a letter is signed with: the profile's first and last name."""
+    return _name(await _profile(db, user_id))
 
 
 async def file_name(db: AsyncSession, user_id: uuid.UUID) -> str:

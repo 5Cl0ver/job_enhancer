@@ -20,11 +20,13 @@ from app.models.custom_answer import CustomAnswer
 from app.models.extension import ExtensionInstall, ExtensionToken
 from app.models.generated_document import GeneratedDocument
 from app.models.job_listing import JobListing
+from app.models.letter_block import LetterBlock
 from app.models.onboarding import UserOnboarding
 from app.models.pipeline_stage import PipelineStage
 from app.models.resume import Resume
 from app.models.resume_block import ResumeBlock
 from app.models.saved_job import SavedJob
+from app.models.skill_inventory import SkillInventory
 from app.models.skipped_site import SkippedSite
 from app.models.taught_field import TaughtField
 from app.models.usage import UsageCounter
@@ -333,6 +335,21 @@ async def export_data(
         .all()
     )
 
+    skills_i_have = (
+        await db.scalars(
+            select(SkillInventory)
+            .where(SkillInventory.user_id == user.id)
+            .order_by(SkillInventory.skill)
+        )
+    ).all()
+    letter_pieces = (
+        await db.scalars(
+            select(LetterBlock)
+            .where(LetterBlock.user_id == user.id)
+            .order_by(LetterBlock.kind, LetterBlock.position)
+        )
+    ).all()
+
     told_claude = (
         (await db.execute(select(ProfileFact).where(ProfileFact.user_id == user.id)))
         .scalars()
@@ -476,6 +493,21 @@ async def export_data(
                 "position": b.position,
             }
             for b in resume_pieces
+        ],
+        # Skills I have and cover-letter pieces (spec 047 C).
+        "skills_i_have": [
+            {"skill": s.skill, "level": s.level, "updated_at": _dt(s.updated_at)}
+            for s in skills_i_have
+        ],
+        "letter_pieces": [
+            {
+                "kind": b.kind,
+                "title": b.title,
+                "text": b.text,
+                "tags": b.tags,
+                "position": b.position,
+            }
+            for b in letter_pieces
         ],
         # Apply with Claude (spec 022): what the user told Claude, and each
         # application's steps and answers (photos are images: not exported).

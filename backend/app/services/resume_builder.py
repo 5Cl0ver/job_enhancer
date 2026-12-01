@@ -8,8 +8,10 @@ text and picks, without any AI:
   is, the whole kept within a page budget (two pages). The lowest-ranked
   bullets drop first; the newest jobs always keep their best bullet; a bullet
   that is the only one showing a matched skill drops last.
-- **skills rows**: the same rows, matched items first (items are only moved,
-  never added).
+- **skills rows**: the same rows, matched items first. Items are only moved,
+  never added, except the posting's skills the user said they **have** (spec
+  047 C, ``skill_inventory``): those are added as items to one of their rows,
+  never as a bullet or a row of their own.
 - **summary**: the opener that shows the most of the posting's skills, when
   the master has several to pick from.
 - **certifications**: kept when they name one of the posting's skills or name
@@ -22,8 +24,9 @@ certification on or off and change their order.
 
 **Nothing is invented.** ``check_no_invention`` compares every line of the
 result with the pieces: each must be a piece's own line, a section heading of
-the master, or a skills row with the same label and the same items. A built
-résumé that fails is never saved (``Invented``).
+the master, or a skills row with the same label and the same items (plus,
+only, skills the user said they have). A built résumé that fails is never
+saved (``Invented``).
 
 Pure: no database. The API (``api/v1/resume_builder.py``) loads the pieces
 and saves the approved résumé with ``apply_resume.save_for_job``.
@@ -92,6 +95,8 @@ class Choices:
 
     on: dict[str, bool] = field(default_factory=dict)
     order: list[str] = field(default_factory=list)
+    #: Skills the user has that they don't want added to this résumé.
+    skills_off: list[str] = field(default_factory=list)
 
 
 @dataclass
@@ -127,6 +132,10 @@ class Built:
     #: Why the result can't be saved yet, in plain words (too short…), or "".
     layout_problem: str = ""
     notes: list[str] = field(default_factory=list)
+    #: Skills the user has, added to a skills row: (skill, as written).
+    added: list[tuple[str, str]] = field(default_factory=list)
+    #: Skills the user has that this posting asks for, left out by them.
+    left_out: list[tuple[str, str]] = field(default_factory=list)
 
     @property
     def pdf(self) -> bytes:
@@ -151,11 +160,56 @@ def _row_key(line: str) -> tuple[str, str, tuple[str, ...]] | None:
     return prefix, label, tuple(sorted(Counter(_items(items)).elements()))
 
 
-def check_no_invention(markdown: str, pieces: Iterable[PieceIn]) -> None:
+def _have_names(have: Iterable[str]) -> dict[str, str]:
+    """Every name a "have it" skill goes by, casefolded → the skill."""
+    out: dict[str, str] = {}
+    for h in have:
+        skill = h.lower().strip()
+        for n in match.names_of(skill):
+            out.setdefault(n.casefold(), skill)
+    return out
+
+
+def _row_with_extras(
+    key: tuple[str, str, tuple[str, ...]],
+    rows: set[tuple[str, str, tuple[str, ...]]],
+    allowed: dict[str, str],
+) -> list[str] | None:
+    """The skills added to one of the user's rows when ``key`` is that row
+    (same prefix, same label, every item still there) plus only skills the
+    user said they have, each once and not already in the row. Else None."""
+    prefix, label, items = key
+    out = Counter(items)
+    for p, lab, own in rows:
+        if (p, lab) != (prefix, label):
+            continue
+        mine = Counter(own)
+        if mine - out:  # one of the row's own items is gone or changed
+            continue
+        names = [e.casefold() for e in (out - mine).elements()]
+        if not names or any(n not in allowed for n in names):
+            continue
+        skills = [allowed[n] for n in names]
+        if len(set(skills)) != len(skills) or {i.casefold() for i in own} & set(names):
+            continue
+        return skills
+    return None
+
+
+def check_no_invention(
+    markdown: str, pieces: Iterable[PieceIn], have: Iterable[str] = ()
+) -> None:
     """Raise ``Invented`` unless every line of ``markdown`` is the user's own:
     a piece's line (prefix and text), a line of the header, a ``## `` heading
     of one of the pieces' sections, or a skills row with the same label and
-    items as one of theirs. Every locked fact must be there, unchanged."""
+    items as one of theirs. Every locked fact must be there, unchanged.
+
+    ``have`` is the skills the user said they have (spec 047 C): those, and
+    only those, may also appear as extra items in one of their own skills
+    rows (same label, every one of the row's items kept), each at most once in
+    the whole résumé. Never as a line of their own."""
+    allowed = _have_names(have)
+    added: list[str] = []
     lines: set[str] = set()
     rows: set[tuple[str, str, tuple[str, ...]]] = set()
     facts: list[str] = []
@@ -178,11 +232,17 @@ def check_no_invention(markdown: str, pieces: Iterable[PieceIn]) -> None:
         if not ln.strip() or ln in lines:
             continue
         key = _row_key(ln)
-        if key is None or key not in rows:
+        if key is not None and key in rows:
+            continue
+        extra = _row_with_extras(key, rows, allowed) if key and allowed else None
+        if extra is None:
             raise Invented("A line in the built résumé isn't one of your pieces.")
-    have = Counter(out)
+        added.extend(extra)
+    if len(added) != len(set(added)):
+        raise Invented("A skill you have was added more than once.")
+    seen = Counter(out)
     for fact, n in Counter(facts).items():
-        if have[fact] < n:
+        if seen[fact] < n:
             raise Invented("A fact from your résumé is missing or changed.")
 
 
@@ -301,6 +361,47 @@ def _groups_follow(pieces: list[PieceIn], on: dict[str, bool]) -> None:
         on[p.text_hash] = any(on[q.text_hash] for q in kids) if kids else True
 
 
+def _add_have(
+    final: list[PieceIn],
+    on: dict[str, bool],
+    texts: dict[str, str],
+    hits: dict[str, list[str]],
+    before: match.MatchResult,
+    posting: str,
+    have: Sequence[str],
+    choices: Choices,
+) -> tuple[list[tuple[str, str]] | None, list[tuple[str, str]]]:
+    """Add the posting's missing skills the user said they have to one skills
+    row (the one showing the most of the posting's skills, else the first),
+    as items only, written as the posting writes them. Returns (added,
+    left out by the user); added is None when there is no row to add to."""
+    names = _have_names(have)
+    off = {s.lower().strip() for s in choices.skills_off}
+    wanted: list[tuple[str, str]] = []
+    left_out: list[tuple[str, str]] = []
+    for k in before.missing:
+        if not any(n.casefold() in names for n in match.names_of(k)):
+            continue
+        written = match.written_as(posting or "", k) or k
+        (left_out if k in off else wanted).append((k, written))
+    if not wanted:
+        return [], left_out
+    rows = [
+        p
+        for p in final
+        if p.kind == "skills_row" and on[p.text_hash] and _label_row(p.text)
+    ]
+    if not rows:
+        return None, left_out
+    target = max(rows, key=lambda p: (len(hits.get(p.text_hash, [])), -final.index(p)))
+    label, items = _label_row(target.text)  # type: ignore[misc]
+    grown = f"**{label}:** {items}, {', '.join(w for _, w in wanted)}"
+    texts[target.text_hash] = _reorder_row(
+        grown, [*before.matched, *(k for k, _ in wanted)]
+    )
+    return wanted, left_out
+
+
 def build(
     blocks: Iterable[PieceIn],
     posting: str,
@@ -308,8 +409,11 @@ def build(
     title: str = "",
     choices: Choices | None = None,
     budget: int = PAGE_BUDGET,
+    have: Sequence[str] = (),
 ) -> Built:
-    """The built résumé for ``posting``. See the module's notes."""
+    """The built résumé for ``posting``. See the module's notes. ``have`` is
+    the skills the user said they have (spec 047 C): the posting's skills
+    among them are added as items to the best-fitting skills row."""
     choices = choices or Choices()
     pieces: list[PieceIn] = [
         p for p in ordered(blocks) if getattr(p, "in_master", True) is not False
@@ -431,6 +535,12 @@ def build(
         for p in final
         if p.kind == "skills_row"
     }
+    added, left_out = _add_have(final, on, texts, hits, before, posting, have, choices)
+    if added is None:
+        added = []
+        notes.append(
+            "Add a skills row to your résumé to list the skills you said you have."
+        )
 
     # The page budget: drop the lowest-ranked free bullets until it fits.
     def carriers(h: str) -> bool:
@@ -511,7 +621,7 @@ def build(
         after = match.match_resume(plain(md), posting or "")
         pages = page_count(md)
 
-    check_no_invention(md, pieces)
+    check_no_invention(md, pieces, have=[k for k, _ in added])
     try:
         check_layout(md)
         problem = ""
@@ -567,6 +677,8 @@ def build(
         pages=pages,
         layout_problem=problem,
         notes=notes,
+        added=added,
+        left_out=left_out,
     )
 
 

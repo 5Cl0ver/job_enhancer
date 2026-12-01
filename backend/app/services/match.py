@@ -309,6 +309,11 @@ def written_as(text: str, term: str) -> str | None:
     return None
 
 
+def names_of(term: str) -> tuple[str, ...]:
+    """The skill and the other names it goes by ("postgresql", "postgres")."""
+    return (term, *_EQUIVALENTS.get(term, []))
+
+
 def mentions(text: str, term: str) -> bool:
     """Does ``text`` name the skill ``term`` (or another name for it)?"""
     return _contains(text, term)
