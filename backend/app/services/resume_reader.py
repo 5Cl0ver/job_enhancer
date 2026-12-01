@@ -734,3 +734,53 @@ def read(text: str) -> dict:
         "certifications": _certifications(cert_lines),
         "websites": websites[:10],
     }
+
+
+# --------------------------------------------------------------------------- #
+# One line at a time (spec 047): the résumé-pieces reader walks a plain-text
+# résumé in order with the same rules this reader uses.
+# --------------------------------------------------------------------------- #
+def heading_of(line: str) -> str | None:
+    """The kind of section a heading line opens ("work", "skills", …), else None."""
+    line = line.strip()
+    if not line or len(line) > 48:
+        return None
+    return next((kind for kind, rx in _HEADING if rx.match(line)), None)
+
+
+def has_job_dates(line: str) -> bool:
+    """Does the line hold a job's date range ("Sep 2024 – Present")?"""
+    return _dates(line[:MAX_LINE]) is not None
+
+
+def bullet_text(line: str) -> str | None:
+    """A bullet's text without its mark, or None when the line isn't one."""
+    if not _BULLET.match(line):
+        return None
+    return _BULLET.sub("", line).strip() or None
+
+
+def is_lone_mark(line: str) -> bool:
+    """A bullet mark alone on its line (the text is on the next line)."""
+    return bool(_LONE_MARK.match(line))
+
+
+def is_page_break(line: str) -> bool:
+    """A page break's header or footer, never part of the résumé."""
+    return _page_break(line)
+
+
+def looks_like_name(line: str) -> bool:
+    """A short line that could name a job or company, not a sentence."""
+    return _looks_like_name(line)
+
+
+def continues(before: str, line: str) -> bool:
+    """Is ``line`` the rest of ``before`` (a PDF wrapped it)?"""
+    return bool(line[:1].islower() or _runs_on(before))
+
+
+def join_wrapped(before: str, line: str) -> str:
+    """``before`` and its wrapped rest as one line (a broken word rejoined)."""
+    glue = "" if _BROKEN_WORD.search(before) else " "
+    return f"{before}{glue}{line}"

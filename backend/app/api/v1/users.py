@@ -23,6 +23,7 @@ from app.models.job_listing import JobListing
 from app.models.onboarding import UserOnboarding
 from app.models.pipeline_stage import PipelineStage
 from app.models.resume import Resume
+from app.models.resume_block import ResumeBlock
 from app.models.saved_job import SavedJob
 from app.models.skipped_site import SkippedSite
 from app.models.taught_field import TaughtField
@@ -320,6 +321,18 @@ async def export_data(
         .all()
     )
 
+    resume_pieces = (
+        (
+            await db.execute(
+                select(ResumeBlock)
+                .where(ResumeBlock.user_id == user.id)
+                .order_by(ResumeBlock.position)
+            )
+        )
+        .scalars()
+        .all()
+    )
+
     told_claude = (
         (await db.execute(select(ProfileFact).where(ProfileFact.user_id == user.id)))
         .scalars()
@@ -450,6 +463,19 @@ async def export_data(
                 "created_at": _dt(t.created_at),
             }
             for t in taught_fields
+        ],
+        # The master résumé as pieces (spec 047).
+        "resume_pieces": [
+            {
+                "kind": b.kind,
+                "section": b.section,
+                "text": b.text,
+                "tags": b.tags,
+                "locked": b.locked,
+                "default_on": b.default_on,
+                "position": b.position,
+            }
+            for b in resume_pieces
         ],
         # Apply with Claude (spec 022): what the user told Claude, and each
         # application's steps and answers (photos are images: not exported).
