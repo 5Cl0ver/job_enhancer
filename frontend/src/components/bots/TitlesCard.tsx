@@ -17,7 +17,13 @@ import { useTracks } from "@/hooks/useScout";
 import { toggleTitle } from "@/lib/bots";
 import { BOT_TITLES, newBotLink } from "@/lib/boostWords";
 
-export function TitlesCard() {
+export function TitlesCard({
+  hideWithoutResume = false,
+}: {
+  /** Nothing at all with no résumé (on the résumé page itself, where a
+   * link to add one would point at the page you're on). */
+  hideWithoutResume?: boolean;
+}) {
   const { data: setup, isLoading, isError } = useBotSetup();
   const { data: bots = [] } = useBots();
   const { data: tracks = [] } = useTracks();
@@ -26,10 +32,6 @@ export function TitlesCard() {
   const [botId, setBotId] = useState("");
 
   const target = bots.find((b) => b.id === botId);
-  // Nothing picked: a new bot starts with the top few ideas.
-  const forBot = picked.length
-    ? picked
-    : (setup?.titles ?? []).slice(0, 5).map((t) => t.title);
   const addToBot = () => {
     if (!target || !picked.length) return;
     // A bot with no titles of its own uses its résumé type's: keep those.
@@ -55,6 +57,7 @@ export function TitlesCard() {
     );
   };
 
+  if (hideWithoutResume && (isLoading || (setup && !setup.resume))) return null;
   return (
     <section
       aria-label="Titles you'd be good at"
@@ -88,14 +91,23 @@ export function TitlesCard() {
         onToggle={(t) => setPicked((p) => toggleTitle(p, t))}
         heading={false}
       />
-      {setup && ((setup.titles ?? []).length > 0 || picked.length > 0) && (
+      {(setup?.titles ?? []).length > 0 && !picked.length && (
+        <p className="text-xs text-muted-foreground">
+          Tap titles to pick them, then make a bot
+          {bots.length ? " or add them to one" : ""}.
+        </p>
+      )}
+      {picked.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button asChild size="sm" className="min-h-11 gap-1.5">
-            <Link to={newBotLink(forBot)}>
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className="min-h-11 gap-1.5"
+          >
+            <Link to={newBotLink(picked)}>
               <Plus className="h-4 w-4" aria-hidden />
-              {picked.length
-                ? `Make a bot with these (${picked.length})`
-                : "Make a bot with these"}
+              Make a bot with these ({picked.length})
             </Link>
           </Button>
           {bots.length > 0 && (
@@ -120,7 +132,7 @@ export function TitlesCard() {
                 size="sm"
                 variant="outline"
                 className="min-h-11"
-                disabled={!target || !picked.length || update.isPending}
+                disabled={!target || update.isPending}
                 onClick={addToBot}
               >
                 {update.isPending && (
@@ -129,12 +141,6 @@ export function TitlesCard() {
                 Add
               </Button>
             </div>
-          )}
-          {!picked.length && (
-            <p className="w-full text-xs text-muted-foreground">
-              Tap titles to pick only those
-              {bots.length ? " or to add them to a bot" : ""}.
-            </p>
           )}
         </div>
       )}

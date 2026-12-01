@@ -54,7 +54,9 @@ export function JobDraftBox({ savedJobId }: { savedJobId: string }) {
           Draft
         </Button>
       </form>
-      {asked && <DraftAnswer key={asked} question={asked} jobId={savedJobId} />}
+      {asked && (
+        <DraftAnswer key={asked} question={asked} jobId={savedJobId} askNow />
+      )}
     </section>
   );
 }

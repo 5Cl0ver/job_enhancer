@@ -61,16 +61,29 @@ export function aiTitleReason(
 }
 
 /** The most a Second look asks about in one press (the server's cap too). */
-export const MAX_LOOKS = 10;
+export const MAX_LOOKS = 5;
+/** How far under its bar a result still gets a look (the server's
+ * POSSIBLE_GAP): further down is a long shot, never looked at. */
+const POSSIBLE_GAP = 2;
 
 /** The results a Second look asks about: the top ones on screen without a
- * note yet, never long shots, top first. */
+ * note yet that the server would look at (never long shots), top first. */
 export function lookIds(
-  items: { id: string; band?: string; ai_note?: string | null }[],
+  items: {
+    id: string;
+    band?: string;
+    ai_note?: string | null;
+    fit?: number;
+    min_fit?: number | null;
+  }[],
   max = MAX_LOOKS,
 ): string[] {
   return items
-    .filter((i) => i.band !== "long_shot" && !i.ai_note)
+    .filter((i) => {
+      if (i.band === "long_shot" || i.ai_note) return false;
+      if (i.fit == null) return true;
+      return i.fit >= Math.max(1, (i.min_fit ?? 6) - POSSIBLE_GAP);
+    })
     .slice(0, max)
     .map((i) => i.id);
 }
@@ -87,12 +100,17 @@ export function lookText(out: {
   if (out.reason === "off")
     return { ok: false, text: "Turn on Smart boost in Me → My AI first." };
   if (out.reason === "all_noted")
-    return { ok: true, text: "These already have a second look." };
+    return {
+      ok: true,
+      text: "Nothing left to look at: the top results already have a second look.",
+    };
   if (!out.available || out.noted === 0)
     return {
       ok: false,
       text: "No second look right now (today's limit, or the AI didn't answer). Try later.",
     };
+  if (out.reason === "more")
+    return { ok: true, text: `Did ${out.noted} — press again for more.` };
   const n = `${out.noted} job${out.noted === 1 ? "" : "s"}`;
   if (out.reason === "unavailable")
     return {
@@ -117,12 +135,19 @@ export function questionKey(text: string): string {
 const QUESTION_STARTS =
   /^(why (do|did|would|are) you|why (this|our|us)\b|tell (me|us) about|what('?s| is| are| was) your (greatest|biggest|main|best)|what (makes|interests|excites|motivates) you|describe (a time|yourself|your)|how (would|do) you (handle|describe|deal)|where do you see yourself|what can you (bring|offer)|give an example)/;
 
-/** Does it read like an application question? A known opener, or any text
- * ending in "?" (the Ask bar checks its own commands first). */
+/** Asked of you ("Are you willing to travel?"), not by you ("Can I…",
+ * "my bots"). */
+const TO_YOU = /\byou(r|rs|rself)?\b/;
+const BY_ME = /\b(i|i'm|i've|me|my|mine)\b/;
+
+/** Does it read like an application question? A known opener ("Why do you
+ * want…", "Tell me about…", "What's your greatest…"), or a question asked
+ * of you with no I or my in it. The Ask bar checks its own commands first. */
 export function isAppQuestion(text: string): boolean {
   const t = text.trim().toLowerCase().replace(/[‘’]/g, "'");
   if (t.split(/\s+/).length < 3) return false;
-  return QUESTION_STARTS.test(t) || t.endsWith("?");
+  if (QUESTION_STARTS.test(t)) return true;
+  return t.endsWith("?") && TO_YOU.test(t) && !BY_ME.test(t);
 }
 
 const SMALL = new Set([

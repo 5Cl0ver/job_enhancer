@@ -47,15 +47,15 @@ class TitlesOut(BaseModel):
 class LookIn(BaseModel):
     model_config = {"extra": "forbid"}
 
-    # The results on screen, top first (only the top 10 are looked at).
+    # The results on screen, top first (≤5 are looked at a press).
     finding_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
 
 
 class LookOut(BaseModel):
     available: bool
     noted: int = 0
-    # Why none (or not all): "off", "all_noted", "unavailable" (a cap or
-    # a failure).
+    # Why none (or not all): "off", "all_noted", "more" (press again for
+    # the rest: ≤5 and ~25 s a press), "unavailable" (a cap or a failure).
     reason: str | None = None
 
 

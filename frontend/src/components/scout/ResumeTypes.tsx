@@ -112,7 +112,7 @@ export function ResumeTypes() {
       )}
 
       {/* What your résumé says you'd be good at, right by the types (050 F). */}
-      <TitlesCard />
+      <TitlesCard hideWithoutResume />
 
       {tracks && tracks.length === 0 && (
         <StartHere onCustom={() => setEditing("new")} />

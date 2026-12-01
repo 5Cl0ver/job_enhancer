@@ -38,7 +38,7 @@ import { JobDraftBox } from "@/components/answers/JobDraftBox";
 import { SecondLookButton } from "@/components/bots/SecondLookButton";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
 import { TitlesCard } from "@/components/bots/TitlesCard";
-import { parse, type AskData } from "@/lib/ask";
+import { chipParts, parse, type AskData } from "@/lib/ask";
 import type { BotSetup } from "@/lib/bots";
 import {
   aiTitleReason,
@@ -163,7 +163,14 @@ describe("boostWords", () => {
       lookIds(
         Array.from({ length: 15 }, (_, i) => ({ id: `${i}`, band: "best" })),
       ),
-    ).toHaveLength(10);
+    ).toHaveLength(5);
+    // The server never looks under its bar less 2: neither is it asked to.
+    expect(
+      lookIds([
+        { id: "near", band: "possible", fit: 4, min_fit: 6 },
+        { id: "far", band: "possible", fit: 3, min_fit: 6 },
+      ]),
+    ).toEqual(["near"]);
   });
 
   it("says what a Second look did", () => {
@@ -172,8 +179,14 @@ describe("boostWords", () => {
       text: 'Second look on 3 jobs. Open one to read "AI says".',
     });
     expect(
-      lookText({ available: true, noted: 0, reason: "all_noted" }).ok,
-    ).toBe(true);
+      lookText({ available: true, noted: 0, reason: "all_noted" }),
+    ).toEqual({
+      ok: true,
+      text: "Nothing left to look at: the top results already have a second look.",
+    });
+    expect(lookText({ available: true, noted: 3, reason: "more" }).text).toBe(
+      "Did 3 — press again for more.",
+    );
     expect(
       lookText({ available: false, noted: 0, reason: "unavailable" }).ok,
     ).toBe(false);
@@ -205,12 +218,18 @@ describe("boostWords", () => {
     expect(isAppQuestion(q)).toBe(true);
   });
 
-  it.each(["find nurse jobs", "hello", "make me a sandwich", "why?"])(
-    "%j is not one",
-    (q) => {
-      expect(isAppQuestion(q)).toBe(false);
-    },
-  );
+  it.each([
+    "find nurse jobs",
+    "hello",
+    "make me a sandwich",
+    "why?",
+    // A question, but not one asked of you: never taken for one.
+    "is the clinic hiring?",
+    "can I see my bots?",
+    "did you save my job?",
+  ])("%j is not one", (q) => {
+    expect(isAppQuestion(q)).toBe(false);
+  });
 
   it("finds saved answers that fit the question", () => {
     const more = [
@@ -331,14 +350,11 @@ describe("Titles you'd be good at", () => {
     const card = await screen.findByRole("region", {
       name: "Titles you'd be good at",
     });
-    const make = await within(card).findByRole("link", {
-      name: /Make a bot with these/,
-    });
-    // Nothing picked: the top ideas.
-    expect(make).toHaveAttribute(
-      "href",
-      newBotLink(["Registered Nurse", "Charge Nurse"]),
-    );
+    // Nothing picked: no bot buttons yet (Find's header has New bot).
+    await within(card).findByRole("button", { name: /Charge Nurse/ });
+    expect(
+      within(card).queryByRole("link", { name: /Make a bot/ }),
+    ).not.toBeInTheDocument();
     await user.click(
       within(card).getByRole("button", { name: /Charge Nurse/ }),
     );
@@ -375,6 +391,26 @@ describe("Titles you'd be good at", () => {
     expect(
       screen.queryByRole("link", { name: /Make a bot/ }),
     ).not.toBeInTheDocument();
+  });
+
+  it("on the résumé page itself, no résumé: no card (no link to the same page)", async () => {
+    serve(false, {
+      "/v1/bots/title-suggestions": {
+        ...SETUP,
+        titles: [],
+        resume: null,
+        reason: "no_resume",
+      },
+    });
+    wrap(<TitlesCard hideWithoutResume />);
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith("/v1/bots/title-suggestions"),
+    );
+    await new Promise((r) => setTimeout(r, 20));
+    expect(
+      screen.queryByRole("region", { name: "Titles you'd be good at" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add résumé" })).toBeNull();
   });
 });
 
@@ -472,6 +508,18 @@ describe("Ask bar: application questions", () => {
     expect(got.command?.kind).toBe("draft_answer");
   });
 
+  it("anything else: Not sure, with Draft an answer to this as one choice", () => {
+    const got = parse("is the clinic hiring?", DATA);
+    expect(got.command).toBeUndefined();
+    expect(got.message).toMatch(/Not sure what you mean/);
+    const last = got.choices[got.choices.length - 1];
+    expect(last).toEqual({
+      kind: "draft_answer",
+      question: "is the clinic hiring?",
+    });
+    expect(chipParts(last).main).toBe("Draft an answer to this");
+  });
+
   it("commands still win over the question rule", () => {
     expect(parse("what needs me?", DATA).command?.kind).toBe("needs_me");
     expect(parse("how did my bots do?", DATA).command?.kind).toBe(
@@ -537,6 +585,12 @@ describe("Ask bar: application questions", () => {
     const { user, preview } = await ask(
       "What makes you a good fit for this team?",
     );
+    // The preview alone never asks the AI: only a press on Draft does.
+    const press = await within(preview).findByRole("button", {
+      name: "Draft",
+    });
+    expect(posted("/v1/boost/answer")).toHaveLength(0);
+    await user.click(press);
     const draft = await within(preview).findByRole("textbox", {
       name: "Draft",
     });
@@ -584,7 +638,10 @@ describe("Ask bar: application questions", () => {
         },
       },
     );
-    const { preview } = await ask(q);
+    const { user, preview } = await ask(q);
+    await user.click(
+      await within(preview).findByRole("button", { name: "Draft" }),
+    );
     expect(await within(preview).findByTestId("no-draft")).toHaveTextContent(
       /yours to answer/,
     );

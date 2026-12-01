@@ -230,6 +230,16 @@ export function phrase(c: Command): string {
   }
 }
 
+/** A chip's short words ("Draft an answer to this" for a draft). */
+function chipWords(c: Command): string {
+  switch (c.kind) {
+    case "draft_answer":
+      return "Draft an answer to this";
+    default:
+      return phrase(c);
+  }
+}
+
 /** A chip's words in two parts: `main` may be cut short on a narrow chip,
  * `detail` never is (it's what tells two jobs apart: the company, and the
  * place or day for twins). */
@@ -248,7 +258,7 @@ export function chipParts(c: Command): { main: string; detail: string } {
       return { main: `${verb}${c.job.title}`, detail };
     }
     default:
-      return { main: phrase(c), detail: "" };
+      return { main: chipWords(c), detail: "" };
   }
 }
 
@@ -412,7 +422,12 @@ export function parse(text: string, data: AskData): Parsed {
   if (isAppQuestion(text)) return draftAnswer(text.trim(), data);
 
   const tries = suggest(raw, data, 4);
-  return { message: "Not sure what you mean. Try:", choices: tries.length ? tries : starters(data) };
+  // Maybe it's a question from an application: offered, never assumed.
+  const draft = draftAnswer(text.trim(), data).command!;
+  return {
+    message: "Not sure what you mean. Try:",
+    choices: [...(tries.length ? tries : starters(data)).slice(0, 5), draft],
+  };
 }
 
 // --------------------------------------------------------------- suggest --

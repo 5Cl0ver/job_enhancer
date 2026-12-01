@@ -2,7 +2,8 @@
  * A draft answer for one application question (spec 050 F), from the Ask
  * bar ("Why do you want to work here?") or a job's "Draft an answer" box.
  *
- *   Smart boost on:  the AI's draft from your résumé (and the job, when there
+ *   Smart boost on:  once you press Draft (never before), the AI's draft
+ *                    from your résumé (and the job, when there
  *                    is one), to change, Copy, or Save as answer (your saved
  *                    answers, on your press only). Never for legal status,
  *                    identity, age or pay: the server refuses those, and
@@ -56,11 +57,16 @@ function CopyButton({
 export function DraftAnswer({
   question,
   jobId,
+  askNow = false,
 }: {
   question: string;
   jobId?: string;
+  /** The person already pressed Draft (the job page's box). Otherwise the
+   * AI is asked only once they press Draft here. */
+  askNow?: boolean;
 }) {
   const on = useBoostOn();
+  const [pressed, setPressed] = useState(askNow);
   const { data: answers = [] } = useCustomAnswers();
   const saved = savedFor(question, answers);
   return (
@@ -86,12 +92,20 @@ export function DraftAnswer({
           ))}
         </div>
       )}
-      {on ? (
+      {on && pressed ? (
         <AiDraft
           question={question}
           jobId={jobId}
           hasSaved={saved.length > 0}
         />
+      ) : on ? (
+        <Button
+          size="sm"
+          className="min-h-11 gap-1.5"
+          onClick={() => setPressed(true)}
+        >
+          <Sparkles className="h-4 w-4" aria-hidden /> Draft
+        </Button>
       ) : (
         <p className="text-sm text-muted-foreground" data-testid="boost-off">
           Turn on Smart boost in Me → My AI to draft answers.{" "}

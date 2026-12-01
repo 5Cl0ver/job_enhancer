@@ -17,7 +17,7 @@ from sqlalchemy import select
 
 from app.models.resume import Resume
 from app.models.scout import DRIVER_CLAUDE, RUN_STOPPED, ScoutFinding
-from app.services import allowance
+from app.services import allowance, smart_helpers
 from tests import test_smart_helpers_049j as j
 from tests.api.test_scout_tracks import _other_user
 
@@ -137,29 +137,42 @@ async def test_look_works_for_claude_runs(client, db_session, on, fake):
     assert set((await _notes(db_session, run.id)).values()) == {NOTE["note"]}
 
 
-async def test_look_top_ten_no_long_shots_once_each(client, db_session, on, fake):
+async def test_look_five_a_press_no_long_shots_once_each(client, db_session, on, fake):
     await _nurse(db_session, on.id)
     fits = [9, 9, 8, 8, 8, 7, 7, 7, 6, 6, 6, 5, 2]
     run, rows = await _bot_run(db_session, on.id, fits)
     f = fake({"look": NOTE})
-    body = (
-        await client.post("/v1/boost/look", json={"finding_ids": _ids(rows)})
-    ).json()
-    assert body["noted"] == 10 and len(f.calls) == 10
+
+    async def press():
+        res = await client.post("/v1/boost/look", json={"finding_ids": _ids(rows)})
+        return res.json()
+
+    # Five a press, top first, saying there's more.
+    assert await press() == {"available": True, "noted": 5, "reason": "more"}
     notes = await _notes(db_session, run.id)
     by_fit = {r.id: r.fit_score for r in rows}
-    assert all(by_fit[i] >= 6 for i, n in notes.items() if n)
-    # The next press picks up the two left (a 6 and a 5, near the bar);
-    # the 2, a long shot, never.
-    body = (
-        await client.post("/v1/boost/look", json={"finding_ids": _ids(rows)})
-    ).json()
-    assert body["noted"] == 2
-    body = (
-        await client.post("/v1/boost/look", json={"finding_ids": _ids(rows)})
-    ).json()
-    assert body == {"available": True, "noted": 0, "reason": "all_noted"}
+    noted = sorted((by_fit[i] for i, n in notes.items() if n), reverse=True)
+    assert noted == [9, 9, 8, 8, 8]
+    assert await press() == {"available": True, "noted": 5, "reason": "more"}
+    # The last two (a 6 and a 5, near the bar); the 2, a long shot, never.
+    assert await press() == {"available": True, "noted": 2, "reason": None}
+    assert await press() == {"available": True, "noted": 0, "reason": "all_noted"}
     assert len(f.calls) == 12
+
+
+async def test_look_stops_when_its_time_is_spent(
+    client, db_session, on, fake, monkeypatch
+):
+    await _nurse(db_session, on.id)
+    monkeypatch.setattr(smart_helpers, "LOOK_BUDGET_S", 0.0)
+    _, rows = await _bot_run(db_session, on.id, [9, 8, 7])
+    f = fake({"look": NOTE})
+    body = (
+        await client.post("/v1/boost/look", json={"finding_ids": _ids(rows)})
+    ).json()
+    # At least one, then the rest wait for the next press.
+    assert body == {"available": True, "noted": 1, "reason": "more"}
+    assert len(f.calls) == 1
 
 
 async def test_look_never_reaches_another_persons_findings(

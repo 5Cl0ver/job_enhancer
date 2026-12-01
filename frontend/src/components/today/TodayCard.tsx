@@ -18,7 +18,6 @@ import { Link, useLocation } from "react-router-dom";
 import { Check, ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
-import { SecondLookButton } from "@/components/bots/SecondLookButton";
 import { ScoreRing } from "@/components/bots/BotBits";
 import { ConfirmTray, usePendingCount } from "@/components/ask/ConfirmTray";
 import { NeedsList } from "@/components/ask/NeedsList";
@@ -33,7 +32,6 @@ import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { usePassFinding, useSaveFinding } from "@/hooks/useScout";
 import { usePipelineStages } from "@/hooks/useTracker";
 import type { TodayJob } from "@/lib/bots";
-import { lookIds } from "@/lib/boostWords";
 import { DEFAULT_FOLLOW_UP_DAYS, findsLine, followUpsDue } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
 import { cn } from "@/lib/utils";
@@ -280,8 +278,6 @@ export function TodayCard() {
                 />
               ))}
             </ul>
-            {/* Smart boost on: an "AI says" note on these, now (050 F). */}
-            <SecondLookButton ids={lookIds(finds)} />
             {!onResultsNew && (
               <Link
                 to={RESULTS_NEW}
