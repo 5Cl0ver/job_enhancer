@@ -6,8 +6,9 @@ settings on top, so the brain (``scout_rules``) reads one shape.
 
 ``start_run`` makes the run and queues the board searches as work orders for
 Job Catcher (046 C; nothing is read on the boards from the server).
-``execute`` then walks the server sources in order — company feeds, then job
-APIs — and for each one:
+``execute`` then walks the server sources in order — company feeds, job APIs,
+then local companies when the bot has them on (``local.run``, 046 D) — and
+for each one:
 
 1. fetches (per-request time out, retries with backoff on time outs, 429 and
    5xx); a source that fails is noted in its site health and skipped: one
@@ -49,6 +50,7 @@ from app.models.bots import (
     BOARDS,
     FEEDS,
     HEALTH_LIMIT,
+    LOCAL,
     ORDER_OPEN,
     ORDER_QUEUED,
     ORDER_SKIPPED,
@@ -932,6 +934,13 @@ async def execute(
                 )
             if on.get(APIS) and run.status == RUN_RUNNING:
                 await _apis(db, ctx, http, apis if apis is not None else API_SOURCES)
+            if on.get(LOCAL) and await _still_running(db, run):
+                # Imported here: the local step builds on this module.
+                from app.services.bots.local.run import run_local
+
+                await run_local(
+                    db, ctx, http, feeds if feeds is not None else FEED_SOURCES
+                )
         except Exception:  # noqa: BLE001 — the run still finishes
             logger.exception("bot run broke run=%s", run_id)
             await db.rollback()

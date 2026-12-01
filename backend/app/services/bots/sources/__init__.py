@@ -32,6 +32,7 @@ APIS: tuple[Source, ...] = (Adzuna(), JSearch(), Remotive(), Jobicy())
 LABELS = {
     **{name: s.label for name, s in FEEDS.items()},
     **{s.name: s.label for s in APIS},
+    "local_companies": "Local companies",
 }
 ATTRIBUTION = {s.name: s.attribution for s in APIS if s.attribution}
 

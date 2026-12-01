@@ -1,0 +1,38 @@
+{
+  "_about": "Job Bots, Local companies (spec 046 D): which kinds of nearby places hire each field. 'words' are matched against the bot's titles; 'osm' are OpenStreetMap tag filters [key, value] ('*' = any value). Edit freely: no code change needed.",
+  "default": ["office"],
+  "fields": {
+    "tech": {
+      "words": ["software", "developer", "programmer", "devops", "it support", "it specialist", "help desk", "helpdesk", "desktop support", "network", "systems administrator", "sysadmin", "cyber", "security analyst", "data analyst", "data engineer", "web", "qa ", "tester", "cloud"],
+      "osm": [["office", "it"], ["office", "company"], ["office", "telecommunication"], ["office", "engineer"], ["office", "research"]]
+    },
+    "healthcare": {
+      "words": ["nurse", "nursing", "medical", "clinical", "clinic", "health", "pharmac", "dental", "dentist", "therapist", "caregiver", "patient", "physician", "radiolog", "phlebotom", "lab tech"],
+      "osm": [["amenity", "hospital"], ["amenity", "clinic"], ["amenity", "doctors"], ["amenity", "dentist"], ["amenity", "pharmacy"], ["healthcare", "*"], ["amenity", "nursing_home"]]
+    },
+    "education": {
+      "words": ["teacher", "tutor", "school", "instructor", "professor", "education", "librar", "paraprofessional", "counselor"],
+      "osm": [["amenity", "school"], ["amenity", "college"], ["amenity", "university"], ["amenity", "library"], ["amenity", "kindergarten"]]
+    },
+    "retail": {
+      "words": ["retail", "cashier", "store", "sales associate", "merchandis", "stock", "shop"],
+      "osm": [["shop", "supermarket"], ["shop", "department_store"], ["shop", "mall"], ["shop", "electronics"], ["shop", "hardware"], ["shop", "doityourself"]]
+    },
+    "hospitality": {
+      "words": ["cook", "chef", "server", "barista", "bartender", "hotel", "restaurant", "host", "housekeep", "front desk", "kitchen"],
+      "osm": [["tourism", "hotel"], ["amenity", "restaurant"], ["amenity", "cafe"]]
+    },
+    "finance": {
+      "words": ["accountant", "accounting", "bookkeep", "finance", "financial", "bank", "teller", "payroll", "auditor", "loan", "underwrit", "insurance"],
+      "osm": [["office", "accountant"], ["office", "financial"], ["office", "insurance"], ["office", "tax_advisor"], ["amenity", "bank"]]
+    },
+    "office": {
+      "words": ["admin", "administrative", "office", "receptionist", "assistant", "coordinator", "customer service", "human resources", "recruit", "marketing", "manager", "clerk", "paralegal", "legal"],
+      "osm": [["office", "company"], ["office", "government"], ["office", "ngo"], ["office", "association"], ["office", "lawyer"], ["office", "estate_agent"], ["office", "employment_agency"]]
+    },
+    "trades": {
+      "words": ["warehouse", "forklift", "machinist", "manufactur", "technician", "welder", "mechanic", "driver", "logistics", "electrician", "maintenance", "construction", "plumber", "hvac", "assembler", "production"],
+      "osm": [["craft", "*"], ["man_made", "works"], ["office", "logistics"], ["shop", "car_repair"], ["building", "industrial"]]
+    }
+  }
+}

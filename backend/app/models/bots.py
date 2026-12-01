@@ -34,12 +34,16 @@ from app.models import Base
 # APIs run on the server; the boards only in the user's own browser (046 C).
 FEEDS = "feeds"
 APIS = "apis"
+# Employers near the bot's place, found by code (FR-023, 046 D).
+LOCAL = "local_companies"
 BOARDS = ("indeed", "ziprecruiter", "linkedin")
-SOURCE_ORDER = (FEEDS, APIS, *BOARDS)
-# LinkedIn is off unless the user turns it on themselves (FR-032).
+SOURCE_ORDER = (FEEDS, APIS, LOCAL, *BOARDS)
+# LinkedIn is off unless the user turns it on themselves (FR-032). Local
+# companies is off until the user turns it on: it visits companies' own sites.
 DEFAULT_SOURCES = {
     FEEDS: True,
     APIS: True,
+    LOCAL: False,
     "indeed": True,
     "ziprecruiter": True,
     "linkedin": False,
@@ -47,7 +51,7 @@ DEFAULT_SOURCES = {
 
 # The applicant systems whose public job lists a bot reads (FR-015).
 ATS = ("greenhouse", "lever", "ashby", "smartrecruiters", "recruitee", "workday")
-FOUND_FROM = ("saved_job", "scout", "user")
+FOUND_FROM = ("saved_job", "scout", "user", "local")
 
 # Site health states (data-model "State: SiteHealth").
 HEALTH_OK = "ok"
@@ -268,4 +272,26 @@ class CompanyFeed(Base):
 
     __table_args__ = (
         UniqueConstraint("user_id", "ats", "board", name="uq_company_feed_board"),
+    )
+
+
+class LocalCache(Base):
+    """Public answers a "Local companies" run reads (a place's map point, the
+    businesses near it per category, a search engine's results), kept a week:
+    OpenStreetMap's usage policy asks for caching. Keyed by place and
+    category, never by user."""
+
+    __tablename__ = "bot_local_cache"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    # "geo", "map" or "search".
+    kind: Mapped[str] = mapped_column(String(10), nullable=False)
+    key: Mapped[str] = mapped_column(String(255), nullable=False)
+    data: Mapped[dict] = mapped_column(JSON, nullable=False)
+    fetched_at: Mapped[datetime] = _now_col()
+
+    __table_args__ = (
+        UniqueConstraint("kind", "key", name="uq_bot_local_cache_kind_key"),
     )
