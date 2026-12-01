@@ -407,7 +407,9 @@ async def test_a_run_scores_from_the_master_resume_and_ranks_api_titles(
 
     ctx = await engine.context(db_session, run)
     assert ctx.resume_text == IT_RESUME
-    assert ctx.have == ("jamf",)
+    # About me (049 B): the résumé's skills join the "Have it" ones.
+    assert "jamf" in ctx.have
+    assert {"Active Directory", "ServiceNow"} <= set(ctx.have)
 
     api = Fake(
         "remotive",

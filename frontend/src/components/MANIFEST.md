@@ -50,7 +50,8 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | File | What |
 |---|---|
 | `BotCard.tsx` | Mission control card: name, plain-English summary, status pill, last run, next run, health dots, Run now / Pause / Edit |
-| `BotEditor.tsx` | New / edit bot: one sentence with tappable parts, starter templates (résumé types + fields), LinkedIn risk note, Start → first run + live view |
+| `BotEditor.tsx` | New / edit bot: one sentence with tappable parts, starter templates (résumé types + fields), LinkedIn risk note, Start → first run + live view; a new bot starts from the profile's place and currency (049 B) |
+| `TitleIdeas.tsx` | "Titles you'd be good at" (049 B): tap chips from the résumé with why; no résumé → one line to add it |
 | `LiveRun.tsx` | Checklist per source, feed from the run log, Pause bot / Stop, needs-you Continue, receipt + promise |
 | `Triage.tsx` | Results: swipe stack on a phone, list with Keep/Skip and K/S on a computer; reason chips on skip |
 | `FilteredOut.tsx`, `LevelWords.tsx` | Drops grouped by reason with one-tap rule changes; a résumé type's level words |
@@ -149,6 +150,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 ## `settings/`
 | File | Purpose |
 |---|---|
+| `AboutCard.tsx` | Settings › About: data credits (O*NET®, CC BY 4.0) from `GET /v1/about/credits` |
 | `AppearanceCard.tsx` | Theme picker (Light / Dark / System) via `useTheme` |
 | `ApplicationProfileCard.tsx` | Reusable autofill answers (name, links, etc.) |
 | `SavedAnswersCard.tsx` | Answer Library & insights: learned answers grouped by topic, searchable, with usage stats; edit/delete; answers learned from Claude's approved runs say "From Claude" (spec 029) |

@@ -129,6 +129,15 @@ def currency_of(country: str | None) -> str | None:
     return _tables()["currency"].get(country.upper())
 
 
+def country_code(name: str | None) -> str | None:
+    """A country's ISO code from its code or name in any listed language
+    ("US", "United States", "Deutschland" → "DE"); None when unknown."""
+    text = (name or "").strip()
+    if len(text) == 2 and text.upper() in _tables()["codes"]:
+        return text.upper()
+    return _tables()["countries"].get(fold(text)) if text else None
+
+
 def region_countries(region: str) -> frozenset[str]:
     return _tables()["region_countries"].get(region, frozenset())
 

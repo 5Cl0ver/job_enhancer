@@ -9,8 +9,10 @@ place. Each part earns a share of its weight:
 - title: how close the title's field words are to the type's titles
   (``titles.py``; related titles count a little less); no titles → half.
 - skills: a blend of how many of the type's key skills the posting names and
-  how much of what the posting asks the résumé and "Have it" skills cover
-  (``match.py`` words, soft skills left out); nothing to compare → half.
+  how much of what the posting asks the résumé and the user's skills cover
+  (``match.py``'s tech words, plus the words for the posting title's kind of
+  work from ``field_data`` — nursing, trades, driving, teaching… — and the
+  user's own skills; soft skills left out); nothing to compare → half.
 - level: at the type's levels full; no level word most; a step up little.
 - experience: years asked within the user's full; up to 2 over half; more
   none; nothing asked full.
@@ -31,6 +33,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 
 from app.services import match
+from app.services.field_data import lookup
 from app.services.scout_rules import levels, pay, place, posted, titles, years
 from app.services.scout_rules.decide import as_posting, mode_lines
 from app.services.scout_rules.facts import RUBRIC, Criteria, Posting, RowFacts
@@ -51,6 +54,8 @@ RELATED_FACTOR = 0.85
 DEFAULT_BAR = 6
 # Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
+# A posting's skill words come from its title's best occupations, at most.
+FIELD_CODES = 2
 # General strengths every posting and résumé names: they never count.
 SOFT_SKILLS = frozenset(
     {
@@ -119,6 +124,37 @@ def _soft(skill: str) -> bool:
     return " ".join(skill.lower().split()) in SOFT_SKILLS
 
 
+def _named(title: str, text: str, own: Iterable[str]) -> tuple[list[str], list[str]]:
+    """(compared, field): the skills a posting names. ``compared``: the tech
+    words ``match.py`` knows and the user's own skills — evidence either way.
+    ``field``: the other words postings for its title's kind of work name
+    (``field_data``: a nurse's "medication administration", a welder's "tig
+    welding") — they can only add to the match, never take from it, since a
+    short or other-language résumé needn't repeat them. A word inside a
+    longer one it names ("tig" in "tig welding") is that one; soft skills
+    never count."""
+    base: list[str] = [k for k in match.extract_keywords(text) if not _soft(k)]
+    for k in sorted(own):
+        if k and k not in base and not _soft(k) and match._contains(text, k):
+            base.append(k)
+    field: list[str] = []
+    for k in lookup.skills_for(lookup.occupations(title)[:FIELD_CODES]):
+        if k and k not in base and not _soft(k) and match._contains(text, k):
+            field.append(k)
+    longer = [k for k in (*base, *field) if " " in k or "-" in k]
+
+    def keep(k: str) -> bool:
+        return not any(k != b and match._contains(b, k) for b in longer)
+
+    return [k for k in base if keep(k)], [k for k in field if keep(k)]
+
+
+def asked_skills(title: str, text: str, own: Iterable[str] = ()) -> list[str]:
+    """Every skill a posting names (``_named``: compared, then field words)."""
+    base, field = _named(title, text, own)
+    return [*base, *field]
+
+
 def _skills(
     text: str,
     criteria: Criteria,
@@ -126,21 +162,29 @@ def _skills(
     have: Iterable[str] = (),
     *,
     opened: bool = True,
+    title: str = "",
 ) -> tuple[float, str, bool]:
     """(share, why, compared): a blend of the key skills the posting names
-    and how much of the skills it names the résumé and "Have it" skills
-    cover. When nothing could be compared (an unopened posting, or one that
-    names none of the key skills and no skill the word lists know: a nurse's
-    or a welder's posting, for now) it's half, and no evidence either way."""
+    and how much of the skills it names the résumé and the user's skills
+    cover. ``compared`` (the low-skills cap may apply) only when a key skill,
+    a tech word or one of the user's own skills was compared; the field's
+    words may raise the share, never make it evidence against. Nothing
+    compared: half, or more when the field's words show a fit."""
     if not opened:
         return 0.5, "", False
     key = [s for s in criteria.track.skills if not _soft(s)]
     found = [s for s in key if match._contains(text, s.lower())]
     own = {s.lower() for s in have if s and not _soft(s)}
-    asked = [k for k in match.extract_keywords(text) if not _soft(k)]
-    asked += [s for s in sorted(own) if s not in asked and match._contains(text, s)]
-    if not found and not asked:
-        return 0.5, "", False
+    base, field = _named(title, text, own)
+
+    def covers(k: str) -> bool:
+        return any(n in own for n in match.names_of(k)) or bool(
+            resume_text and match._contains(resume_text, k)
+        )
+
+    mine = bool(resume_text or own)
+    base_hit = [k for k in base if covers(k)] if mine else []
+    field_hit = [k for k in field if covers(k)] if mine else []
     shares: list[float] = []
     whys: list[str] = []
     if key:
@@ -151,20 +195,27 @@ def _skills(
             whys.append(f"Has {len(found)} of {len(key)} key skills: {names}")
         else:
             whys.append("None of your key skills named")
-    if asked and (resume_text or own):
-        covered = [
-            k
-            for k in asked
-            if any(n in own for n in match.names_of(k))
-            or (resume_text and match._contains(resume_text, k))
-        ]
-        shares.append(len(covered) / len(asked))
-        mine = "Your résumé covers" if resume_text else "Your skills cover"
-        whys.append(f"{mine} {len(covered)} of the {len(asked)} skills it names")
+    asked, hit = len(base) + len(field), len(base_hit) + len(field_hit)
+    if mine and asked:
+        who = "Your résumé covers" if resume_text else "Your skills cover"
+        if base:
+            alone = len(base_hit) / len(base)
+            shares.append(max(alone, hit / asked))
+        elif field_hit:
+            shares.append(max(0.5, hit / asked))
+        if base or field_hit:
+            whys.append(f"{who} {hit} of the {asked} skills it names")
+    compared = bool(key) or (mine and bool(base))
     if not shares:
-        why = "No skills of yours to compare: add your résumé or key skills"
+        if not key and not asked:
+            return 0.5, "", False
+        why = (
+            ""
+            if mine
+            else "No skills of yours to compare: add your résumé or key skills"
+        )
         return 0.5, why, False
-    return sum(shares) / len(shares), "; ".join(whys), True
+    return sum(shares) / len(shares), "; ".join(whys), compared
 
 
 def _level(p: Posting, criteria: Criteria) -> tuple[float, str]:
@@ -257,7 +308,12 @@ def score(
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
     skill, skill_why, compared = _skills(
-        text, criteria, resume_text, have, opened=bool((p.text or "").strip())
+        text,
+        criteria,
+        resume_text,
+        have,
+        opened=bool((p.text or "").strip()),
+        title=p.title,
     )
     shares = {
         "title": _title(p.title, criteria),

@@ -121,6 +121,43 @@ export interface BotInput {
   schedule: BotSchedule;
 }
 
+/** A title the user would be good at, read from their résumé (049 B). */
+export interface TitleSuggestion {
+  title: string;
+  why: string;
+  occupation: string | null;
+}
+
+/** What bot setup starts from (GET /v1/bots/title-suggestions). */
+export interface BotSetup {
+  titles: TitleSuggestion[];
+  place: BotPlace;
+  currency: string | null;
+  resume: { id: string; filename: string; master: boolean } | null;
+  years: number | null;
+}
+
+/** The draft's place after the profile's, when the user set none. */
+export function prefillPlace(
+  current: BotPlace | null,
+  from: BotPlace | undefined,
+): BotPlace | null {
+  if (current?.text || current?.city || current?.country) return current;
+  if (!from || !(from.text || from.city || from.country)) return current;
+  return {
+    text: from.text ?? null,
+    city: from.city ?? null,
+    region: from.region ?? null,
+    country: from.country ?? null,
+  };
+}
+
+/** Tap a suggested title: on when off, off when on (case doesn't matter). */
+export function toggleTitle(titles: string[], title: string): string[] {
+  const on = titles.some((t) => t.toLowerCase() === title.toLowerCase());
+  return on ? titles.filter((t) => t.toLowerCase() !== title.toLowerCase()) : [...titles, title];
+}
+
 export interface SourceTally {
   found?: number;
   opened?: number;

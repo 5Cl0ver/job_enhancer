@@ -109,6 +109,31 @@ class BotOut(BaseModel):
     updated_at: datetime
 
 
+class TitleSuggestionOut(BaseModel):
+    """A title the user would be good at (049 B), with why."""
+
+    title: str
+    why: str
+    occupation: str | None = None
+
+
+class SetupResume(BaseModel):
+    id: uuid.UUID
+    filename: str
+    master: bool
+
+
+class BotSetupOut(BaseModel):
+    """What bot setup fills in from About me (049 B, FR-006): tap-to-add
+    titles, the place and currency from the profile, the résumé read."""
+
+    titles: list[TitleSuggestionOut]
+    place: BotPlace
+    currency: str | None = None
+    resume: SetupResume | None = None
+    years: float | None = None
+
+
 class DropReason(BaseModel):
     reason: str
     label: str
