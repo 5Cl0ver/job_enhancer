@@ -1,0 +1,459 @@
+"""Job bots, the user's actions (spec 046): one service call per action, used
+by the API now and by the Ask bar and AI tools later (048).
+
+Everything is scoped to the user: another user's bot, run or feed is a 404.
+"""
+
+from __future__ import annotations
+
+import logging
+import uuid
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+
+from fastapi import HTTPException
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models.bots import (
+    DROP_DAYS,
+    HEALTH_NEEDS_YOU,
+    Bot,
+    ScoutDrop,
+)
+from app.models.scout import DRIVER_BOT, RUN_RUNNING, ScoutRun
+from app.schemas.bots import (
+    BotCreate,
+    BotOut,
+    BotRunOut,
+    BotRunSummary,
+    BotUpdate,
+    DropOut,
+    DropReason,
+    NeedsYou,
+)
+from app.services.bots import config, engine, health, work
+from app.services.bots import schedule as sched
+from app.services.scout_tracks import get_track
+
+logger = logging.getLogger(__name__)
+
+MAX_BOTS = 10
+DROPS_PAGE = 100
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+# --------------------------------------------------------------------------- #
+# Bots
+# --------------------------------------------------------------------------- #
+async def get_bot(db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID) -> Bot:
+    bot = await db.scalar(select(Bot).where(Bot.id == bot_id, Bot.user_id == user_id))
+    if bot is None:
+        raise HTTPException(status_code=404, detail="Bot not found")
+    return bot
+
+
+async def list_bots(db: AsyncSession, user_id: uuid.UUID) -> list[Bot]:
+    return list(
+        await db.scalars(
+            select(Bot).where(Bot.user_id == user_id).order_by(Bot.created_at)
+        )
+    )
+
+
+def _schedule(raw) -> dict:
+    try:
+        return sched.clean(raw.model_dump() if raw is not None else None)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+def _apply(bot: Bot, data: BotCreate | BotUpdate, *, new: bool) -> None:
+    fields = data.model_fields_set
+    if data.titles is not None:
+        bot.titles = data.titles
+    if "place" in fields:
+        bot.place = (
+            {k: v for k, v in data.place.model_dump().items() if v}
+            if data.place
+            else None
+        )
+        if bot.place and bot.place.get("country"):
+            bot.place["country"] = bot.place["country"].upper()
+    if data.radius_unit is not None:
+        bot.radius_unit = data.radius_unit
+    if "radius" in fields:
+        top = config.MAX_RADIUS[bot.radius_unit or "mi"]
+        bot.radius = (
+            config.clamp(data.radius, 0, top, 25) or None if data.radius else None
+        )
+    if data.remote is not None:
+        bot.remote = data.remote
+    if "min_pay" in fields:
+        bot.min_pay = (
+            {**data.min_pay.model_dump(), "currency": data.min_pay.currency.upper()}
+            if data.min_pay and data.min_pay.amount > 0
+            else None
+        )
+    if data.posted_within_days is not None:
+        bot.posted_within_days = config.clamp(
+            data.posted_within_days, *config.POSTED_RANGE, 7
+        )
+    if data.sources is not None or new:
+        sources = config.sources(data.sources, current=None if new else bot.sources)
+        if (data.sources or {}).get("linkedin"):
+            if not data.linkedin_confirmed:
+                raise HTTPException(
+                    status_code=422,
+                    detail=(
+                        "LinkedIn doesn't allow automated reading. Confirm you "
+                        "want it on (linkedin_confirmed) to turn it on."
+                    ),
+                )
+            sources["linkedin"] = True
+        bot.sources = sources
+    if data.limits is not None or new:
+        bot.limits = config.limits(
+            data.limits if data.limits is not None else bot.limits
+        )
+    if data.schedule is not None or new:
+        new_schedule = _schedule(data.schedule)
+        if new_schedule != (bot.schedule or {}):
+            bot.schedule = new_schedule
+            # A time already past when the schedule was set isn't due.
+            bot.last_scheduled_for = sched.latest_slot(new_schedule, _now())
+    if data.paused is not None:
+        bot.paused = data.paused
+
+
+async def create_bot(db: AsyncSession, user_id: uuid.UUID, data: BotCreate) -> Bot:
+    count = await db.scalar(select(func.count()).where(Bot.user_id == user_id)) or 0
+    if count >= MAX_BOTS:
+        raise HTTPException(
+            status_code=422, detail=f"You can have up to {MAX_BOTS} bots"
+        )
+    await get_track(db, data.resume_track_id, user_id)
+    now = _now()
+    bot = Bot(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        name=" ".join(data.name.split())[:80],
+        resume_track_id=data.resume_track_id,
+        titles=[],
+        radius_unit="mi",
+        remote="any",
+        posted_within_days=7,
+        paused=False,
+        created_at=now,
+        updated_at=now,
+    )
+    _apply(bot, data, new=True)
+    db.add(bot)
+    await db.flush()
+    return bot
+
+
+async def update_bot(
+    db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID, data: BotUpdate
+) -> Bot:
+    bot = await get_bot(db, user_id, bot_id)
+    if data.name is not None:
+        bot.name = " ".join(data.name.split())[:80]
+    if data.resume_track_id is not None:
+        await get_track(db, data.resume_track_id, user_id)
+        bot.resume_track_id = data.resume_track_id
+    _apply(bot, data, new=False)
+    bot.updated_at = _now()
+    await db.flush()
+    return bot
+
+
+async def delete_bot(db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID) -> None:
+    """The bot goes; its runs stay in history (bot_id set to null)."""
+    bot = await get_bot(db, user_id, bot_id)
+    running = await engine.open_run(db, bot.id)
+    if running is not None:
+        await engine.stop_run(db, running)
+    await db.delete(bot)
+    await db.flush()
+
+
+async def _last_runs(db: AsyncSession, bot_ids: list[uuid.UUID]) -> dict:
+    if not bot_ids:
+        return {}
+    latest = (
+        select(ScoutRun.bot_id, func.max(ScoutRun.created_at).label("at"))
+        .where(ScoutRun.bot_id.in_(bot_ids))
+        .group_by(ScoutRun.bot_id)
+        .subquery()
+    )
+    rows = await db.scalars(
+        select(ScoutRun).join(
+            latest,
+            (ScoutRun.bot_id == latest.c.bot_id) & (ScoutRun.created_at == latest.c.at),
+        )
+    )
+    return {r.bot_id: r for r in rows.all()}
+
+
+def _summary(run: ScoutRun | None) -> BotRunSummary | None:
+    if run is None:
+        return None
+    s = run.stats or {}
+    return BotRunSummary(
+        id=run.id,
+        status=run.status,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        found=int(s.get("found", 0)),
+        kept=int(s.get("kept", 0)),
+        great=int(s.get("great", 0)),
+        note=run.note,
+    )
+
+
+async def bots_out(
+    db: AsyncSession, user_id: uuid.UUID, bots: list[Bot]
+) -> list[BotOut]:
+    last = await _last_runs(db, [b.id for b in bots])
+    waiting = any(
+        h.status == HEALTH_NEEDS_YOU for h in await health.all_sites(db, user_id)
+    )
+    now = _now()
+    out = []
+    for b in bots:
+        run = last.get(b.id)
+        if b.paused:
+            status = "paused"
+        elif run is not None and run.status == RUN_RUNNING:
+            status = "needs_you" if waiting else "working"
+        elif (b.schedule or {}).get("mode", "off") != "off":
+            status = "sleeping"
+        else:
+            status = "idle"
+        out.append(
+            BotOut(
+                id=b.id,
+                name=b.name,
+                resume_track_id=b.resume_track_id,
+                titles=list(b.titles or []),
+                place=b.place,
+                radius=b.radius,
+                radius_unit=b.radius_unit,
+                remote=b.remote,
+                min_pay=b.min_pay,
+                posted_within_days=b.posted_within_days,
+                sources=config.sources(None, current=b.sources),
+                limits=config.limits(b.limits),
+                schedule=b.schedule or {"mode": "off"},
+                paused=b.paused,
+                status=status,
+                next_run_at=None if b.paused else sched.next_slot(b.schedule, now),
+                last_run=_summary(run),
+                created_at=b.created_at,
+                updated_at=b.updated_at,
+            )
+        )
+    return out
+
+
+# --------------------------------------------------------------------------- #
+# Runs
+# --------------------------------------------------------------------------- #
+async def start(db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID) -> ScoutRun:
+    bot = await get_bot(db, user_id, bot_id)
+    return await engine.start_run(db, user_id, bot, trigger="manual")
+
+
+async def get_run(db: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID) -> ScoutRun:
+    run = await db.scalar(
+        select(ScoutRun).where(
+            ScoutRun.id == run_id,
+            ScoutRun.user_id == user_id,
+            ScoutRun.driver == DRIVER_BOT,
+        )
+    )
+    if run is None:
+        raise HTTPException(status_code=404, detail="Run not found")
+    return run
+
+
+async def stop(db: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID) -> ScoutRun:
+    return await engine.stop_run(db, await get_run(db, user_id, run_id))
+
+
+async def run_view(
+    db: AsyncSession, user_id: uuid.UUID, run_id: uuid.UUID
+) -> BotRunOut:
+    run = await get_run(db, user_id, run_id)
+    s = run.stats or {}
+    counts = (
+        await db.execute(
+            select(ScoutDrop.reason, func.count())
+            .where(ScoutDrop.run_id == run.id)
+            .group_by(ScoutDrop.reason)
+        )
+    ).all()
+    # The stored drops, plus any counted past the storage cap.
+    by_reason = {**{k: int(v) for k, v in (s.get("dropped") or {}).items()}}
+    for reason, n in counts:
+        by_reason[reason] = max(by_reason.get(reason, 0), int(n))
+    orders = await engine.orders_of(db, run.id)
+    sites = {o.site for o in orders}
+    needs = [
+        NeedsYou(site=h.site, problem=h.problem, since=h.waiting_since)
+        for h in await health.all_sites(db, user_id)
+        if h.status == HEALTH_NEEDS_YOU
+        and (h.site in sites or run.status == RUN_RUNNING)
+    ]
+    return BotRunOut(
+        id=run.id,
+        bot_id=run.bot_id,
+        name=(run.criteria or {}).get("name", ""),
+        status=run.status,
+        note=run.note,
+        started_at=run.started_at,
+        finished_at=run.finished_at,
+        found=int(s.get("found", 0)),
+        opened=int(s.get("opened", 0)),
+        kept=int(s.get("kept", 0)),
+        great=int(s.get("great", 0)),
+        dropped=sorted(
+            (
+                DropReason(reason=r, label=engine.DROP_LABELS.get(r, r), count=n)
+                for r, n in by_reason.items()
+                if n
+            ),
+            key=lambda d: -d.count,
+        ),
+        by_source=dict(s.get("by_source") or {}),
+        orders=[
+            {
+                "id": str(o.id),
+                "site": o.site,
+                "title": o.title,
+                "status": o.status,
+                "why": o.why,
+            }
+            for o in orders
+        ],
+        needs_you=needs,
+    )
+
+
+async def drops(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    run_id: uuid.UUID,
+    *,
+    reason: str | None = None,
+    offset: int = 0,
+    limit: int = DROPS_PAGE,
+) -> dict:
+    run = await get_run(db, user_id, run_id)
+    limit = max(1, min(int(limit), 500))
+    offset = max(0, int(offset))
+    query = (
+        select(ScoutDrop)
+        .where(ScoutDrop.run_id == run.id, ScoutDrop.user_id == user_id)
+        .order_by(ScoutDrop.created_at, ScoutDrop.id)
+        .offset(offset)
+        .limit(limit + 1)
+    )
+    if reason:
+        query = query.where(ScoutDrop.reason == reason[:20])
+    rows = list(await db.scalars(query))
+    items = [
+        DropOut(
+            id=d.id,
+            source=d.source,
+            stage=d.stage,
+            reason=d.reason,
+            label=engine.DROP_LABELS.get(d.reason, d.reason),
+            why=str(
+                (d.detail or {}).get("why") or engine.DROP_LABELS.get(d.reason, "")
+            ),
+            title=d.title,
+            company=d.company,
+            place=d.place,
+            pay_text=d.pay_text,
+            url=d.url,
+            created_at=d.created_at,
+        )
+        for d in rows[:limit]
+    ]
+    return {"items": items, "next": offset + limit if len(rows) > limit else None}
+
+
+async def continue_site(db: AsyncSession, user_id: uuid.UUID, site: str):
+    """The user cleared a check on a site: read it again, and put that site's
+    waiting work orders back in the queue."""
+    h = await health.cleared(db, user_id, site)
+    await work.requeue_site(db, user_id, site)
+    await db.flush()
+    return h
+
+
+async def purge_old_drops(db: AsyncSession) -> int:
+    cutoff = _now() - timedelta(days=DROP_DAYS)
+    result = await db.execute(delete(ScoutDrop).where(ScoutDrop.created_at < cutoff))
+    return int(result.rowcount or 0)
+
+
+# --------------------------------------------------------------------------- #
+# The schedule
+# --------------------------------------------------------------------------- #
+async def start_due(
+    db: AsyncSession,
+    now: datetime | None = None,
+    *,
+    launch: Callable[[uuid.UUID], None] | None = None,
+) -> list[uuid.UUID]:
+    """Start every bot whose scheduled time has come: once per time, never a
+    paused one, never one already running. Returns the runs started."""
+    now = now or _now()
+    started = []
+    # Two servers (or two ticks) at once each take different bots: a bot
+    # another tick is starting is skipped, never started twice.
+    bots = await db.scalars(
+        select(Bot).where(Bot.paused.is_(False)).with_for_update(skip_locked=True)
+    )
+    for bot in bots.all():
+        slot = sched.due(
+            bot.schedule,
+            now,
+            paused=bot.paused,
+            last_scheduled_for=bot.last_scheduled_for,
+            since=bot.created_at,
+        )
+        if slot is None:
+            continue
+        bot.last_scheduled_for = slot
+        if await engine.open_run(db, bot.id) is not None:
+            continue
+        try:
+            async with db.begin_nested():
+                run = await engine.start_run(db, bot.user_id, bot, trigger="schedule")
+        except HTTPException as exc:
+            # Already running (a press won the race), or its résumé type is gone.
+            logger.info(
+                "scheduled bot didn't start bot=%s status=%s", bot.id, exc.status_code
+            )
+            continue
+        started.append(run.id)
+    await db.commit()
+    for run_id in started:
+        (launch or engine.launch)(run_id)
+    return started
+
+
+async def schedule_job(sessions=None) -> None:
+    """The scheduler's tick. Never raises."""
+    try:
+        async with (sessions or engine.session_factory())() as db:
+            await start_due(db)
+    except Exception:  # noqa: BLE001
+        logger.exception("bot schedule tick failed")

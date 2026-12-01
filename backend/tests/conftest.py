@@ -5,6 +5,26 @@ authenticated as a regular user (auth dependency overridden); use
 `admin_client` for admin routes and `anon_client` to test 401 behavior.
 """
 
+import os
+
+# Before any app import: tests never see a real database or a real key, even
+# with a backend/.env on the machine (settings read the environment first).
+os.environ.update(
+    {
+        "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_JWT_SECRET": "",
+        "NVIDIA_API_KEY": "test",
+        "ADZUNA_APP_ID": "test",
+        "ADZUNA_APP_KEY": "test",
+        "JSEARCH_API_KEY": "test",
+        "MAIL_ENC_KEY": "",
+        "GITHUB_TOKEN": "",
+        "MCP_PUBLIC_URL": "",
+        "ADMIN_EMAIL": "",
+    }
+)
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -114,3 +134,16 @@ def _no_github_releases():
     releases._cache.update(next=float("inf"), value=None, failing=False)
     yield
     releases.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_database_for_server_errors(monkeypatch):
+    """A 500 in a test is kept by ``catch_server_error`` in a session of its
+    own (``AsyncSessionLocal``): with a real DATABASE_URL in .env that would
+    write to it. Tests never get one (test_bug_reports_caught sets its own)."""
+    from app.services import bug_reports
+
+    def _refuse():
+        raise RuntimeError("no real database in tests")
+
+    monkeypatch.setattr(bug_reports, "_sessions", _refuse)

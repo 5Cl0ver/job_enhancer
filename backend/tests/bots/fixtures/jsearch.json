@@ -1,0 +1,21 @@
+{
+  "status": "OK",
+  "data": [
+    {
+      "job_id": "JS-0001",
+      "job_title": "IT Support Technician",
+      "employer_name": "Sablewood Partners",
+      "job_city": "Maplecrest",
+      "job_state": "TX",
+      "job_country": "US",
+      "job_is_remote": false,
+      "job_description": "Sablewood Partners needs an IT Support Technician to keep our office running. You will handle tickets, laptops and printers.",
+      "job_min_salary": 50000,
+      "job_max_salary": 60000,
+      "job_salary_currency": "USD",
+      "job_employment_type": "FULLTIME",
+      "job_apply_link": "https://careers.sablewood.example/jobs/0001",
+      "job_posted_at_datetime_utc": "2026-11-29T10:00:00.000Z"
+    }
+  ]
+}

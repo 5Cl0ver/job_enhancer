@@ -68,6 +68,9 @@ class ResumeTrack(Base):
     resume_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("resumes.id", ondelete="SET NULL")
     )
+    # The type's own level words for the job bots (spec 046):
+    # {"too_senior": [...], "fine": [...]}. Null: only the shared table.
+    level_words: Mapped[dict | None] = mapped_column(JSON)
     notes: Mapped[str | None] = mapped_column(Text)
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     # "scoped": a resume type the user made. "broad": the hidden one behind

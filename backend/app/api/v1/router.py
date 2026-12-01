@@ -10,6 +10,7 @@ from app.api.v1 import (
     apply,
     attention,
     autofill,
+    bots,
     bugs,
     collections,
     email,
@@ -55,6 +56,7 @@ api_router.include_router(analytics.router, prefix="/analytics", tags=["Analytic
 api_router.include_router(email.router, prefix="/email", tags=["Email"])
 api_router.include_router(attention.router, prefix="/attention", tags=["Attention"])
 api_router.include_router(scout.router, prefix="/scout", tags=["Scout"])
+api_router.include_router(bots.router, prefix="/bots", tags=["Job Bots"])
 api_router.include_router(
     skipped_sites.router, prefix="/skipped-sites", tags=["Sites to skip"]
 )

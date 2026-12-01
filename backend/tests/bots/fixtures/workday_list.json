@@ -1,0 +1,19 @@
+{
+  "total": 2,
+  "jobPostings": [
+    {
+      "title": "IT Support Analyst",
+      "externalPath": "/job/Maplecrest-TX/IT-Support-Analyst_R5001",
+      "locationsText": "Maplecrest, TX",
+      "postedOn": "Posted 3 Days Ago",
+      "bulletFields": ["R5001"]
+    },
+    {
+      "title": "IT Support Manager",
+      "externalPath": "/job/Maplecrest-TX/IT-Support-Manager_R5002",
+      "locationsText": "Maplecrest, TX",
+      "postedOn": "Posted Today",
+      "bulletFields": ["R5002"]
+    }
+  ]
+}

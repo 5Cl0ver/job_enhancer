@@ -153,6 +153,30 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         id="health_watch",
         replace_existing=True,
     )
+    from app.services.bots.engine import sweep_job as bot_sweep
+    from app.services.bots.service import schedule_job as bot_schedule
+
+    # Job bots (spec 046): start bots whose time has come (a time missed while
+    # the server slept runs once on wake), and end runs left hanging.
+    scheduler.add_job(
+        bot_schedule,
+        trigger="interval",
+        minutes=5,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=1),
+        id="bot_schedule",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.add_job(
+        bot_sweep,
+        trigger="interval",
+        minutes=15,
+        id="bot_sweep",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
     try:
         yield

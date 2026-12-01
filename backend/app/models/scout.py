@@ -38,6 +38,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -56,6 +57,11 @@ RUN_QUEUED = "queued"
 RUN_RUNNING = "running"
 RUN_DONE = "done"
 RUN_STOPPED = "stopped"
+
+# Who drives a run: Claude in Chrome (Claude Scout) or the app's own job bot
+# (spec 046). Claude's tools never pick up a bot run.
+DRIVER_CLAUDE = "claude"
+DRIVER_BOT = "bot"
 
 SAVED = "saved"
 BELOW_BAR = "below_bar"
@@ -169,9 +175,28 @@ class ScoutRun(Base):
     # over: {"rows", "in_tracker", "seen_before", "excluded", "title_passed",
     # "pages"}. Counts only.
     stats: Mapped[dict | None] = mapped_column(JSON)
+    driver: Mapped[str] = mapped_column(
+        String(10), nullable=False, default=DRIVER_CLAUDE, server_default=DRIVER_CLAUDE
+    )
+    # The job bot behind a bot run (spec 046); null for Claude Scout.
+    bot_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bots.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = _now_col()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        # One running run per bot, held by the database (two schedule ticks
+        # or a tick and a press at once can't both start one).
+        Index(
+            "uq_scout_runs_one_bot_run",
+            "bot_id",
+            unique=True,
+            postgresql_where=text("driver = 'bot' AND status = 'running'"),
+            sqlite_where=text("driver = 'bot' AND status = 'running'"),
+        ),
+    )
 
 
 class ScoutCapture(Base):
@@ -265,6 +290,10 @@ class ScoutFinding(Base):
         String(10), nullable=False, default="copy", server_default="copy"
     )
     passed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A bot's rule score (spec 046): points per part and the total, and soft
+    # notes like {"kind": "years", "asked": 8, "have": 5}. Null for Claude's.
+    score_parts: Mapped[dict | None] = mapped_column(JSON)
+    flags: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = _now_col()
 
     __table_args__ = (

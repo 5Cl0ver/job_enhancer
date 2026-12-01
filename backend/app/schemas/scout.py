@@ -399,6 +399,9 @@ class FindingOut(BaseModel):
     posted: str | None = None
     claude_fit: int | None = None
     facts_from: str = "copy"
+    # A job bot's rule score parts and soft notes (spec 046); null for Claude's.
+    score_parts: dict | None = None
+    flags: list[dict] | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -437,6 +440,12 @@ class FindingItem(BaseModel):
     can_save_anyway: bool = False
     saved_job_id: uuid.UUID | None = None
     job_listing_id: uuid.UUID | None = None
+    # Spec 046: who found it ("claude" or "bot"), a bot's score parts and soft
+    # notes, and the credit its source asks for ("Jobs by Adzuna").
+    driver: str = "claude"
+    score_parts: dict | None = None
+    flags: list[dict] | None = None
+    attribution: str | None = None
     found_at: datetime
 
 
@@ -540,9 +549,24 @@ class RunLastStep(BaseModel):
     at: datetime
 
 
+class RunBot(BaseModel):
+    """A job bot run's counts (spec 046)."""
+
+    found: int = 0
+    opened: int = 0
+    kept: int = 0
+    great: int = 0
+    dropped: dict[str, int] = Field(default_factory=dict)
+    by_source: dict[str, dict] = Field(default_factory=dict)
+
+
 class RunOut(BaseModel):
     id: uuid.UUID
     mission_id: uuid.UUID | None
+    # "claude" (Claude Scout) or "bot" (a job bot, spec 046) and its bot.
+    driver: str = "claude"
+    bot_id: uuid.UUID | None = None
+    bot: RunBot | None = None
     name: str
     source: str
     track_name: str

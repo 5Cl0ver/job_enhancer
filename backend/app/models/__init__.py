@@ -20,6 +20,13 @@ from app.models.apply import (  # noqa: E402, F401
     ApplyRun,
     ProfileFact,
 )
+from app.models.bots import (  # noqa: E402, F401
+    Bot,
+    BotWorkOrder,
+    CompanyFeed,
+    ScoutDrop,
+    SiteHealth,
+)
 from app.models.bug_report import (  # noqa: E402, F401
     BugReport,
     BugReportEvent,
@@ -64,6 +71,11 @@ from app.models.user import User  # noqa: E402, F401
 __all__ = [
     "Base",
     "ApplicationProfile",
+    "Bot",
+    "BotWorkOrder",
+    "CompanyFeed",
+    "ScoutDrop",
+    "SiteHealth",
     "BugReport",
     "BugReportEvent",
     "BugReportLink",

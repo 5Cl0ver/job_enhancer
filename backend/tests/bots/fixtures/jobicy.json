@@ -1,0 +1,15 @@
+{
+  "jobCount": 1,
+  "jobs": [
+    {
+      "id": 3000001,
+      "url": "https://jobicy.com/jobs/3000001-it-support-engineer",
+      "jobTitle": "IT Support Engineer",
+      "companyName": "Kestrel Byte",
+      "jobGeo": "EMEA",
+      "jobType": ["full-time"],
+      "jobDescription": "<p>Support a remote team.</p>",
+      "pubDate": "2026-11-26 09:00:00"
+    }
+  ]
+}

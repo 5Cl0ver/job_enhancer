@@ -36,6 +36,27 @@ def title_key(title: str) -> str:
     return normalize(title or "")
 
 
+# Words that say how a job is worked, not where: "Remote - Austin, TX" and
+# "Austin, TX" are one place for repeats.
+_PLACE_NOISE = re.compile(
+    r"\b(?:remote|hybrid|on ?site|onsite|in office|work from home|wfh|"
+    r"united states|usa|us)\b"
+)
+
+
+def place_key(place: str | None) -> str:
+    """A place for repeats: its words with the work mode and country gone, so
+    the same job listed by two sources keys the same (spec 046, FR-017)."""
+    words = _PLACE_NOISE.sub(" ", normalize(place or ""))
+    return " ".join(words.split())
+
+
+def job_key(company: str, title: str, place: str | None) -> tuple[str, str, str]:
+    """The last repeat check, after source ids and links: company, title and
+    place, normalized."""
+    return (company_key(company), title_key(title), place_key(place))
+
+
 def _host(url: str) -> str:
     host = urlsplit(url).hostname or ""
     return host.removeprefix("www.").lower()
