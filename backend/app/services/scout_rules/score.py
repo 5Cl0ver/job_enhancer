@@ -175,6 +175,15 @@ def _recency(p: Posting) -> tuple[float, str]:
     return 0.0, f"Posted {when}"
 
 
+def _weight(rubric: Mapping, key: str) -> float:
+    """A rubric weight; the default one when the saved value isn't a number."""
+    try:
+        value = float(rubric.get(key, RUBRIC[key]))
+    except (TypeError, ValueError):
+        value = float(RUBRIC[key])
+    return value if value == value and value >= 0 else float(RUBRIC[key])
+
+
 def score(
     posting: Posting | RowFacts | Mapping,
     criteria: Criteria,
@@ -196,7 +205,7 @@ def score(
     parts: dict[str, Part] = {}
     for name in PARTS:
         key, split = _WEIGHT_OF[name]
-        weight = max(0.0, float(rubric.get(key, 0))) * split
+        weight = _weight(rubric, key) * split
         share, why = shares[name]
         parts[name] = Part(round(share * weight, 2), weight, why)
     total_weight = sum(p.weight for p in parts.values())

@@ -200,7 +200,7 @@
   },
   "worldwide": ["worldwide", "anywhere", "global", "globally", "anywhere in the world", "international", "weltweit", "monde entier", "partout", "cualquier lugar"],
   "modes": {
-    "hybrid": ["hybrid", "hybrid remote", "hybride", "hibrido", "teilweise homeoffice", "homeoffice moglich", "mobiles arbeiten", "teletravail partiel", "semi presencial"],
+    "hybrid": ["hybrid", "hybride", "hibrido", "teilweise homeoffice", "homeoffice moglich", "mobiles arbeiten", "teletravail partiel", "semi presencial"],
     "remote": ["remote", "remotely", "fully remote", "100 remote", "work from home", "wfh", "home based", "telework", "teletravail", "teletrabajo", "remoto", "en remoto", "100 homeoffice", "full remote", "distanciel", "a distance", "work from anywhere"],
     "onsite": ["on site", "onsite", "in office", "office based", "in person", "vor ort", "prasenz", "presencial", "sur site", "en presentiel", "presentiel"]
   },

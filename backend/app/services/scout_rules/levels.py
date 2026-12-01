@@ -9,12 +9,17 @@ senior: keep when in doubt.
 Order of reading:
 1. the résumé type's own "fine" words are taken out, its "too senior" words
    decide at once;
-2. phrases and multi-word entries ("Staff Nurse", "Assistant Manager",
-   "Team Lead") are read before the single words inside them;
-3. single words, German compound endings ("Bauleiter"), "Staff" before an
-   engineering word, named scales ("Band 7", "GS-12", "Tier 3", "L2");
-4. a number at the end of the title ("Technician II", "Engineer 3");
-5. only when the title says nothing: the level the source gives.
+2. trainees for a role ("Manager in Training") and assistants to a boss
+   ("Director's Assistant", "Assistant to the Principal") are entry;
+   "Assistant <word> Manager / Head …" is mid;
+3. phrases and multi-word entries ("Staff Nurse", "Senior Living", "Team
+   Lead", "Lead Abatement") are read before the single words inside them;
+4. single words, German compound endings ("Bauleiter"), "Staff" before an
+   engineering word, a bare "Lead" only next to a professional word ("Lead
+   Engineer", not "Lead Cashier"), named scales ("Band 7", "GS-12", "Tier
+   3", "L2");
+5. a number at the end of the title ("Technician II", "Engineer 3");
+6. only when the title says nothing: the level the source gives.
 
 Supervisor counts as senior when compared with the résumé type's levels: an
 Entry–Mid type drops "Shift Supervisor", a Senior type keeps it.
@@ -129,6 +134,13 @@ def _tables() -> tuple:
     sources = {
         fold(k): v for k, v in data["source_levels"].items() if not k.startswith("_")
     }
+    en = data["languages"]["en"]
+    special = {
+        "lead_with": frozenset(fold(w) for w in en["lead_with"]),
+        "trainee": tuple(fold(w) for w in en["trainee"]),
+        "assistant": frozenset(fold(w) for w in en["assistant_words"]),
+        "boss": frozenset(fold(w) for w in en["boss_words"]),
+    }
     return (
         ordered,
         single,
@@ -138,7 +150,37 @@ def _tables() -> tuple:
         scales,
         numbered,
         sources,
+        special,
     )
+
+
+# "Assistant Manager", "Assistant Branch Manager", "Assistant Head Coach":
+# the assistant to a role is one step below it (mid).
+_ASSISTANT_TO_ROLE = re.compile(
+    r" assistant (?:[a-z]+ )?(?:manager|head|lead|leader|supervisor) "
+)
+# "Assistant to the Director", "Auxiliar de jefe".
+_ASSISTANT_OF = re.compile(
+    r" (?:assistant|assistante|asistente|auxiliar|assistent|assistentin|secretary)"
+    r" (?:to|of|for|de|du|del|der|des) (?:the |la |el |le |l )?([a-z]+) "
+)
+
+
+def _assists_a_boss(text: str, special) -> bool:
+    """A title for someone who assists a boss ("Principal's Assistant",
+    "Executive Director Assistant", "Assistant to the Director"): the boss's
+    words aren't the job's level."""
+    m = _ASSISTANT_OF.search(text)
+    if m and m.group(1) in special["boss"]:
+        return True
+    tokens = text.split()
+    seen_boss = False
+    for token in tokens:
+        if token in special["boss"]:
+            seen_boss = True
+        elif token in special["assistant"] and seen_boss:
+            return True
+    return False
 
 
 def _higher(a: tuple[str, str] | None, tier: str, word: str) -> tuple[str, str]:
@@ -181,9 +223,17 @@ def read_level(
     source_level: str | None = None,
 ) -> LevelRead:
     """The level a title reads as (see the module notes for the order)."""
-    ordered, single, suffixes, not_suffixes, staff_before, scales, numbered, sources = (
-        _tables()
-    )
+    (
+        ordered,
+        single,
+        suffixes,
+        not_suffixes,
+        staff_before,
+        scales,
+        numbered,
+        sources,
+        special,
+    ) = _tables()
     text = padded(title)
     for word in fine:
         key = fold(word)
@@ -194,7 +244,19 @@ def read_level(
         if key and f" {key} " in text:
             return LevelRead(tier=None, word=word, by_type=True)
 
+    # Trainees for a role ("Manager in Training") and assistants to a boss
+    # are early-career jobs, whatever role words they carry.
+    for phrase in special["trainee"]:
+        if f" {phrase} " in text:
+            return LevelRead(tier="entry", word=phrase)
+    if _assists_a_boss(text, special):
+        return LevelRead(tier="entry", word="assistant")
+
     best: tuple[str, str] | None = None
+    m = _ASSISTANT_TO_ROLE.search(text)
+    if m:
+        best = ("mid", m.group().strip())
+        text = text.replace(m.group(), " _ ")
     for phrase, tier in ordered:
         if f" {phrase} " in text:
             if tier is not None:
@@ -206,6 +268,11 @@ def read_level(
         tier = single.get(token)
         if tier is None and token == "staff" and i + 1 < len(tokens):
             tier = "senior" if tokens[i + 1] in staff_before else None
+        if tier is None and token == "lead":
+            # A bare "Lead" is a front-line role (Lead Cashier, Warehouse
+            # Lead) or the metal; it's senior only next to a professional word.
+            near = {tokens[j] for j in (i - 1, i + 1) if 0 <= j < len(tokens)}
+            tier = "senior" if near & special["lead_with"] else None
         if tier is None and len(token) > 6:
             tier = _suffix_tier(token, suffixes, not_suffixes)
         if tier is not None:

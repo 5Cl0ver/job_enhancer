@@ -32,7 +32,9 @@ from app.services.scout_rules.years import read_years
         ("Head Chef", "supervisor"),
         ("Team Lead, Support", "supervisor"),
         ("Charge Nurse (RN)", "supervisor"),
-        ("Lead Carpenter", "senior"),
+        ("Lead Carpenter", None),
+        ("Lead Software Engineer", "senior"),
+        ("Tech Lead", "senior"),
         ("Lead Generation Specialist", None),
         ("Funeral Director", None),
         ("Data Entry Clerk", "entry"),
@@ -46,7 +48,7 @@ from app.services.scout_rules.years import read_years
         ("Projektleiter IT", "mid"),
         ("Werkstudent IT", "entry"),
         ("Chef de projet junior", "mid"),
-        ("Responsable de magasin", "manager"),
+        ("Responsable de magasin", "supervisor"),
         ("Stagiaire marketing", "entry"),
         ("Jefe de equipo", "supervisor"),
         ("Becario de contabilidad", "entry"),
@@ -58,9 +60,11 @@ def test_title_tiers(title, tier):
 
 
 def test_lead_follows_the_resume_types_levels():
-    assert too_senior("Lead Technician", ["entry", "mid"]) is not None
-    assert too_senior("Lead Technician", ["entry", "mid", "senior"]) is None
-    assert too_senior("Lead Technician", ["entry", "mid"], fine=("lead",)) is None
+    assert too_senior("Lead Engineer", ["entry", "mid"]) is not None
+    assert too_senior("Lead Engineer", ["entry", "mid", "senior"]) is None
+    assert too_senior("Lead Engineer", ["entry", "mid"], fine=("lead",)) is None
+    # A bare "Lead" is a front-line role: never too senior on its own.
+    assert too_senior("Lead Cashier", ["entry"]) is None
 
 
 def test_resume_type_words():

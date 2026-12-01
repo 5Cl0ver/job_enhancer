@@ -1,14 +1,82 @@
 {
   "_about": "Level words per language -> tier (spec 046, research R3). Tiers in order: entry, mid, senior, supervisor, manager. Words are matched whole, accents and case ignored. 'phrases' are checked before 'words' and win over them; a phrase with tier null means 'not a level' (Staff Nurse). 'suffixes' match the end of one word (German compounds). Numbered levels map only where the meaning is well known.",
-  "tiers": ["entry", "mid", "senior", "supervisor", "manager"],
+  "tiers": [
+    "entry",
+    "mid",
+    "senior",
+    "supervisor",
+    "manager"
+  ],
   "languages": {
     "en": {
       "words": {
-        "entry": ["junior", "jr", "entry", "entry level", "graduate", "grad", "trainee", "apprentice", "apprenticeship", "intern", "internship", "assistant", "beginner", "new grad", "early career"],
-        "mid": ["intermediate", "mid level", "mid", "experienced"],
-        "senior": ["senior", "sr", "snr", "lead", "principal", "expert", "staff engineer", "distinguished"],
-        "supervisor": ["supervisor", "foreman", "forewoman", "foreperson", "charge nurse", "team lead", "team leader", "shift lead", "shift leader", "crew lead", "crew leader", "section leader", "head nurse", "head"],
-        "manager": ["manager", "head of", "director", "vp", "svp", "evp", "vice president", "chief", "superintendent", "ceo", "cto", "cfo", "coo", "cio", "ciso", "general manager", "managing director"]
+        "entry": [
+          "junior",
+          "jr",
+          "entry",
+          "entry level",
+          "graduate",
+          "grad",
+          "trainee",
+          "apprentice",
+          "apprenticeship",
+          "intern",
+          "internship",
+          "assistant",
+          "beginner",
+          "new grad",
+          "early career"
+        ],
+        "mid": [
+          "intermediate",
+          "mid level",
+          "mid",
+          "experienced"
+        ],
+        "senior": [
+          "senior",
+          "sr",
+          "snr",
+          "principal",
+          "expert",
+          "staff engineer",
+          "distinguished engineer",
+          "lead engineer"
+        ],
+        "supervisor": [
+          "supervisor",
+          "foreman",
+          "forewoman",
+          "foreperson",
+          "charge nurse",
+          "team lead",
+          "team leader",
+          "shift lead",
+          "shift leader",
+          "crew lead",
+          "crew leader",
+          "section leader",
+          "head nurse"
+        ],
+        "manager": [
+          "manager",
+          "head of",
+          "director",
+          "vp",
+          "svp",
+          "evp",
+          "vice president",
+          "chief",
+          "superintendent",
+          "ceo",
+          "cto",
+          "cfo",
+          "coo",
+          "cio",
+          "ciso",
+          "general manager",
+          "managing director"
+        ]
       },
       "phrases": {
         "staff nurse": null,
@@ -21,7 +89,8 @@
         "lead gen": null,
         "head chef": "supervisor",
         "head teacher": "manager",
-        "head cashier": "supervisor",
+        "head cashier": null,
+        "chief steward": "supervisor",
         "head waiter": "supervisor",
         "account manager": "mid",
         "assistant manager": "mid",
@@ -48,36 +117,319 @@
         "dental assistant": "entry",
         "physician assistant": null,
         "physician associate": null,
-        "chief cook": "supervisor",
-        "chief steward": "supervisor",
+        "chief cook": null,
         "head start": null,
         "funeral director": null,
-        "building superintendent": null
+        "building superintendent": null,
+        "senior living": null,
+        "senior care": null,
+        "senior center": null,
+        "senior centre": null,
+        "senior citizen": null,
+        "senior citizens": null,
+        "senior services": null,
+        "senior housing": null,
+        "senior home": null,
+        "senior community": null,
+        "senior apartments": null,
+        "senior day": null,
+        "senior nutrition": null,
+        "senior betreuer": null,
+        "senior betreuerin": null,
+        "senior betreuung": null,
+        "sr center": null,
+        "sr citizen": null,
+        "director of first impressions": null,
+        "expert witness": null,
+        "lead hazard": null,
+        "lead abatement": null,
+        "lead paint": null,
+        "lead based": null,
+        "lead safe": null,
+        "lead free": null,
+        "lead inspector": null,
+        "lead risk": null,
+        "lead poisoning": null,
+        "lead service line": null
       },
-      "staff_before": ["engineer", "software", "scientist", "data", "designer", "developer", "architect", "product", "research", "researcher", "security", "machine", "ml", "ai", "backend", "frontend", "full", "site", "sre", "platform", "infrastructure", "systems", "analyst", "ux"]
+      "staff_before": [
+        "engineer",
+        "software",
+        "scientist",
+        "data",
+        "designer",
+        "developer",
+        "architect",
+        "product",
+        "research",
+        "researcher",
+        "security",
+        "machine",
+        "ml",
+        "ai",
+        "backend",
+        "frontend",
+        "full",
+        "site",
+        "sre",
+        "platform",
+        "infrastructure",
+        "systems",
+        "analyst",
+        "ux"
+      ],
+      "lead_with": [
+        "engineer",
+        "engineering",
+        "developer",
+        "development",
+        "architect",
+        "analyst",
+        "designer",
+        "design",
+        "scientist",
+        "consultant",
+        "programmer",
+        "data",
+        "software",
+        "product",
+        "ux",
+        "ui",
+        "qa",
+        "devops",
+        "security",
+        "technical",
+        "tech",
+        "solutions",
+        "systems",
+        "researcher",
+        "research",
+        "counsel",
+        "attorney",
+        "auditor",
+        "actuary",
+        "platform",
+        "infrastructure",
+        "cloud",
+        "machine",
+        "ml",
+        "ai",
+        "frontend",
+        "backend"
+      ],
+      "trainee": [
+        "in training",
+        "trainee",
+        "traineeship",
+        "management trainee",
+        "in ausbildung",
+        "en formation",
+        "en prácticas",
+        "en practicas"
+      ],
+      "assistant_words": [
+        "assistant",
+        "assistants",
+        "assistent",
+        "assistentin",
+        "assistante",
+        "asistente",
+        "auxiliar",
+        "secretary",
+        "aide"
+      ],
+      "boss_words": [
+        "director",
+        "directors",
+        "chief",
+        "principal",
+        "principals",
+        "manager",
+        "managers",
+        "president",
+        "vp",
+        "ceo",
+        "cfo",
+        "coo",
+        "cto",
+        "head",
+        "executive",
+        "jefe",
+        "jefa",
+        "directeur",
+        "directrice",
+        "direktor",
+        "direktorin",
+        "leiter",
+        "leiterin",
+        "gerente",
+        "superintendent",
+        "partner",
+        "partners",
+        "staff"
+      ]
     },
     "de": {
       "words": {
-        "entry": ["junior", "praktikant", "praktikantin", "praktikum", "werkstudent", "werkstudentin", "auszubildende", "auszubildender", "azubi", "ausbildung", "trainee", "berufseinsteiger", "berufseinsteigerin", "einsteiger", "volontar", "volontariat", "duales studium"],
-        "mid": ["erfahren", "erfahrene", "erfahrener", "projektleiter", "projektleiterin", "projektleitung", "filialleiter", "filialleiterin", "filialleitung", "marktleiter", "marktleiterin"],
-        "senior": ["senior", "experte", "expertin", "oberarzt", "oberarztin"],
-        "supervisor": ["teamleiter", "teamleiterin", "teamleitung", "schichtleiter", "schichtleiterin", "schichtleitung", "gruppenleiter", "gruppenleiterin", "gruppenleitung", "vorarbeiter", "vorarbeiterin", "polier", "stationsleitung", "kolonnenfuhrer"],
-        "manager": ["leiter", "leiterin", "leitung", "abteilungsleiter", "abteilungsleiterin", "bereichsleiter", "bereichsleiterin", "geschaftsfuhrer", "geschaftsfuhrerin", "geschaftsfuhrung", "direktor", "direktorin", "chefarzt", "chefarztin", "prokurist", "vorstand"]
+        "entry": [
+          "junior",
+          "praktikant",
+          "praktikantin",
+          "praktikum",
+          "werkstudent",
+          "werkstudentin",
+          "auszubildende",
+          "auszubildender",
+          "azubi",
+          "ausbildung",
+          "trainee",
+          "berufseinsteiger",
+          "berufseinsteigerin",
+          "einsteiger",
+          "volontar",
+          "volontariat",
+          "duales studium"
+        ],
+        "mid": [
+          "erfahren",
+          "erfahrene",
+          "erfahrener",
+          "projektleiter",
+          "projektleiterin",
+          "projektleitung",
+          "filialleiter",
+          "filialleiterin",
+          "filialleitung",
+          "marktleiter",
+          "marktleiterin"
+        ],
+        "senior": [
+          "senior",
+          "experte",
+          "expertin",
+          "oberarzt",
+          "oberarztin"
+        ],
+        "supervisor": [
+          "teamleiter",
+          "teamleiterin",
+          "teamleitung",
+          "schichtleiter",
+          "schichtleiterin",
+          "schichtleitung",
+          "gruppenleiter",
+          "gruppenleiterin",
+          "gruppenleitung",
+          "vorarbeiter",
+          "vorarbeiterin",
+          "polier",
+          "stationsleitung",
+          "kolonnenfuhrer"
+        ],
+        "manager": [
+          "leiter",
+          "leiterin",
+          "leitung",
+          "abteilungsleiter",
+          "abteilungsleiterin",
+          "bereichsleiter",
+          "bereichsleiterin",
+          "geschaftsfuhrer",
+          "geschaftsfuhrerin",
+          "geschaftsfuhrung",
+          "direktor",
+          "direktorin",
+          "chefarzt",
+          "chefarztin",
+          "prokurist",
+          "vorstand"
+        ]
       },
       "phrases": {},
       "suffixes": {
-        "supervisor": ["teamleiter", "teamleiterin", "teamleitung", "schichtleiter", "schichtleiterin", "gruppenleiter", "gruppenleiterin"],
-        "manager": ["leiter", "leiterin", "leitung"]
+        "supervisor": [
+          "teamleiter",
+          "teamleiterin",
+          "teamleitung",
+          "schichtleiter",
+          "schichtleiterin",
+          "gruppenleiter",
+          "gruppenleiterin"
+        ],
+        "manager": [
+          "leiter",
+          "leiterin",
+          "leitung"
+        ]
       },
-      "not_suffixes": ["begleiter", "begleiterin", "begleitung", "verbreitung", "einleitung", "anleitung", "anleiterin", "anleiter", "fachanleiter", "zuleitung", "ableitung", "rohrleitung", "rohrleitungen", "rohrleitungsbauer", "leitungsbau"]
+      "not_suffixes": [
+        "begleiter",
+        "begleiterin",
+        "begleitung",
+        "verbreitung",
+        "einleitung",
+        "anleitung",
+        "anleiterin",
+        "anleiter",
+        "fachanleiter",
+        "zuleitung",
+        "ableitung",
+        "rohrleitung",
+        "rohrleitungen",
+        "rohrleitungsbauer",
+        "leitungsbau"
+      ]
     },
     "fr": {
       "words": {
-        "entry": ["junior", "stagiaire", "alternant", "alternante", "alternance", "apprenti", "apprentie", "apprentissage", "debutant", "debutante", "jeune diplome", "jeune diplomee", "assistant", "assistante"],
-        "mid": ["confirme", "confirmee"],
-        "senior": ["senior", "expert", "experte", "principal", "principale"],
-        "supervisor": ["chef d equipe", "chef de rayon", "chef de poste", "chef de chantier", "superviseur", "superviseuse", "contremaitre", "cadre de sante"],
-        "manager": ["responsable", "directeur", "directrice", "chef de service", "chef de departement", "pdg", "dg", "gerant", "gerante"]
+        "entry": [
+          "junior",
+          "stagiaire",
+          "alternant",
+          "alternante",
+          "alternance",
+          "apprenti",
+          "apprentie",
+          "apprentissage",
+          "debutant",
+          "debutante",
+          "jeune diplome",
+          "jeune diplomee",
+          "assistant",
+          "assistante"
+        ],
+        "mid": [
+          "confirme",
+          "confirmee"
+        ],
+        "senior": [
+          "senior",
+          "expert",
+          "experte",
+          "principal",
+          "principale"
+        ],
+        "supervisor": [
+          "chef d equipe",
+          "chef de rayon",
+          "chef de poste",
+          "chef de chantier",
+          "superviseur",
+          "superviseuse",
+          "contremaitre",
+          "cadre de sante",
+          "responsable"
+        ],
+        "manager": [
+          "directeur",
+          "directrice",
+          "chef de service",
+          "chef de departement",
+          "pdg",
+          "dg",
+          "gerant",
+          "gerante"
+        ]
       },
       "phrases": {
         "chef de projet": "mid",
@@ -93,11 +445,50 @@
     },
     "es": {
       "words": {
-        "entry": ["junior", "becario", "becaria", "practicas", "practicante", "aprendiz", "trainee", "sin experiencia", "recien titulado", "recien titulada", "auxiliar", "ayudante"],
-        "mid": ["semi senior", "semisenior", "ssr"],
-        "senior": ["senior", "experto", "experta", "especialista senior"],
-        "supervisor": ["supervisor", "supervisora", "encargado", "encargada", "jefe de equipo", "jefa de equipo", "jefe de turno", "jefa de turno", "capataz"],
-        "manager": ["gerente", "director", "directora", "jefe", "jefa", "responsable"]
+        "entry": [
+          "junior",
+          "becario",
+          "becaria",
+          "practicas",
+          "practicante",
+          "aprendiz",
+          "trainee",
+          "sin experiencia",
+          "recien titulado",
+          "recien titulada",
+          "auxiliar",
+          "ayudante"
+        ],
+        "mid": [
+          "semi senior",
+          "semisenior",
+          "ssr"
+        ],
+        "senior": [
+          "senior",
+          "experto",
+          "experta",
+          "especialista senior"
+        ],
+        "supervisor": [
+          "supervisor",
+          "supervisora",
+          "encargado",
+          "encargada",
+          "jefe de equipo",
+          "jefa de equipo",
+          "jefe de turno",
+          "jefa de turno",
+          "capataz",
+          "jefe",
+          "jefa",
+          "responsable"
+        ],
+        "manager": [
+          "gerente",
+          "director",
+          "directora"
+        ]
       },
       "phrases": {
         "jefe de proyecto": "mid",
@@ -113,16 +504,113 @@
   },
   "numbered": {
     "_about": "A number or Roman numeral at the end of a title: 'Technician II'. 1/I entry, 2/II mid, 3+ senior.",
-    "roman": {"i": "entry", "ii": "mid", "iii": "senior", "iv": "senior", "v": "senior"},
-    "digits": {"1": "entry", "2": "mid", "3": "senior", "4": "senior", "5": "senior"}
+    "roman": {
+      "i": "entry",
+      "ii": "mid",
+      "iii": "senior",
+      "iv": "senior",
+      "v": "senior"
+    },
+    "digits": {
+      "1": "entry",
+      "2": "mid",
+      "3": "senior",
+      "4": "senior",
+      "5": "senior"
+    }
   },
   "scales": {
     "_about": "Named scales anywhere in a title: 'Level 2 Support', 'L3 Support', 'Band 6', 'GS-12'. Ranges are inclusive [from, to, tier]. 'Level 3' is left unknown: in the UK it is often a qualification (NVQ Level 3), not a rank.",
-    "level": [[1, 1, "entry"], [2, 2, "mid"]],
-    "tier": [[1, 1, "entry"], [2, 2, "mid"], [3, 9, "senior"]],
-    "l": [[1, 1, "entry"], [2, 2, "mid"], [3, 9, "senior"]],
-    "band": [[1, 5, "entry"], [6, 6, "mid"], [7, 7, "senior"], [8, 9, "manager"]],
-    "gs": [[1, 7, "entry"], [8, 11, "mid"], [12, 13, "senior"], [14, 15, "manager"]]
+    "level": [
+      [
+        1,
+        1,
+        "entry"
+      ],
+      [
+        2,
+        2,
+        "mid"
+      ]
+    ],
+    "tier": [
+      [
+        1,
+        1,
+        "entry"
+      ],
+      [
+        2,
+        2,
+        "mid"
+      ],
+      [
+        3,
+        9,
+        "senior"
+      ]
+    ],
+    "l": [
+      [
+        1,
+        1,
+        "entry"
+      ],
+      [
+        2,
+        2,
+        "mid"
+      ],
+      [
+        3,
+        9,
+        "senior"
+      ]
+    ],
+    "band": [
+      [
+        1,
+        5,
+        "entry"
+      ],
+      [
+        6,
+        6,
+        "mid"
+      ],
+      [
+        7,
+        7,
+        "senior"
+      ],
+      [
+        8,
+        9,
+        "manager"
+      ]
+    ],
+    "gs": [
+      [
+        1,
+        7,
+        "entry"
+      ],
+      [
+        8,
+        11,
+        "mid"
+      ],
+      [
+        12,
+        13,
+        "senior"
+      ],
+      [
+        14,
+        15,
+        "manager"
+      ]
+    ]
   },
   "source_levels": {
     "_about": "Levels a source gives on its own (LinkedIn's seniority, a feed's level field). 'Mid-Senior level' is left unknown: LinkedIn files most mid jobs there.",

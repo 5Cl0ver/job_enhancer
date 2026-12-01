@@ -136,14 +136,18 @@ def region_countries(region: str) -> frozenset[str]:
 def _mode(text: str) -> str:
     t = _tables()["modes"]
     p = padded(text)
-    found = {mode for mode, words in t.items() if any(f" {w} " in p for w in words)}
-    if HYBRID in found:
-        return HYBRID
-    if found == {REMOTE}:
-        return REMOTE
-    if found == {ONSITE}:
-        return ONSITE
-    return UNKNOWN
+    found: set[str] = set()
+    # Longest words first, each taken out once read: "hybrid remote" (Indeed's
+    # wording for hybrid) is one mode, not two.
+    for word, mode in sorted(
+        ((w, m) for m, ws in t.items() for w in ws), key=lambda wm: -len(wm[0])
+    ):
+        if f" {word} " in p:
+            found.add(mode)
+            p = p.replace(f" {word} ", " _ ")
+    # One clear mode decides; "Remote or Hybrid", "Remote (hybrid optional)",
+    # "Remote, occasional on-site" name two and can't be told.
+    return found.pop() if len(found) == 1 else UNKNOWN
 
 
 def _strip(words: str, phrases: list[str]) -> str:
@@ -338,13 +342,19 @@ def _label(read: PlaceRead) -> str:
     return " / ".join(n for n in names if n)
 
 
+def _office_named(read: PlaceRead) -> bool:
+    """A remote row that also names a town or state ("Remote / Austin, TX",
+    "Austin, TX (Remote eligible)") may well have an office to work from."""
+    return any(s.city or s.state for s in read.spots)
+
+
 def fits(read: PlaceRead, criteria) -> PlaceFit:
     """Does a read place fit the search's place, radius and remote rule?"""
     rule = criteria.remote
     if rule == REMOTE_ONLY and read.mode in (ONSITE, HYBRID):
         word = "hybrid" if read.mode == HYBRID else "on-site"
         return PlaceFit(False, "not_remote", f"It's {word}; you want remote only")
-    if rule == NO_REMOTE and read.mode == REMOTE:
+    if rule == NO_REMOTE and read.mode == REMOTE and not _office_named(read):
         return PlaceFit(False, "remote", "It's remote; you want on-site or hybrid")
     country = criteria.search_country
     if not country or not read.named or read.worldwide:

@@ -88,11 +88,94 @@ _NUM = re.compile(
     r"|\d+(?:[.,]\d{1,2})?)(?![\d])"
 )
 _PREFIX = re.compile(rf"(?<![A-Za-z])(?:{_CUR})\s?$", re.IGNORECASE)
-_MULT = re.compile(r"^\s?(k|lpa|lakhs?|lacs?|l|crores?|cr)(?![a-z])", re.IGNORECASE)
-_SUFFIX = re.compile(rf"^\s?(?:{_CUR})(?![a-z])", re.IGNORECASE)
-_RANGE_GAP = re.compile(
-    rf"^\s*(?:{_CUR})?\s*(?:-|–|—|~|to|bis|à|a|au|hasta|and|und|et|y)\s*(?:{_CUR})?\s*$",
+_MULT = re.compile(
+    r"^\s?(k|lpa|lakhs?|lacs?|l|crores?|cr|m|mm|mn|mio|millions?|billions?|bn|mrd)"
+    r"(?![a-z])",
     re.IGNORECASE,
+)
+# "$20M company", "€2 Mio. Umsatz": millions are never a salary.
+_MILLIONS = frozenset(
+    ["m", "mm", "mn", "mio", "million", "millions", "billion", "billions", "bn", "mrd"]
+)
+_SUFFIX = re.compile(rf"^\s?(?:{_CUR})(?![a-z])", re.IGNORECASE)
+# A period may sit after each end of a range: "$17/hr - $22/hr",
+# "$17 an hour to $22 an hour".
+_GAP_PERIOD = (
+    r"(?:/\s*|per\s+|an?\s+|pro\s+|par\s+|por\s+)"
+    r"(?:hours?|hrs?|h|std|stunde|heure|hora|days?|weeks?|wk|months?|mo|years?|yr)"
+    r"|ph|p/h|pa|p\.a\.|hourly|annually|monthly|weekly"
+)
+_RANGE_GAP = re.compile(
+    rf"^\s*(?:{_GAP_PERIOD})?\s*(?:{_CUR})?\s*"
+    rf"(?:-|–|—|~|to|bis|à|a|au|hasta|and|und|et|y)\s*(?:{_CUR})?\s*$",
+    re.IGNORECASE,
+)
+# "$15 per delivery", "$0.50 per mile": paid per something that isn't time.
+_PER_UNIT = re.compile(
+    r"^\s*(?:/\s*|(?:per|an?|each|every|par|pro|por|je)\s+)([^\W\d_]+)", re.IGNORECASE
+)
+_TIME_WORDS = frozenset(
+    [
+        "hour",
+        "hours",
+        "hr",
+        "hrs",
+        "h",
+        "day",
+        "days",
+        "d",
+        "week",
+        "weeks",
+        "wk",
+        "wks",
+        "w",
+        "month",
+        "months",
+        "mo",
+        "mos",
+        "mth",
+        "m",
+        "year",
+        "years",
+        "yr",
+        "yrs",
+        "y",
+        "a",
+        "annum",
+        "an",
+        "std",
+        "stunde",
+        "stunden",
+        "heure",
+        "heures",
+        "hora",
+        "horas",
+        "tag",
+        "tage",
+        "jour",
+        "jours",
+        "dia",
+        "día",
+        "dias",
+        "días",
+        "woche",
+        "wochen",
+        "semaine",
+        "semaines",
+        "semana",
+        "semanas",
+        "monat",
+        "monate",
+        "mois",
+        "mes",
+        "meses",
+        "jahr",
+        "jahre",
+        "año",
+        "años",
+        "ano",
+        "anos",
+    ]
 )
 _FROM = re.compile(
     rf"(?:from|starting at|starting from|starts at|ab|à partir de|a partir de|desde"
@@ -109,12 +192,15 @@ _NOT_PAY_WORDS = (
     r"|reimburse\w*|relocation|referral|stipend|allowance|401\s?\(?k\)?|funding"
     r"|raised|valuation|equity|per diem|umsatz|prämie|praemie|prime|bono"
     r"|chiffre d.affaires|presupuesto|facturación|in sales|sales of"
+    r"|overtime|differential|discount|gas card"
+    r"|parking|uniform|insurance|costs?|premiums?|fees?|deductible|match"
 )
 _NOT_PAY = re.compile(rf"\b(?:{_NOT_PAY_WORDS})\b", re.IGNORECASE)
 # The same words right after an amount ("$5,000 sign-on bonus"), at most one
 # word between; "plus bonus" or "and equity" is about the pay before it.
 _NOT_PAY_AFTER = re.compile(
-    rf"^\s*(?!(?:plus|and|with|und|et|y|or|oder|ou)\b)(?:[\w-]+\s+)?(?:{_NOT_PAY_WORDS})\b",
+    rf"^\s*(?!(?:plus|and|with|und|et|y|or|oder|ou)\b)(?:[\w-]+\s+)?"
+    rf"(?:{_NOT_PAY_WORDS}|tips?|gratuit\w*|commissions?)\b",
     re.IGNORECASE,
 )
 _PAY_WORDS = re.compile(
@@ -123,6 +209,30 @@ _PAY_WORDS = re.compile(
     r"|salario|sueldo|retribución|base)\b",
     re.IGNORECASE,
 )
+# A period named before the amount: "Hourly rate: 22", "Annual salary 45k".
+_LABEL_PERIODS = {
+    "hour": r"\bhourly\b|\bper hour\b|\bstundenlohn\b|\btaux horaire\b",
+    "day": r"\bdaily\b|\bday rate\b|\bper day\b|\btagessatz\b",
+    "week": r"\bweekly\b|\bper week\b",
+    "month": r"\bmonthly\b|\bper month\b|\bmonatlich\b|\bmonatsgehalt\b"
+    r"|\bmensuel(?:le)?\b|\bmensual\b",
+    "year": r"\bannual(?:ly)?\b|\byearly\b|\bper (?:year|annum)\b|\bjahresgehalt\b"
+    r"|\bannuel(?:le)?\b|\banual\b",
+}
+_LABEL_PERIOD_RES = {
+    p: re.compile(rx, re.IGNORECASE) for p, rx in _LABEL_PERIODS.items()
+}
+# A labeled pay line in a posting: "Salary: $55,000", "- Pay: $27 - $32 per
+# hour", "Vergütung: 13 € pro Stunde", "Salary £29,000 a year".
+_PAY_LINE = re.compile(
+    r"(?:^|\n|[.;]\s+)[-*•\s]*(?:base\s+|estimated\s+)?"
+    r"(?:pay(?:\s+range|\s+rate|\s+transparency)?|salary(?:\s+range)?|compensation"
+    r"|wages?|hourly\s+rate|rate\s+of\s+pay|ote|ctc|gehalt|vergütung|verguetung"
+    r"|lohn|stundenlohn|salaire|rémunération|remuneration|salario|sueldo"
+    r"|retribución)\b[^:\n\d$€£₹]{0,25}:?\s*((?=[$€£₹\d]|[A-Z]{3}\s?\d)[^\n]*)",
+    re.IGNORECASE,
+)
+
 # A number that counts something else: "40 hours per week", "3 years", "20%".
 _NOT_AMOUNT = re.compile(
     r"^\s*\+?\s*(?:hours?|hrs?|h\b|stunden|std|heures?|horas?|days?|jours?|d[ií]as?"
@@ -201,6 +311,10 @@ class _Amount:
     end: int
     currency: str | None
     mult: str | None
+    # A bare "$" read as the search country's dollar: a code after it wins.
+    guessed: bool = False
+    # Two currencies on one amount ("C$45,000 USD"): unclear.
+    clash: bool = False
 
 
 def _number(raw: str) -> float | None:
@@ -263,21 +377,35 @@ def _amounts(text: str, default: str | None) -> list[_Amount]:
             continue
         start, end = m.start(), m.end()
         currency = None
+        guessed = clash = False
         prefix = _PREFIX.search(text[max(0, start - 8) : start])
         if prefix:
             currency = _currency(prefix.group().strip(), default)
+            guessed = prefix.group().strip() == "$"
             start -= len(prefix.group())
         mult = _MULT.match(text[end : end + 8])
         if mult:
             end += len(mult.group())
         suffix = _SUFFIX.match(text[end : end + 10])
         if suffix:
-            currency = currency or _currency(suffix.group().strip(), default)
+            named = _currency(suffix.group().strip(), default)
+            if currency is None or (
+                guessed and named and suffix.group().strip() != "$"
+            ):
+                currency, guessed = named, False
+            elif named and named != currency:
+                clash = True
             end += len(suffix.group())
         if currency is None and mult is None and _NOT_AMOUNT.match(text[end:]):
             continue
         token = mult.group(1).lower() if mult else None
-        out.append(_Amount(value * _multiplier(token), start, end, currency, token))
+        if token in _MILLIONS:
+            continue
+        out.append(
+            _Amount(
+                value * _multiplier(token), start, end, currency, token, guessed, clash
+            )
+        )
     return out
 
 
@@ -288,6 +416,20 @@ def _period_in(window: str, last: bool = False) -> str | None:
     if not found:
         return None
     return (max if last else min)(found)[1]
+
+
+def _label_period(window: str) -> str | None:
+    found = [
+        (m.start(), p)
+        for p, rx in _LABEL_PERIOD_RES.items()
+        if (m := rx.search(window))
+    ]
+    return max(found)[1] if found else None
+
+
+def _clause(window: str) -> str:
+    """The words since the last comma, plus sign or "plus"."""
+    return re.split(r",|\+|\bplus\b|\bthen\b|\band\b", window, flags=re.I)[-1]
 
 
 def _clause_before(text: str, start: int, floor: int) -> str:
@@ -343,12 +485,20 @@ def _candidates(text: str, default: str | None, field: bool) -> list[tuple[int, 
         after = text[last.end : min(ceiling, last.end + 30)]
         if _not_pay(before, after):
             continue
-        written = a.currency or last.currency
+        unit = _PER_UNIT.match(after)
+        if unit and unit.group(1).lower() not in _TIME_WORDS:
+            continue
+        # A currency written out ("USD") wins over a bare "$" read as local.
+        sure = [x.currency for x in (a, last) if x.currency and not x.guessed]
+        written = (sure or [a.currency or last.currency])[0]
+        clash = a.clash or last.clash or len(set(sure)) > 1
         period = _period_in(after)
         if period is None and (a.mult == "lpa" or last.mult == "lpa"):
             period = "year"
         if period is None:
-            period = _period_in(before, last=True)
+            # Only a label in the same clause ("Hourly rate:"); never a
+            # period that belongs to another amount ("$12/hr plus …, OTE $70k").
+            period = _label_period(_clause(before))
         # "Pay: 52,000" names neither, but says it's pay: the search's currency.
         if written is None and _lakhs(a.mult):
             written = "INR"  # lakhs are Indian rupees
@@ -357,7 +507,7 @@ def _candidates(text: str, default: str | None, field: bool) -> list[tuple[int, 
             # Free text: an amount with no currency counts only next to a pay
             # word ("40 per week" is hours). A pay field is pay already.
             continue
-        currency = written or default
+        currency = None if clash else (written or default)
         low, high = a.value, last.value
         if b is None:
             if _FROM.search(before):
@@ -383,13 +533,46 @@ def parse_pay(
     ``default_currency`` is the search country's (used for a bare "$" and for
     amounts with no currency). ``field``: the text is a row's pay field, so
     an amount with a period counts even with no currency ("22 an hour")."""
-    if not text or not any(ch.isdigit() for ch in text):
-        return None
-    found = _candidates(text, default_currency, field)
+    found = parse_pays(text, default_currency, field=field)
     if not found:
         return None
-    best = max(score for score, _ in found)
-    return next(pay for score, pay in found if score == best)
+    # Several amounts ("$15/hr in training, then $25/hr"): the highest pay.
+    timed = [p for p in found if p.yearly_top is not None]
+    if timed:
+        return max(timed, key=lambda p: p.yearly_top or 0)
+    return found[0]
+
+
+def parse_pays(
+    text: str | None, default_currency: str | None = None, *, field: bool = False
+) -> list[Pay]:
+    """Every pay a text lists, most likely first."""
+    if not text or not any(ch.isdigit() for ch in text):
+        return []
+    found = _candidates(text, default_currency, field)
+    return [pay for _, pay in sorted(found, key=lambda f: -f[0])]
+
+
+def pay_lines(text: str | None) -> str:
+    """The labeled pay lines of a posting ("Salary: $55,000"), joined. Only
+    these may drop a job: pay mentioned anywhere else in the text is too
+    easily an overtime rate, a bonus or a discount."""
+    if not text:
+        return ""
+    values = [re.split(r"\.\s", m.group(1))[0] for m in _PAY_LINE.finditer(text)]
+    return " ; ".join(v.strip() for v in values if v.strip())
+
+
+def all_under_minimum(
+    pays: list[Pay], minimum: float | None, currency: str | None
+) -> Pay | None:
+    """The highest of several pays when every one with a period is clearly
+    under the minimum, in the minimum's currency; None when any meets it,
+    is in another currency, or none can be judged."""
+    timed = [p for p in pays if p.yearly_top is not None]
+    if not timed or not all(under_minimum(p, minimum, currency) for p in timed):
+        return None
+    return max(timed, key=lambda p: p.yearly_top or 0)
 
 
 def under_minimum(

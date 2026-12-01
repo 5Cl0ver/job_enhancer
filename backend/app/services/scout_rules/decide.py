@@ -2,8 +2,10 @@
 
 ``decide_row`` runs on what a results row or feed item shows, before the
 posting is opened. ``decide_posting`` runs the same rules on an opened
-posting, reading pay and remote/on-site from its full text when the row
-didn't show them, and adds the soft flags. The rules, in order:
+posting and adds the soft flags. From the posting's text it reads only
+labeled lines ("Salary: …", "Location: …", "Workplace type: …") when
+the row didn't show pay or remote/on-site: prose ("overtime at $30/hr",
+"we support remote staff") never drops a job. The rules, in order:
 
 1. a site the user skips
 2. a word the user excluded (whole words in the title)
@@ -25,7 +27,14 @@ from app.services.scout_rules.facts import Criteria, Drop, Flag, Keep, Posting, 
 from app.services.scout_rules.text import fold, padded
 from app.services.skipped_sites import host_of
 
-_NOT_REMOTE = re.compile(r"\b(?:not|no|non)[- ]?(?:an? )?(?:remote|hybrid)")
+# A labeled place line: "Location: Remote", "Workplace type: Hybrid".
+_PLACE_LINE = re.compile(
+    r"(?:^|\n)[-*•\s]*(?:job\s+|work\s+)?(?:locations?|workplace(?:\s+type)?"
+    r"|work\s+(?:type|model|arrangement|setting)|remote|arbeitsort|einsatzort"
+    r"|lieu(?:\s+de\s+travail)?|ubicaci[oó]n|modalidad|lugar\s+de\s+trabajo)"
+    r"\s*:\s*([^\n]{1,80})",
+    re.IGNORECASE,
+)
 
 
 def _row(row: RowFacts | Mapping) -> RowFacts:
@@ -100,43 +109,20 @@ def _place(where: str, criteria: Criteria, text: str = "") -> Drop | None:
 
 
 def mode_lines(text: str) -> str:
-    """The short lines of a posting that say where the work is done
-    ("Location: Remote", "Workplace type: Hybrid"); long prose is skipped so
-    "we were remote-first once" never decides."""
-    keep = []
-    for line in text.splitlines():
-        low = line.lower()
-        if _NOT_REMOTE.search(low):
-            continue
-        if len(line) <= 80 and any(
-            k in low
-            for k in (
-                "location",
-                "workplace",
-                "work type",
-                "work model",
-                "arbeitsort",
-                "lieu",
-                "ubicación",
-                "ubicacion",
-                "modalidad",
-                "remote",
-                "hybrid",
-                "on-site",
-                "onsite",
-            )
-        ):
-            keep.append(line)
-    return " ; ".join(keep)
+    """The values of a posting's labeled place lines ("Location: Remote",
+    "Workplace type: Hybrid"), joined. Prose never decides."""
+    return " ; ".join(m.group(1).strip() for m in _PLACE_LINE.finditer(text or ""))
 
 
-def _pay(text: str, criteria: Criteria, *, field: bool) -> Drop | None:
+def _pay(text: str, criteria: Criteria, *, field: bool = True) -> Drop | None:
     if not criteria.min_pay:
         return None
     currency = criteria.pay_currency
     # Amounts with no currency are in the search country's (unknown: unclear).
-    read = pay.parse_pay(text, place.currency_of(criteria.search_country), field=field)
-    if pay.under_minimum(read, criteria.min_pay, currency) is not True:
+    pays = pay.parse_pays(text, place.currency_of(criteria.search_country), field=field)
+    # Several amounts: drop only when every one is clearly under.
+    read = pay.all_under_minimum(pays, criteria.min_pay, currency)
+    if read is None:
         return None
     top = pay.money(read.yearly_top or 0, read.currency)
     floor = pay.money(criteria.min_pay, currency)
@@ -176,11 +162,9 @@ def decide_posting(
             return drop
     drop = _place(p.place, criteria, p.text)
     if drop is None:
-        drop = (
-            _pay(p.pay, criteria, field=True)
-            if p.pay
-            else _pay(p.text, criteria, field=False)
-        )
+        # The row's pay, else the posting's labeled pay lines; never pay
+        # mentioned elsewhere in the text.
+        drop = _pay(p.pay or pay.pay_lines(p.text), criteria)
     return drop or Keep(flags=tuple(flags(p, criteria)))
 
 
