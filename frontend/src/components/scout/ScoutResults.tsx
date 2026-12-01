@@ -11,6 +11,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
+import { SecondLookButton } from "@/components/bots/SecondLookButton";
 import { errorText } from "@/components/scout/errorText";
 import { SavedSearchResults } from "@/components/find/SavedSearchResults";
 import { useBots, useStartBot } from "@/hooks/useBots";
@@ -44,6 +45,7 @@ import {
   STATUS_LABEL,
   STATUSES,
 } from "@/lib/scout";
+import { lookIds } from "@/lib/boostWords";
 import { FIND } from "@/lib/find";
 import { cn } from "@/lib/utils";
 
@@ -117,6 +119,7 @@ export function ScoutResults() {
   const counts = data?.counts;
   const oneRun = filters.run && filters.run !== "last";
   const runName = oneRun ? data?.items[0]?.run_name : null;
+  const look = lookIds(data?.items ?? []);
 
   const fromSelect = (
     <Select
@@ -230,6 +233,9 @@ export function ScoutResults() {
           {filters.status === "new" && <RunABot />}
         </div>
       )}
+
+      {/* Smart boost on: the AI looks again at the top ones (050 F). */}
+      {look.length > 0 && <SecondLookButton ids={look} className="min-h-11 gap-1.5 max-md:w-full" />}
 
       {phone && data?.items.some((f) => f.status === "new") && (
         <p className="text-xs text-muted-foreground">

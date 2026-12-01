@@ -138,6 +138,8 @@ class BotSetupOut(BaseModel):
     currency: str | None = None
     resume: SetupResume | None = None
     years: float | None = None
+    # With no titles: why ("no_resume", "no_titles", "no_ideas"; 050 F).
+    reason: str | None = None
 
 
 class DropReason(BaseModel):

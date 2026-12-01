@@ -157,6 +157,8 @@ export interface BotSetup {
   currency: string | null;
   resume: { id: string; filename: string; master: boolean } | null;
   years: number | null;
+  /** With no titles, why: "no_resume", "no_titles" or "no_ideas" (050 F). */
+  reason?: string | null;
 }
 
 /** The draft's place after the profile's, when the user set none. */

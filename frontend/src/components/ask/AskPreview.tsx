@@ -8,6 +8,7 @@
 import { Link, useNavigate } from "react-router-dom";
 import { Check, ChevronRight, Loader2, Square, X, Zap } from "lucide-react";
 import { toast } from "sonner";
+import { DraftAnswer } from "@/components/answers/DraftAnswer";
 import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
 import { ConfirmTray } from "@/components/ask/ConfirmTray";
 import { NeedsList } from "@/components/ask/NeedsList";
@@ -41,6 +42,8 @@ export function previewText(c: Command): string {
       return "How your bots did today:";
     case "show_applied":
       return "Show the jobs in My Jobs you've applied to.";
+    case "draft_answer":
+      return `A draft answer to “${c.question}”${c.jobId ? " for this job" : ""}:`;
   }
 }
 
@@ -217,6 +220,16 @@ export function AskPreview({ command, onDone }: { command: Command; onDone: () =
       break;
     case "bots_report":
       body = <BotsAnswer />;
+      break;
+    case "draft_answer":
+      body = <DraftAnswer key={command.question} question={command.question} jobId={command.jobId} />;
+      actions = (
+        <Actions>
+          <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={onDone}>
+            <X className="h-4 w-4" aria-hidden /> Close
+          </Button>
+        </Actions>
+      );
       break;
   }
   if (!actions && to) {

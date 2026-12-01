@@ -75,10 +75,11 @@ async def title_suggestions(
             filename=about.resume_name or "",
             master=about.resume_is_master,
         )
+    ideas = bot_titles.suggest(about)
     return BotSetupOut(
         titles=[
             TitleSuggestionOut(title=s.title, why=s.why, occupation=s.occupation)
-            for s in bot_titles.suggest(about)
+            for s in ideas
         ],
         place=BotPlace(
             text=about.place.text[:120] or None,
@@ -89,6 +90,7 @@ async def title_suggestions(
         currency=about.currency,
         resume=resume,
         years=about.years_total,
+        reason=bot_titles.why_none(about, ideas),
     )
 
 

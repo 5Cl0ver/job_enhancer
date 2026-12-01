@@ -5,6 +5,7 @@
  */
 import { Check, Sparkles } from "lucide-react";
 import { newTitles, useBoostTitles } from "@/hooks/useBoost";
+import { aiTitleReason } from "@/lib/boostWords";
 import { cn } from "@/lib/utils";
 
 export function AiTitleChips({
@@ -12,16 +13,27 @@ export function AiTitleChips({
   shown,
   chosen,
   onToggle,
+  sayWhy = false,
 }: {
   trackId?: string | null;
   /** Titles already on screen (the rule ideas): never repeated. */
   shown: string[];
   chosen: string[];
   onToggle: (title: string) => void;
+  /** With none, say why when it's worth saying (050 F): nothing read from
+   * the résumé, or nothing beyond the titles shown. A failure stays quiet. */
+  sayWhy?: boolean;
 }) {
   const { data } = useBoostTitles(trackId);
   const titles = data?.available ? newTitles(data.titles, shown) : [];
-  if (!titles.length) return null;
+  if (!titles.length) {
+    const why = sayWhy ? aiTitleReason(data?.reason) : null;
+    return why ? (
+      <p className="flex items-center gap-1 text-xs text-muted-foreground" data-testid="ai-titles-reason">
+        <Sparkles className="h-3.5 w-3.5 shrink-0" aria-hidden /> {why}
+      </p>
+    ) : null;
+  }
   const on = new Set(chosen.map((t) => t.toLowerCase()));
   return (
     <div className="space-y-1.5" aria-label="Suggested by AI">

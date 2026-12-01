@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { AiTitleChips } from "@/components/bots/AiTitleChips";
+import { TitlesCard } from "@/components/bots/TitlesCard";
 import { toggleTitle } from "@/lib/bots";
 import { errorText } from "@/components/scout/errorText";
 import { FillSkills, PassedTitles } from "@/components/scout/TrackMemory";
@@ -109,6 +110,9 @@ export function ResumeTypes() {
           Couldn't load your resume types. Try again.
         </p>
       )}
+
+      {/* What your résumé says you'd be good at, right by the types (050 F). */}
+      <TitlesCard />
 
       {tracks && tracks.length === 0 && (
         <StartHere onCustom={() => setEditing("new")} />

@@ -1,7 +1,8 @@
 /**
  * New bot (/bots/new) and edit bot (/bots/:botId/edit), spec 046 E. A new bot
  * made from a saved search (`?search=<id>`, Find's "Make it a bot", spec 049)
- * starts with that search's title and place.
+ * starts with that search's title and place; one made from "Titles you'd be
+ * good at" (`?titles=a|b`, spec 050 F) starts with those titles.
  */
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Trash2 } from "lucide-react";
@@ -12,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBots, useDeleteBot } from "@/hooks/useBots";
 import { useSavedSearches } from "@/hooks/useSavedSearches";
+import { titlesFromLink } from "@/lib/boostWords";
 import { FIND, draftFromSearch } from "@/lib/find";
 
 export default function BotEditPage() {
@@ -24,6 +26,12 @@ export default function BotEditPage() {
   const search = fromSearch ? searches?.find((s) => s.id === fromSearch) : undefined;
   const remove = useDeleteBot();
   const bot = botId ? bots?.find((b) => b.id === botId) : undefined;
+  const titles = !botId ? titlesFromLink(params.get("titles")) : [];
+  const prefill = search
+    ? draftFromSearch(search)
+    : titles.length
+      ? { titles, newTrackName: titles[0] }
+      : undefined;
 
   return (
     <div className="container mx-auto max-w-2xl space-y-4 md:px-4 md:py-6">
@@ -45,7 +53,7 @@ export default function BotEditPage() {
         <BotEditor
           key={bot?.id ?? search?.id ?? "new"}
           bot={bot}
-          prefill={search ? draftFromSearch(search) : undefined}
+          prefill={prefill}
         />
       )}
       {bot && (

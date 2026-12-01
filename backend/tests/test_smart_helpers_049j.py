@@ -131,7 +131,7 @@ async def test_titles_off_makes_no_call(client, db_session, test_user, fake):
     f = fake({"titles": TITLE_IDEAS})
     res = await client.post("/v1/boost/titles", json={})
     assert res.status_code == 200
-    assert res.json() == {"available": False, "titles": []}
+    assert res.json() == {"available": False, "titles": [], "reason": "off"}
     assert f.calls == []
 
 
@@ -156,6 +156,7 @@ async def test_titles_failure_shows_nothing(client, db_session, on, fake):
     assert (await client.post("/v1/boost/titles", json={})).json() == {
         "available": False,
         "titles": [],
+        "reason": "unavailable",
     }
 
 

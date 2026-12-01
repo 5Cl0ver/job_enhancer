@@ -14,6 +14,7 @@ Deduplicated by the normalized title, at most ``LIMIT``, each with a plain
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from app.services import match
@@ -201,3 +202,20 @@ def allowed(title: str, about: AboutMe) -> bool:
     own_work = {c[:7] for p in about.past_titles for c in _own(p.title, about.skills)}
     named = next(iter(lookup.occupations(title)), None)
     return not needs_licence(named, about, own_work)
+
+
+# Why there are no title ideas (spec 050 F): the screen says it plainly.
+NO_RESUME = "no_resume"  # no résumé to read
+NO_TITLES = "no_titles"  # a résumé, but no job titles read from it
+NO_IDEAS = "no_ideas"  # titles read, but none to suggest
+
+
+def why_none(about: AboutMe, ideas: Sequence[Suggestion]) -> str | None:
+    """None when there are ideas; otherwise why there aren't any."""
+    if ideas:
+        return None
+    if about.resume_id is None:
+        return NO_RESUME
+    if not about.past_titles:
+        return NO_TITLES
+    return NO_IDEAS
