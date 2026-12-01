@@ -9,6 +9,8 @@ Create Date: 2026-11-30
 - scout_drops: every job a bot run left out, with its reason (kept 90 days).
 - site_health: per user and site, whether the bot can read it now.
 - company_feeds: companies' public job lists on their applicant systems.
+- bot_work_orders: board searches handed to Job Catcher (one row each).
+- uq_scout_runs_one_bot_run: one running run per bot (partial unique index).
 - scout_runs.driver ('claude' default | 'bot') + bot_id: bot runs are Scout
   runs, so they show in Scout's history and results.
 - scout_findings.score_parts + flags: a bot's rule score and soft notes.
@@ -27,7 +29,8 @@ branch_labels = None
 depends_on = None
 
 _UUID = postgresql.UUID(as_uuid=True)
-_TABLES = ("bots", "scout_drops", "site_health", "company_feeds")
+_TABLES = ("bots", "scout_drops", "site_health", "company_feeds", "bot_work_orders")
+_ONE_RUN = "driver = 'bot' AND status = 'running'"
 
 
 def _user():
@@ -142,6 +145,40 @@ def upgrade() -> None:
             "fk_scout_runs_bot_id", "bots", ["bot_id"], ["id"], ondelete="SET NULL"
         )
         batch.create_index("ix_scout_runs_bot_id", ["bot_id"])
+    # One running run per bot, held by the database.
+    op.create_index(
+        "uq_scout_runs_one_bot_run",
+        "scout_runs",
+        ["bot_id"],
+        unique=True,
+        postgresql_where=sa.text(_ONE_RUN),
+        sqlite_where=sa.text(_ONE_RUN),
+    )
+
+    op.create_table(
+        "bot_work_orders",
+        sa.Column("id", _UUID, primary_key=True),
+        sa.Column(
+            "run_id",
+            _UUID,
+            sa.ForeignKey("scout_runs.id", ondelete="CASCADE"),
+            nullable=False,
+        ),
+        _user(),
+        sa.Column("site", sa.String(20), nullable=False),
+        sa.Column("title", sa.String(200), nullable=False, server_default=""),
+        sa.Column("search_url", sa.String(2000), nullable=False),
+        sa.Column("status", sa.String(10), nullable=False, server_default="queued"),
+        sa.Column("why", sa.String(200), nullable=True),
+        sa.Column("limits", sa.JSON(), nullable=False),
+        sa.Column("counts", sa.JSON(), nullable=False),
+        _ts("polled_at"),
+        _ts("created_at", now=True),
+        _ts("updated_at", now=True),
+    )
+    op.create_index("ix_bot_work_orders_run_id", "bot_work_orders", ["run_id"])
+    op.create_index("ix_bot_work_orders_user_id", "bot_work_orders", ["user_id"])
+
     with op.batch_alter_table("scout_findings") as batch:
         batch.add_column(sa.Column("score_parts", sa.JSON(), nullable=True))
         batch.add_column(sa.Column("flags", sa.JSON(), nullable=True))
@@ -159,6 +196,10 @@ def downgrade() -> None:
     with op.batch_alter_table("scout_findings") as batch:
         batch.drop_column("flags")
         batch.drop_column("score_parts")
+    op.drop_index("ix_bot_work_orders_user_id", table_name="bot_work_orders")
+    op.drop_index("ix_bot_work_orders_run_id", table_name="bot_work_orders")
+    op.drop_table("bot_work_orders")
+    op.drop_index("uq_scout_runs_one_bot_run", table_name="scout_runs")
     with op.batch_alter_table("scout_runs") as batch:
         batch.drop_index("ix_scout_runs_bot_id")
         batch.drop_constraint("fk_scout_runs_bot_id", type_="foreignkey")

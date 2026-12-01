@@ -132,6 +132,9 @@ class Source(ABC):
     timeout: float = TIMEOUT
     # Can ``open`` add a posting's full text?
     opens: bool = False
+    # Tries per request (with backoff on time outs, 429 and 5xx). A source
+    # whose every request is paid from an allowance tries once.
+    tries: int = 3
 
     @abstractmethod
     def parse(self, payload: Any, query: Query) -> list[Item]:
@@ -166,8 +169,15 @@ async def get_json(
     headers = {"User-Agent": USER_AGENT, "Accept": "application/json"}
     headers.update(kwargs.pop("headers", None) or {})
     try:
+        # Never follow a redirect: a source's answer comes from its own host
+        # (a redirect could point the server at any address, even inside).
         resp = await client.request(
-            method, url, headers=headers, timeout=timeout, **kwargs
+            method,
+            url,
+            headers=headers,
+            timeout=timeout,
+            follow_redirects=False,
+            **kwargs,
         )
     except httpx.TimeoutException as exc:
         raise SourceError("timed out", retry=True) from exc
@@ -176,6 +186,11 @@ async def get_json(
     if resp.status_code == 429 or resp.status_code >= 500:
         raise SourceError(
             f"answered {resp.status_code}", retry=True, status=resp.status_code
+        )
+    if 300 <= resp.status_code < 400:
+        raise SourceError(
+            f"sent elsewhere ({resp.status_code}); not followed",
+            status=resp.status_code,
         )
     if resp.status_code >= 400:
         raise SourceError(f"answered {resp.status_code}", status=resp.status_code)

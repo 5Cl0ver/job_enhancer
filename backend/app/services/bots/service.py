@@ -32,7 +32,7 @@ from app.schemas.bots import (
     DropReason,
     NeedsYou,
 )
-from app.services.bots import config, engine, health
+from app.services.bots import config, engine, health, work
 from app.services.bots import schedule as sched
 from app.services.scout_tracks import get_track
 
@@ -301,7 +301,8 @@ async def run_view(
     by_reason = {**{k: int(v) for k, v in (s.get("dropped") or {}).items()}}
     for reason, n in counts:
         by_reason[reason] = max(by_reason.get(reason, 0), int(n))
-    sites = {o.get("site") for o in s.get("_orders") or []}
+    orders = await engine.orders_of(db, run.id)
+    sites = {o.site for o in orders}
     needs = [
         NeedsYou(site=h.site, problem=h.problem, since=h.waiting_since)
         for h in await health.all_sites(db, user_id)
@@ -330,8 +331,14 @@ async def run_view(
         ),
         by_source=dict(s.get("by_source") or {}),
         orders=[
-            {k: o.get(k) for k in ("id", "site", "title", "status", "why")}
-            for o in s.get("_orders") or []
+            {
+                "id": str(o.id),
+                "site": o.site,
+                "title": o.title,
+                "status": o.status,
+                "why": o.why,
+            }
+            for o in orders
         ],
         needs_you=needs,
     )
@@ -385,25 +392,7 @@ async def continue_site(db: AsyncSession, user_id: uuid.UUID, site: str):
     """The user cleared a check on a site: read it again, and put that site's
     waiting work orders back in the queue."""
     h = await health.cleared(db, user_id, site)
-    running = await db.scalars(
-        select(ScoutRun).where(
-            ScoutRun.user_id == user_id,
-            ScoutRun.driver == DRIVER_BOT,
-            ScoutRun.status == RUN_RUNNING,
-        )
-    )
-    for run in running.all():
-        orders = (run.stats or {}).get("_orders") or []
-        if any(o.get("site") == site and o.get("status") == "waiting" for o in orders):
-            run.stats = {
-                **dict(run.stats or {}),
-                "_orders": [
-                    {**o, "status": "queued"}
-                    if o.get("site") == site and o.get("status") == "waiting"
-                    else o
-                    for o in orders
-                ],
-            }
+    await work.requeue_site(db, user_id, site)
     await db.flush()
     return h
 
@@ -427,7 +416,11 @@ async def start_due(
     paused one, never one already running. Returns the runs started."""
     now = now or _now()
     started = []
-    bots = await db.scalars(select(Bot).where(Bot.paused.is_(False)))
+    # Two servers (or two ticks) at once each take different bots: a bot
+    # another tick is starting is skipped, never started twice.
+    bots = await db.scalars(
+        select(Bot).where(Bot.paused.is_(False)).with_for_update(skip_locked=True)
+    )
     for bot in bots.all():
         slot = sched.due(
             bot.schedule,
@@ -444,8 +437,11 @@ async def start_due(
         try:
             async with db.begin_nested():
                 run = await engine.start_run(db, bot.user_id, bot, trigger="schedule")
-        except HTTPException:
-            logger.info("scheduled bot couldn't start bot=%s", bot.id)
+        except HTTPException as exc:
+            # Already running (a press won the race), or its résumé type is gone.
+            logger.info(
+                "scheduled bot didn't start bot=%s status=%s", bot.id, exc.status_code
+            )
             continue
         started.append(run.id)
     await db.commit()

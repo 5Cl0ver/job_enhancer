@@ -4,9 +4,13 @@ contracts/bot-api.md "Work orders"; the reading itself is 046 C).
 Job Catcher polls ``next_order`` while Chrome is open; with no bot run going,
 or none with board searches left, there's nothing to do. It reports rows and
 postings; every keep/drop decision is made here, by the same rules as the
-server sources (``engine.judge_rows`` / ``judge_posting``). Orders live in
-their run's ``stats["_orders"]``: queued → working → done, or waiting (the
-site showed a check) → queued again after the user's Continue.
+server sources (``engine.judge_rows`` / ``judge_posting``).
+
+Each order is its own row (``bot_work_orders``): queued → working → done, or
+waiting (the site showed a check) → queued again after the user's Continue.
+The order row is locked while a report changes it, and the run's stats are
+read-modify-written only under the run's lock (``engine.lock``), so the
+engine and Job Catcher never write over each other.
 """
 
 from __future__ import annotations
@@ -18,8 +22,17 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.bots import BOARDS, HEALTH_NEEDS_YOU, HEALTH_NOT_READING
-from app.models.scout import DRIVER_BOT, RUN_RUNNING, ScoutRun
+from app.models.bots import (
+    BOARDS,
+    HEALTH_NEEDS_YOU,
+    HEALTH_NOT_READING,
+    ORDER_DONE,
+    ORDER_QUEUED,
+    ORDER_WAITING,
+    ORDER_WORKING,
+    BotWorkOrder,
+)
+from app.models.scout import DRIVER_BOT, RUN_RUNNING, ScoutFinding, ScoutRun
 from app.schemas.bots import DoneIn, PostingIn, ProblemIn, RowsIn
 from app.services import bug_reports
 from app.services import scout_log as log_svc
@@ -36,73 +49,78 @@ PROBLEM_WORDS = {
 LABEL = {"indeed": "Indeed", "ziprecruiter": "ZipRecruiter", "linkedin": "LinkedIn"}
 # What a page-shape report may hold.
 SHAPE_KEYS = 40
+ACTIVE = (ORDER_QUEUED, ORDER_WORKING)
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
 
 
-async def _running(db: AsyncSession, user_id: uuid.UUID) -> list[ScoutRun]:
-    return list(
-        await db.scalars(
-            select(ScoutRun)
-            .where(
-                ScoutRun.user_id == user_id,
-                ScoutRun.driver == DRIVER_BOT,
-                ScoutRun.status == RUN_RUNNING,
-            )
-            .order_by(ScoutRun.started_at)
-        )
-    )
-
-
-def _set_order(run: ScoutRun, order_id: str, **changes) -> dict:
-    stats = dict(run.stats or {})
-    orders = []
-    found = {}
-    for o in stats.get("_orders") or []:
-        if o.get("id") == order_id:
-            o = {**o, **changes}
-            found = o
-        orders.append(o)
-    stats["_orders"] = orders
-    run.stats = stats
-    return found
+def order_out(order: BotWorkOrder) -> dict:
+    """What Job Catcher is handed (contracts/bot-api.md work order)."""
+    return {
+        "id": str(order.id),
+        "run_id": str(order.run_id),
+        "site": order.site,
+        "title": order.title,
+        "search_url": order.search_url,
+        **dict(order.limits or {}),
+        "read": ["rows", "postings"],
+        "status": order.status,
+    }
 
 
 async def next_order(db: AsyncSession, user_id: uuid.UUID) -> dict | None:
     """The next board search for this user's Job Catcher, or None."""
-    for run in await _running(db, user_id):
-        stats = dict(run.stats or {})
-        stats["_polled_at"] = _now().isoformat()
-        run.stats = stats
-        for o in stats.get("_orders") or []:
-            if o.get("status") in ("queued", "working"):
-                order = _set_order(run, o["id"], status="working")
-                await db.flush()
-                return {**order, "run_id": str(run.id)}
+    order = await db.scalar(
+        select(BotWorkOrder)
+        .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+        .where(
+            BotWorkOrder.user_id == user_id,
+            BotWorkOrder.status.in_(ACTIVE),
+            ScoutRun.driver == DRIVER_BOT,
+            ScoutRun.status == RUN_RUNNING,
+        )
+        .order_by(ScoutRun.started_at, BotWorkOrder.created_at, BotWorkOrder.id)
+        .limit(1)
+        .with_for_update(of=BotWorkOrder, skip_locked=True)
+    )
+    if order is None:
+        return None
+    order.status = ORDER_WORKING
+    order.polled_at = order.updated_at = _now()
     await db.flush()
-    return None
+    return order_out(order)
 
 
 async def _order(
     db: AsyncSession, user_id: uuid.UUID, order_id: str
-) -> tuple[ScoutRun, dict]:
-    for run in await _running(db, user_id):
-        for o in (run.stats or {}).get("_orders") or []:
-            if o.get("id") == order_id:
-                if o.get("status") not in ("queued", "working"):
-                    raise HTTPException(status_code=409, detail="This search is over")
-                return run, o
-    raise HTTPException(status_code=404, detail="No such search")
+) -> tuple[ScoutRun, BotWorkOrder]:
+    """The user's order (locked) and its running run."""
+    try:
+        oid = uuid.UUID(str(order_id))
+    except ValueError:
+        raise HTTPException(status_code=404, detail="No such search") from None
+    order = await db.scalar(
+        select(BotWorkOrder)
+        .where(BotWorkOrder.id == oid, BotWorkOrder.user_id == user_id)
+        .with_for_update()
+    )
+    if order is None:
+        raise HTTPException(status_code=404, detail="No such search")
+    run = await db.get(ScoutRun, order.run_id)
+    if run is None or run.status != RUN_RUNNING or order.status not in ACTIVE:
+        raise HTTPException(status_code=409, detail="This search is over")
+    order.polled_at = _now()
+    return run, order
 
 
-def _site_tally(run: ScoutRun, site: str) -> dict:
-    """The site's counts so far in this run (each report adds to them)."""
-    had = ((run.stats or {}).get("by_source") or {}).get(site) or {}
-    out = {k: had.get(k, v) for k, v in engine._tally().items()}
-    out["dropped"] = dict(out["dropped"] or {})
-    return out
+def _count(order: BotWorkOrder, **add: int) -> None:
+    counts = dict(order.counts or {})
+    for k, v in add.items():
+        counts[k] = int(counts.get(k, 0)) + int(v)
+    order.counts = counts
+    order.updated_at = _now()
 
 
 async def rows(
@@ -110,7 +128,7 @@ async def rows(
 ) -> dict:
     """Which rows of one results page to open; the rest dropped, with why."""
     run, order = await _order(db, user_id, order_id)
-    site = order["site"]
+    site = order.site
     items, bad = [], []
     for i, r in enumerate(data.rows):
         url = link(r.url)
@@ -134,23 +152,19 @@ async def rows(
             )
         )
     ctx = await engine.context(db, run)
-    tally = _site_tally(run, site)
+    tally = engine._tally()
     gone: list[dict] = []
     staying = await engine.judge_rows(
         db, ctx, [it for _, it in items], tally, feed=False, dropped=gone
     )
     index = [i for i, _ in items]
-    opened = int(order.get("opened") or 0)
-    room = max(0, int(order.get("posting_limit") or 0) - opened)
+    opened = int((order.counts or {}).get("opened", 0))
+    room = max(0, int((order.limits or {}).get("posting_limit") or 0) - opened)
     to_open = [index[j] for j, _ in staying][:room]
-    _set_order(
-        run,
-        order_id,
-        pages=int(order.get("pages") or 0) + 1,
-        opened=opened + len(to_open),
-        total=data.total,
-    )
-    engine._write(run, site, tally)
+    _count(order, pages=1, opened=len(to_open))
+    if data.total is not None:
+        order.counts = {**order.counts, "total": int(data.total)}
+    await _add_tally(db, run, site, tally)
     await health.mark_ok(db, user_id, site)
     await log_svc._add(
         db,
@@ -169,12 +183,23 @@ async def rows(
     }
 
 
+async def _add_tally(db: AsyncSession, run: ScoutRun, site: str, tally: dict) -> None:
+    """Add one report's counts to the site's, under the run's lock."""
+    await engine.lock(db, run)
+    had = engine.source_tally(run, site)
+    for k in ("found", "opened", "kept", "great"):
+        had[k] = int(had[k]) + int(tally.get(k, 0))
+    for reason, n in (tally.get("dropped") or {}).items():
+        had["dropped"][reason] = had["dropped"].get(reason, 0) + int(n)
+    await engine.write_source(db, run, site, had)
+
+
 async def posting(
     db: AsyncSession, user_id: uuid.UUID, order_id: str, data: PostingIn
 ) -> dict:
     """One opened posting: kept (with its score and flags) or dropped."""
     run, order = await _order(db, user_id, order_id)
-    site = order["site"]
+    site = order.site
     url = link(data.url)
     if not url:
         raise HTTPException(status_code=422, detail="That isn't a web link")
@@ -196,19 +221,18 @@ async def posting(
         salary_period=cap.salary_period,
         job_type=cap.job_type,
     )
-    ctx = await engine.context(db, run)
-    tally = _site_tally(run, site)
-    if (url_key(url) or url) in ctx.urls and await _found(db, run, url):
+    if await _found(db, run, url):
         return {"dropped": engine.REPEAT, "why": "Already kept in this run"}
+    ctx = await engine.context(db, run)
+    tally = engine._tally()
     out = await engine.judge_posting(db, ctx, item, tally)
-    engine._write(run, site, tally)
+    _count(order, postings=1)
+    await _add_tally(db, run, site, tally)
     await db.flush()
     return out
 
 
 async def _found(db: AsyncSession, run: ScoutRun, url: str) -> bool:
-    from app.models.scout import ScoutFinding
-
     return (
         await db.scalar(
             select(ScoutFinding.id).where(
@@ -225,11 +249,8 @@ def _shape(raw: dict | None) -> dict:
     out: dict = {}
     for k, v in list((raw or {}).items())[:SHAPE_KEYS]:
         key = str(k)[:40]
-        if (
-            isinstance(v, bool | int | float)
-            or isinstance(v, str)
-            and len(v) <= 80
-            and " " not in v
+        if isinstance(v, bool | int | float) or (
+            isinstance(v, str) and len(v) <= 80 and " " not in v
         ):
             out[key] = v
         elif isinstance(v, list):
@@ -245,19 +266,30 @@ async def problem(
     db: AsyncSession, user_id: uuid.UUID, order_id: str, data: ProblemIn
 ) -> dict:
     run, order = await _order(db, user_id, order_id)
-    site = order["site"]
+    site = order.site
     if data.site != site or site not in BOARDS:
         raise HTTPException(status_code=422, detail="Wrong site for this search")
     words = PROBLEM_WORDS[data.kind].format(site=LABEL.get(site, site))
     if data.kind == "check":
         await health.mark_problem(db, user_id, site, words, status=HEALTH_NEEDS_YOU)
         # This site's searches wait for the user; the others carry on.
-        for o in (run.stats or {}).get("_orders") or []:
-            if o.get("site") == site and o.get("status") in ("queued", "working"):
-                _set_order(run, o["id"], status="waiting")
+        waiting = await db.scalars(
+            select(BotWorkOrder)
+            .where(
+                BotWorkOrder.run_id == run.id,
+                BotWorkOrder.site == site,
+                BotWorkOrder.status.in_(ACTIVE),
+            )
+            .with_for_update()
+        )
+        for o in waiting.all():
+            o.status = ORDER_WAITING
+            o.updated_at = _now()
     else:
         h = await health.mark_problem(db, user_id, site, words)
-        _set_order(run, order_id, status="done", why=words)
+        order.status = ORDER_DONE
+        order.why = words[:200]
+        order.updated_at = _now()
         if data.kind == "not_reading" and h.status == HEALTH_NOT_READING:
             await bug_reports.catch_safely(
                 db,
@@ -271,6 +303,7 @@ async def problem(
     await log_svc._add(
         db, run, "bot_problem", words, None, {"site": site, "kind": data.kind}, ok=False
     )
+    await db.flush()
     await engine.finish_if_done(db, run)
     await db.flush()
     return {"site": site, "status": data.kind, "message": words}
@@ -281,16 +314,41 @@ async def done(
 ) -> dict:
     run, order = await _order(db, user_id, order_id)
     counts = {k[:30]: int(v) for k, v in list(data.counts.items())[:20]}
-    _set_order(run, order_id, status="done", counts=counts)
+    order.status = ORDER_DONE
+    order.counts = {**dict(order.counts or {}), "reported": counts}
+    order.updated_at = _now()
     await log_svc._add(
         db,
         run,
         "bot_order",
-        f"{LABEL.get(order['site'], order['site'])}: search done",
+        f"{LABEL.get(order.site, order.site)}: search done",
         None,
         counts,
         ok=True,
     )
+    await db.flush()
     finished = await engine.finish_if_done(db, run)
     await db.flush()
     return {"done": True, "run_finished": finished}
+
+
+async def requeue_site(db: AsyncSession, user_id: uuid.UUID, site: str) -> int:
+    """The user cleared a check: that site's waiting searches go back in the
+    queue. Returns how many."""
+    waiting = await db.scalars(
+        select(BotWorkOrder)
+        .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+        .where(
+            BotWorkOrder.user_id == user_id,
+            BotWorkOrder.site == site,
+            BotWorkOrder.status == ORDER_WAITING,
+            ScoutRun.status == RUN_RUNNING,
+        )
+        .with_for_update(of=BotWorkOrder)
+    )
+    n = 0
+    for o in waiting.all():
+        o.status = ORDER_QUEUED
+        o.updated_at = _now()
+        n += 1
+    return n

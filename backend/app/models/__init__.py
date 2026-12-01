@@ -22,6 +22,7 @@ from app.models.apply import (  # noqa: E402, F401
 )
 from app.models.bots import (  # noqa: E402, F401
     Bot,
+    BotWorkOrder,
     CompanyFeed,
     ScoutDrop,
     SiteHealth,
@@ -71,6 +72,7 @@ __all__ = [
     "Base",
     "ApplicationProfile",
     "Bot",
+    "BotWorkOrder",
     "CompanyFeed",
     "ScoutDrop",
     "SiteHealth",

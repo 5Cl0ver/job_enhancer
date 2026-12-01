@@ -54,7 +54,13 @@ def test_round_trip(tmp_path):
     _ok(_alembic(db, "upgrade", HEAD))
     con = sqlite3.connect(db)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
-    assert {"bots", "scout_drops", "site_health", "company_feeds"} <= tables
+    assert {
+        "bots",
+        "scout_drops",
+        "site_health",
+        "company_feeds",
+        "bot_work_orders",
+    } <= tables
     # Every Scout run so far is Claude's.
     assert con.execute("SELECT driver, bot_id FROM scout_runs").fetchone() == (
         "claude",
@@ -98,13 +104,35 @@ def test_round_trip(tmp_path):
     )
     row = con.execute("SELECT title, company FROM scout_drops").fetchone()
     assert row == ("", "")
+    # One running run per bot; a finished one doesn't count.
+    bot_run = (
+        "INSERT INTO scout_runs (id, user_id, status, driver, bot_id)"
+        " VALUES (?, ?, ?, 'bot', ?)"
+    )
+    con.execute(bot_run, ("5" * 32, USER, "running", "e" * 32))
+    con.execute(bot_run, ("6" * 32, USER, "done", "e" * 32))
+    with pytest.raises(sqlite3.IntegrityError):
+        con.execute(bot_run, ("7" * 32, USER, "running", "e" * 32))
+    con.execute(
+        "INSERT INTO bot_work_orders (id, run_id, user_id, site, search_url,"
+        " limits, counts) VALUES (?, ?, ?, 'indeed', 'https://www.indeed.com/jobs',"
+        " '{}', '{}')",
+        ("8" * 32, "5" * 32, USER),
+    )
+    assert con.execute("SELECT status, title FROM bot_work_orders").fetchone() == (
+        "queued",
+        "",
+    )
     con.commit()
     con.close()
 
     _ok(_alembic(db, "downgrade", PREV))
     con = sqlite3.connect(db)
     tables = {r[0] for r in con.execute("SELECT name FROM sqlite_master")}
-    assert not {"bots", "scout_drops", "site_health", "company_feeds"} & tables
+    assert (
+        not {"bots", "scout_drops", "site_health", "company_feeds", "bot_work_orders"}
+        & tables
+    )
     assert not {"driver", "bot_id"} & _cols(con, "scout_runs")
     assert not {"score_parts", "flags"} & _cols(con, "scout_findings")
     assert "level_words" not in _cols(con, "resume_tracks")
@@ -115,7 +143,13 @@ def test_round_trip(tmp_path):
 def test_postgres_offline_sql():
     url = "postgresql+asyncpg://offline:offline@offline.invalid:5432/none"
     up = _ok(_alembic(None, "upgrade", f"{PREV}:{HEAD}", "--sql", url=url)).stdout
-    for table in ("bots", "scout_drops", "site_health", "company_feeds"):
+    for table in (
+        "bots",
+        "scout_drops",
+        "site_health",
+        "company_feeds",
+        "bot_work_orders",
+    ):
         assert f"CREATE TABLE {table}" in up
         assert f"ALTER TABLE {table} ENABLE ROW LEVEL SECURITY" in up
     assert "ADD COLUMN driver VARCHAR(10) DEFAULT 'claude' NOT NULL" in up
@@ -124,6 +158,10 @@ def test_postgres_offline_sql():
     assert "ADD COLUMN score_parts JSON" in up
     assert "ADD COLUMN level_words JSON" in up
     assert "uq_site_health_user_site" in up and "uq_company_feed_board" in up
+    assert (
+        "CREATE UNIQUE INDEX uq_scout_runs_one_bot_run ON scout_runs (bot_id) "
+        "WHERE driver = 'bot' AND status = 'running'"
+    ) in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
     assert "DROP TABLE bots" in down
     assert "DROP COLUMN driver" in down

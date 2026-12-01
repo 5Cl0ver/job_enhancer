@@ -217,6 +217,9 @@ class JSearch(JobApi):
     label = "JSearch"
     inner = JSearchSource()
     full_text = True
+    # One request a run is taken from the monthly allowance: a retry would
+    # spend a request that was never paid for.
+    tries = 1
     base = "https://jsearch.p.rapidapi.com/search"
 
     def ready(self, query: Query) -> str | None:

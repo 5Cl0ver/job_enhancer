@@ -9,12 +9,9 @@ from pathlib import Path
 
 import httpx
 import pytest
-import pytest_asyncio
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models.bots import CompanyFeed, ScoutDrop, SiteHealth
-from app.models.resume_track import ResumeTrack
 from app.models.scout import (
     BELOW_BAR,
     PICKED,
@@ -75,28 +72,6 @@ def item(source, n, title="IT Support Specialist", **kw) -> Item:
     )
 
 
-@pytest_asyncio.fixture
-async def sessions(engine):
-    return async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
-
-
-@pytest_asyncio.fixture
-async def track(db_session, test_user):
-    t = ResumeTrack(
-        id=uuid.uuid4(),
-        user_id=test_user.id,
-        name="IT Support",
-        target_titles=["IT Support Specialist", "Help Desk Analyst"],
-        key_skills=["Active Directory", "Microsoft 365", "Windows"],
-        levels=["entry", "mid"],
-        years=3,
-        skip_rules={"exclude": ["Intern"]},
-    )
-    db_session.add(t)
-    await db_session.commit()
-    return t
-
-
 async def make_bot(db, user, track, **kw):
     data = {
         "name": "IT near home",
@@ -122,14 +97,6 @@ async def start(db, user, bot):
     run = await engine.start_run(db, user.id, bot)
     await db.commit()
     return run
-
-
-@pytest.fixture(autouse=True)
-def _no_waits(monkeypatch):
-    async def instant(_seconds):
-        return None
-
-    monkeypatch.setattr(engine, "_sleep", instant)
 
 
 async def findings(db, run):
@@ -489,10 +456,11 @@ async def test_board_searches_wait_for_job_catcher(
         sources={"feeds": False, "apis": False, "indeed": True, "ziprecruiter": False},
     )
     run = await start(db_session, test_user, bot)
-    orders = run.stats["_orders"]
-    assert {o["site"] for o in orders} == {"indeed"}
-    assert orders[0]["search_url"].startswith("https://www.indeed.com/jobs?")
-    assert "linkedin" not in {o["site"] for o in orders}
+    orders = await engine.orders_of(db_session, run.id)
+    assert {o.site for o in orders} == {"indeed"}
+    assert len(orders) == 2  # one per title
+    assert orders[0].search_url.startswith("https://www.indeed.com/jobs?")
+    assert orders[0].limits["posting_limit"] == 40
     await engine.execute(run.id, sessions=sessions, apis=[], client=httpx.AsyncClient())
     await db_session.refresh(run)
     assert run.status == RUN_RUNNING  # its board searches are still open
@@ -552,10 +520,10 @@ async def test_board_searches_wait_for_job_catcher(
     assert await engine.sweep(db_session, later) == 1
     await db_session.refresh(run)
     assert run.status == RUN_DONE
-    assert all(
-        o["status"] in ("skipped", "working", "done") for o in run.stats["_orders"]
-    )
+    statuses = sorted(o.status for o in await engine.orders_of(db_session, run.id))
+    assert statuses == ["skipped", "skipped"]
     assert run.stats["by_source"]["indeed"]["kept"] == 1
+    assert run.stats["by_source"]["indeed"]["dropped"] == {"too_senior": 1}
 
 
 @pytest.mark.asyncio

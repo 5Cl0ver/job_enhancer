@@ -38,6 +38,7 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
@@ -184,6 +185,18 @@ class ScoutRun(Base):
     created_at: Mapped[datetime] = _now_col()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    __table_args__ = (
+        # One running run per bot, held by the database (two schedule ticks
+        # or a tick and a press at once can't both start one).
+        Index(
+            "uq_scout_runs_one_bot_run",
+            "bot_id",
+            unique=True,
+            postgresql_where=text("driver = 'bot' AND status = 'running'"),
+            sqlite_where=text("driver = 'bot' AND status = 'running'"),
+        ),
+    )
 
 
 class ScoutCapture(Base):

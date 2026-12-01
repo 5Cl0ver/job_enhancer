@@ -198,6 +198,55 @@ class SiteHealth(Base):
     )
 
 
+ORDER_QUEUED = "queued"
+ORDER_WORKING = "working"
+# The site showed a check: waits for the user's Continue.
+ORDER_WAITING = "waiting"
+ORDER_DONE = "done"
+ORDER_SKIPPED = "skipped"
+ORDER_STOPPED = "stopped"
+ORDER_OPEN = (ORDER_QUEUED, ORDER_WORKING, ORDER_WAITING)
+
+
+class BotWorkOrder(Base):
+    """One board search a bot run hands to Job Catcher (046 C reads it): a
+    row of its own, so Job Catcher's reports and the engine never write over
+    each other."""
+
+    __tablename__ = "bot_work_orders"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("scout_runs.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = _user_col()
+    site: Mapped[str] = mapped_column(String(20), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    search_url: Mapped[str] = mapped_column(String(2000), nullable=False)
+    status: Mapped[str] = mapped_column(
+        String(10), nullable=False, default=ORDER_QUEUED, server_default=ORDER_QUEUED
+    )
+    # Why it ended without being read ("Job Catcher wasn't open"), short.
+    why: Mapped[str | None] = mapped_column(String(200))
+    # {"page_limit", "posting_limit", "min_wait_ms_page", "min_wait_ms_posting"}
+    limits: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    # What Job Catcher reported: {"pages", "opened", "total", …}
+    counts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    polled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = _now_col()
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
 class CompanyFeed(Base):
     """One company's public job list on its applicant system."""
 

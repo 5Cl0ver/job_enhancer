@@ -5,6 +5,26 @@ authenticated as a regular user (auth dependency overridden); use
 `admin_client` for admin routes and `anon_client` to test 401 behavior.
 """
 
+import os
+
+# Before any app import: tests never see a real database or a real key, even
+# with a backend/.env on the machine (settings read the environment first).
+os.environ.update(
+    {
+        "DATABASE_URL": "sqlite+aiosqlite:///:memory:",
+        "SUPABASE_URL": "https://example.supabase.co",
+        "SUPABASE_JWT_SECRET": "",
+        "NVIDIA_API_KEY": "test",
+        "ADZUNA_APP_ID": "test",
+        "ADZUNA_APP_KEY": "test",
+        "JSEARCH_API_KEY": "test",
+        "MAIL_ENC_KEY": "",
+        "GITHUB_TOKEN": "",
+        "MCP_PUBLIC_URL": "",
+        "ADMIN_EMAIL": "",
+    }
+)
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient

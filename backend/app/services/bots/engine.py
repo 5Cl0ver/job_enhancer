@@ -40,7 +40,8 @@ from typing import Any
 import httpx
 from fastapi import HTTPException
 from rapidfuzz import fuzz
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.bots import (
@@ -48,9 +49,14 @@ from app.models.bots import (
     BOARDS,
     FEEDS,
     HEALTH_LIMIT,
+    ORDER_OPEN,
+    ORDER_QUEUED,
+    ORDER_SKIPPED,
+    ORDER_STOPPED,
     STAGE_POSTING,
     STAGE_ROW,
     Bot,
+    BotWorkOrder,
     CompanyFeed,
     ScoutDrop,
 )
@@ -130,7 +136,6 @@ TITLE_FIT = 60
 # server part never finished (the server restarted) ends after STALE.
 ORDER_WAIT = timedelta(minutes=30)
 STALE = timedelta(hours=1)
-ORDER_OPEN = ("queued", "working", "waiting")
 
 SessionFactory = Callable[[], Any]
 _sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
@@ -278,7 +283,21 @@ def totals(stats: dict) -> dict:
     return out
 
 
-def _write(run: ScoutRun, source: str, tally: dict, **extra: Any) -> None:
+async def lock(db: AsyncSession, run: ScoutRun) -> None:
+    """Read the run's stats and status fresh, holding its row until the
+    caller commits: the engine and Job Catcher's reports both write the
+    stats, and neither may write over the other's (read-modify-write)."""
+    # Changes this session made but hasn't sent yet go first, so the refresh
+    # never throws them away.
+    await db.flush()
+    await db.refresh(run, ["stats", "status"], with_for_update=True)
+
+
+async def write_source(
+    db: AsyncSession, run: ScoutRun, source: str, tally: dict, **extra: Any
+) -> None:
+    """One source's counts into the run's stats (totals worked out again)."""
+    await lock(db, run)
     stats = dict(run.stats or {})
     by = dict(stats.get("by_source") or {})
     by[source] = {**dict(by.get(source) or {}), **tally, **extra}
@@ -287,8 +306,17 @@ def _write(run: ScoutRun, source: str, tally: dict, **extra: Any) -> None:
     run.stats = stats
 
 
-def _set(run: ScoutRun, **values: Any) -> None:
+async def set_stats(db: AsyncSession, run: ScoutRun, **values: Any) -> None:
+    await lock(db, run)
     run.stats = {**dict(run.stats or {}), **values}
+
+
+def source_tally(run: ScoutRun, source: str) -> dict:
+    """A source's counts so far in this run (read under ``lock``)."""
+    had = ((run.stats or {}).get("by_source") or {}).get(source) or {}
+    out = {k: had.get(k, v) for k, v in _tally().items()}
+    out["dropped"] = dict(out["dropped"] or {})
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -304,7 +332,9 @@ async def open_run(db: AsyncSession, bot_id: uuid.UUID) -> ScoutRun | None:
     )
 
 
-def _orders(c: dict, sites_out: dict[str, str | None]) -> list[dict]:
+def _orders(
+    run: ScoutRun, c: dict, sites_out: dict[str, str | None]
+) -> list[BotWorkOrder]:
     """The board searches for Job Catcher (046 C): one per site and title."""
     on = c.get("sources") or {}
     limits = c.get("limits") or {}
@@ -315,28 +345,48 @@ def _orders(c: dict, sites_out: dict[str, str | None]) -> list[dict]:
         lim = limits.get(site) or config.limits({}).get(site) or {}
         for words in search_titles(c):
             out.append(
-                {
-                    "id": uuid.uuid4().hex[:16],
-                    "site": site,
-                    "title": words,
-                    "search_url": runs._link({**c, "source": site}, words),
-                    "page_limit": lim.get("pages_per_run"),
-                    "posting_limit": lim.get("postings_per_day"),
-                    "min_wait_ms_page": lim.get("min_wait_ms_page"),
-                    "min_wait_ms_posting": lim.get("min_wait_ms_posting"),
-                    "read": ["rows", "postings"],
-                    "status": "queued",
-                }
+                BotWorkOrder(
+                    id=uuid.uuid4(),
+                    run_id=run.id,
+                    user_id=run.user_id,
+                    site=site,
+                    title=words[:200],
+                    search_url=runs._link({**c, "source": site}, words)[:2000],
+                    status=ORDER_QUEUED,
+                    limits={
+                        "page_limit": lim.get("pages_per_run"),
+                        "posting_limit": lim.get("postings_per_day"),
+                        "min_wait_ms_page": lim.get("min_wait_ms_page"),
+                        "min_wait_ms_posting": lim.get("min_wait_ms_posting"),
+                    },
+                    counts={},
+                    created_at=run.created_at,
+                    updated_at=run.created_at,
+                )
             )
     return out
+
+
+async def orders_of(db: AsyncSession, run_id: uuid.UUID) -> list[BotWorkOrder]:
+    return list(
+        await db.scalars(
+            select(BotWorkOrder)
+            .where(BotWorkOrder.run_id == run_id)
+            .order_by(BotWorkOrder.created_at, BotWorkOrder.site, BotWorkOrder.title)
+        )
+    )
+
+
+ALREADY_RUNNING = "This bot is already running"
 
 
 async def start_run(
     db: AsyncSession, user_id: uuid.UUID, bot: Bot, *, trigger: str = "manual"
 ) -> ScoutRun:
-    """A new bot run, running. The caller commits, then ``launch``es it."""
+    """A new bot run, running. The caller commits, then ``launch``es it.
+    A bot has one running run at most (the database holds it too)."""
     if await open_run(db, bot.id) is not None:
-        raise HTTPException(status_code=409, detail="This bot is already running")
+        raise HTTPException(status_code=409, detail=ALREADY_RUNNING)
     track = await get_track(db, bot.resume_track_id, user_id)
     c = await bot_criteria(db, user_id, bot, track)
     out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
@@ -353,16 +403,18 @@ async def start_run(
         bot_id=bot.id,
         created_at=now,
         started_at=now,
-        stats={
-            **_tally(),
-            "by_source": {},
-            "_orders": _orders(c, out),
-            "_server_done": False,
-            "_trigger": trigger,
-        },
+        stats={**_tally(), "by_source": {}, "_server_done": False, "_trigger": trigger},
     )
+    try:
+        async with db.begin_nested():
+            db.add(run)
+            await db.flush()
+    except IntegrityError:
+        # Another start won the race (uq_scout_runs_one_bot_run).
+        raise HTTPException(status_code=409, detail=ALREADY_RUNNING) from None
+    orders = _orders(run, c, out)
+    db.add_all(orders)
     bot.last_run_at = now
-    db.add(run)
     await db.flush()
     await log_svc._add(
         db,
@@ -370,24 +422,34 @@ async def start_run(
         "bot_start",
         f"Bot started ({trigger})",
         {"sources": c["sources"]},
-        {"orders": len(run.stats["_orders"])},
+        {"orders": len(orders)},
         ok=True,
     )
     return run
 
 
 async def stop_run(db: AsyncSession, run: ScoutRun) -> ScoutRun:
+    await lock(db, run)
     if run.status == RUN_RUNNING:
-        orders = [
-            {**o, "status": "stopped"} if o.get("status") in ORDER_OPEN else o
-            for o in (run.stats or {}).get("_orders") or []
-        ]
-        _set(run, _orders=orders)
+        await _close_orders(db, run.id, ORDER_STOPPED)
         run.status = runs.RUN_STOPPED
         run.finished_at = _now()
         run.note = _note(run, stopped=True)
         await db.flush()
     return run
+
+
+async def _close_orders(
+    db: AsyncSession, run_id: uuid.UUID, status: str, why: str | None = None
+) -> int:
+    """End the run's open work orders. Returns how many."""
+    result = await db.execute(
+        update(BotWorkOrder)
+        .where(BotWorkOrder.run_id == run_id, BotWorkOrder.status.in_(ORDER_OPEN))
+        .values(status=status, why=why, updated_at=_now())
+        .execution_options(synchronize_session="fetch")
+    )
+    return int(result.rowcount or 0)
 
 
 def launch(run_id: uuid.UUID) -> None:
@@ -400,17 +462,21 @@ def launch(run_id: uuid.UUID) -> None:
 # --------------------------------------------------------------------------- #
 # Calls with time outs and retries
 # --------------------------------------------------------------------------- #
-async def call(fn: Callable[[], Awaitable[Any]], timeout: float) -> Any:
-    """``fn()`` with a time out, retried with backoff when worth it."""
+async def call(
+    fn: Callable[[], Awaitable[Any]], timeout: float, tries: int = TRIES
+) -> Any:
+    """``fn()`` with a time out, retried with backoff when worth it. A source
+    whose every request is paid for (JSearch) passes ``tries=1``."""
     err: SourceError | None = None
-    for attempt in range(TRIES):
+    tries = max(1, tries)
+    for attempt in range(tries):
         try:
             return await asyncio.wait_for(fn(), timeout)
         except TimeoutError:
             err = SourceError("timed out", retry=True)
         except SourceError as exc:
             err = exc
-        if not err.retry or attempt == TRIES - 1:
+        if not err.retry or attempt == tries - 1:
             break
         await _sleep(BACKOFF * 2**attempt)
     assert err is not None
@@ -669,7 +735,9 @@ async def _read(
     *,
     feed: bool,
 ) -> None:
-    items = await call(lambda: source.fetch(client, query), source.timeout * 2)
+    items = await call(
+        lambda: source.fetch(client, query), source.timeout * 2, source.tries
+    )
     staying = await judge_rows(db, ctx, items, tally, feed=feed)
     opened = 0
     for _, row_item in staying:
@@ -684,7 +752,9 @@ async def _open(client: httpx.AsyncClient, source: Source, item: Item) -> Item:
     """The posting opened, or the row as it was when it can't be (keep when
     in doubt: the row's facts already passed)."""
     try:
-        return await call(lambda: source.open(client, item), source.timeout * 2)
+        return await call(
+            lambda: source.open(client, item), source.timeout * 2, source.tries
+        )
     except SourceError:
         return item
 
@@ -732,7 +802,8 @@ async def _feeds(
             continue
         name = f"{feed.ats}:{feed.board}"[:60]
         if out.get(feed.ats):
-            _write(run, name, _tally(), skipped=out[feed.ats])
+            await write_source(db, run, name, _tally(), skipped=out[feed.ats])
+            await db.commit()  # never hold the run's row over a fetch
             continue
         tally = _tally()
         query = replace(base, board=feed.board, company=feed.company)
@@ -744,7 +815,7 @@ async def _feeds(
                 await health.mark_problem(
                     db, user_id, feed.ats, f"{source.label} {exc}"
                 )
-            _write(run, name, tally, error=str(exc)[:80])
+            await write_source(db, run, name, tally, error=str(exc)[:80])
             await _log(
                 db,
                 run,
@@ -758,11 +829,11 @@ async def _feeds(
         except Exception:  # noqa: BLE001 — one source never stops the run
             logger.exception("bot feed broke run=%s ats=%s", run.id, feed.ats)
             feed.last_status = "error"
-            _write(run, name, tally, error="broke")
+            await write_source(db, run, name, tally, error="broke")
         else:
             feed.last_status = "ok" if tally["found"] else "empty"
             await health.mark_ok(db, user_id, feed.ats)
-            _write(run, name, tally)
+            await write_source(db, run, name, tally)
             await _log(
                 db,
                 run,
@@ -793,7 +864,7 @@ async def _apis(
                     db, user_id, source.name, why, status=HEALTH_LIMIT
                 )
         if why:
-            _write(run, source.name, _tally(), skipped=why)
+            await write_source(db, run, source.name, _tally(), skipped=why)
             await _log(
                 db, run, f"{source.label}: skipped ({why})", {"source": source.name}
             )
@@ -804,7 +875,7 @@ async def _apis(
             await _read(db, ctx, client, source, query, tally, feed=False)
         except SourceError as exc:
             await health.mark_problem(db, user_id, source.name, f"{source.label} {exc}")
-            _write(run, source.name, tally, error=str(exc)[:80])
+            await write_source(db, run, source.name, tally, error=str(exc)[:80])
             await _log(
                 db,
                 run,
@@ -820,11 +891,11 @@ async def _apis(
             )
         except Exception:  # noqa: BLE001 — one source never stops the run
             logger.exception("bot api broke run=%s api=%s", run.id, source.name)
-            _write(run, source.name, tally, error="broke")
+            await write_source(db, run, source.name, tally, error="broke")
         else:
             await health.mark_ok(db, user_id, source.name)
             extra = {"attribution": source.attribution} if source.attribution else {}
-            _write(run, source.name, tally, **extra)
+            await write_source(db, run, source.name, tally, **extra)
             await _log(
                 db,
                 run,
@@ -851,7 +922,7 @@ async def execute(
         if run is None or run.driver != DRIVER_BOT or run.status != RUN_RUNNING:
             return
         own = client is None
-        http = client or httpx.AsyncClient(follow_redirects=True)
+        http = client or httpx.AsyncClient(follow_redirects=False)
         try:
             ctx = await context(db, run)
             on = (run.criteria or {}).get("sources") or {}
@@ -870,7 +941,7 @@ async def execute(
         finally:
             if own:
                 await http.aclose()
-        _set(run, _server_done=True, _server_done_at=_now().isoformat())
+        await set_stats(db, run, _server_done=True, _server_done_at=_now().isoformat())
         await finish_if_done(db, run)
         await db.commit()
         t = run.stats or {}
@@ -897,11 +968,18 @@ def _note(run: ScoutRun, *, stopped: bool = False) -> str:
 
 
 async def finish_if_done(db: AsyncSession, run: ScoutRun) -> bool:
-    """End the run once its server part is done and no work order is open."""
+    """End the run once its server part is done and no work order is open
+    (read under the run's lock, so two finishers never both end it)."""
+    await lock(db, run)
     s = run.stats or {}
     if run.status != RUN_RUNNING or not s.get("_server_done"):
         return False
-    if any(o.get("status") in ORDER_OPEN for o in s.get("_orders") or []):
+    still_open = await db.scalar(
+        select(func.count()).where(
+            BotWorkOrder.run_id == run.id, BotWorkOrder.status.in_(ORDER_OPEN)
+        )
+    )
+    if still_open:
         return False
     run.status = RUN_DONE
     run.finished_at = _now()
@@ -923,27 +1001,28 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         )
     )
     for run in hanging.all():
+        await lock(db, run)
+        if run.status != RUN_RUNNING:
+            continue
         s = dict(run.stats or {})
         started = _utc(run.started_at) or now
         if not s.get("_server_done"):
             if now - started < STALE:
                 continue
-            _set(run, _server_done=True, _server_done_at=now.isoformat())
+            await set_stats(db, run, _server_done=True, _server_done_at=now.isoformat())
             run.note = "The server restarted during this run, so it ended early."
             s = dict(run.stats or {})
         done_at = s.get("_server_done_at")
-        since = datetime.fromisoformat(done_at) if done_at else started
-        polled = s.get("_polled_at")
-        if polled:
-            since = max(since, datetime.fromisoformat(polled))
-        if now - _utc(since) >= ORDER_WAIT:
-            orders = [
-                {**o, "status": "skipped", "why": "Job Catcher wasn't open"}
-                if o.get("status") in ORDER_OPEN
-                else o
-                for o in s.get("_orders") or []
-            ]
-            _set(run, _orders=orders)
+        since = _utc(datetime.fromisoformat(done_at)) if done_at else started
+        polled = await db.scalar(
+            select(func.max(BotWorkOrder.polled_at)).where(
+                BotWorkOrder.run_id == run.id
+            )
+        )
+        if polled is not None:
+            since = max(since, _utc(polled))
+        if now - since >= ORDER_WAIT:
+            await _close_orders(db, run.id, ORDER_SKIPPED, "Job Catcher wasn't open")
         note = run.note
         if await finish_if_done(db, run):
             if note and note.startswith("The server restarted"):
