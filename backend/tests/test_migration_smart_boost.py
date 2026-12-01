@@ -8,7 +8,7 @@ import sqlite3
 
 from tests.test_migration_email_sync import _alembic, _ok
 
-PREV, HEAD = "c4e5f6a7b8d0", "d6e7f8a9b0c2"
+PREV, HEAD = "d5f6a7b8c9e1", "d6e7f8a9b0c2"
 
 
 def test_round_trip(tmp_path):

@@ -1,7 +1,7 @@
 """Smart boost: the optional AI layer (spec 049 I)
 
 Revision ID: d6e7f8a9b0c2
-Revises: c4e5f6a7b8d0
+Revises: d5f6a7b8c9e1
 Create Date: 2026-12-01
 
 - users.smart_boost (off by default) + users.smart_boost_consented_at: the
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "d6e7f8a9b0c2"
-down_revision = "c4e5f6a7b8d0"
+down_revision = "d5f6a7b8c9e1"
 branch_labels = None
 depends_on = None
 
