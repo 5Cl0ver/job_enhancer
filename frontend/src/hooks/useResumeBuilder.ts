@@ -14,6 +14,8 @@ export interface BuildChoices {
   order: string[];
   /** Skills you have that you don't want added to this résumé (spec 047 C). */
   skills_off?: string[];
+  /** Skills you said you have "A little" that you add to this résumé anyway (050 C). */
+  skills_on?: string[];
   /** Bullets reworded for this résumé only (Smart boost, 049 J), by text_hash. */
   reworded?: Record<string, string>;
 }
@@ -66,6 +68,16 @@ export interface BuildPreview {
   added?: BuildSkill[];
   /** Skills you have that this job asks for, left out by you. */
   left_out?: BuildSkill[];
+  /** The job's skills you answered "A little" or "No" (050 C): shown with
+   * your answer so you can change it; `added` = a "A little" one you added. */
+  answered?: AnsweredSkill[];
+  /** You have skills to add but your résumé has no skills line (050 C). */
+  no_skills_row?: boolean;
+}
+
+export interface AnsweredSkill extends BuildSkill {
+  level: "some" | "no";
+  added: boolean;
 }
 
 export interface BuildApproved {

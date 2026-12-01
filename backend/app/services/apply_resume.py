@@ -29,7 +29,7 @@ from app.models.resume import Resume
 from app.models.resume_track import ResumeTrack
 from app.models.saved_job import SavedJob
 from app.models.user import User
-from app.services import master_profile, resume_history, resume_reader
+from app.services import master_profile, person_names, resume_history, resume_reader
 from app.services.resume_pdf import render_pdf
 
 MODEL = "claude-connector"
@@ -71,12 +71,12 @@ def plain(text: str) -> str:
 
 
 async def person_name(db: AsyncSession, user: User) -> str:
-    """The user's name from their profile, safe for a file name ("" if none)."""
+    """The name the user goes by (``person_names``), safe for a file name
+    ("" if none)."""
     p = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
-    name = " ".join(x for x in [p and p.first_name, p and p.last_name] if x)
-    return re.sub(r"[^\w .'-]+", "", name).strip()[:80]
+    return person_names.for_file(p)
 
 
 async def _file_name(db: AsyncSession, user: User) -> str:

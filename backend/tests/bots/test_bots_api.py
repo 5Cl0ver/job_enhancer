@@ -201,7 +201,7 @@ async def test_start_view_drops_stop_and_scout_history(
     view = (await client.get(f"/v1/bots/runs/{run_id}")).json()
     assert view["status"] == "done" and view["kept"] == 1 and view["found"] == 2
     assert view["dropped"] == [
-        {"reason": "too_senior", "label": "Too senior", "count": 1}
+        {"reason": "too_senior", "label": "Too senior", "count": 1, "stored": 1}
     ]
     drops = (await client.get(f"/v1/bots/runs/{run_id}/drops?reason=too_senior")).json()
     assert drops["items"][0]["title"] == "Senior IT Support Specialist"

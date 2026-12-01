@@ -335,10 +335,12 @@ async def run_view(
             .group_by(ScoutDrop.reason)
         )
     ).all()
-    # The stored drops, plus any counted past the storage cap.
+    # The run's count per reason (never under what's stored), and how many
+    # are stored to look at: fewer past the storage cap or after DROP_DAYS.
     by_reason = {**{k: int(v) for k, v in (s.get("dropped") or {}).items()}}
-    for reason, n in counts:
-        by_reason[reason] = max(by_reason.get(reason, 0), int(n))
+    stored = {reason: int(n) for reason, n in counts}
+    for reason, n in stored.items():
+        by_reason[reason] = max(by_reason.get(reason, 0), n)
     orders = await engine.orders_of(db, run.id)
     sites = {o.site for o in orders}
     needs = [
@@ -361,7 +363,12 @@ async def run_view(
         great=int(s.get("great", 0)),
         dropped=sorted(
             (
-                DropReason(reason=r, label=engine.DROP_LABELS.get(r, r), count=n)
+                DropReason(
+                    reason=r,
+                    label=engine.DROP_LABELS.get(r, r),
+                    count=n,
+                    stored=min(n, stored.get(r[:20], 0)),
+                )
                 for r, n in by_reason.items()
                 if n
             ),

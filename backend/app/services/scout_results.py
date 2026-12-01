@@ -10,6 +10,7 @@ computer show the same thing (research R7):
   a job already found or tracked, or too far away).
 """
 
+import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
     DUPLICATE,
+    FILTERED,
     NO_COPY,
     PICKED,
     RUN_QUEUED,
@@ -38,6 +40,8 @@ from app.models.scout import (
 from app.services import scout_review as review
 from app.services.bots.sources import ATTRIBUTION
 from app.services.scout_dedupe import company_key, title_key
+
+logger = logging.getLogger(__name__)
 
 BANDS = ("best", "possible", "long_shot")
 STATUSES = ("new", "saved", "passed", "hidden")
@@ -77,7 +81,7 @@ def status_of(outcome: str, saved_job_id: uuid.UUID | None) -> str:
         return "saved"
     if outcome == SKIPPED:
         return "passed"
-    if outcome in (DUPLICATE, TOO_FAR):
+    if outcome in (DUPLICATE, TOO_FAR, FILTERED):
         return "hidden"
     return "new"
 
@@ -159,6 +163,7 @@ async def list_findings(
         raise HTTPException(status_code=422, detail="Unknown sort")
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
+    await _refresh_scores(db, user_id)
     query = (
         select(ScoutFinding, ScoutRun.criteria, SavedJob.job_listing_id)
         .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
@@ -228,6 +233,20 @@ async def list_findings(
         item["also_on"] = sorted(others)
         items.append(item)
     return _page(items, limit, offset, status, sort)
+
+
+async def _refresh_scores(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Bot results scored under older rules are scored again first (spec 050
+    C), a bounded batch at a time; the caller commits. A failure never stops
+    the listing: the old scores show until the next try."""
+    # Imported here: the bots build on this module.
+    from app.services.bots import rescore
+
+    try:
+        async with db.begin_nested():
+            await rescore.refresh_stale(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("results: scoring again failed")
 
 
 def _page(items: list[dict], limit: int, offset: int, status: str, sort: str) -> dict:

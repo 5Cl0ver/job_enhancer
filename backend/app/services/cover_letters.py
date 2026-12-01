@@ -26,6 +26,7 @@ from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
+from app.services import person_names
 from app.services.resume_pdf import render_letter_pdf
 
 KIND = "cover_letter"
@@ -405,15 +406,8 @@ def _name(p: ApplicationProfile | None) -> str:
     return re.sub(r"\s+", " ", name).strip()[:120]
 
 
-def _signer(p: ApplicationProfile | None) -> str:
-    """The name the user goes by: their preferred first (and last) name when
-    the profile has one, else the legal one."""
-    if p is None:
-        return ""
-    first = (p.preferred_name or "").strip() or p.first_name
-    last = (p.preferred_last_name or "").strip() or p.last_name
-    name = " ".join(x for x in [first, last] if x)
-    return re.sub(r"\s+", " ", name).strip()[:120]
+# The name the user goes by (spec 050 C: one helper for letters and files).
+_signer = person_names.goes_by
 
 
 async def signer_name(db: AsyncSession, user_id: uuid.UUID) -> str:
@@ -422,7 +416,7 @@ async def signer_name(db: AsyncSession, user_id: uuid.UUID) -> str:
 
 
 async def file_name(db: AsyncSession, user_id: uuid.UUID) -> str:
-    name = re.sub(r"[^\w .'-]+", "", _name(await _profile(db, user_id))).strip()[:80]
+    name = person_names.for_file(await _profile(db, user_id))
     return f"{name} - Cover letter.pdf" if name else "Cover letter.pdf"
 
 

@@ -143,7 +143,10 @@ class BotSetupOut(BaseModel):
 class DropReason(BaseModel):
     reason: str
     label: str
+    # How many the run counted, and how many of them are kept to look at
+    # (fewer past the storage cap, or once DROP_DAYS have passed).
     count: int
+    stored: int = 0
 
 
 class NeedsYou(BaseModel):

@@ -3,7 +3,8 @@
 A posting's skills the master résumé doesn't show (``match.match_resume``'s
 ``missing``) are asked as quick cards: **Have it / A little / No**. The
 answers live in ``skill_inventory``; a skill answered once is never asked
-again (on any job). Only "have" skills reach a built résumé, and only as items
+again (on any job). Only "have" skills reach a built résumé — and "A little"
+ones the user chooses to add to one résumé (spec 050 C) — and only as items
 in one of the user's own skills rows (``resume_builder``).
 
 Skills are kept by their lowercase word-list name ("kubernetes", "ci/cd").
@@ -63,6 +64,27 @@ def to_ask(missing: Sequence[str], answered: Iterable[str]) -> list[str]:
 def have(rows: Iterable[SkillInventory]) -> list[str]:
     """The skills the user said they have."""
     return [r.skill for r in rows if r.level == "have"]
+
+
+def for_resume(rows: Iterable[SkillInventory], chosen: Iterable[str]) -> list[str]:
+    """The skills one résumé may add (spec 050 C): the ones the user has,
+    plus "A little" ones they chose to add to it. Never a "No"."""
+    rows = list(rows)
+    picked = {" ".join((c or "").lower().split()) for c in chosen}
+    some = [r.skill for r in rows if r.level == "some" and r.skill in picked]
+    return have(rows) + some
+
+
+def answered(
+    missing: Sequence[str], rows: Iterable[SkillInventory]
+) -> list[tuple[str, str]]:
+    """(skill, level) of the posting's missing skills already answered "A
+    little" or "No", in its order: not asked again, so shown with the answer
+    (spec 050 C)."""
+    level = {r.skill: r.level for r in rows}
+    return [
+        (k, level[k.lower()]) for k in missing if level.get(k.lower()) in ("some", "no")
+    ]
 
 
 # --------------------------------------------------------------------------- #

@@ -96,6 +96,7 @@ from app.services.scout_rules import (
     Criteria,
     Drop,
     Keep,
+    Score,
     decide_posting,
     decide_row,
     score,
@@ -103,7 +104,9 @@ from app.services.scout_rules import (
 from app.services.scout_rules import titles as titles_mod
 from app.services.scout_rules.facts import REASONS
 from app.services.scout_rules.posted import days_ago
+from app.services.scout_rules.score import SCORE_VERSION
 from app.services.scout_rules.text import fold
+from app.services.scout_rules.years import read_years
 from app.services.scout_tracks import get_track
 
 logger = logging.getLogger(__name__)
@@ -126,8 +129,10 @@ DROP_LABELS = {
     IN_MY_JOBS: "Already in My Jobs",
     SEEN_BEFORE: "Found before",
 }
-# Drops stored per run; past it they're only counted.
+# Drops stored per run, and per reason (one flood of a reason never crowds
+# out the others); past them they're only counted.
 MAX_DROPS = 1500
+MAX_DROPS_PER_REASON = 300
 # Postings opened per source per run (feeds that list rows only).
 OPEN_PER_SOURCE = 25
 # Titles a run searches (APIs and the boards).
@@ -527,6 +532,7 @@ class Ctx:
     urls: set[str] = field(default_factory=set)
     jobs: set[tuple[str, str, str]] = field(default_factory=set)
     drops: int = 0
+    drops_by: dict[str, int] = field(default_factory=dict)
 
     @property
     def c(self) -> dict:
@@ -564,9 +570,17 @@ async def context(db: AsyncSession, run: ScoutRun) -> Ctx:
     ).all():
         ctx.urls.add(uk)
         ctx.jobs.add((ck, tk, place_key(where)))
-    ctx.drops = (
-        await db.scalar(select(func.count()).where(ScoutDrop.run_id == run.id)) or 0
-    )
+    ctx.drops_by = {
+        reason: int(n)
+        for reason, n in (
+            await db.execute(
+                select(ScoutDrop.reason, func.count())
+                .where(ScoutDrop.run_id == run.id)
+                .group_by(ScoutDrop.reason)
+            )
+        ).all()
+    }
+    ctx.drops = sum(ctx.drops_by.values())
     return ctx
 
 
@@ -595,8 +609,10 @@ def _drop(
     dropped = dict(tally["dropped"])
     dropped[reason] = dropped.get(reason, 0) + 1
     tally["dropped"] = dropped
-    if ctx.drops < MAX_DROPS:
+    stored = reason[:20]
+    if ctx.drops < MAX_DROPS and ctx.drops_by.get(stored, 0) < MAX_DROPS_PER_REASON:
         ctx.drops += 1
+        ctx.drops_by[stored] = ctx.drops_by.get(stored, 0) + 1
         db.add(
             ScoutDrop(
                 id=uuid.uuid4(),
@@ -604,7 +620,7 @@ def _drop(
                 user_id=ctx.run.user_id,
                 source=item.source[:20],
                 stage=stage,
-                reason=reason[:20],
+                reason=stored,
                 detail=log_svc.trim({"why": why, **dict(detail or {})}),
                 title=item.title[:500],
                 company=item.company[:255],
@@ -687,6 +703,37 @@ def _posted_words(posted: Any) -> str | None:
     return "today" if n == 0 else f"{n} day{'s' if n != 1 else ''} ago"
 
 
+def rate(item: Item, ctx: Ctx) -> Score:
+    """A kept posting's score: the rules, then the small nudge from jobs the
+    user kept (049 G), never over the bar. Also used to score stored results
+    again (``rescore``)."""
+    s = score(
+        item.posting(),
+        ctx.criteria,
+        ctx.resume_text,
+        have=ctx.have,
+        bar=ctx.min_fit,
+    )
+    title_part = s.parts.get("title")
+    bump, note = title_learning.nudge(
+        ctx.c.get("learned"),
+        item.title,
+        item.company,
+        total=s.total,
+        bar=ctx.min_fit,
+        title_earned=title_part.earned if title_part else 0.0,
+    )
+    if note:
+        s = replace(s, total=s.total + bump, reasons=(note, *s.reasons))
+    return s
+
+
+def years_asked(text: str | None) -> int | None:
+    """The years a posting asks, as its score reads them."""
+    n = read_years(text).years
+    return n if isinstance(n, int) and 0 < n < 100 else None
+
+
 async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> dict:
     """The posting rules, the score and, when kept, the finding (and its
     page copy). Returns {"kept", "score", "flags"} or {"dropped", "why"}."""
@@ -706,27 +753,10 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
         )
         return {"dropped": out["reason"], "why": out["why"]}
     assert isinstance(decision, Keep)
-    s = score(
-        item.posting(),
-        ctx.criteria,
-        ctx.resume_text,
-        have=ctx.have,
-        bar=ctx.min_fit,
-    )
-    # Like jobs the user kept (049 G): a small nudge, never over the bar.
-    title_part = s.parts.get("title")
-    bump, note = title_learning.nudge(
-        ctx.c.get("learned"),
-        item.title,
-        item.company,
-        total=s.total,
-        bar=ctx.min_fit,
-        title_earned=title_part.earned if title_part else 0.0,
-    )
-    if note:
-        s = replace(s, total=s.total + bump, reasons=(note, *s.reasons))
+    s = rate(item, ctx)
     flags = [{"kind": f.kind, "text": f.text, **dict(f.detail)} for f in decision.flags]
-    years = next((f.get("asked") for f in flags if f["kind"] == "years"), None)
+    # One number for the years (050 C): the same read the score uses.
+    years = years_asked(item.text)
     key = url_key(item.url) or item.url[:500]
     good = s.total >= ctx.min_fit
     db.add(
@@ -747,10 +777,11 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
             gaps="; ".join(f["text"] for f in flags)[:600],
             outcome=PICKED if good else BELOW_BAR,
             location=item.place[:120] or None,
-            years_asked=years if isinstance(years, int) and years < 100 else None,
+            years_asked=years,
             posted=_posted_words(item.posted),
             facts_from="copy",
             score_parts=s.as_parts(),
+            score_version=SCORE_VERSION,
             flags=flags,
             created_at=_now(),
         )

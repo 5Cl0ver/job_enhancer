@@ -216,7 +216,8 @@ export interface BotRun {
   opened: number;
   kept: number;
   great: number;
-  dropped: { reason: string; label: string; count: number }[];
+  /** Per reason: how many the run counted, and how many are kept to look at. */
+  dropped: { reason: string; label: string; count: number; stored?: number }[];
   by_source: Record<string, SourceTally>;
   orders: WorkOrder[];
   needs_you: { site: string; problem: string | null; since: string | null }[];
@@ -758,20 +759,23 @@ export function undoOf(
   }
 }
 
-export interface DropGroup {
-  reason: string;
-  label: string;
-  items: Drop[];
+/** One reason a run left jobs out: how many it counted, and how many are
+ * kept to look at (fewer past the storage cap, or after 90 days). */
+export type DropReason = BotRun["dropped"][number];
+
+/** The reasons with something counted, biggest first (the server's counts). */
+export function dropGroups(reasons: DropReason[]): DropReason[] {
+  return reasons.filter((r) => r.count > 0).sort((a, b) => b.count - a.count);
 }
 
-export function groupDrops(drops: Drop[]): DropGroup[] {
-  const groups = new Map<string, DropGroup>();
-  for (const d of drops) {
-    const g = groups.get(d.reason) ?? { reason: d.reason, label: d.label, items: [] };
-    g.items.push(d);
-    groups.set(d.reason, g);
-  }
-  return [...groups.values()].sort((a, b) => b.items.length - a.items.length);
+/** Said under a reason's list when fewer are kept than were counted (050 C),
+ * so the count and the list never seem to disagree. */
+export function dropsKeptLine(g: Pick<DropReason, "count" | "stored">): string | null {
+  const stored = g.stored ?? g.count;
+  if (stored >= g.count) return null;
+  return stored
+    ? `Showing ${stored} of ${g.count}: the rest were only counted.`
+    : `${g.count} counted: they're no longer kept to look at.`;
 }
 
 // ---------------------------------------------------------------------------

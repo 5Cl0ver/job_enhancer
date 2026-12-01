@@ -3,7 +3,7 @@
  * they filtered out, site health, one-tap rule changes, offers learned from
  * skips, and the morning summary.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type {
   Bot,
@@ -112,13 +112,19 @@ export function useBotRun(runId: string | undefined) {
   });
 }
 
-export function useBotDrops(runId: string | undefined) {
-  return useQuery<{ items: Drop[]; next: number | null }>({
-    queryKey: ["bot-drops", runId],
-    queryFn: () =>
+/** How many filtered-out jobs one "Show more" loads. */
+export const DROPS_PAGE = 50;
+
+/** One reason's filtered-out jobs, a page at a time (050 C). */
+export function useBotDrops(runId: string | undefined, reason: string) {
+  return useInfiniteQuery({
+    queryKey: ["bot-drops", runId, reason],
+    queryFn: ({ pageParam }) =>
       api.get<{ items: Drop[]; next: number | null }>(
-        `/v1/bots/runs/${runId}/drops?limit=500`,
+        `/v1/bots/runs/${runId}/drops?reason=${encodeURIComponent(reason)}&limit=${DROPS_PAGE}&offset=${pageParam}`,
       ),
+    initialPageParam: 0,
+    getNextPageParam: (last: { next: number | null }) => last.next ?? undefined,
     enabled: !!runId,
   });
 }

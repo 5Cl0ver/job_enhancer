@@ -74,6 +74,10 @@ SKIPPED = "skipped"
 # Outside the search's place and radius (and not remote where remote is fine):
 # remembered so it isn't reported again, never counted toward the target.
 TOO_FAR = "too_far"
+# A bot result scored again (spec 050 C) that a run today would leave out
+# (not one of the user's titles, from a source that lists a company's every
+# job): hidden, never deleted.
+FILTERED = "filtered"
 
 # What a company's own careers page had when it was last checked.
 COMPANY_OPENINGS = "openings"
@@ -301,6 +305,10 @@ class ScoutFinding(Base):
     # notes like {"kind": "years", "asked": 8, "have": 5}. Null for Claude's.
     score_parts: Mapped[dict | None] = mapped_column(JSON)
     flags: Mapped[list | None] = mapped_column(JSON)
+    # The rule score's version it was scored under (spec 050 C,
+    # ``score.SCORE_VERSION``): open results under an older one are scored
+    # again. Null for Claude's and for results from before it.
+    score_version: Mapped[int | None] = mapped_column(SmallInteger)
     # Smart boost's second look (spec 049 J): a short note shown as the AI's,
     # and a nudge (-1..+1) to the order only. The score above never changes.
     ai_note: Mapped[str | None] = mapped_column(String(300))

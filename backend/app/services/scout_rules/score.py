@@ -23,8 +23,9 @@ place. Each part earns a share of its weight:
 
 Two caps keep "great" honest (spec 049 FR-003): a title that isn't close to
 any of the user's, or skills that could be compared and came out low,
-score below the bar however well the rest fits. Nothing to compare is no
-evidence either way: it doesn't cap.
+score below the bar however well the rest fits. An off-title job also never
+scores over ``OFF_TITLE_CAP`` (spec 050 C), so it never reads as a near miss.
+Nothing to compare is no evidence either way: it doesn't cap.
 """
 
 from __future__ import annotations
@@ -52,6 +53,12 @@ _WEIGHT_OF = {
 RELATED_FACTOR = 0.85
 # The bar a "great" result reaches when the caller doesn't say (bots' MIN_FIT).
 DEFAULT_BAR = 6
+# The most an off-title job scores, whatever the bar (spec 050 C): with a
+# high bar, "one under the bar" still read as a near miss.
+OFF_TITLE_CAP = 4
+# Bump when the score's rules change: stored bot results scored under an
+# older version are scored again (``bots.rescore``).
+SCORE_VERSION = 2
 # Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
 # A posting's skill words come from its title's best occupations, at most.
@@ -337,7 +344,10 @@ def score(
     off_title = parts["title"].weight > 0 and shares["title"][0] == 0
     low = compared and skill < MIN_SKILL_EVIDENCE
     no_skills = parts["skills"].weight > 0 and low
-    if off_title or no_skills:
+    if off_title:
+        # Another field's job reads low whatever the bar (spec 050 C).
+        total = min(total, OFF_TITLE_CAP, bar - 1)
+    if no_skills:
         total = min(total, bar - 1)
     reasons = tuple(p.why for p in parts.values() if p.why)
     return Score(max(0, min(10, total)), parts, reasons)

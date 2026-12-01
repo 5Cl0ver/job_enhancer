@@ -101,6 +101,7 @@ from app.services.scout_dedupe import (
 )
 from app.services.scout_results import band, status_of
 from app.services.scout_review import SOURCE_LABEL
+from app.services.scout_rules.years import read_years
 from app.services.scout_tracks import BROAD, SCOPED, broad_track, get_track
 
 PLAYBOOK_VERSION = "2026.11.28"
@@ -2224,10 +2225,15 @@ async def report_job(
             **await _progress(db, run),
         }
 
+    # The longest copy of the page (then the newest): every number read from
+    # it is read from the same words.
     capture = await db.scalar(
         select(ScoutCapture)
         .where(ScoutCapture.user_id == user_id, ScoutCapture.url_key == key)
-        .order_by(ScoutCapture.captured_at.desc())
+        .order_by(
+            func.length(ScoutCapture.description).desc(),
+            ScoutCapture.captured_at.desc(),
+        )
         .limit(1)
     )
     if capture is None:
@@ -2257,6 +2263,19 @@ async def report_job(
         }
 
     finding.facts_from = "copy"
+    # The page's own words win over Claude's years (spec 050 C): one number
+    # per job, the one the rules read, and the level cap uses it too.
+    asked = read_years(capture.description).years
+    if asked is not None and asked != finding.years_asked:
+        finding.years_asked = asked
+        finding.fit_score, level_note = levels_svc.cap(
+            int(fit_score),
+            int(c["min_fit"]),
+            track_c.get("levels"),
+            track_c.get("years"),
+            finding.level,
+            finding.years_asked,
+        )
     if capture.location:
         finding.location = capture.location[:120]
     finding.company = capture.company[:255]
@@ -2339,7 +2358,8 @@ def clean_facts(facts: dict | None) -> dict:
         out["level"] = level
     with contextlib.suppress(TypeError, ValueError):
         years = int(facts.get("years_asked"))
-        if 0 <= years <= 30:
+        # 0 is "not said", never "none asked" (spec 050 C).
+        if 1 <= years <= 30:
             out["years_asked"] = years
     in_area = facts.get("in_area")
     if isinstance(in_area, str):

@@ -72,6 +72,12 @@ PROJECT_CAPS = (3, 2)
 #: The newest jobs never lose all their bullets (only to the user's own off).
 KEEP_ONE_FOR = 3
 MAX_SHOWN_SKILLS = 4
+#: What to do when there are skills to add and no skills row (spec 050 C).
+NO_SKILLS_ROW = (
+    "Your résumé has no skills line, so the skills you said you have can't be "
+    "added. Add a line like “Skills: Excel, Customer service” to your master "
+    "résumé, upload it again in Me → Résumés, then build this one again."
+)
 _WORD = re.compile(r"[a-z][a-z0-9+#]*(?:[.-][a-z0-9+#]+)*")
 _ITEM_SPLIT = re.compile(r",(?![^()]*\))")
 #: How a skills row may separate its items, most common first.
@@ -152,6 +158,9 @@ class Built:
     added: list[tuple[str, str]] = field(default_factory=list)
     #: Skills the user has that this posting asks for, left out by them.
     left_out: list[tuple[str, str]] = field(default_factory=list)
+    #: The user has skills to add but the résumé has no skills row to add
+    #: them to (spec 050 C: the sheet says what to do).
+    no_skills_row: bool = False
 
     @property
     def pdf(self) -> bytes:
@@ -638,11 +647,10 @@ def build(
     reworded = _reworded(pieces, choices, plain(full), posting, title, company, notes)
     texts.update(reworded)
     added, left_out = _add_have(final, on, texts, hits, before, posting, have, choices)
+    no_skills_row = added is None
     if added is None:
         added = []
-        notes.append(
-            "Add a skills row to your résumé to list the skills you said you have."
-        )
+        notes.append(NO_SKILLS_ROW)
 
     # The page budget: drop the lowest-ranked free bullets until it fits.
     def carriers(h: str) -> bool:
@@ -782,6 +790,7 @@ def build(
         notes=notes,
         added=added,
         left_out=left_out,
+        no_skills_row=no_skills_row,
     )
 
 
