@@ -6,6 +6,7 @@ Every test talks to a fake HTTP transport: nothing ever reaches NVIDIA.
 
 import json
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -67,6 +68,13 @@ def _models(monkeypatch):
     monkeypatch.setattr(settings, "nvidia_api_key", "test")
 
 
+@pytest.fixture(autouse=True)
+def _own_sessions(engine, monkeypatch):
+    """Smart boost works in sessions of its own: here, on the test database."""
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(ai_boost, "_sessions", lambda: factory)
+
+
 @pytest.fixture
 def fake(monkeypatch):
     def make(script: dict | None = None) -> FakeNvidia:
@@ -111,7 +119,7 @@ async def _count(db, user_id, kind) -> int:
 
 async def test_off_makes_zero_calls(db_session, test_user, fake):
     f = fake()
-    assert await ai_boost.ask(db_session, test_user, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(test_user, "titles", MSGS, Titles) is None
     assert f.calls == []
     assert await _count(db_session, test_user.id, "boost_titles") == 0
 
@@ -119,13 +127,13 @@ async def test_off_makes_zero_calls(db_session, test_user, fake):
 async def test_no_key_makes_zero_calls(db_session, boosted, fake, monkeypatch):
     monkeypatch.setattr(settings, "nvidia_api_key", " ")
     f = fake()
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
     assert f.calls == []
 
 
 async def test_on_answers_and_spends_one(db_session, boosted, fake):
     f = fake()
-    out = await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
+    out = await ai_boost.ask(boosted, "titles", MSGS, Titles)
     assert out == Titles(titles=["Charge Nurse", "Clinic Nurse"])
     assert f.models == [M1]
     assert await _count(db_session, boosted.id, "boost_titles") == 1
@@ -143,7 +151,7 @@ async def test_on_answers_and_spends_one(db_session, boosted, fake):
 )
 async def test_falls_to_the_next_model(db_session, boosted, fake, first):
     f = fake({M1: first})
-    out = await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
+    out = await ai_boost.ask(boosted, "titles", MSGS, Titles)
     assert out is not None
     assert f.models == [M1, M2]
 
@@ -153,7 +161,7 @@ async def test_stops_on_key_or_rate_limit_and_refunds(
     db_session, boosted, fake, status
 ):
     f = fake({M1: ("", status)})
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
     assert f.models == [M1]
     assert await _count(db_session, boosted.id, "boost_titles") == 0
     assert await _count(db_session, None, allowance.BOOST_APP) == 0
@@ -161,7 +169,7 @@ async def test_stops_on_key_or_rate_limit_and_refunds(
 
 async def test_all_fail_is_none_and_refunded(db_session, boosted, fake):
     f = fake({M1: ("", 500), M2: ("", 410)})
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
     assert f.models == [M1, M2]
     assert await _count(db_session, boosted.id, "boost_titles") == 0
 
@@ -169,7 +177,7 @@ async def test_all_fail_is_none_and_refunded(db_session, boosted, fake):
 async def test_a_timeout_is_not_refunded(db_session, boosted, fake):
     # The provider may still have done (and charged) a timed-out call.
     fake({M1: httpx.ReadTimeout("slow"), M2: httpx.ReadTimeout("slow")})
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
     assert await _count(db_session, boosted.id, "boost_titles") == 1
 
 
@@ -179,7 +187,7 @@ async def test_retired_model_is_skipped(db_session, boosted, fake):
     )
     await db_session.commit()
     f = fake()
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles)
     assert f.models == [M2]
 
 
@@ -234,7 +242,7 @@ def test_clean_json_parses(text):
 
 async def test_junk_from_every_model_is_none(db_session, boosted, fake):
     fake({M1: ("Nurse, Charge Nurse", 200), M2: ("<b>no</b>", 200)})
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
     assert await _count(db_session, boosted.id, "boost_titles") == 0
 
 
@@ -248,12 +256,12 @@ async def test_personal_cap_stops_before_any_call(db_session, boosted, fake):
     f = fake()
     for i in range(2):
         msgs = [{"role": "user", "content": f"Résumé {i}"}]
-        assert await ai_boost.ask(db_session, boosted, "titles", msgs, Titles)
+        assert await ai_boost.ask(boosted, "titles", msgs, Titles)
     msgs = [{"role": "user", "content": "Résumé 3"}]
-    assert await ai_boost.ask(db_session, boosted, "titles", msgs, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", msgs, Titles) is None
     assert len(f.calls) == 2
     # Another helper has its own day.
-    assert await ai_boost.ask(db_session, boosted, "answer", msgs, Titles)
+    assert await ai_boost.ask(boosted, "answer", msgs, Titles)
 
 
 async def test_owner_passes_own_cap_but_not_app_budget(db_session, admin_user, fake):
@@ -263,8 +271,8 @@ async def test_owner_passes_own_cap_but_not_app_budget(db_session, admin_user, f
     fake()
     one = [{"role": "user", "content": "one"}]
     two = [{"role": "user", "content": "two"}]
-    assert await ai_boost.ask(db_session, admin_user, "titles", one, Titles)
-    assert await ai_boost.ask(db_session, admin_user, "titles", two, Titles) is None
+    assert await ai_boost.ask(admin_user, "titles", one, Titles)
+    assert await ai_boost.ask(admin_user, "titles", two, Titles) is None
 
 
 async def test_app_budget_full_spends_nothing_of_the_person(db_session, boosted, fake):
@@ -273,9 +281,9 @@ async def test_app_budget_full_spends_nothing_of_the_person(db_session, boosted,
     await db_session.commit()
     await allowance.save_limits(db_session, {"boost_app_day": 1})
     f = fake()
-    assert await ai_boost.ask(db_session, other, "titles", MSGS, Titles)
+    assert await ai_boost.ask(other, "titles", MSGS, Titles)
     msgs = [{"role": "user", "content": "A different résumé"}]
-    assert await ai_boost.ask(db_session, boosted, "titles", msgs, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", msgs, Titles) is None
     assert len(f.calls) == 1
     # The person's own counter was given back when the app's day was full.
     assert await _count(db_session, boosted.id, "boost_titles") == 0
@@ -311,8 +319,8 @@ async def test_owner_can_set_boost_limits(admin_client):
 
 async def test_cache_hit_costs_nothing(db_session, boosted, fake):
     f = fake()
-    first = await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
-    again = await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
+    first = await ai_boost.ask(boosted, "titles", MSGS, Titles)
+    again = await ai_boost.ask(boosted, "titles", MSGS, Titles)
     assert first == again
     assert len(f.calls) == 1
     assert await _count(db_session, boosted.id, "boost_titles") == 1
@@ -323,13 +331,13 @@ async def test_cache_hit_costs_nothing(db_session, boosted, fake):
 
 async def test_cache_is_per_helper_and_expires(db_session, boosted, fake):
     f = fake()
-    await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
-    await ai_boost.ask(db_session, boosted, "look", MSGS, Titles)
+    await ai_boost.ask(boosted, "titles", MSGS, Titles)
+    await ai_boost.ask(boosted, "look", MSGS, Titles)
     assert len(f.calls) == 2
     row = await db_session.scalar(select(AiCache).where(AiCache.helper == "titles"))
     row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
     await db_session.commit()
-    await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles)
+    await ai_boost.ask(boosted, "titles", MSGS, Titles)
     assert len(f.calls) == 3
 
 
@@ -354,6 +362,60 @@ async def test_purge_cache(engine, db_session):
 # --------------------------------------------------------------------------- #
 # Privacy
 # --------------------------------------------------------------------------- #
+
+
+@pytest.mark.parametrize(
+    ("sample", "gone"),
+    [
+        ("Call +44 20 7946 0958 after 5", "7946"),
+        ("Mobil: +49 30 12345678", "12345678"),
+        ("Tel +1 (555) 010-2233", "010-2233"),
+        ("SSN 123-45-6789", "45-6789"),
+        ("DOB 04/12/1990", "1990"),
+        ("D.O.B.: 1990-12-04", "1990"),
+        ("born 4 Dec 1990 in a small town", "1990"),
+        ("Date of birth: December 4, 1990", "1990"),
+        ("lives at 123 main street, apt 4", "main street"),
+        ("123 Main St. Suite 200", "main st"),
+        ("12 rue de la Paix, Paris", "rue de la"),
+        ("Hauptstrasse 5, Berlin", "hauptstrasse"),
+        ("Lindenstraße 12a", "lindenstraße"),
+        ("calle Mayor 10, Madrid", "mayor"),
+        ("Via Roma 12, Milano", "roma"),
+        ("9 Quarry Hill Way", "quarry"),
+        ("linkedin.com/in/jo-ng", "jo-ng"),
+        ("see github.com/jo-ng-dev for code", "jo-ng-dev"),
+        ("gitlab.com/jng", "jng"),
+        ("www.linkedin.com/in/someone-else", "someone-else"),
+        ("Ng, Jo — nurse", "ng,"),
+        ("Jo led the night shift", "jo "),
+        ("Written by NG.", "ng."),
+    ],
+)
+def test_strip_pii_samples(sample, gone):
+    out = ai_boost.strip_pii(sample, ["Jo Ng"])
+    assert gone.lower() not in out.lower(), out
+
+
+@pytest.mark.parametrize(
+    "kept",
+    [
+        "Charge nurse 2019–2021",
+        "Charge nurse 2019-2021",
+        "ICU 2018 - 2022",
+        "Pay $55,000 to $66,000 a year",
+        "5 years in a 30-bed unit",
+        "Managed 3 teams along the way",
+        "Cut costs 15% in 2020",
+        "Jan 2019 – Mar 2021",
+        "Joined the Ngong project team",  # names only as whole words
+        "https://careers.example.com/jobs/123",
+        "Took 200 calls a day via phone",
+        "Level 2 trauma center, 12 beds",
+    ],
+)
+def test_strip_pii_keeps_work_facts(kept):
+    assert ai_boost.strip_pii(kept, ["Jo Ng"]) == kept
 
 
 def test_strip_pii():
@@ -411,7 +473,7 @@ async def test_nothing_personal_is_sent(db_session, boosted, fake):
             ),
         }
     ]
-    assert await ai_boost.ask(db_session, boosted, "titles", msgs, Titles)
+    assert await ai_boost.ask(boosted, "titles", msgs, Titles)
     sent = json.dumps(f.calls[0]).lower()
     for gone in ("rowan", "tillbury", "rowan.t@", "201-7788", "quarry", "rt-portfolio"):
         assert gone not in sent, gone
@@ -422,7 +484,7 @@ async def test_logs_carry_no_text(db_session, boosted, fake, caplog):
     fake({M1: ("Charge Nurse", 200)})
     caplog.set_level("DEBUG", logger="app.services.ai_boost")
     msgs = [{"role": "user", "content": "Secret résumé words about ICU nights"}]
-    await ai_boost.ask(db_session, boosted, "titles", msgs, Titles)
+    await ai_boost.ask(boosted, "titles", msgs, Titles)
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "ICU" not in logged and "Charge Nurse" not in logged
     assert "titles" in logged
@@ -435,7 +497,51 @@ async def test_any_failure_is_silent(db_session, boosted, fake, monkeypatch):
         raise RuntimeError("database went away")
 
     monkeypatch.setattr(allowance, "boost_take", broken)
-    assert await ai_boost.ask(db_session, boosted, "titles", MSGS, Titles) is None
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
+
+
+@pytest.mark.parametrize("how", ["broken", "junk", "ok"])
+async def test_callers_session_is_never_touched(
+    db_session, boosted, fake, monkeypatch, how
+):
+    """A suggestion never commits or rolls back the caller's unsaved work."""
+    from app.models.collection import Collection
+
+    if how == "broken":
+
+        async def broken(*_a, **_k):
+            raise RuntimeError("database went away")
+
+        monkeypatch.setattr(allowance, "boost_take", broken)
+    fake({M1: ("junk", 200), M2: ("junk", 200)} if how == "junk" else {})
+    pending = Collection(user_id=boosted.id, name="Unsaved folder")
+    db_session.add(pending)
+    commits, rollbacks = [], []
+    monkeypatch.setattr(db_session, "commit", lambda: commits.append(1))
+    monkeypatch.setattr(db_session, "rollback", lambda: rollbacks.append(1))
+
+    await ai_boost.ask(boosted, "titles", MSGS, Titles)
+
+    assert commits == [] and rollbacks == []
+    assert pending in db_session.new
+    monkeypatch.undo()
+    await db_session.commit()
+    assert await db_session.scalar(
+        select(Collection.id).where(Collection.name == "Unsaved folder")
+    )
+
+
+async def test_switch_read_fresh_from_the_database(db_session, boosted, fake):
+    """Off in the database stops a call even from a stale copy that says on."""
+    f = fake()
+    other = async_sessionmaker(bind=db_session.bind, expire_on_commit=False)
+    async with other() as s:
+        row = await s.get(type(boosted), boosted.id)
+        row.smart_boost = False
+        await s.commit()
+    assert boosted.smart_boost is True  # the caller's copy is stale
+    assert await ai_boost.ask(boosted, "titles", MSGS, Titles) is None
+    assert f.calls == []
 
 
 # --------------------------------------------------------------------------- #
@@ -503,13 +609,13 @@ async def test_turning_on_records_consent_and_off_stops_calls(
     assert r.status_code == 200
     assert r.json()["on"] is True and r.json()["consented_at"]
     f = fake()
-    assert await ai_boost.ask(db_session, test_user, "titles", MSGS, Titles)
+    assert await ai_boost.ask(test_user, "titles", MSGS, Titles)
     assert (await client.get("/v1/me/smart-boost")).json()["caps_left"]["titles"] == 4
 
     r = await client.patch("/v1/me/smart-boost", json={"on": False})
     assert r.json() == {**r.json(), "on": False, "consented_at": None}
     msgs = [{"role": "user", "content": "new"}]
-    assert await ai_boost.ask(db_session, test_user, "titles", msgs, Titles) is None
+    assert await ai_boost.ask(test_user, "titles", msgs, Titles) is None
     assert len(f.calls) == 1
 
 
@@ -522,3 +628,79 @@ async def test_switch_rejects_non_bool(client):
 
 async def test_switch_needs_sign_in(anon_client):
     assert (await anon_client.get("/v1/me/smart-boost")).status_code in (401, 403)
+
+
+# --------------------------------------------------------------------------- #
+# The AI writing paths use the same list and fallback (ai_service)
+# --------------------------------------------------------------------------- #
+
+
+class _FakeChat:
+    def __init__(self, model: str, script: dict, asked: list):
+        self.model, self.script, self.asked = model, script, asked
+
+    async def ainvoke(self, _messages):
+        self.asked.append(self.model)
+        answer = self.script.get(self.model, "Dear team,")
+        if isinstance(answer, Exception):
+            raise answer
+        return SimpleNamespace(content=answer)
+
+
+@pytest.fixture
+def chat(monkeypatch):
+    from app.services import ai_service
+
+    def make(script: dict) -> list:
+        asked: list = []
+        monkeypatch.setattr(
+            ai_service, "_get_client", lambda m: _FakeChat(m, script, asked)
+        )
+        return asked
+
+    return make
+
+
+async def test_writing_falls_to_next_model_when_retired(chat, monkeypatch):
+    from app.services import ai_service
+
+    # A retired id set as NVIDIA_MODEL goes first, and hands over.
+    monkeypatch.setattr(settings, "nvidia_model", "old/retired-model")
+    asked = chat({"old/retired-model": Exception("[410] Gone: end of life")})
+    content, model, _ms = await ai_service.generate_cover_letter("cv", "job")
+    assert asked == ["old/retired-model", M1]
+    assert (content, model) == ("Dear team,", M1)
+
+
+async def test_writing_skips_models_the_check_found_retired(db_session, chat):
+    from app.services import ai_service
+
+    db_session.add(
+        allowance.AppSetting(key=ai_boost.HEALTH_KEY, value={M1: {"state": "eol"}})
+    )
+    await db_session.commit()
+    asked = chat({})
+    content, _ms = await ai_service._invoke("system", "user")
+    assert asked == [M2] and content == "Dear team,"
+
+
+async def test_writing_rate_limit_does_not_fall_through(chat):
+    from fastapi import HTTPException
+
+    from app.services import ai_service
+
+    asked = chat({M1: Exception("429 Too Many Requests")})
+    with pytest.raises(HTTPException) as err:
+        await ai_service._invoke("system", "user")
+    assert err.value.status_code == 429 and asked == [M1]
+
+
+async def test_writing_last_model_failing_is_503(chat):
+    from fastapi import HTTPException
+
+    from app.services import ai_service
+
+    asked = chat({M1: Exception("[503] busy"), M2: Exception("[404] Not Found")})
+    with pytest.raises(HTTPException) as err:
+        await ai_service._invoke("system", "user")
+    assert err.value.status_code == 503 and asked == [M1, M2]

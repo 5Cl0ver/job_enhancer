@@ -33,8 +33,8 @@ import logging
 import re
 import time
 from collections.abc import Iterable, Sequence
-from contextlib import suppress
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any, TypeVar
 
 import httpx
@@ -75,42 +75,90 @@ _transport: httpx.AsyncBaseTransport | None = None
 # --------------------------------------------------------------------------- #
 
 _EMAIL = re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+# US Social Security numbers.
+_SSN = re.compile(r"(?<![\w-])\d{3}-\d{2}-\d{4}(?![\w-])")
+_MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATE = (
+    r"(?:\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}"
+    r"|\d{4}-\d{1,2}-\d{1,2}"
+    r"|\d{1,2}(?:st|nd|rd|th)?\s+" + _MONTHS + r",?\s+\d{4}"
+    r"|" + _MONTHS + r"\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4})"
+)
+# A birth date only when it's said to be one ("DOB 04/12/1990", "born 4
+# Dec 1990"): work dates ("Jan 2019 – Mar 2021") stay.
+_BIRTH = re.compile(
+    r"\b(?:d\.?o\.?b\.?|date\s+of\s+birth|birth\s*date|birthday|born(?:\s+on)?)"
+    r"\s*[:\-]?\s*" + _DATE,
+    re.I,
+)
+# International: a leading + and 8 to 15 digits in groups.
+_PHONE_INTL = re.compile(r"(?<![\w+])\+\d{1,3}(?:[\s.\-]?\(?\d{1,5}\)?){1,6}(?!\w)")
+# US style: (555) 123-4567, 555.123.4567, 555-123-4567.
 _PHONE = re.compile(
-    r"(?<![\w$])(?:\+?\d{1,3}[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)"
+    r"(?<![\w$])(?:1[\s.-]?)?(?:\(\d{3}\)|\d{3})[\s.-]?\d{3}[\s.-]?\d{4}(?!\w)"
 )
+# "123 Main Street" in any case. Types that are also everyday words (way,
+# place, court, circle, square, terrace) only after capitalized words, so
+# "3 teams along the way" stays.
 _STREET_TYPES = (
-    "street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|court|ct|"
-    "way|place|pl|terrace|ter|circle|cir|highway|hwy|parkway|pkwy|square|sq"
+    r"street|st|avenue|ave|road|rd|boulevard|blvd|lane|ln|drive|dr|"
+    r"highway|hwy|parkway|pkwy"
 )
+_UNIT = r"(?:,?\s*(?i:apt|apartment|suite|ste|unit|#)\.?\s*[\w-]+)?"
 _STREET = re.compile(
-    r"\b\d{1,6}\s+(?:[A-Z][\w.'-]*\s+){1,4}(?i:" + _STREET_TYPES + r")\b\.?"
-    r"(?:,?\s*(?i:apt|apartment|suite|ste|unit|#)\.?\s*[\w-]+)?"
+    r"\b\d{1,6}[a-z]?\s+(?:[a-z][\w.'-]*\s+){1,4}(?:" + _STREET_TYPES + r")\b\.?",
+    re.I,
+)
+_STREET_PROPER = re.compile(
+    r"\b\d{1,6}[a-z]?\s+(?:[A-Z][\w.'-]*\s+){1,4}"
+    r"(?i:way|place|pl|court|ct|circle|cir|terrace|ter|square|sq)\b\.?"
+)
+_STREET_UNIT = re.compile(r"\[address\]" + _UNIT)
+# Number first, then the street word: "12 rue de la Paix", "4 calle Mayor".
+_STREET_FIRST = re.compile(
+    r"\b\d{1,5}[a-z]?,?\s+(?:(?i:rue|avenue|av|bd|boulevard|calle|avenida|carrer|"
+    r"rua|chemin|plaza|rambla)|Via|Viale|Piazza|Corso)\b\.?(?:\s+[^\s,;\n]+){1,4}"
+)
+# Street word, then the number: "Hauptstrasse 5", "Via Roma 12", "calle Mayor 10".
+_STREET_LAST = re.compile(
+    r"\b[\wäöüß-]*(?i:straße|strasse|str\.|gasse|weg|allee|platz|damm)\s+"
+    r"\d{1,5}[a-z]?\b"
+    r"|\b(?:(?i:calle|avenida|carrer|rua|rue|chemin|rambla)|Via|Viale|Piazza|Corso)"
+    r"(?:\s+[^\s,;\n\d]+){1,4}\s+\d{1,5}[a-z]?\b"
 )
 _PO_BOX = re.compile(r"\bP\.?\s?O\.?\s+Box\s+\d+\b", re.I)
 _LINK = re.compile(r"(?:https?://|www\.)[^\s<>()\"']+", re.I)
-# Profile sites: a link to one is a link to the person.
-_PERSONAL_HOSTS = re.compile(
+# Profile sites: a link to one is a link to the person, with or without
+# https:// ("linkedin.com/in/jo-ng").
+_PERSONAL_SITES = (
     r"linkedin\.com|github\.com|gitlab\.com|behance\.net|dribbble\.com|"
-    r"medium\.com/@|twitter\.com|x\.com/|facebook\.com|instagram\.com",
-    re.I,
+    r"medium\.com/@|twitter\.com|x\.com/|facebook\.com|instagram\.com|"
+    r"github\.io|bitbucket\.org"
+)
+_PERSONAL_HOSTS = re.compile(_PERSONAL_SITES, re.I)
+_BARE_PROFILE = re.compile(
+    r"(?<![\w.])(?:[\w-]+\.)?(?:" + _PERSONAL_SITES + r")[^\s<>()\"',;]*", re.I
 )
 
 
 def _name_parts(names: Iterable[str]) -> list[str]:
+    """Each name whole and each part of 2+ letters ("Ng, Jo" → Ng, Jo)."""
     parts: set[str] = set()
     for name in names:
         name = (name or "").strip()
         if not name:
             continue
         parts.add(name)
-        parts.update(p for p in re.split(r"[\s,]+", name) if len(p) >= 3)
+        parts.update(p for p in re.split(r"[\s,.]+", name) if len(p) >= 2)
     return sorted(parts, key=len, reverse=True)
 
 
 def strip_pii(text: str, names: Iterable[str] = (), private: Iterable[str] = ()) -> str:
-    """``text`` with no email, phone, street address, profile link or link
-    naming the person, the person's ``names`` (whole and each part) and any
-    other ``private`` strings (their own address lines, links)."""
+    """``text`` without the person: no email, phone (US or international),
+    Social Security number, birth date, street address (US or abroad, any
+    case), profile link or link naming them, their ``names`` (whole and each
+    part, as whole words) and any other ``private`` strings (their own
+    address lines, links). Years, pay and counts stay."""
     out = text or ""
     values: set[str] = set()
     for p in private:
@@ -122,28 +170,38 @@ def strip_pii(text: str, names: Iterable[str] = (), private: Iterable[str] = ())
     for value in sorted((v for v in values if len(v) >= 4), key=len, reverse=True):
         out = re.sub(re.escape(value), "[private]", out, flags=re.I)
     parts = _name_parts(names)
-    lowered = [p.lower() for p in parts]
+    # In a link, only a name long enough not to be part of another word.
+    in_links = [re.sub(r"[\s,.]+", "", p).lower() for p in parts if len(p) >= 4]
 
     def link(m: re.Match) -> str:
         url = m.group(0)
         low = url.lower()
-        if _PERSONAL_HOSTS.search(low) or any(
-            re.sub(r"\s+", "", p) in low for p in lowered
-        ):
+        if _PERSONAL_HOSTS.search(low) or any(p in low for p in in_links):
             return "[link]"
         return url
 
     out = _LINK.sub(link, out)
+    out = _BARE_PROFILE.sub("[link]", out)
     out = _EMAIL.sub("[email]", out)
+    out = _SSN.sub("[id]", out)
+    out = _BIRTH.sub("[birth date]", out)
     out = _PO_BOX.sub("[address]", out)
-    out = _STREET.sub("[address]", out)
+    for street in (_STREET_FIRST, _STREET_LAST, _STREET_PROPER, _STREET):
+        out = street.sub("[address]", out)
+    out = _STREET_UNIT.sub("[address]", out)
+    out = _PHONE_INTL.sub(_intl_phone, out)
     out = _PHONE.sub("[phone]", out)
     for part in parts:
         out = re.sub(rf"(?<!\w){re.escape(part)}(?!\w)", "[name]", out, flags=re.I)
     return out
 
 
-async def _personal(db: AsyncSession, user: User) -> tuple[list[str], list[str]]:
+def _intl_phone(m: re.Match) -> str:
+    digits = sum(c.isdigit() for c in m.group(0))
+    return "[phone]" if 8 <= digits <= 15 else m.group(0)
+
+
+async def _personal(db: AsyncSession, user: Any) -> tuple[list[str], list[str]]:
     """The person's names, and their other private strings (email, phone,
     address lines, links), from the account and the application profile."""
     names = [user.name or ""]
@@ -330,8 +388,17 @@ def is_on(user: User) -> bool:
     return bool(user.smart_boost) and bool(settings.nvidia_api_key.strip())
 
 
+def _sessions() -> async_sessionmaker[AsyncSession]:
+    """Smart boost's own short sessions: its counters, cache and refunds
+    commit there, never in the caller's session (whose unsaved work must
+    not be committed or rolled back by a suggestion). Tests point it at
+    their own database."""
+    from app.database import AsyncSessionLocal
+
+    return AsyncSessionLocal
+
+
 async def ask(
-    db: AsyncSession,
     user: User,
     helper: str,
     messages: Sequence[dict],
@@ -342,51 +409,56 @@ async def ask(
     """Ask one helper. ``messages`` are chat messages ({role, content}); the
     reply must match ``schema``. Returns the validated answer, or None when
     off, over a cap, every model failed or the reply was junk. Never
-    raises (an unknown ``helper`` is a programming error and does)."""
+    raises (an unknown ``helper`` is a programming error and does). Works
+    in its own database session: the caller's session is never touched."""
     kind = HELPERS[helper]
     if not is_on(user):
         return None
-    user_id = user.id
+    # Read now: the caller's object is never loaded again from here.
+    me = SimpleNamespace(id=user.id, role=user.role, name=user.name, email=user.email)
     started = time.monotonic()
     try:
-        names, private = await _personal(db, user)
-        clean = [
-            {
-                "role": str(m.get("role") or "user"),
-                "content": strip_pii(str(m.get("content") or ""), names, private),
-            }
-            for m in _with_schema(messages, schema)
-        ]
-        key = input_hash(helper, clean, schema)
-        hit = await _cached(db, helper, key)
-        if hit is not None:
-            answer = _validate(hit, schema)
-            if answer is not None:
-                logger.info("Smart boost %s: cache hit", helper)
-                return answer
-        period = await allowance.boost_take(db, user, kind)
-        if period is None:
-            logger.info("Smart boost %s: over today's cap", helper)
-            return None
-        answer, model, timed_out = await _ask_models(
-            db, helper, clean, schema, max_tokens
-        )
-        if answer is None:
-            if not timed_out:  # a timeout may still have been done and paid
-                await allowance.boost_refund(db, user_id, kind, period)
-            return None
-        await _keep(db, helper, model, key, answer.model_dump(mode="json"))
-        logger.info(
-            "Smart boost %s: model=%s ms=%d ok",
-            helper,
-            model,
-            int((time.monotonic() - started) * 1000),
-        )
-        return answer
+        async with _sessions()() as db:
+            # The switch as saved right now: off stops even a call that
+            # started from an older copy of the account.
+            if not await db.scalar(select(User.smart_boost).where(User.id == me.id)):
+                return None
+            names, private = await _personal(db, me)
+            clean = [
+                {
+                    "role": str(m.get("role") or "user"),
+                    "content": strip_pii(str(m.get("content") or ""), names, private),
+                }
+                for m in _with_schema(messages, schema)
+            ]
+            key = input_hash(helper, clean, schema)
+            hit = await _cached(db, helper, key)
+            if hit is not None:
+                answer = _validate(hit, schema)
+                if answer is not None:
+                    logger.info("Smart boost %s: cache hit", helper)
+                    return answer
+            period = await allowance.boost_take(db, me, kind)
+            if period is None:
+                logger.info("Smart boost %s: over today's cap", helper)
+                return None
+            answer, model, timed_out = await _ask_models(
+                db, helper, clean, schema, max_tokens
+            )
+            if answer is None:
+                if not timed_out:  # a timeout may still have been done and paid
+                    await allowance.boost_refund(db, me.id, kind, period)
+                return None
+            await _keep(db, helper, model, key, answer.model_dump(mode="json"))
+            logger.info(
+                "Smart boost %s: model=%s ms=%d ok",
+                helper,
+                model,
+                int((time.monotonic() - started) * 1000),
+            )
+            return answer
     except Exception:  # noqa: BLE001 — Smart boost never breaks the app
         logger.warning("Smart boost %s failed", helper, exc_info=True)
-        with suppress(Exception):
-            await db.rollback()
         return None
 
 
@@ -404,6 +476,18 @@ async def models_to_try(db: AsyncSession) -> list[str]:
     health = await model_health(db)
     alive = [m for m in models if (health.get(m) or {}).get("state") != EOL]
     return alive or models
+
+
+async def models_in_order() -> list[str]:
+    """``models_to_try`` from a session of its own, for the AI writing paths
+    (ai_service). Falls back to the configured list if the database can't
+    say."""
+    try:
+        async with _sessions()() as db:
+            return await models_to_try(db)
+    except Exception:  # noqa: BLE001 — never stop an AI call over this
+        logger.warning("Couldn't read the AI model check; using the list")
+        return settings.nvidia_models
 
 
 async def _ask_models(

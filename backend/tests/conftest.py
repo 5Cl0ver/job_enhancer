@@ -147,3 +147,15 @@ def _no_real_database_for_server_errors(monkeypatch):
         raise RuntimeError("no real database in tests")
 
     monkeypatch.setattr(bug_reports, "_sessions", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_database_for_smart_boost(monkeypatch):
+    """Smart boost (spec 049) uses sessions of its own too: never the real
+    database in a test (test_smart_boost_049i points it at the test one)."""
+    from app.services import ai_boost
+
+    def _refuse():
+        raise RuntimeError("no real database in tests")
+
+    monkeypatch.setattr(ai_boost, "_sessions", _refuse)

@@ -1,7 +1,8 @@
 """AI service — LangChain NVIDIA NIM integration for document generation.
 
-Model: the first of settings.nvidia_models (see app/config.py — NVIDIA retires
-model ids on an EOL schedule, so this is intentionally not hard-coded here).
+Models: settings.nvidia_models in order, with the same skip-retired and
+fallback as Smart boost (ai_boost.models_in_order) — NVIDIA retires model ids
+on an EOL schedule, so a retired NVIDIA_MODEL can't break these paths.
 Smart boost's short helpers go through services/ai_boost.py instead.
 Free tier: 40 RPM. On 429, raise HTTPException(429) with Retry-After header.
 Constitution Principle III requires logging model_used and generation_ms.
@@ -21,7 +22,6 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-_MODEL_ID = (settings.nvidia_models or ["nvidia/nemotron-3.5-bolt-e4b"])[0]
 _BASE_URL = "https://integrate.api.nvidia.com/v1"
 # Hard cap so a slow/queued model can never hang document generation (and the
 # UI waiting on it). Comfortably above a normal generation, well below a hang.
@@ -132,9 +132,9 @@ def build_prompt(
     return f"{rules}\n{system}\n\n{user}"
 
 
-def _get_client() -> ChatNVIDIA:
+def _get_client(model: str) -> ChatNVIDIA:
     return ChatNVIDIA(
-        model=_MODEL_ID,
+        model=model,
         base_url=_BASE_URL,
         api_key=settings.nvidia_api_key,
         temperature=0.7,
@@ -142,48 +142,71 @@ def _get_client() -> ChatNVIDIA:
     )
 
 
-async def _invoke(system: str, user_content: str) -> tuple[str, int]:
-    """Invoke the model and return (content, generation_ms)."""
-    client = _get_client()
+# A model that can't answer now but the next may: retired (404/410) or a
+# server error. Anything else (rate limit, key) is the same for every model.
+_NEXT_MODEL = re.compile(
+    r"\b(?:404|410|500|502|503|504)\b|not found|gone|end of life|"
+    r"internal server error|bad gateway|service unavailable",
+    re.I,
+)
+
+
+async def _invoke_with_model(system: str, user_content: str) -> tuple[str, int, str]:
+    """Ask the configured models in order (the same list and fallback as
+    Smart boost: a model the daily check found retired is skipped; a retired
+    or failing one hands over to the next). Returns (content, ms, model)."""
+    from app.services import ai_boost
+
     messages = [SystemMessage(content=system), HumanMessage(content=user_content)]
-
-    start = time.monotonic()
-    try:
-        response = await asyncio.wait_for(
-            client.ainvoke(messages), timeout=_REQUEST_TIMEOUT_S
-        )
-    except TimeoutError:
-        logger.warning(
-            "NVIDIA NIM timed out after %ss (model=%s)", _REQUEST_TIMEOUT_S, _MODEL_ID
-        )
-        raise HTTPException(
-            status_code=503,
-            detail="AI generation timed out — the model is busy. Please try again.",
-        ) from None
-    except Exception as exc:
-        exc_str = str(exc).lower()
-        if "429" in exc_str or "rate limit" in exc_str:
-            logger.warning("NVIDIA NIM rate limit hit: %s", exc)
+    models = await ai_boost.models_in_order()
+    for i, model in enumerate(models):
+        last = i == len(models) - 1
+        start = time.monotonic()
+        try:
+            response = await asyncio.wait_for(
+                _get_client(model).ainvoke(messages), timeout=_REQUEST_TIMEOUT_S
+            )
+        except TimeoutError:
+            logger.warning(
+                "NVIDIA NIM timed out after %ss (model=%s)", _REQUEST_TIMEOUT_S, model
+            )
             raise HTTPException(
-                status_code=429,
-                detail="AI rate limit reached. Please try again in a minute.",
-                headers={"Retry-After": "60"},
+                status_code=503,
+                detail="AI generation timed out — the model is busy. Please try again.",
             ) from None
-        logger.error("NVIDIA NIM error: %s", exc)
-        raise HTTPException(
-            status_code=503, detail="AI service temporarily unavailable"
-        ) from None
+        except Exception as exc:
+            exc_str = str(exc).lower()
+            if "429" in exc_str or "rate limit" in exc_str:
+                logger.warning("NVIDIA NIM rate limit hit (model=%s)", model)
+                raise HTTPException(
+                    status_code=429,
+                    detail="AI rate limit reached. Please try again in a minute.",
+                    headers={"Retry-After": "60"},
+                ) from None
+            if not last and _NEXT_MODEL.search(exc_str):
+                logger.warning("NVIDIA NIM model=%s failed; trying the next", model)
+                continue
+            logger.error("NVIDIA NIM error (model=%s): %s", model, type(exc).__name__)
+            raise HTTPException(
+                status_code=503, detail="AI service temporarily unavailable"
+            ) from None
 
-    generation_ms = int((time.monotonic() - start) * 1000)
-    content = str(response.content) if response.content else ""
+        generation_ms = int((time.monotonic() - start) * 1000)
+        content = str(response.content) if response.content else ""
+        logger.info(
+            "Generated document: model=%s ms=%d chars=%d",
+            model,
+            generation_ms,
+            len(content),
+        )
+        return content, generation_ms, model
+    raise HTTPException(status_code=503, detail="AI service temporarily unavailable")
 
-    logger.info(
-        "Generated document: model=%s ms=%d chars=%d",
-        _MODEL_ID,
-        generation_ms,
-        len(content),
-    )
-    return content, generation_ms
+
+async def _invoke(system: str, user_content: str) -> tuple[str, int]:
+    """Invoke the models and return (content, generation_ms)."""
+    content, ms, _model = await _invoke_with_model(system, user_content)
+    return content, ms
 
 
 _AUTOFILL_SYSTEM = """You map a job application form's fields to a user's saved data.
@@ -368,8 +391,8 @@ async def generate_tailored_resume(
     user_content = _resume_user_content(
         resume_text, job_description, job_title, company
     )
-    content, ms = await _invoke(_RESUME_SYSTEM_PROMPT, user_content)
-    return content, _MODEL_ID, ms
+    content, ms, model = await _invoke_with_model(_RESUME_SYSTEM_PROMPT, user_content)
+    return content, model, ms
 
 
 async def generate_cover_letter(
@@ -382,8 +405,10 @@ async def generate_cover_letter(
     user_content = _cover_letter_user_content(
         resume_text, job_description, job_title, company
     )
-    content, ms = await _invoke(_COVER_LETTER_SYSTEM_PROMPT, user_content)
-    return content, _MODEL_ID, ms
+    content, ms, model = await _invoke_with_model(
+        _COVER_LETTER_SYSTEM_PROMPT, user_content
+    )
+    return content, model, ms
 
 
 _EDUCATION_SYSTEM = """You extract EVERY school from a person's resume into structured JSON.
