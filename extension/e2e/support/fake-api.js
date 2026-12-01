@@ -93,6 +93,11 @@ export async function startFakeApi() {
     bugs: [],
     bugShots: [], // {id, type, bytes}
     caught: [],
+    // Job bots (spec 046 C): the board searches handed to Job Catcher, in
+    // order; each {id, run_id, site, search_url, …limits, status}. `botOpen`
+    // decides which rows of a page to open (default: all of them).
+    botOrders: [],
+    botOpen: null,
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -471,7 +476,54 @@ export async function startFakeApi() {
       state.caught.push(b);
       return { status: 202, body: { kept: true } };
     },
+    // ---- Job bots' work orders (spec 046 C), as the server answers them ----
+    "GET /v1/bots/work": () => {
+      const order = state.botOrders.find((o) => o.status === "queued" || o.status === "working");
+      if (!order) return { body: { order: null } };
+      order.status = "working";
+      const { status: _s, ...out } = order;
+      return { body: { order: { ...out, read: ["rows", "postings"], status: "working" } } };
+    },
+    "POST /v1/bots/work/:id/rows": (b, req) => {
+      const order = botOrder(req);
+      if (!order) return { status: 409, body: { detail: "This search is over" } };
+      const all = (b?.rows || []).map((_, i) => i);
+      const open = state.botOpen ? state.botOpen(b, order) : all;
+      return { body: { open, dropped: all.filter((i) => !open.includes(i)).map((i) => ({ i, reason: "too_senior", why: "Too senior" })) } };
+    },
+    "POST /v1/bots/work/:id/posting": (_b, req) =>
+      botOrder(req) ? { body: { kept: true, score: 7, flags: [] } } : { status: 409, body: { detail: "This search is over" } },
+    "POST /v1/bots/work/:id/problem": (b, req) => {
+      const order = botOrder(req);
+      if (!order) return { status: 409, body: { detail: "This search is over" } };
+      if (b?.kind === "check") {
+        for (const o of state.botOrders) if (o.run_id === order.run_id && o.site === order.site && ["queued", "working"].includes(o.status)) o.status = "waiting";
+      } else order.status = "done";
+      return { body: { site: order.site, status: b?.kind, message: "" } };
+    },
+    "POST /v1/bots/work/:id/done": (_b, req) => {
+      const order = botOrder(req);
+      if (!order) return { status: 409, body: { detail: "This search is over" } };
+      order.status = "done";
+      return { body: { done: true, run_finished: !state.botOrders.some((o) => o.status !== "done") } };
+    },
+    "POST /v1/bots/runs/:id/stop": (_b, req) => {
+      const runId = req.url.split("/")[4];
+      for (const o of state.botOrders) if (o.run_id === runId && o.status !== "done") o.status = "stopped";
+      return { body: { id: runId, status: "stopped" } };
+    },
+    "POST /v1/bots/health/:site/continue": (_b, req) => {
+      const site = req.url.split("/")[4];
+      for (const o of state.botOrders) if (o.site === site && o.status === "waiting") o.status = "queued";
+      return { body: { site, status: "ok" } };
+    },
   };
+  // The order a work-order report is about, while it can still be reported on.
+  function botOrder(req) {
+    const id = decodeURIComponent((req.url || "").split("/")[4] || "");
+    const order = state.botOrders.find((o) => o.id === id);
+    return order && ["queued", "working"].includes(order.status) ? order : null;
+  }
 
   const server = createServer(async (req, res) => {
     const path = (req.url || "/").split("?")[0];
@@ -482,6 +534,10 @@ export async function startFakeApi() {
     const apply = key.match(/^POST \/v1\/apply\/(requests|runs)\/[^/]+\/(claim|photo|result|event|live|step-report|stop)$/);
     if (apply) key = `POST /v1/apply/${apply[1]}/:id/${apply[2]}`;
     if (/^POST \/v1\/admin\/bugs\/[^/]+\/shots$/.test(key)) key = "POST /v1/admin/bugs/:id/shots";
+    const botWork = key.match(/^POST \/v1\/bots\/work\/[^/]+\/(rows|posting|problem|done)$/);
+    if (botWork) key = `POST /v1/bots/work/:id/${botWork[1]}`;
+    if (/^POST \/v1\/bots\/runs\/[^/]+\/stop$/.test(key)) key = "POST /v1/bots/runs/:id/stop";
+    if (/^POST \/v1\/bots\/health\/[^/]+\/continue$/.test(key)) key = "POST /v1/bots/health/:site/continue";
     if (/^DELETE \/v1\/autofill\/taught\/[^/]+$/.test(key)) key = "DELETE /v1/autofill/taught/:id";
     if (/^GET \/v1\/autofill\/resumes\/[^/]+\/file$/.test(key)) key = "GET /v1/autofill/resumes/:id/file";
     if (/^GET \/v1\/autofill\/resumes\/[^/]+\/details$/.test(key)) key = "GET /v1/autofill/resumes/:id/details";

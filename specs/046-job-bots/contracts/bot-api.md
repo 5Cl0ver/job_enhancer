@@ -28,6 +28,8 @@ Job Catcher (pass or session auth) polls while Chrome is open and a bot run is a
 | POST | /v1/bots/work/{order}/rows | `{page_url, rows:[{title, company, url, place, pay, posted, level}], next_url, total}` → `{open:[i…], dropped:[{i, reason, why}]}` |
 | POST | /v1/bots/work/{order}/posting | `{url, capture}` (Job Catcher's extractJob capture) → `{kept, score, flags}` or `{dropped, why}` |
 | POST | /v1/bots/work/{order}/problem | `{kind: check|not_reading|error, site, page_shape}` → site health updated; check → needs_you |
-| POST | /v1/bots/work/{order}/done | counts read; ends the order |
+| POST | /v1/bots/work/{order}/done | counts read (`pages, rows, postings, unread`; `limit_reached: 1` when the site's daily limit stopped it); ends the order |
+
+Job Catcher's bot card also calls `POST /v1/bots/runs/{run_id}/stop` (Stop) and `POST /v1/bots/health/{site}/continue` (Continue after a check), so those two accept the pass too (046 C).
 
 The extension never decides keep/drop itself; it only reads, paces, detects checks and reports.

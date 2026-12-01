@@ -14,6 +14,7 @@ import { Write, type WriteAsk } from "@/views/Write";
 import { Settings } from "@/views/Settings";
 import { ReportProblem } from "@/views/Report";
 import { AppRunCard } from "@/views/AppRun";
+import { BotCard } from "@/views/Bot";
 
 export type View = "page" | "jobs" | "write" | "settings";
 
@@ -130,6 +131,7 @@ export function App() {
         </Button>
       </header>
       {auth.latest && <UpdateCard version={auth.version || ""} latest={auth.latest} />}
+      <BotCard />
 
       {/* Every view stays mounted and is only hidden, so work in progress (a
           letter just written, a job being checked) survives switching views. */}

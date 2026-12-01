@@ -1,0 +1,42 @@
+<!doctype html>
+<!-- Lab posting (spec 046 C e2e): ?job=1|2|3 picks the invented job. A job
+     page with its JobPosting data and an Apply form the bot must never touch. -->
+<html lang="en">
+  <head>
+    <title>Job posting</title>
+    <script>
+      const JOBS = {
+        1: ["Help Desk Analyst", "Quillfeather Supply", "Harborview"],
+        2: ["Senior IT Director", "Brightwater Mills", "Fernwick"],
+        3: ["Desktop Support Technician", "Larkspur Dental Group", "Fernwick"],
+      };
+      const [title, company, city] = JOBS[new URLSearchParams(location.search).get("job")] || JOBS[1];
+      const text = `Keep the ${company} team's laptops, printers and accounts running. Answer tickets, set up new starters and write short how-to notes. Two years of help desk work is plenty; we train on the rest.`;
+      document.title = `${title} - ${company}`;
+      const data = document.createElement("script");
+      data.type = "application/ld+json";
+      data.textContent = JSON.stringify({
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        title,
+        hiringOrganization: { "@type": "Organization", name: company },
+        jobLocation: { "@type": "Place", address: { "@type": "PostalAddress", addressLocality: city, addressRegion: "OR", addressCountry: "US" } },
+        datePosted: "2026-11-29",
+        description: `<p>${text}</p>`,
+      });
+      document.head.appendChild(data);
+      addEventListener("DOMContentLoaded", () => {
+        document.querySelector("h1").textContent = title;
+        document.querySelector(".job-description p").textContent = text;
+      });
+    </script>
+  </head>
+  <body>
+    <h1></h1>
+    <div class="job-description"><p></p></div>
+    <form action="/__submit" method="post" onsubmit="document.body.dataset.clicked = 'apply'">
+      <input name="email" />
+      <button type="submit">Apply now</button>
+    </form>
+  </body>
+</html>

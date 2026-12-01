@@ -100,7 +100,8 @@ async def start_run(
 async def stop_run(
     request: Request,
     run_id: uuid.UUID,
-    user: User = Depends(get_current_user),
+    # Job Catcher's Stop on the bot's card (046 C) too.
+    user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> BotRunOut:
     await service.stop(db, user.id, run_id)
@@ -154,7 +155,8 @@ async def site_health(
 async def continue_site(
     request: Request,
     site: str,
-    user: User = Depends(get_current_user),
+    # Job Catcher's Continue after a site check (046 C) too.
+    user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> SiteHealthOut:
     if site not in SITES:
