@@ -924,7 +924,8 @@ async def execute(
         if run is None or run.driver != DRIVER_BOT or run.status != RUN_RUNNING:
             return
         own = client is None
-        http = client or httpx.AsyncClient(follow_redirects=False)
+        # No proxy or certificate settings taken from the environment.
+        http = client or httpx.AsyncClient(follow_redirects=False, trust_env=False)
         try:
             ctx = await context(db, run)
             on = (run.criteria or {}).get("sources") or {}

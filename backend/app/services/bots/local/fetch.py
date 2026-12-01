@@ -26,6 +26,7 @@ import ipaddress
 import logging
 import re
 import socket
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from urllib.parse import SplitResult, urljoin, urlsplit, urlunsplit
 from urllib.robotparser import RobotFileParser
@@ -67,6 +68,10 @@ class Blocked(SourceError):
     def __init__(self, message: str, *, location: str | None = None):
         super().__init__(message)
         self.location = location
+
+
+class NotAllowed(Blocked):
+    """robots.txt asks bots not to open this link (a redirect's target)."""
 
 
 @dataclass(frozen=True)
@@ -153,29 +158,56 @@ def login_link(url: str) -> bool:
     return bool(_LOGIN.search(parts.path) or _LOGIN.search(parts.hostname or ""))
 
 
+def open_client() -> httpx.AsyncClient:
+    """The client company sites are read with: no proxy or certificate
+    settings from the environment, no redirects, and NO kept connections.
+    Requests go to a checked address, and connections are pooled by address:
+    a kept TLS connection made (and verified) for one site would otherwise be
+    reused for another site on the same address (shared hosting), and that
+    site's certificate never checked. Tests swap this out."""
+    return httpx.AsyncClient(
+        trust_env=False,
+        follow_redirects=False,
+        limits=httpx.Limits(max_keepalive_connections=0),
+    )
+
+
+Allow = Callable[[str], Awaitable[bool]]
+
+
 async def safe_get(
     client: httpx.AsyncClient,
     url: str,
     *,
     text_ok: bool = False,
     max_bytes: int = MAX_BYTES,
+    allow: Allow | None = None,
 ) -> Page:
     """One page from a public website (see the module's rules). A 4xx/5xx
     answer comes back as a ``Page`` with its status; anything unsafe raises
-    ``Blocked``; a network failure raises ``SourceError``."""
+    ``Blocked``; a network failure raises ``SourceError``. ``allow`` (robots
+    .txt) is asked before every redirect is followed: ``NotAllowed``."""
     try:
         return await asyncio.wait_for(
-            _get(client, url, text_ok=text_ok, max_bytes=max_bytes), TOTAL_TIMEOUT
+            _get(client, url, text_ok=text_ok, max_bytes=max_bytes, allow=allow),
+            TOTAL_TIMEOUT,
         )
     except TimeoutError as exc:
         raise SourceError("timed out", retry=True) from exc
 
 
 async def _get(
-    client: httpx.AsyncClient, url: str, *, text_ok: bool, max_bytes: int
+    client: httpx.AsyncClient,
+    url: str,
+    *,
+    text_ok: bool,
+    max_bytes: int,
+    allow: Allow | None,
 ) -> Page:
     site = site_key(url)
-    for _hop in range(MAX_REDIRECTS + 1):
+    for hop in range(MAX_REDIRECTS + 1):
+        if hop and allow is not None and not await allow(url):
+            raise NotAllowed("its robots.txt asks bots not to")
         parts = check_url(url)
         host = parts.hostname.lower().rstrip(".")
         addr = await _checked_address(host)
@@ -186,6 +218,9 @@ async def _get(
             "User-Agent": USER_AGENT,
             "Accept": "text/plain" if text_ok else "text/html,application/xhtml+xml",
             "Host": host if parts.port is None else f"{host}:{parts.port}",
+            # Never reused for another site on the same address (see
+            # ``open_client``), even on a client that keeps connections.
+            "Connection": "close",
         }
         extensions = {"sni_hostname": host} if parts.scheme == "https" else {}
         try:
@@ -294,6 +329,9 @@ class Fetcher:
         if not await self.allowed(url):
             return None
         self.pages += 1
-        got = await safe_get(self.client, url)
+        try:
+            got = await safe_get(self.client, url, allow=self.allowed)
+        except NotAllowed:
+            return None  # sent on to a page robots.txt keeps us out of
         # Sent on to a sign-in page: not read.
         return None if login_link(got.url) else got

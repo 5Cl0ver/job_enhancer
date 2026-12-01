@@ -4,9 +4,11 @@ map and search answers, careers pages and applicant systems from saved HTML
 engine step end to end. No network: DNS and every site are faked."""
 
 import json
+import ssl
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import httpcore
 import httpx
 import pytest
 from sqlalchemy import func, select
@@ -48,6 +50,36 @@ def _no_search_key(monkeypatch):
     monkeypatch.setattr(settings, "brave_search_api_key", "")
 
 
+@pytest.fixture(autouse=True)
+def _no_pacing_waits(monkeypatch):
+    """The map services' spacing waits are recorded, not slept."""
+    waits: list[float] = []
+
+    async def record(seconds: float) -> None:
+        waits.append(seconds)
+
+    monkeypatch.setattr(discover, "_sleep", record)
+    for pace in (discover.NOMINATIM_PACE, discover.OVERPASS_PACE):
+        monkeypatch.setattr(pace, "last", None)
+    return waits
+
+
+_WEBS: list = []
+_REAL_OPEN_CLIENT = fetch.open_client
+
+
+@pytest.fixture(autouse=True)
+def _site_client(monkeypatch):
+    """Company sites are read with ``fetch.open_client``: in tests, the
+    latest fake web (the same one the engine's client reads)."""
+    _WEBS.clear()
+
+    def fake() -> httpx.AsyncClient:
+        return _WEBS[-1].client() if _WEBS else _REAL_OPEN_CLIENT()
+
+    monkeypatch.setattr(fetch, "open_client", fake)
+
+
 @pytest.fixture
 def dns(monkeypatch):
     """Every name resolves to one public address unless the test says else."""
@@ -68,6 +100,7 @@ class Web:
         self.pages = pages
         self.asked: list[str] = []
         self.requests: list[httpx.Request] = []
+        _WEBS.append(self)
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         host = request.headers.get("host", request.url.host)
@@ -770,3 +803,125 @@ async def test_pick_prefers_new_then_due_rechecks(db_session, test_user):
     picked, skipped = await local_run.pick(db_session, test_user.id, cos, 2, now=now)
     assert [co.name for co, _ in picked] == ["New", "Old 1"]  # openings first
     assert skipped == {"job_site": 1, "checked_recently": 1, "over_the_limit": 1}
+
+
+# --------------------------------------------------------------------------- #
+# Review of #101: one TLS check per site, robots on redirects, pacing
+# --------------------------------------------------------------------------- #
+_OK = b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: 2\r\n\r\nok"
+
+
+class _Recorder(httpcore.AsyncMockBackend):
+    """A network that answers every connection with one page, and records
+    each TCP connection and TLS handshake (name and how it's verified)."""
+
+    def __init__(self) -> None:
+        super().__init__([_OK])
+        self.tcp: list[tuple[str, int]] = []
+        self.tls: list[tuple[str | None, bool, bool]] = []
+
+    async def connect_tcp(self, host, port, timeout=None, **kw):
+        self.tcp.append((host, port))
+        stream = await super().connect_tcp(host, port, timeout, **kw)
+        plain_start = stream.start_tls
+
+        async def start_tls(ssl_context, server_hostname=None, timeout=None):
+            self.tls.append(
+                (
+                    server_hostname,
+                    ssl_context.check_hostname,
+                    ssl_context.verify_mode == ssl.CERT_REQUIRED,
+                )
+            )
+            return await plain_start(ssl_context, server_hostname, timeout)
+
+        stream.start_tls = start_tls
+        return stream
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("which", ["site client", "a pooling client"])
+async def test_two_sites_on_one_address_each_get_their_own_tls(dns, which):
+    """Shared hosting: two sites, one address. Each must get its own TLS
+    handshake, verified for its own name (no connection reused)."""
+    backend = _Recorder()
+    if which == "site client":
+        client = _REAL_OPEN_CLIENT()
+        assert client.trust_env is False
+    else:  # even a client that keeps connections: "Connection: close"
+        client = httpx.AsyncClient()
+    async with client:
+        client._transport._pool._network_backend = backend
+        for host in ("quillfeather.example", "copperkettle.example"):
+            page = await fetch.safe_get(client, f"https://{host}/")
+            assert page.text == "ok"
+    assert backend.tcp == [(PUBLIC, 443), (PUBLIC, 443)]
+    assert backend.tls == [
+        ("quillfeather.example", True, True),
+        ("copperkettle.example", True, True),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_pinned_requests_never_keep_the_connection(dns):
+    web = Web({"quillfeather.example/": "<p>hi</p>"})
+    async with web.client() as client:
+        await fetch.safe_get(client, "https://quillfeather.example/")
+    assert web.requests[0].headers["connection"] == "close"
+
+
+@pytest.mark.asyncio
+async def test_robots_txt_is_asked_before_a_redirect_is_followed(dns):
+    web = Web(
+        {
+            "quillfeather.example/robots.txt": "User-agent: *\nDisallow: /private\n",
+            "quillfeather.example/careers": httpx.Response(
+                302, headers={"location": "/private/jobs"}
+            ),
+            "quillfeather.example/private/jobs": "<p>jobs</p>",
+            "www.quillfeather.example/robots.txt": "User-agent: *\nDisallow: /\n",
+            "quillfeather.example/team": httpx.Response(
+                301, headers={"location": "https://www.quillfeather.example/team"}
+            ),
+            "www.quillfeather.example/team": "<p>team</p>",
+        }
+    )
+    async with web.client() as client:
+        f = fetch.Fetcher(client)
+        assert await f.page("https://quillfeather.example/careers") is None
+        # Another host on the same site has its own robots.txt.
+        assert await f.page("https://quillfeather.example/team") is None
+    assert "quillfeather.example/private/jobs" not in web.asked
+    assert "www.quillfeather.example/robots.txt" in web.asked
+    assert "www.quillfeather.example/team" not in web.asked
+
+
+@pytest.mark.asyncio
+async def test_map_services_are_paced_app_wide(monkeypatch, _no_pacing_waits):
+    now = [100.0]
+    monkeypatch.setattr(discover, "_clock", lambda: now[0])
+    pace = discover.Pace(1.0)
+    await pace.wait()
+    now[0] += 0.25
+    await pace.wait()
+    now[0] += 5
+    await pace.wait()
+    assert _no_pacing_waits == [0.75]
+
+
+@pytest.mark.asyncio
+async def test_nominatim_and_overpass_wait_their_turn(db_session, _no_pacing_waits):
+    discover.NOMINATIM_PACE.last = discover._clock()
+    discover.OVERPASS_PACE.last = discover._clock()
+    web = Web(map_pages())
+    async with web.client() as client:
+        await discover.nearby(
+            db_session,
+            client,
+            place="Maplecrest, TX",
+            country="US",
+            titles=["IT Support Specialist"],
+            radius_miles=10,
+        )
+    assert len(_no_pacing_waits) == 2 and all(0 < w <= 1 for w in _no_pacing_waits)
+    assert "+https://" in web.requests[0].headers["user-agent"]  # a contact link

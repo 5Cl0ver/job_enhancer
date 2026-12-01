@@ -18,10 +18,13 @@ Only names and websites come out. Parsing is pure and tested on recorded JSON.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import logging
 import re
+import time
 import uuid
+import weakref
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -270,15 +273,52 @@ async def cached(
 # --------------------------------------------------------------------------- #
 # The requests (fixed hosts, no redirects: ``get_json``)
 # --------------------------------------------------------------------------- #
+_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+_clock: Callable[[], float] = time.monotonic
+
+
+class Pace:
+    """App-wide spacing for one public service: requests from every run (and
+    every user) start at least ``gap`` seconds apart (Nominatim's policy asks
+    for at most one a second; Overpass for light use)."""
+
+    def __init__(self, gap: float):
+        self.gap = gap
+        self.last: float | None = None
+        # One lock per event loop (a lock belongs to the loop it waits in).
+        self._locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
+
+    def _lock(self) -> asyncio.Lock:
+        loop = asyncio.get_running_loop()
+        lock = self._locks.get(loop)
+        if lock is None:
+            lock = self._locks[loop] = asyncio.Lock()
+        return lock
+
+    async def wait(self) -> None:
+        async with self._lock():
+            if self.last is not None:
+                delay = self.last + self.gap - _clock()
+                if delay > 0:
+                    await _sleep(delay)
+            self.last = _clock()
+
+
+NOMINATIM_PACE = Pace(1.0)
+OVERPASS_PACE = Pace(1.0)
+
+
 async def _geocode(client: httpx.AsyncClient, place: str, country: str | None) -> dict:
     params = {"q": place, "format": "jsonv2", "limit": "1"}
     if country:
         params["countrycodes"] = country.lower()
+    await NOMINATIM_PACE.wait()
     point = parse_geocode(await get_json(client, NOMINATIM, params=params))
     return {"lat": point[0], "lon": point[1]} if point else {"none": True}
 
 
 async def _map(client: httpx.AsyncClient, query: str) -> dict:
+    await OVERPASS_PACE.wait()
     payload = await get_json(
         client, OVERPASS, method="POST", data={"data": query}, timeout=MAP_TIMEOUT
     )

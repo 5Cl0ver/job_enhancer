@@ -41,8 +41,7 @@ from app.services import scout_companies as memory
 from app.services.bots import engine as eng
 from app.services.bots import feeds as feeds_svc
 from app.services.bots import health
-from app.services.bots.local import careers, discover
-from app.services.bots.local.fetch import Fetcher
+from app.services.bots.local import careers, discover, fetch
 from app.services.bots.sources import Source, SourceError
 from app.services.scout_dedupe import is_job_site
 
@@ -216,107 +215,112 @@ async def run_local(
     )
     out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
 
-    for co, row in picked:
-        now = _now()
-        key = co.key
-        if row is None:
-            row = ScoutCompany(
-                user_id=user_id,
-                key=key,
-                name=co.name,
-                website=memory._website(co.website or "", key),
-                times_checked=0,
-                never_check=False,
-            )
-            db.add(row)
-        before_result = row.last_result
-        row.name = co.name
-        row.last_checked_at = now
-        row.times_checked = (row.times_checked or 0) + 1
-        await db.flush()
-
-        fetcher = Fetcher(client)
-        try:
-            checked = await asyncio.wait_for(
-                careers.check_company(fetcher, co.name, co.website or ""),
-                COMPANY_TIMEOUT,
-            )
-        except TimeoutError:
-            checked = careers.Checked(COMPANY_NOT_CHECKED, why="took too long")
-        except Exception:  # noqa: BLE001 — one company never stops the run
-            logger.exception("bot local company broke run=%s", run.id)
-            checked = careers.Checked(COMPANY_NOT_CHECKED, why="couldn't be read")
-
-        start_found, start_kept = tally["found"], tally["kept"]
-        added_feeds = 0
-        for ats, board in checked.feeds[:MAX_FEEDS_PER_COMPANY]:
-            try:
-                feed, added = await feeds_svc.add(
-                    db,
-                    user_id,
-                    company=co.name,
-                    ats=ats,
-                    board=board,
-                    found_from="local",
+    # Company sites are read with their own client: no kept connections
+    # (see ``fetch.open_client``).
+    async with fetch.open_client() as sites:
+        for co, row in picked:
+            now = _now()
+            key = co.key
+            if row is None:
+                row = ScoutCompany(
+                    user_id=user_id,
+                    key=key,
+                    name=co.name,
+                    website=memory._website(co.website or "", key),
+                    times_checked=0,
+                    never_check=False,
                 )
-            except HTTPException:  # the user's feed limit: still named below
-                continue
-            added_feeds += int(added)
-            source = feed_sources.get(ats)
-            read_now = _utc(feed.last_fetched_at)
-            if source is None or out.get(ats):
-                continue
-            if read_now is not None and read_now >= (_utc(run.started_at) or now):
-                continue  # the feeds step read it in this run already
-            await _read_feed(db, ctx, client, source, feed, tally)
-        if checked.postings:
-            staying = await eng.judge_rows(db, ctx, checked.postings, tally, feed=True)
-            for _, item in staying:
-                await eng.judge_posting(db, ctx, item, tally)
+                db.add(row)
+            before_result = row.last_result
+            row.name = co.name
+            row.last_checked_at = now
+            row.times_checked = (row.times_checked or 0) + 1
+            await db.flush()
 
-        jobs = tally["found"] - start_found
-        result = checked.result
-        if result == COMPANY_OPENINGS and not jobs:
-            result = COMPANY_NONE  # its job list was empty
-        row.last_result = result
-        if checked.careers_url and not is_job_site(checked.careers_url):
-            row.careers_url = checked.careers_url[:2000]
-        if result == COMPANY_OPENINGS:
-            row.last_openings = memory.clean_openings(
-                [{"title": i.title, "url": i.url} for i in checked.postings]
-            )
-        elif result != COMPANY_NOT_CHECKED:
-            row.last_openings = []
-        if result == COMPANY_NOT_CHECKED and before_result != COMPANY_NOT_CHECKED:
-            # Due again next run; twice in a row, it waits the usual week.
-            row.last_checked_at = None
+            fetcher = fetch.Fetcher(sites)
+            try:
+                checked = await asyncio.wait_for(
+                    careers.check_company(fetcher, co.name, co.website or ""),
+                    COMPANY_TIMEOUT,
+                )
+            except TimeoutError:
+                checked = careers.Checked(COMPANY_NOT_CHECKED, why="took too long")
+            except Exception:  # noqa: BLE001 — one company never stops the run
+                logger.exception("bot local company broke run=%s", run.id)
+                checked = careers.Checked(COMPANY_NOT_CHECKED, why="couldn't be read")
 
-        info["checked"] += 1
-        info["with_jobs"] += int(bool(jobs))
-        info["new_feeds"] += added_feeds
-        if len(info["list"]) < MAX_LISTED:
-            info["list"].append(
-                {
-                    "name": co.name[:120],
-                    "from": co.source,
-                    "result": result,
-                    "jobs": jobs,
-                    "kept": tally["kept"] - start_kept,
-                    "systems": checked.systems[:3],
-                }
+            start_found, start_kept = tally["found"], tally["kept"]
+            added_feeds = 0
+            for ats, board in checked.feeds[:MAX_FEEDS_PER_COMPANY]:
+                try:
+                    feed, added = await feeds_svc.add(
+                        db,
+                        user_id,
+                        company=co.name,
+                        ats=ats,
+                        board=board,
+                        found_from="local",
+                    )
+                except HTTPException:  # the user's feed limit: still named below
+                    continue
+                added_feeds += int(added)
+                source = feed_sources.get(ats)
+                read_now = _utc(feed.last_fetched_at)
+                if source is None or out.get(ats):
+                    continue
+                if read_now is not None and read_now >= (_utc(run.started_at) or now):
+                    continue  # the feeds step read it in this run already
+                await _read_feed(db, ctx, client, source, feed, tally)
+            if checked.postings:
+                staying = await eng.judge_rows(
+                    db, ctx, checked.postings, tally, feed=True
+                )
+                for _, item in staying:
+                    await eng.judge_posting(db, ctx, item, tally)
+
+            jobs = tally["found"] - start_found
+            result = checked.result
+            if result == COMPANY_OPENINGS and not jobs:
+                result = COMPANY_NONE  # its job list was empty
+            row.last_result = result
+            if checked.careers_url and not is_job_site(checked.careers_url):
+                row.careers_url = checked.careers_url[:2000]
+            if result == COMPANY_OPENINGS:
+                row.last_openings = memory.clean_openings(
+                    [{"title": i.title, "url": i.url} for i in checked.postings]
+                )
+            elif result != COMPANY_NOT_CHECKED:
+                row.last_openings = []
+            if result == COMPANY_NOT_CHECKED and before_result != COMPANY_NOT_CHECKED:
+                # Due again next run; twice in a row, it waits the usual week.
+                row.last_checked_at = None
+
+            info["checked"] += 1
+            info["with_jobs"] += int(bool(jobs))
+            info["new_feeds"] += added_feeds
+            if len(info["list"]) < MAX_LISTED:
+                info["list"].append(
+                    {
+                        "name": co.name[:120],
+                        "from": co.source,
+                        "result": result,
+                        "jobs": jobs,
+                        "kept": tally["kept"] - start_kept,
+                        "systems": checked.systems[:3],
+                    }
+                )
+            await eng.write_source(db, run, LOCAL, tally, companies=info)
+            said = _words(checked, result, jobs, tally["kept"] - start_kept)
+            await eng._log(
+                db,
+                run,
+                f"Local companies · {co.name}: {said}",
+                {"source": LOCAL, "from": co.source, "result": result},
+                ok=result != COMPANY_NOT_CHECKED,
             )
-        await eng.write_source(db, run, LOCAL, tally, companies=info)
-        said = _words(checked, result, jobs, tally["kept"] - start_kept)
-        await eng._log(
-            db,
-            run,
-            f"Local companies · {co.name}: {said}",
-            {"source": LOCAL, "from": co.source, "result": result},
-            ok=result != COMPANY_NOT_CHECKED,
-        )
-        await db.commit()
-        if not await eng._still_running(db, run):
-            return
+            await db.commit()
+            if not await eng._still_running(db, run):
+                return
     logger.info(
         "bot local done run=%s checked=%s with_jobs=%s",
         run.id,
