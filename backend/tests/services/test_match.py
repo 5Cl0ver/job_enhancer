@@ -57,17 +57,27 @@ def test_match_scores_coverage_and_lists_missing():
     assert result.score == round(len(hard_matched) / len(hard) * 100)
 
 
-def test_soft_skills_never_raise_the_score():
-    job = "Help desk role: troubleshooting, documentation and communication, SQL."
+def test_traits_never_raise_the_score():
+    job = "Help desk role: documentation and communication, SQL."
     without = match_resume("Wrote SQL reports.", job)
-    with_soft = match_resume(
-        "Wrote SQL reports. Documentation, communication, troubleshooting.", job
-    )
-    assert "documentation" in with_soft.matched  # still listed
+    with_traits = match_resume("Wrote SQL reports. Documentation, communication.", job)
+    assert "documentation" in with_traits.matched  # still listed
     assert "help desk" in without.missing
-    assert with_soft.score == without.score == 50
-    # A posting that names only soft skills has nothing to score.
-    assert match_resume("Communication.", "Great communication skills.").score == 0
+    assert with_traits.score == without.score == 50
+
+
+def test_troubleshooting_is_a_skill_that_counts():
+    job = "Support role: troubleshooting and SQL. Good communication."
+    assert not is_soft("troubleshooting")
+    assert match_resume("SQL.", job).score == 50
+    assert match_resume("SQL and troubleshooting.", job).score == 100
+
+
+def test_a_posting_of_only_traits_is_scored_on_them():
+    job = "Great communication and leadership."
+    assert match_resume("Communication.", job).score == 50
+    assert match_resume("Communication and leadership.", job).score == 100
+    assert match_resume("Nothing here.", job).score == 0
 
 
 def test_no_keywords_means_zero_score_not_crash():

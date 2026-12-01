@@ -87,8 +87,8 @@ class TestSkillsRowsAreFound:
         text = PLAIN.replace(
             "SKILLS\nActive Directory, SQL, Windows 10, Microsoft 365\n\n", ""
         ).replace(
-            "• Fixed printers and set up laptops.\n",
-            "• Fixed printers and set up laptops.\n"
+            "Help desk analyst who keeps a small office running.\n",
+            "Help desk analyst who keeps a small office running.\n"
             "Technical Skills: Active Directory, SQL, Windows 10\n",
         )
         pieces = rb.read_pieces(text, HISTORY)
@@ -168,6 +168,82 @@ class TestSkillsRowsAreFound:
             b.check_no_invention(md, pieces, have=["kubernetes"])
 
 
+class TestAJobsOwnSkillsLine:
+    """ "Technologies: React, SQL" under a job is that job's line: never moved
+    out of the job, never grown with skills the user has."""
+
+    PLAIN_JOB = PLAIN.replace(
+        "• Reset passwords and unlocked accounts in Active Directory.\n",
+        "• Technologies: Active Directory, SQL\n"
+        "• Reset passwords and unlocked accounts in Active Directory.\n",
+    )
+    MD_JOB = (
+        "# Jamie Okafor\n> Help Desk Analyst\n\n## EXPERIENCE\n"
+        "**IT Support Technician** · Brightwater Dental | 2022 – Present\n"
+        "Technologies: Active Directory, SQL\n"
+        "- Technologies used: Windows 10\n"
+        "- Wrote SQL reports.\n\n"
+        "## SKILLS\n**Tools:** Excel, Jira\n"
+    )
+
+    def test_plain_line_stays_with_its_job(self):
+        pieces = rb.read_pieces(self.PLAIN_JOB, HISTORY)
+        role = next(p for p in pieces if p.kind == "role")
+        mine = [p.text for p in pieces if p.role_ref == role.text_hash]
+        assert mine[:2] == [
+            "Technologies: Active Directory, SQL",
+            "Reset passwords and unlocked accounts in Active Directory.",
+        ]
+        assert not any(
+            p.section == "SKILLS" and "Technologies" in p.text for p in pieces
+        )
+        (first, _) = rb.descriptions_for(HISTORY["work"], self.PLAIN_JOB, HISTORY)
+        assert first.splitlines()[:2] == [
+            "• Technologies: Active Directory, SQL",
+            "• Reset passwords and unlocked accounts in Active Directory.",
+        ]
+
+    def test_plain_job_line_never_gets_have_it_skills(self):
+        pieces = rb.read_pieces(self.PLAIN_JOB, HISTORY)
+        assert not any(b.is_row(p) for p in pieces if p.role_ref)
+        built = b.build(pieces, POSTING, have=["kubernetes"])
+        (row,) = _rows(built)  # the SKILLS list, not the job's line
+        assert row.startswith("Active Directory, SQL, Windows 10")
+        b.check_no_invention(built.markdown, pieces, have=["kubernetes"])
+        line = "- Technologies: Active Directory, SQL"
+        bad = rb.assemble(pieces).replace(line, f"{line}, Kubernetes", 1)
+        with pytest.raises(b.Invented):
+            b.check_no_invention(bad, pieces, have=["kubernetes"])
+
+    def test_markdown_job_lines_are_the_jobs(self):
+        pieces = rb.read_pieces(self.MD_JOB)
+        role = next(p for p in pieces if p.kind == "role")
+        for start in ("Technologies: Active", "Technologies used", "Wrote SQL"):
+            p = next(p for p in pieces if p.text.startswith(start))
+            assert p.kind != "skills_row" and p.role_ref == role.text_hash
+            assert not b.is_row(p)
+        built = b.build(pieces, POSTING, have=["kubernetes"])
+        assert "**Tools:** Kubernetes, Excel, Jira" in built.markdown
+        assert "Technologies: Active Directory, SQL\n" in built.markdown + "\n"
+        b.check_no_invention(built.markdown, pieces, have=["kubernetes"])
+        bad = rb.assemble(pieces).replace(
+            "Technologies: Active Directory, SQL",
+            "Technologies: Active Directory, SQL, Kubernetes",
+            1,
+        )
+        with pytest.raises(b.Invented):
+            b.check_no_invention(bad, pieces, have=["kubernetes"])
+
+    def test_only_a_jobs_line_means_no_row(self):
+        text = self.PLAIN_JOB.replace(
+            "SKILLS\nActive Directory, SQL, Windows 10, Microsoft 365\n\n", ""
+        )
+        pieces = rb.read_pieces(text, HISTORY)
+        built = b.build(pieces, POSTING, have=["kubernetes"])
+        assert built.added == [] and "Kubernetes" not in built.markdown
+        assert any("skills row" in n for n in built.notes)
+
+
 class TestLetterPlaceholders:
     @pytest.mark.parametrize(
         "text",
@@ -244,6 +320,77 @@ class TestWhatYouDid:
         )
         assert out[1] == "• Fixed printers and set up laptops."
         assert out[2] == ""
+
+    @staticmethod
+    def _resume(*jobs: tuple[str, str, str, str]) -> str:
+        lines = ["Jamie Okafor", "jamie@example.com", "", "EXPERIENCE"]
+        for title, company, dates, bullet in jobs:
+            lines += [title, f"{company} | Lakeview, OR | {dates}", f"• {bullet}"]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def _history(*jobs: tuple[str, str]) -> dict:
+        return {"work": [{"title": t, "company": c} for t, c in jobs]}
+
+    def test_senior_and_plain_title_at_one_company(self):
+        text = self._resume(
+            ("Senior Engineer", "Acme Tools", "2022 – Present", "Led the team."),
+            ("Engineer", "Acme Tools", "2019 – 2022", "Built the tools."),
+        )
+        work = [
+            {"title": "Engineer", "company": "Acme Tools"},
+            {"title": "Senior Engineer", "company": "Acme Tools"},
+        ]
+        out = rb.descriptions_for(
+            work, text, self._history(*[(w["title"], w["company"]) for w in work])
+        )
+        assert out == ["• Built the tools.", "• Led the team."]
+
+    def test_two_cashier_jobs(self):
+        text = self._resume(
+            ("Cashier", "Kwik Example", "2021 – 2022", "Ran the till."),
+            ("Cashier", "Pinecrest Grocer", "2019 – 2021", "Stocked shelves."),
+        )
+        work = [
+            {"title": "Cashier", "company": "Pinecrest Grocer"},
+            {"title": "Cashier", "company": "Kwik Example"},
+        ]
+        out = rb.descriptions_for(
+            work,
+            text,
+            self._history(("Cashier", "Kwik Example"), ("Cashier", "Pinecrest Grocer")),
+        )
+        assert out == ["• Stocked shelves.", "• Ran the till."]
+
+    def test_a_promotion_with_the_same_title_twice(self):
+        text = self._resume(
+            ("Analyst", "Fernhill Labs", "2022 – Present", "Second stint."),
+            ("Analyst", "Fernhill Labs", "2018 – 2020", "First stint."),
+        )
+        work = [{"title": "Analyst", "company": "Fernhill Labs"}] * 2
+        out = rb.descriptions_for(
+            work, text, self._history(("Analyst", "Fernhill Labs"))
+        )
+        assert out == ["• Second stint.", "• First stint."]  # each used once
+
+    def test_short_title_is_a_whole_word(self):
+        text = self._resume(
+            ("Unit Lead", "Brightwater Dental", "2021 – 2022", "Ran the unit."),
+            ("IT", "Brightwater Dental", "2019 – 2021", "Fixed the network."),
+        )
+        work = [{"title": "IT", "company": "Brightwater Dental"}]
+        out = rb.descriptions_for(
+            work,
+            text,
+            self._history(
+                ("IT", "Brightwater Dental"), ("Unit Lead", "Brightwater Dental")
+            ),
+        )
+        assert out == ["• Fixed the network."]
+
+    def test_title_and_company_both_needed(self):
+        work = [{"title": "Desk Assistant", "company": "Brightwater Dental"}]
+        assert rb.descriptions_for(work, PLAIN, HISTORY) == [""]
 
 
 def test_is_soft():

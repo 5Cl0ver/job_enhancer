@@ -111,6 +111,11 @@ def _norm(text: str) -> str:
     return " ".join(_strip_md(text).split()).lower()
 
 
+#: Sections whose "Skills: …" lines belong to a job or project (or already
+#: to the skills list), so they are never moved into a skills section.
+_KEEPS_SKILLS_LINES = frozenset({"skills", "work", "projects"})
+
+
 def is_skills_line(text: str) -> tuple[str, str] | None:
     """("Skills", "Python, SQL") for a plain "Skills: Python, SQL" line."""
     m = _SKILLS_LINE.match(_strip_md(text).strip())
@@ -213,7 +218,11 @@ def _from_markdown(text: str) -> list[Piece]:
                 locked=stype == "education",
                 **kw,
             )
-        elif _label_row(s) or (is_skills_line(s) and not _LIST.match(s)):
+        elif _label_row(s) or (
+            is_skills_line(s)
+            and not _LIST.match(s)
+            and stype not in _KEEPS_SKILLS_LINES
+        ):
             b.add("skills_row", s, **kw)
         elif _split_header(s) and stype not in ("summary", "skills"):
             kind = {"education": "education", "certs": "cert", "projects": "project"}
@@ -268,9 +277,10 @@ def _plain_sections(text: str) -> list[tuple[str, str, list[str]]]:
             name = line.rstrip(":").strip().upper()[:80]
             out.append((name, section_type(name), []))
             continue
-        if is_skills_line(line) and out[-1][1] != "skills":
+        if is_skills_line(line) and out[-1][1] not in _KEEPS_SKILLS_LINES:
             # "Skills: Python, SQL" between other lines: a skills row, then
-            # back to the section it sat in.
+            # back to the section it sat in. Under a job or a project it is
+            # that job's own line ("• Technologies: React"), never moved.
             name, kind, _ = out[-1]
             out.append(("SKILLS", "skills", [line]))
             if kind != "top":
@@ -471,6 +481,14 @@ def read_pieces(text: str, history: dict | None = None) -> list[Piece]:
     return pieces
 
 
+#: Words of a job's date range ("jan", "2022", "present"), not of its name.
+_DATE_WORD = re.compile(
+    r"^(?:\d+|present|current|now|to|jan|feb|mar|apr|may|jun|jul|aug|sep|sept|"
+    r"oct|nov|dec|january|february|march|april|june|july|august|september|"
+    r"october|november|december)$"
+)
+
+
 def _loose(text: str) -> str:
     return " ".join(re.sub(r"[^\w]+", " ", _strip_md(text).lower()).split())
 
@@ -492,17 +510,35 @@ def descriptions_for(
                 if q.role_ref == p.text_hash and q.kind in ("bullet", "line")
             ]
             roles.append((_loose(p.text), bullets))
-    out: list[str] = []
-    for job in work:
+
+    # Every (job, résumé job) pair where the job's title AND company (each
+    # that it has) are whole words of the résumé job's line; the closest
+    # (fewest other words, dates aside) first. Each side is used once, so a
+    # promotion at one company or two jobs with one title never share bullets.
+    pairs: list[tuple[int, int, int]] = []
+    for i, job in enumerate(work):
         names = [_loose(str(job.get(k) or "")) for k in ("title", "company")]
         names = [n for n in names if n]
-        found = next(
-            (b for role, b in roles if names and all(n in role for n in names)),
-            [],
-        )
+        if not names:
+            continue
+        for j, (role, _) in enumerate(roles):
+            padded = f" {role} "
+            if all(f" {n} " in padded for n in names):
+                named = {w for n in names for w in n.split()}
+                extra = [w for w in role.split() if w not in named]
+                pairs.append((sum(1 for w in extra if not _DATE_WORD.match(w)), i, j))
+    found: dict[int, list[str]] = {}
+    used: set[int] = set()
+    for _, i, j in sorted(pairs):
+        if i not in found and j not in used:
+            found[i] = roles[j][1]
+            used.add(j)
+
+    out: list[str] = []
+    for i in range(len(work)):
         lines: list[str] = []
         size = 0
-        for b in found:
+        for b in found.get(i, []):
             line = f"• {_strip_md(b).strip()}"
             if size + len(line) + 1 > resume_reader.MAX_DESCRIPTION:
                 break

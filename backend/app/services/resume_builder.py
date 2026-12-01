@@ -192,12 +192,17 @@ def _row_key(line: str) -> tuple[str, str, tuple[str, ...]] | None:
 def is_row(p: PieceIn) -> bool:
     """A piece that is one of the user's skills rows: read as one, or (pieces
     read before such rows were known) a line of a skills section, or a
-    "Skills: a, b" line anywhere."""
+    "Skills: a, b" line outside the jobs and projects. A line under a job or
+    project ("- Technologies: React") is that job's, never a place to add
+    skills the user has: they would read as used at that employer."""
+    stype = section_type(p.section)
+    if p.role_ref or stype in ("work", "projects"):
+        return False
     if p.kind == "skills_row":
         return True
     if p.kind not in ("line", "bullet"):
         return False
-    return section_type(p.section) == "skills" or bool(is_skills_line(p.text))
+    return stype == "skills" or bool(is_skills_line(p.text))
 
 
 def _grown(text: str, extra: Sequence[str]) -> str:
