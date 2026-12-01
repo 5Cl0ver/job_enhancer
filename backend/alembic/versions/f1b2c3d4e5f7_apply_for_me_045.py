@@ -1,7 +1,7 @@
 """Apply for me: runs the app drives, no AI (spec 045)
 
-Revision ID: f0a1b2c3d4e6
-Revises: e9f0a1b2c3d5
+Revision ID: f1b2c3d4e5f7
+Revises: f0a1b2c3d4e6
 Create Date: 2026-11-30
 
 - apply_runs.driver: "claude" (Apply with Claude, every run so far) or "app"
@@ -19,8 +19,8 @@ import sqlalchemy as sa
 
 from alembic import op
 
-revision = "f0a1b2c3d4e6"
-down_revision = "e9f0a1b2c3d5"
+revision = "f1b2c3d4e5f7"
+down_revision = "f0a1b2c3d4e6"
 branch_labels = None
 depends_on = None
 

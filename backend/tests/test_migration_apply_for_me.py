@@ -1,4 +1,4 @@
-"""Migration f0a1b2c3d4e6 (Apply for me; spec 045).
+"""Migration f1b2c3d4e5f7 (Apply for me; spec 045).
 
 A SQLite temp file stamped at the previous revision, plus offline Postgres SQL —
 never a real database (see tests/test_migration_email_sync.py).
@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_migration_email_sync import _alembic, _ok
 
-PREV, HEAD = "e9f0a1b2c3d5", "f0a1b2c3d4e6"
+PREV, HEAD = "f0a1b2c3d4e6", "f1b2c3d4e5f7"
 USER, RUN, JOB = "a" * 32, "b" * 32, "c" * 32
 
 
