@@ -1,7 +1,7 @@
 """Knows you: each setting in one place (spec 049 D)
 
 Revision ID: d7e9f1a3b5c8
-Revises: c4e5f6a7b8d0
+Revises: d6e7f8a9b0c2
 Create Date: 2026-12-01
 
 The profile owns minimum pay, where I want to work (place, radius, remote),
@@ -36,7 +36,7 @@ import sqlalchemy as sa
 from alembic import context, op
 
 revision = "d7e9f1a3b5c8"
-down_revision = "c4e5f6a7b8d0"
+down_revision = "d6e7f8a9b0c2"
 branch_labels = None
 depends_on = None
 

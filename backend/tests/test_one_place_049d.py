@@ -35,7 +35,7 @@ MIGRATION = (
     / "versions"
     / "d7e9f1a3b5c8_one_place_settings.py"
 )
-PREV, HEAD = "c4e5f6a7b8d0", "d7e9f1a3b5c8"
+PREV, HEAD = "d6e7f8a9b0c2", "d7e9f1a3b5c8"
 
 
 def _migration():
