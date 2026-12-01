@@ -35,7 +35,13 @@ from sqlalchemy.orm import defer
 from app.models.application_profile import ApplicationProfile
 from app.models.resume import Resume
 from app.models.resume_track import ResumeTrack
-from app.services import master_profile, match, resume_reader, skill_inventory
+from app.services import (
+    effective_settings,
+    master_profile,
+    match,
+    resume_reader,
+    skill_inventory,
+)
 from app.services.field_data import lookup
 from app.services.scout_rules import place as place_mod
 
@@ -215,8 +221,15 @@ def build(
     certs = [
         c for c in (history or {}).get("certifications") or [] if isinstance(c, str)
     ]
+    # Place and pay from their one place (049 D): the profile, unless the
+    # résumé type overrides the pay.
+    eff = effective_settings.resolve(profile, track)
+    yearly, pay_currency = eff.yearly_min_pay
+    min_pay = int(yearly) if yearly else None
+    own_place = (profile.search_place or None) if profile is not None else None
     country = place_mod.country_code(profile.country) if profile is not None else None
-    min_pay = track.min_pay if track is not None and track.min_pay else None
+    if own_place:
+        country = eff.country
     return AboutMe(
         resume_id=resume.id if resume is not None else None,
         resume_name=resume.filename if resume is not None else None,
@@ -230,15 +243,19 @@ def build(
         have=have_t,
         key_skills=key,
         certifications=_dedupe(certs, limit=20),
-        place=Place(
-            city=(profile.city or None) if profile is not None else None,
-            region=(profile.state or None) if profile is not None else None,
-            country=country,
+        place=(
+            Place(city=eff.place_text, country=country)
+            if own_place
+            else Place(
+                city=(profile.city or None) if profile is not None else None,
+                region=(profile.state or None) if profile is not None else None,
+                country=country,
+            )
         ),
         currency=place_mod.currency_of(country),
         min_pay=min_pay,
-        # The résumé type's minimum is yearly USD (scout_tracks).
-        min_pay_currency="USD" if min_pay else None,
+        # A type's minimum is yearly USD; the profile's carries its own.
+        min_pay_currency=pay_currency if min_pay else None,
     )
 
 

@@ -140,10 +140,22 @@ def test_no_profile_is_safe():
 def test_years_from_dated_jobs_count_overlaps_once():
     history = {
         "work": [
-            {"start_year": 2018, "start_month": 1, "end_year": 2020, "end_month": 12},
+            {
+                "title": "Clerk",
+                "start_year": 2018,
+                "start_month": 1,
+                "end_year": 2020,
+                "end_month": 12,
+            },
             # Overlaps the first job by a year.
-            {"start_year": 2020, "start_month": 1, "end_year": 2022, "end_month": 12},
-            {"start_year": 2024, "start_month": 1, "current": True},
+            {
+                "title": "Lead",
+                "start_year": 2020,
+                "start_month": 1,
+                "end_year": 2022,
+                "end_month": 12,
+            },
+            {"title": "Agent", "start_year": 2024, "start_month": 1, "current": True},
             {"title": "no dates"},
         ]
     }
@@ -671,7 +683,7 @@ async def test_profile_text_has_skills_years_and_currency(db_session, test_user,
             extracted_text="Help desk technician.",
             is_active=True,
             parsed_history={
-                "work": [{"start_year": 2019, "start_month": 1, "current": True}]
+                "work": [{"title": "Technician", "start_year": 2019, "current": True}]
             },
         )
     )

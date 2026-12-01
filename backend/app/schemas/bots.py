@@ -18,7 +18,7 @@ class BotPlace(BaseModel):
     region: str | None = Field(None, max_length=80)
     city: str | None = Field(None, max_length=80)
     # "No place for this bot", even when the profile has one (spec 049 D).
-    anywhere: bool = False
+    anywhere: bool = Field(False, exclude=True)  # input only
 
 
 class BotPay(BaseModel):

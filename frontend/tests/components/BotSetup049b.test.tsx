@@ -71,6 +71,21 @@ beforeEach(() => {
   routes = {
     "/v1/scout/tracks": [],
     "/v1/bots/title-suggestions": SETUP,
+    // 049 D: place and pay are the profile's, shown, never copied in.
+    "/v1/users/me/looking-for": {
+      min_pay: null,
+      search_place: null,
+      search_radius: 25,
+      search_radius_unit: "mi",
+      remote_rule: "any",
+      avoid_words: [],
+      skip_companies: [],
+      address_place: { text: "Maplecrest, ON", country: "CA" },
+      place: { text: "Maplecrest, ON", country: "CA" },
+      pay_words: null,
+      where_words: "Maplecrest, ON (CA), within 25 mi, or remote",
+      skills: [],
+    },
     "/v1/about/credits": [
       {
         name: "O*NET® 31.0 Database",
@@ -109,13 +124,14 @@ describe("New bot knows you", () => {
     expect(screen.getByRole("button", { name: /ICU Nurse/ })).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("prefills the place and the pay currency from the profile", async () => {
+  it("shows the profile's place; its own pay starts in the profile's currency", async () => {
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await waitFor(() =>
       expect(screen.getByLabelText("Your bot")).toHaveTextContent("within 25 mi of Maplecrest, ON or remote"),
     );
     await user.click(screen.getByRole("button", { name: "any pay" }));
+    await user.click(screen.getByRole("button", { name: "Change for this bot only" }));
     await user.type(screen.getByLabelText(/At least/), "60000");
     expect(screen.getByLabelText("Currency")).toHaveValue("CAD");
   });
@@ -155,7 +171,8 @@ describe("New bot knows you", () => {
     expect(post.mock.calls[1][1]).toMatchObject({
       resume_track_id: "t5",
       titles: ["Charge Nurse", "ICU Nurse"],
-      place: { city: "Maplecrest", country: "CA" },
+      // The profile's place is used, not copied into the bot (049 D).
+      place: null,
     });
   });
 

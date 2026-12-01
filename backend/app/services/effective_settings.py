@@ -27,7 +27,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import date
 from typing import Any
 
 from sqlalchemy import select
@@ -165,35 +165,14 @@ def _words(*lists: Any, cap: int) -> list[str]:
 
 
 def years_from_history(history: Any, today: date | None = None) -> int | None:
-    """Whole years worked, from a résumé's dated jobs (overlaps counted once)."""
-    work = (history or {}).get("work") if isinstance(history, dict) else None
-    if not work:
-        return None
-    today = today or datetime.now(tz=UTC).date()
-    now = today.year * 12 + today.month - 1
-    spans: list[tuple[int, int]] = []
-    for job in work:
-        if not isinstance(job, dict) or not job.get("start_year"):
-            continue
-        try:
-            start = int(job["start_year"]) * 12 + int(job.get("start_month") or 1) - 1
-            if job.get("current") or not job.get("end_year"):
-                end = now
-            else:
-                end = int(job["end_year"]) * 12 + int(job.get("end_month") or 12) - 1
-        except (TypeError, ValueError):
-            continue
-        if start <= end <= now:
-            spans.append((start, end))
-    if not spans:
-        return None
-    months, last = 0, -1
-    for start, end in sorted(spans):
-        start = max(start, last + 1)
-        if end >= start:
-            months += end - start + 1
-            last = end
-    return months // 12
+    """Whole years worked from a résumé's dated jobs: About me's count (049 B,
+    overlaps counted once), rounded down."""
+    from app.services.about_me import past_titles, years_total
+
+    total = years_total(
+        past_titles(history if isinstance(history, dict) else None), today
+    )
+    return int(total) if total is not None else None
 
 
 # --------------------------------------------------------------------------- #
