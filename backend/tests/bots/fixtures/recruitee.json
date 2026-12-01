@@ -1,0 +1,23 @@
+{
+  "offers": [
+    {
+      "id": 99001,
+      "slug": "service-desk-agent",
+      "title": "Service Desk Agent",
+      "company_name": "Fernvale Tools",
+      "careers_url": "https://fernvale.recruitee.com/o/service-desk-agent",
+      "location": "Remote",
+      "city": "",
+      "country": "Netherlands",
+      "country_code": "NL",
+      "remote": true,
+      "hybrid": false,
+      "published_at": "2026-11-25T10:00:00Z",
+      "employment_type_code": "fulltime",
+      "experience_code": "entry_level",
+      "description": "<p>Answer tickets from our users across Europe.</p>",
+      "requirements": "<p>English and Dutch.</p>",
+      "salary": {"min": "32000", "max": "38000", "currency": "EUR", "period": "year"}
+    }
+  ]
+}

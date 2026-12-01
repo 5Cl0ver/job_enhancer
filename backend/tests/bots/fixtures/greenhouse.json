@@ -1,0 +1,39 @@
+{
+  "jobs": [
+    {
+      "id": 4001,
+      "title": "IT Support Specialist",
+      "company_name": "Quillfeather Labs",
+      "location": {"name": "Maplecrest, TX"},
+      "absolute_url": "https://boards.greenhouse.io/quillfeather/jobs/4001",
+      "updated_at": "2026-11-28T09:00:00-05:00",
+      "first_published": "2026-11-27T09:00:00-05:00",
+      "content": "&lt;p&gt;Quillfeather Labs is hiring an IT Support Specialist.&lt;/p&gt;&lt;h3&gt;What you need&lt;/h3&gt;&lt;ul&gt;&lt;li&gt;2+ years of help desk experience&lt;/li&gt;&lt;li&gt;Active Directory and Microsoft 365&lt;/li&gt;&lt;/ul&gt;&lt;p&gt;Salary: $55,000 - $65,000 per year&lt;/p&gt;"
+    },
+    {
+      "id": 4002,
+      "title": "Senior Help Desk Engineer",
+      "company_name": "Quillfeather Labs",
+      "location": {"name": "Remote - US"},
+      "absolute_url": "https://boards.greenhouse.io/quillfeather/jobs/4002",
+      "updated_at": "2026-11-28T09:00:00-05:00",
+      "content": "&lt;p&gt;Lead our help desk.&lt;/p&gt;"
+    },
+    {
+      "id": 4003,
+      "title": "Staff Accountant",
+      "company_name": "Quillfeather Labs",
+      "location": {"name": "Maplecrest, TX"},
+      "absolute_url": "https://boards.greenhouse.io/quillfeather/jobs/4003",
+      "updated_at": "2026-11-20T09:00:00-05:00",
+      "content": "&lt;p&gt;Close the books.&lt;/p&gt;"
+    },
+    {
+      "id": 4004,
+      "title": "Broken row with no link",
+      "location": {"name": "Maplecrest, TX"},
+      "absolute_url": "javascript:alert(1)"
+    }
+  ],
+  "meta": {"total": 4}
+}

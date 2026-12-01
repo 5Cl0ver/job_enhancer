@@ -1,0 +1,965 @@
+"""The job bot engine (spec 046 B): one bot run, start to finish, no AI.
+
+A run is a Scout run with ``driver = "bot"``. Its criteria snapshot comes from
+the same ``scout_runs._criteria`` Claude Scout uses, with the bot's own
+settings on top, so the brain (``scout_rules``) reads one shape.
+
+``start_run`` makes the run and queues the board searches as work orders for
+Job Catcher (046 C; nothing is read on the boards from the server).
+``execute`` then walks the server sources in order — company feeds, then job
+APIs — and for each one:
+
+1. fetches (per-request time out, retries with backoff on time outs, 429 and
+   5xx); a source that fails is noted in its site health and skipped: one
+   source never stops the run;
+2. drops repeats within the run (source id → canonical link → company +
+   title + place), titles that aren't the user's (company feeds list every
+   job a company has), and runs ``decide_row`` on every row;
+3. drops jobs already in My Jobs or seen before (as ``check_jobs`` does);
+4. opens the posting when the source can and the row didn't carry it, runs
+   ``decide_posting``, scores it and keeps it as a Scout finding (with a page
+   copy, so it saves to My Jobs like any Scout find).
+
+Every drop is stored with its reason (``scout_drops``); every step is in the
+run's log (``scout_run_events``); server logs carry counts and source names,
+never job or personal details. The run finishes with stats
+``{found, dropped: {reason: n}, opened, kept, great, by_source}``.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import uuid
+from collections.abc import Awaitable, Callable, Iterable, Sequence
+from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
+from typing import Any
+
+import httpx
+from fastapi import HTTPException
+from rapidfuzz import fuzz
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+
+from app.models.bots import (
+    APIS,
+    BOARDS,
+    FEEDS,
+    HEALTH_LIMIT,
+    STAGE_POSTING,
+    STAGE_ROW,
+    Bot,
+    CompanyFeed,
+    ScoutDrop,
+)
+from app.models.resume import Resume
+from app.models.resume_track import ResumeTrack
+from app.models.scout import (
+    BELOW_BAR,
+    DRIVER_BOT,
+    PICKED,
+    RUN_DONE,
+    RUN_RUNNING,
+    ScoutCapture,
+    ScoutFinding,
+    ScoutRun,
+)
+from app.models.user import User
+from app.services import allowance
+from app.services import scout_log as log_svc
+from app.services import scout_runs as runs
+from app.services import skipped_sites as sites_svc
+from app.services.bots import config, health
+from app.services.bots import feeds as feeds_svc
+from app.services.bots.sources import APIS as API_SOURCES
+from app.services.bots.sources import FEEDS as FEED_SOURCES
+from app.services.bots.sources import Item, Query, Source, SourceError
+from app.services.scout_dedupe import (
+    company_key,
+    job_key,
+    place_key,
+    title_key,
+    url_key,
+)
+from app.services.scout_results import band
+from app.services.scout_rules import (
+    Criteria,
+    Drop,
+    Keep,
+    decide_posting,
+    decide_row,
+    score,
+)
+from app.services.scout_rules.facts import REASONS
+from app.services.scout_rules.posted import days_ago
+from app.services.scout_rules.text import fold
+from app.services.scout_tracks import get_track
+
+logger = logging.getLogger(__name__)
+
+PLAYBOOK = "bot-1"
+REMOTE = {"any": "any", "only": "remote_only", "no": "no_remote"}
+# The engine's own drop reasons, next to the brain's.
+REPEAT, TITLE_OFF, IN_MY_JOBS, SEEN_BEFORE = (
+    "repeat",
+    "title_off",
+    "in_my_jobs",
+    "seen_before",
+)
+DROP_LABELS = {
+    **REASONS,
+    REPEAT: "Listed twice",
+    TITLE_OFF: "Not one of your titles",
+    IN_MY_JOBS: "Already in My Jobs",
+    SEEN_BEFORE: "Found before",
+}
+# Drops stored per run; past it they're only counted.
+MAX_DROPS = 1500
+# Postings opened per source per run (feeds that list rows only).
+OPEN_PER_SOURCE = 25
+# Titles a run searches (APIs and the boards).
+MAX_SEARCH_TITLES = 3
+# Retries: tries per request and the first wait (doubling).
+TRIES = 3
+BACKOFF = 1.0
+# A title from a company feed fits at this similarity to one of the user's.
+TITLE_FIT = 60
+# Board work orders nobody picked up are skipped after this, and a run whose
+# server part never finished (the server restarted) ends after STALE.
+ORDER_WAIT = timedelta(minutes=30)
+STALE = timedelta(hours=1)
+ORDER_OPEN = ("queued", "working", "waiting")
+
+SessionFactory = Callable[[], Any]
+_sleep: Callable[[float], Awaitable[None]] = asyncio.sleep
+# The task for each run being executed (kept so it isn't garbage collected).
+_tasks: set[asyncio.Task] = set()
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def session_factory() -> SessionFactory:
+    from app.database import AsyncSessionLocal
+
+    return AsyncSessionLocal
+
+
+# --------------------------------------------------------------------------- #
+# Criteria
+# --------------------------------------------------------------------------- #
+def place_text(bot: Bot) -> str | None:
+    p = bot.place or {}
+    text = " ".join(str(p.get("text") or "").split())
+    if not text:
+        text = ", ".join(str(p[k]) for k in ("city", "region") if p.get(k))
+    return text[:120] or None
+
+
+async def bot_criteria(
+    db: AsyncSession, user_id: uuid.UUID, bot: Bot, track: ResumeTrack
+) -> dict:
+    """The run's snapshot: Scout's own ``_criteria`` for the résumé type and
+    instructions, with the bot's settings on top."""
+    remote = REMOTE.get(bot.remote, "any")
+    view = SimpleNamespace(
+        id=bot.id,
+        name=bot.name,
+        source=DRIVER_BOT,
+        job_count=0,
+        posted_within_days=bot.posted_within_days,
+        min_pay=None,
+        location=place_text(bot),
+        radius_miles=config.radius_miles(bot.radius, bot.radius_unit),
+        remote=remote,
+        min_fit=config.MIN_FIT,
+        extra_instructions=None,
+        collection_id=None,
+        auto_save=False,
+        linkedin_geo_id=None,
+        overrides=None,
+    )
+    c = await runs._criteria(db, user_id, view, track)
+    yearly, currency = config.yearly(bot.min_pay)
+    if yearly:
+        c["min_pay"], c["min_pay_currency"] = yearly, currency
+    elif c.get("min_pay"):
+        c["min_pay_currency"] = "USD"  # the résumé type's minimum is yearly USD
+    country = str((bot.place or {}).get("country") or "").strip().upper()
+    c.update(
+        {
+            "driver": DRIVER_BOT,
+            "bot_id": str(bot.id),
+            "country": country or None,
+            "sources": config.sources(bot.sources, current=bot.sources),
+            "limits": config.limits(bot.limits),
+            "round": await db.scalar(
+                select(func.count()).where(ScoutRun.bot_id == bot.id)
+            )
+            or 0,
+        }
+    )
+    if bot.titles:
+        c["track"]["titles"] = list(bot.titles)
+    c["track"]["level_words"] = dict(track.level_words or {})
+    return c
+
+
+def criteria_of(c: dict, skipped: Iterable[str] = ()) -> Criteria:
+    return Criteria.from_scout(
+        c,
+        country=c.get("country"),
+        skipped_sites=skipped,
+        min_pay_currency=c.get("min_pay_currency"),
+    )
+
+
+def search_titles(c: dict) -> list[str]:
+    track = c.get("track") or {}
+    seen, out = set(), []
+    for t in list(track.get("titles") or []) + list(track.get("related") or []):
+        if t and t.lower() not in seen:
+            seen.add(t.lower())
+            out.append(t)
+    return (out or [track.get("name") or ""])[:MAX_SEARCH_TITLES]
+
+
+def title_fits(title: str, c: dict) -> bool:
+    """A company-feed title close to one the user searches for."""
+    track = c.get("track") or {}
+    names = list(track.get("titles") or []) + list(track.get("related") or [])
+    if not names:
+        return True  # nothing to compare: keep when in doubt
+    key = fold(title)
+    for name in names:
+        n = fold(name)
+        if n and (n in key or fuzz.token_set_ratio(key, n) >= TITLE_FIT):
+            return True
+    return False
+
+
+def query_of(c: dict) -> Query:
+    remote = {"remote_only": "only", "no_remote": "no"}.get(c.get("remote"), "any")
+    return Query(
+        titles=tuple(search_titles(c)),
+        location=c.get("where") or c.get("location"),
+        country=c.get("country"),
+        remote=remote,
+        posted_within_days=c.get("posted_within_days"),
+    )
+
+
+# --------------------------------------------------------------------------- #
+# Stats
+# --------------------------------------------------------------------------- #
+def _tally() -> dict:
+    return {"found": 0, "dropped": {}, "opened": 0, "kept": 0, "great": 0}
+
+
+def totals(stats: dict) -> dict:
+    """The run's totals, worked out from each source's own counts (each
+    writer updates only its own source, so totals never go stale)."""
+    by = stats.get("by_source") or {}
+    out = _tally()
+    for t in by.values():
+        for k in ("found", "opened", "kept", "great"):
+            out[k] += int(t.get(k, 0))
+        for reason, n in (t.get("dropped") or {}).items():
+            out["dropped"][reason] = out["dropped"].get(reason, 0) + int(n)
+    return out
+
+
+def _write(run: ScoutRun, source: str, tally: dict, **extra: Any) -> None:
+    stats = dict(run.stats or {})
+    by = dict(stats.get("by_source") or {})
+    by[source] = {**dict(by.get(source) or {}), **tally, **extra}
+    stats["by_source"] = by
+    stats.update(totals(stats))
+    run.stats = stats
+
+
+def _set(run: ScoutRun, **values: Any) -> None:
+    run.stats = {**dict(run.stats or {}), **values}
+
+
+# --------------------------------------------------------------------------- #
+# Start, stop
+# --------------------------------------------------------------------------- #
+async def open_run(db: AsyncSession, bot_id: uuid.UUID) -> ScoutRun | None:
+    return await db.scalar(
+        select(ScoutRun).where(
+            ScoutRun.bot_id == bot_id,
+            ScoutRun.driver == DRIVER_BOT,
+            ScoutRun.status == RUN_RUNNING,
+        )
+    )
+
+
+def _orders(c: dict, sites_out: dict[str, str | None]) -> list[dict]:
+    """The board searches for Job Catcher (046 C): one per site and title."""
+    on = c.get("sources") or {}
+    limits = c.get("limits") or {}
+    out = []
+    for site in BOARDS:
+        if not on.get(site) or sites_out.get(site):
+            continue
+        lim = limits.get(site) or config.limits({}).get(site) or {}
+        for words in search_titles(c):
+            out.append(
+                {
+                    "id": uuid.uuid4().hex[:16],
+                    "site": site,
+                    "title": words,
+                    "search_url": runs._link({**c, "source": site}, words),
+                    "page_limit": lim.get("pages_per_run"),
+                    "posting_limit": lim.get("postings_per_day"),
+                    "min_wait_ms_page": lim.get("min_wait_ms_page"),
+                    "min_wait_ms_posting": lim.get("min_wait_ms_posting"),
+                    "read": ["rows", "postings"],
+                    "status": "queued",
+                }
+            )
+    return out
+
+
+async def start_run(
+    db: AsyncSession, user_id: uuid.UUID, bot: Bot, *, trigger: str = "manual"
+) -> ScoutRun:
+    """A new bot run, running. The caller commits, then ``launch``es it."""
+    if await open_run(db, bot.id) is not None:
+        raise HTTPException(status_code=409, detail="This bot is already running")
+    track = await get_track(db, bot.resume_track_id, user_id)
+    c = await bot_criteria(db, user_id, bot, track)
+    out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
+    now = _now()
+    run = ScoutRun(
+        id=uuid.uuid4(),
+        user_id=user_id,
+        mission_id=None,
+        track_id=track.id,
+        criteria=c,
+        playbook_version=PLAYBOOK,
+        status=RUN_RUNNING,
+        driver=DRIVER_BOT,
+        bot_id=bot.id,
+        created_at=now,
+        started_at=now,
+        stats={
+            **_tally(),
+            "by_source": {},
+            "_orders": _orders(c, out),
+            "_server_done": False,
+            "_trigger": trigger,
+        },
+    )
+    bot.last_run_at = now
+    db.add(run)
+    await db.flush()
+    await log_svc._add(
+        db,
+        run,
+        "bot_start",
+        f"Bot started ({trigger})",
+        {"sources": c["sources"]},
+        {"orders": len(run.stats["_orders"])},
+        ok=True,
+    )
+    return run
+
+
+async def stop_run(db: AsyncSession, run: ScoutRun) -> ScoutRun:
+    if run.status == RUN_RUNNING:
+        orders = [
+            {**o, "status": "stopped"} if o.get("status") in ORDER_OPEN else o
+            for o in (run.stats or {}).get("_orders") or []
+        ]
+        _set(run, _orders=orders)
+        run.status = runs.RUN_STOPPED
+        run.finished_at = _now()
+        run.note = _note(run, stopped=True)
+        await db.flush()
+    return run
+
+
+def launch(run_id: uuid.UUID) -> None:
+    """Run the server part in the background (its own session)."""
+    task = asyncio.get_running_loop().create_task(execute(run_id))
+    _tasks.add(task)
+    task.add_done_callback(_tasks.discard)
+
+
+# --------------------------------------------------------------------------- #
+# Calls with time outs and retries
+# --------------------------------------------------------------------------- #
+async def call(fn: Callable[[], Awaitable[Any]], timeout: float) -> Any:
+    """``fn()`` with a time out, retried with backoff when worth it."""
+    err: SourceError | None = None
+    for attempt in range(TRIES):
+        try:
+            return await asyncio.wait_for(fn(), timeout)
+        except TimeoutError:
+            err = SourceError("timed out", retry=True)
+        except SourceError as exc:
+            err = exc
+        if not err.retry or attempt == TRIES - 1:
+            break
+        await _sleep(BACKOFF * 2**attempt)
+    assert err is not None
+    raise err
+
+
+# --------------------------------------------------------------------------- #
+# One run's memory while it works
+# --------------------------------------------------------------------------- #
+@dataclass
+class Ctx:
+    run: ScoutRun
+    user: User | None
+    criteria: Criteria
+    track: ResumeTrack | None
+    resume_text: str | None
+    min_fit: int
+    ids: set[str] = field(default_factory=set)
+    urls: set[str] = field(default_factory=set)
+    jobs: set[tuple[str, str, str]] = field(default_factory=set)
+    drops: int = 0
+
+    @property
+    def c(self) -> dict:
+        return self.run.criteria or {}
+
+
+async def context(db: AsyncSession, run: ScoutRun) -> Ctx:
+    track = await db.get(ResumeTrack, run.track_id) if run.track_id else None
+    resume_text = None
+    if track is not None and track.resume_id is not None:
+        resume_text = await db.scalar(
+            select(Resume.extracted_text).where(Resume.id == track.resume_id)
+        )
+    c = run.criteria or {}
+    ctx = Ctx(
+        run=run,
+        user=await db.get(User, run.user_id),
+        criteria=criteria_of(c, await sites_svc.hosts(db, run.user_id)),
+        track=track,
+        resume_text=resume_text,
+        min_fit=int(c.get("min_fit") or config.MIN_FIT),
+    )
+    # What the run already has (a work order arriving later sees it too).
+    for uk, ck, tk, where in (
+        await db.execute(
+            select(
+                ScoutFinding.url_key,
+                ScoutFinding.company_key,
+                ScoutFinding.title_key,
+                ScoutFinding.location,
+            ).where(ScoutFinding.run_id == run.id)
+        )
+    ).all():
+        ctx.urls.add(uk)
+        ctx.jobs.add((ck, tk, place_key(where)))
+    ctx.drops = (
+        await db.scalar(select(func.count()).where(ScoutDrop.run_id == run.id)) or 0
+    )
+    return ctx
+
+
+def _repeat(ctx: Ctx, item: Item) -> bool:
+    """Seen in this run already; otherwise remembered."""
+    uk = url_key(item.url) or item.url
+    jk = job_key(item.company, item.title, item.place)
+    if item.source_id in ctx.ids or uk in ctx.urls or jk in ctx.jobs:
+        return True
+    ctx.ids.add(item.source_id)
+    ctx.urls.add(uk)
+    ctx.jobs.add(jk)
+    return False
+
+
+def _drop(
+    db: AsyncSession,
+    ctx: Ctx,
+    tally: dict,
+    item: Item,
+    stage: str,
+    reason: str,
+    why: str,
+    detail: dict | None = None,
+) -> dict:
+    dropped = dict(tally["dropped"])
+    dropped[reason] = dropped.get(reason, 0) + 1
+    tally["dropped"] = dropped
+    if ctx.drops < MAX_DROPS:
+        ctx.drops += 1
+        db.add(
+            ScoutDrop(
+                id=uuid.uuid4(),
+                run_id=ctx.run.id,
+                user_id=ctx.run.user_id,
+                source=item.source[:20],
+                stage=stage,
+                reason=reason[:20],
+                detail=log_svc.trim({"why": why, **dict(detail or {})}),
+                title=item.title[:500],
+                company=item.company[:255],
+                place=item.place[:255] or None,
+                pay_text=item.pay[:120] or None,
+                url=item.url[:2000] or None,
+                created_at=_now(),
+            )
+        )
+    return {"reason": reason, "why": why}
+
+
+async def judge_rows(
+    db: AsyncSession,
+    ctx: Ctx,
+    items: Sequence[Item],
+    tally: dict,
+    *,
+    feed: bool,
+    dropped: list[dict] | None = None,
+) -> list[tuple[int, Item]]:
+    """The row rules on every item: (index, item) of those that stay. Drops
+    are stored as they're made (and listed in ``dropped`` with their index)."""
+    tally["found"] += len(items)
+    staying: list[tuple[int, Item]] = []
+    gone = dropped if dropped is not None else []
+
+    def drop(i: int, item: Item, reason: str, why: str, detail=None) -> None:
+        gone.append(
+            {"i": i, **_drop(db, ctx, tally, item, STAGE_ROW, reason, why, detail)}
+        )
+
+    for i, item in enumerate(items):
+        if _repeat(ctx, item):
+            drop(i, item, REPEAT, "Listed twice in this run")
+            continue
+        if feed and not title_fits(item.title, ctx.c):
+            drop(i, item, TITLE_OFF, "Not one of the titles you search for")
+            continue
+        decision = decide_row(item.row(), ctx.criteria)
+        if isinstance(decision, Drop):
+            drop(i, item, decision.reason, decision.why, dict(decision.detail))
+            continue
+        staying.append((i, item))
+    if not staying:
+        return []
+    pairs = {(company_key(it.company), title_key(it.title)) for _, it in staying}
+    keys = {url_key(it.url) or it.url for _, it in staying}
+    seen = await runs._seen_jobs(
+        db, ctx.run.user_id, pairs, keys, track=ctx.track, mission_id=None
+    )
+    out = []
+    for i, item in staying:
+        why = seen.get((company_key(item.company), title_key(item.title))) or seen.get(
+            url_key(item.url) or item.url
+        )
+        if why == "in_tracker":
+            drop(i, item, IN_MY_JOBS, "Already in My Jobs")
+        elif why:
+            drop(i, item, SEEN_BEFORE, "Found by an earlier run")
+        else:
+            out.append((i, item))
+    return out
+
+
+def _posted_words(posted: Any) -> str | None:
+    n = days_ago(posted)
+    if n is None:
+        return None
+    return "today" if n == 0 else f"{n} day{'s' if n != 1 else ''} ago"
+
+
+async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> dict:
+    """The posting rules, the score and, when kept, the finding (and its
+    page copy). Returns {"kept", "score", "flags"} or {"dropped", "why"}."""
+    if item.full:
+        tally["opened"] += 1
+    decision = decide_posting(item.posting(), ctx.criteria)
+    if isinstance(decision, Drop):
+        out = _drop(
+            db,
+            ctx,
+            tally,
+            item,
+            STAGE_POSTING,
+            decision.reason,
+            decision.why,
+            dict(decision.detail),
+        )
+        return {"dropped": out["reason"], "why": out["why"]}
+    assert isinstance(decision, Keep)
+    s = score(item.posting(), ctx.criteria, ctx.resume_text)
+    flags = [{"kind": f.kind, "text": f.text, **dict(f.detail)} for f in decision.flags]
+    years = next((f.get("asked") for f in flags if f["kind"] == "years"), None)
+    key = url_key(item.url) or item.url[:500]
+    good = s.total >= ctx.min_fit
+    db.add(
+        ScoutFinding(
+            id=uuid.uuid4(),
+            user_id=ctx.run.user_id,
+            run_id=ctx.run.id,
+            track_id=ctx.run.track_id,
+            source=item.source[:20],
+            url=item.url[:2000],
+            url_key=key,
+            company=item.company[:255],
+            title=item.title[:500],
+            company_key=company_key(item.company)[:255],
+            title_key=title_key(item.title)[:500],
+            fit_score=s.total,
+            why_fit="; ".join(s.reasons)[:600],
+            gaps="; ".join(f["text"] for f in flags)[:600],
+            outcome=PICKED if good else BELOW_BAR,
+            location=item.place[:120] or None,
+            years_asked=years if isinstance(years, int) and years < 100 else None,
+            posted=_posted_words(item.posted),
+            facts_from="copy",
+            score_parts=s.as_parts(),
+            flags=flags,
+            created_at=_now(),
+        )
+    )
+    db.add(
+        ScoutCapture(
+            id=uuid.uuid4(),
+            user_id=ctx.run.user_id,
+            run_id=ctx.run.id,
+            url_key=key,
+            url=item.url[:2000],
+            title=item.title[:500],
+            company=item.company[:255],
+            location=item.place[:255] or None,
+            is_remote=item.is_remote,
+            description=item.text or f"{item.title} at {item.company}.",
+            salary_min=item.salary_min,
+            salary_max=item.salary_max,
+            salary_period=item.salary_period,
+            job_type=item.job_type,
+            via=DRIVER_BOT,
+            captured_at=_now(),
+        )
+    )
+    tally["kept"] += 1
+    if band(s.total, ctx.min_fit) == "best":
+        tally["great"] += 1
+    return {"kept": True, "score": s.as_parts(), "flags": flags}
+
+
+# --------------------------------------------------------------------------- #
+# One server source
+# --------------------------------------------------------------------------- #
+async def _read(
+    db: AsyncSession,
+    ctx: Ctx,
+    client: httpx.AsyncClient,
+    source: Source,
+    query: Query,
+    tally: dict,
+    *,
+    feed: bool,
+) -> None:
+    items = await call(lambda: source.fetch(client, query), source.timeout * 2)
+    staying = await judge_rows(db, ctx, items, tally, feed=feed)
+    opened = 0
+    for _, row_item in staying:
+        item = row_item
+        if not item.full and source.opens and opened < OPEN_PER_SOURCE:
+            opened += 1
+            item = await _open(client, source, row_item)
+        await judge_posting(db, ctx, item, tally)
+
+
+async def _open(client: httpx.AsyncClient, source: Source, item: Item) -> Item:
+    """The posting opened, or the row as it was when it can't be (keep when
+    in doubt: the row's facts already passed)."""
+    try:
+        return await call(lambda: source.open(client, item), source.timeout * 2)
+    except SourceError:
+        return item
+
+
+async def _log(
+    db: AsyncSession, run: ScoutRun, summary: str, detail: dict, ok: bool = True
+) -> None:
+    await log_svc._add(db, run, "bot_source", summary, None, detail, ok=ok)
+
+
+async def _still_running(db: AsyncSession, run: ScoutRun) -> bool:
+    await db.refresh(run, ["status"])
+    return run.status == RUN_RUNNING
+
+
+async def _feeds(
+    db: AsyncSession,
+    ctx: Ctx,
+    client: httpx.AsyncClient,
+    sources: dict[str, Source],
+) -> None:
+    run = ctx.run
+    user_id = run.user_id
+    added = await feeds_svc.seed(db, user_id)
+    if added:
+        await _log(db, run, f"Found {added} new company job list(s) in your jobs", {})
+    per_run = (
+        (ctx.c.get("limits") or {})
+        .get("feeds", {})
+        .get("companies_per_run", config.LIMIT_RANGES["companies_per_run"][0])
+    )
+    rows = list(
+        await db.scalars(
+            select(CompanyFeed)
+            .where(CompanyFeed.user_id == user_id)
+            .order_by(CompanyFeed.last_fetched_at.asc().nulls_first())
+            .limit(per_run)
+        )
+    )
+    out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
+    base = query_of(ctx.c)
+    for feed in rows:
+        source = sources.get(feed.ats)
+        if source is None:
+            continue
+        name = f"{feed.ats}:{feed.board}"[:60]
+        if out.get(feed.ats):
+            _write(run, name, _tally(), skipped=out[feed.ats])
+            continue
+        tally = _tally()
+        query = replace(base, board=feed.board, company=feed.company)
+        try:
+            await _read(db, ctx, client, source, query, tally, feed=True)
+        except SourceError as exc:
+            feed.last_status = "not_found" if exc.status in (404, 410) else "error"
+            if exc.retry:
+                await health.mark_problem(
+                    db, user_id, feed.ats, f"{source.label} {exc}"
+                )
+            _write(run, name, tally, error=str(exc)[:80])
+            await _log(
+                db,
+                run,
+                f"{source.label} · {feed.company}: couldn't read ({exc})",
+                {"source": feed.ats},
+                ok=False,
+            )
+            logger.info(
+                "bot feed failed run=%s ats=%s status=%s", run.id, feed.ats, exc.status
+            )
+        except Exception:  # noqa: BLE001 — one source never stops the run
+            logger.exception("bot feed broke run=%s ats=%s", run.id, feed.ats)
+            feed.last_status = "error"
+            _write(run, name, tally, error="broke")
+        else:
+            feed.last_status = "ok" if tally["found"] else "empty"
+            await health.mark_ok(db, user_id, feed.ats)
+            _write(run, name, tally)
+            await _log(
+                db,
+                run,
+                f"{source.label} · {feed.company}: {tally['found']} read, "
+                f"{tally['kept']} kept",
+                {"source": feed.ats, **tally},
+            )
+        feed.last_fetched_at = _now()
+        await db.commit()
+        if not await _still_running(db, run):
+            return
+
+
+async def _apis(
+    db: AsyncSession, ctx: Ctx, client: httpx.AsyncClient, sources: Sequence[Source]
+) -> None:
+    run = ctx.run
+    user_id = run.user_id
+    query = query_of(ctx.c)
+    out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
+    for source in sources:
+        why = source.ready(query) or out.get(source.name)
+        if why is None and source.name == "jsearch":
+            who = ctx.user or allowance.SYSTEM
+            if not await allowance.jsearch_take(db, who):
+                why = "this month's free searches are used"
+                await health.mark_problem(
+                    db, user_id, source.name, why, status=HEALTH_LIMIT
+                )
+        if why:
+            _write(run, source.name, _tally(), skipped=why)
+            await _log(
+                db, run, f"{source.label}: skipped ({why})", {"source": source.name}
+            )
+            await db.commit()
+            continue
+        tally = _tally()
+        try:
+            await _read(db, ctx, client, source, query, tally, feed=False)
+        except SourceError as exc:
+            await health.mark_problem(db, user_id, source.name, f"{source.label} {exc}")
+            _write(run, source.name, tally, error=str(exc)[:80])
+            await _log(
+                db,
+                run,
+                f"{source.label}: couldn't read ({exc})",
+                {"source": source.name},
+                ok=False,
+            )
+            logger.info(
+                "bot api failed run=%s api=%s status=%s",
+                run.id,
+                source.name,
+                exc.status,
+            )
+        except Exception:  # noqa: BLE001 — one source never stops the run
+            logger.exception("bot api broke run=%s api=%s", run.id, source.name)
+            _write(run, source.name, tally, error="broke")
+        else:
+            await health.mark_ok(db, user_id, source.name)
+            extra = {"attribution": source.attribution} if source.attribution else {}
+            _write(run, source.name, tally, **extra)
+            await _log(
+                db,
+                run,
+                f"{source.label}: {tally['found']} read, {tally['kept']} kept",
+                {"source": source.name, **tally},
+            )
+        await db.commit()
+        if not await _still_running(db, run):
+            return
+
+
+async def execute(
+    run_id: uuid.UUID,
+    *,
+    sessions: SessionFactory | None = None,
+    feeds: dict[str, Source] | None = None,
+    apis: Sequence[Source] | None = None,
+    client: httpx.AsyncClient | None = None,
+) -> None:
+    """The server part of a run: feeds, then APIs. Never raises."""
+    factory = sessions or session_factory()
+    async with factory() as db:
+        run = await db.get(ScoutRun, run_id)
+        if run is None or run.driver != DRIVER_BOT or run.status != RUN_RUNNING:
+            return
+        own = client is None
+        http = client or httpx.AsyncClient(follow_redirects=True)
+        try:
+            ctx = await context(db, run)
+            on = (run.criteria or {}).get("sources") or {}
+            if on.get(FEEDS):
+                await _feeds(
+                    db, ctx, http, feeds if feeds is not None else FEED_SOURCES
+                )
+            if on.get(APIS) and run.status == RUN_RUNNING:
+                await _apis(db, ctx, http, apis if apis is not None else API_SOURCES)
+        except Exception:  # noqa: BLE001 — the run still finishes
+            logger.exception("bot run broke run=%s", run_id)
+            await db.rollback()
+            run = await db.get(ScoutRun, run_id)
+            if run is None:
+                return
+        finally:
+            if own:
+                await http.aclose()
+        _set(run, _server_done=True, _server_done_at=_now().isoformat())
+        await finish_if_done(db, run)
+        await db.commit()
+        t = run.stats or {}
+        logger.info(
+            "bot run server part done run=%s found=%s kept=%s",
+            run_id,
+            t.get("found"),
+            t.get("kept"),
+        )
+
+
+# --------------------------------------------------------------------------- #
+# Finishing
+# --------------------------------------------------------------------------- #
+def _note(run: ScoutRun, *, stopped: bool = False) -> str:
+    s = run.stats or {}
+    dropped = sum((s.get("dropped") or {}).values())
+    read = sum(1 for t in (s.get("by_source") or {}).values() if not t.get("skipped"))
+    line = (
+        f"Read {read} source{'s' if read != 1 else ''}: {s.get('found', 0)} found, "
+        f"{dropped} filtered out, {s.get('kept', 0)} kept ({s.get('great', 0)} great)."
+    )
+    return ("Stopped. " + line) if stopped else line
+
+
+async def finish_if_done(db: AsyncSession, run: ScoutRun) -> bool:
+    """End the run once its server part is done and no work order is open."""
+    s = run.stats or {}
+    if run.status != RUN_RUNNING or not s.get("_server_done"):
+        return False
+    if any(o.get("status") in ORDER_OPEN for o in s.get("_orders") or []):
+        return False
+    run.status = RUN_DONE
+    run.finished_at = _now()
+    run.note = _note(run)
+    await log_svc._add(db, run, "bot_done", run.note[:300], None, totals(s), ok=True)
+    return True
+
+
+async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
+    """End bot runs left hanging: work orders nobody picked up within
+    ``ORDER_WAIT`` (Job Catcher wasn't open) are skipped, and a run whose
+    server part never finished (the server restarted) ends after ``STALE``.
+    Returns how many runs ended."""
+    now = now or _now()
+    ended = 0
+    hanging = await db.scalars(
+        select(ScoutRun).where(
+            ScoutRun.driver == DRIVER_BOT, ScoutRun.status == RUN_RUNNING
+        )
+    )
+    for run in hanging.all():
+        s = dict(run.stats or {})
+        started = _utc(run.started_at) or now
+        if not s.get("_server_done"):
+            if now - started < STALE:
+                continue
+            _set(run, _server_done=True, _server_done_at=now.isoformat())
+            run.note = "The server restarted during this run, so it ended early."
+            s = dict(run.stats or {})
+        done_at = s.get("_server_done_at")
+        since = datetime.fromisoformat(done_at) if done_at else started
+        polled = s.get("_polled_at")
+        if polled:
+            since = max(since, datetime.fromisoformat(polled))
+        if now - _utc(since) >= ORDER_WAIT:
+            orders = [
+                {**o, "status": "skipped", "why": "Job Catcher wasn't open"}
+                if o.get("status") in ORDER_OPEN
+                else o
+                for o in s.get("_orders") or []
+            ]
+            _set(run, _orders=orders)
+        note = run.note
+        if await finish_if_done(db, run):
+            if note and note.startswith("The server restarted"):
+                run.note = f"{note} {run.note}"
+            ended += 1
+    return ended
+
+
+async def sweep_job(sessions: async_sessionmaker | None = None) -> None:
+    """The scheduler's sweep (and old drops removed). Never raises."""
+    from app.services.bots.service import purge_old_drops
+
+    try:
+        async with (sessions or session_factory())() as db:
+            await sweep(db)
+            await purge_old_drops(db)
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("bot sweep failed")

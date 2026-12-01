@@ -33,6 +33,7 @@ from app.models.scout import (
     ScoutRun,
 )
 from app.services import scout_review as review
+from app.services.bots.sources import ATTRIBUTION
 
 BANDS = ("best", "possible", "long_shot")
 STATUSES = ("new", "saved", "passed", "hidden")
@@ -189,6 +190,10 @@ def _item(f: ScoutFinding, c: dict, listing_id, copied: set[str]) -> dict:
         "can_save_anyway": f.url_key not in copied and review.can_save_anyway(f),
         "saved_job_id": f.saved_job_id,
         "job_listing_id": listing_id,
+        "driver": c.get("driver") or "claude",
+        "score_parts": f.score_parts,
+        "flags": f.flags,
+        "attribution": ATTRIBUTION.get(f.source),
         "found_at": f.created_at,
     }
 

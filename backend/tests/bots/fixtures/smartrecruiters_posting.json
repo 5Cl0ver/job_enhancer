@@ -1,0 +1,13 @@
+{
+  "id": "744000000000001",
+  "name": "IT Technician I",
+  "postingUrl": "https://jobs.smartrecruiters.com/OakhavenSupply/744000000000001-it-technician-i",
+  "jobAd": {
+    "sections": {
+      "companyDescription": {"title": "Company Description", "text": "<p>Oakhaven Supply moves goods across the region.</p>"},
+      "jobDescription": {"title": "Job Description", "text": "<p>Support 200 users on Windows and Microsoft 365.</p>"},
+      "qualifications": {"title": "Qualifications", "text": "<ul><li>1+ years of IT support</li></ul>"},
+      "additionalInformation": {"title": "Additional Information", "text": "<p>Pay: $22 - $26 per hour</p>"}
+    }
+  }
+}

@@ -52,6 +52,18 @@ SOURCE_LABEL = {
     "ziprecruiter": "ZipRecruiter",
     "google_jobs": "Google Jobs",
     "local_companies": "Local companies",
+    # Job bots (spec 046): the run, and the sources its jobs come from.
+    "bot": "Job Bot",
+    "greenhouse": "Greenhouse",
+    "lever": "Lever",
+    "ashby": "Ashby",
+    "smartrecruiters": "SmartRecruiters",
+    "recruitee": "Recruitee",
+    "workday": "Workday",
+    "adzuna": "Adzuna",
+    "jsearch": "JSearch",
+    "remotive": "Remotive",
+    "jobicy": "Jobicy",
 }
 # "Found by Claude Scout on …" for a search that isn't one site.
 FOUND_ON = {"local_companies": "a local company's own site"}
@@ -211,6 +223,12 @@ async def save_finding_job(
         f"{FOUND_ON.get(source) or SOURCE_LABEL.get(source, source)}. "
         f"Claude's fit score: {finding.fit_score}/10."
     )
+    if finding.score_parts is not None:  # a job bot's find (spec 046)
+        found = (
+            f"Found by your job bot on "
+            f"{SOURCE_LABEL.get(finding.source, finding.source)}. "
+            f"Rule score: {finding.fit_score}/10."
+        )
     if capture is not None:
         job = ManualJobCreate(
             url=posting_link(capture.url),

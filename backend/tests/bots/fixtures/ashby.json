@@ -1,0 +1,34 @@
+{
+  "apiVersion": "1",
+  "jobs": [
+    {
+      "id": "7d0e5c1a-1111-4111-8111-111111111111",
+      "title": "Help Desk Analyst",
+      "location": "Maplecrest, TX",
+      "secondaryLocations": [{"location": "Remote - US"}],
+      "department": "IT",
+      "isListed": true,
+      "isRemote": false,
+      "workplaceType": "Hybrid",
+      "employmentType": "FullTime",
+      "publishedAt": "2026-11-29T12:00:00.000+00:00",
+      "jobUrl": "https://jobs.ashbyhq.com/lanternloop/7d0e5c1a-1111-4111-8111-111111111111",
+      "applyUrl": "https://jobs.ashbyhq.com/lanternloop/7d0e5c1a-1111-4111-8111-111111111111/application",
+      "descriptionPlain": "Lantern Loop needs a Help Desk Analyst. You will reset passwords and image laptops.",
+      "compensation": {
+        "compensationTierSummary": "$60K - $70K",
+        "summaryComponents": [
+          {"compensationType": "Salary", "interval": "1 YEAR", "currencyCode": "USD", "minValue": 60000, "maxValue": 70000}
+        ]
+      }
+    },
+    {
+      "id": "7d0e5c1a-2222-4222-8222-222222222222",
+      "title": "Hidden Posting",
+      "location": "Maplecrest, TX",
+      "isListed": false,
+      "jobUrl": "https://jobs.ashbyhq.com/lanternloop/7d0e5c1a-2222-4222-8222-222222222222",
+      "descriptionPlain": "Not listed."
+    }
+  ]
+}

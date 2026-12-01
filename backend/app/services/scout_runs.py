@@ -43,6 +43,8 @@ from app.models.saved_job import SavedJob
 from app.models.scout import (
     ANY_SITE_SOURCES,
     BELOW_BAR,
+    DRIVER_BOT,
+    DRIVER_CLAUDE,
     DUPLICATE,
     LOCAL,
     NO_COPY,
@@ -70,6 +72,7 @@ from app.schemas.scout import (
     MissionOut,
     MissionUpdate,
     RunBands,
+    RunBot,
     RunCounts,
     RunFolder,
     RunHidden,
@@ -755,6 +758,7 @@ async def _criteria(
             "notes": track.notes,
             "levels": levels_svc.clean_levels(track.levels),
             "years": track.years,
+            "level_words": dict(track.level_words or {}),
         },
     }
     if broad:
@@ -895,6 +899,20 @@ def looking_for(c: dict) -> dict:
     }
 
 
+def bot_stats(stats: dict | None) -> RunBot:
+    """A bot run's counts (spec 046): found, filtered out by reason, opened,
+    kept, great, and the same per source."""
+    s = stats or {}
+    return RunBot(
+        found=int(s.get("found", 0)),
+        opened=int(s.get("opened", 0)),
+        kept=int(s.get("kept", 0)),
+        great=int(s.get("great", 0)),
+        dropped={str(k): int(v) for k, v in (s.get("dropped") or {}).items()},
+        by_source=dict(s.get("by_source") or {}),
+    )
+
+
 async def runs_out(
     db: AsyncSession, runs: Sequence[ScoutRun], *, with_findings: bool = False
 ) -> list[RunOut]:
@@ -966,11 +984,16 @@ async def runs_out(
         run_counts = RunCounts(**counts.get(r.id, {}))
         finished = r.status in (RUN_DONE, RUN_STOPPED)
         info = (r.stats or {}).get("_links") or {}
-        names = [link["title"] for link in search_links(c)] if c else []
+        bot = r.driver == DRIVER_BOT
+        # A bot run (spec 046) reads feeds and APIs, not Scout's search links.
+        names = [link["title"] for link in search_links(c)] if c and not bot else []
         out.append(
             RunOut(
                 id=r.id,
                 mission_id=r.mission_id,
+                driver=r.driver or DRIVER_CLAUDE,
+                bot_id=r.bot_id,
+                bot=bot_stats(r.stats) if bot else None,
                 name=c.get("name", ""),
                 source=c.get("source", ""),
                 track_name=(c.get("track") or {}).get("name", ""),
@@ -984,12 +1007,16 @@ async def runs_out(
                 needs_review=run_counts.picked > 0,
                 folder=folders.get(r.id),
                 looked_at=(
-                    {k: v for k, v in r.stats.items() if not k.startswith("_")}
+                    {
+                        k: v
+                        for k, v in r.stats.items()
+                        if not k.startswith("_") and type(v) is int
+                    }
                     if r.stats
                     else None
                 ),
-                tip=run_tip(r, counts.get(r.id, {})),
-                links=[RunLink(**x) for x in link_report(c, r.stats)],
+                tip=None if bot else run_tip(r, counts.get(r.id, {})),
+                links=[] if bot else [RunLink(**x) for x in link_report(c, r.stats)],
                 instructions=c.get("instructions"),
                 broad=bool(c.get("broad")),
                 titles=[
@@ -1066,12 +1093,20 @@ async def _open_run(db: AsyncSession, user_id: uuid.UUID) -> ScoutRun | None:
     queued one. The extension files page copies under the same run."""
     return await db.scalar(
         select(ScoutRun)
-        .where(ScoutRun.user_id == user_id, ScoutRun.status == RUN_RUNNING)
+        .where(
+            ScoutRun.user_id == user_id,
+            ScoutRun.status == RUN_RUNNING,
+            ScoutRun.driver == DRIVER_CLAUDE,
+        )
         .order_by(ScoutRun.started_at)
         .limit(1)
     ) or await db.scalar(
         select(ScoutRun)
-        .where(ScoutRun.user_id == user_id, ScoutRun.status == RUN_QUEUED)
+        .where(
+            ScoutRun.user_id == user_id,
+            ScoutRun.status == RUN_QUEUED,
+            ScoutRun.driver == DRIVER_CLAUDE,
+        )
         .order_by(ScoutRun.created_at)
         .limit(1)
     )
@@ -1092,7 +1127,11 @@ async def any_site_run(db: AsyncSession, user_id: uuid.UUID) -> ScoutRun | None:
     running = (
         await db.scalars(
             select(ScoutRun)
-            .where(ScoutRun.user_id == user_id, ScoutRun.status == RUN_RUNNING)
+            .where(
+                ScoutRun.user_id == user_id,
+                ScoutRun.status == RUN_RUNNING,
+                ScoutRun.driver == DRIVER_CLAUDE,
+            )
             .order_by(ScoutRun.started_at.desc())
         )
     ).all()
@@ -1152,7 +1191,8 @@ async def _run_for_agent(
         run = await db.scalar(
             select(ScoutRun).where(ScoutRun.id == rid, ScoutRun.user_id == user_id)
         )
-        if run is None:
+        if run is None or run.driver == DRIVER_BOT:
+            # A job bot's run is the app's own (spec 046): never Claude's.
             raise ValueError("No such Scout run. Call get_scout_brief with no run_id.")
     else:
         run = await _open_run(db, user_id)

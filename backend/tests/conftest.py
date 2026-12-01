@@ -114,3 +114,16 @@ def _no_github_releases():
     releases._cache.update(next=float("inf"), value=None, failing=False)
     yield
     releases.reset_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_real_database_for_server_errors(monkeypatch):
+    """A 500 in a test is kept by ``catch_server_error`` in a session of its
+    own (``AsyncSessionLocal``): with a real DATABASE_URL in .env that would
+    write to it. Tests never get one (test_bug_reports_caught sets its own)."""
+    from app.services import bug_reports
+
+    def _refuse():
+        raise RuntimeError("no real database in tests")
+
+    monkeypatch.setattr(bug_reports, "_sessions", _refuse)

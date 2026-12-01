@@ -1,0 +1,28 @@
+[
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000001",
+    "text": "Desktop Support Technician",
+    "categories": {"location": "Maplecrest, TX", "commitment": "Full-time", "team": "IT"},
+    "workplaceType": "hybrid",
+    "country": "US",
+    "createdAt": 1764230400000,
+    "hostedUrl": "https://jobs.lever.co/brambleworks/a1b2c3d4-0000-4000-8000-000000000001",
+    "applyUrl": "https://jobs.lever.co/brambleworks/a1b2c3d4-0000-4000-8000-000000000001/apply",
+    "descriptionPlain": "Brambleworks keeps a busy office running.",
+    "lists": [
+      {"text": "Requirements", "content": "<li>1+ years supporting Windows desktops</li><li>Ticketing systems</li>"}
+    ],
+    "additionalPlain": "We hire people of every background.",
+    "salaryRange": {"min": 24, "max": 30, "currency": "USD", "interval": "per-hour-wage"}
+  },
+  {
+    "id": "a1b2c3d4-0000-4000-8000-000000000002",
+    "text": "Network Administrator",
+    "categories": {"location": "Remote", "commitment": "Full-time"},
+    "workplaceType": "remote",
+    "createdAt": 1763625600000,
+    "hostedUrl": "https://jobs.lever.co/brambleworks/a1b2c3d4-0000-4000-8000-000000000002",
+    "descriptionPlain": "Run our network. 8+ years of experience required.",
+    "lists": []
+  }
+]

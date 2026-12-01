@@ -57,6 +57,11 @@ RUN_RUNNING = "running"
 RUN_DONE = "done"
 RUN_STOPPED = "stopped"
 
+# Who drives a run: Claude in Chrome (Claude Scout) or the app's own job bot
+# (spec 046). Claude's tools never pick up a bot run.
+DRIVER_CLAUDE = "claude"
+DRIVER_BOT = "bot"
+
 SAVED = "saved"
 BELOW_BAR = "below_bar"
 DUPLICATE = "duplicate"
@@ -169,6 +174,13 @@ class ScoutRun(Base):
     # over: {"rows", "in_tracker", "seen_before", "excluded", "title_passed",
     # "pages"}. Counts only.
     stats: Mapped[dict | None] = mapped_column(JSON)
+    driver: Mapped[str] = mapped_column(
+        String(10), nullable=False, default=DRIVER_CLAUDE, server_default=DRIVER_CLAUDE
+    )
+    # The job bot behind a bot run (spec 046); null for Claude Scout.
+    bot_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("bots.id", ondelete="SET NULL"), index=True
+    )
     created_at: Mapped[datetime] = _now_col()
     started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -265,6 +277,10 @@ class ScoutFinding(Base):
         String(10), nullable=False, default="copy", server_default="copy"
     )
     passed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # A bot's rule score (spec 046): points per part and the total, and soft
+    # notes like {"kind": "years", "asked": 8, "have": 5}. Null for Claude's.
+    score_parts: Mapped[dict | None] = mapped_column(JSON)
+    flags: Mapped[list | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = _now_col()
 
     __table_args__ = (

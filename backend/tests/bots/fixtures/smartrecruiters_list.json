@@ -1,0 +1,24 @@
+{
+  "offset": 0,
+  "limit": 100,
+  "totalFound": 2,
+  "content": [
+    {
+      "id": "744000000000001",
+      "name": "IT Technician I",
+      "company": {"identifier": "OakhavenSupply", "name": "Oakhaven Supply"},
+      "releasedDate": "2026-11-26T15:00:00.000Z",
+      "location": {"city": "Maplecrest", "region": "TX", "country": "us", "remote": false, "fullLocation": "Maplecrest, TX, United States"},
+      "experienceLevel": {"id": "entry_level", "label": "Entry Level"},
+      "typeOfEmployment": {"label": "Full-time"}
+    },
+    {
+      "id": "744000000000002",
+      "name": "Director of IT",
+      "company": {"identifier": "OakhavenSupply", "name": "Oakhaven Supply"},
+      "releasedDate": "2026-11-26T15:00:00.000Z",
+      "location": {"city": "Maplecrest", "region": "TX", "country": "us", "remote": false},
+      "experienceLevel": {"id": "director", "label": "Director"}
+    }
+  ]
+}
