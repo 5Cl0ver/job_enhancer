@@ -1,9 +1,11 @@
 """Assistant confirmations (spec 048 A): what an AI asked for that waits for
 the user's OK, and the user's Confirm or No.
 
-Only the user's own app session gets here: Job Catcher's pass is refused
-(``get_current_user``), and so is a connector's token (a Supabase OAuth
-token carries ``client_id``): an AI can ask, never confirm.
+Only the user's own app session gets here, checked positively: the token
+must be a signed-in session's (Supabase puts ``session_id`` in those) and
+not an OAuth client's (a connector's token carries ``client_id``). Job
+Catcher's pass is refused by ``get_current_user``. An AI can ask, never
+confirm.
 """
 
 import uuid
@@ -24,20 +26,23 @@ router = APIRouter()
 _bearer = HTTPBearer(auto_error=False)
 
 
-def is_connector_token(token: str) -> bool:
-    """A token an OAuth client (the AI connector) got for the user. Read
-    without checking the signature: ``get_current_user`` has checked it."""
+def is_app_session(token: str) -> bool:
+    """A token from the user's own sign-in to the app: a session, and not one
+    an OAuth client (the AI connector) got for them. Anything else, or a token
+    that can't be read, is refused. Read without checking the signature:
+    ``get_current_user`` has checked it."""
     try:
-        return bool(jwt.get_unverified_claims(token).get("client_id"))
+        claims = jwt.get_unverified_claims(token)
     except JWTError:
         return False
+    return bool(claims.get("session_id")) and not claims.get("client_id")
 
 
 async def app_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
     user: Annotated[User, Depends(get_current_user)],
 ) -> User:
-    if credentials is not None and is_connector_token(credentials.credentials):
+    if credentials is None or not is_app_session(credentials.credentials):
         raise HTTPException(
             status_code=403, detail="Only you can confirm this, in the app."
         )

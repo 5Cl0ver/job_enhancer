@@ -27,13 +27,16 @@ from app.models.apply import (
 )
 from app.services import apply_driver as driver
 from app.services import apply_runs as runs
+from app.services import apply_sheet as sheet_svc
 from app.services import saved_jobs as sj_svc
 from app.services import tracker as tracker_svc
+from app.services.actions import confirmations
 from app.services.actions.base import (
     VIA_AI,
     ActionIn,
     Ctx,
     action,
+    get,
     guard,
     out,
     parse_id,
@@ -100,6 +103,14 @@ async def _app_run(ctx: Ctx, run_id: str | None):
 # --------------------------------------------------------------------------- #
 # Apply for me
 # --------------------------------------------------------------------------- #
+def _driven_by_app(run):
+    if run.driver != DRIVER_APP:
+        raise HTTPException(
+            status_code=409, detail="This application is run by Claude, not the app."
+        )
+    return run
+
+
 class StartIn(ActionIn):
     job_id: str = Field(min_length=1, max_length=40)
     mode: Literal["page", "keep"] = APPLY_MODE_PAGE
@@ -143,11 +154,7 @@ class ContinueIn(RunIn):
 async def continue_apply(ctx: Ctx, data: ContinueIn) -> dict:
     """Move an Apply for me run on: OK the files at the start, or say Looks
     good on a step. Never the final check: that is the user's own."""
-    run = await _app_run(ctx, data.run_id)
-    if run.driver != DRIVER_APP:
-        raise HTTPException(
-            status_code=409, detail="This application is run by Claude, not the app."
-        )
+    run = _driven_by_app(await _app_run(ctx, data.run_id))
     with guard():
         if run.status == APPLY_PREPARE:
             run = await driver.files_ok(
@@ -188,15 +195,54 @@ class AnswersIn(RunIn):
     answers: list[Answer] = Field(min_length=1, max_length=40)
 
 
+def ai_fixes(run, answers: list[Answer]) -> list[dict]:
+    """An AI's answers as fixes: only for the boxes the run is waiting on the
+    user for (its open Needs you), never a personal question (self-ID, text
+    consent: only the user answers those), and never saved for next time."""
+    needs = {
+        sheet_svc.norm(n.get("q")): n
+        for n in (run.help or {}).get("items") or []
+        if run.status == APPLY_NEEDS_YOU and isinstance(n, dict)
+    }
+    fixes = []
+    for a in answers:
+        if driver.sensitive_kind(a.question):
+            raise HTTPException(
+                status_code=403,
+                detail=f'Only the user answers "{a.question}", in the app.',
+            )
+        need = needs.get(sheet_svc.norm(a.question))
+        if need is None:
+            raise HTTPException(
+                status_code=409,
+                detail=f'"{a.question}" isn\'t waiting for an answer. '
+                "Answer only the boxes listed in needs.",
+            )
+        fixes.append(
+            {
+                "q": need.get("q"),
+                "step": need.get("step"),
+                "k": need.get("k") or 1,
+                "to": a.answer,
+                "keep": False,
+                "by": "ai",
+            }
+        )
+    return fixes
+
+
 @action("answer_needs_you", AnswersIn)
 async def answer_needs_you(ctx: Ctx, data: AnswersIn) -> dict:
-    """Put the user's answers in the boxes that need them (or fixes on the
-    step being looked over); Job Catcher fills them in."""
-    run = await _app_run(ctx, data.run_id)
-    fixes = [
-        {"q": a.question, "to": a.answer, **({"step": a.step} if a.step else {})}
-        for a in data.answers
-    ]
+    """Put the user's answers in the boxes that need them (the user in the app
+    may also fix the step being looked over); Job Catcher fills them in."""
+    run = _driven_by_app(await _app_run(ctx, data.run_id))
+    if ctx.via == VIA_AI:
+        fixes = ai_fixes(run, data.answers)
+    else:
+        fixes = [
+            {"q": a.question, "to": a.answer, **({"step": a.step} if a.step else {})}
+            for a in data.answers
+        ]
     with guard():
         run = await driver.step_fixes(ctx.db, ctx.user_id, run.id, fixes)
     return await _view(ctx, run)
@@ -249,11 +295,10 @@ async def set_status(ctx: Ctx, data: StatusIn) -> dict:
             detail=f"No stage named '{data.stage}'. Your stages: {names}",
         )
     if ctx.via == VIA_AI and match.name.lower() == "applied":
-        # Applied is the user's word to give (mark_applied asks for it).
-        raise HTTPException(
-            status_code=409,
-            detail="Use mark_applied: the user OKs that in the app.",
-        )
+        # Applied is the user's word to give: an AI's ask waits for their OK
+        # in the app, exactly as mark_applied does.
+        job = JobIn(job_id=data.job_id)
+        return await confirmations.ask(ctx, get("mark_applied"), job)
     sj = await tracker_svc.move_job_to_stage(
         ctx.db, parse_id(data.job_id, "job"), match.id, ctx.user_id
     )

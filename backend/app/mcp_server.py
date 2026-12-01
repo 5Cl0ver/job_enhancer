@@ -404,20 +404,30 @@ async def save_draft(job_id: str, document_type: str, content: str) -> dict:
 
 @mcp.tool
 async def set_status(job_id: str, stage: str) -> dict:
-    """Move a saved job to a pipeline stage BY NAME (e.g. "Applied", "Interview",
-    "Rejected"). Only do this when the user confirms the change."""
+    """Move a saved job to a pipeline stage BY NAME (e.g. "Interview",
+    "Rejected"). Only do this when the user confirms the change. Applied is
+    the user's to say: for it this returns needs_confirm, and the job moves
+    once the user confirms in the app."""
     async with _session_user() as (db, user):
-        stage_rows, col_rows = await _rows(db, user)
-        match = next(
-            (s for s in stage_rows if s.name.lower() == stage.strip().lower()), None
-        )
-        if match is None:
-            names = ", ".join(s.name for s in stage_rows)
-            raise ValueError(f"No stage named '{stage}'. Your stages: {names}")
-        sj = await tracker_svc.move_job_to_stage(db, _uuid(job_id), match.id, user.id)
+        ctx = actions.Ctx(db=db, user=user, via=actions.VIA_AI)
+        try:
+            out = await actions.call(
+                ctx, "set_status", {"job_id": job_id, "stage": stage}
+            )
+        except HTTPException as exc:
+            await db.rollback()
+            raise ValueError(str(exc.detail)) from None
         await db.commit()
-        _, cols = _maps(stage_rows, col_rows)
-        return _job_summary(sj, match.name, cols.get(sj.collection_id))
+        if out.get("needs_confirm"):
+            return out
+        stage_rows, col_rows = await _rows(db, user)
+        stages, cols = _maps(stage_rows, col_rows)
+        sj = await sj_svc.get_saved_job(
+            db, _uuid(job_id), user.id, with_description=False
+        )
+        return _job_summary(
+            sj, stages.get(sj.pipeline_stage_id), cols.get(sj.collection_id)
+        )
 
 
 @mcp.tool

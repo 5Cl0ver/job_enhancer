@@ -9,18 +9,21 @@ from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from pydantic import Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.models.apply import ProfileFact
 from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
 
 MAX_FACTS = 300
-_SHOWN = 80  # characters of a fact shown in a confirm card
 
 
-def _short(text: str) -> str:
-    text = " ".join(text.split())
-    return text if len(text) <= _SHOWN else text[: _SHOWN - 1].rstrip() + "…"
+def _plain(text: str) -> str:
+    """One line, every word kept: the user OKs exactly what will be saved."""
+    return " ".join(text.split())
+
+
+def _change(question: str, old: str, new: str) -> str:
+    return f'Change "{_plain(question)}" from "{_plain(old)}" to "{_plain(new)}"'
 
 
 class AddFactIn(ActionIn):
@@ -28,27 +31,34 @@ class AddFactIn(ActionIn):
     answer: str = Field(min_length=1, max_length=2000)
 
 
+async def _same_question(ctx: Ctx, question: str) -> ProfileFact | None:
+    rows = await ctx.db.scalars(
+        select(ProfileFact).where(ProfileFact.user_id == ctx.user_id)
+    )
+    wanted = question.strip().lower()
+    return next((f for f in rows if f.question.strip().lower() == wanted), None)
+
+
 async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
-    return f'Remember "{_short(data.question)}": "{_short(data.answer)}"'
+    same = await _same_question(ctx, data.question)
+    if same is not None:
+        return _change(same.question, same.answer, data.answer)
+    return f'Remember "{_plain(data.question)}": "{_plain(data.answer)}"'
 
 
 @action("add_fact", AddFactIn, needs_confirm=True, summary=_add_summary)
 async def add_fact(ctx: Ctx, data: AddFactIn) -> dict:
     """A new fact; the same question again changes its answer instead."""
-    rows = list(
-        await ctx.db.scalars(
-            select(ProfileFact).where(ProfileFact.user_id == ctx.user_id)
-        )
-    )
-    same = next(
-        (f for f in rows if f.question.strip().lower() == data.question.lower()), None
-    )
+    same = await _same_question(ctx, data.question)
     now = datetime.now(UTC)
     if same is not None:
         same.answer, same.updated_at = data.answer, now
         fact = same
     else:
-        if len(rows) >= MAX_FACTS:
+        count = await ctx.db.scalar(
+            select(func.count()).where(ProfileFact.user_id == ctx.user_id)
+        )
+        if (count or 0) >= MAX_FACTS:
             raise HTTPException(
                 status_code=422, detail=f"You can keep up to {MAX_FACTS} facts."
             )
@@ -84,10 +94,7 @@ async def _own_fact(ctx: Ctx, fact_id: str) -> ProfileFact:
 
 async def _edit_summary(ctx: Ctx, data: EditFactIn) -> str:
     fact = await _own_fact(ctx, data.fact_id)
-    return (
-        f'Change "{_short(fact.question)}" from "{_short(fact.answer)}" '
-        f'to "{_short(data.answer)}"'
-    )
+    return _change(fact.question, fact.answer, data.answer)
 
 
 @action("edit_fact", EditFactIn, needs_confirm=True, summary=_edit_summary)

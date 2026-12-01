@@ -71,6 +71,22 @@ def _quiet(monkeypatch):
     return launched
 
 
+def _token(**claims) -> str:
+    return jwt.encode({"email": "user@test.dev", **claims}, "k", algorithm="HS256")
+
+
+# What the app's own sign-in carries (a session, no OAuth client).
+APP_SESSION = {"Authorization": f"Bearer {_token(session_id='s-1')}"}
+
+
+@pytest.fixture(autouse=True)
+def _signed_in_app(request):
+    """Route calls come from the user's app session (the auth dependency is
+    overridden in tests; the session check reads the token's claims)."""
+    if "client" in request.fixturenames:
+        request.getfixturevalue("client").headers.update(APP_SESSION)
+
+
 def _app(db, user) -> Ctx:
     return Ctx(db=db, user=user, via="app")
 
@@ -412,15 +428,15 @@ async def test_apply_is_the_owners_only(db_session, test_user):
 
 async def test_set_status_and_applied_is_the_users_word(db_session, test_user):
     sj = await _job(db_session, test_user)
-    await _fails(
-        actions.call(
-            _ai(db_session, test_user),
-            "set_status",
-            {"job_id": str(sj.id), "stage": "applied"},
-        ),
-        409,
-        "mark_applied",
+    # An AI's Applied waits for the user's OK, as mark_applied does.
+    asked = await actions.call(
+        _ai(db_session, test_user),
+        "set_status",
+        {"job_id": str(sj.id), "stage": "applied"},
     )
+    assert asked["needs_confirm"] and asked["action"] == "mark_applied"
+    await db_session.refresh(sj)
+    assert sj.applied_at is None
     out = await actions.call(
         _ai(db_session, test_user),
         "set_status",
@@ -533,14 +549,21 @@ async def test_only_the_owner_confirms_and_never_an_ai(client, db_session, test_
         confirmations.decline(_ai(db_session, other), uuid.UUID(asked["confirm_id"])),
         403,
     )
-    # Nor through the route with a connector's token (it carries client_id).
-    token = jwt.encode(
-        {"email": "user@test.dev", "client_id": "connector"}, "k", algorithm="HS256"
-    )
-    r = await client.get(
-        "/v1/actions/pending", headers={"Authorization": f"Bearer {token}"}
-    )
-    assert r.status_code == 403
+    # Nor through the route with anything but the app's own session: a
+    # connector's token (client_id), a token with no session, an unreadable
+    # one, or none at all.
+    for token in (
+        _token(session_id="s-1", client_id="connector"),
+        _token(),
+        "not-a-token",
+    ):
+        r = await client.get(
+            "/v1/actions/pending", headers={"Authorization": f"Bearer {token}"}
+        )
+        assert r.status_code == 403, token
+    del client.headers["Authorization"]
+    assert (await client.get("/v1/actions/pending")).status_code == 403
+    client.headers.update(APP_SESSION)
     # Only from the app, the panel or the phone.
     r = await client.post(
         f"/v1/actions/confirm/{asked['confirm_id']}", json={"via": "ai"}
@@ -766,3 +789,194 @@ def test_migration_postgres_offline_sql():
     assert "ALTER TABLE action_confirmations ENABLE ROW LEVEL SECURITY" in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
     assert "DROP TABLE action_confirmations" in down
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: an AI's answers, Applied by the old tool, fact cards
+# --------------------------------------------------------------------------- #
+async def _needs_you_run(client, db_session, test_user, *boxes):
+    sj = await _job(db_session, test_user, letter=True)
+    ctx = _ai(db_session, test_user)
+    run = await actions.call(ctx, "start_apply_for_me", {"job_id": str(sj.id)})
+    await actions.call(ctx, "continue_apply", {})
+    await db_session.commit()
+    r = await _report(client, run["run_id"], boxes=[*INFO, *boxes], resume="attached")
+    assert r.json()["status"] == "needs_you", r.text
+    return run["run_id"]
+
+
+async def test_an_ai_answers_only_open_needs_and_never_personal_ones(
+    client, db_session, test_user
+):
+    rid = await _needs_you_run(
+        client,
+        db_session,
+        test_user,
+        _box("Phone", "", required=True),
+        _box("Gender", "", required=True),
+    )
+    ctx = _ai(db_session, test_user)
+    # A personal (self-ID) question: only the user answers it.
+    await _fails(
+        actions.call(
+            ctx,
+            "answer_needs_you",
+            {"answers": [{"question": "Gender", "answer": "Female"}]},
+        ),
+        403,
+        "Only the user",
+    )
+    # A box the run isn't waiting on (here, one already filled).
+    await _fails(
+        actions.call(
+            ctx,
+            "answer_needs_you",
+            {"answers": [{"question": "First name", "answer": "Jo"}]},
+        ),
+        409,
+        "isn't waiting",
+    )
+    run = await actions.call(
+        ctx,
+        "answer_needs_you",
+        {"answers": [{"question": "phone", "answer": "555-0142"}]},
+    )
+    assert run["status"] == "filling"
+    from app.models.apply import ApplyRun
+
+    row = await db_session.get(ApplyRun, uuid.UUID(rid))
+    await db_session.refresh(row)
+    (fix,) = row.fixes
+    # The run's own question, never saved for next time, marked as the AI's.
+    assert (fix["q"], fix["to"], fix["keep"], fix["by"]) == (
+        "Phone",
+        "555-0142",
+        False,
+        "ai",
+    )
+    # Not waiting on the user any more: nothing an AI can answer.
+    await db_session.commit()
+    await _fails(
+        actions.call(
+            ctx,
+            "answer_needs_you",
+            {"answers": [{"question": "Phone", "answer": "555-0199"}]},
+        ),
+        409,
+    )
+
+
+async def test_the_user_in_the_app_still_fixes_any_box(client, db_session, test_user):
+    rid = await _needs_you_run(
+        client, db_session, test_user, _box("Gender", "", required=True)
+    )
+    run = await actions.call(
+        _app(db_session, test_user),
+        "answer_needs_you",
+        {"run_id": rid, "answers": [{"question": "Gender", "answer": "Female"}]},
+    )
+    assert run["status"] == "filling"
+
+
+async def test_answers_refuse_a_run_claude_drives(db_session, test_user):
+    from app.services import apply_runs
+
+    sj = await _job(db_session, test_user)
+    run = await apply_runs.create_run(db_session, test_user, sj.id)
+    await db_session.commit()
+    await _fails(
+        actions.call(
+            _ai(db_session, test_user),
+            "answer_needs_you",
+            {"run_id": str(run.id), "answers": [{"question": "a", "answer": "b"}]},
+        ),
+        409,
+        "run by Claude",
+    )
+
+
+def test_the_final_check_flags_a_personal_box_an_ai_filled():
+    from app.services import apply_driver as drv
+
+    sheet = {
+        "steps": [
+            {
+                "key": "eeo",
+                "title": "Voluntary questions",
+                "rows": [
+                    {"q": "Gender", "a": "Female"},
+                    {"q": "Phone", "a": "555-0142"},
+                ],
+            }
+        ]
+    }
+    # The user's settings say Job Catcher may answer it (on, any choice).
+    profile = {"sensitive_answers": {"gender": {"on": True, "choices": []}}}
+    by_user = [{"step": "eeo", "q": "Gender", "to": "Female", "status": "done"}]
+    by_ai = [{**by_user[0], "by": "ai"}]
+    phone_ai = [{"step": "eeo", "q": "Phone", "to": "555-0142", "by": "ai"}]
+
+    def flagged(fixes):
+        items = drv.final_checklist(sheet, fixes, {}, profile)
+        return next(i for i in items if i["key"] == "sensitive")["boxes"]
+
+    assert flagged(by_user) == []
+    assert [b["q"] for b in flagged(by_ai)] == ["Gender"]
+    assert flagged(phone_ai) == []  # not a personal question
+
+
+async def test_old_set_status_tool_asks_before_applied(engine, monkeypatch):
+    maker = await _connected_user(engine, monkeypatch, email="lee@example.com")
+    job = await mcp_mod.save_job(
+        title="Field Technician",
+        company="Copperline Utilities",
+        apply_url="https://jobs.example.com/copperline/4",
+    )
+    moved = await mcp_mod.set_status(job["job_id"], "Interview")
+    assert moved["stage"] == "Interview" and moved["title"] == "Field Technician"
+    asked = await mcp_mod.set_status(job["job_id"], "applied")
+    assert asked["needs_confirm"] is True and asked["action"] == "mark_applied"
+    async with maker() as s:
+        sj = await s.get(SavedJob, uuid.UUID(job["job_id"]))
+        assert sj.applied_at is None
+    with pytest.raises(ValueError, match="No stage named"):
+        await mcp_mod.set_status(job["job_id"], "Hired")
+
+
+async def test_claudes_own_apply_flow_still_marks_applied(db_session, test_user):
+    """Apply with Claude's "I sent it" (finish_apply / mark_sent) moves the job
+    to Applied itself, as before: the user pressed Submit."""
+    from app.models.apply import APPLY_SUBMITTING
+    from app.services import apply_runs
+
+    sj = await _job(db_session, test_user)
+    run = await apply_runs.create_run(db_session, test_user, sj.id)
+    run.status = APPLY_SUBMITTING
+    run.review = {"decision": "submit"}
+    await db_session.commit()
+    await apply_runs.mark_sent(db_session, test_user.id, run.id, "You sent it.")
+    await db_session.commit()
+    await db_session.refresh(sj)
+    assert sj.applied_at is not None
+    assert await db_session.scalar(select(ActionConfirmation)) is None
+
+
+async def test_fact_cards_show_every_word_and_a_change(db_session, test_user):
+    ctx = _ai(db_session, test_user)
+    long = "Weekdays after 3 pm, " + "and every other weekend " * 6 + "too"
+    asked = await actions.call(
+        ctx, "add_fact", {"question": "When can you work?", "answer": long}
+    )
+    assert asked["summary"] == f'Remember "When can you work?": "{long}"'
+    db_session.add(
+        ProfileFact(
+            user_id=test_user.id, question="Earliest start date?", answer="June 1"
+        )
+    )
+    await db_session.commit()
+    asked = await actions.call(
+        ctx, "add_fact", {"question": "earliest start date?", "answer": "July 15"}
+    )
+    assert asked["summary"] == (
+        'Change "Earliest start date?" from "June 1" to "July 15"'
+    )
