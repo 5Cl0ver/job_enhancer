@@ -587,9 +587,7 @@ async def test_bot_list_shows_what_each_bot_uses(client, db_session, setup):
 
 
 @pytest.mark.asyncio
-async def test_profile_text_has_skills_years_and_currency(
-    db_session, test_user, setup
-):
+async def test_profile_text_has_skills_years_and_currency(db_session, test_user, setup):
     profile = await db_session.get(ApplicationProfile, test_user.id)
     profile.min_pay = {"amount": 48000, "currency": "EUR", "period": "year"}
     profile.desired_salary = 55000
