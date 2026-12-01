@@ -190,3 +190,14 @@ def suggest(about: AboutMe, limit: int = LIMIT) -> list[Suggestion]:
                 add(sample, score, why, rel)
     ranked = sorted(best.values(), key=lambda s: -s.score)
     return ranked[:limit]
+
+
+def allowed(title: str, about: AboutMe) -> bool:
+    """A title from elsewhere (Smart boost's ideas, 049 J) passes the same
+    licence rule as the ones above: never licensed work the user hasn't
+    shown they can do."""
+    if not lookup.normalize(title):
+        return False
+    own_work = {c[:7] for p in about.past_titles for c in _own(p.title, about.skills)}
+    named = next(iter(lookup.occupations(title)), None)
+    return not needs_licence(named, about, own_work)

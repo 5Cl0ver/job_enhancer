@@ -2,10 +2,12 @@
  * "Titles you'd be good at" (spec 049 B, FR-006): titles read from the
  * user's résumé — their past titles, other names for that work, and related
  * work at their level — as tap chips, each with why. No AI. With no résumé,
- * one line says where to add it.
+ * one line says where to add it. With Smart boost on, the AI's extra ideas
+ * follow, marked "Suggested by AI" (049 J).
  */
 import { Check } from "lucide-react";
 import { Link } from "react-router-dom";
+import { AiTitleChips } from "@/components/bots/AiTitleChips";
 import type { BotSetup } from "@/lib/bots";
 import { cn } from "@/lib/utils";
 
@@ -13,10 +15,13 @@ export function TitleIdeas({
   setup,
   chosen,
   onToggle,
+  trackId,
 }: {
   setup: BotSetup | undefined;
   chosen: string[];
   onToggle: (title: string) => void;
+  /** The résumé type the ideas are for (the AI reads its résumé). */
+  trackId?: string | null;
 }) {
   if (!setup) return null;
   const on = new Set(chosen.map((t) => t.toLowerCase()));
@@ -62,6 +67,12 @@ export function TitleIdeas({
           );
         })}
       </ul>
+      <AiTitleChips
+        trackId={trackId}
+        shown={setup.titles.map((s) => s.title)}
+        chosen={chosen}
+        onToggle={onToggle}
+      />
     </section>
   );
 }

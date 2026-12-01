@@ -47,6 +47,17 @@ MAX_READ = 3000
 MAX_LIMIT = 500
 
 
+# Smart boost's second look (spec 049 J) moves a result by half a point at
+# most: past equal scores, never past a higher one, never out of its band.
+NUDGE = 0.5
+
+
+def order_key(item: dict) -> float:
+    """Where a result sorts: its rule score, moved by the AI's nudge. The
+    score shown stays the rule score."""
+    return item["fit"] + NUDGE * (item.get("ai_nudge") or 0)
+
+
 def band(fit: int, min_fit: int) -> str:
     if fit >= min_fit:
         return "best"
@@ -188,7 +199,7 @@ def _page(items: list[dict], limit: int, offset: int, status: str, sort: str) ->
         counts[item["band"]] += 1
     if sort == "fit":
         # Newest first among equal scores (the list is newest first already).
-        chosen.sort(key=lambda i: (BANDS.index(i["band"]), -i["fit"]))
+        chosen.sort(key=lambda i: (BANDS.index(i["band"]), -order_key(i)))
     page = chosen[offset : offset + limit]
     more = offset + limit < len(chosen)
     return {"items": page, "counts": counts, "next": offset + limit if more else None}
@@ -229,6 +240,8 @@ def _item(f: ScoutFinding, c: dict, listing_id, copied: set[str]) -> dict:
         "flags": f.flags,
         "attribution": ATTRIBUTION.get(f.source),
         "skip_reason": f.skip_reason,
+        "ai_note": f.ai_note,
+        "ai_nudge": f.ai_nudge,
         "found_at": f.created_at,
     }
 

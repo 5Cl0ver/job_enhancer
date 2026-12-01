@@ -10,6 +10,7 @@ import { useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { AiNote } from "@/components/bots/AiNote";
 import { errorText } from "@/components/scout/errorText";
 import { SavedSearchResults } from "@/components/find/SavedSearchResults";
 import { useBots } from "@/hooks/useBots";
@@ -418,6 +419,7 @@ export function FindingCard({
       {f.app_note && (
         <p className="text-xs text-muted-foreground">{f.app_note}</p>
       )}
+      <AiNote note={f.ai_note} />
       {(f.why_fit || f.gaps) && (
         <div className="space-y-0.5 text-xs">
           {f.why_fit && (

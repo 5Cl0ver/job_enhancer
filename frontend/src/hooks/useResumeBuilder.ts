@@ -14,6 +14,8 @@ export interface BuildChoices {
   order: string[];
   /** Skills you have that you don't want added to this résumé (spec 047 C). */
   skills_off?: string[];
+  /** Bullets reworded for this résumé only (Smart boost, 049 J), by text_hash. */
+  reworded?: Record<string, string>;
 }
 
 /** A skill as kept ("kubernetes") and as shown ("Kubernetes"). */
@@ -35,6 +37,8 @@ export interface BuildPick {
   reason: string;
   skills: string[];
   user_set: boolean;
+  /** Its words are a rewording you accepted for this résumé (049 J). */
+  reworded?: boolean;
 }
 
 export interface BuildScore {

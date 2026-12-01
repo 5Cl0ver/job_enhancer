@@ -14,6 +14,8 @@ import {
   Upload,
 } from "lucide-react";
 import { toast } from "sonner";
+import { AiTitleChips } from "@/components/bots/AiTitleChips";
+import { toggleTitle } from "@/lib/bots";
 import { errorText } from "@/components/scout/errorText";
 import { FillSkills, PassedTitles } from "@/components/scout/TrackMemory";
 import { RecommendedButton } from "@/components/scout/Recommended";
@@ -520,6 +522,12 @@ function EditorForm({
           onChange={(e) => setTitles(e.target.value)}
         />
         <p className="text-xs text-muted-foreground">One per line, up to 15.</p>
+        <AiTitleChips
+          trackId={track?.id}
+          shown={splitLines(titles)}
+          chosen={splitLines(titles)}
+          onToggle={(t) => setTitles(toggleTitle(splitLines(titles), t).join("\n"))}
+        />
       </div>
 
       <div className="space-y-1.5">

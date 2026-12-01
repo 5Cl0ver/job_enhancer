@@ -80,7 +80,10 @@ async def build_resume_for(db, user: User, saved_job_id: uuid.UUID, data: BuildC
     sj, listing = await own_job(db, user.id, saved_job_id)
     rows = await resume_pieces(db, user)
     choices = resume_builder.Choices(
-        on=dict(data.on), order=list(data.order), skills_off=list(data.skills_off)
+        on=dict(data.on),
+        order=list(data.order),
+        skills_off=list(data.skills_off),
+        reworded=dict(data.reworded),
     )
     have = skills_svc.have(await skills_svc.list_skills(db, user.id))
     try:
@@ -92,6 +95,7 @@ async def build_resume_for(db, user: User, saved_job_id: uuid.UUID, data: BuildC
             title=listing.title or "",
             choices=choices,
             have=have,
+            company=listing.company or "",
         )
     except resume_builder.Invented as exc:
         logger.error("resume builder: no-invention check failed")

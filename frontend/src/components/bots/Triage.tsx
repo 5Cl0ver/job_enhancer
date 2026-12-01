@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { ExternalLink, Heart, X } from "lucide-react";
 import { toast } from "sonner";
+import { AiNote } from "@/components/bots/AiNote";
 import { ScoreRing } from "@/components/bots/BotBits";
 import { FolderSelect, OWN, type Where, whereBody } from "@/components/scout/FolderSelect";
 import { errorText } from "@/components/scout/errorText";
@@ -57,6 +58,7 @@ function JobFace({ f, stack = false }: { f: FindingItem; stack?: boolean }) {
           ))}
         </ul>
       )}
+      <AiNote note={f.ai_note} />
       <div className="space-y-0.5 text-xs text-muted-foreground">
         {fresh.map((line) => (
           <p key={line}>{line}</p>

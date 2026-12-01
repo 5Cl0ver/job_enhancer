@@ -361,7 +361,7 @@ export function BotEditor({
         {chip("schedule", scheduleWords(d.schedule))}.
       </p>
 
-      <TitleIdeas setup={setup} chosen={shownTitles} onToggle={toggle} />
+      <TitleIdeas setup={setup} chosen={shownTitles} onToggle={toggle} trackId={d.resume_track_id} />
 
       {open === "titles" && (
         <section id="part-titles" className="space-y-3 rounded-lg border p-3">
