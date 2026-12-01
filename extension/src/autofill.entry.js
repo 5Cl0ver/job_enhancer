@@ -38,6 +38,7 @@ function pageJobCompany(doc) {
 }
 import { startApplyMode } from "./autofill/applyMode.js";
 import { pageAnswers, stepName } from "./autofill/applyPage.js";
+import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
 
 // This copy owns the page (see orphan.js): drop what older copies drew.
@@ -830,6 +831,29 @@ globalThis.__jecAutofill = {
   },
   // The site's own name for the step on screen (spec 033).
   step: () => (isCurrent() ? stepName(document) : ""),
+  // Apply for me (spec 045): the step's sheet for the app — every box with
+  // its value, where it came from, required, "check this" — and whether the
+  // site's last Submit is here. Never a password or a code.
+  sheet: () => {
+    if (!isCurrent()) return null;
+    const report = session.report();
+    for (const e of [...report.entries, ...(report.need_you || [])]) if (e.options?.length) choicesSeen.set(e.id, e.options);
+    const boxes = stepBoxes(session.scan(), readField, report, { mine: (f) => !!f.el && isUsers(f.el), choices: choicesSeen });
+    return { boxes, final: finalSubmitShown(document), step: TOP ? stepName(document) : "" };
+  },
+  // A fix the user made in the app (spec 045): only that box changes, never
+  // one the user typed in or chose on the page themselves (their edit wins);
+  // it's kept for next time like a Needs-you answer (spec 044).
+  fixBox: async (fix) => {
+    if (!isCurrent() || !fix?.q || fix.to == null) return { ok: false };
+    const field = boxForFix(session.scan(), fix);
+    if (!field) return { ok: false, reason: "not_here" };
+    if (field.el && isUsers(field.el)) return { ok: false, reason: "yours" };
+    const r = await session.fix(field.id, String(fix.to), { remember: true });
+    usedHere = true;
+    report({ action: true });
+    return { ok: !!r.ok };
+  },
 };
 
 // ---- Start ----------------------------------------------------------------
