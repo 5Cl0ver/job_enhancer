@@ -172,6 +172,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
 
   // The saved letter is the PDF: a letter with unsaved changes has none yet.
   const savedLetterId = engine === "self" && docType === "cover_letter" && !mine?.edited ? docId || letterId : null;
+  const pdfWhy = React.useId();
 
   /**
    * A tailored résumé becomes ITS job's own résumé (spec 041): Job Catcher
@@ -458,12 +459,19 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
               onClick={() => downloadPdf(savedLetterId)}
               busy={busy === "pdf"}
               disabled={!savedLetterId}
-              title={mine?.edited ? "Save it first: the PDF is the saved letter" : undefined}
+              aria-describedby={!savedLetterId ? pdfWhy : undefined}
             >
               {busy !== "pdf" && <Download />}PDF
             </Button>
           </div>
-          {mine?.edited && letterId && <Muted>Not saved yet: the PDF and the application have the saved letter until you save.</Muted>}
+          {/* Why the PDF can't be had yet, in plain sight (spec 050): never a hover-only tip. */}
+          {!savedLetterId && (
+            <Muted id={pdfWhy} data-testid="pdf-why">
+              {mine?.edited && letterId
+                ? "Not saved yet: the PDF and the application have the saved letter until you save."
+                : "Save the letter first: the PDF is the saved letter."}
+            </Muted>
+          )}
         </Card>
       )}
 

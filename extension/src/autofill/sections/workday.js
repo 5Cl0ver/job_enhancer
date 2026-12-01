@@ -13,6 +13,7 @@
 // dates dateSectionMonth-input / dateSectionYear-input. Rows are found by
 // what's in them, never by their number (ids can be arbitrary).
 // DOM only: test/workday.spec.js, test/sections.spec.js; the lab covers the rest.
+import { degreePick } from "../classify/degree.js";
 import { degreeForms } from "../classify/profileKeys.js";
 import { abilityOf, levelFor, levelOption } from "../classify/languages.js";
 import { PROMPT_BOX, fieldId, textOf } from "../scan.js";
@@ -250,7 +251,10 @@ async function fillEducation(ctx, row, s, n) {
   const at = (p) => `Education ${n} · ${p}`;
   let any = false;
   any = (await promptOrText(ctx, q(FF("school")) || q(FF("schoolName")), s.school, at("School"))) || any;
-  any = (await list(ctx, q(`${FF("degree")} ${LISTBOX}`), s.degree ? degreeForms(s.degree) : [], at("Degree"))) || any;
+  // The list's own wording, else the one choice of the same level ("BS"),
+  // else left for the user with the list's choices (spec 050).
+  const degree = s.degree ? (opts) => degreePick(s.degree, opts) : null;
+  any = (await list(ctx, q(`${FF("degree")} ${LISTBOX}`), s.degree ? degreeForms(s.degree) : [], at("Degree"), degree)) || any;
   any = (await promptOrText(ctx, q(FF("fieldOfStudy")), s.field_of_study, at("Field of Study"))) || any;
   any = (await date(ctx, q(FF("firstYearAttended")), null, s.start_year, at("From"))) || any;
   any = (await date(ctx, q(FF("lastYearAttended")), null, s.end_year, at("To"))) || any;
@@ -349,7 +353,8 @@ export async function fillWorkday(doc, data, ctx) {
     let added = false;
     let at = 0; // the row the next entry goes in
     let spare = -1; // a row Job Catcher added that's still empty
-    for (const e of entries) {
+    for (const [k, e] of entries.entries()) {
+      ctx.progress?.(`Filling ${SECTION_NAME[kind]} ${k + 1} of ${entries.length}…`);
       sec = workdaySections(doc).get(kind) || sec;
       let row = sec.rows[at];
       if (!row) {
@@ -377,10 +382,66 @@ export async function fillWorkday(doc, data, ctx) {
     if (added) ctx.added?.(kind);
   }
   // Skills: a search prompt, one skill at a time, each the site's own entry
-  // only, ~30 s for the box; the ones it doesn't offer are listed (spec 037).
+  // only, ~30 s for the box; the ones it doesn't offer are listed (spec 037),
+  // as a plain "Workday didn't have these" (spec 050). Each one is said as
+  // it's looked up ("Adding skills 12 of 40…"), so the panel never thinks
+  // the fill went silent.
   const skills = doc.querySelector(`${FF("skills")} input:not([type=checkbox])`);
-  if (skills && data.skills?.length && wrote(await ctx.put(box(skills, "chips", "Skills"), data.skills.slice(0, 60)))) filled++;
+  if (skills && data.skills?.length) {
+    const f = box(skills, "chips", "Skills");
+    f.site = "Workday";
+    f.progress = (n, of) => ctx.progress?.(`Adding skills ${n} of ${of}…`);
+    if (wrote(await ctx.put(f, data.skills.slice(0, 60)))) filled++;
+  }
+  // What Workday itself still calls required and empty (its red "required"
+  // under a box, a Degree no choice fitted): listed for the user (spec 050).
+  if (ctx.flagRequired) for (const f of requiredErrors(doc)) ctx.flagRequired(f);
   return { filled, details };
+}
+
+const SECTION_NAME = { work: "Work Experience", education: "Education", languages: "Languages", websites: "Websites", certifications: "Certifications" };
+
+// Workday's inline error under a box, and the box it marks.
+const ERROR = '[data-automation-id="errorMessage"], [data-automation-id="inputAlert"]';
+const CONTROL = `input:not([type=hidden]):not([type=checkbox]):not([type=radio]), textarea, ${LISTBOX}`;
+
+/**
+ * The boxes Workday shows a "required" error under (or marks aria-invalid)
+ * that are still empty: {id, el, kind, question}. A prompt (Skills, School)
+ * with a chip in it, a ticked box, a chosen list item all count as filled.
+ */
+export function requiredErrors(doc) {
+  const out = [];
+  const seen = new Set();
+  const fields = new Set();
+  for (const err of doc.querySelectorAll(ERROR)) {
+    const ff = err.closest('[data-automation-id^="formField-"]');
+    if (ff && shownBox(err)) fields.add(ff);
+  }
+  for (const el of doc.querySelectorAll('[aria-invalid="true"]')) {
+    const ff = el.closest('[data-automation-id^="formField-"]');
+    if (ff) fields.add(ff);
+  }
+  for (const ff of fields) {
+    const el = [...ff.querySelectorAll(CONTROL)].find(shownBox);
+    if (!el || seen.has(el)) continue;
+    seen.add(el);
+    if (ff.querySelector('[data-automation-id="selectedItem"]')) continue;
+    const kind = el.matches(LISTBOX) ? "combobox" : el.tagName === "TEXTAREA" ? "textarea" : "text";
+    if (readField({ el, kind }).trim()) continue;
+    out.push(box(el, kind, rowLabel(el) || labelOf(el) || "Required"));
+  }
+  return out;
+}
+
+/** "Education 1 · Degree": the row's heading and the box's label. */
+function rowLabel(el) {
+  const row = el.closest(ROW);
+  const kind = row && rowKind(row);
+  if (!kind) return "";
+  const n = (workdaySections(el.ownerDocument).get(kind)?.rows || []).indexOf(row) + 1;
+  const label = labelOf(el).replace(/\*$/, "").trim();
+  return n > 0 && label ? `${SECTION_NAME[kind]} ${n} · ${label}` : "";
 }
 
 // ---- The older Work Experience API (kept for its callers and tests) -----------

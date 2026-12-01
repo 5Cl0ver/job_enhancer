@@ -79,7 +79,8 @@
       const autopick = params.has("autopick");
       const redraw = params.has("redraw");
       const SCHOOLS = ["Harborview Community College","Harborview State University","Salem Technical Institute"];
-      const DEGREES = ["High School Diploma","Associate's Degree","Bachelor's Degree","Master's Degree"];
+      // ?degrees=BA|BS|MS: a tenant whose Degree list words them its own way (spec 050).
+      const DEGREES = params.get("degrees")?.split("|") || ["High School Diploma","Associate's Degree","Bachelor's Degree","Master's Degree"];
 
       const text = (ff, label, id, value = "") => `<div class="field" data-automation-id="formField-${ff}"><label for="${id}">${label}</label><input id="${id}" value="${value}"></div>`;
       const list = (ff, label, id, options) => `<div class="field" data-automation-id="formField-${ff}"><label>${label}</label>

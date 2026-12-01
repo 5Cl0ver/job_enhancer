@@ -16,7 +16,8 @@ import {
   Undo2,
   Zap,
 } from "lucide-react";
-import { Alert, Badge, Button, Card, InfoBubble, Input, Muted, SectionTitle, Select, Switch } from "@/ui";
+import { Alert, Badge, Button, Card, ChoicePicker, ClampText, InfoBubble, Input, Muted, SectionTitle, Select, Switch } from "@/ui";
+import { TAP_MAX, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
 import { appUrl, send } from "@/lib/chrome";
@@ -48,7 +49,8 @@ const WHY: Record<string, string> = {
   unknown: "New question",
   other_person: "About someone else",
   too_long: "Too long for this box",
-  not_added: "The site doesn't offer these",
+  not_added: "Not on the site's list",
+  required: "The page says this is required",
   choose_files: "Pick whose résumé to use, above, then fill again",
 };
 
@@ -73,7 +75,11 @@ export function Apply({
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
 
-  const { entries, needYou, suggestions, already, check } = fill;
+  const { entries, suggestions, already, check } = fill;
+  // "Workday didn't have these: …" (spec 050) is a note, not a question for
+  // you: shown apart, never counted as one.
+  const notOffered = fill.needYou.filter((n) => n.reason === "not_added");
+  const needYou = fill.needYou.filter((n) => n.reason !== "not_added");
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
   const emailIn = [...entries, ...already].some((e) => /e-?mail/i.test(e.label));
@@ -229,6 +235,16 @@ export function Apply({
         </Section>
       )}
 
+      {notOffered.length > 0 && (
+        <div data-testid="not-offered" className="flex flex-col gap-2">
+          {notOffered.map((n) => (
+            <Alert key={`${n.frameId}:${n.id}`} tone="info">
+              <span className="break-words">{n.label}.</span> <span className="text-muted-foreground">Add them on the page if you want them.</span>
+            </Alert>
+          ))}
+        </div>
+      )}
+
       {checkCount > 0 && (
         <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
           {check.map((c) => (
@@ -351,7 +367,8 @@ const PROBLEM: Record<string, string> = {
   refresh: "Couldn't reach the page. Refresh it once, then press Autofill again.",
   slow: "This is taking too long. Press Autofill to try again.",
 };
-const STUCK_MS = 20_000;
+// Long steps say "still working" every 5 s (spec 050): this is real silence.
+const STUCK_MS = 45_000;
 
 /**
  * One line that always says what's happening: looking, ready, filling N of
@@ -686,7 +703,7 @@ function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
       <p className="text-[11px] text-muted-foreground">{SCOPE[saved.scope] || SCOPE.all}</p>
       {profile ? (
         <div className="flex items-center justify-between gap-2">
-          <span className="truncate text-xs">{saved.answer}</span>
+          <ClampText text={saved.answer} className="min-w-0 flex-1 text-xs" />
           <Button variant="ghost" size="sm" onClick={() => openMemory()}>
             Edit in app
           </Button>
@@ -742,9 +759,20 @@ function Editor({
   onCancel: () => void;
   saveLabel?: string;
 }) {
-  const [value, setValue] = React.useState(options.length ? options.find((o) => o === initial) || "" : initial);
+  const [value, setValue] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState(false);
+  // A list's choices: one tap each (a search over many), no dropdown (spec 050).
+  if (tapChoices(options).length) {
+    return (
+      <div className="flex flex-col">
+        <ChoicePicker options={options} label={label} current={initial} onPick={onSave} />
+        <Button type="button" variant="ghost" size="sm" className="self-end" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    );
+  }
   async function save(e?: React.FormEvent) {
     e?.preventDefault();
     if (!value.trim()) return;
@@ -757,16 +785,7 @@ function Editor({
   return (
     <form onSubmit={save} className="flex flex-col gap-1.5 pt-2">
       <div className="flex gap-1.5">
-        {options.length ? (
-          <Select aria-label={label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="flex-1">
-            <option value="">Choose…</option>
-            {options.map((o) => (
-              <option key={o}>{o}</option>
-            ))}
-          </Select>
-        ) : (
-          <Input aria-label={label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="flex-1" />
-        )}
+        <Input aria-label={label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="flex-1" />
         <Button type="submit" size="sm" busy={busy} disabled={!value.trim()}>
           {saveLabel}
         </Button>
@@ -787,8 +806,8 @@ function EntryRow({ entry }: { entry: FillEntry }) {
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs text-muted-foreground">{entry.label}</p>
-          <p className="truncate font-medium">{entry.value || "—"}</p>
+          <ClampText text={entry.label} className="text-xs text-muted-foreground" />
+          <ClampText text={entry.value || "—"} className="font-medium" />
         </div>
         <span className={cn("shrink-0 rounded-full px-2 py-0.5 text-[10.5px] font-medium", src.tone)}>{src.label}</span>
         {/* Its box left the page (a section saved, a row removed): nothing there to show or fix. */}
@@ -871,8 +890,8 @@ function AlreadyRow({ item }: { item: FillAlready }) {
     <li className="px-4 py-2.5">
       <div className="flex items-center gap-2">
         <div className="min-w-0 flex-1">
-          <p className="truncate text-xs text-muted-foreground">{item.label}</p>
-          <p className="truncate font-medium">{item.value || "—"}</p>
+          <ClampText text={item.label} className="text-xs text-muted-foreground" />
+          <ClampText text={item.value || "—"} className="font-medium" />
         </div>
         <span className="shrink-0 rounded-full bg-muted px-2 py-0.5 text-[10.5px] font-medium text-foreground">Already filled</span>
         <Button variant="ghost" size="icon-sm" aria-label={`Show ${item.label} on the page`} title="Show on the page" onClick={() => act(item.frameId, "show", item.id)}>
@@ -935,8 +954,7 @@ function CheckRow({ item }: { item: FillCheck }) {
   );
 }
 
-// At most this many of a question's choices are listed in its row.
-const CHOICES_SHOWN = 8;
+// The kinds of question whose choices show as taps.
 const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 
 // Profile answers "Add to profile" can save (the profile's own fields).
@@ -966,7 +984,10 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const letter = letterBox && !letterJob?.cover_letter_id && !!onLetter;
   const letterReady = letterBox && !!letterJob?.cover_letter_id;
   // A dropdown's allowed answers, so you know what to type or pick (spec 044).
-  const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? need.options || [] : [];
+  const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? tapChoices(need.options) : [];
+  // Its choices are right here as taps (spec 050): no Answer press, no dropdown.
+  const tap = canAnswer && choices.length > 0;
+  const answer = (v: string) => act(need.frameId, "fix", need.id, v, { remember: keep }).then((r) => !!r?.ok);
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">
@@ -984,10 +1005,11 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
                     ? "Upload a file"
                     : WHY[need.reason] || "Needs you"}
           </p>
-          {choices.length > 0 && (
+          {/* Choices you can't answer from here (an agreement…): listed so you know them. */}
+          {choices.length > 0 && !tap && (
             <p className="mt-0.5 break-words text-xs text-muted-foreground" data-testid="need-choices">
-              <span className="font-medium text-foreground">Choices:</span> {choices.slice(0, CHOICES_SHOWN).join(" · ")}
-              {choices.length > CHOICES_SHOWN && ` · +${choices.length - CHOICES_SHOWN} more`}
+              <span className="font-medium text-foreground">Choices:</span> {choices.slice(0, TAP_MAX).join(" · ")}
+              {choices.length > TAP_MAX && ` · +${choices.length - TAP_MAX} more`}
             </p>
           )}
         </div>
@@ -999,7 +1021,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
             Use saved answer
           </Button>
         )}
-        {canAnswer && (
+        {canAnswer && !tap && (
           <Button variant="outline" size="sm" onClick={() => setEditing((v) => !v)}>
             Answer
           </Button>
@@ -1038,24 +1060,25 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           {addError && <p className="text-xs text-destructive">{addError}</p>}
         </>
       )}
-      {editing && (
-        <>
-          <Editor
-            label={`Answer for ${need.label}`}
-            options={need.options}
-            initial=""
-            onCancel={() => setEditing(false)}
-            onSave={async (v) => {
-              const r = await act(need.frameId, "fix", need.id, v, { remember: keep });
-              if (r?.ok) setEditing(false);
-              return !!r?.ok;
-            }}
-          />
-          <label className="flex cursor-pointer items-center justify-between gap-3 pt-1.5 text-xs">
-            <span>Save for next time</span>
-            <Switch checked={keep} label="Save for next time" onCheckedChange={setKeep} />
-          </label>
-        </>
+      {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}
+      {editing && !tap && (
+        <Editor
+          label={`Answer for ${need.label}`}
+          options={[]}
+          initial=""
+          onCancel={() => setEditing(false)}
+          onSave={async (v) => {
+            const ok = await answer(v);
+            if (ok) setEditing(false);
+            return ok;
+          }}
+        />
+      )}
+      {(tap || editing) && (
+        <label className="flex cursor-pointer items-center justify-between gap-3 pt-1.5 text-xs">
+          <span>Save for next time</span>
+          <Switch checked={keep} label="Save for next time" onCheckedChange={setKeep} />
+        </label>
       )}
     </li>
   );
@@ -1160,11 +1183,8 @@ function SuggestionRow({ suggestion }: { suggestion: FillSuggestion }) {
   return (
     <li className="flex items-center gap-2 px-4 py-2.5">
       <div className="min-w-0 flex-1">
-        <p className="truncate text-xs text-muted-foreground">{suggestion.label}</p>
-        <p className="truncate font-medium">
-          <span className="text-muted-foreground">Suggested: </span>
-          {suggestion.value}
-        </p>
+        <ClampText text={suggestion.label} className="text-xs text-muted-foreground" />
+        <ClampText text={`Suggested: ${suggestion.value}`} className="font-medium" />
       </div>
       <Button
         variant="ghost"
@@ -1301,7 +1321,7 @@ function Learned() {
                     onChange={(e) => setKeepP((m) => ({ ...m, [k]: e.target.checked }))}
                   />
                   <span className="text-muted-foreground">{PROFILE_LABELS[k] || k}</span>
-                  <b className="min-w-0 truncate font-medium">{show(profile[k])}</b>
+                  <b className="min-w-0 break-words font-medium">{show(profile[k])}</b>
                 </label>
               </li>
             ))}

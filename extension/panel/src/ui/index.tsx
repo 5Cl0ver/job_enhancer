@@ -5,6 +5,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertCircle, CheckCircle2, Info, Loader2, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { choiceMode, filterChoices, tapChoices } from "@/lib/choices";
 
 export const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
@@ -20,11 +21,12 @@ export const buttonVariants = cva(
         link: "text-primary underline-offset-4 hover:underline h-auto! px-0!",
       },
       size: {
-        default: "h-9 px-4 py-2",
-        sm: "h-8 rounded-md px-3 text-xs",
-        lg: "h-10 rounded-md px-6",
-        icon: "h-9 w-9",
-        "icon-sm": "h-8 w-8",
+        // Every tap target is at least 44 px tall (phone-first, spec 050).
+        default: "h-11 px-4 py-2",
+        sm: "h-11 rounded-md px-3 text-xs",
+        lg: "h-11 rounded-md px-6",
+        icon: "size-11",
+        "icon-sm": "size-11",
       },
     },
     defaultVariants: { variant: "default", size: "default" },
@@ -82,7 +84,7 @@ const field =
 
 export const Input = React.forwardRef<HTMLInputElement, React.ComponentProps<"input">>(
   function Input({ className, ...props }, ref) {
-    return <input ref={ref} className={cn(field, "h-8", className)} {...props} />;
+    return <input ref={ref} className={cn(field, "h-11", className)} {...props} />;
   },
 );
 
@@ -93,7 +95,7 @@ export const Textarea = React.forwardRef<HTMLTextAreaElement, React.ComponentPro
 );
 
 export function Select({ className, ...props }: React.ComponentProps<"select">) {
-  return <select className={cn(field, "h-8 pr-6 dark:[&>option]:bg-popover", className)} {...props} />;
+  return <select className={cn(field, "h-11 pr-6 dark:[&>option]:bg-popover", className)} {...props} />;
 }
 
 export function Label({ className, ...props }: React.ComponentProps<"label">) {
@@ -138,17 +140,20 @@ export function Switch({
       aria-checked={checked}
       aria-label={label}
       onClick={() => onCheckedChange(!checked)}
-      className={cn(
-        "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        checked ? "bg-primary" : "bg-input dark:bg-input/80",
-      )}
+      // A 44 px tap area around the small track (spec 050).
+      className="inline-flex h-11 w-12 shrink-0 cursor-pointer items-center justify-center rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <span
-        className={cn(
-          "inline-block h-4 w-4 rounded-full bg-background shadow transition-transform",
-          checked ? "translate-x-[18px]" : "translate-x-0.5",
-        )}
-      />
+        aria-hidden
+        className={cn("relative inline-flex h-5 w-9 items-center rounded-full transition-colors", checked ? "bg-primary" : "bg-input dark:bg-input/80")}
+      >
+        <span
+          className={cn(
+            "inline-block h-4 w-4 rounded-full bg-background shadow transition-transform",
+            checked ? "translate-x-[18px]" : "translate-x-0.5",
+          )}
+        />
+      </span>
     </button>
   );
 }
@@ -193,7 +198,7 @@ export function Segmented<T extends string>({
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}
           className={cn(
-            "inline-flex h-7 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60 [&_svg]:size-3.5",
+            "inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-60 [&_svg]:size-3.5",
             value === o.value
               ? "bg-background text-foreground shadow-sm dark:bg-card"
               : "text-muted-foreground hover:text-foreground",
@@ -327,5 +332,97 @@ export function InfoBubble({ help }: { help: { title: string; what: string; why:
         </span>
       )}
     </span>
+  );
+}
+
+/**
+ * Text that may be long (a question, a value, a job title): two lines, and a
+ * tap shows all of it (spec 050) — never cut off with no way to read it.
+ * Short text is plain text.
+ */
+export function ClampText({ text, className, long = 60 }: { text: string; className?: string; long?: number }) {
+  const [open, setOpen] = React.useState(false);
+  if (text.length <= long) return <p className={cn("break-words", className)}>{text}</p>;
+  return (
+    <p className={className}>
+      <button
+        type="button"
+        aria-expanded={open}
+        title={open ? "Show less" : "Show all"}
+        onClick={() => setOpen((v) => !v)}
+        className={cn(
+          "w-full cursor-pointer break-words rounded-sm text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          !open && "line-clamp-2",
+        )}
+      >
+        {text}
+      </button>
+    </p>
+  );
+}
+
+/**
+ * A question's choices as taps (spec 050): up to TAP_MAX, one 44 px button
+ * each; more, a search box over them. `onPick` says whether the page took it.
+ */
+export function ChoicePicker({
+  options,
+  label,
+  onPick,
+  current,
+}: {
+  options: readonly string[];
+  label: string;
+  onPick: (v: string) => Promise<boolean>;
+  current?: string;
+}) {
+  const choices = React.useMemo(() => tapChoices(options), [options]);
+  const [busy, setBusy] = React.useState<string | null>(null);
+  const [failed, setFailed] = React.useState<string | null>(null);
+  const [q, setQ] = React.useState("");
+  const mode = choiceMode(choices);
+  if (mode === "none") return null;
+  const shown = mode === "search" ? filterChoices(choices, q) : choices;
+  // Short choices sit two to a row; long ones get the whole width.
+  const two = shown.every((c) => c.length <= 18);
+  async function pick(v: string) {
+    setBusy(v);
+    setFailed(null);
+    const ok = await onPick(v).catch(() => false);
+    setBusy(null);
+    if (!ok) setFailed(v);
+  }
+  return (
+    <div className="flex flex-col gap-1.5 pt-2" data-testid="choice-picker">
+      {mode === "search" && (
+        <Input
+          aria-label={`Search the choices for ${label}`}
+          placeholder={`Search ${choices.length} choices`}
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+        />
+      )}
+      <div
+        role="group"
+        aria-label={`Choices for ${label}`}
+        className={cn("grid gap-1.5", two ? "grid-cols-2" : "grid-cols-1", mode === "search" && "max-h-64 overflow-y-auto p-0.5")}
+      >
+        {shown.map((c) => (
+          <Button
+            key={c}
+            variant={c === current ? "secondary" : "outline"}
+            aria-pressed={c === current}
+            busy={busy === c}
+            disabled={busy !== null}
+            onClick={() => pick(c)}
+            className="h-auto min-h-11 justify-start whitespace-normal break-words py-2 text-left"
+          >
+            {c}
+          </Button>
+        ))}
+      </div>
+      {mode === "search" && !shown.length && <p className="text-xs text-muted-foreground">No choice has “{q}”.</p>}
+      {failed && <p className="text-xs text-destructive">The page didn't take “{failed}”. Pick another or choose it on the page.</p>}
+    </div>
   );
 }

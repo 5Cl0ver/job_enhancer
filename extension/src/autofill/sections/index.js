@@ -49,9 +49,10 @@ export function sectionData(copy) {
 /**
  * @param {Document} doc
  * @param {object} copy the autofill copy (history = the chosen résumé's details)
- * @param {{session: object, auto: boolean, userEdited: Function, wait?: Function}} opts
+ * @param {{session: object, auto: boolean, userEdited: Function, wait?: Function, progress?: (note: string) => void}} opts
+ *   `progress`: what it's doing now ("Adding skills 12 of 40…"), for the panel.
  */
-export async function fillSections(doc, copy, { session, auto, userEdited, wait }) {
+export async function fillSections(doc, copy, { session, auto, userEdited, wait, progress }) {
   const data = sectionData(copy);
   const page = doc.location?.href?.split("#")[0] || "";
   if (!addedHere.has(doc)) addedHere.set(doc, new Map());
@@ -66,6 +67,8 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait 
     // value is corrected only on a press, with the user there to see and Undo.
     put: (field, values) => session.putSection(field, values, { correct: !auto }),
     leave: (field, reason) => session.leaveField(field, reason),
+    flagRequired: session.flagRequired ? (field) => session.flagRequired(field) : null,
+    progress: progress || null,
     undo: (id) => session.undo(id),
     scan: () => session.scan(),
     addedBefore: (kind) => kinds.has(kind),

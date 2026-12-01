@@ -326,28 +326,33 @@ async function writeChipsNow(field, items) {
   // Skills (spec 037): only the site's own entry for each one (exact, or the
   // same but for case, spaces and punctuation, or a known other name), never a
   // longer one that starts the same; at most ~30 s for the whole box. What
-  // the site doesn't offer is said (`notAdded`), never dropped silently.
+  // the site doesn't offer is said (`notAdded`), never dropped silently; the
+  // ones the time ran out for are said apart (`untried`, spec 050): they may
+  // well be there. `field.progress(n, of)` hears of each one as it's looked up.
   const end = Date.now() + CHIP_WAITS.budgetMs;
   let added = 0;
   let had = 0;
   const skipped = [];
+  const untried = [];
   // How long this site takes to answer a search, once seen (spec 044: a
   // skill it doesn't offer no longer waits the full time, each wording).
   const pace = { slowestMs: 0 };
-  for (const item of items) {
-    const name = String(item ?? "").trim();
-    if (!name) continue;
+  const names = items.map((item) => String(item ?? "").trim()).filter(Boolean);
+  for (const [n, name] of names.entries()) {
     if (Date.now() > end) {
-      skipped.push(name);
+      untried.push(name);
       continue;
     }
+    field.progress?.(n + 1, names.length);
     const got = await pickSkill(field.el, name, end, pace);
     if (got === "added") added++;
     else if (got === "already") had++;
+    // Cut short by the time running out: not looked up all the way.
+    else if (Date.now() > end) untried.push(name);
     else skipped.push(name);
   }
   const actual = chipsOf(field.el).join(", ");
-  const more = skipped.length ? { notAdded: skipped } : {};
+  const more = { ...(skipped.length ? { notAdded: skipped } : {}), ...(untried.length ? { untried } : {}) };
   if (added) return { ok: true, actual, ...more };
   if (had) return { ok: true, already: true, actual, ...more };
   return { ok: false, reason: "no_option", actual, ...more };
