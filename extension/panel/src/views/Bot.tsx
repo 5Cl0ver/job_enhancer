@@ -32,13 +32,16 @@ function useBot(): [State, () => void] {
       if (m?.type === "botChanged") load();
     };
     chrome.runtime.onMessage.addListener(onMsg);
-    // A worker Chrome stopped sends nothing: look again now and then.
-    const t = setInterval(load, 10_000);
-    return () => {
-      chrome.runtime.onMessage.removeListener(onMsg);
-      clearInterval(t);
-    };
+    return () => chrome.runtime.onMessage.removeListener(onMsg);
   }, [load]);
+  // While the card shows, look again now and then (a worker Chrome stopped
+  // sends nothing). When idle the panel only listens: no messages at all.
+  const shown = !!state.run || state.needsYou.length > 0;
+  React.useEffect(() => {
+    if (!shown) return;
+    const t = setInterval(load, 10_000);
+    return () => clearInterval(t);
+  }, [shown, load]);
   return [state, load];
 }
 
