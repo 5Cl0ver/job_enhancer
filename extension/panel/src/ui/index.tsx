@@ -373,7 +373,8 @@ export function ChoicePicker({
 }: {
   options: readonly string[];
   label: string;
-  onPick: (v: string) => Promise<boolean>;
+  /** `exact`: typed by the user ("Type it"): only a choice saying exactly that. */
+  onPick: (v: string, o?: { exact?: boolean }) => Promise<boolean>;
   current?: string;
 }) {
   const choices = React.useMemo(() => tapChoices(options), [options]);
@@ -385,10 +386,10 @@ export function ChoicePicker({
   const shown = mode === "search" ? filterChoices(choices, q) : choices;
   // Short choices sit two to a row; long ones get the whole width.
   const two = shown.every((c) => c.length <= 18);
-  async function pick(v: string) {
+  async function pick(v: string, o?: { exact?: boolean }) {
     setBusy(v);
     setFailed(null);
-    const ok = await onPick(v).catch(() => false);
+    const ok = await onPick(v, o).catch(() => false);
     setBusy(null);
     if (!ok) setFailed(v);
   }
@@ -423,8 +424,8 @@ export function ChoicePicker({
       </div>
       {mode === "search" && !shown.length && <p className="text-xs text-muted-foreground">No choice has “{q}”.</p>}
       {/* Not in the list (or the list was cut): what's typed, as the answer. */}
-      {typeItOffered(choices, q, shown.length) && (
-        <Button variant="secondary" busy={busy === q.trim()} disabled={busy !== null} onClick={() => pick(q.trim())} className="h-auto min-h-11 justify-start whitespace-normal break-words py-2 text-left">
+      {typeItOffered(choices, q, shown) && (
+        <Button variant="secondary" busy={busy === q.trim()} disabled={busy !== null} onClick={() => pick(q.trim(), { exact: true })} className="h-auto min-h-11 justify-start whitespace-normal break-words py-2 text-left">
           Type it: “{q.trim()}”
         </Button>
       )}

@@ -2239,7 +2239,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // From the side panel, to the frame that owns the field.
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await chrome.tabs
-          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}) }, opts)
+          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}) }, opts)
           .catch(() => null);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "aiMapFields") {

@@ -403,12 +403,18 @@ export function degreeForms(degree) {
   if (!d) return [];
   const forms = [d];
   const add = (...xs) => forms.push(...xs);
-  if (/associate|\ba\.?\s?[as]\.?\b/i.test(d)) add("Associate's Degree", "Associate Degree", "Associates", "Associate");
-  else if (/bachelor|\bb\.?\s?[as]\.?\b|\bbs\b|\bba\b/i.test(d)) add("Bachelor's Degree", "Bachelor Degree", "Bachelors", "Bachelor");
-  else if (/master|\bm\.?\s?[as]\.?\b|\bmba\b/i.test(d)) add("Master's Degree", "Master Degree", "Masters", "Master");
-  else if (/doctor|ph\.?\s?d/i.test(d)) add("Doctorate", "Doctoral Degree", "PhD");
-  else if (/high school|diploma|ged/i.test(d)) add("High School Diploma", "High School", "GED");
-  else if (/certificat/i.test(d)) add("Certificate", "Certification");
+  // The level words only where they name a degree ("Associate of…",
+  // "Master's", "Associate Degree"): never "Associate Engineer" or "Master
+  // Electrician" (spec 050).
+  const named = (w) => new RegExp(`\\b${w}(s|'s|’s)?\\b(?=\\s*(of\\b|degree\\b|$|[,(]))`, "i").test(d) || new RegExp(`\\b${w}(s|'s|’s)\\b`, "i").test(d);
+  if (named("associate") || /^\s*a\.?\s?[as]\.?\b/i.test(d) || /\baas\b/i.test(d)) add("Associate's Degree", "Associate Degree", "Associates", "Associate");
+  else if (named("bachelor") || /\bb\.?\s?[as]\.?\b|\bbs\b|\bba\b|\bbsc\b/i.test(d)) add("Bachelor's Degree", "Bachelor Degree", "Bachelors", "Bachelor");
+  else if (named("master") || /\bm\.?\s?[as]\.?\b|\bmba\b|\bmsc\b/i.test(d)) add("Master's Degree", "Master Degree", "Masters", "Master");
+  else if (/\bdoctor(ate|al)\b|\bdoctor of\b|ph\.?\s?d/i.test(d)) add("Doctorate", "Doctoral Degree", "PhD");
+  // GED only when the résumé says GED: a diploma is never a GED (spec 050).
+  else if (/\bged\b/i.test(d)) add("GED", "High School Diploma", "High School");
+  else if (/\bhigh school\b|^\s*secondary\b|\bdiploma\b/i.test(d) && !/post-?\s?secondary/i.test(d)) add("High School Diploma", "High School");
+  else if (/certificat/i.test(d) && !/post-?\s?secondary/i.test(d)) add("Certificate", "Certification");
   return forms;
 }
 

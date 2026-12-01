@@ -738,7 +738,7 @@ function Section({ title, count, tone, children }: { title: string; count: numbe
 function useAction() {
   const { tab } = usePanel();
   return React.useCallback(
-    (frameId: number, action: "fix" | "undo" | "show" | "use" | "useText" | "useWanted", id: string, value?: string, extra: { remember?: boolean } = {}) =>
+    (frameId: number, action: "fix" | "undo" | "show" | "use" | "useText" | "useWanted", id: string, value?: string, extra: { remember?: boolean; exact?: boolean } = {}) =>
       tab.id ? send({ type: "fillAction", tabId: tab.id, frameId, action, id, value, ...extra }) : Promise.resolve(null),
     [tab.id],
   );
@@ -755,7 +755,7 @@ function Editor({
   options: string[];
   initial: string;
   label: string;
-  onSave: (v: string) => Promise<boolean>;
+  onSave: (v: string, o?: { exact?: boolean }) => Promise<boolean>;
   onCancel: () => void;
   saveLabel?: string;
 }) {
@@ -845,8 +845,8 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           options={entry.options}
           initial={entry.value}
           onCancel={() => setEditing(false)}
-          onSave={async (v) => {
-            const r = await act(entry.frameId, "fix", entry.id, v);
+          onSave={async (v, o) => {
+            const r = await act(entry.frameId, "fix", entry.id, v, { exact: o?.exact });
             if (r?.ok) setEditing(false);
             return !!r?.ok;
           }}
@@ -987,7 +987,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? tapChoices(need.options) : [];
   // Its choices are right here as taps (spec 050): no Answer press, no dropdown.
   const tap = canAnswer && choices.length > 0;
-  const answer = (v: string) => act(need.frameId, "fix", need.id, v, { remember: keep }).then((r) => !!r?.ok);
+  const answer = (v: string, o?: { exact?: boolean }) => act(need.frameId, "fix", need.id, v, { remember: keep, exact: o?.exact }).then((r) => !!r?.ok);
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">

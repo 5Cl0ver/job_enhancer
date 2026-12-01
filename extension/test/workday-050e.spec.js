@@ -5,7 +5,7 @@
 // Workday's own "required" errors are listed. Invented applicant only.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { degreeLevel, degreePick, parseDegree } from "../src/autofill/classify/degree.js";
-import { profileValues } from "../src/autofill/classify/profileKeys.js";
+import { degreeForms, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { KEEP_ALIVE_MS, whileWorking } from "../src/autofill/keepAlive.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { requiredErrors } from "../src/autofill/sections/workday.js";
@@ -154,6 +154,28 @@ describe("a degree by its level (only when sure)", () => {
     expect(degreePick("Bachelor of Science", opts("Bachelor of Arts"))).toBe(-1);
   });
 
+  it("a job title or a vague school line is no degree: no pick on any list (re-check)", () => {
+    const LISTS = [
+      opts("Select One", "High School Diploma", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "Doctorate", "Certificate"),
+      opts("Associate", "Associates", "Master", "Masters", "Certification", "GED"),
+      opts("AA", "AS", "MS", "MA", "Some college"),
+    ];
+    for (const text of ["Associate Engineer", "Master Electrician", "Post-secondary certificate"]) {
+      for (const list of LISTS) expect(degreePick(text, list), `${text} → ${list.map((o) => o.label)}`).toBe(-1);
+    }
+    expect(degreeForms("Associate Engineer")).toEqual(["Associate Engineer"]);
+    expect(degreeForms("Master Electrician")).toEqual(["Master Electrician"]);
+    expect(degreeForms("Associate of Science")).toContain("Associate's Degree");
+    expect(degreeForms("Master's")).toContain("Master's Degree");
+  });
+
+  it("a diploma never picks GED; a GED picks GED (re-check)", () => {
+    expect(degreePick("High School Diploma", opts("GED", "Some college"))).toBe(-1);
+    expect(degreeForms("High School Diploma")).not.toContain("GED");
+    expect(degreePick("GED", opts("High School Diploma", "GED"))).toBe(1);
+    expect(degreePick("High School Diploma", opts("GED", "High School Diploma"))).toBe(1);
+  });
+
   it("the safe ones: an exact wording, the one exact kind, or the list's only plain choice of that level", () => {
     expect(degreePick("Bachelor of Science", opts("Select One", "Bachelor's Degree", "Master's Degree"))).toBe(1);
     expect(degreePick("Bachelor of Science", opts("Select One", "High School", "BS", "MS", "PhD"))).toBe(2);
@@ -193,6 +215,19 @@ describe("Workday's Education Degree (spec 050)", () => {
     expect(res.ok).toBe(true);
     expect(degree()).toBe("BA");
     expect(s.report().need_you.find((n) => /Degree/.test(n.label))).toBeUndefined();
+  }, 20000);
+});
+
+describe("'Type it': a typed answer goes in only exactly (re-check)", () => {
+  it("never a near choice; the same words (case aside) do", async () => {
+    const { doc, degree } = experiencePage({ degrees: ["BA", "BS", "MS"] });
+    const s = session(doc);
+    await fillSections(doc, copyOf({ education: [{ school: "Harborview Community College", degree: "Bachelor's" }] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
+    const need = s.report().need_you.find((n) => /Degree/.test(n.label));
+    expect((await s.fix(need.id, "B", { remember: false, exact: true })).ok).toBe(false);
+    expect(degree()).toBe("Select One");
+    expect((await s.fix(need.id, "bs", { remember: false, exact: true })).ok).toBe(true);
+    expect(degree()).toBe("BS");
   }, 20000);
 });
 

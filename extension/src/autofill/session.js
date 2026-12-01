@@ -210,6 +210,9 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required"]);
+// A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
+const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
+const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
@@ -1148,11 +1151,18 @@ export function createSession(deps) {
    * answer). `remember` (on unless the user turned "Save for next time"
    * off): the answer is kept, so it fills next time (spec 044).
    */
-  async function fix(id, value, { remember = true } = {}) {
+  async function fix(id, value, { remember = true, exact = false } = {}) {
     const field = find(id);
     if (!field) return { ok: false };
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
     delete field.pick;
+    // Typed by the user ("Type it", spec 050): only a choice saying exactly
+    // that (case and spaces aside), never a near one.
+    if (exact && CHOICE_KINDS_EXACT.has(field.kind)) {
+      const want = exactKey(value);
+      if (field.kind === "combobox") field.pick = (opts) => opts.findIndex((o) => exactKey(o.label) === want);
+      else if (field.options?.length && !field.options.some((o) => exactKey(o.label) === want)) return { ok: false, reason: "no_option", options: optionLabels(field) };
+    }
     const had = filled.get(id);
     const snap = had?.snap || snapshot(field);
     const res = await writeField(field, [value]);

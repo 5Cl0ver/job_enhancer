@@ -24,13 +24,18 @@ export function tapChoices(options: readonly string[] | null | undefined): strin
 /** How many choices a list sends at most (the page reads 60): past it, some may be missing. */
 export const CHOICES_CAP = 60;
 
+const exactKey = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
+
 /**
  * Offer what's typed as the answer ("Type it"): a long list whose search
- * found nothing, or one cut at CHOICES_CAP (the answer may be past it).
+ * found nothing, or one cut at CHOICES_CAP (the answer may be past it) —
+ * never when a choice already says exactly that (tap it instead). It's sent
+ * as an exact answer: never matched onto a different choice.
  */
-export function typeItOffered(choices: readonly string[], query: string, hits: number): boolean {
+export function typeItOffered(choices: readonly string[], query: string, hits: readonly string[]): boolean {
   if (!query.trim() || choiceMode(choices) !== "search") return false;
-  return hits === 0 || choices.length >= CHOICES_CAP;
+  if (hits.some((h) => exactKey(h) === exactKey(query))) return false;
+  return hits.length === 0 || choices.length >= CHOICES_CAP;
 }
 
 /** Buttons for a few, a search for many, nothing for none. */

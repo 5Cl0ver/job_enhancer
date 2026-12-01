@@ -46,7 +46,9 @@ describe("choices as taps", () => {
     expect(el.querySelector("select")).toBeNull();
     for (const b of buttons) expect(b.className).toMatch(/\bmin-h-11\b/);
     await act(async () => buttons[0].click());
-    expect(onPick).toHaveBeenCalledWith("Mobile");
+    expect(onPick).toHaveBeenCalledTimes(1);
+    expect(onPick.mock.calls[0][0]).toBe("Mobile");
+    expect(onPick.mock.calls[0][1]?.exact).toBeFalsy(); // a tap is the list's own choice
   });
 
   it("a choice the page didn't take says so", async () => {
@@ -84,11 +86,15 @@ describe("choices as taps", () => {
     const typeIt = [...el.querySelectorAll("button")].find((b) => b.textContent.startsWith("Type it"));
     expect(typeIt.textContent).toBe("Type it: “Wyoming”");
     await act(async () => typeIt.click());
-    expect(onPick).toHaveBeenCalledWith("Wyoming");
+    // Sent as an exact answer: never matched onto a different choice.
+    expect(onPick).toHaveBeenCalledWith("Wyoming", { exact: true });
     const many = Array.from({ length: CHOICES_CAP }, (_, i) => `Choice ${i}`);
-    expect(typeItOffered(many, "Choice 1", 11)).toBe(true);
-    expect(typeItOffered(states, "o", 6)).toBe(false);
-    expect(typeItOffered(["Yes", "No"], "Maybe", 0)).toBe(false); // a few: buttons only
+    expect(typeItOffered(many, "Choice 7", ["Choice 7"])).toBe(false); // a choice says exactly that: tap it
+    expect(typeItOffered(many, "Choice 1x", [])).toBe(true);
+    expect(typeItOffered(many, "Choice 1", many.filter((c) => c.startsWith("Choice 1")))).toBe(false);
+    expect(typeItOffered(many, "Choice", many)).toBe(true); // cut at 60, no exact one: may be past it
+    expect(typeItOffered(states, "o", ["Oregon", "Ohio"])).toBe(false);
+    expect(typeItOffered(["Yes", "No"], "Maybe", [])).toBe(false); // a few: buttons only
   });
 });
 

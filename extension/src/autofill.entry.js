@@ -655,7 +655,8 @@ try {
       const act = async () => {
         if (msg.action === "fix") {
           // A Needs-you answer is kept for next time unless the user said no (spec 044).
-          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false });
+          // `exact`: typed by the user ("Type it"): only a choice saying exactly that (spec 050).
+          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true });
           return { ok: r.ok, saved: r.saved || [] };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };

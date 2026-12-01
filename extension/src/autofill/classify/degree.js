@@ -32,7 +32,8 @@ const ABBR = {
   phd: ["doctorate", null],
   edd: ["doctorate", "education"],
   dphil: ["doctorate", null],
-  ged: ["high_school", null],
+  // A GED is its own kind: a diploma never picks it, nor it a diploma.
+  ged: ["high_school", "ged"],
 };
 // English words too: an abbreviation only as the first word ("AS Degree", "MA").
 const FIRST_ONLY = new Set(["as", "ma"]);
@@ -124,13 +125,15 @@ export function degreeLevel(text) {
  */
 export function degreePick(degree, options) {
   if (!options?.length) return -1;
-  // 1. Exactly the résumé's words, or exactly one of its usual wordings.
-  for (const f of degreeForms(degree)) {
+  // 1. Exactly the résumé's words; its usual wordings only when it IS a
+  // degree ("Associate Engineer" is a job, never "Associate's Degree").
+  const want = parseDegree(degree);
+  const forms = want.level ? degreeForms(degree) : [String(degree ?? "").trim()];
+  for (const f of forms) {
     const i = matchOption(f, options, { strict: true });
     if (i >= 0) return i;
   }
   // 2. By level and kind, only when sure.
-  const want = parseDegree(degree);
   if (!want.level) return -1;
   const same = options.map((o, i) => ({ i, d: parseDegree(o.label) })).filter((x) => x.d.level === want.level);
   const exact = same.filter((x) => x.d.clean && want.kind && x.d.kind === want.kind);
