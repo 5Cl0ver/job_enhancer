@@ -61,11 +61,17 @@ async def _job(
 
 
 async def _pieces(db: AsyncSession, user: User) -> list:
-    """The master's pieces; read from the master the first time."""
+    """The master's pieces, read again first when there are none yet or the
+    master changed since they were read (a new job, a corrected fact): a
+    résumé is never built from an old master. Reading again keeps the user's
+    edits, tags, on/off and order."""
     rows = await blocks_svc.list_blocks(db, user.id)
-    if rows:
-        return rows
     master = await master_profile.master_resume(db, user.id)
+    stale = master is None or any(
+        b.in_master and b.source_resume_id != master.id for b in rows
+    )
+    if rows and not stale:
+        return rows
     try:
         await blocks_svc.import_master(db, user.id, master)
     except blocks_svc.NoMaster as exc:

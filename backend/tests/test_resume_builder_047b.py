@@ -152,6 +152,51 @@ class TestRanking:
         assert "AWS Certified" in md  # nothing to judge it by
 
 
+PROJECTS_FIRST_TOP = """# Sam Reed
+sam@example.com
+
+## SUMMARY
+Builder of things.
+
+## PROJECTS
+**Bus Times** | 2024 – 2024
+"""
+PROJECTS_FIRST_MID = """
+
+## EXPERIENCE
+**Developer** · Wingtip Toys | 2022 – Present
+"""
+PROJECTS_FIRST_END = """
+
+## EDUCATION
+**B.S. Physics** · Lakeside University | 2016 – 2020
+"""
+
+
+class TestProjects:
+    """Projects are ranked on their own, never counted as the newest jobs."""
+
+    MD = (
+        PROJECTS_FIRST_TOP
+        + "\n".join(f"- Added bus feature number {i}." for i in range(6))
+        + PROJECTS_FIRST_MID
+        + "\n".join(f"- Shipped release number {i}." for i in range(9))
+        + PROJECTS_FIRST_END
+    )
+
+    def test_a_project_first_doesnt_make_the_newest_job_older(self):
+        built = b.build(rb.read_pieces(self.MD), "Python developer")
+        assert built.markdown.count("Shipped release") == b.ROLE_CAPS[0]
+        assert built.markdown.count("Added bus feature") == b.PROJECT_CAPS[0]
+
+    def test_a_project_bullet_is_never_kept_as_a_newest_job(self):
+        built = b.build(rb.read_pieces(self.MD), "Python developer")
+        assert not any(
+            p.reason == "Kept: one of your newest jobs." and "bus feature" in p.text
+            for p in built.picks
+        )
+
+
 class TestChoices:
     def test_off_in_your_pieces_stays_off(self):
         pieces = rb.read_pieces(RANKED)
@@ -545,6 +590,40 @@ class TestApi:
             select(GeneratedDocument).where(GeneratedDocument.model_used == "builder")
         )
         assert len(list(docs)) == 1
+
+    async def test_a_changed_master_is_read_again_first(
+        self, client, db_session, test_user
+    ):
+        sj = await _setup(db_session, test_user)
+        assert "Cloud Engineer" not in (await client.post(_url(sj))).json()["markdown"]
+        old = await db_session.scalar(
+            select(Resume).where(Resume.user_id == test_user.id)
+        )
+        old.is_master = old.is_active = False
+        newer = RANKED.replace(
+            "## EXPERIENCE\n",
+            "## EXPERIENCE\n**Cloud Engineer** · Fabrikam Foods | Jan 2025 – Present\n"
+            "- Moved the SQL servers to the cloud.\n",
+        )
+        new = Resume(
+            user_id=test_user.id,
+            filename="master2.pdf",
+            mime_type="application/pdf",
+            file_size_bytes=len(newer),
+            extracted_text=newer,
+            is_active=True,
+            is_master=True,
+        )
+        db_session.add(new)
+        await db_session.commit()
+        body = (await client.post(_url(sj))).json()
+        assert "**Cloud Engineer** · Fabrikam Foods" in body["markdown"]
+        res = await client.post(_url(sj, approve=True))
+        doc = await db_session.get(
+            GeneratedDocument, uuid.UUID(res.json()["document_id"])
+        )
+        assert doc.resume_id == new.id
+        assert "Cloud Engineer" in doc.content
 
     async def test_someone_elses_job(self, client, db_session):
         other = await create_user(db_session, email="other@example.com", name="Other")

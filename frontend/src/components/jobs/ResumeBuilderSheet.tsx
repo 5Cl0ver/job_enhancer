@@ -189,12 +189,23 @@ export function ResumeBuilderSheet({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // The switches show the latest taps at once, before the new preview arrives.
+  const shown = useMemo(
+    () =>
+      data && {
+        ...data,
+        picks: data.picks.map((p) => (p.hash in choices.on ? { ...p, on: choices.on[p.hash] } : p)),
+      },
+    [data, choices.on],
+  );
   const blob = useMemo(() => (data ? pdfBlob(data.pdf_base64) : null), [data]);
   const waiting = choices !== settled || preview.isFetching;
   const changed = Object.keys(choices.on).length > 0 || choices.order.length > 0;
 
   const toggle = (p: BuildPick) =>
-    setChoices((c) => ({ ...c, on: { ...c.on, [p.hash]: !p.on } }));
+    // From the latest choice, not the preview's: a second tap before the new
+    // preview arrives flips it back.
+    setChoices((c) => ({ ...c, on: { ...c.on, [p.hash]: !(c.on[p.hash] ?? p.on) } }));
   const move = (p: BuildPick, dir: "up" | "down") => {
     if (!data) return;
     const order = moved(data.picks, p.hash, dir);
@@ -272,7 +283,7 @@ export function ResumeBuilderSheet({
               <div
                 className={cn("min-h-0 overflow-y-auto overscroll-contain md:pr-1", tab !== "pieces" && "max-md:hidden")}
               >
-                <Pieces data={data} busy={approve.isPending} onToggle={toggle} onMove={move} />
+                <Pieces data={shown ?? data} busy={approve.isPending} onToggle={toggle} onMove={move} />
               </div>
               <div className={cn("relative flex min-h-0 flex-col", tab !== "preview" && "max-md:hidden")}>
                 {blob && (

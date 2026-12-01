@@ -55,6 +55,8 @@ CHOOSABLE = frozenset({"opener", "bullet", "cert"})
 #: How many bullets a job keeps at most, newest job first; older ones keep the
 #: last number.
 ROLE_CAPS = (7, 5, 4, 3)
+#: How many bullets a project keeps at most, first project first.
+PROJECT_CAPS = (3, 2)
 #: The newest jobs never lose all their bullets (only to the user's own off).
 KEEP_ONE_FOR = 3
 MAX_SHOWN_SKILLS = 4
@@ -330,9 +332,12 @@ def build(
             overlap = len(words & set(_WORD.findall(p.text.lower())))
             score[p.text_hash] = 10 * len(hits[p.text_hash]) + 3 * overlap
 
-    # The jobs, newest first (a résumé lists them that way).
-    roles = [p.text_hash for p in pieces if p.kind in ("role", "project")]
+    # The jobs, newest first (a résumé lists them that way). Projects are
+    # ranked on their own: never a "newest job", capped shorter.
+    roles = [p.text_hash for p in pieces if p.kind == "role"]
     recency = {h: i for i, h in enumerate(roles)}
+    projects = [p.text_hash for p in pieces if p.kind == "project"]
+    project_rank = {h: i for i, h in enumerate(projects)}
 
     on: dict[str, bool] = {}
     reason: dict[str, str] = {}
@@ -387,9 +392,12 @@ def build(
         if p.kind == "bullet" and not p.locked:
             by_role.setdefault(p.role_ref, []).append(p)
     for ref, ps in by_role.items():
-        if ref not in recency:
+        if ref in recency:
+            cap = ROLE_CAPS[min(recency[ref], len(ROLE_CAPS) - 1)]
+        elif ref in project_rank:
+            cap = PROJECT_CAPS[min(project_rank[ref], len(PROJECT_CAPS) - 1)]
+        else:
             continue
-        cap = ROLE_CAPS[min(recency[ref], len(ROLE_CAPS) - 1)]
         ranked = sorted(
             (p for p in ps if free(p.text_hash)),
             key=lambda p: -score[p.text_hash],

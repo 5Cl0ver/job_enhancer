@@ -120,6 +120,19 @@ describe("ResumeBuilderSheet", () => {
     );
   });
 
+  it("a quick second tap flips it back, before the new preview arrives", async () => {
+    const user = userEvent.setup();
+    renderIt();
+    const sw = await screen.findByRole("switch", { name: "Use: Planned the office move." });
+    await user.click(sw);
+    expect(sw).toBeChecked();
+    await user.click(sw);
+    expect(sw).not.toBeChecked();
+    await waitFor(() =>
+      expect(post).toHaveBeenLastCalledWith("/v1/saved-jobs/sj1/resume/build", { on: { b3: false }, order: [] }),
+    );
+  });
+
   it("Approve makes it the job's résumé", async () => {
     const user = userEvent.setup();
     renderIt();
