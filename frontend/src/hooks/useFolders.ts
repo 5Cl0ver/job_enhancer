@@ -73,6 +73,23 @@ export function useDeleteFolder() {
 
 const jobsWord = (n: number) => `${n} ${n === 1 ? "job" : "jobs"}`;
 
+/** The most jobs the server moves in one call. */
+export const MOVE_BATCH = 500;
+
+/** `ids` in pieces of at most `size`, in order. */
+export function batches<T>(ids: T[], size = MOVE_BATCH): T[][] {
+  const out: T[][] = [];
+  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
+  return out;
+}
+
+/** Move jobs into one folder (null: no folder), one batch after another. */
+async function moveInBatches(ids: string[], collectionId: string | null) {
+  for (const part of batches(ids)) {
+    await api.post("/v1/saved-jobs/move", { saved_job_ids: part, collection_id: collectionId });
+  }
+}
+
 /**
  * Move many jobs into one folder in one step, with Undo (each goes back to
  * the folder it came from). Resolves true once they moved.
@@ -90,11 +107,13 @@ export function useMoveJobs() {
         return true;
       }
       try {
-        await api.post("/v1/saved-jobs/move", {
-          saved_job_ids: moving.map((j) => j.id),
-          collection_id: to.id,
-        });
+        await moveInBatches(
+          moving.map((j) => j.id),
+          to.id,
+        );
       } catch {
+        // Some batches may have gone through: show what's really there.
+        refreshJobs(qc);
         toast.error(`Couldn't move them to ${to.name}. Try again.`);
         return false;
       }
@@ -109,13 +128,9 @@ export function useMoveJobs() {
         action: {
           label: "Undo",
           onClick: () =>
-            Promise.all(
-              [...back].map(([from, ids]) =>
-                api.post("/v1/saved-jobs/move", { saved_job_ids: ids, collection_id: from }),
-              ),
-            )
-              .then(() => refreshJobs(qc))
-              .catch(() => toast.error("Couldn't undo that. Try again.")),
+            Promise.all([...back].map(([from, ids]) => moveInBatches(ids, from)))
+              .catch(() => toast.error("Couldn't undo that. Try again."))
+              .finally(() => refreshJobs(qc)),
         },
       });
       return true;

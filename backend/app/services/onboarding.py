@@ -45,6 +45,8 @@ ITEMS = (
     ("claude", False),
 )
 _CLAUDE_THROTTLE = timedelta(hours=1)
+# How recently an AI must have used the connector to count as connected.
+AI_CONNECTED_FOR = timedelta(days=30)
 
 
 async def get_or_create(db: AsyncSession, user: User) -> UserOnboarding:
@@ -93,7 +95,17 @@ async def state(db: AsyncSession, user: User) -> OnboardingOut:
         items=items,
         required_done=sum(i.done for i in required),
         required_total=len(required),
+        ai_connected=ai_connected(row.claude_seen_at),
     )
+
+
+def ai_connected(seen_at: datetime | None, now: datetime | None = None) -> bool:
+    """An AI used the connector within AI_CONNECTED_FOR (spec 049 F)."""
+    if seen_at is None:
+        return False
+    if seen_at.tzinfo is None:  # SQLite hands back naive UTC
+        seen_at = seen_at.replace(tzinfo=UTC)
+    return (now or datetime.now(UTC)) - seen_at <= AI_CONNECTED_FOR
 
 
 async def patch(

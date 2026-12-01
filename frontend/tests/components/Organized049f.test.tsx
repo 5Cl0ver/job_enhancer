@@ -2,7 +2,7 @@
 // folders everywhere (create, rename, delete with Undo, bulk move) and
 // follow-up days.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,7 +44,7 @@ import { LegacyMeRedirect } from "@/routes/LegacyRedirect";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { PhoneJobList } from "@/components/jobs/PhoneJobList";
 import { SavedJobsBody } from "@/components/jobs/SavedJobsBody";
-import { UNDO_MS } from "@/hooks/useFolders";
+import { UNDO_MS, batches, useMoveJobs } from "@/hooks/useFolders";
 import type { JobListing, SavedJob } from "@/types/api";
 
 function Where() {
@@ -108,13 +108,16 @@ function saved(id: string, title: string, collection_id: string | null, extra: P
 
 const JOBS = [saved("1", "Service Desk Analyst", "c1"), saved("2", "IT Technician", null), saved("3", "Field Technician", "c2")];
 
-function onboarding(claude: boolean) {
+// The checklist's Claude tick stays on (a Project link counts there); only
+// `ai_connected` (recent connector use) decides Apply with my AI.
+function onboarding(connected: boolean) {
   return {
     welcome: { step: 5, done: true },
     checklist_hidden: false,
-    items: [{ key: "claude", done: claude, required: false }],
+    items: [{ key: "claude", done: true, required: false }],
     required_done: 0,
     required_total: 0,
+    ai_connected: connected,
   };
 }
 
@@ -432,5 +435,32 @@ describe("Select → Move to… (bulk move)", () => {
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/saved-jobs/move", { saved_job_ids: ["2"], collection_id: "c2" }),
     );
+  });
+});
+
+describe("bulk moves go in batches of 500", () => {
+  it("splits a big move, and its Undo, into calls of at most 500", async () => {
+    expect(batches([1, 2, 3, 4, 5], 2)).toEqual([[1, 2], [3, 4], [5]]);
+    post.mockResolvedValue({ moved: 0 });
+    const qc = new QueryClient();
+    const { result } = renderHook(() => useMoveJobs(), {
+      wrapper: ({ children }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>,
+    });
+    const jobs = Array.from({ length: 1201 }, (_, i) => ({ id: `j${i}`, collection_id: i < 600 ? "c1" : null }));
+    await act(async () => {
+      expect(await result.current(jobs, { id: "c2", name: "Dream jobs" })).toBe(true);
+    });
+    const sizes = post.mock.calls.map(([, body]) => (body as { saved_job_ids: string[] }).saved_job_ids.length);
+    expect(sizes).toEqual([500, 500, 201]);
+    expect(post.mock.calls.every(([path]) => path === "/v1/saved-jobs/move")).toBe(true);
+
+    post.mockClear();
+    const [, opts] = success.mock.calls[0] as [string, { action: { onClick: () => Promise<void> } }];
+    await act(async () => {
+      await opts.action.onClick();
+    });
+    const back = post.mock.calls.map(([, b]) => b as { saved_job_ids: string[]; collection_id: string | null });
+    expect(back.filter((b) => b.collection_id === "c1").map((b) => b.saved_job_ids.length)).toEqual([500, 100]);
+    expect(back.filter((b) => b.collection_id === null).map((b) => b.saved_job_ids.length)).toEqual([500, 101]);
   });
 });

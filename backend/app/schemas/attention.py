@@ -11,7 +11,8 @@ class AttentionOut(BaseModel):
     tasks_overdue: int = 0
     # Email updates waiting for a click or an answer.
     email_review: int = 0
-    # Jobs Claude Scout picked that are waiting to be ticked and saved.
+    # Finds not reviewed yet (a bot's or Claude's, outcome "picked": no Keep
+    # or Skip): the Find badge (spec 049 F), cleared as they're reviewed.
     scout_review: int = 0
     # New bugs in Bugs & ideas, for the owner only (spec 032); 0 for anyone else.
     bugs_new: int = 0

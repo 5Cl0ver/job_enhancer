@@ -21,6 +21,8 @@ export interface Onboarding {
   items: { key: ChecklistKey; done: boolean; required: boolean }[];
   required_done: number;
   required_total: number;
+  /** An AI used the connector in the last 30 days (spec 049 F). */
+  ai_connected?: boolean;
 }
 
 export interface OnboardingChange {

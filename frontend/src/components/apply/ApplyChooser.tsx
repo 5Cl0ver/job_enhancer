@@ -21,10 +21,11 @@ import { isOpenApply } from "@/lib/apply";
 import { cn } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
 
-/** An AI (Claude, …) has used the connector: Getting started's Claude tick. */
+/** An AI (Claude, …) used the connector in the last 30 days (the server's
+ * `ai_connected`; a Claude Project link alone doesn't count). */
 export function useAiConnected(): boolean {
   const { data } = useOnboarding();
-  return !!data?.items?.find((i) => i.key === "claude")?.done;
+  return data?.ai_connected === true;
 }
 
 export type ApplyWay = "forMe" | "posting" | "myAi";

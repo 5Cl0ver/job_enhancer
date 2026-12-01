@@ -155,6 +155,40 @@ async def test_a_claude_project_link_counts_as_claude(
     assert _done((await client.get("/v1/onboarding")).json())["claude"] is True
 
 
+async def test_ai_connected_only_from_recent_connector_use(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """Apply with my AI (spec 049 F) needs an AI that used the connector in
+    the last 30 days; a Claude Project link alone isn't one."""
+    from datetime import UTC, datetime, timedelta
+
+    test_user.claude_project_url = "https://claude.ai/project/abc"
+    await db_session.commit()
+    body = (await client.get("/v1/onboarding")).json()
+    assert body["ai_connected"] is False
+    assert _done(body)["claude"] is True
+
+    row = await db_session.get(UserOnboarding, test_user.id)
+    row.claude_seen_at = datetime.now(UTC) - timedelta(days=31)
+    await db_session.commit()
+    assert (await client.get("/v1/onboarding")).json()["ai_connected"] is False
+
+    row.claude_seen_at = datetime.now(UTC) - timedelta(days=2)
+    await db_session.commit()
+    assert (await client.get("/v1/onboarding")).json()["ai_connected"] is True
+
+
+async def test_ai_connected_rule():
+    from datetime import UTC, datetime, timedelta
+
+    now = datetime(2026, 12, 1, tzinfo=UTC)
+    assert svc.ai_connected(None, now) is False
+    assert svc.ai_connected(now - timedelta(days=30), now) is True
+    assert svc.ai_connected(now - timedelta(days=30, seconds=1), now) is False
+    # naive (SQLite) is read as UTC
+    assert svc.ai_connected((now - timedelta(days=1)).replace(tzinfo=None), now) is True
+
+
 async def test_the_claude_connector_ticks_claude_and_is_throttled(
     client: AsyncClient, engine, db_session: AsyncSession, test_user: User
 ):
