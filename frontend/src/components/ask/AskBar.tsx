@@ -15,7 +15,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { MessageSquare } from "lucide-react";
 import { AskPreview } from "@/components/ask/AskPreview";
 import { useAskData } from "@/hooks/useAssistant";
-import { parse, phrase, routeFor, suggest, type Command } from "@/lib/ask";
+import { commandKey, parse, phrase, routeFor, suggest, type Command } from "@/lib/ask";
 import { cn } from "@/lib/utils";
 
 function typingSomewhere(el: Element | null): boolean {
@@ -29,8 +29,12 @@ export function AskBar({
   slashKey = false,
   autoFocus = false,
   onClose,
+  escapeRef,
 }: {
   inline?: boolean;
+  /** In a sheet: the sheet's Esc calls this first; true = stepped back
+   * (keep the sheet open), false = nothing left (close it). */
+  escapeRef?: React.MutableRefObject<(() => boolean) | null>;
   /** Listen for "/" to focus (one bar per screen does). */
   slashKey?: boolean;
   autoFocus?: boolean;
@@ -131,6 +135,28 @@ export function AskBar({
     }
   };
 
+  /** Esc's step back: the preview or message, then the text. False when
+   * there's nothing left to step back from. */
+  const stepBack = (): boolean => {
+    if (preview || message) {
+      setPreview(null);
+      setMessage(null);
+      setChoices(null);
+      setActive(-1);
+      return true;
+    }
+    if (text) {
+      setText("");
+      setActive(-1);
+      return true;
+    }
+    return false;
+  };
+  // The sheet asks this on Esc (after every render: it reads the latest state).
+  useEffect(() => {
+    if (escapeRef) escapeRef.current = stepBack;
+  });
+
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     const showingChips = open && !preview && chips.length > 0;
     if (e.key === "ArrowDown" && showingChips) {
@@ -144,17 +170,17 @@ export function AskBar({
       if (showingChips && active >= 0 && chips[active]) choose(chips[active]);
       else submit();
     } else if (e.key === "Escape") {
+      // In the phone's sheet the sheet's own Esc handler steps back first
+      // (escapeRef); here only the computer's bar handles it.
+      if (escapeRef) return;
       e.preventDefault();
-      if (preview || message) {
-        setPreview(null);
-        setMessage(null);
-        setChoices(null);
-      } else if (text) setText("");
-      else done();
+      if (!stepBack()) done();
     }
   };
 
   const panel = open && (preview || message || chips.length > 0);
+  const showingList = !!panel && !preview;
+  const optionId = (i: number) => `${listId}-opt-${i}`;
   const body = panel ? (
     <div className="space-y-2">
       {preview ? (
@@ -164,7 +190,7 @@ export function AskBar({
           {message && <p className="px-1 text-sm text-muted-foreground">{message}</p>}
           <ul id={listId} role="listbox" aria-label="Commands" className="flex flex-wrap gap-2">
             {chips.map((c, i) => (
-              <li key={phrase(c)} role="option" aria-selected={i === active}>
+              <li key={commandKey(c)} id={optionId(i)} role="option" aria-selected={i === active}>
                 <button
                   type="button"
                   // Keep the focus in the box, so keys still work after a tap.
@@ -195,8 +221,9 @@ export function AskBar({
         type="text"
         role="combobox"
         aria-label="Ask"
-        aria-expanded={!!panel}
-        aria-controls={listId}
+        aria-expanded={showingList}
+        aria-controls={showingList ? listId : undefined}
+        aria-activedescendant={showingList && active >= 0 && active < chips.length ? optionId(active) : undefined}
         aria-autocomplete="list"
         autoFocus={autoFocus}
         autoComplete="off"

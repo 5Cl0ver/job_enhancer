@@ -34,6 +34,7 @@ vi.mock("@/lib/api", () => ({
 
 import { AskBar } from "@/components/ask/AskBar";
 import { CheckInCard } from "@/components/ask/CheckInCard";
+import { PhoneAskTab } from "@/components/ask/PhoneAsk";
 import { ConfirmTray } from "@/components/ask/ConfirmTray";
 import { TalkToYourAICard } from "@/components/settings/TalkToYourAICard";
 import { ApiError } from "@/lib/api";
@@ -146,6 +147,46 @@ describe("Ask bar", () => {
     expect(screen.queryByLabelText("What will happen")).not.toBeInTheDocument();
     await user.keyboard("{Escape}");
     expect(box).toHaveValue("");
+  });
+
+  it("the box points at the picked chip, and at no list while a preview shows", async () => {
+    const user = userEvent.setup();
+    renderWith(<AskBar />);
+    const box = screen.getByRole("combobox", { name: "Ask" });
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/bots"));
+    await user.type(box, "run m");
+    const list = await screen.findByRole("listbox");
+    expect(box).toHaveAttribute("aria-controls", list.id);
+    expect(box).not.toHaveAttribute("aria-activedescendant");
+    await user.keyboard("{ArrowDown}");
+    const first = within(list).getAllByRole("option")[0];
+    expect(first.id).toBeTruthy();
+    expect(box).toHaveAttribute("aria-activedescendant", first.id);
+    await user.keyboard("{Enter}");
+    expect(screen.getByLabelText("What will happen")).toBeInTheDocument();
+    expect(box).not.toHaveAttribute("aria-controls");
+    expect(box).not.toHaveAttribute("aria-activedescendant");
+    expect(box).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("phone sheet: Esc steps back (preview, then text) before closing", async () => {
+    const user = userEvent.setup();
+    renderWith(<PhoneAskTab tabClass="" pillClass="" />);
+    await user.click(screen.getByRole("button", { name: "Ask" }));
+    const sheet = await screen.findByRole("dialog");
+    const box = within(sheet).getByRole("combobox", { name: "Ask" });
+    await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/bots"));
+    await user.type(box, "run my morning it{Enter}");
+    expect(within(sheet).getByLabelText("What will happen")).toBeInTheDocument();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(within(sheet).queryByLabelText("What will happen")).not.toBeInTheDocument();
+    expect(box).toHaveValue("run my Morning IT");
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(box).toHaveValue("");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   });
 
   it("run my bot: Confirm runs it through the bots' own route and opens the run", async () => {

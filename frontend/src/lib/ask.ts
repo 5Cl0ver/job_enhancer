@@ -19,6 +19,11 @@ export interface AskJob {
   applied: boolean;
   /** Made from an email: no posting to apply on. */
   canApply: boolean;
+  location?: string;
+  /** When it was saved (ISO). */
+  savedAt?: string;
+  /** Tells twin jobs apart (tagTwins): "Shelbyville, IL" or "saved Nov 3". */
+  tag?: string;
 }
 
 export interface AskBot {
@@ -139,8 +144,53 @@ function best<T>(query: string, items: T[], name: (t: T) => string, floor = 0.6)
   return scored.filter((x) => x.s >= top - 0.05).map((x) => x.item);
 }
 
-export function jobName(j: Pick<AskJob, "title" | "company">): string {
-  return j.company ? `${j.title} at ${j.company}` : j.title;
+export function jobName(j: Pick<AskJob, "title" | "company" | "tag">): string {
+  const name = j.company ? `${j.title} at ${j.company}` : j.title;
+  return j.tag ? `${name} (${j.tag})` : name;
+}
+
+/** Twin jobs (the same title and company) get a `tag` so they don't look the
+ * same: their place when that tells them apart, else the day each was saved,
+ * else "saved 1", "saved 2". */
+export function tagTwins(jobs: AskJob[]): AskJob[] {
+  const groups = new Map<string, AskJob[]>();
+  for (const j of jobs) {
+    const k = norm(`${j.title}|${j.company}`);
+    groups.set(k, [...(groups.get(k) ?? []), j]);
+  }
+  const tags = new Map<string, string>();
+  for (const twins of groups.values()) {
+    if (twins.length < 2) continue;
+    const unique = (vals: (string | undefined)[]) =>
+      vals.every((v) => !!v) && new Set(vals.map((v) => norm(v!))).size === vals.length;
+    const places = twins.map((j) => j.location?.trim() || undefined);
+    const days = twins.map((j) =>
+      j.savedAt
+        ? `saved ${new Date(j.savedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`
+        : undefined,
+    );
+    const pick = unique(places) ? places : unique(days) ? days : twins.map((_, i) => `saved ${i + 1}`);
+    twins.forEach((j, i) => tags.set(j.savedJobId, pick[i]!));
+  }
+  return jobs.map((j) => (tags.has(j.savedJobId) ? { ...j, tag: tags.get(j.savedJobId) } : j));
+}
+
+/** A command's identity (ids, not words): chip keys and de-duplication. */
+export function commandKey(c: Command): string {
+  switch (c.kind) {
+    case "find":
+      return `find|${norm(c.title)}|${norm(c.place ?? "")}`;
+    case "run_bot":
+    case "stop_bot":
+      return `${c.kind}|${c.bot.id}`;
+    case "apply":
+    case "build_resume":
+    case "write_letter":
+    case "match":
+      return `${c.kind}|${c.job.savedJobId}`;
+    default:
+      return c.kind;
+  }
 }
 
 // --------------------------------------------------------------- phrases --
@@ -225,12 +275,12 @@ function resolveJob(kind: JobKind, rest: string, data: AskData): Parsed {
       choices: pool.slice(0, 4).map((j) => jobCommand(kind, j)),
     };
   }
-  const found = best(rest, pool, (j) => `${j.title} ${j.company}`);
+  const found = best(rest, pool, (j) => `${j.title} ${j.company} ${j.tag ?? ""}`);
   if (found.length === 1) return { command: jobCommand(kind, found[0]), choices: [] };
   if (found.length > 1) {
     return { message: "Which one?", choices: found.slice(0, 4).map((j) => jobCommand(kind, j)) };
   }
-  const near = best(rest, pool, (j) => `${j.title} ${j.company}`, 0.3).slice(0, 4);
+  const near = best(rest, pool, (j) => `${j.title} ${j.company} ${j.tag ?? ""}`, 0.3).slice(0, 4);
   return {
     message: `No saved job matches "${rest.trim()}".${near.length ? " Did you mean:" : ""}`,
     choices: near.map((j) => jobCommand(kind, j)),
@@ -380,7 +430,7 @@ export function suggest(text: string, data: AskData, limit = 6): Command[] {
   const seen = new Set<string>();
   const out: Command[] = [];
   for (const { c } of scored) {
-    const key = norm(phrase(c));
+    const key = commandKey(c);
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(c);

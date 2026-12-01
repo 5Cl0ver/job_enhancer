@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { useMatch as useRouteMatch } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AskBot, AskData, AskJob } from "@/lib/ask";
+import { tagTwins, type AskBot, type AskData, type AskJob } from "@/lib/ask";
 import { useBots } from "@/hooks/useBots";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { useTracks } from "@/hooks/useScout";
@@ -114,6 +114,8 @@ export function askJob(sj: SavedJob): AskJob {
     company: sj.job_listing?.company ?? "",
     applied: !!sj.applied_at,
     canApply: sj.origin !== "email" && !!sj.job_listing?.apply_url,
+    location: sj.job_listing?.location ?? undefined,
+    savedAt: sj.created_at,
   };
 }
 
@@ -132,7 +134,7 @@ export function useAskData(): AskData {
     bots.forEach((b) => add(placeText(b.place)));
     saved.forEach((sj) => add(sj.job_listing?.location));
     return {
-      jobs: saved.filter((sj) => !sj.is_archived && sj.job_listing).map(askJob),
+      jobs: tagTwins(saved.filter((sj) => !sj.is_archived && sj.job_listing).map(askJob)),
       bots: bots.map(askBot),
       tracks: tracks.map((t) => t.name).filter(Boolean),
       places: places.slice(0, 20),

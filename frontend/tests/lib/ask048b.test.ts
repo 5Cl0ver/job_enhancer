@@ -6,16 +6,19 @@ import { describe, expect, it } from "vitest";
 import {
   changesData,
   closeness,
+  commandKey,
+  jobName,
   parse,
   phrase,
   routeFor,
   starters,
   suggest,
+  tagTwins,
   type AskData,
   type AskJob,
   type Command,
 } from "@/lib/ask";
-import { asQuestion, timeLeft, trayCards } from "@/lib/confirmTray";
+import { answeredElsewhere, asQuestion, timeLeft, trayCards } from "@/lib/confirmTray";
 
 const job = (id: string, title: string, company: string, extra: Partial<AskJob> = {}): AskJob => ({
   savedJobId: `s-${id}`,
@@ -274,6 +277,38 @@ describe("unknown words and suggestions", () => {
   });
 });
 
+describe("twin jobs (same title and company)", () => {
+  const A = job("6", "Cashier", "Kwik Example", { location: "Springfield, IL", savedAt: "2026-11-02T10:00:00Z" });
+  const B = job("7", "Cashier", "Kwik Example", { location: "Shelbyville, IL", savedAt: "2026-11-20T10:00:00Z" });
+  const TWINS = { ...DATA, jobs: tagTwins([A, B, ACME]) };
+
+  it("get their place as a tag; a unique job gets none", () => {
+    expect(TWINS.jobs.map((j) => j.tag)).toEqual(["Springfield, IL", "Shelbyville, IL", undefined]);
+    expect(jobName(TWINS.jobs[1])).toBe("Cashier at Kwik Example (Shelbyville, IL)");
+  });
+  it("the same place: the day each was saved; no dates either: saved 1, 2", () => {
+    const same = tagTwins([{ ...A, location: "Ogdenville" }, { ...B, location: "Ogdenville" }]);
+    expect(same[0].tag).toMatch(/^saved /);
+    expect(same[0].tag).not.toBe(same[1].tag);
+    const bare = tagTwins([{ ...A, location: undefined, savedAt: undefined }, { ...B, location: undefined, savedAt: undefined }]);
+    expect(bare.map((j) => j.tag)).toEqual(["saved 1", "saved 2"]);
+  });
+  it("both are offered, keyed by job, and each phrase picks its own", () => {
+    const s = suggest("apply to cashier", TWINS);
+    const keys = s.map(commandKey);
+    expect(keys).toContain("apply|s-6");
+    expect(keys).toContain("apply|s-7");
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const c of s) expect(parse(phrase(c), TWINS).command).toEqual(c);
+    const which = parse("apply to cashier", TWINS);
+    expect(which.message).toBe("Which one?");
+    expect(which.choices.map(phrase)).toEqual([
+      "apply to Cashier at Kwik Example (Springfield, IL)",
+      "apply to Cashier at Kwik Example (Shelbyville, IL)",
+    ]);
+  });
+});
+
 describe("Waiting for your OK: which cards", () => {
   const NOW = Date.parse("2026-11-30T12:00:00Z");
   const card = (id: string, mins: number) => ({
@@ -299,9 +334,17 @@ describe("Waiting for your OK: which cards", () => {
     // Cleared: gone.
     expect(trayCards([], seen, new Set(["c"]), new Set(), NOW)).toEqual([]);
   });
-  it("one answered elsewhere (still in time) just goes", () => {
-    const seen = new Map([["d", card("d", 10)]]);
+  it("one answered elsewhere (still in time) just goes, and never comes back as Timed out", () => {
+    const d = card("d", 10);
+    const seen = new Map([["d", d]]);
+    expect(answeredElsewhere([], seen, new Set(), NOW)).toEqual(["d"]);
     expect(trayCards([], seen, new Set(), new Set(), NOW)).toEqual([]);
+    // The caller marks it done: later, past its time, still nothing.
+    const later = NOW + 30 * 60_000;
+    expect(trayCards([], seen, new Set(["d"]), new Set(), later)).toEqual([]);
+    // Still listed, or gone after its time: not answered elsewhere.
+    expect(answeredElsewhere([d], seen, new Set(), NOW)).toEqual([]);
+    expect(answeredElsewhere([], seen, new Set(), later)).toEqual([]);
   });
   it("the server's 'too late' greys it at once", () => {
     const e = card("e", 10);

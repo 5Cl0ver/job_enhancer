@@ -40,11 +40,31 @@ export function trayCards<T extends TrayCard>(
   }
   for (const [id, card] of seen) {
     if (live.has(id) || done.has(id)) continue;
-    // Gone from the server: it timed out (or was answered elsewhere, in which
-    // case its time is still ahead, and it's dropped).
+    // Gone from the server after its time ran out: it timed out. (One gone
+    // before then was answered elsewhere: `answeredElsewhere` moves it to
+    // `done` when it disappears, so it never shows here.)
     if (timedOut.has(id) || Date.parse(card.expires_at) <= now) out.push({ card, expired: true });
   }
   return out.sort((a, b) => Date.parse(a.card.expires_at) - Date.parse(b.card.expires_at));
+}
+
+/**
+ * Cards seen before that the server no longer lists while their time is
+ * still ahead: answered elsewhere (another tab, the phone). The caller marks
+ * them done at once, so they never come back as "Timed out" later.
+ */
+export function answeredElsewhere<T extends TrayCard>(
+  current: T[],
+  seen: Map<string, T>,
+  timedOut: ReadonlySet<string>,
+  now: number,
+): string[] {
+  const live = new Set(current.map((c) => c.confirm_id));
+  return [...seen.values()]
+    .filter(
+      (c) => !live.has(c.confirm_id) && !timedOut.has(c.confirm_id) && Date.parse(c.expires_at) > now,
+    )
+    .map((c) => c.confirm_id);
 }
 
 /** "Mark Acme as applied" → "Mark Acme as applied?"; a sentence that already

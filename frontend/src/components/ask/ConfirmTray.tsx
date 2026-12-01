@@ -19,7 +19,7 @@ import {
   type PendingCard,
 } from "@/hooks/useAssistant";
 import { ApiError } from "@/lib/api";
-import { asQuestion, timeLeft, trayCards } from "@/lib/confirmTray";
+import { answeredElsewhere, asQuestion, timeLeft, trayCards } from "@/lib/confirmTray";
 import { cn } from "@/lib/utils";
 
 /** The clock the cards read, ticking every 15 seconds. */
@@ -39,8 +39,15 @@ function useTray() {
   const [done, setDone] = useState<Set<string>>(new Set());
   const [timedOut, setTimedOut] = useState<Set<string>>(new Set());
   const now = useNow();
+  // Answered elsewhere (gone from the server before its time ran out): done
+  // for good, never "Timed out" later.
+  const gone = useRef(new Set<string>());
   for (const c of current) seen.current.set(c.confirm_id, c);
-  const cards = trayCards(current, seen.current, done, timedOut, now);
+  for (const id of answeredElsewhere(current, seen.current, timedOut, Date.now())) {
+    gone.current.add(id);
+    seen.current.delete(id);
+  }
+  const cards = trayCards(current, seen.current, new Set([...done, ...gone.current]), timedOut, now);
   return {
     cards,
     now,
