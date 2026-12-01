@@ -85,7 +85,10 @@ async def build_resume_for(db, user: User, saved_job_id: uuid.UUID, data: BuildC
         skills_off=list(data.skills_off),
         reworded=dict(data.reworded),
     )
-    have = skills_svc.have(await skills_svc.list_skills(db, user.id))
+    # "Have it" skills, and "A little" ones the user chose to add (050 C).
+    have = skills_svc.for_resume(
+        await skills_svc.list_skills(db, user.id), data.skills_on
+    )
     try:
         # Drawing the pages to fit the budget takes a moment: off the loop.
         built = await run_in_threadpool(

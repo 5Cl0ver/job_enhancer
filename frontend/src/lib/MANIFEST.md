@@ -29,7 +29,7 @@ Shared utilities and external-service clients.
 | `appVersion.ts` | `APP_VERSION`: `__APP_VERSION__` from `vite.config.ts` (Vercel's commit, 7 characters) or `dev` |
 | `emailSections.ts` | A job's emails in sections (spec 027): `sectionOf`, `groupBySection`, `latestLine`, `isNew` (pure, tested) |
 
-| `bots.ts` | Job Bots (spec 046 E): API shapes + pure helpers — `botSummary`, `statusPill`, `healthDots`, `checklist`, `receipt`, `whyChips`, `freshness`, `dropFix`, `groupDrops`, templates (tested) |
+| `bots.ts` | Job Bots (spec 046 E): API shapes + pure helpers — `botSummary`, `statusPill`, `healthDots`, `checklist`, `receipt`, `whyChips`, `freshness`, `dropFix`, `dropGroups`, `dropsKeptLine`, templates (tested) |
 | `push.ts` | Web push on/off for this device (registers `public/sw.js` only on opt-in), `deviceLabel` |
 | `ask.ts` | The Ask bar's grammar (spec 048 B, no AI): `parse`, `suggest`, `phrase`, `routeFor`, name matching over your jobs / bots / résumé types / places |
 | `confirmTray.ts` | Which "Waiting for your OK" cards to show (timed-out ones kept greyed), time left |

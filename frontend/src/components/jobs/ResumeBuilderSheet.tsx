@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDown, ArrowUp, Check, Loader2, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { PdfViewer } from "@/components/common/PdfViewer";
+import { AnsweredSkills, NoSkillsLine } from "@/components/jobs/AnsweredSkills";
 import { SkillCards } from "@/components/jobs/SkillCards";
 import { plainText } from "@/components/settings/ResumePiecesCard";
 import { Button } from "@/components/ui/button";
@@ -339,6 +340,7 @@ export function ResumeBuilderSheet({
     Object.keys(choices.on).length > 0 ||
     choices.order.length > 0 ||
     (choices.skills_off?.length ?? 0) > 0 ||
+    (choices.skills_on?.length ?? 0) > 0 ||
     Object.keys(choices.reworded ?? {}).length > 0;
   const boostOn = useBoostOn();
   const reword: Reword | undefined = boostOn
@@ -357,6 +359,12 @@ export function ResumeBuilderSheet({
     setChoices((c) => {
       const rest = (c.skills_off ?? []).filter((s) => s !== skill);
       return { ...c, skills_off: off ? [...rest, skill] : rest };
+    });
+  // An "A little" skill added to this résumé anyway, or taken out (050 C).
+  const skillOn = (skill: string, add: boolean) =>
+    setChoices((c) => {
+      const rest = (c.skills_on ?? []).filter((s) => s !== skill);
+      return { ...c, skills_on: add ? [...rest, skill] : rest };
     });
 
   const toggle = (p: BuildPick) =>
@@ -440,6 +448,7 @@ export function ResumeBuilderSheet({
               <div
                 className={cn("min-h-0 overflow-y-auto overscroll-contain md:pr-1", tab !== "pieces" && "max-md:hidden")}
               >
+                {data.no_skills_row && <NoSkillsLine />}
                 <SkillCards skills={data.ask ?? []} className="mb-4" />
                 <HaveSkills
                   added={data.added ?? []}
@@ -447,6 +456,7 @@ export function ResumeBuilderSheet({
                   busy={approve.isPending}
                   onChange={skillOff}
                 />
+                <AnsweredSkills skills={data.answered ?? []} busy={approve.isPending} onAdd={skillOn} />
                 <Pieces
                   data={shown ?? data}
                   busy={approve.isPending}

@@ -3,9 +3,13 @@
  * grouped by reason, each with its own why — and one tap to change the rule
  * that dropped it ("Allow “Lead” titles for IT Support", "Lower minimum pay
  * to $40,000 a year"). Nothing changes until the user taps.
+ *
+ * Counts agree (050 C): each group's number is the run's own count, its jobs
+ * load a page at a time ("Show more"), and when fewer are kept to look at
+ * than were counted the group says so.
  */
 import { useState } from "react";
-import { ExternalLink, Wand2 } from "lucide-react";
+import { ExternalLink, Loader2, Wand2 } from "lucide-react";
 import { toast } from "sonner";
 import { LevelWords } from "@/components/bots/LevelWords";
 import { errorText } from "@/components/scout/errorText";
@@ -15,8 +19,11 @@ import { useBotDrops, useRuleChange, useUpdateBot } from "@/hooks/useBots";
 import { useUpdateTrack } from "@/hooks/useScout";
 import {
   type Bot,
+  type BotRun,
   dropFix,
-  groupDrops,
+  dropGroups,
+  type DropReason,
+  dropsKeptLine,
   inUse,
   type RuleInput,
   type Undo,
@@ -27,24 +34,19 @@ import type { Track } from "@/lib/scout";
 const SHOWN = 3;
 
 export function FilteredOut({
-  runId,
+  run,
   bot,
   track,
 }: {
-  runId: string;
+  run: Pick<BotRun, "id" | "dropped">;
   bot?: Bot | null;
   track?: Track | null;
 }) {
-  const { data, isLoading, isError } = useBotDrops(runId);
   const change = useRuleChange();
   const updateBot = useUpdateBot();
   const updateTrack = useUpdateTrack();
-  const [open, setOpen] = useState<Set<string>>(new Set());
   const [done, setDone] = useState<Set<string>>(new Set());
-
-  if (isLoading) return <Skeleton className="h-40 w-full" />;
-  if (isError) return <p className="text-sm text-destructive">Couldn't load what was left out.</p>;
-  const groups = groupDrops(data?.items ?? []);
+  const groups = dropGroups(run.dropped);
 
   const putBack = async (label: string, undo: Undo) => {
     if (!bot) return;
@@ -88,85 +90,134 @@ export function FilteredOut({
           Nothing filtered out in this run.
         </p>
       ) : (
-        groups.map((g) => {
-          const fixes = new Map<string, RuleInput>();
-          if (bot) {
-            for (const d of g.items) {
-              const fix = dropFix(d, inUse(bot), track?.name);
-              if (fix && fixes.size < 3) fixes.set(fix.label, fix.rule);
-            }
-          }
-          const all = open.has(g.reason);
-          const shown = all ? g.items : g.items.slice(0, SHOWN);
-          return (
-            <section key={g.reason} aria-label={g.label} className="space-y-2 rounded-xl border p-3">
-              <h2 className="flex items-baseline justify-between gap-2">
-                <span className="font-semibold">{g.label}</span>
-                <span className="text-sm text-muted-foreground">{g.items.length}</span>
-              </h2>
-              {fixes.size > 0 && (
-                <div className="flex flex-wrap gap-2">
-                  {[...fixes].map(([label, rule]) =>
-                    done.has(label) ? (
-                      <span key={label} className="text-sm text-emerald-700">
-                        ✓ {label}
-                      </span>
-                    ) : (
-                      <Button
-                        key={label}
-                        size="sm"
-                        variant="outline"
-                        onClick={() => apply(label, rule)}
-                        disabled={change.isPending}
-                      >
-                        <Wand2 aria-hidden /> {label}
-                      </Button>
-                    ),
-                  )}
-                </div>
-              )}
-              <ul className="divide-y">
-                {shown.map((d) => (
-                  <li key={d.id} className="py-2 text-sm">
-                    <p className="font-medium">
-                      {d.title}
-                      <span className="font-normal text-muted-foreground"> · {d.company}</span>
-                    </p>
-                    <p className="text-muted-foreground">{d.why}</p>
-                    {d.url && (
-                      <a
-                        href={d.url}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                      >
-                        Open <ExternalLink className="h-3 w-3" aria-hidden />
-                      </a>
-                    )}
-                  </li>
-                ))}
-              </ul>
-              {g.items.length > SHOWN && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() =>
-                    setOpen((s) => {
-                      const n = new Set(s);
-                      if (all) n.delete(g.reason);
-                      else n.add(g.reason);
-                      return n;
-                    })
-                  }
-                >
-                  {all ? "Show fewer" : `Show all ${g.items.length}`}
-                </Button>
-              )}
-            </section>
-          );
-        })
+        groups.map((g) => (
+          <ReasonGroup
+            key={g.reason}
+            runId={run.id}
+            group={g}
+            bot={bot}
+            trackName={track?.name}
+            done={done}
+            busy={change.isPending}
+            onApply={apply}
+          />
+        ))
       )}
       {track && <LevelWords track={track} />}
     </div>
+  );
+}
+
+function ReasonGroup({
+  runId,
+  group,
+  bot,
+  trackName,
+  done,
+  busy,
+  onApply,
+}: {
+  runId: string;
+  group: DropReason;
+  bot?: Bot | null;
+  trackName?: string;
+  done: Set<string>;
+  busy: boolean;
+  onApply: (label: string, rule: RuleInput) => void;
+}) {
+  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
+    useBotDrops(runId, group.reason);
+  const [all, setAll] = useState(false);
+  const items = data?.pages.flatMap((p) => p.items) ?? [];
+  const fixes = new Map<string, RuleInput>();
+  if (bot) {
+    for (const d of items) {
+      const fix = dropFix(d, inUse(bot), trackName);
+      if (fix && fixes.size < 3) fixes.set(fix.label, fix.rule);
+    }
+  }
+  const shown = all ? items : items.slice(0, SHOWN);
+  const kept = dropsKeptLine(group);
+  const more = !all ? items.length > SHOWN || hasNextPage : hasNextPage;
+
+  return (
+    <section aria-label={group.label} className="space-y-2 rounded-xl border p-3">
+      <h2 className="flex items-baseline justify-between gap-2">
+        <span className="font-semibold">{group.label}</span>
+        <span className="text-sm text-muted-foreground">{group.count}</span>
+      </h2>
+      {fixes.size > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {[...fixes].map(([label, rule]) =>
+            done.has(label) ? (
+              <span key={label} className="text-sm text-emerald-700">
+                ✓ {label}
+              </span>
+            ) : (
+              <Button key={label} size="sm" variant="outline" onClick={() => onApply(label, rule)} disabled={busy}>
+                <Wand2 aria-hidden /> {label}
+              </Button>
+            ),
+          )}
+        </div>
+      )}
+      {isLoading ? (
+        <Skeleton className="h-16 w-full" />
+      ) : isError ? (
+        <p className="text-sm text-destructive">
+          Couldn't load these.{" "}
+          <button type="button" className="min-h-11 underline" onClick={() => void refetch()}>
+            Try again
+          </button>
+        </p>
+      ) : (
+        <ul className="divide-y">
+          {shown.map((d) => (
+            <li key={d.id} className="py-2 text-sm">
+              <p className="font-medium break-words">
+                {d.title}
+                <span className="font-normal text-muted-foreground"> · {d.company}</span>
+              </p>
+              <p className="text-muted-foreground">{d.why}</p>
+              {d.url && (
+                <a
+                  href={d.url}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex min-h-11 items-center gap-1 text-xs text-primary hover:underline sm:min-h-0"
+                >
+                  Open <ExternalLink className="h-3 w-3" aria-hidden />
+                </a>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+      {kept && <p className="text-xs text-muted-foreground">{kept}</p>}
+      <div className="flex flex-wrap gap-2">
+        {more && (
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={isFetchingNextPage}
+            onClick={() => {
+              if (all && hasNextPage) void fetchNextPage();
+              else {
+                setAll(true);
+                if (items.length <= SHOWN && hasNextPage) void fetchNextPage();
+              }
+            }}
+          >
+            {isFetchingNextPage && <Loader2 className="animate-spin" aria-hidden />}
+            Show more
+          </Button>
+        )}
+        {all && items.length > SHOWN && (
+          <Button size="sm" variant="ghost" onClick={() => setAll(false)}>
+            Show fewer
+          </Button>
+        )}
+      </div>
+    </section>
   );
 }

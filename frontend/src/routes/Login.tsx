@@ -8,6 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+/** GitHub sign-in shows only where its provider is turned on (050 C). */
+const GITHUB_ON = import.meta.env.VITE_AUTH_GITHUB === "true";
+
 export function Login() {
   const navigate = useNavigate();
   const supabase = createClient();
@@ -72,14 +75,18 @@ export function Login() {
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
-          <Button variant="outline" className="w-full gap-2" onClick={handleGitHub}>
-            Continue with GitHub
-          </Button>
+          {GITHUB_ON && (
+            <>
+              <Button variant="outline" className="w-full gap-2" onClick={handleGitHub}>
+                Continue with GitHub
+              </Button>
 
-          <div className="relative text-center text-xs text-muted-foreground">
-            <span className="bg-card px-2">or</span>
-            <div className="absolute inset-x-0 top-1/2 -z-10 border-t" />
-          </div>
+              <div className="relative text-center text-xs text-muted-foreground">
+                <span className="bg-card px-2">or</span>
+                <div className="absolute inset-x-0 top-1/2 -z-10 border-t" />
+              </div>
+            </>
+          )}
 
           <form onSubmit={handleEmailAuth} className="space-y-3">
             <div className="space-y-1.5">

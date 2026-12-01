@@ -23,8 +23,9 @@ place. Each part earns a share of its weight:
 
 Two caps keep "great" honest (spec 049 FR-003): a title that isn't close to
 any of the user's, or skills that could be compared and came out low,
-score below the bar however well the rest fits. Nothing to compare is no
-evidence either way: it doesn't cap.
+score below the bar however well the rest fits. An off-title job also never
+scores over ``OFF_TITLE_CAP`` (spec 050 C), so it never reads as a near miss.
+Nothing to compare is no evidence either way: it doesn't cap.
 """
 
 from __future__ import annotations
@@ -52,6 +53,12 @@ _WEIGHT_OF = {
 RELATED_FACTOR = 0.85
 # The bar a "great" result reaches when the caller doesn't say (bots' MIN_FIT).
 DEFAULT_BAR = 6
+# The most an off-title job scores, whatever the bar (spec 050 C): with a
+# high bar, "one under the bar" still read as a near miss.
+OFF_TITLE_CAP = 4
+# Bump when the score's rules change: stored bot results scored under an
+# older version are scored again (``bots.rescore``).
+SCORE_VERSION = 2
 # Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
 # A posting's skill words come from its title's best occupations, at most.
@@ -299,12 +306,15 @@ def score(
     *,
     have: Iterable[str] = (),
     bar: int = DEFAULT_BAR,
+    pay_earned: float | None = None,
 ) -> Score:
     """A posting's rule score out of 10, its parts and the reasons.
 
     ``have``: the user's "Have it" skills (``skill_inventory``). ``bar``: the
     score a "great" result reaches; an off-title job, or one with no real
-    skill evidence, stays below it."""
+    skill evidence, stays below it. ``pay_earned``: the pay part's points as
+    stored, kept as they are (scoring a stored result again when its pay's
+    currency can't be read again, spec 050 C)."""
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
     skill, skill_why, compared = _skills(
@@ -325,6 +335,10 @@ def score(
         "recency": _recency(p),
     }
     rubric = {**RUBRIC, **dict(criteria.rubric or {})}
+    if pay_earned is not None:
+        w = _weight(rubric, "pay_location") * _WEIGHT_OF["pay"][1]
+        share = min(1.0, max(0.0, pay_earned / w)) if w else 1.0
+        shares["pay"] = (share, "Pay is under your minimum" if share == 0 else "")
     parts: dict[str, Part] = {}
     for name in PARTS:
         key, split = _WEIGHT_OF[name]
@@ -337,7 +351,10 @@ def score(
     off_title = parts["title"].weight > 0 and shares["title"][0] == 0
     low = compared and skill < MIN_SKILL_EVIDENCE
     no_skills = parts["skills"].weight > 0 and low
-    if off_title or no_skills:
+    if off_title:
+        # Another field's job reads low whatever the bar (spec 050 C).
+        total = min(total, OFF_TITLE_CAP, bar - 1)
+    if no_skills:
         total = min(total, bar - 1)
     reasons = tuple(p.why for p in parts.values() if p.why)
     return Score(max(0, min(10, total)), parts, reasons)

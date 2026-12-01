@@ -5,8 +5,9 @@ import {
   botSummary,
   checklist,
   dropFix,
+  dropGroups,
+  dropsKeptLine,
   freshness,
-  groupDrops,
   healthDots,
   lastRunLine,
   receipt,
@@ -221,25 +222,19 @@ describe("the Filtered-out bin", () => {
     expect(dropFix({ reason: "repeat", title: "" }, bot)).toBeNull();
   });
 
-  it("groups by reason, biggest first", () => {
-    const d = (id: string, reason: string) => ({
-      id,
-      reason,
-      label: reason,
-      source: "lever",
-      stage: "row",
-      why: "",
-      title: "",
-      company: "",
-      place: null,
-      pay_text: null,
-      url: null,
-      created_at: "",
-    });
-    expect(groupDrops([d("1", "a"), d("2", "b"), d("3", "b")]).map((g) => [g.reason, g.items.length])).toEqual([
+  it("groups by the run's counts, biggest first; empty ones left out", () => {
+    const r = (reason: string, count: number) => ({ reason, label: reason, count, stored: count });
+    expect(dropGroups([r("a", 1), r("b", 2), r("c", 0)]).map((g) => [g.reason, g.count])).toEqual([
       ["b", 2],
       ["a", 1],
     ]);
+  });
+
+  it("says when fewer are kept than were counted (050 C)", () => {
+    expect(dropsKeptLine({ count: 5, stored: 5 })).toBeNull();
+    expect(dropsKeptLine({ count: 5 })).toBeNull();
+    expect(dropsKeptLine({ count: 400, stored: 300 })).toBe("Showing 300 of 400: the rest were only counted.");
+    expect(dropsKeptLine({ count: 7, stored: 0 })).toBe("7 counted: they're no longer kept to look at.");
   });
 });
 

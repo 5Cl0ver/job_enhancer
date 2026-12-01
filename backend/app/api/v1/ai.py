@@ -50,6 +50,7 @@ from app.services import (
     resume_parser,
 )
 from app.services import saved_jobs as sj_svc
+from app.services.bots import rescore
 from app.services.match import skills_in_resume
 from app.services.resume_pdf import _render_markdown, render_pdf  # noqa: F401
 from app.utils import uploads
@@ -128,6 +129,8 @@ async def upload_resume(
     # Read it into its details for autofill, after responding (every résumé:
     # any of them can be the one chosen for a job — spec 020).
     background.add_task(resume_history.read_in_background, resume.id)
+    # Open bot results scored again with this résumé (050 C).
+    background.add_task(rescore.after_change, user.id)
     return ResumeSchema.model_validate(resume)
 
 
@@ -199,6 +202,7 @@ async def view_resume_file(
 @router.put("/resumes/{resume_id}/master", response_model=ResumeSchema)
 async def set_master_resume(
     resume_id: uuid.UUID,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeSchema:
@@ -216,6 +220,7 @@ async def set_master_resume(
     )
     resume.is_master = True
     await db.commit()
+    background.add_task(rescore.after_change, user.id)  # 050 C
     return ResumeSchema.model_validate(resume)
 
 

@@ -242,7 +242,7 @@ class TestBuilderAddsHaveSkills:
         assert not any(p.kind == "skills_row" for p in pieces)
         built = b.build(pieces, POSTING, have=["kubernetes"])
         assert built.added == []
-        assert any("skills row" in n for n in built.notes)
+        assert built.no_skills_row and b.NO_SKILLS_ROW in built.notes
         assert "Kubernetes" not in built.markdown
 
 

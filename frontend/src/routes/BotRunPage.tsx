@@ -69,7 +69,7 @@ export default function BotRunPage() {
               <Triage runId={run.id} folderLabel={track?.name ?? "My Jobs"} />
             </TabsContent>
             <TabsContent value="filtered">
-              <FilteredOut runId={run.id} bot={bot} track={track} />
+              <FilteredOut run={run} bot={bot} track={track} />
             </TabsContent>
           </Tabs>
         </>

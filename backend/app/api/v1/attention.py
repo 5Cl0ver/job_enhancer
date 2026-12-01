@@ -17,8 +17,10 @@ async def attention(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> AttentionOut:
-    return AttentionOut(
+    out = AttentionOut(
         email_review=await email_review.count_to_review(db, user.id),
         scout_review=await scout_results.count_new(db, user.id),
         bugs_new=(await bug_reports.count_new_bugs(db) if user.role == "admin" else 0),
     )
+    await db.commit()  # keep any bot scores refreshed by count_new (050 C)
+    return out

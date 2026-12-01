@@ -25,6 +25,7 @@ from app.models.job_listing import JobListing
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.schemas.resume_block import (
+    AnsweredSkill,
     BuildApproved,
     BuildChoices,
     BuildGroup,
@@ -75,10 +76,21 @@ async def build_preview(
     pdf = await run_in_threadpool(_pdf, built)
     person = await apply_resume.person_name(db, user)
     posting = listing.description or ""
-    answered = [r.skill for r in await skills_svc.list_skills(db, user.id)]
-    ask = skills_svc.to_ask(built.before.missing, answered)
+    inventory = await skills_svc.list_skills(db, user.id)
+    ask = skills_svc.to_ask(built.before.missing, [r.skill for r in inventory])
+    chosen = {s.lower() for s in (data.skills_on if data else [])}
     return BuildPreview(
         ask=[SkillOut(skill=k, label=skills_svc.label(k, posting)) for k in ask],
+        answered=[
+            AnsweredSkill(
+                skill=k,
+                label=skills_svc.label(k, posting),
+                level=level,
+                added=level == "some" and k.lower() in chosen,
+            )
+            for k, level in skills_svc.answered(built.before.missing, inventory)
+        ],
+        no_skills_row=built.no_skills_row,
         added=[SkillOut(skill=k, label=w) for k, w in built.added],
         left_out=[SkillOut(skill=k, label=w) for k, w in built.left_out],
         markdown=built.markdown,
@@ -104,7 +116,8 @@ async def build_preview(
         ],
         file_name=svc.file_name(person, listing.title or ""),
         layout_problem=built.layout_problem,
-        notes=built.notes,
+        # The sheet says "no skills line" on its own (``no_skills_row``).
+        notes=[n for n in built.notes if n != svc.NO_SKILLS_ROW],
     )
 
 

@@ -674,11 +674,25 @@ describe("Filtered out", () => {
     ...over,
   });
 
+  /** Each reason's drops, a page at a time (the reason and offset in the path). */
+  function serveDrops(byReason: Record<string, Drop[]>, page = 50) {
+    get.mockImplementation((path: string) => {
+      if (!path.startsWith("/v1/bots/runs/r1/drops")) return serve(path);
+      const q = new URLSearchParams(path.split("?")[1]);
+      const all = byReason[q.get("reason") ?? ""] ?? [];
+      const offset = Number(q.get("offset") ?? 0);
+      const limit = Number(q.get("limit") ?? page);
+      return Promise.resolve({
+        items: all.slice(offset, offset + limit),
+        next: offset + limit < all.length ? offset + limit : null,
+      });
+    });
+  }
+
   it("groups by reason; one tap changes the rule", async () => {
-    routes["/v1/bots/runs/r1/drops"] = {
-      items: [
-        drop("1", {}),
-        drop("2", {}),
+    serveDrops({
+      too_senior: [drop("1", {}), drop("2", {})],
+      pay_too_low: [
         drop("3", {
           reason: "pay_too_low",
           label: "Pay under your minimum",
@@ -687,13 +701,16 @@ describe("Filtered out", () => {
           detail: { yearly_top: 41600, currency: "USD" },
         }),
       ],
-      next: null,
-    };
+    });
     post.mockResolvedValue(bot());
     const user = userEvent.setup();
-    wrap(<FilteredOut runId="r1" bot={bot()} track={TRACK} />);
+    const reasons = [
+      { reason: "pay_too_low", label: "Pay under your minimum", count: 1, stored: 1 },
+      { reason: "too_senior", label: "Too senior", count: 2, stored: 2 },
+    ];
+    wrap(<FilteredOut run={{ id: "r1", dropped: reasons }} bot={bot()} track={TRACK} />);
     const senior = await screen.findByRole("region", { name: "Too senior" });
-    expect(senior).toHaveTextContent("Lead Help Desk 1");
+    expect(await within(senior).findByText("Lead Help Desk 1")).toBeInTheDocument();
     expect(senior).toHaveTextContent('"Lead" is above the Entry–Mid levels');
     await user.click(
       within(senior).getByRole("button", { name: "Allow “Lead” titles for IT Support" }),
@@ -720,9 +737,33 @@ describe("Filtered out", () => {
   });
 
   it("empty", async () => {
-    routes["/v1/bots/runs/r1/drops"] = { items: [], next: null };
-    wrap(<FilteredOut runId="r1" bot={bot()} />);
+    wrap(<FilteredOut run={{ id: "r1", dropped: [] }} bot={bot()} />);
     expect(await screen.findByText("Nothing filtered out in this run.")).toBeInTheDocument();
+  });
+
+  it("counts are the run's; Show more pages; fewer kept says so (050 C)", async () => {
+    const many = Array.from({ length: 60 }, (_, i) =>
+      drop(String(i), { reason: "repeat", label: "Listed twice", why: "Listed twice", title: `Desk ${i}` }),
+    );
+    serveDrops({ repeat: many });
+    const user = userEvent.setup();
+    wrap(
+      <FilteredOut
+        run={{ id: "r1", dropped: [{ reason: "repeat", label: "Listed twice", count: 400, stored: 60 }] }}
+        bot={bot()}
+      />,
+    );
+    const g = await screen.findByRole("region", { name: "Listed twice" });
+    expect(within(g).getByRole("heading")).toHaveTextContent("400");
+    expect(await within(g).findByText("Desk 2")).toBeInTheDocument();
+    expect(within(g).queryByText("Desk 3")).not.toBeInTheDocument();
+    expect(g).toHaveTextContent("Showing 60 of 400: the rest were only counted.");
+    await user.click(within(g).getByRole("button", { name: "Show more" }));
+    expect(within(g).getByText("Desk 49")).toBeInTheDocument();
+    expect(within(g).queryByText("Desk 50")).not.toBeInTheDocument();
+    await user.click(within(g).getByRole("button", { name: "Show more" }));
+    expect(await within(g).findByText("Desk 59")).toBeInTheDocument();
+    await waitFor(() => expect(within(g).queryByRole("button", { name: "Show more" })).not.toBeInTheDocument());
   });
 
   it("level words: add moves a word between lists; remove", async () => {

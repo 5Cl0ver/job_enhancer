@@ -10,6 +10,7 @@ computer show the same thing (research R7):
   a job already found or tracked, or too far away).
 """
 
+import logging
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime
@@ -24,6 +25,7 @@ from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
     DUPLICATE,
+    FILTERED,
     NO_COPY,
     PICKED,
     RUN_QUEUED,
@@ -38,6 +40,8 @@ from app.models.scout import (
 from app.services import scout_review as review
 from app.services.bots.sources import ATTRIBUTION
 from app.services.scout_dedupe import company_key, title_key
+
+logger = logging.getLogger(__name__)
 
 BANDS = ("best", "possible", "long_shot")
 STATUSES = ("new", "saved", "passed", "hidden")
@@ -77,7 +81,7 @@ def status_of(outcome: str, saved_job_id: uuid.UUID | None) -> str:
         return "saved"
     if outcome == SKIPPED:
         return "passed"
-    if outcome in (DUPLICATE, TOO_FAR):
+    if outcome in (DUPLICATE, TOO_FAR, FILTERED):
         return "hidden"
     return "new"
 
@@ -99,7 +103,9 @@ async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
     """How many found jobs wait on the user: exactly the New count of Results
     with nothing narrowed (every run, one per job, not saved, passed or
     hidden). The nav badge, Needs you and Today all show this one number, so
-    a count always matches the list it links to (spec 050)."""
+    a count always matches the list it links to (spec 050). Out-of-date bot
+    scores are refreshed first, as the list does (050 C); callers commit."""
+    await refresh_scores(db, user_id)
     rows = (
         await db.execute(
             select(
@@ -159,6 +165,7 @@ async def list_findings(
         raise HTTPException(status_code=422, detail="Unknown sort")
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
+    await refresh_scores(db, user_id)
     query = (
         select(ScoutFinding, ScoutRun.criteria, SavedJob.job_listing_id)
         .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
@@ -228,6 +235,20 @@ async def list_findings(
         item["also_on"] = sorted(others)
         items.append(item)
     return _page(items, limit, offset, status, sort)
+
+
+async def refresh_scores(db: AsyncSession, user_id: uuid.UUID) -> None:
+    """Bot results scored under older rules are scored again first (spec 050
+    C), a bounded batch at a time; the caller commits. A failure never stops
+    the listing: the old scores show until the next try."""
+    # Imported here: the bots build on this module.
+    from app.services.bots import rescore
+
+    try:
+        async with db.begin_nested():
+            await rescore.refresh_stale(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("results: scoring again failed")
 
 
 def _page(items: list[dict], limit: int, offset: int, status: str, sort: str) -> dict:
@@ -310,6 +331,8 @@ async def pass_finding(
     """The user passed on a new job: it leaves New and later runs skip it.
     ``reason`` is the chip they picked (046 E), for the bot to learn from."""
     finding, run = await _finding(db, user_id, finding_id)
+    if finding.outcome == FILTERED:
+        raise HTTPException(status_code=409, detail=review.FILTERED_REASON)
     if status_of(finding.outcome, finding.saved_job_id) != "new":
         raise HTTPException(status_code=409, detail="Only new jobs can be passed on")
     finding.outcome = SKIPPED

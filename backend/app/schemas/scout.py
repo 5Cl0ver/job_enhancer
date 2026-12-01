@@ -531,6 +531,8 @@ class RunHidden(BaseModel):
 
     repeats: int = 0
     too_far: int = 0
+    # Bot results scored again that a run today leaves out on title (050 C).
+    off_title: int = 0
 
 
 class RunWidened(BaseModel):
@@ -547,6 +549,7 @@ class RunCounts(BaseModel):
     waiting_for_copy: int = 0
     no_copy: int = 0
     too_far: int = 0
+    filtered: int = 0
 
 
 class RunLink(BaseModel):

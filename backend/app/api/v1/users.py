@@ -3,7 +3,7 @@
 import json
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from slowapi import Limiter
 from sqlalchemy import delete, func, select, update
@@ -43,6 +43,7 @@ from app.schemas.user import (
     UserUpdate,
 )
 from app.services import allowance, apply_learn
+from app.services.bots import rescore
 from app.services.profile_extract import extract_profile
 from app.services.users import soft_delete_user
 from app.utils.rate_limit import rate_limit_key
@@ -101,6 +102,7 @@ async def get_application_profile(
 @router.put("/me/application-profile", response_model=ApplicationProfileSchema)
 async def update_application_profile(
     data: ApplicationProfileSchema,
+    background: BackgroundTasks,
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> ApplicationProfileSchema:
@@ -116,6 +118,8 @@ async def update_application_profile(
         setattr(profile, key, value)
     await db.commit()
     await db.refresh(profile)
+    # About me reads the profile's skills: open bot results scored again.
+    background.add_task(rescore.after_change, user.id)  # 050 C
     return ApplicationProfileSchema.model_validate(profile)
 
 

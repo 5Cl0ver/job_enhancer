@@ -69,7 +69,7 @@ class TestSkillsRowsAreFound:
         pieces = rb.read_pieces(PLAIN, HISTORY)
         built = b.build(pieces, POSTING, title="IT Support Specialist", have=HAVE)
         assert {k for k, _ in built.added} == set(HAVE)
-        assert not any("skills row" in n for n in built.notes)
+        assert not built.no_skills_row and b.NO_SKILLS_ROW not in built.notes
         (row,) = _rows(built)
         assert row.startswith("Active Directory, SQL, Windows 10, Microsoft 365, ")
         assert "documentation" in row and "communication" in row
@@ -241,7 +241,7 @@ class TestAJobsOwnSkillsLine:
         pieces = rb.read_pieces(text, HISTORY)
         built = b.build(pieces, POSTING, have=["kubernetes"])
         assert built.added == [] and "Kubernetes" not in built.markdown
-        assert any("skills row" in n for n in built.notes)
+        assert built.no_skills_row and b.NO_SKILLS_ROW in built.notes
 
 
 class TestLetterPlaceholders:

@@ -32,6 +32,7 @@ from app.models.scout import (
 )
 from app.services.notify import digest as words
 from app.services.notify import service, tokens, webpush
+from app.services.scout_rules.score import SCORE_VERSION
 from tests.api.test_scout_tracks import _other_user
 
 SECRET = "test-secret-for-signing-links-only"
@@ -129,6 +130,8 @@ async def finds(db_session, test_user):
             why_fit="Title matches Help Desk Analyst; Has 3 of 4 key skills: "
             "Windows; Pay is under your minimum",
             outcome=PICKED,
+            # Scored under today's rules: Today doesn't score it again.
+            score_version=SCORE_VERSION,
         )
         db_session.add(f)
         db_session.add(

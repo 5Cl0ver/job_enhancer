@@ -68,6 +68,9 @@ class BuildChoices(BaseModel):
     order: list[str] = Field(default_factory=list, max_length=400)
     # Skills you have that you don't want added to this résumé (spec 047 C).
     skills_off: list[str] = Field(default_factory=list, max_length=100)
+    # Skills you said you have "a little" that you chose to add to this
+    # résumé anyway (spec 050 C). Only "a little" ones: never a "No".
+    skills_on: list[str] = Field(default_factory=list, max_length=100)
     # Bullets reworded for this résumé only (Smart boost, spec 049 J): each is
     # checked again for new facts, the piece itself never changes.
     reworded: dict[str, Annotated[str, Field(max_length=600)]] = Field(
@@ -80,6 +83,15 @@ class SkillOut(BaseModel):
 
     skill: str
     label: str
+
+
+class AnsweredSkill(SkillOut):
+    """A skill this job asks for that you already answered "A little" or
+    "No" (spec 050 C), shown with your answer so you can change it. ``added``:
+    an "A little" one you chose to add to this résumé."""
+
+    level: str
+    added: bool = False
 
 
 class BuildPick(BaseModel):
@@ -125,6 +137,11 @@ class BuildPreview(BaseModel):
     ask: list[SkillOut] = Field(default_factory=list)
     added: list[SkillOut] = Field(default_factory=list)
     left_out: list[SkillOut] = Field(default_factory=list)
+    # Spec 050 C: the posting's skills you answered "A little" or "No" (with
+    # your answer, to change it), and whether your résumé has no skills row
+    # to add skills to.
+    answered: list[AnsweredSkill] = Field(default_factory=list)
+    no_skills_row: bool = False
 
 
 class BuildApproved(BaseModel):

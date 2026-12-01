@@ -279,20 +279,21 @@ async def list_findings(
 ) -> FindingPage:
     """The user's findings: one status (new, saved, passed or hidden), best
     first or newest first, for one run ("last" = the latest) or all, and for
-    one bot (its id) or Claude's runs ("claude")."""
-    return FindingPage(
-        **await results.list_findings(
-            db,
-            user.id,
-            run=run,
-            track=track,
-            bot=bot,
-            status=status,
-            sort=sort,
-            limit=limit,
-            offset=offset,
-        )
+    one bot (its id) or Claude's runs ("claude"). Bot results scored under
+    older rules are scored again first (spec 050 C)."""
+    page = await results.list_findings(
+        db,
+        user.id,
+        run=run,
+        track=track,
+        bot=bot,
+        status=status,
+        sort=sort,
+        limit=limit,
+        offset=offset,
     )
+    await db.commit()
+    return FindingPage(**page)
 
 
 @router.post("/findings/{finding_id}/pass", response_model=FindingItem)
