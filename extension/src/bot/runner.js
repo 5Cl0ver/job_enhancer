@@ -30,9 +30,16 @@
 //   the run carries on with the next search.
 // - It only goes to addresses and presses a posting's own "See more". It
 //   never types, submits, applies or saves anything on a site.
+// - 0.55.1: never more than ONE bot tab and ONE "Job Catcher bot" group: a
+//   tab of its own left open (a worker Chrome restarted) is taken back, not
+//   joined by a second one, and strays are closed (tabs.js). Every step has a
+//   time limit: a page that never finishes loading is reported as a problem
+//   and the run moves on. A Stop (here or in the app, which Job Catcher asks
+//   about while it works) closes the tab at once.
 import { checkWords } from "./checks.js";
 import { onSite } from "./hosts.js";
 import { countPosting, dailyLimit, dailyPageLimit, dayOf, pageLimit, roomToday, waitMs, waitsFor } from "./pace.js";
+import { chooseTabs, groupIn, tabsToClose } from "./tabs.js";
 
 export const BOT_ALARM = "je-bot-wake";
 export const LABELS = { indeed: "Indeed", ziprecruiter: "ZipRecruiter", linkedin: "LinkedIn" };
@@ -45,7 +52,9 @@ const BUSY_STALE_MS = 30_000; // a "working" mark older than this was a stopped 
 const BEAT_MS = 5_000;
 const POLL_ACTIVE_MS = 15_000; // while a run had work lately…
 const ACTIVE_FOR_MS = 5 * 60_000; // …for this long
-const LOAD_MS = 45_000; // a page that never finishes loading is read as it is
+const LOAD_MS = 45_000; // a page still loading after this is given up on
+const INJECT_MS = 20_000; // reading a page never takes longer than this
+const WATCH_MS = 5_000; // while working: is the search still going (a Stop in the app)?
 const SETTLE_MS = 1_500; // boards draw their lists after "load"
 const EMPTY_AGAIN_MS = 4_000; // a page with results but no rows: look once more
 const EXPAND_MS = 1_000;
@@ -60,10 +69,12 @@ const NEEDS_YOU_MS = 24 * 3600_000;
  *   now?: () => number,
  *   rand?: () => number,
  *   testPaceMs?: number | null,
- * }} deps  `testPaceMs`: the browser tests' fixed wait (the background only
- *          passes it when the app is on this computer); never set for users.
+ *   testLoadMs?: number | null,
+ * }} deps  `testPaceMs`: the browser tests' fixed wait; `testLoadMs`: their
+ *          page time limit (the background only passes them when the app is
+ *          on this computer); never set for users.
  */
-export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), rand = Math.random, testPaceMs = null }) {
+export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), rand = Math.random, testPaceMs = null, testLoadMs = null }) {
   let busy = false;
   let tabId = null; // the bot's own tab
   let stopRun = null; // the run the user stopped
@@ -71,7 +82,16 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   let timer = null;
   let handed = false; // the user took the bot's tab: no more work this time
   let beatAt = 0;
+  let current = null; // the search being read (null once this side ended it)
   const fast = (ms) => (testPaceMs != null ? Math.min(ms, testPaceMs) : ms);
+  const loadMs = testLoadMs != null ? testLoadMs : LOAD_MS;
+  const injectMs = testLoadMs != null ? testLoadMs : INJECT_MS;
+  const watchMs = testPaceMs != null ? 1_000 : WATCH_MS;
+  /** `promise`, or "timeout" after `ms`. */
+  const within = (promise, ms) => {
+    let t;
+    return Promise.race([promise, new Promise((resolve) => (t = setTimeout(() => resolve("timeout"), ms)))]).finally(() => clearTimeout(t));
+  };
   // The lab pages on this computer count only in the browser tests' copy.
   const allowed = (site, url) => onSite(site, url, { local: testPaceMs != null });
 
@@ -134,7 +154,11 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const data = await res.json().catch(() => ({}));
     return { ok: res.ok, status: res.status, data };
   }
-  const report = (order, kind, body) => call(`/v1/bots/work/${encodeURIComponent(order.id)}/${kind}`, body);
+  const report = (order, kind, body) => {
+    // Ending it here: "is it still going?" answers from now on are about our own end.
+    if ((kind === "done" || kind === "problem") && current === order.id) current = null;
+    return call(`/v1/bots/work/${encodeURIComponent(order.id)}/${kind}`, body);
+  };
   // 404/409: the search is over (stopped, or the run ended).
   const over = (r) => r.status === 404 || r.status === 409;
 
@@ -156,9 +180,43 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     }
   }
 
-  /** Go to `url` in the bot's tab (opened first if needed), and wait for it to load. */
+  /** The bot's own groups ("Job Catcher bot"), and every open tab. */
+  async function ours() {
+    const groups = (await chrome.tabGroups?.query({ title: GROUP_TITLE }).catch(() => null)) || [];
+    const tabs = groups.length || tabId != null ? await chrome.tabs.query({}).catch(() => []) : [];
+    return { groups, tabs };
+  }
+
+  /**
+   * The bot's tab: the one it remembers, else one of its own left open (a
+   * worker Chrome restarted mid-run). Any other tab of its own is closed:
+   * never two bot tabs or groups.
+   */
+  async function adopt() {
+    const { groups, tabs } = await ours();
+    const { keep, close } = chooseTabs(tabs, groups, tabId);
+    if (close.length) await shut(close);
+    if (keep != null) {
+      if (keep !== tabId) await setTab(keep);
+      return tabAlive(keep);
+    }
+    return tabAlive(tabId);
+  }
+
+  /** Close these tabs, out of the group first (no closed group is kept). */
+  async function shut(ids) {
+    if (!ids.length) return;
+    await chrome.tabs.ungroup(ids).catch(() => {});
+    await chrome.tabs.remove(ids).catch(() => {});
+  }
+
+  /**
+   * Go to `url` in the bot's tab (opened first if needed), and wait for it to
+   * load: "loaded", "partial" (still loading after the time limit, but the
+   * page is there), "slow" (not even there yet) or "gone".
+   */
   async function go(url) {
-    let tab = await tabAlive(tabId);
+    let tab = await adopt();
     const loaded = new Promise((resolve) => {
       let id = tab?.id ?? null;
       const done = (value) => {
@@ -173,7 +231,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       const onRemoved = (closed) => {
         if (closed === (id ?? tabId)) done("gone");
       };
-      const t = setTimeout(() => done("slow"), LOAD_MS);
+      const t = setTimeout(() => done("slow"), loadMs);
       chrome.tabs.onUpdated.addListener(onUpdated);
       chrome.tabs.onRemoved.addListener(onRemoved);
     });
@@ -193,6 +251,13 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     }
     const how = await loaded;
     if (how === "gone") return "gone";
+    if (how === "slow") {
+      // Still loading: read it only if the page itself is there (not the last
+      // page with this one still on its way).
+      const still = await tabAlive(tabId);
+      if (!still) return "gone";
+      return still.pendingUrl ? "slow" : "partial";
+    }
     await sleep(fast(SETTLE_MS));
     await inject("label");
     return "loaded";
@@ -200,38 +265,47 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
 
   async function labelGroup(tab) {
     try {
-      const groupId = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
-      await chrome.tabGroups?.update(groupId, { title: GROUP_TITLE, color: "blue", collapsed: false });
+      // The bot's group already in this window is reused: never a second one.
+      const { groups } = await ours();
+      const groupId = groupIn(groups, tab.windowId);
+      if (groupId != null) {
+        await chrome.tabs.group({ tabIds: [tab.id], groupId });
+        return;
+      }
+      const made = await chrome.tabs.group({ tabIds: [tab.id], createProperties: { windowId: tab.windowId } });
+      await chrome.tabGroups?.update(made, { title: GROUP_TITLE, color: "blue", collapsed: false });
     } catch {
       /* no tab groups here: the title label still says it */
     }
   }
 
+  /** Close the bot's tab and any other of its own: none is left behind. */
   async function closeTab() {
     const id = tabId;
     await setTab(null);
-    if (id != null) await chrome.tabs.remove(id).catch(() => {});
+    const { groups, tabs } = await ours();
+    const ids = tabsToClose(tabs, groups, id);
+    if (id != null && !ids.includes(id)) ids.push(id);
+    await shut(ids);
   }
 
-  /** Is this the bot's tab, still in its labeled group, and not in front? */
-  async function leftBehind(id) {
-    const tab = await tabAlive(id);
-    if (!tab || tab.active || tab.groupId == null || tab.groupId < 0) return null;
-    const group = await chrome.tabGroups?.get(tab.groupId).catch(() => null);
-    return group?.title === GROUP_TITLE ? tab : null;
-  }
-
-  /** Run the page reader in the bot's tab (its own copy, injected on demand). */
+  /** Run the page reader in the bot's tab (its own copy, injected on demand), within a time limit. */
   async function inject(what, site) {
     if (tabId == null) return { gone: true };
-    try {
-      await chrome.scripting.executeScript({ target: { tabId }, files: ["dist/botpage.js"] });
+    const target = { tabId };
+    const run = async () => {
+      await chrome.scripting.executeScript({ target, files: ["dist/botpage.js"], injectImmediately: true });
       const [res] = await chrome.scripting.executeScript({
-        target: { tabId },
+        target,
+        injectImmediately: true,
         func: (s, w) => (w === "label" ? globalThis.__jobCatcherBot?.label() : globalThis.__jobCatcherBot?.read(s, w)),
         args: [site || "", what],
       });
       return res?.result ?? { error: "no_result" };
+    };
+    try {
+      const out = await within(run(), injectMs);
+      return out === "timeout" ? { error: "slow" } : out;
     } catch {
       return (await tabAlive(tabId)) ? { error: "unreadable" } : { gone: true };
     }
@@ -253,13 +327,19 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   async function visit(order, url, what) {
     if (!allowed(order.site, url)) return { offSite: true };
     if (await handIfUserOn()) return { handed: true };
-    if ((await go(url)) === "gone") return { gone: true };
-    if (what === "posting") {
+    const how = await go(url);
+    if (how === "gone") return { gone: true };
+    // Never loaded within the time limit: given up on (the run moves on).
+    if (how === "slow") return { timeout: true };
+    if (what === "posting" && how === "loaded") {
       const ex = await inject("expand", order.site);
       if (ex?.gone || ex?.check) return ex;
       if (ex?.pressed) await sleep(fast(EXPAND_MS));
     }
-    return inject(what, order.site);
+    const res = await inject(what, order.site);
+    // Half loaded and nothing to read on it yet: given up on too.
+    if (how === "partial" && !res?.check && !res?.gone && (res?.error || (what === "results" ? !res?.rows?.length : !res?.posting))) return { timeout: true };
+    return res;
   }
 
   // ---- pace --------------------------------------------------------------------
@@ -301,9 +381,11 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const label = LABELS[order.site] || order.site;
     await report(order, "problem", { kind: "check", site: order.site, page_shape: { check: check.kind } });
     const s = await getState();
-    // The tab is the user's now: they do the check in it. The next search gets a new tab.
+    // The tab is the user's now: they do the check in it, out of the bot's
+    // group (never closed with the bot's). The next search gets a new tab.
     const left = tabId;
     await setTab(null);
+    if (left != null) await chrome.tabs.ungroup(left).catch(() => {});
     await setState({ needsYou: { ...s.needsYou, [order.site]: { message: checkWords(label), tabId: left, at: now() } } });
   }
 
@@ -314,11 +396,45 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
 
   async function onGone(order) {
+    // Closed by a Stop: nothing more to do.
+    if (stopped(order)) return;
     // The user closed the bot's tab: that's a Stop.
     await stop(order.run_id);
   }
 
+  /** Stopped (here, or in the app): the bot's tab closes at once. */
+  async function halt(runId) {
+    stopRun = runId;
+    await saveLive();
+    await closeTab();
+  }
+
+  let asking = false;
+  /** Is the search still going? Ended in the app (its Stop): halt now. */
+  async function checkGoing(order) {
+    if (asking || current !== order.id || stopped(order)) return;
+    asking = true;
+    try {
+      const r = await call(`/v1/bots/work/${encodeURIComponent(order.id)}`);
+      if (r.ok && r.data?.going === false && current === order.id) await halt(order.run_id);
+    } finally {
+      asking = false;
+    }
+  }
+
+  /** One search, start to end, with the app asked now and then whether it was stopped. */
   async function runOrder(order) {
+    current = order.id;
+    const watch = setInterval(() => checkGoing(order).catch(() => {}), watchMs);
+    try {
+      await readOrder(order);
+    } finally {
+      clearInterval(watch);
+      if (current === order.id) current = null;
+    }
+  }
+
+  async function readOrder(order) {
     const site = order.site;
     const label = LABELS[site];
     if (!label) {
@@ -375,8 +491,11 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       if (res.offSite) break;
       await countPage(site);
       if (res.check) return onCheck(order, res.check);
-      if (res.error) {
-        await report(order, "problem", { kind: "error", site, page_shape: { page_error: true } });
+      if (res.timeout || res.error) {
+        // A page that never loaded (or couldn't be read): this search ends
+        // with that reason and the run moves on to the next.
+        const slow = res.timeout || res.error === "slow";
+        await report(order, "problem", { kind: "error", site, page_shape: slow ? { page_timeout: true } : { page_error: true } });
         return;
       }
       if (!res.rows?.length && res.hasResults) {
@@ -452,13 +571,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     if (stopRun == null && live.stopRun) stopRun = live.stopRun; // a Stop is never forgotten
     try {
       await saveLive();
-      // A tab a stopped worker left behind: closed, only if it's still the
-      // bot's (in its group) and the user isn't on it.
-      if (tabId == null && live.tabId != null) {
-        const left = await leftBehind(live.tabId);
-        if (left) await chrome.tabs.remove(left.id).catch(() => {});
-        await setTab(null);
-      }
+      // A tab a stopped worker left behind (still in the bot's group, the user
+      // not on it) is taken back by the next search, or closed at the end.
       // Chrome open = a normal window to show the tab in. None: the work waits.
       if (!(await userWindow())) return;
       const done = new Set();
@@ -502,10 +616,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const s = await getState();
     const id = runId || s.run?.run_id;
     if (!id) return { ok: false, error: "No bot run is going" };
-    stopRun = id;
-    await saveLive();
-    const r = await call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {});
-    if (!busy) await closeTab();
+    // The tab closes at once while the app hears; the search sees the Stop.
+    const [r] = await Promise.all([call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {}), halt(id)]);
     return r.ok || over(r) ? { ok: true } : { ok: false, error: "Couldn't reach Job Enhancer to stop the run. It stopped here." };
   }
 

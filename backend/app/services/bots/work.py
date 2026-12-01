@@ -16,10 +16,10 @@ engine and Job Catcher never write over each other.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import (
@@ -50,6 +50,10 @@ LABEL = {"indeed": "Indeed", "ziprecruiter": "ZipRecruiter", "linkedin": "Linked
 # What a page-shape report may hold.
 SHAPE_KEYS = 40
 ACTIVE = (ORDER_QUEUED, ORDER_WORKING)
+# A search Job Catcher took and hasn't reported on for this long is handed out
+# again (its worker stopped mid-search). Sooner, it is still being read: handing
+# it out again would read its first page over and over and hold up the others.
+WORKING_STALE = timedelta(minutes=3)
 
 
 def _now() -> datetime:
@@ -70,14 +74,27 @@ def order_out(order: BotWorkOrder) -> dict:
     }
 
 
-async def next_order(db: AsyncSession, user_id: uuid.UUID) -> dict | None:
-    """The next board search for this user's Job Catcher, or None."""
+async def next_order(
+    db: AsyncSession, user_id: uuid.UUID, now: datetime | None = None
+) -> dict | None:
+    """The next board search for this user's Job Catcher, or None: a queued
+    one, or one taken but not reported on for ``WORKING_STALE``."""
+    cutoff = (now or _now()) - WORKING_STALE
     order = await db.scalar(
         select(BotWorkOrder)
         .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
         .where(
             BotWorkOrder.user_id == user_id,
-            BotWorkOrder.status.in_(ACTIVE),
+            or_(
+                BotWorkOrder.status == ORDER_QUEUED,
+                and_(
+                    BotWorkOrder.status == ORDER_WORKING,
+                    or_(
+                        BotWorkOrder.polled_at.is_(None),
+                        BotWorkOrder.polled_at < cutoff,
+                    ),
+                ),
+            ),
             ScoutRun.driver == DRIVER_BOT,
             ScoutRun.status == RUN_RUNNING,
         )
@@ -113,6 +130,23 @@ async def _order(
         raise HTTPException(status_code=409, detail="This search is over")
     order.polled_at = _now()
     return run, order
+
+
+async def still_going(db: AsyncSession, user_id: uuid.UUID, order_id: str) -> bool:
+    """Is this search still open, in a running run? (Read only: Job Catcher
+    asks while it waits, to close its tab at once after a Stop in the app.)"""
+    try:
+        oid = uuid.UUID(str(order_id))
+    except ValueError:
+        return False
+    row = (
+        await db.execute(
+            select(BotWorkOrder.status, ScoutRun.status)
+            .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+            .where(BotWorkOrder.id == oid, BotWorkOrder.user_id == user_id)
+        )
+    ).first()
+    return bool(row) and row[0] in ACTIVE and row[1] == RUN_RUNNING
 
 
 def _count(order: BotWorkOrder, **add: int) -> None:

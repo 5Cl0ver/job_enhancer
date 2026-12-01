@@ -252,6 +252,11 @@ async def sources() -> dict:
 # --------------------------------------------------------------------------- #
 # Work orders (Job Catcher, 046 C)
 # --------------------------------------------------------------------------- #
+# A work order's id is a UUID: 36 characters with its dashes. (0.55.0 cut it to
+# 32, so every report was refused and the same search was handed out again.)
+ORDER_ID_MAX = 36
+
+
 @router.get("/work", response_model=WorkOrderOut)
 @_limiter.limit("120/minute")
 async def next_work(
@@ -264,6 +269,19 @@ async def next_work(
     return WorkOrderOut(order=order)
 
 
+@router.get("/work/{order_id}")
+@_limiter.limit("120/minute")
+async def work_state(
+    request: Request,
+    order_id: str,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Is this search still going? Job Catcher asks while it waits, so a Stop
+    pressed in the app closes its tab at once (0.55.1)."""
+    return {"going": await work.still_going(db, user.id, order_id[:ORDER_ID_MAX])}
+
+
 @router.post("/work/{order_id}/rows", response_model=RowsOut)
 @_limiter.limit("120/minute")
 async def work_rows(
@@ -273,7 +291,7 @@ async def work_rows(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    out = await work.rows(db, user.id, order_id[:32], data)
+    out = await work.rows(db, user.id, order_id[:ORDER_ID_MAX], data)
     await db.commit()
     return out
 
@@ -287,7 +305,7 @@ async def work_posting(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    out = await work.posting(db, user.id, order_id[:32], data)
+    out = await work.posting(db, user.id, order_id[:ORDER_ID_MAX], data)
     await db.commit()
     return out
 
@@ -301,7 +319,7 @@ async def work_problem(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    out = await work.problem(db, user.id, order_id[:32], data)
+    out = await work.problem(db, user.id, order_id[:ORDER_ID_MAX], data)
     await db.commit()
     return out
 
@@ -315,6 +333,6 @@ async def work_done(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    out = await work.done(db, user.id, order_id[:32], data)
+    out = await work.done(db, user.id, order_id[:ORDER_ID_MAX], data)
     await db.commit()
     return out

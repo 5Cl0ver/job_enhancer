@@ -51,9 +51,11 @@ function useFeed(runId: string, live: boolean) {
 }
 
 export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
-  const live = run.status === "running";
-  const { data: events = [] } = useFeed(run.id, live);
   const stop = useStopBotRun();
+  // Stopped here: it shows as stopped at once, before the run reloads.
+  const stopped = run.status === "stopped" || stop.isSuccess;
+  const live = run.status === "running" && !stopped;
+  const { data: events = [] } = useFeed(run.id, live);
   const pause = useUpdateBot();
   const cont = useContinueSite();
   const steps = checklist(run);
@@ -78,14 +80,15 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
     <div className="space-y-5">
       <div className="sticky top-0 z-10 -mx-4 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur md:static md:mx-0 md:rounded-lg md:border">
         <StatusPill
-          label={live ? "Working" : run.status === "stopped" ? "Stopped" : "Done"}
+          label={live ? "Working" : stopped ? "Stopped" : "Done"}
           tone={live ? "blue" : "grey"}
         />
         <span className="text-sm text-muted-foreground">
           {run.found} read · {run.kept} kept · {run.great} great
         </span>
         <div className="ml-auto flex gap-2">
-          {bot && (
+          {/* Pause is about the bot's next runs: offered only while this one works. */}
+          {bot && live && (
             <Button size="sm" variant="outline" onClick={doPause} disabled={pause.isPending}>
               {bot.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
               {bot.paused ? "Resume bot" : "Pause bot"}
