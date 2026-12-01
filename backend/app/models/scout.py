@@ -292,6 +292,11 @@ class ScoutFinding(Base):
     passed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Why the user skipped it (a reason chip, 046 E): the bot learns from these.
     skip_reason: Mapped[str | None] = mapped_column(String(20))
+    # Shared title links counted from it (049 G): 1 its keep, 3 its keep and
+    # apply, 4 nothing to link (same title as searched, or none known).
+    linked: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, default=0, server_default="0"
+    )
     # A bot's rule score (spec 046): points per part and the total, and soft
     # notes like {"kind": "years", "asked": 8, "have": 5}. Null for Claude's.
     score_parts: Mapped[dict | None] = mapped_column(JSON)

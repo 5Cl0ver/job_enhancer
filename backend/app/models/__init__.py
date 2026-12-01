@@ -69,6 +69,7 @@ from app.models.scout import (  # noqa: E402, F401
 from app.models.skill_inventory import SkillInventory  # noqa: E402, F401
 from app.models.skipped_site import SkippedSite  # noqa: E402, F401
 from app.models.taught_field import TaughtField  # noqa: E402, F401
+from app.models.title_link import TitleLink  # noqa: E402, F401
 from app.models.usage import AppSetting, UsageCounter  # noqa: E402, F401
 from app.models.user import User  # noqa: E402, F401
 
