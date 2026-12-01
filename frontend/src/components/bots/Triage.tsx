@@ -1,0 +1,355 @@
+/**
+ * Sorting a run's results (spec 046 E, FR-027). On a phone: a card stack —
+ * swipe right to keep (into My Jobs or a folder), left to skip with a reason
+ * chip. On a computer: a list with Keep / Skip buttons, and K / S keys for
+ * the selected job (↑ ↓ to move). Every card shows its score, "why" chips
+ * from the score's parts, soft flags, freshness, and the other sources that
+ * listed it. Skip reasons teach the bot (offers, no AI).
+ */
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ExternalLink, Heart, X } from "lucide-react";
+import { toast } from "sonner";
+import { ScoreRing } from "@/components/bots/BotBits";
+import { FolderSelect, OWN, type Where, whereBody } from "@/components/scout/FolderSelect";
+import { errorText } from "@/components/scout/errorText";
+import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { useFindings, usePassFinding, useSaveFinding } from "@/hooks/useScout";
+import { freshness, siteLabel, SKIP_REASONS, whyChips } from "@/lib/bots";
+import type { FindingItem } from "@/lib/scout";
+import { cn } from "@/lib/utils";
+
+/** How far a card must travel to count as a swipe. */
+export const SWIPE_PX = 90;
+
+function JobFace({ f }: { f: FindingItem }) {
+  const chips = whyChips(f);
+  const fresh = freshness(f);
+  return (
+    <div className="space-y-2">
+      <div className="flex items-start gap-3">
+        <ScoreRing score={f.fit} />
+        <div className="min-w-0 flex-1">
+          <h3 className="font-semibold leading-snug">{f.title}</h3>
+          <p className="text-sm text-muted-foreground">
+            {f.company}
+            {f.location ? ` · ${f.location}` : ""}
+          </p>
+        </div>
+      </div>
+      {chips.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5" aria-label="Why">
+          {chips.map((c) => (
+            <li
+              key={c.text}
+              className={cn(
+                "rounded-full px-2 py-0.5 text-xs",
+                c.plus
+                  ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
+                  : "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+              )}
+            >
+              {c.plus ? "+" : "−"} {c.text}
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="space-y-0.5 text-xs text-muted-foreground">
+        {fresh.map((line) => (
+          <p key={line}>{line}</p>
+        ))}
+        {f.also_on && f.also_on.length > 0 && (
+          <p>Also on {f.also_on.map(siteLabel).join(", ")}</p>
+        )}
+        {f.attribution && <p>{f.attribution}</p>}
+      </div>
+      <a
+        href={f.url}
+        target="_blank"
+        rel="noreferrer"
+        className="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+      >
+        Open posting <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+      </a>
+    </div>
+  );
+}
+
+function ReasonChips({
+  onPick,
+  onCancel,
+}: {
+  onPick: (reason: string | undefined) => void;
+  onCancel: () => void;
+}) {
+  return (
+    <div role="group" aria-label="Why skip?" className="space-y-2">
+      <p className="text-sm font-medium">Why skip? (helps the bot learn)</p>
+      <div className="flex flex-wrap gap-1.5">
+        {SKIP_REASONS.map((r) => (
+          <Button key={r.value} size="sm" variant="outline" onClick={() => onPick(r.value)}>
+            {r.label}
+          </Button>
+        ))}
+        <Button size="sm" variant="ghost" onClick={() => onPick(undefined)}>
+          Just skip
+        </Button>
+        <Button size="sm" variant="ghost" onClick={onCancel}>
+          Cancel
+        </Button>
+      </div>
+    </div>
+  );
+}
+
+/** Keep / skip with the mutations, removing the job from view at once. */
+function useTriage(where: Where) {
+  const save = useSaveFinding();
+  const pass = usePassFinding();
+  const [gone, setGone] = useState<Set<string>>(new Set());
+  const hide = (id: string) => setGone((s) => new Set(s).add(id));
+  const unhide = (id: string) =>
+    setGone((s) => {
+      const n = new Set(s);
+      n.delete(id);
+      return n;
+    });
+  const keep = (f: FindingItem) => {
+    hide(f.id);
+    save.mutate(
+      { findingId: f.id, ...whereBody(where) },
+      {
+        onSuccess: (r) => toast.success(`Kept in ${r.folder.name}`),
+        onError: (e) => {
+          unhide(f.id);
+          toast.error(errorText(e, "Couldn't keep it"));
+        },
+      },
+    );
+  };
+  const skip = (f: FindingItem, reason?: string) => {
+    hide(f.id);
+    pass.mutate(
+      { id: f.id, reason },
+      {
+        onSuccess: () =>
+          toast("Skipped", {
+            action: {
+              label: "Undo",
+              onClick: () =>
+                pass.mutate(
+                  { id: f.id, undo: true },
+                  {
+                    onSuccess: () => unhide(f.id),
+                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
+                  },
+                ),
+            },
+          }),
+        onError: (e) => {
+          unhide(f.id);
+          toast.error(errorText(e, "Couldn't skip it"));
+        },
+      },
+    );
+  };
+  return { gone, keep, skip };
+}
+
+export function Triage({ runId, folderLabel }: { runId: string; folderLabel: string }) {
+  const phone = useIsPhone();
+  const { data, isLoading, isError } = useFindings({
+    run: runId,
+    track: null,
+    status: "new",
+    sort: "fit",
+  });
+  const [where, setWhere] = useState<Where>(OWN);
+  const t = useTriage(where);
+  const items = (data?.items ?? []).filter((f) => !t.gone.has(f.id));
+
+  if (isLoading) return <Skeleton className="h-48 w-full" />;
+  if (isError) return <p className="text-sm text-destructive">Couldn't load the results.</p>;
+  if (items.length === 0) {
+    return (
+      <p className="rounded-lg border p-6 text-center text-sm text-muted-foreground">
+        All sorted. New finds land here as the bot works.
+      </p>
+    );
+  }
+  return (
+    <div className="space-y-4">
+      <FolderSelect value={where} onChange={setWhere} ownLabel={folderLabel} label="Keep into" />
+      {phone ? <Stack items={items} t={t} /> : <List items={items} t={t} />}
+    </div>
+  );
+}
+
+type T = ReturnType<typeof useTriage>;
+
+/** The phone's card stack: the top card follows the finger. */
+export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
+  const top = items[0];
+  const [dx, setDx] = useState(0);
+  const [asking, setAsking] = useState(false);
+  const from = useRef<number | null>(null);
+
+  useEffect(() => {
+    setDx(0);
+    setAsking(false);
+  }, [top?.id]);
+
+  const end = () => {
+    const moved = dx;
+    from.current = null;
+    if (moved > SWIPE_PX) t.keep(top);
+    else if (moved < -SWIPE_PX) {
+      setDx(0);
+      setAsking(true);
+    } else setDx(0);
+  };
+
+  return (
+    <div className="space-y-3">
+      <p className="text-center text-xs text-muted-foreground">
+        {items.length} to sort · swipe right to keep, left to skip
+      </p>
+      <div className="relative">
+        {items[1] && (
+          <div className="absolute inset-x-2 top-2 h-full rounded-xl border bg-card opacity-60" aria-hidden />
+        )}
+        <article
+          aria-label={top.title}
+          data-testid="swipe-card"
+          className="relative touch-pan-y select-none rounded-xl border bg-card p-4 shadow-md transition-transform"
+          style={{ transform: `translateX(${dx}px) rotate(${dx / 30}deg)` }}
+          onPointerDown={(e) => {
+            from.current = e.clientX;
+          }}
+          onPointerMove={(e) => {
+            if (from.current != null) setDx(e.clientX - from.current);
+          }}
+          onPointerUp={end}
+          onPointerCancel={() => {
+            from.current = null;
+            setDx(0);
+          }}
+        >
+          {dx > 30 && (
+            <span className="absolute right-3 top-3 rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">
+              KEEP
+            </span>
+          )}
+          {dx < -30 && (
+            <span className="absolute right-3 top-3 rounded bg-muted-foreground px-2 py-0.5 text-xs font-bold text-white">
+              SKIP
+            </span>
+          )}
+          <JobFace f={top} />
+        </article>
+      </div>
+      {asking ? (
+        <ReasonChips
+          onPick={(reason) => {
+            setAsking(false);
+            t.skip(top, reason);
+          }}
+          onCancel={() => setAsking(false)}
+        />
+      ) : (
+        <div className="grid grid-cols-2 gap-3">
+          <Button variant="outline" size="lg" onClick={() => setAsking(true)}>
+            <X aria-hidden /> Skip
+          </Button>
+          <Button size="lg" onClick={() => t.keep(top)}>
+            <Heart aria-hidden /> Keep
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** The computer's list: Keep / Skip buttons, K / S on the selected job. */
+export function List({ items, t }: { items: FindingItem[]; t: T }) {
+  const [sel, setSel] = useState(0);
+  const [asking, setAsking] = useState<string | null>(null);
+  const at = Math.min(sel, items.length - 1);
+
+  const onKey = useCallback(
+    (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || ["INPUT", "TEXTAREA", "SELECT"].includes(el.tagName))) return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const f = items[at];
+      if (!f) return;
+      const key = e.key.toLowerCase();
+      if (key === "k") {
+        e.preventDefault();
+        t.keep(f);
+      } else if (key === "s") {
+        e.preventDefault();
+        setAsking(f.id);
+      } else if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setSel(Math.min(items.length - 1, at + 1));
+      } else if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setSel(Math.max(0, at - 1));
+      }
+    },
+    [items, at, t],
+  );
+
+  useEffect(() => {
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onKey]);
+
+  return (
+    <div className="space-y-2">
+      <p className="text-xs text-muted-foreground">
+        {items.length} to sort · K keep · S skip · ↑ ↓ move
+      </p>
+      <ul className="space-y-2">
+        {items.map((f, i) => (
+          <li
+            key={f.id}
+            aria-current={i === at}
+            onClick={() => setSel(i)}
+            className={cn(
+              "rounded-xl border bg-card p-4",
+              i === at && "ring-2 ring-primary",
+            )}
+          >
+            <div className="flex flex-col gap-3 md:flex-row md:items-start">
+              <div className="min-w-0 flex-1">
+                <JobFace f={f} />
+              </div>
+              <div className="flex shrink-0 gap-2">
+                <Button size="sm" variant="outline" onClick={() => setAsking(f.id)}>
+                  Skip
+                </Button>
+                <Button size="sm" onClick={() => t.keep(f)}>
+                  Keep
+                </Button>
+              </div>
+            </div>
+            {asking === f.id && (
+              <div className="mt-3 border-t pt-3">
+                <ReasonChips
+                  onPick={(reason) => {
+                    setAsking(null);
+                    t.skip(f, reason);
+                  }}
+                  onCancel={() => setAsking(null)}
+                />
+              </div>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

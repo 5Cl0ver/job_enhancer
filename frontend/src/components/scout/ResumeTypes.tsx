@@ -65,6 +65,7 @@ import {
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { LevelWords } from "@/components/bots/LevelWords";
 
 export function ResumeTypes() {
   const { data: tracks, isLoading, isError } = useTracks();
@@ -756,6 +757,9 @@ function EditorForm({
           onChange={(e) => setNotes(e.target.value)}
         />
       </div>
+
+      {/* The job bots' level words (spec 046 E): saved on their own. */}
+      {track && <LevelWords track={track} />}
 
       {(problem || saveError) && (
         <p className="text-sm text-destructive">

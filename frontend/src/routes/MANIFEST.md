@@ -27,6 +27,8 @@ React Router **page components** (the app's screens), wired up in
 | `WelcomePage.tsx` | `/welcome` | The Welcome (spec 019): hello → résumé (read with no AI, then checked) → Job Catcher → optional extras → done; Skip on every step; `?step=` | `hooks/useOnboarding`, `components/onboarding/*` |
 | `ApplyRunPage.tsx` | `/apply/:runId` | One application with Claude (spec 022), live: steps, start line, Claude needs you, questions (one checklist, spec 030), résumé for this job, its cover letter (spec 031), pages with photos, your review, sent, problems Claude ran into. An Apply for me run (spec 045, `driver: "app"`) shows `AppRunView` instead | `hooks/useApply`, `components/apply/*` |
 
+| `BotsPage.tsx`, `BotEditPage.tsx`, `BotRunPage.tsx` | `/bots`, `/bots/new`, `/bots/:botId/edit`, `/bots/runs/:runId` | Job Bots (spec 046 E): mission control + Today + summary settings; new/edit bot; one run's Live / Results / Filtered out tabs | `hooks/useBots`, `components/bots/*` |
+
 **How this folder connects:** pages compose `components/*` for UI, call
 `hooks/*` (TanStack Query) for data → which hit `lib/api.ts` → FastAPI `/v1`.
 Auth/session comes from `lib/supabase/client.ts`.

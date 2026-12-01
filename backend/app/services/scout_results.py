@@ -17,6 +17,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.bots import ScoutDrop
 from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
@@ -34,6 +35,7 @@ from app.models.scout import (
 )
 from app.services import scout_review as review
 from app.services.bots.sources import ATTRIBUTION
+from app.services.scout_dedupe import company_key, title_key
 
 BANDS = ("best", "possible", "long_shot")
 STATUSES = ("new", "saved", "passed", "hidden")
@@ -127,6 +129,24 @@ async def list_findings(
     if track is not None:
         query = query.where(ScoutFinding.track_id == track)
     rows = (await db.execute(query)).all()
+    # The sources each job was found on (046 E: "also on Indeed").
+    sources_of: dict[tuple[str, str], set[str]] = {}
+    for finding, _c, _l in rows:
+        if finding.company_key and finding.title_key:
+            key = (finding.company_key, finding.title_key)
+            sources_of.setdefault(key, set()).add(finding.source)
+    # A bot run keeps one copy of a job listed by several sources; the others
+    # are its "Listed twice" drops.
+    repeats = await db.execute(
+        select(ScoutDrop.source, ScoutDrop.company, ScoutDrop.title)
+        .where(ScoutDrop.user_id == user_id, ScoutDrop.reason == "repeat")
+        .order_by(ScoutDrop.created_at.desc())
+        .limit(MAX_READ)
+    )
+    for source, company, title in repeats.all():
+        key = (company_key(company), title_key(title))
+        if key in sources_of:
+            sources_of[key].add(source)
     # One row per job: what the user did with it wins over a later repeat
     # (saved, then new, then passed, then hidden), then the newest.
     rank = {"saved": 0, "new": 1, "passed": 2, "hidden": 3}
@@ -141,7 +161,12 @@ async def list_findings(
     copied = await _copied(
         db, user_id, {f.url_key for f, *_ in latest if f.outcome in review.SAVEABLE}
     )
-    items = [_item(f, c, listing_id, copied) for f, c, listing_id in latest]
+    items = []
+    for f, c, listing_id in latest:
+        item = _item(f, c, listing_id, copied)
+        others = sources_of.get((f.company_key, f.title_key), set()) - {f.source}
+        item["also_on"] = sorted(others)
+        items.append(item)
     return _page(items, limit, offset, status, sort)
 
 
@@ -194,6 +219,7 @@ def _item(f: ScoutFinding, c: dict, listing_id, copied: set[str]) -> dict:
         "score_parts": f.score_parts,
         "flags": f.flags,
         "attribution": ATTRIBUTION.get(f.source),
+        "skip_reason": f.skip_reason,
         "found_at": f.created_at,
     }
 
@@ -214,14 +240,19 @@ async def _finding(
 
 
 async def pass_finding(
-    db: AsyncSession, user_id: uuid.UUID, finding_id: uuid.UUID
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    finding_id: uuid.UUID,
+    reason: str | None = None,
 ) -> dict:
-    """The user passed on a new job: it leaves New and later runs skip it."""
+    """The user passed on a new job: it leaves New and later runs skip it.
+    ``reason`` is the chip they picked (046 E), for the bot to learn from."""
     finding, run = await _finding(db, user_id, finding_id)
     if status_of(finding.outcome, finding.saved_job_id) != "new":
         raise HTTPException(status_code=409, detail="Only new jobs can be passed on")
     finding.outcome = SKIPPED
     finding.passed_at = datetime.now(UTC)
+    finding.skip_reason = reason
     await db.flush()
     return await _one(db, user_id, finding, run)
 
@@ -240,6 +271,7 @@ async def restore_finding(
     else:
         finding.outcome = PICKED if finding.fit_score >= min_fit else BELOW_BAR
     finding.passed_at = None
+    finding.skip_reason = None
     await db.flush()
     return await _one(db, user_id, finding, run)
 

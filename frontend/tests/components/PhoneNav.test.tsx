@@ -51,6 +51,7 @@ describe("phone tab bar", () => {
       .getAllByRole("link")
       .map((el) => el.textContent);
     expect(pages).toEqual([
+      "Bots",
       "Matches",
       "Analytics",
       "AI Apply",

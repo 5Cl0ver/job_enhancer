@@ -21,10 +21,12 @@ from app.schemas.bots import (
     CompanyIn,
     DoneIn,
     DropPage,
+    OfferOut,
     PostingIn,
     ProblemIn,
     RowsIn,
     RowsOut,
+    RuleIn,
     SiteHealthOut,
     WorkOrderOut,
 )
@@ -79,6 +81,34 @@ async def delete_bot(
 ) -> None:
     await service.delete_bot(db, user.id, bot_id)
     await db.commit()
+
+
+@router.post("/{bot_id}/rules", response_model=BotOut)
+@_limiter.limit("60/minute")
+async def change_rule(
+    request: Request,
+    bot_id: uuid.UUID,
+    data: RuleIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> BotOut:
+    """One tap from the Filtered-out bin or a skip offer (046 E)."""
+    bot = await service.change_rule(db, user.id, bot_id, data)
+    await db.commit()
+    return (await service.bots_out(db, user.id, [bot]))[0]
+
+
+@router.get("/{bot_id}/offers", response_model=list[OfferOut])
+async def rule_offers(
+    bot_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[OfferOut]:
+    """Rules worth offering after repeated skips (no AI; made only on yes)."""
+    return [
+        OfferOut(key=o.key, kind=o.kind, value=o.value, count=o.count, text=o.text)
+        for o in await service.offers(db, user.id, bot_id)
+    ]
 
 
 @router.post("/{bot_id}/runs", response_model=BotRunOut, status_code=201)

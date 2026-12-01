@@ -100,6 +100,8 @@ class BotOut(BaseModel):
     limits: dict[str, dict[str, int]]
     schedule: dict
     paused: bool
+    # The bot's own rules (046 E): excluded words, skipped companies.
+    rules: dict = Field(default_factory=dict)
     status: Literal["working", "sleeping", "needs_you", "paused", "idle"]
     next_run_at: datetime | None
     last_run: BotRunSummary | None
@@ -149,12 +151,48 @@ class DropOut(BaseModel):
     place: str | None
     pay_text: str | None
     url: str | None
+    # The rule's facts, for a one-tap change (046 E): only "word", "tier",
+    # "yearly_top", "currency", "minimum", "mode" — never page text.
+    detail: dict = Field(default_factory=dict)
     created_at: datetime
 
 
 class DropPage(BaseModel):
     items: list[DropOut]
     next: int | None = None
+
+
+RuleKind = Literal[
+    "exclude_word",
+    "unexclude_word",
+    "skip_company",
+    "allow_level_word",
+    "block_level_word",
+    "min_pay",
+    "radius",
+    "remote",
+    "add_title",
+    "dismiss",
+]
+
+
+class RuleIn(BaseModel):
+    """One tap's rule change (046 E, FR-028/029). ``value`` is the word,
+    company, title, remote rule or offer key; ``amount`` the pay or radius."""
+
+    kind: RuleKind
+    value: str | None = Field(None, max_length=100)
+    amount: float | None = Field(None, ge=0, le=10_000_000)
+
+
+class OfferOut(BaseModel):
+    """A rule the bot offers after repeated skips; made only on yes."""
+
+    key: str
+    kind: str
+    value: str
+    count: int
+    text: str
 
 
 class SiteHealthOut(BaseModel):

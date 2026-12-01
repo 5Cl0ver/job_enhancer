@@ -29,6 +29,8 @@ export interface Track {
   levels?: Level[];
   /** The user's years of experience, for the level cap. */
   years?: number | null;
+  /** The job bots' own level words for this type (spec 046 E). */
+  level_words?: { too_senior: string[]; fine: string[] } | null;
   resume_id: string | null;
   resume_filename: string | null;
   notes: string | null;
@@ -51,6 +53,7 @@ export type TrackInput = Pick<
   | "notes"
   | "levels"
   | "years"
+  | "level_words"
 >;
 
 export const MAX_TRACKS = 8;
@@ -539,6 +542,14 @@ export interface FindingItem {
   can_save_anyway?: boolean;
   saved_job_id: string | null;
   job_listing_id: string | null;
+  /** Spec 046: who found it, a bot's score parts and soft notes. */
+  driver?: "claude" | "bot";
+  score_parts?: Record<string, number> | null;
+  flags?: { kind: string; text?: string }[] | null;
+  attribution?: string | null;
+  /** Spec 046 E: other sources that listed it, and why it was skipped. */
+  also_on?: string[];
+  skip_reason?: string | null;
   found_at: string;
 }
 

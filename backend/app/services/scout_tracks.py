@@ -22,6 +22,7 @@ from app.models.resume_track import ResumeTrack
 from app.models.saved_job import SavedJob
 from app.models.scout import PASS_DAYS, ScoutPass
 from app.schemas.scout import MAX_TRACKS, TrackCreate, TrackOut, TrackUpdate
+from app.services.bots import rules as bot_rules
 
 SCOPED, BROAD = "scoped", "broad"
 BROAD_NAME = "Anything I'd be good at"
@@ -169,6 +170,11 @@ async def update_track(
         await _check_name(db, user_id, updates["name"], except_id=track.id)
     if "resume_id" in updates:
         await _check_resume(db, updates["resume_id"], user_id)
+    if updates.get("level_words") is not None:
+        try:
+            updates["level_words"] = bot_rules.clean_level_words(updates["level_words"])
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from None
 
     def fit(t: ResumeTrack) -> tuple:
         return (
@@ -179,6 +185,7 @@ async def update_track(
             t.skip_rules,
             t.levels,
             t.years,
+            t.level_words,
         )
 
     fit_before = fit(track)

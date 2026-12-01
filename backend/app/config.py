@@ -67,6 +67,24 @@ class Settings(BaseSettings):
     # the unauthenticated limit. Never give it write access.
     github_token: str = ""
 
+    # Morning summary (spec 046 E). All OPTIONAL: each channel is off while
+    # its settings are empty, and the in-app "Today" card always works.
+    # - notify_secret: signs unsubscribe and one-tap keep links (any long
+    #   random string; email links are off without it).
+    # - resend_api_key + digest_from: the email digest through Resend's free
+    #   tier (digest_from e.g. "Job Enhancer <summary@your-domain>").
+    # - vapid_public_key / vapid_private_key (base64url, raw P-256) +
+    #   vapid_subject ("mailto:you@your-domain"): web push.
+    # - app_public_url: the app's address for links in the summary; empty =
+    #   the first allowed origin.
+    notify_secret: str = ""
+    resend_api_key: str = ""
+    digest_from: str = ""
+    vapid_public_key: str = ""
+    vapid_private_key: str = ""
+    vapid_subject: str = ""
+    app_public_url: str = ""
+
     # Server
     debug: bool = False
     # Comma-separated origins in .env (e.g. "http://localhost:5173,http://x.com").

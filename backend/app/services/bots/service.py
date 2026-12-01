@@ -21,7 +21,8 @@ from app.models.bots import (
     Bot,
     ScoutDrop,
 )
-from app.models.scout import DRIVER_BOT, RUN_RUNNING, ScoutRun
+from app.models.resume_track import ResumeTrack
+from app.models.scout import DRIVER_BOT, RUN_RUNNING, SKIPPED, ScoutFinding, ScoutRun
 from app.schemas.bots import (
     BotCreate,
     BotOut,
@@ -31,8 +32,10 @@ from app.schemas.bots import (
     DropOut,
     DropReason,
     NeedsYou,
+    RuleIn,
 )
-from app.services.bots import config, engine, health, work
+from app.services.bots import config, engine, health, learn, work
+from app.services.bots import rules as rules_mod
 from app.services.bots import schedule as sched
 from app.services.scout_tracks import get_track
 
@@ -40,6 +43,10 @@ logger = logging.getLogger(__name__)
 
 MAX_BOTS = 10
 DROPS_PAGE = 100
+# A drop's facts the app may show (never page text).
+DROP_DETAIL = ("word", "tier", "yearly_top", "currency", "minimum", "mode")
+# The latest skips the bot learns from (046 E).
+LEARN_SKIPS = 200
 
 
 def _now() -> datetime:
@@ -250,6 +257,7 @@ async def bots_out(
                 limits=config.limits(b.limits),
                 schedule=b.schedule or {"mode": "off"},
                 paused=b.paused,
+                rules=rules_mod.bot_rules(b.rules),
                 status=status,
                 next_run_at=None if b.paused else sched.next_slot(b.schedule, now),
                 last_run=_summary(run),
@@ -337,6 +345,9 @@ async def run_view(
                 "title": o.title,
                 "status": o.status,
                 "why": o.why,
+                # Progress and pace for the live view and receipt (046 E).
+                "counts": dict(o.counts or {}),
+                "limits": dict(o.limits or {}),
             }
             for o in orders
         ],
@@ -381,6 +392,11 @@ async def drops(
             place=d.place,
             pay_text=d.pay_text,
             url=d.url,
+            detail={
+                k: v
+                for k, v in (d.detail or {}).items()
+                if k in DROP_DETAIL and isinstance(v, str | int | float)
+            },
             created_at=d.created_at,
         )
         for d in rows[:limit]
@@ -395,6 +411,129 @@ async def continue_site(db: AsyncSession, user_id: uuid.UUID, site: str):
     await work.requeue_site(db, user_id, site)
     await db.flush()
     return h
+
+
+# --------------------------------------------------------------------------- #
+# Rules, one tap at a time (046 E)
+# --------------------------------------------------------------------------- #
+def _need(value: float | None) -> float:
+    if value is None:
+        raise ValueError("Give an amount")
+    return float(value)
+
+
+async def change_rule(
+    db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID, data: RuleIn
+) -> Bot:
+    """Change the one rule the user tapped: on the bot, or on its résumé
+    type's level words. Only this user's bot and type."""
+    bot = await get_bot(db, user_id, bot_id)
+    r = rules_mod.bot_rules(bot.rules)
+    kind = data.kind
+    try:
+        if kind == "exclude_word":
+            r["exclude"] = rules_mod.add(
+                r["exclude"], rules_mod.clean(data.value), rules_mod.MAX_WORDS
+            )
+        elif kind == "unexclude_word":
+            word = rules_mod.clean(data.value)
+            r["exclude"] = rules_mod.remove(r["exclude"], word)
+            track = await get_track(db, bot.resume_track_id, user_id)
+            skip = dict(track.skip_rules or {})
+            if skip.get("exclude"):
+                skip["exclude"] = rules_mod.remove(skip["exclude"], word)
+                track.skip_rules = skip
+        elif kind == "skip_company":
+            r["skip_companies"] = rules_mod.add(
+                r["skip_companies"],
+                rules_mod.clean(data.value, 255),
+                rules_mod.MAX_COMPANIES,
+            )
+        elif kind in ("allow_level_word", "block_level_word"):
+            track = await get_track(db, bot.resume_track_id, user_id)
+            track.level_words = rules_mod.set_level(
+                track.level_words,
+                rules_mod.clean(data.value),
+                fine=kind == "allow_level_word",
+            )
+        elif kind == "min_pay":
+            amount = _need(data.amount)
+            bot.min_pay = (
+                {
+                    "currency": "USD",
+                    "period": "year",
+                    **dict(bot.min_pay or {}),
+                    "amount": amount,
+                }
+                if amount > 0
+                else None
+            )
+        elif kind == "radius":
+            top = config.MAX_RADIUS[bot.radius_unit or "mi"]
+            bot.radius = config.clamp(_need(data.amount), 1, top, 25)
+        elif kind == "remote":
+            if data.value not in ("any", "only", "no"):
+                raise ValueError("Remote must be any, only or no")
+            bot.remote = data.value
+        elif kind == "add_title":
+            titles = list(bot.titles or [])
+            if not titles:
+                track = await get_track(db, bot.resume_track_id, user_id)
+                titles = list(track.target_titles or [])
+            bot.titles = rules_mod.add(
+                titles, rules_mod.clean(data.value, 100), config.MAX_TITLES
+            )
+        elif kind == "dismiss":
+            key = rules_mod.clean(data.value, 100)
+            r["dismissed"] = [*rules_mod.remove(r["dismissed"], key), key][
+                -rules_mod.MAX_DISMISSED :
+            ]
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from None
+    bot.rules = r
+    bot.updated_at = _now()
+    await db.flush()
+    logger.info("bot rule changed bot=%s kind=%s", bot.id, kind)
+    return bot
+
+
+async def offers(
+    db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID
+) -> list[learn.Offer]:
+    """Rules worth offering after the user's recent skips of this bot's
+    finds (at most two; never one already made or turned down)."""
+    bot = await get_bot(db, user_id, bot_id)
+    rows = (
+        await db.execute(
+            select(ScoutFinding.skip_reason, ScoutFinding.title, ScoutFinding.company)
+            .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
+            .where(
+                ScoutRun.bot_id == bot.id,
+                ScoutFinding.user_id == user_id,
+                ScoutFinding.outcome == SKIPPED,
+            )
+            .order_by(ScoutFinding.passed_at.desc())
+            .limit(LEARN_SKIPS)
+        )
+    ).all()
+    if not rows:
+        return []
+    track = await db.get(ResumeTrack, bot.resume_track_id)
+    own = list(bot.titles or []) or list(track.target_titles if track else [])
+    r = rules_mod.bot_rules(bot.rules)
+    excluded = r["exclude"] + list(
+        ((track.skip_rules if track else None) or {}).get("exclude") or []
+    )
+    return learn.offers(
+        [
+            learn.Skip(reason, title or "", company or "")
+            for reason, title, company in rows
+        ],
+        own_titles=own,
+        excluded=excluded,
+        skipped_companies=r["skip_companies"],
+        dismissed=r["dismissed"],
+    )
 
 
 async def purge_old_drops(db: AsyncSession) -> int:

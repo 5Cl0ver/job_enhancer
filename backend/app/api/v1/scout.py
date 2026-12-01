@@ -27,6 +27,7 @@ from app.schemas.scout import (
     MissionCreate,
     MissionOut,
     MissionUpdate,
+    PassIn,
     RecommendedOut,
     RunEventOut,
     RunOut,
@@ -294,11 +295,14 @@ async def list_findings(
 @router.post("/findings/{finding_id}/pass", response_model=FindingItem)
 async def pass_finding(
     finding_id: uuid.UUID,
+    data: PassIn | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FindingItem:
-    """Not for me: the job leaves New, and later runs skip it."""
-    out = await results.pass_finding(db, user.id, finding_id)
+    """Not for me: the job leaves New, and later runs skip it. A reason chip
+    (046 E) is kept so a bot can offer a rule after repeated skips."""
+    reason = data.reason if data else None
+    out = await results.pass_finding(db, user.id, finding_id, reason)
     await db.commit()
     return FindingItem(**out)
 

@@ -364,16 +364,27 @@ export function useFindings(filters: FindingFilters, limit = 100) {
 export function usePassFinding() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, undo }: { id: string; undo?: boolean }) =>
+    mutationFn: ({
+      id,
+      undo,
+      reason,
+    }: {
+      id: string;
+      undo?: boolean;
+      /** A skip reason chip (spec 046 E): the bot learns from these. */
+      reason?: string;
+    }) =>
       api.post<FindingItem>(
         `/v1/scout/findings/${id}/${undo ? "restore" : "pass"}`,
-        {},
+        reason && !undo ? { reason } : {},
       ),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["scout-findings"] });
       qc.invalidateQueries({ queryKey: ["scout-runs"] });
       qc.invalidateQueries({ queryKey: ["scout-run"] });
       qc.invalidateQueries({ queryKey: ["email-events", "attention"] });
+      qc.invalidateQueries({ queryKey: ["bot-offers"] });
+      qc.invalidateQueries({ queryKey: ["notify-today"] });
     },
   });
 }

@@ -177,6 +177,18 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_instances=1,
         coalesce=True,
     )
+    from app.services.notify.service import digest_job
+
+    # The morning summary (spec 046 E): each user's at their own time.
+    scheduler.add_job(
+        digest_job,
+        trigger="interval",
+        minutes=10,
+        id="morning_summary",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
     try:
         yield

@@ -8,6 +8,9 @@ import MyJobsPage from "@/routes/MyJobsPage";
 import { JobDetailPage } from "@/routes/JobDetailPage";
 import { ApplyRunPage } from "@/routes/ApplyRunPage";
 import MatchesPage from "@/routes/MatchesPage";
+import BotsPage from "@/routes/BotsPage";
+import BotEditPage from "@/routes/BotEditPage";
+import BotRunPage from "@/routes/BotRunPage";
 import AnalyticsPage from "@/routes/AnalyticsPage";
 import AiApplyPage from "@/routes/AiApplyPage";
 import SettingsPage from "@/routes/SettingsPage";
@@ -98,6 +101,10 @@ export const router = createBrowserRouter([
             element: <Navigate to="/jobs?view=board" replace />,
           },
           { path: "matches", element: <MatchesPage /> },
+          { path: "bots", element: <BotsPage /> },
+          { path: "bots/new", element: <BotEditPage /> },
+          { path: "bots/:botId/edit", element: <BotEditPage /> },
+          { path: "bots/runs/:runId", element: <BotRunPage /> },
           { path: "email-updates", element: <EmailUpdatesPage /> },
           { path: "analytics", element: <AnalyticsPage /> },
           { path: "ai-apply", element: <AiApplyPage /> },
