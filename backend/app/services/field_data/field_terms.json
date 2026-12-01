@@ -1,0 +1,109 @@
+{
+  "_about": "Job Enhancer's own words that postings in each field name (spec 049 PR B). 'codes' are O*NET-SOC code prefixes: an occupation gets the terms of every prefix it starts with. Plain lowercase skill words only: no soft skills (communication, teamwork). Edit freely: no code change or rebuild needed. Not from O*NET.",
+  "fields": {
+    "healthcare": {
+      "codes": ["29-", "31-"],
+      "terms": ["patient care", "hipaa", "cpr", "bls", "first aid", "infection control", "emr", "ehr", "epic", "cerner", "meditech", "medical terminology", "vital signs"]
+    },
+    "nursing": {
+      "codes": ["29-1141", "29-2061", "29-1151", "29-1171"],
+      "terms": ["acls", "pals", "nclex", "rn license", "lpn license", "iv therapy", "iv insertion", "medication administration", "wound care", "charting", "care plans", "patient assessment", "telemetry", "triage", "med-surg", "icu", "critical care", "emergency department", "labor and delivery", "discharge planning", "patient education", "phlebotomy", "catheterization", "pyxis"]
+    },
+    "aides": {
+      "codes": ["31-11"],
+      "terms": ["cna", "activities of daily living", "adl", "personal care", "bathing", "feeding", "transfers", "hoyer lift", "mobility assistance", "companionship", "meal preparation", "light housekeeping", "home health"]
+    },
+    "medical_support": {
+      "codes": ["31-909", "29-2052", "29-2072", "43-6013"],
+      "terms": ["phlebotomy", "venipuncture", "ekg", "injections", "specimen collection", "patient scheduling", "insurance verification", "medical billing", "medical coding", "icd-10", "cpt", "prior authorization", "prescription processing", "compounding", "cpht", "front desk", "check-in"]
+    },
+    "welding": {
+      "codes": ["51-4121", "51-4122", "47-2011"],
+      "terms": ["mig", "tig", "stick welding", "mig welding", "tig welding", "smaw", "gmaw", "gtaw", "fcaw", "flux core", "plasma cutting", "oxy-acetylene", "torch cutting", "brazing", "soldering", "weld symbols", "aws d1.1", "aws certification", "fitting", "fit-up", "fabrication", "grinding", "structural steel", "pipe welding", "stainless steel", "aluminum"]
+    },
+    "production": {
+      "codes": ["51-"],
+      "terms": ["blueprint reading", "blueprints", "machine operation", "quality control", "quality inspection", "lean manufacturing", "5s", "gmp", "assembly", "calipers", "micrometers", "forklift", "osha", "safety procedures", "production line", "packaging"]
+    },
+    "machining": {
+      "codes": ["51-4011", "51-4041", "51-4031", "51-4035"],
+      "terms": ["cnc", "cnc machining", "g-code", "lathe", "milling", "mastercam", "gd&t", "tooling", "cnc programming"]
+    },
+    "driving": {
+      "codes": ["53-303", "53-3031", "53-3053", "53-3052", "53-3054", "53-3058"],
+      "terms": ["cdl", "class a cdl", "class b cdl", "cdl-a", "cdl-b", "dot", "dot physical", "hazmat", "tanker endorsement", "eld", "logbook", "pre-trip inspection", "clean driving record", "otr", "regional routes", "local routes", "delivery", "route planning", "chauffeur", "passenger transport"]
+    },
+    "warehouse": {
+      "codes": ["53-7", "43-5071", "43-5081"],
+      "terms": ["forklift", "forklift certification", "pallet jack", "reach truck", "order picking", "picking", "packing", "shipping and receiving", "shipping", "receiving", "inventory", "cycle counts", "rf scanner", "loading", "unloading", "wms", "stocking", "osha"]
+    },
+    "retail": {
+      "codes": ["41-2", "41-9011"],
+      "terms": ["cash handling", "pos", "point of sale", "cash register", "customer service", "stocking", "merchandising", "visual merchandising", "inventory", "upselling", "returns", "opening and closing", "loss prevention", "planograms"]
+    },
+    "sales": {
+      "codes": ["41-3", "41-4", "41-9"],
+      "terms": ["sales", "crm", "salesforce", "hubspot", "lead generation", "cold calling", "prospecting", "b2b", "b2c", "account management", "quota", "pipeline management", "negotiation"]
+    },
+    "food": {
+      "codes": ["35-"],
+      "terms": ["food safety", "food handler", "food handlers card", "servsafe", "food preparation", "food prep", "line cook", "knife skills", "sanitation", "pos", "cash handling", "customer service", "bartending", "barista", "espresso", "catering", "grill", "fryer", "dishwashing", "table service"]
+    },
+    "teaching": {
+      "codes": ["25-1", "25-2", "25-3"],
+      "terms": ["lesson planning", "classroom management", "curriculum development", "differentiated instruction", "iep", "teaching license", "teaching certificate", "state certification", "common core", "google classroom", "student assessment", "behavior management", "special education", "esl", "ell", "small group instruction", "grading", "parent conferences"]
+    },
+    "teaching_support": {
+      "codes": ["25-9042", "25-9043", "39-9011"],
+      "terms": ["classroom support", "iep", "behavior management", "small group instruction", "child care", "early childhood education", "cda", "cpr", "first aid", "supervision of children", "lesson planning"]
+    },
+    "accounting": {
+      "codes": ["13-2011", "13-2031", "13-2051", "13-2082", "43-3031", "43-3051"],
+      "terms": ["gaap", "general ledger", "reconciliation", "account reconciliation", "bank reconciliation", "accounts payable", "accounts receivable", "financial statements", "month-end close", "journal entries", "quickbooks", "netsuite", "sap", "excel", "cpa", "audit", "tax preparation", "payroll", "budgeting", "forecasting", "variance analysis", "sox", "invoicing", "billing", "financial reporting"]
+    },
+    "office": {
+      "codes": ["43-"],
+      "terms": ["data entry", "scheduling", "calendar management", "microsoft office", "excel", "microsoft word", "outlook", "filing", "record keeping", "typing", "office administration", "travel arrangements", "front desk", "reception", "multi-line phones", "customer service"]
+    },
+    "customer_service": {
+      "codes": ["43-4051", "43-4171", "43-4181"],
+      "terms": ["call center", "crm", "salesforce", "zendesk", "inbound calls", "outbound calls", "order processing", "complaint resolution", "ticketing", "live chat"]
+    },
+    "electrical": {
+      "codes": ["47-2111", "49-2", "49-9051"],
+      "terms": ["nec", "national electrical code", "conduit", "conduit bending", "wiring", "troubleshooting", "electrical code", "journeyman license", "plc", "motor controls", "low voltage", "high voltage", "panel installation", "multimeter"]
+    },
+    "plumbing": {
+      "codes": ["47-2152", "47-2151"],
+      "terms": ["pipefitting", "soldering", "brazing", "pex", "backflow", "drain cleaning", "water heaters", "plumbing code", "journeyman license"]
+    },
+    "construction": {
+      "codes": ["47-"],
+      "terms": ["osha 10", "osha 30", "blueprint reading", "power tools", "hand tools", "framing", "drywall", "concrete", "carpentry", "scaffolding", "heavy equipment", "excavator", "forklift", "site safety", "finish carpentry", "roofing"]
+    },
+    "repair": {
+      "codes": ["49-"],
+      "terms": ["preventive maintenance", "troubleshooting", "hvac", "electrical", "plumbing", "plc", "hydraulics", "pneumatics", "welding", "epa 608", "work orders", "cmms", "diagnostics", "mechanical repair", "boilers", "chillers", "refrigeration"]
+    },
+    "auto": {
+      "codes": ["49-302", "49-3031", "49-3042", "49-3093"],
+      "terms": ["ase", "ase certification", "diagnostics", "brakes", "suspension", "engine repair", "oil changes", "alignments", "scan tools", "electrical systems", "diesel", "transmissions", "tire service"]
+    },
+    "cleaning": {
+      "codes": ["37-"],
+      "terms": ["janitorial", "cleaning", "floor care", "floor buffing", "sanitation", "housekeeping", "landscaping", "mowing", "irrigation", "pesticide license", "chemical safety"]
+    },
+    "security": {
+      "codes": ["33-9032", "33-9091", "33-3"],
+      "terms": ["security guard license", "guard card", "patrol", "cctv", "access control", "incident reports", "first aid", "cpr", "loss prevention", "emergency response"]
+    },
+    "social_services": {
+      "codes": ["21-1"],
+      "terms": ["case management", "crisis intervention", "lcsw", "lpc", "msw", "treatment planning", "motivational interviewing", "cbt", "intake assessments", "care coordination", "community resources"]
+    },
+    "management": {
+      "codes": ["11-"],
+      "terms": ["budgeting", "p&l", "staff scheduling", "hiring", "staff training", "inventory management", "kpis", "operations management", "vendor management", "performance reviews"]
+    }
+  }
+}

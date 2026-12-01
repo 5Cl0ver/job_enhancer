@@ -5,6 +5,9 @@
  * sources, every weekday at 8:00." Tap a part to change it. Starter templates
  * fill it in one tap; Start makes the bot and its first run begins at once,
  * with results streaming into the live view.
+ *
+ * Spec 049 B: "Titles you'd be good at" from the résumé as tap chips, and a
+ * new bot starts from the profile's place and currency.
  */
 import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
@@ -15,7 +18,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { useCreateBot, useStartBot, useUpdateBot } from "@/hooks/useBots";
+import { TitleIdeas } from "@/components/bots/TitleIdeas";
+import { useBotSetup, useCreateBot, useStartBot, useUpdateBot } from "@/hooks/useBots";
 import { useCreateTrack, useTracks } from "@/hooks/useScout";
 import {
   type Bot,
@@ -27,6 +31,7 @@ import {
   localZone,
   payWords,
   placeWords,
+  prefillPlace,
   PROMISE,
   scheduleWords,
   SOURCE_HINT,
@@ -34,6 +39,7 @@ import {
   SOURCE_ORDER,
   type SourceKey,
   type Template,
+  toggleTitle,
 } from "@/lib/bots";
 import type { Track } from "@/lib/scout";
 import { cn } from "@/lib/utils";
@@ -135,9 +141,29 @@ export function BotEditor({ bot }: { bot?: Bot }) {
   const [linkedinAsk, setLinkedinAsk] = useState(false);
   const [linkedinYes, setLinkedinYes] = useState(false);
   const set = (change: Partial<Draft>) => setD((x) => ({ ...x, ...change }));
+  const { data: setup } = useBotSetup(d.resume_track_id);
+  // A new bot starts from the profile's place, once (adjusted while
+  // rendering, so the first sentence the user reads already has it).
+  const [prefilled, setPrefilled] = useState(!!bot);
+  if (!prefilled && setup) {
+    setPrefilled(true);
+    setD((x) => ({ ...x, place: prefillPlace(x.place, setup.place) }));
+  }
+  const currency = setup?.currency || "USD";
 
   const track = tracks.find((t) => t.id === d.resume_track_id);
   const shownTitles = d.titles.length ? d.titles : (track?.target_titles ?? []);
+  const toggle = (title: string) =>
+    setD((x) => {
+      const own = tracks.find((t) => t.id === x.resume_track_id)?.target_titles ?? [];
+      const needsType = !x.resume_track_id && !x.newTrackName;
+      return {
+        ...x,
+        titles: toggleTitle(x.titles.length ? x.titles : own, title),
+        // No starting point picked yet: the first title names the new type.
+        newTrackName: needsType ? title : x.newTrackName,
+      };
+    });
   const titleWords = shownTitles.length
     ? shownTitles.slice(0, 2).join(" or ") + (shownTitles.length > 2 ? " +" : "")
     : (track?.name ?? "which jobs?");
@@ -266,6 +292,8 @@ export function BotEditor({ bot }: { bot?: Bot }) {
         {chip("schedule", scheduleWords(d.schedule))}.
       </p>
 
+      <TitleIdeas setup={setup} chosen={shownTitles} onToggle={toggle} />
+
       {open === "titles" && (
         <section id="part-titles" className="space-y-3 rounded-lg border p-3">
           <Label htmlFor="bot-track">Résumé type</Label>
@@ -380,7 +408,7 @@ export function BotEditor({ bot }: { bot?: Bot }) {
                 const amount = Number(e.target.value) || 0;
                 set({
                   min_pay: amount
-                    ? { currency: "USD", period: "year", ...d.min_pay, amount }
+                    ? { currency, period: "year", ...d.min_pay, amount }
                     : null,
                 });
               }}
@@ -390,7 +418,7 @@ export function BotEditor({ bot }: { bot?: Bot }) {
             aria-label="Currency"
             className="w-20 uppercase"
             maxLength={3}
-            value={d.min_pay?.currency ?? "USD"}
+            value={d.min_pay?.currency ?? currency}
             onChange={(e) =>
               d.min_pay && set({ min_pay: { ...d.min_pay, currency: e.target.value.toUpperCase() } })
             }

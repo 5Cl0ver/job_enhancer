@@ -9,6 +9,7 @@ import type {
   Bot,
   BotInput,
   BotRun,
+  BotSetup,
   Drop,
   NotifyPrefs,
   Offer,
@@ -62,6 +63,17 @@ export function useUpdateBot() {
     mutationFn: ({ id, ...data }: Partial<BotInput> & { id: string; paused?: boolean }) =>
       api.patch<Bot>(`/v1/bots/${id}`, data),
     onSuccess: after,
+  });
+}
+
+/** Titles you'd be good at + the place, currency and résumé setup starts
+ * from (049 B). For a résumé type, its own résumé. */
+export function useBotSetup(trackId?: string | null) {
+  const q = trackId ? `?resume_type_id=${encodeURIComponent(trackId)}` : "";
+  return useQuery<BotSetup>({
+    queryKey: ["bot-setup", trackId ?? null],
+    queryFn: () => api.get<BotSetup>(`/v1/bots/title-suggestions${q}`),
+    staleTime: 5 * 60_000,
   });
 }
 

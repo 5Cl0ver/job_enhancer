@@ -62,7 +62,6 @@ from app.models.bots import (
     CompanyFeed,
     ScoutDrop,
 )
-from app.models.resume import Resume
 from app.models.resume_track import ResumeTrack
 from app.models.scout import (
     BELOW_BAR,
@@ -75,7 +74,7 @@ from app.models.scout import (
     ScoutRun,
 )
 from app.models.user import User
-from app.services import allowance, master_profile, skill_inventory
+from app.services import about_me, allowance
 from app.services import scout_log as log_svc
 from app.services import scout_runs as runs
 from app.services import skipped_sites as sites_svc
@@ -505,7 +504,8 @@ class Ctx:
     track: ResumeTrack | None
     resume_text: str | None
     min_fit: int
-    # The user's "Have it" skills (skill_inventory), blended into the score.
+    # Every skill the user shows (About me: résumé, "Have it", key skills),
+    # blended into the score.
     have: tuple[str, ...] = ()
     ids: set[str] = field(default_factory=set)
     urls: set[str] = field(default_factory=set)
@@ -519,28 +519,20 @@ class Ctx:
 
 async def context(db: AsyncSession, run: ScoutRun) -> Ctx:
     track = await db.get(ResumeTrack, run.track_id) if run.track_id else None
-    # The type's own résumé, else the user's master (else the active one),
-    # else none: scores read what the user has, not only typed key skills.
-    resume_text = None
-    if track is not None and track.resume_id is not None:
-        resume_text = await db.scalar(
-            select(Resume.extracted_text).where(
-                Resume.id == track.resume_id, Resume.user_id == run.user_id
-            )
-        )
-    if not resume_text:
-        master = await master_profile.master_resume(db, run.user_id)
-        resume_text = master.extracted_text if master is not None else None
-    have = skill_inventory.have(await skill_inventory.list_skills(db, run.user_id))
+    # About me (spec 049 FR-001): the type's own résumé, else the master
+    # (else the active one), and every skill the user shows — the résumé's
+    # field words, "Have it" and key skills — so scores read what the user
+    # has, not only typed key skills.
+    about = await about_me.about_me(db, run.user_id, track)
     c = run.criteria or {}
     ctx = Ctx(
         run=run,
         user=await db.get(User, run.user_id),
         criteria=criteria_of(c, await sites_svc.hosts(db, run.user_id)),
         track=track,
-        resume_text=resume_text or None,
+        resume_text=about.resume_text,
         min_fit=int(c.get("min_fit") or config.MIN_FIT),
-        have=tuple(have),
+        have=about.skills,
     )
     # What the run already has (a work order arriving later sees it too).
     for uk, ck, tk, where in (

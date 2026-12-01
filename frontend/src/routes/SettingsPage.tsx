@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { api, getAccessToken, API_BASE } from "@/lib/api";
+import { AboutCard } from "@/components/settings/AboutCard";
 import { AppearanceCard } from "@/components/settings/AppearanceCard";
 import { EmailConnectCard } from "@/components/settings/EmailConnectCard";
 import { ResumesCard } from "@/components/settings/ResumesCard";
@@ -76,6 +77,9 @@ export default function SettingsPage() {
       </Section>
       <Section id="report" title="Report a problem">
         <ReportProblemCard />
+      </Section>
+      <Section id="about" title="About">
+        <AboutCard />
       </Section>
       <Section id="delete" title="Delete account">
         <DeleteAccountCard email={userEmail} />

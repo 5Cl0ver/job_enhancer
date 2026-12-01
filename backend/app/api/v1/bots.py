@@ -15,7 +15,9 @@ from app.models.user import User
 from app.schemas.bots import (
     BotCreate,
     BotOut,
+    BotPlace,
     BotRunOut,
+    BotSetupOut,
     BotUpdate,
     CompanyFeedOut,
     CompanyIn,
@@ -27,11 +29,15 @@ from app.schemas.bots import (
     RowsIn,
     RowsOut,
     RuleIn,
+    SetupResume,
     SiteHealthOut,
+    TitleSuggestionOut,
     WorkOrderOut,
 )
+from app.services import about_me, scout_tracks
 from app.services.bots import engine, health, service, work
 from app.services.bots import feeds as feeds_svc
+from app.services.bots import titles as bot_titles
 from app.services.bots.sources import FEEDS, LABELS
 from app.utils.rate_limit import rate_limit_key
 
@@ -46,6 +52,44 @@ async def list_bots(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> list[BotOut]:
     return await service.bots_out(db, user.id, await service.list_bots(db, user.id))
+
+
+@router.get("/title-suggestions", response_model=BotSetupOut)
+async def title_suggestions(
+    resume_type_id: uuid.UUID | None = Query(None),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> BotSetupOut:
+    """Titles you'd be good at, from your résumé's past titles (no AI), and
+    the place, currency and résumé bot setup starts from (049 B)."""
+    track = (
+        await scout_tracks.get_track(db, resume_type_id, user.id)
+        if resume_type_id
+        else None
+    )
+    about = await about_me.about_me(db, user.id, track)
+    resume = None
+    if about.resume_id is not None:
+        resume = SetupResume(
+            id=about.resume_id,
+            filename=about.resume_name or "",
+            master=about.resume_is_master,
+        )
+    return BotSetupOut(
+        titles=[
+            TitleSuggestionOut(title=s.title, why=s.why, occupation=s.occupation)
+            for s in bot_titles.suggest(about)
+        ],
+        place=BotPlace(
+            text=about.place.text[:120] or None,
+            city=(about.place.city or "")[:80] or None,
+            region=(about.place.region or "")[:80] or None,
+            country=about.place.country,
+        ),
+        currency=about.currency,
+        resume=resume,
+        years=about.years_total,
+    )
 
 
 @router.post("", response_model=BotOut, status_code=201)
