@@ -14,6 +14,7 @@ class Base(DeclarativeBase):
 
 # Import all models so Alembic can discover them
 from app.models.action_confirmation import ActionConfirmation  # noqa: E402, F401
+from app.models.ai_cache import AiCache  # noqa: E402, F401
 from app.models.application_profile import ApplicationProfile  # noqa: E402, F401
 from app.models.apply import (  # noqa: E402, F401
     ApplyPhoto,

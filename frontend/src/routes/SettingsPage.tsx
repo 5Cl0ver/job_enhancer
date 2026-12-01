@@ -29,6 +29,7 @@ import { LetterPiecesCard } from "@/components/settings/LetterPiecesCard";
 import { SkillsCard } from "@/components/settings/SkillsCard";
 import { TalkToYourAICard } from "@/components/settings/TalkToYourAICard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
+import { SmartBoostCard } from "@/components/settings/SmartBoostCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { Switch } from "@/components/ui/switch";
@@ -64,6 +65,7 @@ export default function SettingsPage() {
         <AutofillMemoryLink />
       </Section>
       <Section id="claude" title="Claude" help="settingsClaude">
+        <SmartBoostCard />
         <TalkToYourAICard />
         <ConnectClaudeCard />
         <ClaudeProjectCard />

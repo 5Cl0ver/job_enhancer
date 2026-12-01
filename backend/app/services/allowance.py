@@ -27,7 +27,12 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search")
+# Smart boost's four helpers (spec 049 US9), each capped per person a day.
+BOOST_KINDS = ("boost_titles", "boost_look", "boost_answer", "boost_reword")
+DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
+# Every Smart boost call (anyone's) also spends one of the app's day, so one
+# person can't drain the shared free AI credits (user_id NULL row).
+BOOST_APP = "boost_app_day"
 JSEARCH = "jsearch_month"
 # One person's share of the shared JSearch month, so two people can't use it
 # all up for everyone else.
@@ -41,6 +46,11 @@ DEFAULTS: dict[str, int] = {
     "jsearch_month_cap": 200,
     "jsearch_owner_reserve": 40,
     "jsearch_person_month": 30,
+    "boost_titles": 5,
+    "boost_look": 10,
+    "boost_answer": 20,
+    "boost_reword": 30,
+    BOOST_APP: 500,
 }
 MAX_VALUE = 10_000
 
@@ -49,6 +59,10 @@ _NAMES = {
     "ai_read": ("free résumé reads", []),
     "ai_autofill": ("free AI autofill helps", []),
     "live_search": ("live searches", []),
+    "boost_titles": ("Smart boost title ideas", []),
+    "boost_look": ("Smart boost second looks", []),
+    "boost_answer": ("Smart boost answer drafts", []),
+    "boost_reword": ("Smart boost rewords", []),
 }
 
 
@@ -246,6 +260,73 @@ def _timed_out(exc: BaseException) -> bool:
     )
 
 
+async def boost_take(db: AsyncSession, user: User, kind: str) -> str | None:
+    """One Smart boost call of ``kind``: one of the person's day (the owner is
+    counted, never stopped) and one of the app's day (everyone stops there).
+    Returns the period for ``boost_refund``, or None with nothing spent.
+    Atomic like ``spend``. Commits."""
+    cfg = await limits(db)
+    day = period_for(kind)
+    exempt = user.role == "admin"
+    if not await _bump(db, user.id, kind, day, None if exempt else cfg[kind]):
+        await db.commit()
+        return None
+    if not await _bump(db, None, BOOST_APP, day, cfg[BOOST_APP]):
+        await _unbump(db, user.id, kind, day)
+        await db.commit()
+        return None
+    await db.commit()
+    return day
+
+
+async def boost_refund(
+    db: AsyncSession, user_id: uuid.UUID, kind: str, period: str
+) -> None:
+    """Give a Smart boost call back (nothing was answered). Never raises."""
+    try:
+        await _unbump(db, user_id, kind, period)
+        await _unbump(db, None, BOOST_APP, period)
+        await db.commit()
+    except Exception:
+        logger.warning("Smart boost refund failed for %s", kind)
+        with suppress(Exception):
+            await db.rollback()
+
+
+async def boost_left(db: AsyncSession, user: User) -> dict[str, int]:
+    """Each helper's calls left today for this person (for Me → My AI)."""
+    cfg = await limits(db)
+    day = period_for("boost_titles")
+    used = dict(
+        (
+            await db.execute(
+                select(UsageCounter.kind, UsageCounter.count).where(
+                    UsageCounter.user_id == user.id,
+                    UsageCounter.period == day,
+                    UsageCounter.kind.in_(BOOST_KINDS),
+                )
+            )
+        ).all()
+    )
+    return {k: max(0, cfg[k] - used.get(k, 0)) for k in BOOST_KINDS}
+
+
+async def _unbump(
+    db: AsyncSession, user_id: uuid.UUID | None, kind: str, period: str
+) -> None:
+    await db.execute(
+        update(UsageCounter)
+        .where(
+            _who(user_id),
+            UsageCounter.kind == kind,
+            UsageCounter.period == period,
+            UsageCounter.count > 0,
+        )
+        .values(count=UsageCounter.count - 1)
+        .execution_options(synchronize_session=False)
+    )
+
+
 class _System:
     """A scheduled job, not a person: may use the owner's part of JSearch."""
 
@@ -361,6 +442,9 @@ def kinds_on() -> dict[str, bool]:
         "ai_read": settings.ai_in_profile_fill,
         "ai_autofill": settings.ai_writing_on,
         "live_search": True,
+        # Smart boost is each person's own switch (Me → My AI), which shows
+        # its own "left today"; no label elsewhere.
+        **dict.fromkeys(BOOST_KINDS, False),
     }
 
 

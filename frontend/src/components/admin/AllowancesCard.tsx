@@ -15,6 +15,11 @@ const FIELDS: { key: keyof Allowances; label: string }[] = [
   { key: "jsearch_month_cap", label: "JSearch a month (everyone)" },
   { key: "jsearch_owner_reserve", label: "Kept for you each month" },
   { key: "jsearch_person_month", label: "JSearch a month (each person)" },
+  { key: "boost_titles", label: "Smart boost title ideas a day" },
+  { key: "boost_look", label: "Smart boost second looks a day" },
+  { key: "boost_answer", label: "Smart boost answer drafts a day" },
+  { key: "boost_reword", label: "Smart boost rewords a day" },
+  { key: "boost_app_day", label: "Smart boost a day (everyone)" },
 ];
 
 /**

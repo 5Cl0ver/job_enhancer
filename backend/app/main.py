@@ -142,6 +142,27 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         id="read_unread_resumes",
         replace_existing=True,
     )
+    from app.services.ai_boost import check_models, purge_cache
+
+    # Smart boost (spec 049): each AI model really asked to say OK once a day
+    # (a retired one is reported), and answers past their 7 days swept.
+    scheduler.add_job(
+        check_models,
+        trigger="interval",
+        hours=24,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=3),
+        args=[AsyncSessionLocal],
+        id="ai_model_check",
+        replace_existing=True,
+    )
+    scheduler.add_job(
+        purge_cache,
+        trigger="interval",
+        hours=24,
+        args=[AsyncSessionLocal],
+        id="ai_cache_purge",
+        replace_existing=True,
+    )
     from app.services.admin_service import health_watch
 
     # Bugs & ideas (spec 032): a service turning down is reported once.

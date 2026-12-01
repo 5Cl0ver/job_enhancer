@@ -46,7 +46,14 @@ async def test_admin_health_mocked(admin_client: AsyncClient):
     ):
         response = await admin_client.get("/v1/admin/health")
     assert response.status_code == 200
-    assert len(response.json()) == 2
+    body = response.json()
+    assert body[:2] == [
+        {**f, "latency_ms": f["latency_ms"], "detail": None} for f in fake
+    ]
+    # Then one line per configured AI model, from the daily check (spec 049).
+    models = [s for s in body[2:] if s["name"].startswith("AI model ")]
+    assert len(models) == len(body) - 2 >= 1
+    assert all(s["detail"] == "Not checked yet" for s in models)
 
 
 @pytest.mark.asyncio

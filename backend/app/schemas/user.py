@@ -50,6 +50,12 @@ class AllowancesIn(BaseModel):
     jsearch_month_cap: StrictInt | None = Field(None, ge=0, le=10_000)
     jsearch_owner_reserve: StrictInt | None = Field(None, ge=0, le=10_000)
     jsearch_person_month: StrictInt | None = Field(None, ge=0, le=10_000)
+    # Smart boost (spec 049): each helper a day per person, and the app's day.
+    boost_titles: StrictInt | None = Field(None, ge=0, le=10_000)
+    boost_look: StrictInt | None = Field(None, ge=0, le=10_000)
+    boost_answer: StrictInt | None = Field(None, ge=0, le=10_000)
+    boost_reword: StrictInt | None = Field(None, ge=0, le=10_000)
+    boost_app_day: StrictInt | None = Field(None, ge=0, le=10_000)
 
 
 CLAUDE_URL_PREFIX = "https://claude.ai/"

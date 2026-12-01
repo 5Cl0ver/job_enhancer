@@ -1312,7 +1312,13 @@ _KEY_MAX = 80
 # What the server notices itself. Everything else was sent in by the app or
 # Job Catcher (``/v1/bugs/caught``), which anyone signed in can do, so it has
 # caps of its own: a flood of those never pushes the server's own errors out.
-SERVER_KINDS = ("server_error", "email_check", "scout_refused", "service_down")
+SERVER_KINDS = (
+    "server_error",
+    "email_check",
+    "scout_refused",
+    "service_down",
+    "model_retired",
+)
 SERVER_PER_HOUR = 30
 SENT_PER_HOUR = 20
 SENT_PER_SENDER_HOUR = 5
@@ -1329,9 +1335,10 @@ _TITLES = {
     "email_check": "Email check failed: {place}",
     "scout_refused": "Scout turned down a {place} call",
     "service_down": "{place} is down",
+    "model_retired": "NVIDIA retired the AI model {place}",
 }
 # Kinds whose place already says which one it is: no words in the title.
-_PLAIN_TITLES = ("server_error", "service_down", "email_check")
+_PLAIN_TITLES = ("server_error", "service_down", "email_check", "model_retired")
 # The section a server error belongs to, by its route.
 _ROUTE_SECTIONS = (
     ("/v1/apply", "apply"),
