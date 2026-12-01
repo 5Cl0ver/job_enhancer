@@ -1,7 +1,10 @@
-"""Apply with Claude routes (spec 022).
+"""Apply with Claude routes (spec 022), and Apply for me's (spec 045).
 
 - The app: start a run on a saved job, watch it, answer Claude's questions,
   say keep going, decide at the review, stop. Owner only.
+- Apply for me (no AI): start a run the app drives, OK the files, OK or fix
+  each step, OK the final check (services/apply_driver). Stop and the run
+  view are the same routes as above.
 - Job Catcher (its pass allowed): what's open and what to do, claim a request,
   send photos and results, and report a Submit press.
 - Things told to Claude: list, edit, delete (Settings › Résumés).
@@ -13,6 +16,7 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
+from slowapi import Limiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,10 +27,13 @@ from app.models.user import User
 from app.schemas.apply import (
     AnswersIn,
     ApplyStart,
+    AppStart,
     DecisionIn,
     ExtensionEvent,
     FactIn,
     FactOut,
+    FilesOkIn,
+    FinalOkIn,
     FixAddIn,
     FixEditIn,
     HelpDoneIn,
@@ -35,12 +42,17 @@ from app.schemas.apply import (
     ModeIn,
     RequestResult,
     ResumeDecisionIn,
+    StepFixesIn,
+    StepReportIn,
 )
+from app.services import apply_driver as driver
 from app.services import apply_runs as svc
 from app.services import master_profile
+from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
 facts_router = APIRouter()
+_limiter = Limiter(key_func=rate_limit_key)
 
 
 async def _run(db: AsyncSession, user: User, run_id: uuid.UUID, *, lock: bool = False):
@@ -376,6 +388,121 @@ async def stop(
     return await svc.view(db, run)
 
 
+# --------------------------------------------------------------------------- #
+# Apply for me (spec 045): the app drives the run, no AI
+# --------------------------------------------------------------------------- #
+
+
+def _busy(busy: svc.RunBusy) -> JSONResponse:
+    return JSONResponse(
+        status_code=409,
+        content={
+            "detail": "Another application is already going.",
+            "open_run_id": str(busy.run_id),
+            "open_title": busy.job.get("title") or "",
+            "open_company": busy.job.get("company") or "",
+        },
+    )
+
+
+async def _driven(db: AsyncSession, call):
+    """Run one step of an app run; 400 / 404 / 409 in plain words."""
+    try:
+        run = await call()
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except svc.NotFilling as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    return await svc.view(db, run)
+
+
+@router.post("/runs/app", status_code=201)
+@_limiter.limit("10/minute")
+async def start_app_run(
+    request: Request,
+    data: AppStart,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Apply for me: start a run the app drives. It waits at "prepare" for
+    the user's OK on the files."""
+    try:
+        run = await driver.start(db, user, data.saved_job_id, mode=data.mode)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except svc.RunBusy as busy:
+        await db.commit()  # keep any runs just expired
+        return _busy(busy)
+    await db.commit()
+    return await svc.view(db, run)
+
+
+@router.post("/runs/{run_id}/files-ok")
+async def files_ok(
+    run_id: uuid.UUID,
+    data: FilesOkIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The files are OK (or the user picked others, or No letter): filling
+    starts."""
+    await _run(db, user, run_id)
+    return await _driven(
+        db,
+        lambda: driver.files_ok(
+            db,
+            user.id,
+            run_id,
+            resume_id=data.resume_id,
+            cover_letter_id=data.cover_letter_id,
+            no_letter=data.no_letter,
+        ),
+    )
+
+
+@router.post("/runs/{run_id}/step-ok")
+async def step_ok(
+    run_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Looks good: Job Catcher goes on to the next step."""
+    await _run(db, user, run_id)
+    return await _driven(db, lambda: driver.step_ok(db, user.id, run_id))
+
+
+@router.post("/runs/{run_id}/step-fixes")
+async def step_fixes(
+    run_id: uuid.UUID,
+    data: StepFixesIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Fix this, or the answers to Needs you: Job Catcher puts them in."""
+    await _run(db, user, run_id)
+    fixes = [f.model_dump() for f in data.fixes]
+    return await _driven(db, lambda: driver.step_fixes(db, user.id, run_id, fixes))
+
+
+@router.post("/runs/{run_id}/final-ok")
+async def final_ok(
+    run_id: uuid.UUID,
+    data: FinalOkIn | None = None,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """The final check is OK: the Submit lock lifts, and the user presses the
+    site's Submit."""
+    await _run(db, user, run_id)
+    accept = bool(data and data.accept_open)
+    return await _driven(
+        db, lambda: driver.final_ok(db, user.id, run_id, accept_open=accept)
+    )
+
+
 @router.get("/photos/{photo_id}")
 async def photo(
     photo_id: uuid.UUID,
@@ -487,6 +614,27 @@ async def live(
         raise _bad(exc) from exc
     await db.commit()
     return Response(status_code=204)
+
+
+@router.post("/runs/{run_id}/step-report")
+async def step_report(
+    run_id: uuid.UUID,
+    data: StepReportIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+):
+    """Job Catcher filled the step on screen of an app run (spec 045): the app
+    says what's next (Needs you, the step's review, the final check, or go
+    on). 409 once the run isn't being filled."""
+    await _run(db, user, run_id)
+    try:
+        run = await driver.step_report(db, user.id, run_id, data.model_dump())
+    except svc.NotFilling as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    return {"status": run.status, "drive": driver.for_job_catcher(run)}
 
 
 @router.post("/runs/{run_id}/event")
