@@ -177,8 +177,11 @@ class StepFixesIn(BaseModel):
 
 
 class FinalOkIn(BaseModel):
-    # OK anyway with items still open (Job Catcher can't read every box).
-    accept_open: bool = False
+    # OK anyway with items still open (Job Catcher can't read every box): the
+    # keys of the items the user looked at. Any other item open → refused.
+    accept_open: list[Literal["files", "required", "names", "sensitive", "checks"]] = (
+        Field(default_factory=list, max_length=5)
+    )
 
 
 class StepReportIn(BaseModel):

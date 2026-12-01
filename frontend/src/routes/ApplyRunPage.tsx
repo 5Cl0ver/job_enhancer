@@ -160,7 +160,8 @@ export function ApplyRunPage() {
   const { data: run, isLoading, isError } = useApplyRun(runId);
   const stop = useStopApply();
 
-  if (isLoading) return <Skeleton className="mx-auto h-64 max-w-3xl" />;  // A failed poll keeps what's on screen (and anything typed): only a page
+  if (isLoading) return <Skeleton className="mx-auto h-64 max-w-3xl" />;
+  // A failed poll keeps what's on screen (and anything typed): only a page
   // that never loaded shows the error.
   if (!run) {
     return (

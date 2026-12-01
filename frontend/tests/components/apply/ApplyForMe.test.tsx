@@ -31,6 +31,8 @@ vi.mock("@/lib/api", () => ({
 import { ApplyRunPage } from "@/routes/ApplyRunPage";
 import { ApplyForMeButton } from "@/components/apply/ApplyForMeButton";
 import { ApplyLog } from "@/components/apply/ApplyLog";
+import { AppFinalCheck } from "@/components/apply/AppFinalCheck";
+import { AppStepReview } from "@/components/apply/AppBoxes";
 import { ApiError } from "@/lib/api";
 import type { ApplyRun } from "@/lib/apply";
 
@@ -253,7 +255,8 @@ describe("Apply for me: the run screen (/apply/:runId)", () => {
     await userEvent.click(screen.getByRole("checkbox"));
     await userEvent.click(ok);
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/v1/apply/runs/r1/final-ok", { accept_open: true }),
+      // Only the items the user looked at.
+      expect(post).toHaveBeenCalledWith("/v1/apply/runs/r1/final-ok", { accept_open: ["required"] }),
     );
   });
 
@@ -337,7 +340,7 @@ describe("the Apply for me button", () => {
     get.mockImplementation((path: string) => {
       if (path.startsWith("/v1/apply/runs?")) return Promise.resolve([]);
       if (path === "/v1/apply/runs/open")
-        return Promise.resolve({ ...BASE, id: "r9", status: "filling", job: { ...BASE.job, title: "Help Desk", company: "Contoso" } });
+        return Promise.resolve({ ...BASE, id: "r9", status: "filling", job: { ...BASE.job, job_id: "s9", title: "Help Desk", company: "Contoso" } });
       if (path === "/v1/apply/runs/r9") return Promise.resolve({ ...BASE, id: "r9", status: "filling" });
       return Promise.resolve([]);
     });
@@ -357,6 +360,77 @@ describe("the Apply for me button", () => {
     );
     renderAt("/jobs/l1", <ApplyForMeButton savedJobId="s1" />);
     expect(await screen.findByRole("button", { name: "Open my application" })).toBeInTheDocument();
+  });
+});
+
+describe("review fixes (045 C)", () => {
+  const wrap = (el: React.ReactNode) => {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return <QueryClientProvider client={qc}>{el}</QueryClientProvider>;
+  };
+
+  it("a changed set of open items takes the tick back", async () => {
+    const required = {
+      key: "required" as const,
+      label: "Every required box filled",
+      ok: false,
+      boxes: [{ step: "s-q", title: "Questions", q: "Start date", a: "" }],
+    };
+    const first: ApplyRun = { ...BASE, status: "final_check", checklist: [required] };
+    const { rerender } = render(wrap(<AppFinalCheck run={first} />));
+    await userEvent.click(screen.getByRole("checkbox"));
+    expect(screen.getByRole("button", { name: /OK — I'll press Submit/ })).toBeEnabled();
+    // The same open items, read again: the tick stays.
+    rerender(wrap(<AppFinalCheck run={{ ...first, checklist: [{ ...required }] }} />));
+    expect(screen.getByRole("checkbox")).toBeChecked();
+    // Another item opened since the look: tick again.
+    const names = { key: "names" as const, label: "Your names in the right boxes", ok: false, boxes: [] };
+    rerender(wrap(<AppFinalCheck run={{ ...first, checklist: [required, names] }} />));
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+    expect(screen.getByRole("button", { name: /OK — I'll press Submit/ })).toBeDisabled();
+  });
+
+  it("a fix typed on one step never goes to the next step's box", async () => {
+    const other = { ...STEP, key: "s-q", title: "Questions", rows: [{ q: "Start date", a: "", from: undefined }, STEP.rows[1]] };
+    const at = (key: string, title: string): ApplyRun => ({
+      ...BASE,
+      status: "review",
+      paused_step: key,
+      paused_title: title,
+      sheet: { steps: [STEP, other] },
+      pages: [],
+    });
+    const { rerender } = render(wrap(<AppStepReview run={at("s-info", "My Information")} />));
+    await userEvent.click(screen.getByRole("button", { name: "Fix Phone type" }));
+    await userEvent.click(screen.getByRole("radio", { name: "Mobile" }));
+    expect(screen.getByRole("button", { name: "Send 1 fix" })).toBeInTheDocument();
+    rerender(wrap(<AppStepReview run={at("s-q", "Questions")} />));
+    expect(screen.queryByRole("button", { name: /Send/ })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Looks good" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/apply/runs/r1/step-ok", {}));
+    expect(post).not.toHaveBeenCalledWith("/v1/apply/runs/r1/step-fixes", expect.anything());
+  });
+
+  it("this job's own run, found at the start: only Finish it", async () => {
+    get.mockImplementation((path: string) => {
+      if (path === "/v1/apply/runs/open") return Promise.resolve({ ...BASE, status: "filling" });
+      return Promise.resolve([]);
+    });
+    post.mockRejectedValue(new (ApiError as unknown as new (s: number, m: string) => Error)(409, "busy"));
+    renderAt("/jobs/l1", <ApplyForMeButton savedJobId="s1" />);
+    await userEvent.click(await screen.findByRole("button", { name: "Apply for me" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("You're already applying to this job. Finish it.")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Finish it" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Stop it/ })).not.toBeInTheDocument();
+  });
+
+  it("a Claude run's log has no source chips", async () => {
+    serve({ ...BASE, driver: "claude", status: "sent", sheet: { steps: [STEP] }, pages: [] });
+    renderAt("/jobs/l1", <ApplyLog savedJobId="s1" />);
+    await userEvent.click(await screen.findByRole("button", { name: /Application log/ }));
+    expect(screen.getByText("Alex")).toBeInTheDocument();
+    expect(screen.queryByText("Profile")).not.toBeInTheDocument();
   });
 });
 

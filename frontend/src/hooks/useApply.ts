@@ -75,6 +75,8 @@ export class BusyError extends Error {
     public title = "",
     public company = "",
     public status = "",
+    /** The open run's saved job (spec 045: the same job is only finished). */
+    public savedJobId: string | null = null,
   ) {
     super("Another application is already going.");
   }
@@ -265,7 +267,13 @@ export function useStartAppApply() {
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
           const open = await api.get<ApplyRunShort | null>("/v1/apply/runs/open").catch(() => null);
-          throw new BusyError(open?.id ?? null, open?.job?.title ?? "", open?.job?.company ?? "", open?.status ?? "");
+          throw new BusyError(
+            open?.id ?? null,
+            open?.job?.title ?? "",
+            open?.job?.company ?? "",
+            open?.status ?? "",
+            open?.job?.job_id ?? null,
+          );
         }
         throw err;
       }
@@ -300,9 +308,10 @@ export const useStepFixes = () =>
 
 /** "OK — I'll press Submit": the site's Submit unlocks for one press. */
 export const useFinalOk = () =>
-  useRunAction<{ runId: string; acceptOpen?: boolean }>(
+  useRunAction<{ runId: string; acceptOpen?: string[] }>(
     (v) => `/v1/apply/runs/${v.runId}/final-ok`,
-    (v) => ({ accept_open: !!v.acceptOpen }),
+    // The open items the user looked at: any other open item is refused.
+    (v) => ({ accept_open: v.acceptOpen ?? [] }),
   );
 
 // --- Things told to Claude --------------------------------------------------

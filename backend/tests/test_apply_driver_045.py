@@ -731,7 +731,13 @@ async def test_open_items_need_an_ok_anyway(
     r = await client.post(f"{BASE}/{rid}/final-ok", json={})
     assert r.status_code == 400 and "1 thing still needs a look" in r.json()["detail"]
     assert (await _state(db_session, test_user))["guard"] is True
+    # 045 C review: a bare "OK anyway" isn't one; nor one for other items.
     r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": True})
+    assert r.status_code == 422
+    r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": ["names"]})
+    assert r.status_code == 400 and "1 thing still needs a look" in r.json()["detail"]
+    assert (await _state(db_session, test_user))["guard"] is True
+    r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": ["checks"]})
     assert r.status_code == 200 and r.json()["status"] == "submitting"
     assert (await _state(db_session, test_user))["guard"] is False
     # OK'd once.

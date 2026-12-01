@@ -887,18 +887,21 @@ async def final_ok(
     user_id: uuid.UUID,
     run_id: uuid.UUID,
     *,
-    accept_open: bool = False,
+    accept_open: list[str] | None = None,
 ) -> ApplyRun:
     """The user's OK at the final check: the Submit lock lifts, and the user
     presses the site's Submit. With items still open, only when the user
-    says OK anyway (``accept_open``): Job Catcher can't read every box."""
+    said OK anyway to each of them (``accept_open``, their keys): Job Catcher
+    can't read every box. An item that opened after the user looked (the
+    checklist changed) is refused."""
     run = await _locked(db, user_id, run_id)
     if run.status != APPLY_FINAL_CHECK:
         raise ValueError("The final check isn't ready yet.")
     items = await _final(db, run, None)
     left = open_items(items)
-    if left and not accept_open:
-        n = len(left)
+    unseen = [k for k in left if k not in set(accept_open or [])]
+    if unseen:
+        n = len(unseen)
         raise ValueError(
             f"{_count(n, 'thing', 'things')} still need{'s' if n == 1 else ''} a look."
         )

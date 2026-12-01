@@ -47,10 +47,16 @@ function Item({ item }: { item: CheckItem }) {
  * then the user presses the site's Submit themselves.
  */
 export function AppFinalCheck({ run }: { run: ApplyRun }) {
+  if (run.status !== "final_check") return null;
+  // A new set of open items is a new look: the tick starts over.
+  const openKeys = openChecks(run.checklist).map((i) => i.key);
+  return <FinalCheckBody key={openKeys.join(",")} run={run} />;
+}
+
+function FinalCheckBody({ run }: { run: ApplyRun }) {
   const ok = useFinalOk();
   const [anyway, setAnyway] = useState(false);
   const items = run.checklist ?? [];
-  if (run.status !== "final_check") return null;
   const open = openChecks(items);
   return (
     <div className="space-y-3">
@@ -84,7 +90,7 @@ export function AppFinalCheck({ run }: { run: ApplyRun }) {
         className="w-full gap-1.5"
         size="lg"
         disabled={ok.isPending || (open.length > 0 && !anyway)}
-        onClick={() => ok.mutate({ runId: run.id, acceptOpen: open.length > 0 })}
+        onClick={() => ok.mutate({ runId: run.id, acceptOpen: open.map((i) => i.key) })}
       >
         {ok.isPending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <ShieldCheck className="h-4 w-4" aria-hidden />}
         OK — I'll press Submit

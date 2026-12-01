@@ -42,14 +42,24 @@ export function useApplyForMe(savedJobId: string, { lookup = true }: { lookup?: 
     );
   };
 
-  const other = busy?.title ? `${busy.title}${busy.company ? ` at ${busy.company}` : ""}` : "another job";
+  // This job's own run (the board's cards don't look it up first): only Finish it.
+  const sameJob = !!busy && busy.savedJobId === savedJobId;
+  const other = sameJob
+    ? "this job"
+    : busy?.title
+      ? `${busy.title}${busy.company ? ` at ${busy.company}` : ""}`
+      : "another job";
   // Never while Submit was pressed: stopping would lose "Did it go through?".
-  const canStop = !!busy?.openRunId && busy.status !== "submitting";
+  const canStop = !!busy?.openRunId && busy.status !== "submitting" && !sameJob;
   const dialog = (
     <Dialog open={!!busy} onOpenChange={(o) => !o && !stop.isPending && setBusy(null)}>
       <DialogContent className="max-w-md">
         <DialogTitle>One application at a time</DialogTitle>
-        <DialogDescription>You're already applying to {other}. Finish it, or stop it and start this one.</DialogDescription>
+        <DialogDescription>
+          {sameJob
+            ? "You're already applying to this job. Finish it."
+            : `You're already applying to ${other}. Finish it, or stop it and start this one.`}
+        </DialogDescription>
         <div className="flex flex-col gap-2 sm:flex-row">
           {busy?.openRunId && (
             <Button className="flex-1" onClick={() => navigate(`/apply/${busy.openRunId}`)}>

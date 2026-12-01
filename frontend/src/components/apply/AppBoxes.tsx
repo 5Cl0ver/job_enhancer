@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Photo } from "@/components/apply/Pages";
 import { useStepFixes, useStepOk } from "@/hooks/useApply";
-import { type ApplyRun, type SheetRow, nthOf } from "@/lib/apply";
+import { type ApplyRun, type SheetRow, type SheetStep, nthOf } from "@/lib/apply";
 import { CHIP_LABEL, type ChipKind, chipOf, stepOf, stepPhotos } from "@/lib/applyForMe";
 import { cn } from "@/lib/utils";
 
@@ -82,8 +82,11 @@ export function BoxRow({
   row,
   draft,
   onDraft,
+  chip = true,
 }: {
   row: SheetRow;
+  /** The source chip: off for Claude's runs (they don't say where). */
+  chip?: boolean;
   /** The fix being typed (undefined: not fixing). */
   draft?: string;
   onDraft?: (v: string | undefined) => void;
@@ -98,7 +101,7 @@ export function BoxRow({
             {row.a.trim() || "Empty"}
           </p>
         </div>
-        <SourceChip row={row} />
+        {chip && <SourceChip row={row} />}
         {onDraft && (
           <Button
             variant="ghost"
@@ -150,14 +153,20 @@ export function StepPhotos({ ids, title }: { ids: string[]; title: string }) {
  * never written over.
  */
 export function AppStepReview({ run }: { run: ApplyRun }) {
+  const step = stepOf(run, run.paused_step);
+  if (run.status !== "review" || !step) return null;
+  // Another step to look over starts clean: a fix typed for one step's box
+  // never goes to the same row of the next.
+  return <StepReviewBody key={step.key} run={run} step={step} />;
+}
+
+function StepReviewBody({ run, step }: { run: ApplyRun; step: SheetStep }) {
   const ok = useStepOk();
   const fix = useStepFixes();
   const [drafts, setDrafts] = useState<Record<number, string>>({});
-  const step = stepOf(run, run.paused_step);
-  if (run.status !== "review" || !step) return null;
   const title = run.paused_title || step.title || "This step";
   const fixes = Object.entries(drafts)
-    .filter(([, to]) => to.trim())
+    .filter(([i, to]) => to.trim() && step.rows[+i])
     .map(([i]) => ({ step: step.key, q: step.rows[+i].q, k: nthOf(step, +i), to: drafts[+i].trim() }));
   const busy = ok.isPending || fix.isPending;
   return (

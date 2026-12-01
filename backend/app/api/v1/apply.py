@@ -497,7 +497,7 @@ async def final_ok(
     """The final check is OK: the Submit lock lifts, and the user presses the
     site's Submit."""
     await _run(db, user, run_id)
-    accept = bool(data and data.accept_open)
+    accept = list(data.accept_open) if data else []
     return await _driven(
         db, lambda: driver.final_ok(db, user.id, run_id, accept_open=accept)
     )

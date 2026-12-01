@@ -92,7 +92,7 @@ export function ApplyLogBody({
               {step.rows.length ? (
                 <ul className="divide-y">
                   {step.rows.map((row, i) => (
-                    <BoxRow key={i} row={row} />
+                    <BoxRow key={i} row={row} chip={app} />
                   ))}
                 </ul>
               ) : (
