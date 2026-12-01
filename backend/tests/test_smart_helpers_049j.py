@@ -44,6 +44,7 @@ from app.services import resume_blocks as rb
 from app.services import resume_builder as b
 from app.services.bots import engine as bot_engine
 from app.services.scout_results import list_findings
+from app.services.scout_rules.score import SCORE_VERSION
 from tests import field_people as fp
 from tests.api.test_scout_tracks import _other_user
 from tests.test_resume_builder_047b import RANKED
@@ -261,6 +262,8 @@ async def _bot_run(db, user_id, fits, *, status=RUN_DONE, driver=DRIVER_BOT):
             why_fit="Title fits",
             outcome=PICKED if fit >= 6 else BELOW_BAR,
             score_parts={"total": fit},
+            # Scored under today's rules: listing doesn't score it again.
+            score_version=SCORE_VERSION,
         )
         db.add(f)
         db.add(
