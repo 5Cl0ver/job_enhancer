@@ -20,16 +20,16 @@ self.addEventListener("push", (event) => {
       tag: note.tag || "job-enhancer",
       icon: "/icon-192.png",
       badge: "/icon-192.png",
-      data: { url: note.url || "/bots" },
+      data: { url: note.url || "/find/results?status=new" },
     }),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
-  const target = new URL(event.notification.data?.url || "/bots", self.location.origin);
+  const target = new URL(event.notification.data?.url || "/find/results?status=new", self.location.origin);
   // Only ever open the app itself.
-  const url = target.origin === self.location.origin ? target.href : "/bots";
+  const url = target.origin === self.location.origin ? target.href : "/find/results?status=new";
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       for (const w of wins) {

@@ -91,7 +91,7 @@ def push_note(d: Digest, app_url: str) -> dict:
     return {
         "title": headline(d),
         "body": "\n".join(lines) or counts_line(d),
-        "url": f"{app_url.rstrip('/')}/bots",
+        "url": f"{app_url.rstrip('/')}/find/results?status=new",
         "tag": "morning-summary",
     }
 
@@ -116,7 +116,7 @@ def text(
         out.append(f"Needs you: {need}")
     if d.needs_you:
         out.append("")
-    out.append(f"See everything: {app}/bots")
+    out.append(f"See everything: {app}/find/results?status=new")
     out.append("I never apply and never sneak past a site.")
     if unsubscribe_url:
         out += ["", f"Stop these emails: {unsubscribe_url}"]
@@ -169,7 +169,8 @@ def html_body(
         f'<h1 style="font-size:20px;margin:0 0 4px">{e(headline(d))}</h1>'
         f'<p style="color:#6b7280;margin:0 0 8px">{e(counts_line(d))}</p>'
         f"{''.join(rows)}{needs}"
-        f'<p><a href="{app}/bots" style="color:#2563eb">See everything</a></p>'
+        f'<p><a href="{app}/find/results?status=new" style="color:#2563eb">'
+        "See everything</a></p>"
         '<p style="color:#6b7280;font-size:13px">I never apply and never sneak '
         "past a site.</p>"
         f"{unsub}</div>"

@@ -171,7 +171,14 @@ function BackToProfile({ onClick, from = "your profile" }: { onClick: () => void
   );
 }
 
-export function BotEditor({ bot }: { bot?: Bot }) {
+export function BotEditor({
+  bot,
+  prefill,
+}: {
+  bot?: Bot;
+  /** A new bot's starting values (spec 049: made from a saved search). */
+  prefill?: Partial<Draft>;
+}) {
   const navigate = useNavigate();
   const { data: prefs } = useLookingFor();
   const { data: tracks = [], isLoading: tracksLoading } = useTracks();
@@ -179,7 +186,9 @@ export function BotEditor({ bot }: { bot?: Bot }) {
   const create = useCreateBot();
   const update = useUpdateBot();
   const start = useStartBot();
-  const [d, setD] = useState<Draft>(() => (bot ? draftFromBot(bot) : emptyDraft()));
+  const [d, setD] = useState<Draft>(() =>
+    bot ? draftFromBot(bot) : { ...emptyDraft(), ...prefill },
+  );
   const [open, setOpen] = useState<Part | null>(null);
   const [linkedinAsk, setLinkedinAsk] = useState(false);
   const [linkedinYes, setLinkedinYes] = useState(false);

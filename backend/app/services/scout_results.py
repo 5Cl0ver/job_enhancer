@@ -93,6 +93,7 @@ async def list_findings(
     *,
     run: str | None = None,
     track: uuid.UUID | None = None,
+    bot: str | None = None,
     status: str = "new",
     sort: str = "fit",
     limit: int = 100,
@@ -100,7 +101,8 @@ async def list_findings(
 ) -> dict:
     """The user's findings for Results: one page of the chosen status, best
     first (or newest), with counts per group and per status. A job found by
-    more than one run is listed once, as its latest finding."""
+    more than one run is listed once, as its latest finding. ``bot`` narrows
+    it to one bot's runs (its id) or to Claude's ("claude"), spec 049."""
     if status not in STATUSES:
         raise HTTPException(status_code=422, detail="Unknown status")
     if sort not in ("fit", "newest"):
@@ -128,6 +130,13 @@ async def list_findings(
         query = query.where(ScoutFinding.run_id == run_id)
     if track is not None:
         query = query.where(ScoutFinding.track_id == track)
+    if bot == "claude":
+        query = query.where(ScoutRun.bot_id.is_(None))
+    elif bot:
+        try:
+            query = query.where(ScoutRun.bot_id == uuid.UUID(bot))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="Unknown bot") from None
     rows = (await db.execute(query)).all()
     # The sources each job was found on (046 E: "also on Indeed").
     sources_of: dict[tuple[str, str], set[str]] = {}

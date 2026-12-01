@@ -33,7 +33,7 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { AskBar } from "@/components/ask/AskBar";
-import { CheckInCard } from "@/components/ask/CheckInCard";
+import { TodayCard } from "@/components/today/TodayCard";
 import { PhoneAskTab } from "@/components/ask/PhoneAsk";
 import { ConfirmTray } from "@/components/ask/ConfirmTray";
 import { TalkToYourAICard } from "@/components/settings/TalkToYourAICard";
@@ -416,12 +416,12 @@ describe("Waiting for your OK", () => {
   });
 });
 
-describe("daily check-in", () => {
+describe("daily check-in (the one Today, spec 049)", () => {
   it("hidden when all is quiet", async () => {
-    const { container } = renderWith(<CheckInCard />);
+    const { container } = renderWith(<TodayCard />);
     await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/actions/needs-you"));
     await act(async () => {});
-    expect(container.querySelector("[aria-label='Your check-in']")).toBeNull();
+    expect(container.querySelector("[aria-label='Today']")).toBeNull();
   });
 
   it("new finds with Keep, what needs you, and the OK tray", async () => {
@@ -452,11 +452,11 @@ describe("daily check-in", () => {
     ];
     post.mockResolvedValue({});
     const user = userEvent.setup();
-    renderWith(<CheckInCard />);
-    const card = await screen.findByRole("region", { name: "Your check-in" });
+    renderWith(<TodayCard />);
+    const card = await screen.findByRole("region", { name: "Today" });
     expect(within(card).getByText("Desktop Support")).toBeInTheDocument();
     expect(await within(card).findByText("indeed needs you")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Open Bots/ })).toHaveAttribute("href", "/bots");
+    expect(within(card).getByRole("link", { name: /Open Find/ })).toHaveAttribute("href", "/find");
     expect(await within(card).findByText(/Acme Widgets as applied\?/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Keep Desktop Support" }));
     await waitFor(() => expect(within(card).getByText("Kept")).toBeInTheDocument());

@@ -7,8 +7,7 @@ import { TopBarActions } from "@/components/layout/PhoneNav";
 import { KanbanBoard } from "@/components/tracker/KanbanBoard";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { cn } from "@/lib/utils";
-import { GettingStarted } from "@/components/onboarding/GettingStarted";
-import { CheckInCard } from "@/components/ask/CheckInCard";
+import { TodayCard } from "@/components/today/TodayCard";
 
 type View = "list" | "board";
 
@@ -104,10 +103,10 @@ export default function MyJobsPage() {
           )}
         >
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold tracking-tight">My Jobs</h1>
+            <h1 className="text-2xl font-bold tracking-tight">Today &amp; My Jobs</h1>
             {view === "list" && (
               <p className="text-sm text-muted-foreground">
-                Everything you&apos;ve saved and where each one stands.
+                New finds, what needs you, and every job you saved.
               </p>
             )}
           </div>
@@ -121,10 +120,9 @@ export default function MyJobsPage() {
 
       {view === "list" && (
         <div className="mb-4 space-y-4">
-          <GettingStarted />
-          {/* The daily check-in (spec 048 B): the bots' new finds (046 E's
-              Today), what needs you, follow-ups. Only when there's news. */}
-          <CheckInCard />
+          {/* The one Today (spec 049): getting started, waiting OKs, new
+              finds, what needs you, follow-ups. Only when there's news. */}
+          <TodayCard />
         </div>
       )}
       {view === "board" ? <KanbanBoard /> : phone ? <PhoneJobList /> : <SavedJobsBody />}

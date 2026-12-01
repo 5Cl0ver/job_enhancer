@@ -423,6 +423,9 @@ export interface Run {
   looking_for?: LookingFor | null;
   /** Running: what Claude did last, from the run's log (spec 040). */
   last_step?: { summary: string; at: string } | null;
+  /** Spec 046: Claude's run or a bot's, and which bot. */
+  driver?: "claude" | "bot";
+  bot_id?: string | null;
 }
 
 export interface LookingFor {
@@ -565,6 +568,8 @@ export interface FindingFilters {
   /** A run id, "last", or null for all runs. */
   run: string | null;
   track: string | null;
+  /** One bot's finds (its id), Claude's ("claude"), or every hunter's (null). */
+  bot?: string | null;
   status: FindingStatus;
   sort: "fit" | "newest";
 }

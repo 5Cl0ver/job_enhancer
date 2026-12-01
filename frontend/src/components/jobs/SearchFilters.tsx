@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Label } from "@/components/ui/label";
+import { FIND } from "@/lib/find";
 
 // Radix Select forbids empty-string item values — use sentinels.
 const ANY = "any";
@@ -66,7 +67,7 @@ export function SearchFilters() {
         params.delete(key);
       }
       params.set("page", "1");
-      navigate(`/search?${params.toString()}`);
+      navigate(`${FIND.boards}?${params.toString()}`);
     },
     [navigate, searchParams],
   );
@@ -85,7 +86,7 @@ export function SearchFilters() {
     const location = searchParams.get("location");
     if (q) params.set("q", q);
     if (location) params.set("location", location);
-    navigate(`/search?${params.toString()}`);
+    navigate(`${FIND.boards}?${params.toString()}`);
   };
 
   return (

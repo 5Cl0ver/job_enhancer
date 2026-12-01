@@ -293,7 +293,7 @@ def test_digest_words():
     assert "IT &lt;Support&gt;" in page and "<Support>" not in page
     assert "Orchard &amp; Row" in page and "Stop these emails" in page
     note = words.push_note(d, "https://app.example.com/")
-    assert note["url"] == "https://app.example.com/bots"
+    assert note["url"] == "https://app.example.com/find/results?status=new"
     assert "IT <Support> at Orchard & Row (9/10)" in note["body"]
 
 

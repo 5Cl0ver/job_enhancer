@@ -107,9 +107,9 @@ describe("find", () => {
     expect(got.message).toBe("Find what?");
     expect(got.choices.map(phrase)).toContain("find IT Support near Springfield, IL");
   });
-  it("opens Find Jobs pre-filled", () => {
+  it("opens Find → Job boards pre-filled", () => {
     expect(routeFor({ kind: "find", title: "help desk", place: "Springfield, IL" })).toBe(
-      "/search?q=help+desk&location=Springfield%2C+IL",
+      "/find/boards?q=help+desk&location=Springfield%2C+IL",
     );
   });
 });

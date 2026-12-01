@@ -269,6 +269,7 @@ async def save_finding(
 async def list_findings(
     run: str | None = Query(None, max_length=40),
     track: uuid.UUID | None = None,
+    bot: str | None = Query(None, max_length=40),
     status: str = Query("new", max_length=10),
     sort: str = Query("fit", max_length=10),
     limit: int = Query(100, ge=1, le=results.MAX_LIMIT),
@@ -277,13 +278,15 @@ async def list_findings(
     db: AsyncSession = Depends(get_db),
 ) -> FindingPage:
     """The user's findings: one status (new, saved, passed or hidden), best
-    first or newest first, for one run ("last" = the latest) or all."""
+    first or newest first, for one run ("last" = the latest) or all, and for
+    one bot (its id) or Claude's runs ("claude")."""
     return FindingPage(
         **await results.list_findings(
             db,
             user.id,
             run=run,
             track=track,
+            bot=bot,
             status=status,
             sort=sort,
             limit=limit,

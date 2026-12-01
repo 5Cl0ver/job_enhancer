@@ -5,6 +5,7 @@ import { JobCard } from "@/components/jobs/JobCard";
 import { Button } from "@/components/ui/button";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2, SearchX } from "lucide-react";
+import { FIND } from "@/lib/find";
 
 interface SearchResultsProps {
   searchParams: {
@@ -108,7 +109,7 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
   const goToPage = (newPage: number) => {
     const params = new URLSearchParams(urlParams.toString());
     params.set("page", String(newPage));
-    navigate(`/search?${params.toString()}`);
+    navigate(`${FIND.boards}?${params.toString()}`);
   };
 
   return (

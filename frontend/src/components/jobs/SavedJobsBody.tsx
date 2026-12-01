@@ -220,7 +220,7 @@ export function SavedJobsBody() {
               Search for jobs and save the ones you like.
             </p>
             <Button variant="outline" asChild>
-              <a href="/search">Find jobs</a>
+              <a href="/find">Find jobs</a>
             </Button>
           </div>
         ) : filtered.length === 0 ? (

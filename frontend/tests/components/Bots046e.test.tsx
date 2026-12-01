@@ -41,16 +41,19 @@ function undo(text: string) {
   t!.opts!.action!.onClick();
 }
 
-import BotsPage from "@/routes/BotsPage";
+import { FindPage } from "@/routes/FindPage";
 import BotRunPage from "@/routes/BotRunPage";
 import { BotEditor } from "@/components/bots/BotEditor";
 import { FilteredOut } from "@/components/bots/FilteredOut";
 import { LevelWords } from "@/components/bots/LevelWords";
 import { LiveRun } from "@/components/bots/LiveRun";
-import { TodayCard } from "@/components/bots/TodayCard";
+import { TodayCard } from "@/components/today/TodayCard";
 import { Triage } from "@/components/bots/Triage";
 import type { Bot, BotRun, Drop, Today } from "@/lib/bots";
 import type { FindingItem, Track } from "@/lib/scout";
+
+/** The bots live on Find now (spec 049). */
+const BotsPage = () => <FindPage view="bots" />;
 
 // --------------------------------------------------------------------------
 // Fixtures (invented people, places and companies)
@@ -299,7 +302,7 @@ describe("Bots page", () => {
     );
     // Today sits on top.
     expect(await screen.findByRole("region", { name: "Today" })).toHaveTextContent(
-      "1 great job · 2 new",
+      "Your bots found 2 · 1 great",
     );
   });
 
@@ -744,20 +747,20 @@ describe("Today", () => {
     wrap(<TodayCard />);
     expect(await screen.findByText("Help Desk Analyst")).toBeInTheDocument();
     expect(screen.getByText("+ Title matches IT Support Specialist")).toBeInTheDocument();
-    expect(screen.getByText(/2 new, 1 great, 4 filtered out/)).toBeInTheDocument();
+    expect(screen.getByText("Your bots found 2 · 1 great")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep Help Desk Analyst" }));
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/f1/save", {});
     expect(await screen.findByText("Kept")).toBeInTheDocument();
   });
 
-  it("hidden on other pages when quiet", async () => {
+  it("hidden when quiet", async () => {
     routes["/v1/notify/today"] = {
       headline: "Nothing new today",
       counts: { new: 0, great: 0, filtered: 0 },
       needs_you: [],
       top: [],
     };
-    wrap(<TodayCard hideWhenQuiet />);
+    wrap(<TodayCard />);
     await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/notify/today"));
     expect(screen.queryByRole("region", { name: "Today" })).not.toBeInTheDocument();
   });

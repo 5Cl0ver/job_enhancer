@@ -14,11 +14,14 @@ from sqlalchemy import exists, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.models.bots import Bot
 from app.models.email_account import EmailAccount
 from app.models.extension import ExtensionInstall
 from app.models.onboarding import UserOnboarding
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
+from app.models.saved_search import SavedSearch
+from app.models.scout import ScoutRun
 from app.models.user import User
 from app.schemas.onboarding import (
     ChecklistItem,
@@ -34,6 +37,8 @@ LAST_STEP = 4
 ITEMS = (
     ("resume", True),
     ("profile", True),
+    # Spec 049: a bot brings the jobs in, so it's part of getting started.
+    ("first_bot", True),
     ("job_catcher", True),
     ("first_job", True),
     ("email", False),
@@ -68,6 +73,11 @@ async def state(db: AsyncSession, user: User) -> OnboardingOut:
     done = {
         "resume": await _has(db, Resume, user.id),
         "profile": row.profile_reviewed_at is not None,
+        # Anyone who already searches (a bot, a Claude run or a saved search)
+        # has done it, so Getting started doesn't reopen for them.
+        "first_bot": await _has(db, Bot, user.id)
+        or await _has(db, ScoutRun, user.id)
+        or await _has(db, SavedSearch, user.id),
         "job_catcher": await _has(db, ExtensionInstall, user.id),
         "first_job": await _has(db, SavedJob, user.id),
         "email": await _has(db, EmailAccount, user.id),

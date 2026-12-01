@@ -287,7 +287,7 @@ export function PhoneJobList() {
           title="No saved jobs yet"
           action={
             <Button asChild>
-              <Link to="/search">Find jobs</Link>
+              <Link to="/find">Find jobs</Link>
             </Button>
           }
         >

@@ -119,15 +119,15 @@ export function ScoutStart({
     return (
       <div className="rounded-lg border border-dashed p-5 text-center sm:p-8">
         <Bot className="mx-auto h-6 w-6 text-primary" aria-hidden />
-        <p className="mt-2 font-medium">First, set up your resume types</p>
+        <p className="mt-2 font-medium">First, set up your résumé types</p>
         <p className="mx-auto mt-1 max-w-md text-sm text-muted-foreground">
           Each search looks for one kind of role, so Scout needs to know which
           ones you go after.
         </p>
         <div className="mt-4 flex flex-col items-center gap-2 sm:flex-row sm:justify-center">
-          <Button onClick={onSetUpTypes}>Set up resume types</Button>
+          <Button onClick={onSetUpTypes}>Set up résumé types</Button>
           <Button variant="outline" onClick={() => setEditing("new")}>
-            Or let Claude pick from your resume
+            Or let Claude pick from your résumé
           </Button>
         </div>
         <MissionEditor

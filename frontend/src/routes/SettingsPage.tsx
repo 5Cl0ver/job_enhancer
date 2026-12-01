@@ -382,7 +382,7 @@ function SitesToSkipLink() {
           applies through them.
         </p>
         <Link
-          to="/search?tab=scout&view=instructions#sites-to-skip"
+          to="/find/claude?view=rules#sites-to-skip"
           className="text-sm font-medium text-primary underline underline-offset-2 pointer-coarse:py-3"
         >
           Open Sites to skip

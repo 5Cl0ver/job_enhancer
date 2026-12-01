@@ -12,9 +12,12 @@ from app.models.extension import ExtensionInstall
 from app.models.job_listing import JobListing
 from app.models.onboarding import UserOnboarding
 from app.models.resume import Resume
+from app.models.resume_track import ResumeTrack
 from app.models.saved_job import SavedJob
+from app.models.saved_search import SavedSearch
 from app.models.user import User
 from app.services import onboarding as svc
+from tests.bots.test_engine import make_bot
 
 pytestmark = pytest.mark.asyncio
 
@@ -32,13 +35,14 @@ async def test_a_new_account_starts_at_the_welcome(client: AsyncClient):
     assert [i["key"] for i in body["items"]] == [
         "resume",
         "profile",
+        "first_bot",
         "job_catcher",
         "first_job",
         "email",
         "claude",
     ]
-    assert [i["required"] for i in body["items"]] == [True] * 4 + [False] * 2
-    assert (body["required_done"], body["required_total"]) == (0, 4)
+    assert [i["required"] for i in body["items"]] == [True] * 5 + [False] * 2
+    assert (body["required_done"], body["required_total"]) == (0, 5)
 
 
 async def test_patch_moves_finishes_and_reopens_the_welcome(client: AsyncClient):
@@ -108,12 +112,39 @@ async def test_ticks_come_from_real_state(
     assert _done(body) == {
         "resume": True,
         "profile": False,
+        "first_bot": False,
         "job_catcher": True,
         "first_job": True,
         "email": False,
         "claude": False,
     }
     assert body["required_done"] == 3
+
+
+async def test_a_bot_ticks_make_your_first_bot(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """Spec 049: Getting started includes "Make your first bot"."""
+    assert _done((await client.get("/v1/onboarding")).json())["first_bot"] is False
+    track = ResumeTrack(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        name="IT Support",
+        target_titles=["IT Support Specialist"],
+    )
+    db_session.add(track)
+    await db_session.commit()
+    await make_bot(db_session, test_user, track)
+    assert _done((await client.get("/v1/onboarding")).json())["first_bot"] is True
+
+
+async def test_a_saved_search_also_counts_as_searching(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """Someone who already searches doesn't get Getting started back."""
+    db_session.add(SavedSearch(user_id=test_user.id, name="Analyst", q="data analyst"))
+    await db_session.commit()
+    assert _done((await client.get("/v1/onboarding")).json())["first_bot"] is True
 
 
 async def test_a_claude_project_link_counts_as_claude(

@@ -39,8 +39,8 @@ export default function BotRunPage() {
 
   return (
     <div className="container mx-auto max-w-3xl space-y-4 md:px-4 md:py-6">
-      <Link to="/bots" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> Bots
+      <Link to="/find" className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
+        <ArrowLeft className="h-4 w-4" aria-hidden /> Find
       </Link>
       {isLoading ? (
         <Skeleton className="h-64 w-full" />

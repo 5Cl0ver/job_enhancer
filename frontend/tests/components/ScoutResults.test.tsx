@@ -149,9 +149,9 @@ describe("Scout Results", () => {
     expect(screen.queryByText("IT Director")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Long shots/ }));
     expect(screen.getByText("IT Director")).toBeInTheDocument();
-    // Opens on the last run, new jobs, best first.
+    // Opens on every run (spec 049: one list for all bots), new jobs, best first.
     expect(get).toHaveBeenCalledWith(
-      "/v1/scout/findings?status=new&sort=fit&limit=100&run=last",
+      "/v1/scout/findings?status=new&sort=fit&limit=100",
     );
   });
 
@@ -286,7 +286,7 @@ describe("Scout Results", () => {
     await userEvent.click(hidden);
     await waitFor(() =>
       expect(get).toHaveBeenCalledWith(
-        "/v1/scout/findings?status=hidden&sort=fit&limit=100&run=last",
+        "/v1/scout/findings?status=hidden&sort=fit&limit=100",
       ),
     );
     expect(screen.getByRole("button", { name: "Hidden 3" })).toHaveAttribute(
@@ -316,10 +316,58 @@ describe("Scout Results", () => {
           : [],
       ),
     );
-    show();
+    show("/?run=last");
     expect(
       await screen.findByText(/No new jobs from the last run/),
     ).toBeInTheDocument();
+  });
+});
+
+describe("Find → Results: one list for every hunter (spec 049)", () => {
+  const BOTS = [{ id: "b1", name: "Help desk near home" }];
+  const MATCHES = {
+    total_new: 1,
+    matches: [
+      {
+        search: { id: "s1", name: "Analyst in Springfield" },
+        new_count: 1,
+        new_jobs: [
+          { id: "l9", title: "Data Analyst", company: "Tidewell Labs", location: "Springfield, IL" },
+        ],
+      },
+    ],
+  };
+
+  beforeEach(() => {
+    get.mockImplementation((path: string) => {
+      if (path.startsWith("/v1/scout/findings")) return Promise.resolve(PAGE);
+      if (path === "/v1/bots") return Promise.resolve(BOTS);
+      if (path === "/v1/saved-searches/matches") return Promise.resolve(MATCHES);
+      return Promise.resolve([]);
+    });
+  });
+
+  it("goes on with the saved searches' new jobs", async () => {
+    show();
+    const saved = await screen.findByRole("region", { name: "From your saved searches" });
+    expect(within(saved).getByText("Data Analyst")).toBeInTheDocument();
+    expect(within(saved).getByText("Found by Analyst in Springfield")).toBeInTheDocument();
+    expect(screen.getByText("Systems Administrator")).toBeInTheDocument();
+  });
+
+  it("narrows to one bot or to Claude's searches", async () => {
+    show("/?from=b1");
+    await screen.findByText("Systems Administrator");
+    expect(get).toHaveBeenCalledWith("/v1/scout/findings?status=new&sort=fit&limit=100&bot=b1");
+    // A single hunter: the saved searches stay out of it.
+    expect(screen.queryByRole("region", { name: "From your saved searches" })).toBeNull();
+  });
+
+  it("shows only the saved searches' jobs when picked", async () => {
+    show("/?from=saved");
+    expect(await screen.findByText("Data Analyst")).toBeInTheDocument();
+    expect(screen.queryByText("Systems Administrator")).toBeNull();
+    expect(screen.getByRole("button", { name: /Mark these seen/ })).toBeInTheDocument();
   });
 });
 
@@ -335,7 +383,7 @@ describe("History after Results", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await screen.findByText(/No searches run yet/);
+    await screen.findByText(/No runs yet/);
     expect(get).not.toHaveBeenCalledWith("/v1/scout/runs/all");
   });
 });

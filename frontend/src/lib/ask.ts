@@ -10,6 +10,7 @@
  * a server. What a command DOES lives in components/ask (the same hooks and
  * routes the buttons use).
  */
+import { FIND, boardsLink } from "@/lib/find";
 
 export interface AskJob {
   savedJobId: string;
@@ -247,11 +248,8 @@ export function chipParts(c: Command): { main: string; detail: string } {
  * one that changes data (it waits for Confirm) or answers right in the bar. */
 export function routeFor(c: Command): string | null {
   switch (c.kind) {
-    case "find": {
-      const q = new URLSearchParams({ q: c.title });
-      if (c.place) q.set("location", c.place);
-      return `/search?${q.toString()}`;
-    }
+    case "find":
+      return boardsLink(c.title, c.place);
     case "build_resume":
       return `/jobs/${c.job.listingId}?build=resume`;
     case "write_letter":
@@ -261,7 +259,7 @@ export function routeFor(c: Command): string | null {
     case "show_applied":
       return "/jobs?applied=1";
     case "bots_report":
-      return "/bots";
+      return FIND.bots;
     default:
       return null;
   }

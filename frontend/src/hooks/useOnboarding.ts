@@ -6,7 +6,14 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
-export type ChecklistKey = "resume" | "profile" | "job_catcher" | "first_job" | "email" | "claude";
+export type ChecklistKey =
+  | "resume"
+  | "profile"
+  | "first_bot"
+  | "job_catcher"
+  | "first_job"
+  | "email"
+  | "claude";
 
 export interface Onboarding {
   welcome: { step: number; done: boolean };

@@ -6,14 +6,15 @@ React Router **page components** (the app's screens), wired up in
 
 | File | Route | Purpose | Uses |
 |---|---|---|---|
-| `DashboardLayout.tsx` | `/` (layout) | The app frame: desktop sidebar (icons, Email count, the owner's Add a bug or idea and new-bug count on Admin), or on a phone a top bar + bottom tab bar (`components/layout/PhoneNav`); `<Outlet/>`; the Job Catcher update banner (spec 034); wraps children in `RequireAuth`. `/` opens My Jobs on a phone, Find Jobs on a computer | `useAttention`, `useProfile` |
+| `DashboardLayout.tsx` | `/` (layout) | The app frame: desktop sidebar (icons, Email count, the owner's Add a bug or idea and new-bug count on Admin), or on a phone a top bar + bottom tab bar (`components/layout/PhoneNav`); `<Outlet/>`; the Job Catcher update banner (spec 034); wraps children in `RequireAuth`. Spec 049: the sidebar is Today & My Jobs · Find · Inbox · Me (+ Admin); `/` opens Today & My Jobs | `useAttention`, `useProfile` |
 | `RequireAuth.tsx` | (guard) | Redirect to `/login` if no Supabase session | `lib/supabase` |
 | `Login.tsx` | `/login` | Email/password + GitHub sign in/up | `lib/supabase` |
 | `AuthCallback.tsx` | `/auth/callback` | OAuth redirect landing → session → `/search` | `lib/supabase` |
-| `SearchPage.tsx` | `/search` | "Find Jobs": tabs Job boards (search bar + filters + results) and Claude Scout (`?tab=scout`) | `hooks/useJobs`, `components/jobs`, `components/scout` |
+| `FindPage.tsx` | `/find`, `/find/results`, `/find/history`, `/find/boards`, `/find/claude` | Find (spec 049): Today on top, then Bots (your bots, "Claude searches for me", saved searches as bots), one Results list (filter by who found it), one History, Job boards (search bar + filters + results); Claude's Start / Rules | `components/find`, `components/scout`, `components/jobs`, `lib/find` |
+| `LegacyRedirect.tsx` | `/search…`, `/bots`, `/matches` | Old addresses → the right Find view, keeping query and `#section` (`lib/find` `newFindPath`) | `lib/find` |
+| `MePage.tsx`, `ResumesPage.tsx` | `/me`, `/me/resumes` | Me (spec 049): where each part about you lives (part F builds it out); Résumés: the résumé types editor, moved out of Claude Scout | `components/scout/ResumeTypes` |
 | `SavedPage.tsx` | `/saved` | Saved jobs + collections sidebar | `hooks/useSavedJobs`, `components/jobs` |
 | `TrackerPage.tsx` | `/tracker` | Kanban board wrapper | `components/tracker` |
-| `MatchesPage.tsx` | `/matches` | New-matches feed (saved searches) | `hooks/useSavedSearches` |
 | `AnalyticsPage.tsx` | `/analytics` | Personal stats + chart | `hooks/useAnalytics`, `components/analytics` |
 | `AiApplyPage.tsx` | `/ai-apply` | AI resume/cover letter (final phase) | `hooks/useAI`, `components/ai` |
 | `SettingsPage.tsx` | `/settings` | Data export + account delete; a link to Sites to skip (Claude) | `hooks/useProfile`, `lib/api` |
@@ -27,7 +28,7 @@ React Router **page components** (the app's screens), wired up in
 | `WelcomePage.tsx` | `/welcome` | The Welcome (spec 019): hello → résumé (read with no AI, then checked) → Job Catcher → optional extras → done; Skip on every step; `?step=` | `hooks/useOnboarding`, `components/onboarding/*` |
 | `ApplyRunPage.tsx` | `/apply/:runId` | One application with Claude (spec 022), live: steps, start line, Claude needs you, questions (one checklist, spec 030), résumé for this job, its cover letter (spec 031), pages with photos, your review, sent, problems Claude ran into. An Apply for me run (spec 045, `driver: "app"`) shows `AppRunView` instead | `hooks/useApply`, `components/apply/*` |
 
-| `BotsPage.tsx`, `BotEditPage.tsx`, `BotRunPage.tsx` | `/bots`, `/bots/new`, `/bots/:botId/edit`, `/bots/runs/:runId` | Job Bots (spec 046 E): mission control + Today + summary settings; new/edit bot; one run's Live / Results / Filtered out tabs | `hooks/useBots`, `components/bots/*` |
+| `BotEditPage.tsx`, `BotRunPage.tsx` | `/bots/new` (`?search=` from a saved search), `/bots/:botId/edit`, `/bots/runs/:runId` | Job Bots (spec 046 E; the bots list is on Find since 049): new/edit bot; one run's Live / Results / Filtered out tabs | `hooks/useBots`, `components/bots/*` |
 
 **How this folder connects:** pages compose `components/*` for UI, call
 `hooks/*` (TanStack Query) for data → which hit `lib/api.ts` → FastAPI `/v1`.

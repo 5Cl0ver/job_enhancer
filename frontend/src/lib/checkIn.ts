@@ -32,3 +32,11 @@ export function followUpsDue(
     .slice(0, limit)
     .map((x) => ({ job: x.job, label: x.next!.label }));
 }
+
+/** Today's one line about the bots (spec 049): "Your bots found 14 · 3 great". */
+export function findsLine(counts: { new: number; great: number } | undefined): string | null {
+  if (!counts || counts.new <= 0) return null;
+  return counts.great > 0
+    ? `Your bots found ${counts.new} · ${counts.great} great`
+    : `Your bots found ${counts.new}`;
+}

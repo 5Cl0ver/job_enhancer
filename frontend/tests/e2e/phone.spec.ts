@@ -20,15 +20,15 @@ test.describe("Phone layout", () => {
     await signIn(page);
   });
 
-  test("opens on My Jobs with a four-slot bottom bar", async ({ page }) => {
+  test("opens on My Jobs with a five-slot bottom bar", async ({ page }) => {
     await expect(page).toHaveURL(/\/jobs/);
     const bar = page.getByRole("navigation", { name: "Main" });
-    await expect(bar.locator("a, button")).toHaveText(["My Jobs", /Email/, "Find Jobs", "More"]);
+    await expect(bar.locator("a, button")).toHaveText(["My Jobs", /Inbox/, "Find", "Ask", "More"]);
   });
 
   test("Email updates is one tap from anywhere", async ({ page }) => {
     await page.goto("/settings");
-    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Email/ }).click();
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox/ }).click();
     await expect(page).toHaveURL(/\/email-updates/);
   });
 
