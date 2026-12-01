@@ -221,16 +221,20 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
     conflict = False
     abbrs: list[str] = []
     for part in reversed(_parts(raw)):
-        letters = re.sub(r"[^A-Za-z]", "", part)
         words = _clean(part)
         if not words:
             continue
         if words in t["worldwide"]:
             worldwide = True
             continue
-        key = words if _lookup(words) else _strip(words, t["fillers"])
+        # A state code that is also a filler word ("Maplecrest, OR",
+        # "Carmel, IN") is the state, not "or" / "in".
+        code = part.strip().isupper() and words.upper() in t["state_abbr"]
+        # Fillers out otherwise: "NY HQ" → "ny".
+        key = words if _lookup(words) or code else _strip(words, t["fillers"])
         if not key:
             continue
+        letters = re.sub(r"[^A-Za-z]", "", key)
         if key in t["worldwide"]:
             worldwide = True
         elif key in t["regions"]:

@@ -370,8 +370,8 @@ async def test_rows_only_sources_open_postings(db_session, sessions, test_user, 
     )
     assert "Microsoft 365" in copy.description
     assert run.stats["opened"] == 1
-    # "Director of IT" isn't one of the titles (checked before its level).
-    assert run.stats["dropped"] == {"title_off": 1}
+    # "Director of IT" is in the field ("IT"), but too senior for the type.
+    assert run.stats["dropped"] == {"too_senior": 1}
 
 
 @pytest.mark.asyncio

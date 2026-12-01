@@ -22,7 +22,14 @@ from app.models.bots import (
     ScoutDrop,
 )
 from app.models.resume_track import ResumeTrack
-from app.models.scout import DRIVER_BOT, RUN_RUNNING, SKIPPED, ScoutFinding, ScoutRun
+from app.models.scout import (
+    DRIVER_BOT,
+    RUN_RUNNING,
+    SKIPPED,
+    ScoutCapture,
+    ScoutFinding,
+    ScoutRun,
+)
 from app.schemas.bots import (
     BotCreate,
     BotOut,
@@ -416,8 +423,14 @@ async def continue_site(db: AsyncSession, user_id: uuid.UUID, site: str):
 # --------------------------------------------------------------------------- #
 # Rules, one tap at a time (046 E)
 # --------------------------------------------------------------------------- #
-def _need(value: float | None) -> float:
-    if value is None:
+def _need(value: float | None, text: str | None = None) -> float:
+    """The amount; a skip offer's Yes sends it as the value ("15")."""
+    if value is None and text:
+        try:
+            value = float(text)
+        except ValueError:
+            value = None
+    if value is None or value != value or value < 0:
         raise ValueError("Give an amount")
     return float(value)
 
@@ -457,7 +470,7 @@ async def change_rule(
                 fine=kind == "allow_level_word",
             )
         elif kind == "min_pay":
-            amount = _need(data.amount)
+            amount = _need(data.amount, data.value)
             bot.min_pay = (
                 {
                     "currency": "USD",
@@ -470,7 +483,7 @@ async def change_rule(
             )
         elif kind == "radius":
             top = config.MAX_RADIUS[bot.radius_unit or "mi"]
-            bot.radius = config.clamp(_need(data.amount), 1, top, 25)
+            bot.radius = config.clamp(_need(data.amount, data.value), 1, top, 25)
         elif kind == "remote":
             if data.value not in ("any", "only", "no"):
                 raise ValueError("Remote must be any, only or no")
@@ -505,8 +518,20 @@ async def offers(
     bot = await get_bot(db, user_id, bot_id)
     rows = (
         await db.execute(
-            select(ScoutFinding.skip_reason, ScoutFinding.title, ScoutFinding.company)
+            select(
+                ScoutFinding.skip_reason,
+                ScoutFinding.title,
+                ScoutFinding.company,
+                ScoutCapture.salary_min,
+                ScoutCapture.salary_max,
+                ScoutCapture.salary_period,
+            )
             .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
+            .outerjoin(
+                ScoutCapture,
+                (ScoutCapture.run_id == ScoutFinding.run_id)
+                & (ScoutCapture.url_key == ScoutFinding.url_key),
+            )
             .where(
                 ScoutRun.bot_id == bot.id,
                 ScoutFinding.user_id == user_id,
@@ -524,15 +549,37 @@ async def offers(
     excluded = r["exclude"] + list(
         ((track.skip_rules if track else None) or {}).get("exclude") or []
     )
+    floor = dict(bot.min_pay or {})
+    period = str(floor.get("period") or "year")
+    try:
+        amount = float(floor.get("amount") or 0) or None
+    except (TypeError, ValueError):
+        amount = None
+    settings = learn.Settings(
+        radius=bot.radius,
+        radius_unit=bot.radius_unit or "mi",
+        min_pay=amount,
+        pay_period=period,
+        currency=str(floor.get("currency") or "USD"),
+        too_senior=tuple(
+            rules_mod.level_words(track.level_words if track else None)["too_senior"]
+        ),
+    )
     return learn.offers(
         [
-            learn.Skip(reason, title or "", company or "")
-            for reason, title, company in rows
+            learn.Skip(
+                reason,
+                title or "",
+                company or "",
+                learn.in_period(top or low, per, period),
+            )
+            for reason, title, company, low, top, per in rows
         ],
         own_titles=own,
         excluded=excluded,
         skipped_companies=r["skip_companies"],
         dismissed=r["dismissed"],
+        settings=settings,
     )
 
 

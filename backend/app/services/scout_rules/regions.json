@@ -151,7 +151,7 @@
     }
   },
   "cities": {
-    "new york": ["US", "NY"], "nyc": ["US", "NY"], "brooklyn": ["US", "NY"], "los angeles": ["US", "CA"], "chicago": ["US", "IL"],
+    "new york": ["US", "NY"], "new york city": ["US", "NY"], "nyc": ["US", "NY"], "brooklyn": ["US", "NY"], "los angeles": ["US", "CA"], "chicago": ["US", "IL"],
     "houston": ["US", "TX"], "phoenix": ["US", "AZ"], "philadelphia": ["US", "PA"], "san antonio": ["US", "TX"],
     "san diego": ["US", "CA"], "dallas": ["US", "TX"], "austin": ["US", "TX"], "san jose": ["US", "CA"],
     "san francisco": ["US", "CA"], "seattle": ["US", "WA"], "denver": ["US", "CO"], "boston": ["US", "MA"],
@@ -204,5 +204,5 @@
     "remote": ["remote", "remotely", "fully remote", "100 remote", "work from home", "wfh", "home based", "telework", "teletravail", "teletrabajo", "remoto", "en remoto", "100 homeoffice", "full remote", "distanciel", "a distance", "work from anywhere"],
     "onsite": ["on site", "onsite", "in office", "office based", "in person", "vor ort", "prasenz", "presencial", "sur site", "en presentiel", "presentiel"]
   },
-  "fillers": ["in", "based in", "hiring in", "work in", "located in", "within", "job", "jobs", "location", "locations", "multiple locations", "area", "greater", "metro", "metropolitan", "region", "only", "en", "a", "de", "the", "or", "and", "remote in", "position", "role"]
+  "fillers": ["in", "based in", "hiring in", "work in", "located in", "within", "job", "jobs", "location", "locations", "multiple locations", "area", "greater", "metro", "metropolitan", "region", "only", "en", "a", "de", "the", "or", "and", "remote in", "position", "role", "hq", "headquarters", "head office", "office", "offices", "campus"]
 }

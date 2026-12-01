@@ -155,7 +155,7 @@ async def rows(
     tally = engine._tally()
     gone: list[dict] = []
     staying = await engine.judge_rows(
-        db, ctx, [it for _, it in items], tally, feed=False, dropped=gone
+        db, ctx, [it for _, it in items], tally, dropped=gone
     )
     index = [i for i, _ in items]
     opened = int((order.counts or {}).get("opened", 0))
