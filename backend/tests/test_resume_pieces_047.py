@@ -574,20 +574,25 @@ class TestApi:
         await db_session.refresh(theirs)
         assert theirs.text != "Mine now"
 
-    async def test_a_new_master_is_stale_until_read(
+    async def test_a_new_master_is_read_on_the_next_look(
         self, client, db_session, test_user
     ):
+        """Spec 050 B: no stale pieces waiting for a button press."""
         old = await _master(db_session, test_user, NEW_LAYOUT)
         await _get(client)
         old.is_master = False
         await db_session.commit()
-        await _master(db_session, test_user, OLD_LAYOUT, name="new.pdf")
+        # Already read after its upload (else follow_master reads it in).
+        await _master(
+            db_session,
+            test_user,
+            OLD_LAYOUT,
+            name="new.pdf",
+            history={"work": [], "education": []},
+        )
         body = await _get(client)
-        assert body["stale"] is True
-        res = await client.post("/v1/resume-pieces/import")
-        assert res.status_code == 200
-        assert res.json()["stale"] is False
-        assert res.json()["pieces"][0]["text"].startswith("# Casey Morrow")
+        assert body["stale"] is False
+        assert body["pieces"][0]["text"].startswith("# Casey Morrow")
 
     async def test_set_aside_pieces_wait_for_remove(
         self, client, db_session, test_user

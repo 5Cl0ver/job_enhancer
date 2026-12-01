@@ -18,7 +18,14 @@ class ResumeSchema(BaseModel):
     is_master: bool = False
     # Set on a résumé made for one job: the document it's rendered from.
     document_id: uuid.UUID | None = None
+    # Uploaded on one job's page for that job (spec 042).
+    uploaded_for_job: bool = False
     created_at: datetime
+    # Answers to a change (spec 050 B), never stored: the upload was a file
+    # the user already had (that one is returned), and the main résumé is a
+    # different one they picked, so ask before moving it.
+    already_had: bool = False
+    ask_master: bool = False
 
     model_config = {"from_attributes": True}
 

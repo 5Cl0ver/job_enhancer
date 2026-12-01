@@ -5,6 +5,7 @@ GET reads the master into pieces the first time; POST /import reads it again
 take new text.
 """
 
+import logging
 import uuid
 from dataclasses import asdict
 
@@ -22,9 +23,11 @@ from app.schemas.resume_block import (
     ResumePiecePatch,
     ResumePiecesOut,
 )
-from app.services import master_profile
+from app.services import master_profile, resume_choice
 from app.services import resume_blocks as svc
 from app.services.bots import rescore
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -45,16 +48,34 @@ async def list_pieces(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumePiecesOut:
-    """The pieces in résumé order. None yet and a master to read: read it now."""
-    master = await master_profile.master_resume(db, user.id)
-    blocks = await svc.list_blocks(db, user.id)
-    if not blocks and master is not None:
+    """The pieces in résumé order. None yet and a master to read, or a new
+    master since they were read (spec 050 B): read it now, edits kept. A new
+    master still being read after its upload is left to ``follow_master``;
+    a reading that fails shows the old pieces, marked stale."""
+    uid = user.id  # a rollback below expires the user
+    master = await master_profile.master_resume(db, uid)
+    blocks = await svc.list_blocks(db, uid)
+    if master is None:
+        return _out(master, blocks)
+    first = not blocks
+    if first or (
+        _out(master, blocks).stale and not resume_choice.still_reading(master)
+    ):
         try:
-            await svc.import_master(db, user.id, master)
+            await svc.import_master(db, uid, master)
+            await db.commit()
         except svc.NoMaster:
-            return _out(master, [])
-        await db.commit()
-        blocks = await svc.list_blocks(db, user.id)
+            return _out(master, blocks)
+        except Exception as exc:  # noqa: BLE001 — the old pieces, never a 500
+            await db.rollback()
+            logger.warning(
+                "reading the main résumé into pieces failed user=%s (%s)",
+                uid,
+                type(exc).__name__,
+            )
+            master = await master_profile.master_resume(db, uid)
+            return _out(master, await svc.list_blocks(db, uid))
+        blocks = await svc.list_blocks(db, uid)
     return _out(master, blocks)
 
 

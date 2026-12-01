@@ -53,6 +53,7 @@ async def test_upload_for_a_resume_type_keeps_the_main_resume(client: AsyncClien
     the one match scores and autofill use — as it was. The first upload is
     always the main one."""
     pdf = ("r.pdf", b"%PDF-1.4 fake", "application/pdf")
+    other = ("s.pdf", b"%PDF-1.4 other", "application/pdf")
     with patch(
         "app.api.v1.ai.resume_parser.parse_resume",
         new=AsyncMock(return_value="Python, SQL"),
@@ -61,7 +62,7 @@ async def test_upload_for_a_resume_type_keeps_the_main_resume(client: AsyncClien
             "/v1/ai/resumes", params={"make_active": "false"}, files={"file": pdf}
         )
         second = await client.post(
-            "/v1/ai/resumes", params={"make_active": "false"}, files={"file": pdf}
+            "/v1/ai/resumes", params={"make_active": "false"}, files={"file": other}
         )
     assert first.json()["is_active"] is True
     assert second.json()["is_active"] is False

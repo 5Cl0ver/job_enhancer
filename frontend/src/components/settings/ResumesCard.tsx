@@ -1,45 +1,105 @@
-import { useState } from "react";
-import { Crown, FileText, Loader2, Pencil, Trash2 } from "lucide-react";
+import { useRef, useState } from "react";
+import { Crown, FileText, Loader2, Pencil, Replace, Send, Trash2 } from "lucide-react";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { ResumeUpload } from "@/components/ai/ResumeUpload";
+import { RESUME_ACCEPT, ResumeUpload, useResumeUploader } from "@/components/ai/ResumeUpload";
+import { errorText } from "@/components/scout/errorText";
 import { type ResumeRecord, useResumes } from "@/hooks/useAI";
-import { useDeleteFact, useDeleteResume, useEditFact, useFacts, useSetMasterResume } from "@/hooks/useApply";
+import {
+  useDeleteFact,
+  useDeleteResume,
+  useEditFact,
+  useFacts,
+  useMakeUsualResume,
+  useSetMasterResume,
+} from "@/hooks/useApply";
 import { resumeFile, useFileViewer, type ViewFile } from "@/components/common/FileViewer";
+import { deletePlan, mainResume, sentResume, splitRoles } from "@/lib/resumeChoice";
 
-function ResumeRow({ r, master, onView }: { r: ResumeRecord; master: boolean; onView: (f: ViewFile) => void }) {
+const badge = "shrink-0 rounded px-1.5 text-xs";
+
+function ResumeRow({
+  r,
+  all,
+  onView,
+}: {
+  r: ResumeRecord;
+  all: ResumeRecord[];
+  onView: (f: ViewFile) => void;
+}) {
   const setMaster = useSetMasterResume();
+  const makeUsual = useMakeUsualResume();
   const del = useDeleteResume();
   const made = !!r.document_id;
+  const split = splitRoles(all);
+  const isMain = !made && mainResume(all)?.id === r.id;
+  const isSent = !made && sentResume(all)?.id === r.id;
+  const plan = deletePlan(all, r);
+  const busy = setMaster.isPending || makeUsual.isPending || del.isPending;
+
+  const makeMain = () => {
+    // Main and sent the same résumé: both move together (the server's rule).
+    if (split) {
+      setMaster.mutate(r.id, {
+        onSuccess: () => toast.success(`${r.filename} is your main résumé`),
+        onError: (e) => toast.error(errorText(e, "Couldn't change your main résumé")),
+      });
+    } else {
+      makeUsual.mutate(r.id, {
+        onSuccess: () => toast.success(`${r.filename} is your main résumé`),
+        onError: (e) => toast.error(errorText(e, "Couldn't change your main résumé")),
+      });
+    }
+  };
+  const send = () =>
+    makeUsual.mutate(r.id, {
+      onSuccess: () => toast.success(`${r.filename} is sent with applications`),
+      onError: (e) => toast.error(errorText(e, "Couldn't change that")),
+    });
+  const remove = () => {
+    if (!window.confirm(plan.text)) return;
+    del.mutate(r.id, {
+      onSuccess: () => toast.success(`Deleted ${r.filename}`),
+      onError: (e) => toast.error(errorText(e, "Couldn't delete it")),
+    });
+  };
+
   return (
     <li className="flex flex-col gap-2 py-2 sm:flex-row sm:items-center sm:justify-between">
       <button
         type="button"
-        className="flex min-w-0 items-center gap-1.5 text-left text-sm hover:underline"
+        className="flex min-h-11 min-w-0 items-center gap-1.5 text-left text-sm hover:underline md:min-h-0"
+        title={`Open ${r.filename}`}
         onClick={() => onView(resumeFile(r.id, r.filename))}
       >
         <FileText className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
         <span className="truncate">{r.filename}</span>
-        {master && <span className="shrink-0 rounded bg-primary/10 px-1.5 text-xs text-primary">Master</span>}
-        {r.is_active && <span className="shrink-0 rounded bg-muted px-1.5 text-xs">Usual</span>}
+        {isMain && <span className={`${badge} bg-primary/10 text-primary`}>Main résumé</span>}
+        {split && isSent && <span className={`${badge} bg-muted`}>Sent with applications</span>}
       </button>
-      <span className="flex shrink-0 gap-1">
-        {!made && !master && (
-          <Button size="sm" variant="ghost" className="gap-1" disabled={setMaster.isPending} onClick={() => setMaster.mutate(r.id)}>
-            <Crown className="h-3.5 w-3.5" aria-hidden /> Make master
+      <span className="flex shrink-0 flex-wrap gap-1">
+        {!made && !isMain && (
+          <Button size="sm" variant="ghost" className="h-11 gap-1 md:h-8" disabled={busy} onClick={makeMain}>
+            <Crown className="h-3.5 w-3.5" aria-hidden /> Make main
           </Button>
         )}
-        {!r.is_active && !r.is_master && (
+        {!made && split && !isSent && (
+          <Button size="sm" variant="ghost" className="h-11 gap-1 md:h-8" disabled={busy} onClick={send}>
+            <Send className="h-3.5 w-3.5" aria-hidden /> Send this one
+          </Button>
+        )}
+        {plan.blocked ? (
+          <ReplaceButton r={r} />
+        ) : (
           <Button
             size="icon"
             variant="ghost"
-            className="text-destructive hover:text-destructive"
-            disabled={del.isPending}
+            className="h-11 w-11 text-destructive hover:text-destructive md:h-8 md:w-8"
+            disabled={busy}
             aria-label={`Delete ${r.filename}`}
-            onClick={() => {
-              if (window.confirm(`Delete ${r.filename}? Jobs that used it go back to your usual résumé.`)) del.mutate(r.id);
-            }}
+            onClick={remove}
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden />
           </Button>
@@ -49,31 +109,81 @@ function ResumeRow({ r, master, onView }: { r: ResumeRecord; master: boolean; on
   );
 }
 
+/** The only résumé can't just go: pick a new file, then the old one is deleted. */
+function ReplaceButton({ r }: { r: ResumeRecord }) {
+  const input = useRef<HTMLInputElement>(null);
+  const del = useDeleteResume();
+  const { handleFile, pending } = useResumeUploader((added) => {
+    if (added.id === r.id) return; // the same file: nothing to replace
+    del.mutate(r.id, {
+      onSuccess: () => toast.success(`Replaced ${r.filename}`),
+      onError: (e) => toast.error(errorText(e, `Couldn't delete ${r.filename}`)),
+    });
+  });
+  return (
+    <>
+      <Button
+        size="sm"
+        variant="ghost"
+        className="h-11 gap-1 md:h-8"
+        disabled={pending || del.isPending}
+        aria-label={`Replace ${r.filename}`}
+        title="Your only résumé: upload a new one to replace it"
+        onClick={() => input.current?.click()}
+      >
+        {pending || del.isPending ? (
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+        ) : (
+          <Replace className="h-3.5 w-3.5" aria-hidden />
+        )}
+        Replace
+      </Button>
+      <input
+        ref={input}
+        type="file"
+        accept={RESUME_ACCEPT}
+        className="hidden"
+        data-testid={`replace-${r.id}`}
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) handleFile(f);
+        }}
+      />
+    </>
+  );
+}
+
 /**
- * Settings › Résumés (spec 022): the master résumé (the big "everything I've
- * done" one Claude tailors from), your others, and the ones Claude made for a
- * job, which can be deleted.
+ * Me › Résumés (spec 022, 050 B): your main résumé (the full one titles,
+ * scores, pieces and Claude read; also the one sent with applications unless
+ * you split them), your others, and the ones Claude made for a job. Every one
+ * opens to look at; any can be deleted (the next one takes over).
  */
 export function ResumesCard() {
   const { data: resumes = [] } = useResumes({ withMade: true });
   const own = resumes.filter((r) => !r.document_id);
   const made = resumes.filter((r) => r.document_id);
-  const masterId = (own.find((r) => r.is_master) ?? own.find((r) => r.is_active))?.id;
   const { view, viewer } = useFileViewer();
   return (
     <Card>
       <CardHeader>
         <CardTitle>Résumés</CardTitle>
         <CardDescription>
-          Your <strong>master</strong> résumé is the big one with everything you've done. Claude writes each
-          job's résumé from it. None picked? Your usual one is the master.
+          Your <strong>main résumé</strong> is the full one with everything you've done: titles, scores,
+          résumé pieces and Claude all read it. Open a résumé to look at it.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {splitRoles(resumes) && (
+          <p className="text-xs text-muted-foreground">
+            Job Catcher attaches the one marked “Sent with applications”, not your main résumé.
+          </p>
+        )}
         {own.length > 0 && (
           <ul className="divide-y">
             {own.map((r) => (
-              <ResumeRow key={r.id} r={r} master={r.id === masterId} onView={view} />
+              <ResumeRow key={r.id} r={r} all={resumes} onView={view} />
             ))}
           </ul>
         )}
@@ -83,7 +193,7 @@ export function ResumesCard() {
             <p className="text-sm font-medium">Made for a job</p>
             <ul className="divide-y">
               {made.map((r) => (
-                <ResumeRow key={r.id} r={r} master={false} onView={view} />
+                <ResumeRow key={r.id} r={r} all={resumes} onView={view} />
               ))}
             </ul>
           </div>
@@ -110,7 +220,18 @@ function FactRow({ id, question, answer }: { id: string; question: string; answe
             <Button
               size="sm"
               disabled={!text.trim() || edit.isPending}
-              onClick={() => edit.mutate({ id, answer: text.trim() }, { onSuccess: () => setEditing(false) })}
+              onClick={() =>
+                edit.mutate(
+                  { id, answer: text.trim() },
+                  {
+                    onSuccess: () => {
+                      setEditing(false);
+                      toast.success("Saved");
+                    },
+                    onError: (e) => toast.error(errorText(e, "Couldn't save it")),
+                  },
+                )
+              }
             >
               {edit.isPending && <Loader2 className="mr-1 h-3.5 w-3.5 animate-spin" aria-hidden />}
               Save
@@ -142,7 +263,11 @@ function FactRow({ id, question, answer }: { id: string; question: string; answe
               aria-label={`Delete: ${question}`}
               disabled={del.isPending}
               onClick={() => {
-                if (window.confirm("Forget this? Claude won't use it for later jobs.")) del.mutate(id);
+                if (!window.confirm("Forget this? Claude won't use it for later jobs.")) return;
+                del.mutate(id, {
+                  onSuccess: () => toast.success("Forgotten"),
+                  onError: (e) => toast.error(errorText(e, "Couldn't delete it")),
+                });
               }}
             >
               <Trash2 className="h-3.5 w-3.5" aria-hidden />

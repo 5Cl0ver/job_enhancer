@@ -233,10 +233,6 @@ async def test_master_resume_wins_and_made_for_a_job_can_go(
     text = await master_profile.profile_text(db_session, test_user)
     assert "text of big.pdf" in text and "usual.pdf" not in text
 
-    # Neither the usual nor the master can be deleted.
-    assert (await client.delete(f"/v1/ai/resumes/{big.id}")).status_code == 400
-    assert (await client.delete(f"/v1/ai/resumes/{usual.id}")).status_code == 400
-
     job_id = await _job(client)
     doc = GeneratedDocument(user_id=test_user.id, document_type="resume", content="x")
     db_session.add(doc)
@@ -255,6 +251,14 @@ async def test_master_resume_wins_and_made_for_a_job_can_go(
     await db_session.refresh(sj)
     assert sj.resume_id is None
     assert await db_session.scalar(select(Resume).where(Resume.id == made.id)) is None
+
+    # Spec 050 B: the master can go (the usual one is the master again); the
+    # only résumé left can't.
+    assert (await client.delete(f"/v1/ai/resumes/{big.id}")).status_code == 204
+    assert "text of usual.pdf" in await master_profile.profile_text(
+        db_session, test_user
+    )
+    assert (await client.delete(f"/v1/ai/resumes/{usual.id}")).status_code == 400
 
 
 @pytest.mark.asyncio
