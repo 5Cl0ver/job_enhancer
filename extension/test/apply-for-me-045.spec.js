@@ -493,10 +493,22 @@ describe("the background loop, for an app run", () => {
     const fixCalls = c.scripting.executeScript.mock.calls.filter(([o]) => o.args);
     expect(fixCalls).toHaveLength(1);
     expect(fixCalls[0][0].target).toEqual({ tabId: 7, frameIds: [3] });
-    expect(fixCalls[0][0].args[0]).toEqual({ q: "First name", k: 1, to: "Wren" });
+    // No `keep` from an older app: kept for next time, as before (045 C).
+    expect(fixCalls[0][0].args[0]).toEqual({ q: "First name", k: 1, to: "Wren", keep: true });
     expect(calls.filter(([m, p]) => m === "POST" && p.endsWith("/step-report"))).toHaveLength(1);
     // With fixes waiting, the step isn't filled all over again.
     expect(press).not.toHaveBeenCalled();
+  });
+
+  it("Save for next time off in the app: the fix goes in, and isn't kept (045 C)", async () => {
+    const fix = { id: "x3", step: "s1", q: "First name", k: 1, to: "Wren", keep: false };
+    const d = { fill: true, step: "s1", go_on: null, fixes: [fix], final_ok: false };
+    const { runner, c, list } = setup([d, d, d, null]);
+    await runner.keepFor({ ...list[0] });
+    await c.storage.session.set({ "je_app_drive:r9": { cur: reported("s1") } });
+    await runLoop(runner);
+    const fixCalls = c.scripting.executeScript.mock.calls.filter(([o]) => o.args);
+    expect(fixCalls[0][0].args[0]).toEqual({ q: "First name", k: 1, to: "Wren", keep: false });
   });
 
   it("a fix for another step waits; none goes in while the page shows something else", async () => {

@@ -20,7 +20,7 @@ export function WhatYouSent({ savedJobId }: { savedJobId: string }) {
     <section className="flex flex-col gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-4 sm:flex-row sm:items-center sm:justify-between">
       <p className="flex items-center gap-1.5 text-sm">
         <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
-        Sent with Claude on {when}
+        Sent {sent.driver === "app" ? "with Apply for me" : "with Claude"} on {when}
       </p>
       <Link to={`/apply/${sent.id}`} className="text-sm font-medium text-primary underline-offset-4 hover:underline">
         What you sent

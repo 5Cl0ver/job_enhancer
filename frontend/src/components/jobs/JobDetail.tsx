@@ -28,6 +28,9 @@ interface JobDetailProps {
   savedJob?: SavedJob | null;
   /** "Apply with Claude" (spec 022), in the actions row on phone and computer. */
   applyWithClaude?: React.ReactNode;
+  /** "Apply for me" (spec 045): in the actions row on a computer, in the
+   * phone's pinned bar (`compact`) on a phone. */
+  applyForMe?: (compact: boolean) => React.ReactNode;
 }
 
 /** Descriptions longer than this start folded on a phone. */
@@ -73,6 +76,7 @@ export function JobDetail({
   stage,
   savedJob,
   applyWithClaude,
+  applyForMe,
 }: JobDetailProps) {
   const phone = useIsPhone();
   const aiOn = useAiWritingOn();
@@ -177,6 +181,7 @@ export function JobDetail({
               Save Job
             </Button>
           ))}
+        {!phone && applyForMe?.(false)}
         {applyWithClaude}
         {/* The app's own AI writing: hidden while it's off (the app works
             without it), never a button that fails (spec 039). */}
@@ -213,6 +218,7 @@ export function JobDetail({
         <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 border-t bg-background px-4 py-2">
           {stage}
           <ApplyButton job={job} className="min-w-0 flex-1" fromEmail={fromEmail} showApplied={false} />
+          {applyForMe?.(true)}
         </div>
       )}
     </div>

@@ -2,9 +2,12 @@
  * Apply with Claude (spec 022): what an application run looks like to the app,
  * its six steps, and the plain words for where it is.
  */
+import { appNeedsYou, appStatusLine } from "@/lib/applyForMe";
 
 export type ApplyStatus =
   | "waiting"
+  /** Apply for me (spec 045): the files wait for the user's OK. */
+  | "prepare"
   | "reading"
   | "questions"
   | "writing"
@@ -12,6 +15,8 @@ export type ApplyStatus =
   | "filling"
   | "needs_you"
   | "review"
+  /** Apply for me: the last step, before the site's Submit. */
+  | "final_check"
   | "submitting"
   | "sent"
   | "not_sent"
@@ -95,6 +100,8 @@ export interface ApplyPage {
   last: boolean;
   /** What happened to the résumé on this page (spec 026). */
   resume?: "attached" | "unverified" | "no_box" | "no_file" | "failed";
+  /** Apply for me (spec 045): the sheet step this page is. */
+  step?: string;
 }
 
 export interface ApplyHelp {
@@ -219,6 +226,64 @@ export interface ApplyRunShort {
   /** The step the owner is asked to look over, and its name. */
   paused_step?: string | null;
   paused_title?: string | null;
+  /** Who moves it on (spec 045): Claude, or the app (Apply for me). */
+  driver?: "claude" | "app";
+  /** Apply for me only: the files to OK, the boxes that need the user, the
+   * final check, and whether the user OK'd it. */
+  files?: RunFiles | null;
+  needs?: NeedItem[];
+  checklist?: CheckItem[] | null;
+  final_ok?: boolean;
+}
+
+// --- Apply for me (spec 045) -----------------------------------------------
+
+/** Where a file came from: the job, its résumé type, the master résumé, or
+ * the user's pick at the OK. */
+export type FileFrom = "job" | "type" | "master" | "you";
+
+export interface RunFile {
+  id: string;
+  filename: string;
+  from?: FileFrom;
+}
+
+export interface RunFiles {
+  resume: RunFile | null;
+  letter: RunFile | null;
+  no_letter: boolean;
+  ok_at: string | null;
+}
+
+/** A required box Job Catcher couldn't fill, with the site's own choices. */
+export interface NeedItem {
+  step: string;
+  q: string;
+  k: number;
+  options?: string[];
+  /** The site also takes typed words. */
+  free?: boolean;
+}
+
+export type CheckKey = "files" | "required" | "names" | "sensitive" | "checks";
+
+export interface CheckBox {
+  step: string;
+  title?: string | null;
+  q: string;
+  a: string;
+  /** Names: what the box should hold. */
+  want?: string;
+}
+
+/** One line of the final check. */
+export interface CheckItem {
+  key: CheckKey;
+  label: string;
+  ok: boolean;
+  detail?: string | null;
+  boxes?: CheckBox[];
+  fixes?: { step: string | null; q: string; a: string | null }[];
 }
 
 export interface ApplyRun extends ApplyRunShort {
@@ -265,6 +330,9 @@ export type RowTag = "changed" | "agreement" | "only_you" | "guess" | "empty" | 
 export interface SheetRow {
   q: string;
   a: string;
+  /** Apply for me (spec 045): where Job Catcher's value came from. */
+  from?: "profile" | "saved" | "taught" | "you" | "resume";
+  required?: boolean;
   tag?: RowTag | null;
   by?: "job_catcher";
   claude?: boolean;
@@ -332,6 +400,8 @@ export interface RunFix {
   why?: string | null;
   /** The owner made it themselves ("I did it myself"). */
   by_you?: boolean;
+  /** Apply for me: "Save for next time" was off. */
+  keep?: boolean;
   /** Claude said done, but the page still showed the old answer (spec 040). */
   doubted?: string | null;
 }
@@ -509,6 +579,7 @@ export function carryOnLine(run: Pick<ApplyRunShort, "id" | "job">): string {
 
 const OPEN: ApplyStatus[] = [
   "waiting",
+  "prepare",
   "reading",
   "questions",
   "writing",
@@ -516,6 +587,7 @@ const OPEN: ApplyStatus[] = [
   "filling",
   "needs_you",
   "review",
+  "final_check",
   "submitting",
 ];
 
@@ -536,6 +608,7 @@ export const STEPS: { key: StepKey; label: string }[] = [
 export function currentStep(run: ApplyRun): StepKey {
   switch (run.status) {
     case "waiting":
+    case "prepare":
     case "reading":
       return "start";
     case "questions":
@@ -549,6 +622,7 @@ export function currentStep(run: ApplyRun): StepKey {
       // Help asked before the résumé is still about getting started.
       return run.resume_id || run.pages.length ? "application" : "start";
     case "review":
+    case "final_check":
     case "submitting":
       return "review";
     case "sent":
@@ -569,9 +643,12 @@ export function stepIndex(step: StepKey): number {
 
 /** One line: where the run is, in plain words. */
 export function statusLine(run: ApplyRunShort): string {
+  if (run.driver === "app") return appStatusLine(run);
   switch (run.status) {
     case "waiting":
       return "Waiting for Claude…";
+    case "prepare":
+      return "Your files are ready to look over";
     case "reading":
       return "Claude is reading the job…";
     case "questions":
@@ -590,6 +667,8 @@ export function statusLine(run: ApplyRunShort): string {
       return run.help?.done_at ? "Claude is picking it up…" : "Claude needs you";
     case "review":
       return run.review?.decision ? "Claude is acting on your answer…" : "Ready for your review";
+    case "final_check":
+      return "Last step: look it over";
     case "submitting":
       return run.ask_if_sent ? "Did it go through?" : "Claude is pressing Submit…";
     case "sent":
@@ -603,6 +682,7 @@ export function statusLine(run: ApplyRunShort): string {
 
 /** Is the run waiting for the user right now (the top banner)? */
 export function needsYou(run: ApplyRunShort): boolean {
+  if (run.driver === "app") return appNeedsYou(run);
   if (run.ask_if_sent) return true;
   if (run.status === "questions") return run.questions_open > 0;
   if (run.status === "resume_review") return !run.resume_check?.decision;
@@ -616,6 +696,7 @@ export function needsYou(run: ApplyRunShort): boolean {
 /** The banner's words: "Claude has 4 questions for you: IT Engineer at Acme". */
 export function bannerLine(run: ApplyRunShort): string {
   const job = [run.job.title, run.job.company].filter(Boolean).join(" at ");
+  if (run.driver === "app") return `${appStatusLine(run)}: ${job}`;
   if (run.status === "questions") return `${statusLine(run)}: ${job}`;
   if (run.status === "needs_you") return `Claude needs you: ${run.help?.what ?? job}`;
   if (run.status === "resume_review") return `Look over your résumé: ${job}`;
