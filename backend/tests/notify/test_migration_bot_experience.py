@@ -10,7 +10,7 @@ import pytest
 
 from tests.test_migration_email_sync import _alembic, _ok
 
-PREV, HEAD = "b3d5e7f9a1c4", "c5e7a9b1d3f6"
+PREV, HEAD = "b3d4e5f6a7c9", "c5e7a9b1d3f6"
 USER = "a" * 32
 
 _OLD = f"""

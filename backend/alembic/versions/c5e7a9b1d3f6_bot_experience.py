@@ -1,7 +1,7 @@
 """Job bots experience + morning summary (spec 046 E)
 
 Revision ID: c5e7a9b1d3f6
-Revises: b3d5e7f9a1c4
+Revises: b3d4e5f6a7c9
 Create Date: 2026-11-30
 
 - bots.rules: rules the user added from the Filtered-out bin or a skip
@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "c5e7a9b1d3f6"
-down_revision = "b3d5e7f9a1c4"
+down_revision = "b3d4e5f6a7c9"
 branch_labels = None
 depends_on = None
 
