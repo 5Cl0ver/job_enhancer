@@ -187,6 +187,7 @@ def fold_term(term: str) -> str:
     return " ".join(term.lower().split())
 
 
+@cache
 def release() -> str:
     return str(_read(OCCUPATIONS_FILE).get("release") or "")
 

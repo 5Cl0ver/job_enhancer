@@ -9,7 +9,7 @@ network, no AI.
 """
 
 import uuid
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
@@ -239,6 +239,31 @@ async def test_about_me_from_the_database(db_session, test_user):
 
 
 @pytest.mark.asyncio
+async def test_about_me_is_kept_per_run_until_the_resume_changes(db_session, test_user):
+    resume = Resume(
+        id=uuid.uuid4(),
+        user_id=test_user.id,
+        filename="dana.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=10,
+        extracted_text=fp.NURSE_TEXT,
+        is_active=True,
+        is_master=True,
+        parsed_history={"work": fp.NURSE_WORK},
+    )
+    db_session.add(resume)
+    await db_session.commit()
+    run = uuid.uuid4()
+    first = await about_me.about_me(db_session, test_user.id, cache_key=run)
+    assert await about_me.about_me(db_session, test_user.id, cache_key=run) is first
+    resume.parsed_history = {"work": fp.WELDER_WORK}
+    resume.parsed_history_at = datetime(2026, 12, 1, tzinfo=UTC)
+    await db_session.commit()
+    again = await about_me.about_me(db_session, test_user.id, cache_key=run)
+    assert again is not first and again.past_titles[0].title == "MIG Welder"
+
+
+@pytest.mark.asyncio
 async def test_about_me_with_nothing_yet(db_session, test_user):
     me = await about_me.about_me(db_session, test_user.id)
     assert me.resume_text is None and me.past_titles == () and me.skills == ()
@@ -328,16 +353,68 @@ def test_a_welders_posting_gets_real_skill_evidence():
         have=welder.skills,
     )
     assert good.total >= 7
-    # A nurse's résumé on the welding job: skills compared, and low.
+    # A nurse's résumé on the welding job: the field's words alone are no
+    # evidence against (only tech, key or own skills are): neutral, no cap.
     nurse = fp.about("nurse")
-    poor = score(
+    neutral = score(
         posting("Welder", fp.WELDER_POSTING),
         criteria(["Welder"]),
         nurse.resume_text,
         have=nurse.skills,
     )
+    assert neutral.parts["skills"].earned == 0.5 * neutral.parts["skills"].weight
+    # With key skills it can compare, low skills keep it under the bar.
+    keyed = Criteria.from_scout(
+        {
+            "country": "US",
+            "track": {"titles": ["Welder"], "skills": ["Epic", "Telemetry"]},
+        },
+        country="US",
+    )
+    poor = score(
+        posting("Welder", fp.WELDER_POSTING),
+        keyed,
+        nurse.resume_text,
+        have=nurse.skills,
+    )
     assert poor.parts["skills"].earned < 0.2 * poor.parts["skills"].weight
     assert poor.total < 6
+
+
+NURSE_SHORT = "Registered Nurse, Example Hospital, 2019 - present."
+NURSE_ES = (
+    "Enfermera registrada en Hospital Ejemplo desde 2019: administración de "
+    "medicamentos, cuidado de heridas, educación del paciente."
+)
+WELDER_SHORT = "Welder at Example Fabrication since 2018."
+
+
+@pytest.mark.parametrize(
+    ("title", "text", "resume", "have", "names"),
+    [
+        ("Registered Nurse", fp.NURSE_POSTING, NURSE_ES, (), ["Registered Nurse"]),
+        ("Registered Nurse", fp.NURSE_POSTING, NURSE_SHORT, (), ["Registered Nurse"]),
+        ("Registered Nurse", fp.NURSE_POSTING, None, ("BLS", "Epic"), ["RN"]),
+        ("Welder", fp.WELDER_POSTING, WELDER_SHORT, (), ["Welder"]),
+    ],
+)
+def test_field_words_never_sink_a_good_title(title, text, resume, have, names):
+    """049 B review: a Spanish or short résumé, or no résumé with "Have it"
+    skills, that doesn't repeat the field's words still reaches the bar."""
+    s = score(posting(title, text), criteria(names), resume, have=have)
+    assert s.total >= 6, s
+    assert s.parts["skills"].earned >= 0.5 * s.parts["skills"].weight
+
+
+def test_field_words_raise_the_share_when_covered():
+    # Only tech/own words compared (1 of 2), field words all covered: raised.
+    text = fp.NURSE_POSTING + " Experience with Salesforce."
+    s = score(
+        posting("Registered Nurse", text),
+        criteria(["Registered Nurse"]),
+        fp.NURSE_TEXT,
+    )
+    assert s.parts["skills"].earned > 0.5 * s.parts["skills"].weight
 
 
 def test_unknown_fields_fall_back_to_the_users_own_words():
@@ -398,6 +475,82 @@ def test_suggestions_never_offer_another_job_listed_under_related_work():
 
 def test_no_resume_no_suggestions():
     assert bot_titles.suggest(about_me.AboutMe()) == []
+
+
+LICENSED_CASES = [
+    # (past title, résumé, occupation prefixes never offered)
+    ("Registered Nurse", fp.NURSE_TEXT, ("29-1171", "29-1141.02", "29-1141.04")),
+    (
+        "Medical Assistant",
+        "Medical assistant: vital signs, injections, EKG, scheduling.",
+        ("29-2061", "29-1141"),
+    ),
+    (
+        "Certified Nursing Assistant",
+        "CNA: vital signs, activities of daily living, Hoyer lift.",
+        ("29-1141", "29-2043", "29-2061"),
+    ),
+    (
+        "Licensed Practical Nurse",
+        "LPN license. Medication administration, wound care, charting.",
+        ("29-1141", "29-2043"),
+    ),
+    ("EMT", "EMT-Basic: CPR, BLS, patient care, transport.", ("29-2043",)),
+    (
+        "Dental Assistant",
+        "Dental assistant: x-rays, sterilization, chairside assisting.",
+        ("29-1292",),
+    ),
+    (
+        "Pharmacy Technician",
+        "Pharmacy technician: prescription processing, compounding.",
+        ("29-2056",),
+    ),
+    (
+        "Teacher Aide",
+        "Teacher aide: small group instruction, behavior management.",
+        ("25-2", "25-3021"),
+    ),
+    (
+        "Forklift Operator",
+        "Forklift operator: pallet jack, reach truck, shipping and receiving.",
+        ("53-7021", "53-7041", "53-3032"),
+    ),
+]
+
+
+def _one_job(title: str, text: str) -> about_me.AboutMe:
+    return about_me.build(
+        resume=fp.FakeResume(text),
+        history={"work": [fp.job(title, "Example Co", (2020, 1), current=True)]},
+        profile=None,
+        today=fp.TODAY,
+    )
+
+
+@pytest.mark.parametrize(("title", "text", "never"), LICENSED_CASES)
+def test_no_licensed_work_the_resume_doesnt_show(title, text, never):
+    got = bot_titles.suggest(_one_job(title, text), limit=40)
+    assert got and got[0].title == title
+    for s in got[1:]:
+        named = lookup.occupations(s.title)[:1]
+        for code in (s.occupation or "", *named):
+            assert not code.startswith(never), (s, code)
+
+
+def test_licensed_work_is_offered_when_the_resume_shows_the_licence():
+    cna = _one_job("Certified Nursing Assistant", "CNA. Vital signs.")
+    with_lpn = _one_job("Certified Nursing Assistant", "CNA, now holds an LPN license.")
+    own: set[str] = set()
+    assert bot_titles.needs_licence("29-2061.00", cna, own)
+    assert not bot_titles.needs_licence("29-2061.00", with_lpn, own)
+    forklift = _one_job("Forklift Operator", "Forklift. NCCCO crane certification.")
+    assert not bot_titles.needs_licence("53-7021.00", forklift, own)
+    # Own past work counts, and so does its group (an RN's critical care
+    # nurses), but not advanced practice listed on its own.
+    assert not bot_titles.needs_licence("29-1141.03", cna, {"29-1141.00"})
+    assert bot_titles.needs_licence("29-1141.02", cna, {"29-1141.00"})
+    assert not bot_titles.needs_licence("43-4051.00", cna, own)  # no licence
 
 
 # --------------------------------------------------------------------------- #

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections import OrderedDict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date
@@ -255,13 +256,36 @@ async def _resume(
     return await master_profile.master_resume(db, user_id)
 
 
+# Answers kept for a caller's key (a bot run): one run reads About me on
+# every Job Catcher report, and its answer only changes with the résumé.
+_CACHE: OrderedDict[tuple, AboutMe] = OrderedDict()
+CACHE_SIZE = 64
+
+
 async def about_me(
-    db: AsyncSession, user_id: uuid.UUID, track: ResumeTrack | None = None
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    track: ResumeTrack | None = None,
+    *,
+    cache_key: object = None,
 ) -> AboutMe:
-    """What the app knows about the user (for a résumé type, its overrides)."""
+    """What the app knows about the user (for a résumé type, its overrides).
+    With ``cache_key`` (a run id), the answer is kept for that key and the
+    résumé it read, until the résumé is read again."""
     if track is not None and track.user_id != user_id:
         track = None  # never another user's type
     resume = await _resume(db, user_id, track)
+    key = None
+    if cache_key is not None:
+        key = (
+            cache_key,
+            user_id,
+            resume.id if resume is not None else None,
+            resume.parsed_history_at if resume is not None else None,
+        )
+        if (hit := _CACHE.get(key)) is not None:
+            _CACHE.move_to_end(key)
+            return hit
     history = resume.parsed_history if resume is not None else None
     if resume is not None and history is None and (resume.extracted_text or "").strip():
         # Not read yet: read now for this answer only (the reader stores it
@@ -271,6 +295,11 @@ async def about_me(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
     )
     have = skill_inventory.have(await skill_inventory.list_skills(db, user_id))
-    return build(
+    about = build(
         resume=resume, history=history, profile=profile, track=track, have=have
     )
+    if key is not None:
+        _CACHE[key] = about
+        while len(_CACHE) > CACHE_SIZE:
+            _CACHE.popitem(last=False)
+    return about

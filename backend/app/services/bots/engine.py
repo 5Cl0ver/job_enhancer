@@ -522,8 +522,9 @@ async def context(db: AsyncSession, run: ScoutRun) -> Ctx:
     # About me (spec 049 FR-001): the type's own résumé, else the master
     # (else the active one), and every skill the user shows — the résumé's
     # field words, "Have it" and key skills — so scores read what the user
-    # has, not only typed key skills.
-    about = await about_me.about_me(db, run.user_id, track)
+    # has, not only typed key skills. Kept per run: this runs on every Job
+    # Catcher report.
+    about = await about_me.about_me(db, run.user_id, track, cache_key=run.id)
     c = run.criteria or {}
     ctx = Ctx(
         run=run,
