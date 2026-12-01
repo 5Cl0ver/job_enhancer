@@ -4,15 +4,20 @@
  * and Getting started (019):
  *   • Getting started, until it's done (it includes "Make your first bot")
  *   • Waiting for your OK (requests from your AI)
- *   • New finds: the bots' top 3 with why they fit, Keep in one tap
+ *   • New finds: the bots' top 3 — tap one to see it all, then Keep or Skip
  *   • Needs you: an open Apply for me, a site check, emails to look at
  *   • Follow-ups due
  * Nothing at all when all is quiet.
+ *
+ * Spec 050: look before you act (every find opens in place), one count of
+ * found jobs (the same number and words as Needs you and the Results list it
+ * opens), and no link to the list you're already on.
  */
 import { useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { Check, ChevronRight } from "lucide-react";
+import { Link, useLocation } from "react-router-dom";
+import { Check, ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
+import { AiNote } from "@/components/bots/AiNote";
 import { ScoreRing } from "@/components/bots/BotBits";
 import { ConfirmTray, usePendingCount } from "@/components/ask/ConfirmTray";
 import { NeedsList } from "@/components/ask/NeedsList";
@@ -24,10 +29,17 @@ import { useToday } from "@/hooks/useBots";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { useProfile } from "@/hooks/useProfile";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
-import { useSaveFinding } from "@/hooks/useScout";
+import { usePassFinding, useSaveFinding } from "@/hooks/useScout";
 import { usePipelineStages } from "@/hooks/useTracker";
+import type { TodayJob } from "@/lib/bots";
 import { DEFAULT_FOLLOW_UP_DAYS, findsLine, followUpsDue } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
+import { cn } from "@/lib/utils";
+
+/** New finds already list the found jobs: Needs you doesn't repeat them. */
+const SHOWN_AS_FINDS = ["results"] as const;
+/** Where "See all" goes: Results' New, nothing narrowed (the count's list). */
+const RESULTS_NEW = `${FIND.results}?status=new`;
 
 function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -35,6 +47,122 @@ function Part({ title, children }: { title: string; children: React.ReactNode })
       <h3 className="text-sm font-semibold">{title}</h3>
       {children}
     </div>
+  );
+}
+
+function add(s: Set<string>, id: string) {
+  return new Set(s).add(id);
+}
+function drop(s: Set<string>, id: string) {
+  const n = new Set(s);
+  n.delete(id);
+  return n;
+}
+
+/** One find: tap it to read it all in place, then Keep or Skip. */
+function FindRow({
+  job,
+  kept,
+  busy,
+  onKeep,
+  onSkip,
+}: {
+  job: TodayJob;
+  kept: boolean;
+  busy: boolean;
+  onKeep: () => void;
+  onSkip: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const detailId = `today-find-${job.id}`;
+  const reasons = job.reasons?.length ? job.reasons : job.why.map((text) => ({ text, plus: true }));
+  return (
+    <li className="rounded-xl bg-muted/50">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 p-2.5">
+        <ScoreRing score={job.fit} size={40} />
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={detailId}
+          onClick={() => setOpen((o) => !o)}
+          className="flex min-h-11 min-w-0 flex-1 basis-40 items-center gap-2 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span className="min-w-0 flex-1">
+            <span className={cn("block text-sm font-medium", !open && "truncate")}>{job.title}</span>
+            <span className={cn("block text-xs text-muted-foreground", !open && "truncate")}>
+              {job.company}
+            </span>
+            {!open && job.why.length > 0 && (
+              <span className="line-clamp-2 text-xs text-emerald-700 dark:text-emerald-400">
+                + {job.why.join(" · ")}
+              </span>
+            )}
+          </span>
+          <ChevronDown
+            className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", open && "rotate-180")}
+            aria-hidden
+          />
+          <span className="sr-only">{open ? "Hide details" : "Show details"}</span>
+        </button>
+        {kept ? (
+          <span className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-emerald-700">
+            <Check className="h-4 w-4" aria-hidden /> Kept
+          </span>
+        ) : (
+          <div className="ml-auto flex shrink-0 gap-2">
+            <Button
+              size="sm"
+              variant="ghost"
+              className="min-h-11"
+              onClick={onSkip}
+              disabled={busy}
+              aria-label={`Skip ${job.title}`}
+            >
+              Skip
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              className="min-h-11"
+              onClick={onKeep}
+              disabled={busy}
+              aria-label={`Keep ${job.title}`}
+            >
+              {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+              Keep
+            </Button>
+          </div>
+        )}
+      </div>
+      {open && (
+        <div id={detailId} data-testid="find-detail" className="space-y-2 border-t px-3 pb-3 pt-2">
+          {job.location && <p className="text-xs text-muted-foreground">{job.location}</p>}
+          {reasons.length > 0 && (
+            <ul className="space-y-1 text-xs" aria-label="Why">
+              {reasons.map((r) => (
+                <li
+                  key={r.text}
+                  className={r.plus ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300"}
+                >
+                  {r.plus ? "+" : "−"} {r.text}
+                </li>
+              ))}
+            </ul>
+          )}
+          <AiNote note={job.ai_note} />
+          {job.url && (
+            <a
+              href={job.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline"
+            >
+              Open posting <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+            </a>
+          )}
+        </div>
+      )}
+    </li>
   );
 }
 
@@ -47,7 +175,11 @@ export function TodayCard() {
   const { data: stages = [] } = usePipelineStages();
   const { data: profile } = useProfile();
   const save = useSaveFinding();
+  const pass = usePassFinding();
+  const location = useLocation();
   const [kept, setKept] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState<Set<string>>(new Set());
+  const [skipped, setSkipped] = useState<Set<string>>(new Set());
 
   const followUps = useMemo(
     () =>
@@ -58,24 +190,63 @@ export function TodayCard() {
       ),
     [saved, stages, profile?.follow_up_days],
   );
-  const finds = today?.top.slice(0, 3) ?? [];
-  const needsCount = (needs?.items ?? []).filter((i) => i.kind !== "confirm").length;
+  const finds = (today?.top ?? []).filter((j) => !skipped.has(j.id)).slice(0, 3);
+  const hasFinds = finds.length > 0;
+  const hide = hasFinds ? SHOWN_AS_FINDS : [];
+  const needsCount = (needs?.items ?? []).filter(
+    (i) => i.kind !== "confirm" && !(hide as readonly string[]).includes(i.kind),
+  ).length;
   const starting = gettingStartedOpen(onboarding);
-  if (!starting && finds.length === 0 && needsCount === 0 && pending === 0 && followUps.length === 0)
+  if (!starting && !hasFinds && needsCount === 0 && pending === 0 && followUps.length === 0)
     return null;
 
-  const keep = (id: string) =>
+  const keep = (id: string) => {
+    setBusy((s) => add(s, id));
     save.mutate(
       { findingId: id },
       {
-        onSuccess: () => {
-          setKept((s) => new Set(s).add(id));
-          toast.success("Kept — it's in My Jobs");
+        onSuccess: (r) => {
+          setKept((s) => add(s, id));
+          toast.success(r?.already ? "Already in My Jobs" : "Kept — it's in My Jobs");
         },
         onError: (e) => toast.error(errorText(e, "Couldn't keep it")),
+        onSettled: () => setBusy((s) => drop(s, id)),
       },
     );
+  };
+  const skip = (id: string) => {
+    setBusy((s) => add(s, id));
+    pass.mutate(
+      { id },
+      {
+        onSuccess: () => {
+          setSkipped((s) => add(s, id));
+          toast("Skipped", {
+            action: {
+              label: "Undo",
+              onClick: () =>
+                pass.mutate(
+                  { id, undo: true },
+                  {
+                    onSuccess: () => setSkipped((s) => drop(s, id)),
+                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
+                  },
+                ),
+            },
+          });
+        },
+        onError: (e) => toast.error(errorText(e, "Couldn't skip it")),
+        onSettled: () => setBusy((s) => drop(s, id)),
+      },
+    );
+  };
+
   const line = findsLine(today?.counts);
+  const toReview = today?.counts.to_review ?? 0;
+  // No link to the list you're already looking at.
+  const onResultsNew =
+    location.pathname === FIND.results &&
+    (new URLSearchParams(location.search).get("status") ?? "new") === "new";
 
   return (
     <section aria-label="Today" className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">
@@ -89,55 +260,35 @@ export function TodayCard() {
       {pending > 0 && <ConfirmTray quiet />}
 
       <div className="grid gap-4 md:grid-cols-[repeat(auto-fit,minmax(16rem,1fr))]">
-        {finds.length > 0 && (
+        {hasFinds && (
           <Part title="New finds">
             <ul className="space-y-2">
               {finds.map((j) => (
-                <li key={j.id} className="flex items-center gap-3 rounded-xl bg-muted/50 p-2.5">
-                  <ScoreRing score={j.fit} size={40} />
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{j.title}</p>
-                    <p className="truncate text-xs text-muted-foreground">{j.company}</p>
-                    {j.why.length > 0 && (
-                      <p className="truncate text-xs text-emerald-700 dark:text-emerald-400">
-                        + {j.why.join(" · ")}
-                      </p>
-                    )}
-                  </div>
-                  {kept.has(j.id) ? (
-                    <span className="inline-flex min-h-11 items-center gap-1 text-sm text-emerald-700">
-                      <Check className="h-4 w-4" aria-hidden /> Kept
-                    </span>
-                  ) : (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="min-h-11"
-                      onClick={() => keep(j.id)}
-                      disabled={save.isPending}
-                      aria-label={`Keep ${j.title}`}
-                    >
-                      Keep
-                    </Button>
-                  )}
-                </li>
+                <FindRow
+                  key={j.id}
+                  job={j}
+                  kept={kept.has(j.id)}
+                  busy={busy.has(j.id)}
+                  onKeep={() => keep(j.id)}
+                  onSkip={() => skip(j.id)}
+                />
               ))}
             </ul>
-            <Link
-              to={`${FIND.results}?status=new`}
-              className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline"
-            >
-              {today && today.counts.new > finds.length
-                ? `See all ${today.counts.new} in Find`
-                : "See them in Find"}
-              <ChevronRight className="h-4 w-4" aria-hidden />
-            </Link>
+            {!onResultsNew && (
+              <Link
+                to={RESULTS_NEW}
+                className="inline-flex min-h-11 items-center gap-1 text-sm font-medium text-primary hover:underline"
+              >
+                {toReview > finds.length ? `See all ${toReview} in Find` : "See them in Find"}
+                <ChevronRight className="h-4 w-4" aria-hidden />
+              </Link>
+            )}
           </Part>
         )}
 
         {needsCount > 0 && (
           <Part title="Needs you">
-            <NeedsList quiet />
+            <NeedsList quiet hide={hide} />
           </Part>
         )}
 
@@ -147,7 +298,9 @@ export function TodayCard() {
               {followUps.map(({ job, label }) => (
                 <li key={job.id} className="flex items-center gap-3 rounded-xl bg-muted/50 p-2.5">
                   <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-medium">{job.job_listing?.title}</p>
+                    <p className="truncate text-sm font-medium" title={job.job_listing?.title}>
+                      {job.job_listing?.title}
+                    </p>
                     <p className="truncate text-xs text-muted-foreground">
                       {job.job_listing?.company} · {label}
                     </p>

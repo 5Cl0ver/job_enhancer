@@ -86,10 +86,13 @@ export function ApplyChooser({
   savedJob,
   className,
   showApplied = true,
+  noLink = null,
 }: {
   job: JobListing;
   savedJob: SavedJob | null | undefined;
   className?: string;
+  /** Shown in Apply's place when the job has no posting link (spec 050). */
+  noLink?: React.ReactNode;
   /** The quiet "I applied" after opening the posting; off where the stage is
    * one tap away (the phone's pinned bar). */
   showApplied?: boolean;
@@ -108,7 +111,7 @@ export function ApplyChooser({
 
   // Made from an email: its link is that email, not a posting.
   if (fromEmail) return <ApplyButton job={job} fromEmail className={className} />;
-  if (ways.length === 0) return null;
+  if (ways.length === 0) return <>{noLink}</>;
 
   const openPosting = () => {
     setBlocked(false);

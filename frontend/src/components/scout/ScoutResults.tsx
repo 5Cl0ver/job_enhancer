@@ -7,13 +7,13 @@
  * job swipes right to keep, left to skip.
  */
 import { useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, Play } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
 import { errorText } from "@/components/scout/errorText";
 import { SavedSearchResults } from "@/components/find/SavedSearchResults";
-import { useBots } from "@/hooks/useBots";
+import { useBots, useStartBot } from "@/hooks/useBots";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -44,6 +44,7 @@ import {
   STATUS_LABEL,
   STATUSES,
 } from "@/lib/scout";
+import { FIND } from "@/lib/find";
 import { cn } from "@/lib/utils";
 
 const ALL = "all";
@@ -224,9 +225,10 @@ export function ScoutResults() {
         </p>
       )}
       {data && data.items.length === 0 && (
-        <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-          {empty(filters)}
-        </p>
+        <div className="space-y-3 rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+          <p>{empty(filters)}</p>
+          {filters.status === "new" && <RunABot />}
+        </div>
       )}
 
       {phone && data?.items.some((f) => f.status === "new") && (
@@ -310,9 +312,49 @@ export function ScoutResults() {
 
 function empty(f: FindingFilters): string {
   const where = f.run === "last" ? " from the last run" : "";
-  if (f.status === "new")
-    return `No new jobs${where}. Your bots look on their schedule — or press Run now on one in Find.`;
+  if (f.status === "new") return `No new jobs${where}. Your bots look on their schedule.`;
   return `No ${STATUS_LABEL[f.status].toLowerCase()} jobs${where}.`;
+}
+
+/** Nothing new: one tap to look now (spec 050). One bot runs straight away;
+ * with several, Find's bots each have Run now; none yet, make one. */
+function RunABot() {
+  const { data: bots } = useBots();
+  const start = useStartBot();
+  const navigate = useNavigate();
+  const ready = (bots ?? []).filter((b) => !b.paused);
+  if (!bots) return null;
+  if (bots.length === 0)
+    return (
+      <Button asChild className="min-h-11">
+        <Link to="/bots/new">
+          <Play aria-hidden /> Make a bot
+        </Link>
+      </Button>
+    );
+  if (ready.length === 1)
+    return (
+      <Button
+        className="min-h-11"
+        disabled={start.isPending}
+        onClick={() =>
+          start.mutate(ready[0].id, {
+            onSuccess: (run) => navigate(`/bots/runs/${run.id}`),
+            onError: (e) => toast.error(errorText(e, "Couldn't start the bot")),
+          })
+        }
+      >
+        {start.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Play aria-hidden />}
+        Run a bot now
+      </Button>
+    );
+  return (
+    <Button asChild className="min-h-11">
+      <Link to={FIND.bots}>
+        <Play aria-hidden /> Run a bot
+      </Link>
+    </Button>
+  );
 }
 
 function FindingList({
@@ -406,7 +448,15 @@ export function FindingCard({
               {title}
             </Link>
           ) : (
-            <p className="font-medium break-words">{title}</p>
+            // Look before you act (spec 050): the title opens the posting.
+            <a
+              href={f.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-medium break-words underline-offset-2 hover:underline"
+            >
+              {title}
+            </a>
           )}
           <p className="text-sm text-muted-foreground break-words">
             {[f.company, facts].filter(Boolean).join(" · ")}

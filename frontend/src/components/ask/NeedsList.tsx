@@ -30,11 +30,14 @@ export function needsLink(item: NeedsYouItem): { to: string; label: string } {
 export function NeedsList({
   onGo,
   quiet = false,
+  hide = [],
 }: {
   /** Called when a link is tapped (the Ask bar closes). */
   onGo?: () => void;
   /** Nothing at all when nothing needs you (the check-in card). */
   quiet?: boolean;
+  /** Kinds already shown elsewhere on the same card (Today's New finds). */
+  hide?: readonly string[];
 }) {
   const { data, isLoading, isError, refetch } = useNeedsYou();
   if (isLoading) return quiet ? null : <Skeleton className="h-14 w-full" />;
@@ -48,7 +51,7 @@ export function NeedsList({
       </p>
     );
   }
-  const items = (data?.items ?? []).filter((i) => i.kind !== "confirm");
+  const items = (data?.items ?? []).filter((i) => i.kind !== "confirm" && !hide.includes(i.kind));
   if (items.length === 0) {
     return quiet ? null : <p className="text-sm text-muted-foreground">Nothing needs you right now.</p>;
   }

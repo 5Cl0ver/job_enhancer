@@ -108,7 +108,8 @@ class TestPicksWait:
         # The collection doesn't exist until something goes into it.
         assert body["folder"] == {"id": None, "name": "IT Admin"}
         assert all(f["can_save"] for f in found.values())
-        assert (await client.get("/v1/attention")).json()["scout_review"] == 2
+        # Results' New count (spec 050): both picks and the one under the bar.
+        assert (await client.get("/v1/attention")).json()["scout_review"] == 3
         assert (await client.get("/v1/collections/")).json()[0]["name"] != "IT Admin"
 
     async def test_the_run_ends_by_telling_claude_what_to_say(
@@ -321,7 +322,7 @@ class TestConfirm:
         assert r.status_code == 404
         assert (await client.get("/v1/saved-jobs/")).json() == []
         # Still waiting: a refused confirm changes nothing.
-        assert (await client.get("/v1/attention")).json()["scout_review"] == 2
+        assert (await client.get("/v1/attention")).json()["scout_review"] == 3
         assert (
             await client.post(f"/v1/scout/runs/{uuid.uuid4()}/confirm", json={})
         ).status_code == 404
@@ -454,7 +455,8 @@ class TestSaveInto:
         assert {j["collection_id"] for j in jobs} == {mine["id"]}
         body, _ = await _findings(client, run)
         assert body["needs_review"] is False
-        assert (await client.get("/v1/attention")).json()["scout_review"] == 0
+        # Only the one under the bar is left to look at (spec 050: one count).
+        assert (await client.get("/v1/attention")).json()["scout_review"] == 1
         fin = await scout_runs.finish_run(db_session, test_user.id, str(run.id), "")
         assert "2 jobs were saved" in fin["next"]
 

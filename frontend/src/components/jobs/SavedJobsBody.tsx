@@ -13,6 +13,7 @@ import { useMoveJob } from "@/hooks/useMoveJob";
 import { ANY_ORIGIN, useAppliedLink, useJobsParams } from "@/hooks/useJobsParams";
 import { useCollections, useSavedJobs, useUnsaveJob } from "@/hooks/useSavedJobs";
 import { useShowMore } from "@/hooks/useShowMore";
+import { useUndoRemove } from "@/hooks/useUndoRemove";
 import {
   NO_FILTERS,
   PAY_OPTIONS,
@@ -65,10 +66,16 @@ export function SavedJobsBody() {
   // A link to a collection that's gone shows everything, not an empty page.
   const selectedCollection =
     folder && (!collections || collections.some((c) => c.id === folder)) ? folder : null;
-  const { data: savedJobs = [], isLoading, isError } = useSavedJobs({
+  const { data: allSaved, isLoading, isError } = useSavedJobs({
     collectionId: selectedCollection ?? undefined,
   });
   const unsaveJob = useUnsaveJob();
+  // Remove waits for the Undo toast to go (spec 050), so a mis-tap loses nothing.
+  const undo = useUndoRemove((id) => unsaveJob.mutateAsync(id), "Couldn't remove the job");
+  const savedJobs = useMemo(
+    () => (allSaved ?? []).filter((sj) => !undo.hidden.has(sj.id)),
+    [allSaved, undo.hidden],
+  );
   // Clicking a job opens the same pop-up the board does; its emails open from
   // the card. Ids, so both follow the list as it refreshes.
   const { data: emails } = useJobEmailLatest();
@@ -339,7 +346,7 @@ export function SavedJobsBody() {
                     onOpen={() => setOpenId(sj.id)}
                     email={emails?.get(sj.id)}
                     onOpenEmail={() => setEmailFor(sj.id)}
-                    onSave={() => unsaveJob.mutate(sj.id)}
+                    onSave={() => undo.removeWithUndo(sj.id, "Job removed")}
                     folders={selectedCollection ? undefined : collections}
                   />
                 </div>

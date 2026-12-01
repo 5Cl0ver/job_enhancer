@@ -171,7 +171,7 @@ function finding(id: string, over: Partial<FindingItem> = {}): FindingItem {
 
 const TODAY: Today = {
   headline: "1 great job · 2 new",
-  counts: { new: 2, great: 1, filtered: 4 },
+  counts: { new: 2, great: 1, filtered: 4, to_review: 2 },
   needs_you: [],
   top: [
     {
@@ -302,7 +302,7 @@ describe("Bots page", () => {
     );
     // Today sits on top.
     expect(await screen.findByRole("region", { name: "Today" })).toHaveTextContent(
-      "Your bots found 2 · 1 great",
+      "2 found jobs to look at",
     );
   });
 
@@ -747,7 +747,7 @@ describe("Today", () => {
     wrap(<TodayCard />);
     expect(await screen.findByText("Help Desk Analyst")).toBeInTheDocument();
     expect(screen.getByText("+ Title matches IT Support Specialist")).toBeInTheDocument();
-    expect(screen.getByText("Your bots found 2 · 1 great")).toBeInTheDocument();
+    expect(screen.getByText("2 found jobs to look at")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Keep Help Desk Analyst" }));
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/f1/save", {});
     expect(await screen.findByText("Kept")).toBeInTheDocument();

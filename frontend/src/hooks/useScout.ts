@@ -301,6 +301,9 @@ function afterScoutSave(qc: ReturnType<typeof useQueryClient>) {
     ["collections"],
     ["tracker"],
     ["email-events", "attention"],
+    // The one count of found jobs shows on Today and in Needs you too.
+    ["notify-today"],
+    ["actions-needs-you"],
   ]) {
     qc.invalidateQueries({ queryKey });
   }
@@ -386,6 +389,7 @@ export function usePassFinding() {
       qc.invalidateQueries({ queryKey: ["email-events", "attention"] });
       qc.invalidateQueries({ queryKey: ["bot-offers"] });
       qc.invalidateQueries({ queryKey: ["notify-today"] });
+      qc.invalidateQueries({ queryKey: ["actions-needs-you"] });
     },
   });
 }

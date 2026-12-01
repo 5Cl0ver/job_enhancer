@@ -428,15 +428,3 @@ async def save_one(
         already=result == "already",
         folder=RunFolder(id=folder.id, name=folder.name),
     )
-
-
-async def count_to_review(db: AsyncSession, user_id: uuid.UUID) -> int:
-    """How many of Scout's picks are waiting for the user. A count only."""
-    return (
-        await db.scalar(
-            select(func.count()).where(
-                ScoutFinding.user_id == user_id, ScoutFinding.outcome == PICKED
-            )
-        )
-        or 0
-    )

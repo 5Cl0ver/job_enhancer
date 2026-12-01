@@ -19,6 +19,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useRenameJob } from "@/hooks/useSavedJobs";
+import { cn } from "@/lib/utils";
 import type { SavedJob } from "@/types/api";
 
 function RenameForm({ savedJob, onDone }: { savedJob: SavedJob; onDone: () => void }) {
@@ -172,6 +173,28 @@ export function RenameButton({ savedJob }: { savedJob: SavedJob }) {
       >
         <Pencil className="h-3.5 w-3.5" aria-hidden />
         Rename
+      </Button>
+      <RenameJob savedJob={savedJob} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+/** Where Apply would be when a job has no posting link (spec 050): say so,
+ * and a saved job can have one added in place. */
+export function AddPostingLink({
+  savedJob,
+  className,
+}: {
+  savedJob: SavedJob | null | undefined;
+  className?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  if (!savedJob) return <span className={cn("text-sm text-muted-foreground", className)}>No posting link</span>;
+  return (
+    <>
+      <Button type="button" variant="outline" className={cn("gap-1.5", className)} onClick={() => setOpen(true)}>
+        <Pencil className="h-3.5 w-3.5" aria-hidden />
+        No posting link — add one
       </Button>
       <RenameJob savedJob={savedJob} open={open} onOpenChange={setOpen} />
     </>

@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { Check, Mail, MailCheck, MoreHorizontal, Search, Zap } from "lucide-react";
+import { Check, Mail, MailCheck, MoreHorizontal, Search } from "lucide-react";
 import { formatDistanceToNow, differenceInDays, format } from "date-fns";
 import {
   DropdownMenu,
@@ -10,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
@@ -215,9 +214,6 @@ export function KanbanCard({
   };
   const [emailOpen, setEmailOpen] = useState(false);
   const toggleFlag = useToggleResearchFlag();
-  const applyForMe = useApplyForMe(savedJob.id, { lookup: false });
-  // A job made from an email has no posting to apply on (its link is the email).
-  const canApply = savedJob.origin !== "email" && !!savedJob.job_listing.apply_url;
   // Distinguish a click from a drag: only open the detail if the pointer barely
   // moved (a drag moves ≥5px and is handled by dnd-kit instead).
   const downPos = useRef<{ x: number; y: number } | null>(null);
@@ -239,7 +235,8 @@ export function KanbanCard({
           onClick={stop}
           onKeyDown={stop}
           className={cn(
-            "rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground pointer-coarse:p-2.5",
+            // A 44px target on a phone or any touch screen.
+            "inline-flex items-center justify-center rounded p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground max-md:min-h-11 max-md:min-w-11 pointer-coarse:min-h-11 pointer-coarse:min-w-11",
             "focus-visible:opacity-100 data-[state=open]:opacity-100",
             "md:opacity-0 md:group-hover:opacity-100",
           )}
@@ -268,19 +265,13 @@ export function KanbanCard({
           </DropdownMenuItem>
         ))}
         <DropdownMenuSeparator />
-        {canApply && (
-          <DropdownMenuItem disabled={applyForMe.pending} onSelect={applyForMe.go}>
-            <Zap className="h-3.5 w-3.5" aria-hidden />
-            Apply for me
-          </DropdownMenuItem>
-        )}
         <DropdownMenuItem
           onSelect={() =>
             toggleFlag.mutate({ savedJobId: savedJob.id, flagged: !flagged_for_research })
           }
         >
           <Search className="h-3.5 w-3.5" aria-hidden />
-          {flagged_for_research ? "Remove from Contact Further" : "Add to Contact Further"}
+          {flagged_for_research ? "Remove from Reach out" : "Add to Reach out"}
         </DropdownMenuItem>
         {/* After the menu has closed, so the two don't fight over focus. */}
         <DropdownMenuItem onSelect={() => window.setTimeout(openDetails, 0)}>
@@ -345,12 +336,6 @@ export function KanbanCard({
       )}
 
       {everOpened && <JobDetailDialog savedJob={savedJob} open={open} onOpenChange={setOpen} />}
-      {applyForMe.dialog}
-      {applyForMe.failed && (
-        <p role="alert" className="px-1 text-xs text-destructive">
-          Couldn't start Apply for me. Try again.
-        </p>
-      )}
     </>
   );
 }

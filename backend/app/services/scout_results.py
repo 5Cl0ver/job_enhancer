@@ -11,7 +11,9 @@ computer show the same thing (research R7):
 """
 
 import uuid
+from collections.abc import Iterable
 from datetime import UTC, datetime
+from typing import TypeVar
 
 from fastapi import HTTPException
 from sqlalchemy import select
@@ -45,6 +47,10 @@ NEW = (PICKED, BELOW_BAR, NO_COPY, WAITING)
 # How many findings Results reads at most (a handful of users, hundreds each).
 MAX_READ = 3000
 MAX_LIMIT = 500
+# One row per job: what the user did with it wins over a later repeat.
+RANK = {"saved": 0, "new": 1, "passed": 2, "hidden": 3}
+
+T = TypeVar("T")
 
 
 # Smart boost's second look (spec 049 J) moves a result by half a point at
@@ -74,6 +80,39 @@ def status_of(outcome: str, saved_job_id: uuid.UUID | None) -> str:
     if outcome in (DUPLICATE, TOO_FAR):
         return "hidden"
     return "new"
+
+
+def one_per_job(findings: Iterable[tuple[str, str, T]]) -> dict[str, tuple[str, T]]:
+    """``url_key -> (status, payload)``: a job found more than once is listed
+    once. What the user did with it wins over a later repeat (saved, then
+    new, then passed, then hidden), then the newest. ``findings`` are
+    ``(url_key, status, payload)``, newest first."""
+    chosen: dict[str, tuple[str, T]] = {}
+    for key, status, payload in findings:
+        had = chosen.get(key)
+        if had is None or RANK[status] < RANK[had[0]]:
+            chosen[key] = (status, payload)
+    return chosen
+
+
+async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
+    """How many found jobs wait on the user: exactly the New count of Results
+    with nothing narrowed (every run, one per job, not saved, passed or
+    hidden). The nav badge, Needs you and Today all show this one number, so
+    a count always matches the list it links to (spec 050)."""
+    rows = (
+        await db.execute(
+            select(
+                ScoutFinding.url_key, ScoutFinding.outcome, ScoutFinding.saved_job_id
+            )
+            .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
+            .where(ScoutFinding.user_id == user_id)
+            .order_by(ScoutFinding.created_at.desc())
+            .limit(MAX_READ)
+        )
+    ).all()
+    chosen = one_per_job((key, status_of(o, saved), None) for key, o, saved in rows)
+    return sum(1 for status, _ in chosen.values() if status == "new")
 
 
 async def _copied(db: AsyncSession, user_id: uuid.UUID, keys: set[str]) -> set[str]:
@@ -169,14 +208,15 @@ async def list_findings(
             sources_of[key].add(source)
     # One row per job: what the user did with it wins over a later repeat
     # (saved, then new, then passed, then hidden), then the newest.
-    rank = {"saved": 0, "new": 1, "passed": 2, "hidden": 3}
-    chosen: dict[str, tuple] = {}
-    for finding, criteria, listing_id in rows:  # newest first
-        mine = rank[status_of(finding.outcome, finding.saved_job_id)]
-        had = chosen.get(finding.url_key)
-        if had is None or mine < had[0]:
-            chosen[finding.url_key] = (mine, finding, criteria or {}, listing_id)
-    latest = [(f, c, lid) for _, f, c, lid in chosen.values()]
+    chosen = one_per_job(
+        (
+            finding.url_key,
+            status_of(finding.outcome, finding.saved_job_id),
+            (finding, criteria or {}, listing_id),
+        )
+        for finding, criteria, listing_id in rows  # newest first
+    )
+    latest = [payload for _, payload in chosen.values()]
     latest.sort(key=lambda x: x[0].created_at, reverse=True)
     copied = await _copied(
         db, user_id, {f.url_key for f, *_ in latest if f.outcome in review.SAVEABLE}

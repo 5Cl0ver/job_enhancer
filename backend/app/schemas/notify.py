@@ -58,6 +58,11 @@ class DeviceOut(BaseModel):
     label: str | None
 
 
+class TodayReason(BaseModel):
+    text: str
+    plus: bool
+
+
 class TodayJob(BaseModel):
     id: uuid.UUID
     title: str
@@ -66,12 +71,18 @@ class TodayJob(BaseModel):
     band: str
     source: str
     why: list[str]
+    url: str = ""
+    location: str | None = None
+    ai_note: str | None = None
+    reasons: list[TodayReason] = []
 
 
 class TodayCounts(BaseModel):
     new: int
     great: int
     filtered: int
+    # Found jobs waiting on the user, all runs (Results' New count).
+    to_review: int = 0
 
 
 class TodayOut(BaseModel):

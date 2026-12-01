@@ -37,7 +37,7 @@ function ViewToggle({
           onClick={() => onChoose(id)}
           className={cn(
             "flex items-center justify-center gap-1.5 text-sm font-medium",
-            compact ? "h-9 w-11" : "px-3 py-1.5",
+            compact ? "h-11 w-11" : "px-3 py-1.5",
             view === id
               ? "bg-primary text-primary-foreground"
               : "text-muted-foreground hover:bg-accent",

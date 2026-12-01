@@ -126,7 +126,7 @@ function ResearchMiniCard({ savedJob }: { savedJob: SavedJob }) {
           <p className="line-clamp-2 text-sm font-medium leading-tight">{j.title}</p>
           <button
             type="button"
-            title="Remove from Contact Further"
+            title="Remove from Reach out"
             onClick={(e) => {
               e.stopPropagation();
               toggleFlag.mutate({ savedJobId: savedJob.id, flagged: false });
@@ -164,7 +164,7 @@ function ResearchColumn({ jobs }: { jobs: SavedJob[] }) {
     >
       <div className="flex items-center gap-2 px-3 pb-2 pt-3">
         <Search className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
-        <span className="text-sm font-semibold">Contact Further</span>
+        <span className="text-sm font-semibold">Reach out</span>
         <span className="text-xs font-medium tabular-nums text-muted-foreground">{jobs.length}</span>
       </div>
       <div className="flex min-h-[120px] flex-1 flex-col gap-2 overflow-y-auto px-2 pb-2">
@@ -173,7 +173,7 @@ function ResearchColumn({ jobs }: { jobs: SavedJob[] }) {
         ))}
         {jobs.length === 0 && (
           <p className="py-4 text-center text-xs text-muted-foreground">
-            Drop a job here to research the company
+            Drop a job here to look into the company and reach out
           </p>
         )}
       </div>
@@ -281,7 +281,7 @@ export function KanbanBoard() {
 
   const flag = (savedJobId: string) => {
     toggleFlag.mutateAsync({ savedJobId, flagged: true }).catch(() =>
-      toast.error("Couldn't add that job to Contact Further.", {
+      toast.error("Couldn't add that job to Reach out.", {
         action: { label: "Retry", onClick: () => flag(savedJobId) },
       }),
     );

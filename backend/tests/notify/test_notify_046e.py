@@ -386,7 +386,7 @@ async def test_today(client, db_session, test_user, finds):
     r = await client.get("/v1/notify/today")
     assert r.status_code == 200, r.text
     today = r.json()
-    assert today["counts"] == {"new": 3, "great": 2, "filtered": 0}
+    assert today["counts"] == {"new": 3, "great": 2, "filtered": 0, "to_review": 3}
     assert [j["title"] for j in today["top"]] == [
         "Help Desk Analyst",
         "IT Support <Tech>",
@@ -396,6 +396,13 @@ async def test_today(client, db_session, test_user, finds):
         "Title matches Help Desk Analyst",
         "Has 3 of 4 key skills: Windows",
     ]
+    # Enough to look at the job before keeping it (spec 050): every reason,
+    # good and not, and the posting.
+    assert today["top"][0]["url"] == "https://jobs.example.com/0"
+    assert today["top"][0]["reasons"][-1] == {
+        "text": "Pay is under your minimum",
+        "plus": False,
+    }
     assert today["needs_you"][0].startswith("Indeed wants you to confirm")
     assert today["headline"] == "2 great jobs · 3 new · 1 thing needs you"
 

@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { formatDistanceToNow, format } from "date-fns";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { MatchScore } from "@/components/jobs/MatchScore";
+import { AddPostingLink } from "@/components/jobs/RenameJob";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { MoreSection } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
@@ -165,7 +166,14 @@ export function JobDetail({
 
       {/* The one Apply (a computer: here; a phone: the pinned bar below). */}
       <div className="flex flex-wrap items-center gap-2">
-        {!phone && <ApplyChooser job={job} savedJob={savedJob} className="min-w-40" />}
+        {!phone && (
+          <ApplyChooser
+            job={job}
+            savedJob={savedJob}
+            className="min-w-40"
+            noLink={<AddPostingLink savedJob={savedJob} />}
+          />
+        )}
         {saveButton}
       </div>
 
@@ -189,7 +197,13 @@ export function JobDetail({
       {phone && (
         <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 border-t bg-background px-4 py-2">
           {stage}
-          <ApplyChooser job={job} savedJob={savedJob} className="min-w-0 flex-1" showApplied={false} />
+          <ApplyChooser
+            job={job}
+            savedJob={savedJob}
+            className="min-w-0 flex-1"
+            showApplied={false}
+            noLink={<AddPostingLink savedJob={savedJob} className="h-11 min-w-0 flex-1" />}
+          />
         </div>
       )}
     </div>

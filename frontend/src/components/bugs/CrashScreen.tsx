@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { isRouteErrorResponse, useRouteError } from "react-router-dom";
 import { TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ReportProblemButton } from "@/components/bugs/ReportProblem";
 import { reportCaught } from "@/lib/catchErrors";
 
 /**
@@ -43,6 +44,8 @@ export function CrashScreen() {
             <a href="/">Go home</a>
           </Button>
         </div>
+        {/* Tell us what you were doing: the report carries this page. */}
+        <ReportProblemButton variant="sidebar" className="mx-auto" />
       </div>
     </div>
   );
