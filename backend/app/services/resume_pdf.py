@@ -626,38 +626,45 @@ def _render_letter_body(pdf, body: str, date_line: str) -> None:
         )
 
 
-def _output(text: str, layout) -> bytes:
-    """Draw with ``layout(pdf, text)`` twice (to count pages for the footer);
-    plain text when the template can't lay it out."""
+def _build(text: str, layout, total: int):
+    """One drawing of ``text`` with ``layout``; ``total`` pages for the footer."""
     from fpdf import FPDF
 
     class _Doc(FPDF):
-        total = 0
-
         def footer(self) -> None:
-            if self.total < 2:
+            if total < 2:
                 return
             self.set_y(-23)
             self.set_font(self.font_family or "Helvetica", "", 8.5)
             self.set_text_color(*MUTED)
-            self.cell(0, 10, f"Page {self.page_no()} of {self.total}", align="R")
+            self.cell(0, 10, f"Page {self.page_no()} of {total}", align="R")
 
-    def build(total: int, draw=layout) -> "FPDF":
-        pdf = _Doc(format="letter", unit="pt")
-        pdf.total = total
-        pdf.set_margins(MARGIN_X, MARGIN_Y, MARGIN_X)
-        pdf.set_auto_page_break(auto=True, margin=MARGIN_Y)
-        pdf.add_page()
-        draw(pdf, text or "")
-        return pdf
+    pdf = _Doc(format="letter", unit="pt")
+    pdf.set_margins(MARGIN_X, MARGIN_Y, MARGIN_X)
+    pdf.set_auto_page_break(auto=True, margin=MARGIN_Y)
+    pdf.add_page()
+    layout(pdf, text or "")
+    return pdf
 
+
+def _output(text: str, layout) -> bytes:
+    """Draw with ``layout(pdf, text)`` twice (to count pages for the footer);
+    plain text when the template can't lay it out."""
     try:
-        pages = build(0).pages_count
-        return bytes(build(pages).output())
+        pages = _build(text, layout, 0).pages_count
+        return bytes(_build(text, layout, pages).output())
     except FPDFException:
         # Something the template can't lay out: never fail to make the file.
         logger.warning("resume_pdf: template failed, drawing plain text", exc_info=True)
-        return bytes(build(0, _render_plain).output())
+        return bytes(_build(text, _render_plain, 0).output())
+
+
+def page_count(text: str) -> int:
+    """How many pages ``render_pdf(text)`` makes (drawn once, not saved)."""
+    try:
+        return _build(text, _render_markdown, 0).pages_count
+    except FPDFException:
+        return _build(text, _render_plain, 0).pages_count
 
 
 def _render_plain(pdf, text: str) -> None:

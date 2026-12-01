@@ -1,6 +1,9 @@
-import { Eye, FileText, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { Eye, FileText, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { resumeFile, useFileViewer } from "@/components/common/FileViewer";
+import { ResumeBuilderSheet } from "@/components/jobs/ResumeBuilderSheet";
 import { UploadFileButton, uploadError } from "@/components/jobs/UploadFileButton";
 import { useResumes } from "@/hooks/useAI";
 import { useSetJobResume, useUploadJobResume } from "@/hooks/useResumeDetails";
@@ -10,7 +13,9 @@ import { useSavedJobs } from "@/hooks/useSavedJobs";
  * "Résumé for this job" (spec 020): the résumé Job Catcher uploads for this
  * job's application AND fills its job, school and skills sections from.
  * Empty = the résumé type's résumé, else your usual one. "Upload a file"
- * (spec 042) puts your own file on this job only.
+ * (spec 042) puts your own file on this job only. "Build my résumé" (spec
+ * 047 B) makes one from your own résumé pieces; a link ending in
+ * `?build=resume` (Job Catcher's Write tab) opens it straight away.
  */
 export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
   const { data: saved } = useSavedJobs();
@@ -18,7 +23,22 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
   const setResume = useSetJobResume();
   const upload = useUploadJobResume();
   const { view, viewer } = useFileViewer();
+  const [building, setBuilding] = useState(false);
+  const [params, setParams] = useSearchParams();
   const job = saved?.find((sj) => sj.job_listing_id === jobListingId);
+  const askedToBuild = params.get("build") === "resume";
+  useEffect(() => {
+    if (!askedToBuild || !job) return;
+    setBuilding(true);
+    // Once: closing it and reloading the page doesn't open it again.
+    setParams(
+      (p) => {
+        p.delete("build");
+        return p;
+      },
+      { replace: true },
+    );
+  }, [askedToBuild, job, setParams]);
   const chosen =
     (job as { resume_id?: string | null } | undefined)?.resume_id ?? "";
   // Your own résumés, plus the one Claude made for THIS job (never another job's).
@@ -80,6 +100,14 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
             <Eye className="h-3.5 w-3.5" aria-hidden /> View
           </Button>
         )}
+        <Button
+          variant="outline"
+          size="sm"
+          className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11"
+          onClick={() => setBuilding(true)}
+        >
+          <Wand2 className="h-3.5 w-3.5" aria-hidden /> Build my résumé
+        </Button>
         <UploadFileButton
           label="Upload a résumé for this job"
           busy={upload.isPending}
@@ -104,6 +132,12 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
         )}
       </div>
       {viewer}
+      <ResumeBuilderSheet
+        savedJobId={job.id}
+        jobTitle={job.job_listing?.title ?? ""}
+        open={building}
+        onClose={() => setBuilding(false)}
+      />
     </section>
   );
 }

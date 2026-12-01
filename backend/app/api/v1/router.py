@@ -16,6 +16,7 @@ from app.api.v1 import (
     extension,
     jobs,
     onboarding,
+    resume_builder,
     resume_pieces,
     saved_jobs,
     saved_searches,
@@ -40,6 +41,9 @@ api_router.include_router(tracker.router, prefix="/pipeline-stages", tags=["Trac
 api_router.include_router(ai.router, prefix="/ai", tags=["AI"])
 api_router.include_router(
     resume_pieces.router, prefix="/resume-pieces", tags=["Résumé builder"]
+)
+api_router.include_router(
+    resume_builder.router, prefix="/saved-jobs", tags=["Résumé builder"]
 )
 api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])

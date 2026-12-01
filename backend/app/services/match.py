@@ -300,6 +300,20 @@ def skills_in_resume(resume_text: str, limit: int = 20) -> list[str]:
     return found[:limit]
 
 
+def written_as(text: str, term: str) -> str | None:
+    """How ``text`` writes the skill ``term`` ("Active Directory" for "active
+    directory", "Azure AD" for "entra id"), or None when it doesn't name it."""
+    for t in (term, *_EQUIVALENTS.get(term, [])):
+        if m := _pattern(t).search(text):
+            return " ".join(m.group(0).split())
+    return None
+
+
+def mentions(text: str, term: str) -> bool:
+    """Does ``text`` name the skill ``term`` (or another name for it)?"""
+    return _contains(text, term)
+
+
 @dataclass
 class MatchResult:
     score: int  # 0-100 (% of the job's keywords covered by the resume)

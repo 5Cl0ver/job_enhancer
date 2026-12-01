@@ -16,6 +16,7 @@ they are read again from their document the first time Job Catcher asks
 """
 
 import re
+import uuid
 from datetime import UTC, datetime
 
 from sqlalchemy import select, update
@@ -69,12 +70,17 @@ def plain(text: str) -> str:
     return out.strip()
 
 
-async def _file_name(db: AsyncSession, user: User) -> str:
+async def person_name(db: AsyncSession, user: User) -> str:
+    """The user's name from their profile, safe for a file name ("" if none)."""
     p = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
     name = " ".join(x for x in [p and p.first_name, p and p.last_name] if x)
-    name = re.sub(r"[^\w .'-]+", "", name).strip()[:80]
+    return re.sub(r"[^\w .'-]+", "", name).strip()[:80]
+
+
+async def _file_name(db: AsyncSession, user: User) -> str:
+    name = await person_name(db, user)
     return f"{name} - Résumé.pdf" if name else "Résumé.pdf"
 
 
@@ -151,21 +157,35 @@ async def refresh_borrowed(db: AsyncSession, resume: Resume) -> bool:
 
 
 async def save_for_job(
-    db: AsyncSession, user: User, sj: SavedJob, content: str, run: ApplyRun | None
+    db: AsyncSession,
+    user: User,
+    sj: SavedJob,
+    content: str,
+    run: ApplyRun | None,
+    *,
+    model: str = MODEL,
+    filename: str | None = None,
+    reuse: tuple[uuid.UUID | None, uuid.UUID | None] = (None, None),
 ) -> tuple[Resume, GeneratedDocument]:
     """Save Claude's résumé for this job and make it the job's résumé. A second
-    save in the same run updates the same document and résumé."""
+    save in the same run updates the same document and résumé. The résumé
+    builder (spec 047) saves its own with ``model="builder"``, a file named by
+    the job, and ``reuse`` = the (document, résumé) it made for this job
+    before, so approving again updates them instead of adding copies."""
     text = check_layout(content)
+    doc_id, resume_id = reuse
+    if run:
+        doc_id, resume_id = run.document_id, run.resume_id
     doc = None
-    if run and run.document_id:
-        doc = await db.get(GeneratedDocument, run.document_id)
+    if doc_id:
+        doc = await db.get(GeneratedDocument, doc_id)
     if doc is None or doc.user_id != user.id:
         doc = GeneratedDocument(
             user_id=user.id,
             job_listing_id=sj.job_listing_id,
             document_type="resume",
             content=text,
-            model_used=MODEL,
+            model_used=model,
         )
         db.add(doc)
     else:
@@ -174,18 +194,20 @@ async def save_for_job(
 
     master = await master_profile.master_resume(db, user.id)
     resume = None
-    if run and run.resume_id:
-        resume = await db.get(Resume, run.resume_id)
+    if resume_id:
+        resume = await db.get(Resume, resume_id)
     if resume is None or resume.user_id != user.id:
         resume = Resume(
             user_id=user.id,
-            filename=await _file_name(db, user),
+            filename=filename or await _file_name(db, user),
             mime_type="application/pdf",
             file_size_bytes=0,
             is_active=False,
             document_id=doc.id,
         )
         db.add(resume)
+    if filename:
+        resume.filename = filename
     resume.document_id = doc.id
     _fill(resume, text)
     await db.flush()

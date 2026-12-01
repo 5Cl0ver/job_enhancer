@@ -81,6 +81,15 @@ export function defaultEngine(engines: Engine[]): Engine {
   return engines.includes("nvidia") ? "nvidia" : engines.includes("self") ? "self" : "claude";
 }
 
+/**
+ * The app's job page with "Build my résumé" open (spec 047 B): a résumé for
+ * the job from the user's own résumé pieces, no AI. "" without the app's address.
+ */
+export function buildResumeUrl(appUrl: string, jobListingId: string): string {
+  if (!appUrl || !jobListingId) return "";
+  return `${appUrl.replace(/\/+$/, "")}/jobs/${encodeURIComponent(jobListingId)}?build=resume`;
+}
+
 /** Who can write it: the free AI only while it's on; "Myself" for a cover letter. */
 export function enginesFor(docType: DocType, aiWriting: boolean): Engine[] {
   return [...(aiWriting ? (["nvidia"] as const) : []), "claude" as const, ...(docType === "cover_letter" ? (["self"] as const) : [])];
