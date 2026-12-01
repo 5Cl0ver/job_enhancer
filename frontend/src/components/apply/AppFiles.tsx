@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Check, Eye, FileText, Loader2, Mail, Wand2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { documentFile, resumeFile, useFileViewer } from "@/components/common/FileViewer";
 import { JobCoverLetterPicker, letterFileName } from "@/components/jobs/JobCoverLetterPicker";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
@@ -11,6 +12,7 @@ import { useCoverLetters } from "@/hooks/useCoverLetters";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import type { ApplyRun, RunFile } from "@/lib/apply";
 import { FROM_LABEL, type LetterChoice, filesOkBody, letterOptions, pickLetter, pickResume } from "@/lib/applyForMe";
+import { builtFilesOkBody, builtLetterOn, builtResumeOn, matchLine, plainText } from "@/lib/applyBuilt";
 import { cn } from "@/lib/utils";
 
 function FileRow({
@@ -67,7 +69,10 @@ function Choice({ on, onPick, children }: { on: boolean; onPick: () => void; chi
  * Step 1 of Apply for me (spec 045): the résumé and letter the app picked,
  * with "Use these". Change the résumé (pick, upload or build one) or the
  * letter (this job's, Build one, Write my own, or No letter) right here.
- * Nothing fills until the OK.
+ * When the job had no résumé of its own, the run proposes one built for it
+ * (and a letter from the user's stories) with the match before/after (049 C):
+ * Use these saves them as the job's; Change, or Use my master résumé
+ * instead, swaps them. Nothing fills (or is saved) until the OK.
  */
 export function AppFiles({ run }: { run: ApplyRun }) {
   const { data: saved } = useSavedJobs();
@@ -80,6 +85,9 @@ export function AppFiles({ run }: { run: ApplyRun }) {
   const [choice, setChoice] = useState<LetterChoice | null>(null);
   const [otherId, setOtherId] = useState<string | null>(null);
   const [showOthers, setShowOthers] = useState(false);
+  // The built résumé swapped for another (049 C).
+  const [declined, setDeclined] = useState(false);
+  const [preview, setPreview] = useState<{ title: string; text: string } | null>(null);
   const files = run.files;
   if (!files) return null;
 
@@ -103,7 +111,14 @@ export function AppFiles({ run }: { run: ApplyRun }) {
     ? { id: otherRow.id, filename: otherRow.file_name || letterFileName(otherRow.company || run.job.company), from: "you" }
     : jobLetter;
   const decided: LetterChoice | null = choice === "none" ? "none" : letter ? "use" : null;
-  const body = filesOkBody({ files, resume, letter, choice: decided });
+  // Built for the job (049 C): on until swapped for another.
+  const built = files.built ?? null;
+  const resumeOn = builtResumeOn(files, declined, jobResumeId);
+  const letterOn = builtLetterOn(files, { jobLetterId: letter ? letter.id : null, choice });
+  const body = built
+    ? builtFilesOkBody({ resumeOn, letterOn, resume, letter, choice: decided })
+    : filesOkBody({ files, resume, letter, choice: decided });
+  const fallback = files.resume;
   const pickOther = (id: string) => {
     setOtherId(id);
     setChoice(null);
@@ -115,30 +130,100 @@ export function AppFiles({ run }: { run: ApplyRun }) {
 
   return (
     <div className="space-y-4">
-      <FileRow
-        icon={<FileText className="h-4 w-4" />}
-        label="Résumé"
-        file={resume}
-        sub={resume?.from ? FROM_LABEL[resume.from] : "Job Catcher leaves the résumé box for you."}
-        onView={resume ? () => view(resumeFile(resume.id, resume.filename)) : undefined}
-      />
-      {changing === "resume" ? (
+      {resumeOn && built?.resume ? (
+        <FileRow
+          icon={<Wand2 className="h-4 w-4" />}
+          label="Résumé"
+          file={{ id: "built-resume", filename: built.resume.filename }}
+          sub={matchLine(built.resume)}
+          onView={
+            built.resume.markdown
+              ? () => setPreview({ title: built.resume!.filename, text: plainText(built.resume!.markdown!) })
+              : undefined
+          }
+        />
+      ) : (
+        <FileRow
+          icon={<FileText className="h-4 w-4" />}
+          label="Résumé"
+          file={resume}
+          sub={resume?.from ? FROM_LABEL[resume.from] : "Job Catcher leaves the résumé box for you."}
+          onView={resume ? () => view(resumeFile(resume.id, resume.filename)) : undefined}
+        />
+      )}
+      {files.note && !built && <p className="text-xs text-muted-foreground">{files.note}</p>}
+      {resumeOn ? (
+        <div className="flex flex-wrap gap-x-4 gap-y-1">
+          <Button
+            variant="link"
+            className="h-auto p-0 text-sm"
+            onClick={() => {
+              setDeclined(true);
+              setChanging("resume");
+            }}
+          >
+            Change
+          </Button>
+          {fallback && (
+            <Button variant="link" className="h-auto p-0 text-sm" onClick={() => setDeclined(true)}>
+              {fallback.from === "master" ? "Use my master résumé instead" : `Use ${fallback.filename} instead`}
+            </Button>
+          )}
+        </div>
+      ) : changing === "resume" ? (
         <JobResumePicker jobListingId={run.job.listing_id} />
       ) : (
         <Button variant="link" className="h-auto p-0 text-sm" onClick={() => setChanging("resume")}>
           Change résumé
         </Button>
       )}
+      {built?.resume && !resumeOn && !jobResumeId && (
+        <Button
+          variant="link"
+          className="h-auto p-0 text-sm"
+          onClick={() => {
+            setDeclined(false);
+            setChanging(null);
+          }}
+        >
+          Use the one built for this job
+        </Button>
+      )}
 
       <div className="space-y-2 border-t pt-4">
-        <FileRow
-          icon={<Mail className="h-4 w-4" />}
-          label="Cover letter"
-          file={decided === "none" ? null : letter}
-          sub={decided === "none" ? "No letter: Job Catcher leaves the cover-letter box." : letter ? undefined : "Pick one below."}
-          onView={letter && decided !== "none" ? () => view(documentFile(letter.id, letter.filename)) : undefined}
-        />
+        {letterOn && built?.letter ? (
+          <FileRow
+            icon={<Mail className="h-4 w-4" />}
+            label="Cover letter"
+            file={{ id: "built-letter", filename: built.letter.filename }}
+            sub="Built for this job from your stories"
+            onView={
+              built.letter.text
+                ? () => setPreview({ title: built.letter!.filename, text: built.letter!.text! })
+                : undefined
+            }
+          />
+        ) : (
+          <FileRow
+            icon={<Mail className="h-4 w-4" />}
+            label="Cover letter"
+            file={decided === "none" ? null : letter}
+            sub={decided === "none" ? "No letter: Job Catcher leaves the cover-letter box." : letter ? undefined : "Pick one below."}
+            onView={letter && decided !== "none" ? () => view(documentFile(letter.id, letter.filename)) : undefined}
+          />
+        )}
         <div role="radiogroup" aria-label="Cover letter" className="flex flex-wrap gap-2">
+          {built?.letter && !jobLetter && (
+            <Choice
+              on={letterOn}
+              onPick={() => {
+                setOtherId(null);
+                setChoice(null);
+              }}
+            >
+              Built for this job
+            </Choice>
+          )}
           {jobLetter && (
             <Choice
               on={decided === "use" && !otherRow}
@@ -240,6 +325,15 @@ export function AppFiles({ run }: { run: ApplyRun }) {
         />
       )}
       {viewer}
+      <Dialog open={!!preview} onOpenChange={(o) => !o && setPreview(null)}>
+        <DialogContent className="max-h-[85vh] max-w-2xl overflow-y-auto">
+          <DialogTitle>{preview?.title}</DialogTitle>
+          <DialogDescription>
+            Built for this job from your own pieces. It's saved as this job's when you press Use these.
+          </DialogDescription>
+          <p className="whitespace-pre-wrap text-sm">{preview?.text}</p>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

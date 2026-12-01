@@ -28,6 +28,7 @@ from app.models.apply import (
 from app.services import apply_driver as driver
 from app.services import apply_runs as runs
 from app.services import apply_sheet as sheet_svc
+from app.services import apply_tailor
 from app.services import saved_jobs as sj_svc
 from app.services import tracker as tracker_svc
 from app.services.actions import confirmations
@@ -48,15 +49,29 @@ FINAL_CHECK_IS_YOURS = (
     "press the site's Submit yourself."
 )
 
+FILES_ARE_YOURS = (
+    "A résumé was built for this job: OK the files in Job Enhancer, where you "
+    "can read them."
+)
+
 # What is waiting, and on whom, in plain words.
 NEXT = {
-    APPLY_PREPARE: "OK the résumé and letter to start filling.",
+    APPLY_PREPARE: "OK the résumé and letter to start filling (a résumé built "
+    "for this job, when it had none, is saved as the job's only at the OK).",
     APPLY_FILLING: "Job Catcher is filling the form. Keep the tab open.",
     APPLY_NEEDS_YOU: "Some boxes need your answers.",
     APPLY_REVIEW: "Look over this step, then say Looks good or what to fix.",
     APPLY_FINAL_CHECK: FINAL_CHECK_IS_YOURS,
     APPLY_SUBMITTING: "Press the site's Submit yourself when you're ready.",
 }
+
+
+def _files(files: dict | None) -> dict | None:
+    """The run's files, with what was built for the job by its match only
+    (049 C): the text is the user's to read in the app."""
+    if not files or not files.get("built"):
+        return files
+    return {**files, "built": apply_tailor.for_view(files["built"])}
 
 
 def status_of(view: dict) -> dict:
@@ -74,7 +89,7 @@ def status_of(view: dict) -> dict:
                 "title": job.get("title"),
                 "company": job.get("company"),
             },
-            "files": view.get("files"),
+            "files": _files(view.get("files")),
             "needs": view.get("needs") or [],
             "step_to_look_over": view.get("paused_title"),
             "checklist": view.get("checklist"),
@@ -118,7 +133,10 @@ class StartIn(ActionIn):
 
 @action("start_apply_for_me", StartIn)
 async def start_apply_for_me(ctx: Ctx, data: StartIn) -> dict:
-    """Start Apply for me on a saved job: it waits for the files' OK."""
+    """Start Apply for me on a saved job: it waits for the files' OK. A job
+    with no résumé of its own gets one built for it (and a letter, when the
+    user has stories), shown with the match before/after; it becomes the
+    job's only when the files are OK'd."""
     with guard():
         run = await driver.start(
             ctx.db, ctx.user, parse_id(data.job_id, "job"), mode=data.mode
@@ -155,6 +173,14 @@ async def continue_apply(ctx: Ctx, data: ContinueIn) -> dict:
     """Move an Apply for me run on: OK the files at the start, or say Looks
     good on a step. Never the final check: that is the user's own."""
     run = _driven_by_app(await _app_run(ctx, data.run_id))
+    if (
+        ctx.via == VIA_AI
+        and run.status == APPLY_PREPARE
+        and ((run.drive or {}).get("files") or {}).get("built")
+    ):
+        # Files built for the job (049 C) are saved as the job's at this OK:
+        # only the user, who can read them, OKs them.
+        raise HTTPException(status_code=409, detail=FILES_ARE_YOURS)
     with guard():
         if run.status == APPLY_PREPARE:
             run = await driver.files_ok(

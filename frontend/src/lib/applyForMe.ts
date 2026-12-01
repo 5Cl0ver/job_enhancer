@@ -209,6 +209,7 @@ export const FROM_LABEL: Record<NonNullable<RunFile["from"]>, string> = {
   type: "From its résumé type",
   master: "Your main résumé",
   you: "You picked it",
+  built: "Built for this job",
 };
 
 // --- A step's boxes --------------------------------------------------------

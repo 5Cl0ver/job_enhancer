@@ -11,7 +11,10 @@ it; the app says what's next:
 
 - **prepare**: the files are picked in order (the job's own résumé and
   letter → its résumé type's résumé → the master résumé) and shown for the
-  user's OK. A job with no letter waits for "No letter" or a pick.
+  user's OK. A job with no résumé of its own gets one built for it (and a
+  letter from the user's stories), proposed with the match before/after and
+  saved as the job's only at the OK (``apply_tailor``, 049 C). A job with no
+  letter waits for "No letter" or a pick.
 - **Each step**: required boxes still empty → ``needs_you``; the site's last
   Submit seen on the step → ``final_check``; else Page by page → ``review``
   (the user's "Looks good" or a fix), Keep going → on to the next step.
@@ -599,8 +602,17 @@ async def start(
     run per user (apply_runs.RunBusy)."""
     run = await runs.create_run(db, user, saved_job_id, mode=mode, driver=DRIVER_APP)
     sj = await runs._saved_job(db, run)
+    # Imported here: the action layer (which apply_tailor builds with)
+    # imports this module.
+    from app.services import apply_tailor
+
+    # Today's files first: building may commit (reading the master's
+    # pieces), and the run must never be left without its files.
     files = await proposed_files(db, user.id, sj)
     _drive(run, files=files, steps={}, go_on=None, final=None)
+    await db.flush()
+    # No résumé of its own: one built for the job is proposed (049 C).
+    _drive(run, files=await apply_tailor.propose(db, user, sj, files))
     await db.flush()
     return run
 
@@ -614,11 +626,39 @@ async def files_ok(
     cover_letter_id: uuid.UUID | None = None,
     no_letter: bool = False,
 ) -> ApplyRun:
-    """The user OK'd the files (or picked others): filling starts."""
+    """The user OK'd the files (or picked others): filling starts. Files
+    built for the job (049 C) that weren't swapped for others become the
+    job's own now, never before."""
+    from app.services import apply_tailor  # see start()
+
     run = await _locked(db, user_id, run_id)
     if run.status != APPLY_PREPARE:
         raise ValueError("The files are already OK'd.")
     files = dict((run.drive or {}).get("files") or {})
+    built = files.get("built") or {}
+    sj = await runs._saved_job(db, run)
+    # A built file goes only while the job still has none of its own: one
+    # saved for the job during prepare (a pick, the builder sheet) wins.
+    use_resume = resume_id is None and built.get("resume") and not sj.resume_id
+    use_letter = (
+        not no_letter
+        and cover_letter_id is None
+        and built.get("letter")
+        and not sj.cover_letter_id
+    )
+    if resume_id is None and built.get("resume") and sj.resume_id:
+        own = await _resume_info(db, user_id, sj.resume_id)
+        if own:
+            files["resume"] = {**own, "from": "job"}
+    if (
+        not no_letter
+        and cover_letter_id is None
+        and built.get("letter")
+        and sj.cover_letter_id
+    ):
+        own = await _letter_info(db, user_id, sj.cover_letter_id)
+        if own:
+            files["letter"], files["no_letter"] = {**own, "from": "job"}, False
     if resume_id is not None:
         picked = await _resume_info(db, user_id, resume_id)
         if picked is None:
@@ -631,8 +671,22 @@ async def files_ok(
         if letter is None:
             raise LookupError("Cover letter not found")
         files["letter"], files["no_letter"] = {**letter, "from": "you"}, False
-    elif not files.get("letter"):
+    elif not (files.get("letter") or use_letter):
         raise ValueError("Pick a cover letter, or No letter.")
+    if use_resume or use_letter:
+        user = await db.get(User, user_id)
+        if use_resume:
+            files["resume"] = await apply_tailor.save_resume(
+                db, user, sj, built["resume"]
+            )
+        if use_letter:
+            files["letter"] = await apply_tailor.save_letter(
+                db, user, sj, built["letter"]
+            )
+            files["no_letter"] = False
+    if built:
+        # The record keeps the match, not the text.
+        files["built"] = apply_tailor.for_view(built)
     files["ok_at"] = runs._iso(runs._now())
     _drive(run, files=files)
     resume = files.get("resume")
