@@ -205,7 +205,8 @@ const RULES = [
   { key: "today_date", re: /today['’]?s?[\s_-]*date|current[\s_-]*date|date[\s_-]*signed|signature[\s_-]*date|^date$/i },
   // One combined "location" field (Greenhouse, Lever, Ashby) beats the
   // granular address keys.
-  { key: "location", re: /^location\b|current location|where are you (located|based)|city,? state|location \(city\)/i },
+  // "What is your location?", "Where do you live?", "Place of residence" (0.55.1).
+  { key: "location", re: /^location\b|current location|where are you (currently )?(located|based)|where do you (currently )?live|what(['’]s| is) your (current )?location|(place|city) of residence|city,? state|location \(city\)/i },
   // A third (or later) address line (Dayforce, spec 041): never line 1's copy.
   { key: "address_line3", re: /address[\s_-]*line[\s_-]*[3-9]|\baddress[\s_-]*[3-9]\b/i },
   // "Address (line 2)" (Taleo, spec 044) and "Address 2" are never the street.

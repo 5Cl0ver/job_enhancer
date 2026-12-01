@@ -1909,6 +1909,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await updateSaved(msg.tabId, (list) => list.filter((x) => x.question_key !== msg.question_key));
         }
         sendResponse(out);
+      } else if (msg.type === "forgetStaleAnswer") {
+        // An old saved answer the profile overrode (0.55.1): the user said forget it.
+        const key = String(msg.question_key || "");
+        const out = key ? await forgetCustomAnswer(key) : { ok: false };
+        if (out.ok) autofill.refresh();
+        sendResponse(out);
       } else if (msg.type === "dismissSaved") {
         await updateSaved(msg.tabId, () => []);
         sendResponse({ ok: true });

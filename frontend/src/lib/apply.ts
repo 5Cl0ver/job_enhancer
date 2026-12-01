@@ -234,6 +234,8 @@ export interface ApplyRunShort {
   needs?: NeedItem[];
   checklist?: CheckItem[] | null;
   final_ok?: boolean;
+  /** Filling waits for the application's tab to show (0.55.1). */
+  tab_hidden?: boolean;
 }
 
 // --- Apply for me (spec 045) -----------------------------------------------
@@ -263,6 +265,9 @@ export interface NeedItem {
   options?: string[];
   /** The site also takes typed words. */
   free?: boolean;
+  /** Why it's back (0.55.1): an answer that didn't go in ("No choice matches
+   * 'Mobile' — pick one: Home, Home Cellular"), or the site's own error. */
+  why?: string | null;
 }
 
 export type CheckKey = "files" | "required" | "names" | "sensitive" | "checks";
@@ -376,8 +381,9 @@ export interface Sheet {
   check?: StepCheckState | null;
 }
 
-/** gone: Claude couldn't find the box; declined: it chose not to (spec 038). */
-export type FixStatus = "waiting" | "sent" | "done" | "gone" | "declined";
+/** gone: Claude couldn't find the box; declined: it chose not to (spec 038);
+ * failed: Job Catcher couldn't put an Apply for me answer in (0.55.1). */
+export type FixStatus = "waiting" | "sent" | "done" | "gone" | "declined" | "failed";
 
 /** A change ("to") or a question ("ask") about one box, kept on the run. */
 export interface RunFix {
@@ -392,6 +398,8 @@ export interface RunFix {
   ask?: string | null;
   status: FixStatus;
   at: string;
+  /** When it went to Job Catcher (or Claude). */
+  sent_at?: string | null;
   /** Claude says it made the change; done once Job Catcher reads it. */
   claude_done?: string | null;
   /** The box already held it when the fix was made. */
@@ -459,6 +467,7 @@ export const waitingFixes = (run: { fixes?: RunFix[] }) => (run.fixes ?? []).fil
 export function fixLine(fix: RunFix): string {
   if (fix.status === "gone") return "Couldn't apply: box gone";
   if (fix.status === "declined") return fix.why ? `Claude didn't do this: ${fix.why}` : "Claude didn't do this";
+  if (fix.status === "failed") return fix.why ? `Couldn't put it in: ${fix.why}` : "Couldn't put it in";
   const what = fix.to ? `→ ${fix.to}` : "Asked Claude";
   if (fix.status === "done" && fix.by_you) return `${what} (you did it)`;
   if (fix.status === "sent" && fix.doubted && fix.claude_done) return `${what} (Claude says done; the page didn't show it)`;
@@ -470,7 +479,7 @@ export function fixLine(fix: RunFix): string {
 
 /** A fix Claude couldn't or wouldn't make: the owner can do it themselves. */
 export const fixNotMade = (fix?: RunFix) =>
-  fix?.status === "gone" || fix?.status === "declined" || (fix?.status === "sent" && !!fix.doubted);
+  fix?.status === "gone" || fix?.status === "declined" || fix?.status === "failed" || (fix?.status === "sent" && !!fix.doubted);
 
 // Optional consent boxes (texts, marketing): Claude never ticks one by itself
 // (spec 038), but a fix the owner asks for is their own decision.

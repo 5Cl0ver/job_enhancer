@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Ferrowind Audio</title>
+    <style>
+      body { font-family: sans-serif; margin: 24px; }
+      label { display: block; margin-top: 8px; }
+      .dropdown-container { border: 1px solid #999; max-width: 320px; }
+      .dropdown-results > div { padding: 4px; cursor: pointer; }
+      [role="listbox"] { border: 1px solid #999; max-width: 240px; list-style: none; padding: 0; }
+      [role="option"] { padding: 4px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <!-- An invented two-step application at Ferrowind Audio (Apply for me,
+         0.55.1 fixes), one step per address: ?job=<id>&step=1|2.
+         1. A Lever-like step: Full name, Email, and "Current location", a box
+            that suggests places as you type (its list and its status lines
+            "No location found…" / "Loading" sit inside the box's label, as on
+            Lever). Picking a suggestion puts the place's full name in.
+         2. A Workday-like step: a REQUIRED "Phone Device Type" list drawn as
+            a button whose choices (Home, Home Cellular) only show once it's
+            opened, and an Email box.
+         Next is a plain link the USER presses: Job Catcher never does. -->
+    <div aria-label="Progress"><span id="step-name" aria-current="step"></span></div>
+    <form id="form" onsubmit="return false">
+      <main id="step"></main>
+      <p><a id="next" href="#">Next</a></p>
+    </form>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const job = params.get("job") || "61";
+      const at = Math.min(2, Math.max(1, Number(params.get("step") || 1)));
+      document.title = `Sound Technician - Ferrowind Audio - Apply`;
+      document.getElementById("step-name").textContent = ["My Information", "Contact"][at - 1];
+      // Another state's Harborview comes first: only the one in the profile's state is it.
+      const PLACES = ["Harborview, Maine, United States", "Harborview, Oregon, United States", "Fernwick, Oregon, United States"];
+      const steps = [
+        `<h2>My Information</h2>
+         <ul>
+           <li class="application-question"><label><div class="application-label">Full name <span class="required">✱</span></div>
+             <div class="application-field"><input id="name" name="name" required></div></label></li>
+           <li class="application-question"><label><div class="application-label">Email <span class="required">✱</span></div>
+             <div class="application-field"><input id="email" name="email" type="email" required></div></label></li>
+           <li class="application-question"><label><div class="application-label">Current location <span class="required">✱</span></div>
+             <div class="application-field"><input class="location-input" id="location-input" name="location" type="text" required autocomplete="off">
+               <div class="dropdown-container" style="display:none"><div class="dropdown-results"></div>
+                 <div class="dropdown-no-results" style="display:none">No location found. Try entering a different location</div>
+                 <div class="dropdown-loading-results" style="display:none"><span>Loading</span></div></div></div></label></li>
+         </ul>`,
+        `<h2>Contact</h2>
+         <div data-automation-id="formField-phoneType">
+           <label id="pt-label">Phone Device Type<abbr title="required">*</abbr></label>
+           <button type="button" id="phone-type" aria-haspopup="listbox" aria-labelledby="pt-label" aria-required="true" aria-expanded="false">Select One</button>
+         </div>
+         <label for="email2">Email</label><input id="email2" name="email2" type="email" />`,
+      ];
+      document.getElementById("step").innerHTML = steps[at - 1];
+      const next = document.getElementById("next");
+      if (at === 2) next.remove();
+      else next.href = `${location.pathname}?job=${job}&step=${at + 1}`;
+
+      // Step 1: Lever's place box. Suggestions show a moment after typing.
+      // ?loc=…: the box already holds a place (the site's reading of an old
+      // résumé, or what the user typed before).
+      const loc = document.getElementById("location-input");
+      if (loc && params.get("loc")) loc.value = params.get("loc");
+      if (loc) {
+        const box = document.querySelector(".dropdown-container");
+        const results = document.querySelector(".dropdown-results");
+        const loading = document.querySelector(".dropdown-loading-results");
+        let timer = null;
+        loc.addEventListener("input", () => {
+          clearTimeout(timer);
+          box.style.display = "";
+          loading.style.display = "";
+          results.innerHTML = "";
+          timer = setTimeout(() => {
+            loading.style.display = "none";
+            const typed = loc.value.split(",")[0].trim().toLowerCase();
+            const found = typed ? PLACES.filter((p) => p.toLowerCase().startsWith(typed)) : [];
+            document.querySelector(".dropdown-no-results").style.display = found.length ? "none" : "";
+            for (const p of found) {
+              const d = document.createElement("div");
+              d.className = "dropdown-location";
+              d.textContent = p;
+              d.addEventListener("click", () => {
+                loc.value = p;
+                box.style.display = "none";
+              });
+              results.appendChild(d);
+            }
+          }, 250);
+        });
+      }
+
+      // Step 2: Workday's list drawn as a button; its choices show only when open.
+      const pt = document.getElementById("phone-type");
+      if (pt) {
+        pt.addEventListener("click", () => {
+          const open = document.getElementById("pt-list");
+          if (open) {
+            open.remove();
+            pt.setAttribute("aria-expanded", "false");
+            return;
+          }
+          const list = document.createElement("ul");
+          list.id = "pt-list";
+          list.setAttribute("role", "listbox");
+          for (const label of ["Home", "Home Cellular"]) {
+            const li = document.createElement("li");
+            li.setAttribute("role", "option");
+            li.textContent = label;
+            li.addEventListener("click", () => {
+              pt.textContent = label;
+              list.remove();
+              pt.setAttribute("aria-expanded", "false");
+            });
+            list.appendChild(li);
+          }
+          pt.setAttribute("aria-controls", "pt-list");
+          pt.setAttribute("aria-expanded", "true");
+          pt.after(list);
+        });
+      }
+    </script>
+  </body>
+</html>

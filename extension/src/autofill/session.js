@@ -88,6 +88,11 @@ export const LEARNABLE_PROFILE = new Set([
 ]);
 const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18"]);
 // Keys filled once per page (repeated education blocks: only the first).
+// Where the user lives (0.55.1): the profile wins over what a site read from
+// an old résumé, and a typeahead's suggestion is picked.
+const PLACE_KEYS = new Set(["location", "city"]);
+// Required lists whose choices are read by opening them, per fill (0.55.1).
+const MAX_PEEKS = 4;
 const ONCE_KEYS = new Set(["school", "degree", "field_of_study", "graduation_year", "current_company", "current_title", "resume_file", "cover_letter_file", "cover_letter", "resume_text"]);
 // Questions about a business, a recipient or someone's work line, not the user.
 const NOT_MINE = /company|employer|business|office|work (phone|address)|recipient|shipping|billing|gift|delivery/i;
@@ -421,7 +426,10 @@ export function createSession(deps) {
     }
     const k = byKey(field);
     if (k) wroteByKey.set(k, String(res.actual ?? ""));
-    filled.set(field.id, { field, snap, values, fill: fillNo, entry: entryFor(field, source, res.actual, snap) });
+    const entry = entryFor(field, source, res.actual, snap);
+    // Typed into a place box whose suggestions showed none to pick (0.55.1): "check this".
+    if (res.unsure) entry.unsure = true;
+    filled.set(field.id, { field, snap, values, fill: fillNo, entry });
     needYou.delete(field.id);
     already.delete(field.id);
     differs.delete(field.id);
@@ -506,7 +514,15 @@ export function createSession(deps) {
     differs.set(field.id, {
       field,
       values,
-      item: { id: field.id, label: shortLabel(field.question), kind: field.kind, value: String(now ?? "").slice(0, 200), want: String(values[0] ?? "").slice(0, 200) },
+      item: {
+        id: field.id,
+        label: shortLabel(field.question),
+        kind: field.kind,
+        value: String(now ?? "").slice(0, 200),
+        want: String(values[0] ?? "").slice(0, 200),
+        // Where the user lives (0.55.1): "Use my profile's place".
+        ...(PLACE_KEYS.has(profileKeyFor(field)) ? { place: true } : {}),
+      },
     });
   }
 
@@ -514,6 +530,8 @@ export function createSession(deps) {
   async function useWanted(id) {
     const x = differs.get(id);
     if (!x || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
+    // A place box that suggests as you type gets its suggestion picked (0.55.1).
+    x.field.place = PLACE_KEYS.has(profileKeyFor(x.field));
     const res = await fillOne(x.field, x.values, "profile");
     if (res.ok) {
       filled.get(x.field.id).entry.corrected = true;
@@ -605,6 +623,10 @@ export function createSession(deps) {
           const now = readField(field);
           if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key))) {
             if (d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
+            // (A place the page holds that isn't the profile's — the site's
+            // reading of an old résumé, or what the user typed before — is
+            // "check this" too, with the profile's place one tap away: never
+            // written over by a press, 0.55.1 review.)
             else if (!section && d.source === "profile" && d.key && !d.sensitive && field.kind !== "checkbox") differsFrom(field, now, d.values);
           }
         }
@@ -668,12 +690,16 @@ export function createSession(deps) {
       // it — for this write only, never left on the kept field (a later Fix
       // or put-back can't pick a self-ID choice by it).
       field.sensitiveOk = !!d.sensitive;
+      // A place box may be a typeahead (Lever's location): its suggestion is picked.
+      field.place = PLACE_KEYS.has(d.key);
       let res;
       try {
         res = await fillOne(field, d.values, d.source);
       } finally {
         field.sensitiveOk = false;
       }
+      // An old remembered answer the profile overrode: offered to forget (0.55.1).
+      if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
       if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }
@@ -705,6 +731,7 @@ export function createSession(deps) {
       }
     }
     if (sameStep()) await putBack();
+    if (sameStep()) await readNeedChoices();
     // Confirm Email says what the Email box says now, whoever filled it (the
     // site's reading of the résumé may have, mid-fill): on a press only
     // (spec 041). The Email box itself is never written over.
@@ -724,6 +751,25 @@ export function createSession(deps) {
           .filter(Boolean)
           .join("|");
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length, step };
+  }
+
+  /**
+   * A required list left for the user whose choices show only when it's
+   * opened (Workday's "Phone Device Type", 0.55.1): opened, read and closed
+   * once, during this fill only — never a pick — so the app can show its
+   * choices as buttons. A few at most.
+   */
+  async function readNeedChoices() {
+    let peeks = 0;
+    for (const x of current(needYou)) {
+      if (peeks >= MAX_PEEKS) break;
+      const f = x.field;
+      if (f.kind !== "combobox" || x.item.options?.length || !f.hints?.required) continue;
+      if (!f.el?.isConnected || hasValue(f) || userEdited(f.el)) continue;
+      peeks++;
+      const labels = await peekOptions(f).catch(() => []);
+      if (labels.length) x.item.options = labels.slice(0, 60);
+    }
   }
 
   /** The element with the focus, inside shadow roots too. */
@@ -945,6 +991,13 @@ export function createSession(deps) {
       unmark(x.field);
       if (!userEdited(x.field.el)) leave(x.field, "didnt_stick");
     }
+    // A box left for the user that holds an answer now (they, or the site,
+    // filled it): never left looking unfilled (0.55.1).
+    for (const x of current(needYou)) {
+      if (x.item.reason === "not_added" || !hasValue(x.field)) continue;
+      const el = x.field.mark || x.field.el;
+      if (el?.getAttribute?.("data-jec-fill") === "need") unmark(x.field);
+    }
     const here = current(filled);
     // A section the user saved on this step (Dayforce's Update turns it into
     // a summary, spec 041): its boxes left the page but stay filled — counted,
@@ -959,6 +1012,9 @@ export function createSession(deps) {
     return {
       url: doc.location?.href || "",
       resume: resumeState,
+      // The résumé's name while the page shows it (Workday hides its box
+      // once a file is up): the step's sheet lists it (0.55.1).
+      ...(resumeShown() ? { resume_name: attachedName } : {}),
       ...(coverState ? { cover_letter: coverState } : {}),
       entries: [...here.map((x) => x.entry), ...saved],
       need_you: current(needYou)
@@ -1075,7 +1131,9 @@ export function createSession(deps) {
     const had = filled.get(id);
     const snap = had?.snap || snapshot(field);
     const res = await writeField(field, [value]);
-    if (!res.ok) return res;
+    // No choice like it (0.55.1): the choices the list showed go back with the
+    // answer, so the user can pick one.
+    if (!res.ok) return { ...res, options: optionLabels(field) };
     const source = had?.entry.source === "profile" ? "profile" : "learned";
     filled.set(id, { field, snap, entry: { ...entryFor(field, source, res.actual, snap), fixed: true } });
     needYou.delete(id);

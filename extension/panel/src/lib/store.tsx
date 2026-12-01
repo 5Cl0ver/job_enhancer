@@ -24,6 +24,10 @@ export interface FillEntry {
   fixed?: boolean;
   /** Its box left the page while the step stayed (a section saved with Dayforce's Update, spec 041). */
   saved?: boolean;
+  /** An old saved answer the profile overrode (0.55.1): offered to forget. */
+  stale?: { key: string; answer: string };
+  /** A place typed where no suggestion matched it (0.55.1): check it. */
+  unsure?: boolean;
 }
 /** A field left for the user, and why. */
 export interface FillNeed {
@@ -58,6 +62,8 @@ export interface FillCheck {
   value: string;
   /** What the profile says. */
   want: string;
+  /** A place box (location, city): "Use my profile's place" (0.55.1). */
+  place?: boolean;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {

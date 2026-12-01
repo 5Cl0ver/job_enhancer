@@ -10,7 +10,7 @@ import { useFilesOk } from "@/hooks/useApply";
 import { useCoverLetters } from "@/hooks/useCoverLetters";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import type { ApplyRun, RunFile } from "@/lib/apply";
-import { FROM_LABEL, type LetterChoice, filesOkBody, pickLetter, pickResume } from "@/lib/applyForMe";
+import { FROM_LABEL, type LetterChoice, filesOkBody, letterOptions, pickLetter, pickResume } from "@/lib/applyForMe";
 import { cn } from "@/lib/utils";
 
 function FileRow({
@@ -78,6 +78,8 @@ export function AppFiles({ run }: { run: ApplyRun }) {
   const [changing, setChanging] = useState<"resume" | "letter" | null>(null);
   const [building, setBuilding] = useState(false);
   const [choice, setChoice] = useState<LetterChoice | null>(null);
+  const [otherId, setOtherId] = useState<string | null>(null);
+  const [showOthers, setShowOthers] = useState(false);
   const files = run.files;
   if (!files) return null;
 
@@ -93,9 +95,23 @@ export function AppFiles({ run }: { run: ApplyRun }) {
   // The job's letter now (written, built or picked here), else the one proposed.
   const jobLetterId = job ? (job.cover_letter_id ?? null) : (files.letter?.id ?? null);
   const picked = letters.find((l) => l.id === jobLetterId);
-  const letter = pickLetter(files.letter, jobLetterId, picked?.file_name || (picked ? letterFileName(run.job.company) : null));
+  const jobLetter = pickLetter(files.letter, jobLetterId, picked?.file_name || (picked ? letterFileName(run.job.company) : null));
+  // The user's other letters (0.55.1): this job's saved ones first, then the rest.
+  const { forJob, others } = letterOptions(letters, run.job.listing_id, jobLetter?.id);
+  const otherRow = letters.find((l) => l.id === otherId && l.id !== jobLetter?.id);
+  const letter: RunFile | null = otherRow
+    ? { id: otherRow.id, filename: otherRow.file_name || letterFileName(otherRow.company || run.job.company), from: "you" }
+    : jobLetter;
   const decided: LetterChoice | null = choice === "none" ? "none" : letter ? "use" : null;
   const body = filesOkBody({ files, resume, letter, choice: decided });
+  const pickOther = (id: string) => {
+    setOtherId(id);
+    setChoice(null);
+  };
+  const when = (at: string) => {
+    const d = new Date(at);
+    return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  };
 
   return (
     <div className="space-y-4">
@@ -123,9 +139,29 @@ export function AppFiles({ run }: { run: ApplyRun }) {
           onView={letter && decided !== "none" ? () => view(documentFile(letter.id, letter.filename)) : undefined}
         />
         <div role="radiogroup" aria-label="Cover letter" className="flex flex-wrap gap-2">
-          {letter && (
-            <Choice on={decided === "use"} onPick={() => setChoice("use")}>
+          {jobLetter && (
+            <Choice
+              on={decided === "use" && !otherRow}
+              onPick={() => {
+                setOtherId(null);
+                setChoice("use");
+              }}
+            >
               This job's letter
+            </Choice>
+          )}
+          {forJob.map((l) => (
+            <Choice key={l.id} on={decided === "use" && otherRow?.id === l.id} onPick={() => pickOther(l.id)}>
+              {jobLetter ? "Another letter for this job" : "This job's letter"}
+              {when(l.created_at) && <span className="text-xs text-muted-foreground">· {when(l.created_at)}</span>}
+            </Choice>
+          ))}
+          {others.length > 0 && (
+            <Choice
+              on={decided === "use" && !!otherRow && otherRow.job_listing_id !== run.job.listing_id}
+              onPick={() => setShowOthers((v) => !v)}
+            >
+              One of my letters
             </Choice>
           )}
           <Choice on={false} onPick={() => setBuilding(true)}>
@@ -134,10 +170,40 @@ export function AppFiles({ run }: { run: ApplyRun }) {
           <Choice on={changing === "letter"} onPick={() => setChanging(changing === "letter" ? null : "letter")}>
             Write my own
           </Choice>
-          <Choice on={decided === "none"} onPick={() => setChoice("none")}>
+          <Choice
+            on={decided === "none"}
+            onPick={() => {
+              setOtherId(null);
+              setChoice("none");
+            }}
+          >
             No letter
           </Choice>
         </div>
+        {showOthers && others.length > 0 && (
+          <ul role="radiogroup" aria-label="My letters" className="max-h-60 divide-y overflow-y-auto rounded-lg border">
+            {others.map((l) => (
+              <li key={l.id}>
+                <button
+                  type="button"
+                  role="radio"
+                  aria-checked={otherRow?.id === l.id}
+                  onClick={() => {
+                    pickOther(l.id);
+                    setShowOthers(false);
+                  }}
+                  className={cn(
+                    "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm hover:bg-muted",
+                    otherRow?.id === l.id && "bg-primary/10 font-medium",
+                  )}
+                >
+                  <span className="min-w-0 flex-1 truncate">{[l.company, l.job_title].filter(Boolean).join(" · ") || l.file_name || "Cover letter"}</span>
+                  {when(l.created_at) && <span className="shrink-0 text-xs text-muted-foreground">{when(l.created_at)}</span>}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         {changing === "letter" && (
           <div className="rounded-lg border p-3">
             <JobCoverLetterPicker

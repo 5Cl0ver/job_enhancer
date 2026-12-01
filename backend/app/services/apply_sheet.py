@@ -50,7 +50,9 @@ SAME_SHARE = 0.8
 SAME_SHARED = 3
 # Two wordings of one question (Claude's and Job Catcher's).
 NEAR = 92
-FIX_STATES = ("waiting", "sent", "done", "gone", "declined")
+# failed: Job Catcher couldn't put an Apply for me answer in, and says why
+# ("No choice matches …", 0.55.1).
+FIX_STATES = ("waiting", "sent", "done", "gone", "declined", "failed")
 FLAGS = ("claude", "guess", "agreement", "only_you")
 # What the owner checks before Submit, most important first.
 CHECK_TAGS = ("agreement", "only_you", "guess", "empty")
@@ -447,6 +449,13 @@ def _apply(row: dict, item: dict, src: str) -> None:
             row["required"] = True
         else:
             row.pop("required", None)
+    if src == "jc":
+        # The site's own error by the box, as last read (0.55.1).
+        err = _text(item.get("err"), 160).strip()
+        if err:
+            row["err"] = err
+        else:
+            row.pop("err", None)
     opts = options_of(item.get("options"))
     if opts:
         # Choices as last seen (a country can change the states offered).

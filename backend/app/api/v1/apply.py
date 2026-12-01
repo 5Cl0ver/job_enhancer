@@ -33,6 +33,7 @@ from app.schemas.apply import (
     FactIn,
     FactOut,
     FilesOkIn,
+    FillResultsIn,
     FinalOkIn,
     FixAddIn,
     FixEditIn,
@@ -631,6 +632,25 @@ async def step_report(
         run = await driver.step_report(db, user.id, run_id, data.model_dump())
     except svc.NotFilling as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise _bad(exc) from exc
+    await db.commit()
+    return {"status": run.status, "drive": driver.for_job_catcher(run)}
+
+
+@router.post("/runs/{run_id}/fill-results")
+async def fill_results(
+    run_id: uuid.UUID,
+    data: FillResultsIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+):
+    """Job Catcher on an app run (0.55.1): which of the user's fixes went in,
+    which couldn't (they come back in Needs you, with why), and whether
+    filling waits for the application's tab to show."""
+    await _run(db, user, run_id)
+    try:
+        run = await driver.fill_results(db, user.id, run_id, data.model_dump())
     except ValueError as exc:
         raise _bad(exc) from exc
     await db.commit()

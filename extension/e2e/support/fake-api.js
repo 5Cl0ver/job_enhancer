@@ -450,6 +450,28 @@ export async function startFakeApi() {
     "POST /v1/apply/runs/:id/live": () => ({ status: 204 }),
     // Apply for me (spec 045): Job Catcher's step report gets the run's state back.
     "POST /v1/apply/runs/:id/step-report": () => ({ body: { status: state.applyRun.status, drive: state.applyRun.drive || {} } }),
+    // What happened to the user's fixes, and whether filling waits for the tab (0.55.1).
+    // Checked like the app's FillResultsIn: a body it would refuse is a 422 here too.
+    "POST /v1/apply/runs/:id/fill-results": (b) => {
+      const fixes = b?.fixes ?? [];
+      const ok =
+        b &&
+        typeof b === "object" &&
+        Array.isArray(fixes) &&
+        fixes.length <= 40 &&
+        (b.hidden == null || typeof b.hidden === "boolean") &&
+        fixes.every(
+          (f) =>
+            typeof f?.id === "string" && f.id.length >= 1 && f.id.length <= 40 && typeof f.ok === "boolean" &&
+            (f.reason == null || (typeof f.reason === "string" && f.reason.length <= 40)) &&
+            (f.options == null || (Array.isArray(f.options) && f.options.every((o) => typeof o === "string"))),
+        );
+      if (!ok) {
+        state.badFillResults = (state.badFillResults || 0) + 1;
+        return { status: 422, body: { detail: "Invalid fill results" } };
+      }
+      return { body: { status: state.applyRun.status } };
+    },
     "POST /v1/apply/runs/:id/stop": () => {
       state.applyRun = { run_id: null };
       return { body: { status: "stopped" } };
@@ -539,7 +561,7 @@ export async function startFakeApi() {
     log.push({ method: req.method, path, body, at: Date.now() });
     let key = `${req.method} ${path}`;
     if (/^GET \/v1\/ai\/documents\/[^/]+\/pdf$/.test(key)) key = "GET /v1/ai/documents/:id/pdf";
-    const apply = key.match(/^POST \/v1\/apply\/(requests|runs)\/[^/]+\/(claim|photo|result|event|live|step-report|stop)$/);
+    const apply = key.match(/^POST \/v1\/apply\/(requests|runs)\/[^/]+\/(claim|photo|result|event|live|step-report|fill-results|stop)$/);
     if (apply) key = `POST /v1/apply/${apply[1]}/:id/${apply[2]}`;
     if (/^POST \/v1\/admin\/bugs\/[^/]+\/shots$/.test(key)) key = "POST /v1/admin/bugs/:id/shots";
     const botWork = key.match(/^POST \/v1\/bots\/work\/[^/]+\/(rows|posting|problem|done)$/);

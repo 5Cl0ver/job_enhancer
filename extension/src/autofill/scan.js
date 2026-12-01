@@ -56,9 +56,47 @@ function holdsValue(el) {
   return VALUE_HOLDER.test(el.getAttribute?.("class") || "");
 }
 
+// A box's helper and status words, never its question (0.55.1): a
+// typeahead's "No location found… Loading", an upload's "Couldn't auto-read
+// resume", an error line under the box. By the element's own class words.
+const STATUS_CLASS = /^(dropdown-(results|no-results|loading-results)|loading|spinner|resume-upload-(failure|working|success)|error-?message|field-error|invalid-feedback|help-block)$/i;
+// …and, for a group's question, its description ("Let the employer know…").
+const HELP_CLASS = /^(description|help-?text|helper-?text|hint|form-text)$/i;
+const ROLE_NOISE = /^(listbox|status|alert|progressbar|tooltip)$/;
+// A box's value, never a question: a checkbox with no label reads "on".
+const VALUE_WORD = /^(on|off|true|false|yes|no|[01])?$/i;
+
+const CHOICE_INPUT = 'input[type="checkbox"], input[type="radio"]';
+
+/** Is this <label> a radio's or checkbox's own (it holds one, or names one)? */
+function choiceLabel(label) {
+  if (label.querySelector?.(CHOICE_INPUT)) return true;
+  const id = label.getAttribute?.("for");
+  if (!id) return false;
+  const root = label.getRootNode?.() || label.ownerDocument;
+  return !!(root.getElementById?.(id) || label.ownerDocument?.getElementById?.(id))?.matches?.(CHOICE_INPUT);
+}
+
+/** `text` without `word` where it stands as whole words (never inside another word: "Now" in "Know"). */
+function withoutWords(text, word) {
+  const w = String(word || "").trim();
+  if (!w) return text;
+  const esc = w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return text.replace(new RegExp(`(^|[^\\p{L}\\p{N}])${esc}(?=$|[^\\p{L}\\p{N}])`, "gu"), "$1 ");
+}
+
+/** Words a person doesn't read as the question: hidden, a status line, a list of suggestions. */
+function noiseEl(el, help) {
+  if (el.hidden || el.style?.display === "none" || el.style?.visibility === "hidden") return true;
+  if (ROLE_NOISE.test(el.getAttribute?.("role") || "") || el.hasAttribute?.("aria-live")) return true;
+  const words = String(el.getAttribute?.("class") || "").split(/\s+/);
+  return words.some((w) => STATUS_CLASS.test(w) || (help && HELP_CLASS.test(w)));
+}
+
 /** The visible text of a node, leaving out controls and the values they
- *  hold (a select's options, a dropdown's chosen answer, typed text...). */
-export function textOf(node, max = 1500) {
+ *  hold (a select's options, a dropdown's chosen answer, typed text...),
+ *  and hidden or status words. `help`: a description line is left out too. */
+export function textOf(node, max = 1500, { help = false, choices = false } = {}) {
   let out = "";
   const walk = (n) => {
     for (const c of n.childNodes || []) {
@@ -68,7 +106,9 @@ export function textOf(node, max = 1500) {
         const tag = c.tagName;
         if (/^(SCRIPT|STYLE|SELECT|OPTION|TEXTAREA|INPUT|SVG|TEMPLATE)$/.test(tag)) continue;
         if (c.getAttribute?.("aria-hidden") === "true") continue;
-        if (holdsValue(c)) continue;
+        if (holdsValue(c) || noiseEl(c, help)) continue;
+        // `choices`: a choice's own label (a radio's or checkbox's), left out whole.
+        if (choices && tag === "LABEL" && choiceLabel(c)) continue;
         walk(c);
       }
     }
@@ -231,8 +271,14 @@ function groupQuestion(members, optionLabels) {
   for (let hop = 0; box && hop < 4; hop++, box = box.parentElement) {
     const above = nearbyText(box, 1);
     if (above) return above;
-    let t = textOf(box);
-    for (const l of optionLabels) if (l) t = t.split(l).join(" ");
+    // Every choice's own label is left out whole (Lever's "Custom" pronoun
+    // box beside the list too); an option of this group named some other way
+    // is taken out as whole words only — never part of the question's words.
+    let t = textOf(box, 1500, { help: true, choices: true });
+    members.forEach((m, i) => {
+      const own = m.closest?.("label") || (m.id && box.querySelector?.(`label[for="${esc(m.id)}"]`));
+      if (!own) t = withoutWords(t, optionLabels[i]);
+    });
     t = clean(t);
     if (t.length >= 4 && t.length <= 300) return t;
   }
@@ -558,7 +604,11 @@ export function collectFields(root, opts = {}) {
     const options = members.map((el) => ({ el, label: labelForOption(el), value: el.value }));
     if (type === "checkbox" && members.length === 1) {
       const el = members[0];
-      add({ id: fieldId(el), kind: "checkbox", el, mark: el.closest("label") || el, options, question: questionFor(el) || options[0].label, hints: hintsOf(el) });
+      // A box with no words of its own says only its value ("on"): its
+      // group's or the nearest question's words, else none (0.55.1).
+      const own = questionFor(el) || options[0].label;
+      const question = VALUE_WORD.test(own) ? groupTitle(el) || nearbyText(el, 6) || "" : own;
+      add({ id: fieldId(el), kind: "checkbox", el, mark: el.closest("label") || el, options, question, hints: hintsOf(el) });
       continue;
     }
     const kind = type === "radio" ? "radio" : "checkbox_list";

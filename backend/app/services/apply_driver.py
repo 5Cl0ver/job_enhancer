@@ -132,15 +132,17 @@ def _empty(row: dict[str, Any]) -> bool:
 
 
 def needs_of(step: dict | None) -> list[dict[str, Any]]:
-    """The step's required boxes still empty, with the site's own choices
-    (the app shows them as buttons). ``k`` tells a question asked twice on
-    one step apart."""
+    """The step's required boxes still empty, and the boxes the site shows an
+    error by ("Error - Degree required", 0.55.1, with the site's words as
+    ``why``), with the site's own choices (the app shows them as buttons).
+    ``k`` tells a question asked twice on one step apart."""
     out: list[dict[str, Any]] = []
     seen: dict[str, int] = {}
     for row in (step or {}).get("rows") or []:
         nq = sheet_svc.norm(row.get("q"))
         seen[nq] = seen.get(nq, 0) + 1
-        if not (sheet_svc.is_required(row) and _empty(row)):
+        err = str(row.get("err") or "").strip()
+        if not ((sheet_svc.is_required(row) and _empty(row)) or err):
             continue
         item: dict[str, Any] = {
             "step": step["key"],
@@ -151,8 +153,68 @@ def needs_of(step: dict | None) -> list[dict[str, Any]]:
             item["options"] = row["options"]
             if row.get("free"):
                 item["free"] = True
+        if err:
+            item["why"] = err
         out.append(item)
     return out[:MAX_NEEDS]
+
+
+def has_errors(step: dict | None) -> bool:
+    """The site shows an error by one of the step's boxes."""
+    return any(str(r.get("err") or "").strip() for r in (step or {}).get("rows") or [])
+
+
+# Why Job Catcher couldn't put an answer in (0.55.1), in the user's words.
+FIX_WHY = {
+    "not_here": "Job Catcher couldn't find this box on the page showing. "
+    "Answer it on the page, or open that step and try again.",
+    "timeout": "The page didn't take it in time. Answer it on the page, or try again.",
+    "error": "Job Catcher couldn't put it in. Answer it on the page, or try again.",
+}
+FIX_REASONS = ("no_option", "not_here", "yours", "timeout", "error")
+MAX_WHY_CHOICES = 8
+
+
+def fix_failed_why(reason: str, to: str, options: list[str]) -> str:
+    """Why a fix didn't go in: for a list, the choices it has."""
+    if reason == "no_option":
+        shown = ", ".join(options[:MAX_WHY_CHOICES])
+        more = "…" if len(options) > MAX_WHY_CHOICES else ""
+        if shown:
+            return f"No choice matches '{to}' — pick one: {shown}{more}"
+        return f"No choice matches '{to}'. Pick one of the list's choices."
+    return FIX_WHY.get(reason) or FIX_WHY["error"]
+
+
+def needs_after_fixes(
+    step: dict | None, failed: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Needs you after fixes Job Catcher couldn't put in: each of them (with
+    why, and the box's choices), then the step's other open boxes."""
+    first: list[dict[str, Any]] = []
+    keys: set[tuple[str, int]] = set()
+    for f in failed:
+        key = (sheet_svc.norm(f.get("q")), int(f.get("k") or 1))
+        if key in keys:
+            continue
+        keys.add(key)
+        item: dict[str, Any] = {
+            "step": f.get("step"),
+            "q": f.get("q"),
+            "k": key[1],
+            "why": f.get("why"),
+        }
+        if f.get("options"):
+            item["options"] = f["options"]
+            if f.get("free"):
+                item["free"] = True
+        first.append(item)
+    rest = [
+        n
+        for n in needs_of(step)
+        if (sheet_svc.norm(n.get("q")), n.get("k", 1)) not in keys
+    ]
+    return [*first, *rest][:MAX_NEEDS]
 
 
 def best_state(states: list[str | None]) -> str | None:
@@ -431,6 +493,9 @@ def public(run: ApplyRun) -> dict[str, Any]:
         if run.status in (APPLY_FINAL_CHECK, APPLY_SUBMITTING) or final.get("ok_at")
         else None,
         "final_ok": bool(final.get("ok_at")),
+        # Filling waits for the application's tab to show (0.55.1).
+        "tab_hidden": bool(drive.get("hidden_at"))
+        and run.status in (APPLY_FILLING, APPLY_NEEDS_YOU, APPLY_REVIEW),
     }
 
 
@@ -598,6 +663,9 @@ def _report_rows(boxes: Any) -> tuple[list[dict[str, Any]], list[str]]:
             row["from"] = b["from"]
         if isinstance(b.get("required"), bool):
             row["required"] = b["required"]
+        err = runs._text(b.get("err"), 160)
+        if err:
+            row["err"] = err
         opts = sheet_svc.options_of(b.get("options"))
         if opts:
             row["options"] = opts
@@ -769,8 +837,10 @@ async def step_report(
         "at": runs._iso(runs._now()),
     }
     # The step this report was filed under (045 B): Job Catcher puts a fix in
-    # only while the page shows the fix's own step.
-    _drive(run, steps=steps, last=key)
+    # only while the page shows the fix's own step. A report means the tab
+    # is showing again (0.55.1).
+    _drive(run, steps=steps, last=key, hidden_at=None)
+    errors = has_errors(sheet_svc.step_of(run.sheet, key))
     page = _page_for(run, key, url, title or runs._step_title(run, key), rows)
     await runs._request(db, run, REQUEST_PHOTO, url, page["n"])
     final_step = ((run.drive or {}).get("final") or {}).get("step")
@@ -787,16 +857,17 @@ async def step_report(
             f"You went back to {runs._step_title(run, key)}: "
             "the final check comes again.",
         )
-    elif run.status == APPLY_REVIEW and key == run.paused_step:
+    elif run.status == APPLY_REVIEW and key == run.paused_step and not errors:
         # The step being looked over, read again (the user typed in a box).
+        # (An error the site shows by a box goes to Needs you: below.)
         await db.flush()
         return run
-    elif run.status == APPLY_REVIEW:
+    elif run.status == APPLY_REVIEW and key != run.paused_step:
         # The user went on by themselves: that step is looked over.
         run.sheet = sheet_svc.check_step(
             runs._ensure_sheet(run), run.paused_step, now=runs._iso(runs._now())
         )
-    elif run.status == APPLY_FINAL_CHECK and key == final_step:
+    elif run.status == APPLY_FINAL_CHECK and key == final_step and not errors:
         await _final(db, run, key)
         await db.flush()
         return run
@@ -893,6 +964,84 @@ async def step_fixes(
     runs._event(
         run, "fixes_sent", f"You sent {n} fix{'es' if n != 1 else ''} to Job Catcher."
     )
+    await db.flush()
+    return run
+
+
+async def fill_results(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    run_id: uuid.UUID,
+    payload: dict[str, Any],
+) -> ApplyRun:
+    """What happened to the fixes Job Catcher had, and whether filling waits
+    for the application's tab to show (0.55.1): a fix put in is done; one it
+    couldn't put in comes back to the user in Needs you, with why ("No choice
+    matches 'Mobile' — pick one: Home, Home Cellular") and the box's choices.
+    Never a hang on "Putting your answers in…"."""
+    run = await _locked(db, user_id, run_id)
+    if run.status not in REPORT_STATUSES:
+        return run
+    now = runs._iso(runs._now())
+    hidden = payload.get("hidden")
+    if isinstance(hidden, bool):
+        was = bool((run.drive or {}).get("hidden_at"))
+        _drive(run, hidden_at=now if hidden else None)
+        if hidden and not was:
+            runs._event(
+                run, "tab_hidden", "Switch to the application tab to keep filling."
+            )
+    results = {
+        str(r.get("id")): r
+        for r in payload.get("fixes") or []
+        if isinstance(r, dict) and r.get("id")
+    }
+    fixes = [dict(f) for f in run.fixes or [] if isinstance(f, dict)]
+    failed: list[dict[str, Any]] = []
+    for f in fixes:
+        r = results.get(str(f.get("id")))
+        if r is None or f.get("status") != "sent":
+            continue
+        if r.get("ok") is True:
+            f.update(status="done", done_at=now)
+            continue
+        reason = r.get("reason") if r.get("reason") in FIX_REASONS else "error"
+        if reason == "yours":
+            # The user changed the box on the page themselves: theirs stays.
+            f.update(status="done", done_at=now, by_you=True)
+            continue
+        step = sheet_svc.step_of(run.sheet, f.get("step"))
+        row = sheet_svc.find_row(run.sheet, f.get("step"), f.get("q"), f.get("k", 1))
+        options = (
+            sheet_svc.options_of(r.get("options")) or (row or {}).get("options") or []
+        )
+        why = fix_failed_why(reason, str(f.get("to") or ""), options)
+        f.update(status="failed", done_at=now, why=why)
+        failed.append(
+            {
+                **f,
+                "options": options,
+                "free": bool((row or {}).get("free")),
+                "step": (step or {}).get("key") or f.get("step"),
+            }
+        )
+    run.fixes = fixes
+    if failed and run.status == APPLY_FILLING:
+        key = failed[0]["step"]
+        needs = needs_after_fixes(sheet_svc.step_of(run.sheet, key), failed)
+        n = len(failed)
+        _leave_needs(run)
+        run.paused_step = None
+        runs._set(run, APPLY_NEEDS_YOU)
+        run.help = {
+            "kind": "question",
+            "what": f"Job Catcher couldn't put {_count(n, 'answer', 'answers')} in.",
+            "from": APPLY_FILLING,
+            "step": key,
+            "items": needs,
+            "at": now,
+        }
+        runs._event(run, "needs_you", run.help["what"])
     await db.flush()
     return run
 
