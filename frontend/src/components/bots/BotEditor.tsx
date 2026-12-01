@@ -280,19 +280,13 @@ export function BotEditor({ bot }: { bot?: Bot }) {
   const pay = payWords(d.min_pay ?? fallbackPay);
   const payFrom = track?.min_pay != null ? `your résumé type “${track.name}”` : "your profile";
   const ownPlace = d.place !== null || d.radius !== null || d.remote !== null;
-  const shownPlace = ownPlace
-    ? {
-        place: d.place,
-        radius: d.radius,
-        radius_unit: d.radius_unit,
-        remote: d.remote ?? prefs?.remote_rule ?? "any",
-      }
-    : {
-        place: prefs?.place ?? null,
-        radius: prefs?.search_radius ?? null,
-        radius_unit: prefs?.search_radius_unit ?? "mi",
-        remote: prefs?.remote_rule ?? "any",
-      };
+  // Each part falls back on its own, as the server does.
+  const shownPlace = {
+    place: d.place ?? prefs?.place ?? null,
+    radius: d.radius ?? prefs?.search_radius ?? null,
+    radius_unit: d.radius !== null ? d.radius_unit : (prefs?.search_radius_unit ?? "mi"),
+    remote: d.remote ?? prefs?.remote_rule ?? "any",
+  };
   const placeOwn = () =>
     set({
       place: prefs?.place ? { ...prefs.place } : { anywhere: true },

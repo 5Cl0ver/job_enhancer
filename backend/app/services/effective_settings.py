@@ -255,6 +255,12 @@ def resolve(
         rules.get("exclude") if isinstance(rules, dict) else None,
         cap=MAX_WORDS * 3,
     )
+    # Words let through for this bot only ("Stop leaving out …").
+    allowed = {
+        fold(w) for w in (rules.get("allow") if isinstance(rules, dict) else None) or []
+    }
+    if allowed:
+        avoid = [w for w in avoid if fold(w) not in allowed]
     companies = _words(
         get(profile, "skip_companies", None) if profile is not None else None,
         rules.get("skip_companies") if isinstance(rules, dict) else None,

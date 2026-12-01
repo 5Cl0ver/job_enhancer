@@ -45,6 +45,7 @@ from app.services import effective_settings as eff_svc
 from app.services.bots import config, engine, health, learn, work
 from app.services.bots import rules as rules_mod
 from app.services.bots import schedule as sched
+from app.services.scout_rules.text import fold
 from app.services.scout_tracks import get_track
 
 logger = logging.getLogger(__name__)
@@ -467,9 +468,9 @@ async def change_rule(
     kind = data.kind
     try:
         if kind == "exclude_word":
-            r["exclude"] = rules_mod.add(
-                r["exclude"], rules_mod.clean(data.value), rules_mod.MAX_WORDS
-            )
+            word = rules_mod.clean(data.value)
+            r["exclude"] = rules_mod.add(r["exclude"], word, rules_mod.MAX_WORDS)
+            r["allow"] = rules_mod.remove(r["allow"], word)
         elif kind == "unexclude_word":
             word = rules_mod.clean(data.value)
             r["exclude"] = rules_mod.remove(r["exclude"], word)
@@ -478,11 +479,15 @@ async def change_rule(
             if skip.get("exclude"):
                 skip["exclude"] = rules_mod.remove(skip["exclude"], word)
                 track.skip_rules = skip
-            # The word may be the profile's own (049 D): the tap means "let
-            # this word through", so it goes there too.
+            # A word the profile avoids is let through for THIS bot only
+            # (049 D); the profile is changed only under Me.
             profile = await eff_svc.load_profile(db, user_id)
-            if profile is not None and profile.avoid_words:
-                profile.avoid_words = rules_mod.remove(profile.avoid_words, word)
+            if profile is not None and any(
+                fold(w) == fold(word) for w in profile.avoid_words or []
+            ):
+                r["allow"] = rules_mod.add(r["allow"], word, rules_mod.MAX_WORDS)
+        elif kind == "unallow_word":
+            r["allow"] = rules_mod.remove(r["allow"], rules_mod.clean(data.value))
         elif kind == "skip_company":
             r["skip_companies"] = rules_mod.add(
                 r["skip_companies"],

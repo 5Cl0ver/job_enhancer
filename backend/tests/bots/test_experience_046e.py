@@ -69,7 +69,12 @@ async def _run(client, engine_, bot_id, items):
 @pytest.mark.asyncio
 async def test_rule_changes(client, db_session, track):
     bot = (await client.post("/v1/bots", json=body(track))).json()
-    assert bot["rules"] == {"exclude": [], "skip_companies": [], "dismissed": []}
+    assert bot["rules"] == {
+        "exclude": [],
+        "skip_companies": [],
+        "dismissed": [],
+        "allow": [],
+    }
     url = f"/v1/bots/{bot['id']}/rules"
 
     r = await client.post(url, json={"kind": "exclude_word", "value": " contract "})

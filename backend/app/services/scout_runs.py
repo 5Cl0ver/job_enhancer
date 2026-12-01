@@ -90,7 +90,7 @@ from app.services import scout_levels as levels_svc
 from app.services import scout_review as review
 from app.services import scout_titles as titles_svc
 from app.services import skipped_sites as sites_svc
-from app.services.effective_settings import effective_settings
+from app.services.effective_settings import TYPE, effective_settings
 from app.services.scout_dedupe import (
     BOARD_HOSTS,
     company_key,
@@ -728,9 +728,14 @@ async def _criteria(
     skip["exclude"] = eff.avoid_words
     if broad:
         skip["exclude"] = list(skip.get("exclude") or []) + overrides["avoid"]
-    min_pay, pay_currency = (
-        (mission.min_pay, "USD") if mission.min_pay is not None else eff.yearly_min_pay
-    )
+    # The search's or the type's minimum keeps today's meaning (no currency:
+    # the search country's); only the profile's carries its own currency.
+    if mission.min_pay is not None:
+        min_pay, pay_currency = mission.min_pay, None
+    else:
+        min_pay, pay_currency = eff.yearly_min_pay
+        if eff.min_pay_from == TYPE:
+            pay_currency = None
     criteria = {
         "name": mission.name,
         "source": mission.source,

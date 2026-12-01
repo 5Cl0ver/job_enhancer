@@ -32,7 +32,7 @@ vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), err
 import { BotEditor } from "@/components/bots/BotEditor";
 import { LookingForCard } from "@/components/settings/LookingForCard";
 import type { LookingFor } from "@/hooks/useLookingFor";
-import { inUse, type Bot } from "@/lib/bots";
+import { inUse, undoOf, type Bot } from "@/lib/bots";
 import type { Track } from "@/lib/scout";
 
 const PREFS: LookingFor = {
@@ -168,6 +168,47 @@ describe("Bot editor: overrides only", () => {
     expect(screen.getByLabelText("Place")).toHaveValue("Maplecrest, TX");
     await user.click(screen.getByRole("button", { name: "Remote only" }));
     expect(screen.getByLabelText("Your bot")).toHaveTextContent("jobs remote only");
+  });
+
+  it("undo of letting a profile word through takes back only this bot's allow", () => {
+    const b = { min_pay: null, radius: null, remote: "any", titles: [], rules: { exclude: [], skip_companies: [], dismissed: [], allow: [] } } as unknown as Bot;
+    expect(undoOf({ kind: "unexclude_word", value: "Senior" }, b, null)).toEqual({
+      rule: { kind: "unallow_word", value: "Senior" },
+    });
+    const own = { ...b, rules: { ...b.rules!, exclude: ["senior"] } } as Bot;
+    expect(undoOf({ kind: "unexclude_word", value: "Senior" }, own, null)).toEqual({
+      rule: { kind: "exclude_word", value: "Senior" },
+    });
+  });
+
+  it("an edited bot shows each part it doesn't set from the profile", async () => {
+    const mine = {
+      id: "b1",
+      name: "Near home",
+      resume_track_id: "t1",
+      titles: [],
+      place: { text: "Riverbend, OR" },
+      radius: null,
+      radius_unit: "mi",
+      remote: null,
+      min_pay: null,
+      posted_within_days: 7,
+      sources: { remotive: true },
+      limits: {},
+      schedule: { mode: "off" },
+      paused: false,
+      status: "idle",
+      next_run_at: null,
+      last_run: null,
+      created_at: "",
+      updated_at: "",
+    } as unknown as Bot;
+    wrap(<BotEditor bot={mine} />);
+    await waitFor(() =>
+      expect(screen.getByLabelText("Your bot")).toHaveTextContent(
+        "within 25 mi of Riverbend, OR or remote",
+      ),
+    );
   });
 
   it("a bot's list view shows what it really uses", () => {

@@ -88,6 +88,8 @@ export interface BotRules {
   exclude: string[];
   skip_companies: string[];
   dismissed: string[];
+  /** Words let through for this bot only (049 D). */
+  allow?: string[];
 }
 export interface BotRunSummary {
   id: string;
@@ -257,6 +259,7 @@ export interface Offer {
 export type RuleKind =
   | "exclude_word"
   | "unexclude_word"
+  | "unallow_word"
   | "skip_company"
   | "allow_level_word"
   | "block_level_word"
@@ -730,12 +733,16 @@ export function undoOf(
     case "block_level_word":
       return track ? { track: { level_words: track.level_words ?? null } } : null;
     case "unexclude_word": {
-      const out: Undo = {};
-      if (bot.rules?.exclude.some((w) => same(w, rule.value)))
-        out.rule = { kind: "exclude_word", value: rule.value };
+      // The bot's own word comes back; a word the profile avoids was only let
+      // through for this bot, so that is taken back (049 D).
+      const out: Undo = {
+        rule: bot.rules?.exclude.some((w) => same(w, rule.value))
+          ? { kind: "exclude_word", value: rule.value }
+          : { kind: "unallow_word", value: rule.value },
+      };
       if (track?.skip_rules?.exclude.some((w) => same(w, rule.value)))
         out.track = { skip_rules: track.skip_rules };
-      return out.rule || out.track ? out : null;
+      return out;
     }
     default:
       return null;

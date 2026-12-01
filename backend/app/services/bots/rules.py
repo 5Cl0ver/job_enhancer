@@ -2,7 +2,7 @@
 time (spec 046 E, FR-028/029). Pure: lists in, lists out.
 
 - ``bot.rules``: {"exclude": [words], "skip_companies": [names],
-  "dismissed": [offer keys]}.
+  "dismissed": [offer keys], "allow": [words let through for this bot]}.
 - ``track.level_words``: {"too_senior": [words], "fine": [words]}; a word
   is in one list at most (the newest choice wins).
 """
@@ -50,6 +50,9 @@ def bot_rules(raw: dict | None) -> dict:
             :MAX_COMPANIES
         ],
         "dismissed": [str(k) for k in r.get("dismissed") or []][-MAX_DISMISSED:],
+        # Words let through for this bot only, even when the profile or the
+        # résumé type avoids them (049 D).
+        "allow": [str(w) for w in r.get("allow") or []][:MAX_WORDS],
     }
 
 

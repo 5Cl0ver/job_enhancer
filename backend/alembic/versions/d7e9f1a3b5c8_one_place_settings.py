@@ -107,7 +107,11 @@ def _address(profile: dict) -> dict | None:
         if profile.get(k) and str(profile[k]).strip()
     )
     raw = " ".join(str(profile.get("country") or "").split())
-    country = raw.upper() if len(raw) == 2 else _COUNTRY.get(raw.casefold())
+    # Any country kept (a name not in the short table stays as written, so
+    # it never matches a bot's code by accident and the bot keeps its own).
+    country = (
+        raw.upper() if len(raw) == 2 else _COUNTRY.get(raw.casefold(), raw) or None
+    )
     out = {k: v for k, v in (("text", text), ("country", country)) if v}
     return out or None
 
@@ -116,8 +120,9 @@ def _same_place(a: Any, b: Any) -> bool:
     ka, kb = _place_key(a), _place_key(b)
     if ka is None or kb is None:
         return ka is kb
-    # A missing country on one side doesn't make them differ.
-    return ka[0] == kb[0] and (not ka[1] or not kb[1] or ka[1] == kb[1])
+    # Same text AND same country (a missing one differs: clearing the bot's
+    # would add or drop a country filter).
+    return ka == kb
 
 
 def _common(lists: list[list]) -> list[str]:
@@ -259,10 +264,9 @@ def plan_up(
         for b in bots:
             place = b.get("place")
             if _place_key(place) is None:
-                if _place_key(effective) is not None:
-                    bot_set(b, "place", {"anywhere": True})
-                elif place is not None:
-                    bot_set(b, "place", None)
+                # No place before: stays "anywhere" whatever the profile says
+                # (never limited to the address or its country by surprise).
+                bot_set(b, "place", {"anywhere": True})
             elif _same_place(place, effective):
                 bot_set(b, "place", None)
 
@@ -312,7 +316,10 @@ def plan_down(
             ch["skip_rules"] = skip
         if ch:
             track_ch[t["id"]] = ch
-    place = profile.get("search_place") or _address(profile)
+    place = dict(profile.get("search_place") or _address(profile) or {})
+    if len(str(place.get("country") or "")) != 2:
+        place.pop("country", None)  # bots keep two-letter codes only
+    place = place or None
     for b in bots:
         ch = {}
         if b.get("remote") is None:

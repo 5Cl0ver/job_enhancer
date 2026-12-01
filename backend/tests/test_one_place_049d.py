@@ -554,6 +554,77 @@ async def test_scout_reads_the_profile_unless_the_search_sets_pay(
     mission.min_pay = 70000
     c = await runs._criteria(db_session, test_user.id, mission, setup)
     assert c["min_pay"] == 70000
+    # The search's own minimum keeps its old meaning: the search country's
+    # currency (none given), as before.
+    assert c["min_pay_currency"] is None
+    # So does a type's.
+    mission.min_pay = None
+    setup.min_pay = 45000
+    c = await runs._criteria(db_session, test_user.id, mission, setup)
+    assert (c["min_pay"], c["min_pay_currency"]) == (45000, None)
+
+
+@pytest.mark.asyncio
+async def test_letting_a_word_through_is_for_this_bot_only(
+    client, db_session, test_user, setup
+):
+    bots_api._limiter.reset()
+    make = {
+        "resume_track_id": str(setup.id),
+        "sources": {"indeed": False, "ziprecruiter": False},
+    }
+    one = (await client.post("/v1/bots", json={"name": "One", **make})).json()
+    two = (await client.post("/v1/bots", json={"name": "Two", **make})).json()
+    url = f"/v1/bots/{one['id']}/rules"
+    r = await client.post(url, json={"kind": "unexclude_word", "value": "senior"})
+    assert r.status_code == 200, r.text
+    assert r.json()["rules"]["allow"] == ["senior"]
+    assert "Senior" not in r.json()["effective"]["avoid_words"]
+    # The profile and the other bot are untouched.
+    profile = await db_session.get(ApplicationProfile, test_user.id)
+    await db_session.refresh(profile)
+    assert profile.avoid_words == ["Senior"]
+    others = (await client.get("/v1/bots")).json()
+    assert (
+        "Senior"
+        in next(b for b in others if b["id"] == two["id"])["effective"]["avoid_words"]
+    )
+    # Undo takes the allow back.
+    r = await client.post(url, json={"kind": "unallow_word", "value": "senior"})
+    assert r.json()["rules"]["allow"] == []
+    assert "Senior" in r.json()["effective"]["avoid_words"]
+
+
+def test_allow_list_subtracts_from_every_level():
+    track = ns(min_pay=None, skip_rules={"exclude": ["Intern"]}, key_skills=[])
+    bot = ns(
+        min_pay=None,
+        place=None,
+        radius=None,
+        radius_unit="mi",
+        remote=None,
+        rules={"exclude": ["contract"], "allow": ["senior", "INTERN"]},
+    )
+    assert resolve(PROFILE, track, bot).avoid_words == ["contract"]
+
+
+def test_plan_bot_without_place_stays_anywhere():
+    # Even with no address at all, and never limited to a country later.
+    prof, _, bots = mig.plan_up(None, [_track(T1)], [_bot("b1", place=None)])
+    assert bots["b1"]["place"] == {"anywhere": True}
+    # A bot place with no country is not the address with a country.
+    profile = {"city": "Maplecrest", "state": "TX", "country": "United States"}
+    seed = _bot("b1", place={"text": "Maplecrest, TX"}, last_run_at="2026-11-30")
+    other = _bot("b2", place={"text": "Maplecrest, TX", "country": "US"})
+    prof, _, bots = mig.plan_up(profile, [_track(T1)], [seed, other])
+    assert prof["search_place"] == {"text": "Maplecrest, TX"}
+    assert bots["b1"]["place"] is None  # equals the new search place
+    assert "place" not in bots["b2"]  # differs (has a country): kept
+    # A country the short table doesn't know is kept as written.
+    assert mig._address({"city": "Lakeside", "country": "Narnia"}) == {
+        "text": "Lakeside",
+        "country": "Narnia",
+    }
 
 
 @pytest.mark.asyncio

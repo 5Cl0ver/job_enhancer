@@ -196,6 +196,8 @@ class DropPage(BaseModel):
 RuleKind = Literal[
     "exclude_word",
     "unexclude_word",
+    # Undo of "let this word through for this bot" (049 D).
+    "unallow_word",
     "skip_company",
     "allow_level_word",
     "block_level_word",
