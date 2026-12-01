@@ -3,6 +3,7 @@ start/stop, the run view, drops, health, companies, and bot runs in Scout's
 own history and results."""
 
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -11,12 +12,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import bots as bots_api
-from app.models.bots import Bot, CompanyFeed, SiteHealth
+from app.models.bots import Bot, BotWorkOrder, CompanyFeed, SiteHealth
 from app.models.resume_track import ResumeTrack
 from app.models.saved_job import SavedJob
-from app.services.bots import engine
+from app.services.bots import engine, work
 from tests.api.test_scout_tracks import _other_user
-from tests.bots.test_engine import Fake, item
+from tests.bots.test_engine import Fake, item, make_bot, start
 
 
 @pytest.fixture(autouse=True)
@@ -311,6 +312,73 @@ async def test_no_work_when_no_bot_is_running(client):
     assert (await client.get("/v1/bots/work")).json() == {"order": None}
     r = await client.post("/v1/bots/work/abc/done", json={"counts": {}})
     assert r.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_job_catcher_reports_on_a_search_by_its_full_id(
+    client, db_session, test_user, track
+):
+    """0.55.1: the routes cut the order's id to 32 characters, so every report
+    was refused (404) and the same search was handed out again and again."""
+    bot = await make_bot(
+        db_session,
+        test_user,
+        track,
+        sources={"feeds": False, "apis": False, "indeed": True, "ziprecruiter": True},
+    )
+    run = await start(db_session, test_user, bot)
+    order = (await client.get("/v1/bots/work")).json()["order"]
+    assert len(order["id"]) == 36
+    going = await client.get(f"/v1/bots/work/{order['id']}")
+    assert going.json() == {"going": True, "run_going": True}
+    rows = await client.post(
+        f"/v1/bots/work/{order['id']}/rows",
+        json={
+            "rows": [
+                {
+                    "title": "IT Support Specialist",
+                    "company": "Sablewood Partners",
+                    "url": "https://www.indeed.com/viewjob?jk=abc123",
+                }
+            ],
+            "total": 1,
+        },
+    )
+    assert rows.status_code == 200, rows.text
+    # Taken and being read: not handed out again; the next search is.
+    other = (await client.get("/v1/bots/work")).json()["order"]
+    assert other["id"] != order["id"]
+    done = await client.post(
+        f"/v1/bots/work/{order['id']}/done", json={"counts": {"pages": 1}}
+    )
+    assert done.status_code == 200, done.text
+    # That search ended, the run goes on: only that search is over.
+    going = await client.get(f"/v1/bots/work/{order['id']}")
+    assert going.json() == {"going": False, "run_going": True}
+    assert (await client.get("/v1/bots/work")).json()["order"] is None
+
+    # A live search's "still going?" is its heartbeat: long gaps between its
+    # reports never get it handed out again.
+    taken = await db_session.get(BotWorkOrder, uuid.UUID(other["id"]))
+    taken.polled_at = datetime.now(UTC) - timedelta(minutes=30)
+    await db_session.commit()
+    going = await client.get(f"/v1/bots/work/{other['id']}")
+    assert going.json() == {"going": True, "run_going": True}
+    soon = datetime.now(UTC) + timedelta(minutes=4)
+    assert await work.next_order(db_session, test_user.id, now=soon) is None
+    assert timedelta(minutes=5) <= work.WORKING_STALE
+    # Taken and gone quiet (its worker stopped): it comes back after a while.
+    later = datetime.now(UTC) + work.WORKING_STALE + timedelta(seconds=1)
+    again = await work.next_order(db_session, test_user.id, now=later)
+    assert again["id"] == other["id"]
+    await db_session.commit()
+
+    # After a Stop the run is over too.
+    await client.post(f"/v1/bots/runs/{run.id}/stop")
+    going = await client.get(f"/v1/bots/work/{other['id']}")
+    assert going.json() == {"going": False, "run_going": False}
+    bad = await client.get("/v1/bots/work/not-an-id")
+    assert bad.json() == {"going": False, "run_going": True}
 
 
 @pytest.mark.asyncio

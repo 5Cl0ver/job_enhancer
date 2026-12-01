@@ -109,7 +109,7 @@ function OkCard({
       )}
       aria-label={expired ? `Timed out: ${card.summary}` : card.summary}
     >
-      <p className={cn("text-sm font-medium", expired && "line-through decoration-muted-foreground/40")}>
+      <p className={cn("break-words text-sm font-medium", expired && "line-through decoration-muted-foreground/40")}>
         {asQuestion(card.summary)}
       </p>
       {expired ? (
@@ -122,7 +122,7 @@ function OkCard({
           </Button>
         </div>
       ) : (
-        <div className="mt-2 flex items-center gap-2">
+        <div className="mt-2 flex flex-wrap items-center gap-2">
           <Button size="sm" className="gap-1.5 pointer-coarse:h-11" disabled={busy} onClick={() => answer(true)}>
             {confirm.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
@@ -166,7 +166,7 @@ export function ConfirmTray({ quiet = false }: { quiet?: boolean }) {
     );
   }
   return (
-    <section aria-label="Waiting for your OK" className="space-y-2">
+    <section aria-label="Waiting for your OK" className="min-w-0 space-y-2">
       <h2 className="flex items-center gap-1.5 text-sm font-semibold">
         <ShieldCheck className="h-4 w-4 text-primary" aria-hidden /> Waiting for your OK
       </h2>

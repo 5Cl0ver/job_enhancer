@@ -16,10 +16,10 @@ engine and Job Catcher never write over each other.
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import and_, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import (
@@ -50,6 +50,11 @@ LABEL = {"indeed": "Indeed", "ziprecruiter": "ZipRecruiter", "linkedin": "Linked
 # What a page-shape report may hold.
 SHAPE_KEYS = 40
 ACTIVE = (ORDER_QUEUED, ORDER_WORKING)
+# A search Job Catcher took and hasn't reported on (or asked about: its 5 s
+# "still going?" is a heartbeat) for this long is handed out again (its worker
+# stopped mid-search). Sooner, it is still being read: handing
+# it out again would read its first page over and over and hold up the others.
+WORKING_STALE = timedelta(minutes=5)
 
 
 def _now() -> datetime:
@@ -70,14 +75,27 @@ def order_out(order: BotWorkOrder) -> dict:
     }
 
 
-async def next_order(db: AsyncSession, user_id: uuid.UUID) -> dict | None:
-    """The next board search for this user's Job Catcher, or None."""
+async def next_order(
+    db: AsyncSession, user_id: uuid.UUID, now: datetime | None = None
+) -> dict | None:
+    """The next board search for this user's Job Catcher, or None: a queued
+    one, or one taken but not reported on for ``WORKING_STALE``."""
+    cutoff = (now or _now()) - WORKING_STALE
     order = await db.scalar(
         select(BotWorkOrder)
         .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
         .where(
             BotWorkOrder.user_id == user_id,
-            BotWorkOrder.status.in_(ACTIVE),
+            or_(
+                BotWorkOrder.status == ORDER_QUEUED,
+                and_(
+                    BotWorkOrder.status == ORDER_WORKING,
+                    or_(
+                        BotWorkOrder.polled_at.is_(None),
+                        BotWorkOrder.polled_at < cutoff,
+                    ),
+                ),
+            ),
             ScoutRun.driver == DRIVER_BOT,
             ScoutRun.status == RUN_RUNNING,
         )
@@ -113,6 +131,32 @@ async def _order(
         raise HTTPException(status_code=409, detail="This search is over")
     order.polled_at = _now()
     return run, order
+
+
+async def still_going(db: AsyncSession, user_id: uuid.UUID, order_id: str) -> dict:
+    """Is this search still open, and is its run still going? Job Catcher asks
+    every few seconds while it reads a search: a run stopped in the app closes
+    its tab at once; a search ended elsewhere (another computer finished it, a
+    check put it on hold) ends only that search. The question is also the
+    search's heartbeat: a live search is never handed out again as stale."""
+    try:
+        oid = uuid.UUID(str(order_id))
+    except ValueError:
+        return {"going": False, "run_going": True}
+    order = await db.scalar(
+        select(BotWorkOrder).where(
+            BotWorkOrder.id == oid, BotWorkOrder.user_id == user_id
+        )
+    )
+    if order is None:
+        return {"going": False, "run_going": True}
+    run = await db.get(ScoutRun, order.run_id)
+    run_going = run is not None and run.status == RUN_RUNNING
+    going = run_going and order.status in ACTIVE
+    if going and order.status == ORDER_WORKING:
+        order.polled_at = _now()
+        await db.flush()
+    return {"going": going, "run_going": run_going}
 
 
 def _count(order: BotWorkOrder, **add: int) -> None:
@@ -155,7 +199,7 @@ async def rows(
     tally = engine._tally()
     gone: list[dict] = []
     staying = await engine.judge_rows(
-        db, ctx, [it for _, it in items], tally, feed=False, dropped=gone
+        db, ctx, [it for _, it in items], tally, dropped=gone
     )
     index = [i for i, _ in items]
     opened = int((order.counts or {}).get("opened", 0))

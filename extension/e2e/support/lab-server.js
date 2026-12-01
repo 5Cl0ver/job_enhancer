@@ -30,6 +30,7 @@ export async function startLabServer() {
   buildReactForm("react-form");
   buildReactForm("dayforce-form");
   const submissions = []; // forms the TEST submitted (the extension never does)
+  const hanging = new Set(); // pages that never finish, ended at close
   const server = createServer(async (req, res) => {
     const path = decodeURIComponent((req.url || "/").split("?")[0]);
     if (req.method === "POST" && path === "/__submit") {
@@ -38,6 +39,13 @@ export async function startLabServer() {
       submissions.push(Buffer.concat(chunks).toString("utf8"));
       res.writeHead(200, { "content-type": "text/html" });
       res.end("<!doctype html><title>Submitted</title><h1>Application submitted</h1>");
+      return;
+    }
+    if (path === "/lab/bot/never-loads.html") {
+      // A board page that starts and never finishes loading (the bot gives up on it).
+      res.writeHead(200, { "content-type": "text/html" });
+      res.write("<!doctype html><html><head><title>Jobs</title></head><body><p>Loading jobs");
+      hanging.add(res);
       return;
     }
     const prefix = Object.keys(DIRS).find((p) => path.startsWith(p));
@@ -58,6 +66,10 @@ export async function startLabServer() {
     /** The same page on the second origin (for cross-site frames). */
     otherOrigin: (p) => `http://127.0.0.1:${port}${p}`,
     submissions,
-    close: () => new Promise((r) => server.close(r)),
+    close: () => {
+      for (const res of hanging) res.destroy();
+      server.closeAllConnections?.();
+      return new Promise((r) => server.close(r));
+    },
   };
 }

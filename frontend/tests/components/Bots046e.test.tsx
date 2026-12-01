@@ -485,12 +485,15 @@ describe("Live run", () => {
     expect(sources).toHaveTextContent("Page 2 of 3");
     expect(await screen.findByText("Greenhouse · Quillfeather: 42 read, 5 kept")).toBeInTheDocument();
     expect(screen.getAllByText("I never apply and never sneak past a site.").length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: /Stop/ }));
-    expect(post).toHaveBeenCalledWith("/v1/bots/runs/r1/stop", {});
     patch.mockResolvedValue(bot({ paused: true }));
     await user.click(screen.getByRole("button", { name: /Pause bot/ }));
     expect(patch).toHaveBeenCalledWith("/v1/bots/b1", { paused: true });
-    expect(screen.queryByRole("region", { name: "Run receipt" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Stop/ }));
+    expect(post).toHaveBeenCalledWith("/v1/bots/runs/r1/stop", {});
+    // Stopped at once: no Stop, no Pause bot (0.55.1).
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pause bot|Resume bot/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Stop/ })).not.toBeInTheDocument();
   });
 
   it("needs you: Continue after the check", async () => {
@@ -623,6 +626,27 @@ describe("Triage", () => {
     fireEvent.pointerUp(card, { clientX: 130 });
     expect(post).not.toHaveBeenCalled();
     expect(screen.queryByRole("group", { name: "Why skip?" })).not.toBeInTheDocument();
+  });
+
+  it("phone: a press on the posting link is never a swipe", async () => {
+    phone.value = true;
+    wrap(<Triage runId="r1" folderLabel="IT Support" />);
+    const card = await screen.findByTestId("swipe-card");
+    const link = within(card).getByRole("link", { name: /Open posting/ });
+    fireEvent.pointerDown(link, { clientX: 100 });
+    fireEvent.pointerMove(card, { clientX: 300 });
+    fireEvent.pointerUp(card, { clientX: 300 });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("phone: Keep / Skip are big, and the card keeps its height when titles wrap", async () => {
+    phone.value = true;
+    wrap(<Triage runId="r1" folderLabel="IT Support" />);
+    const card = await screen.findByTestId("swipe-card");
+    expect(screen.getByText(/swipe right to keep \(saves to My Jobs\), left to skip/)).toBeInTheDocument();
+    for (const name of [/Keep/, /Skip/]) expect(screen.getByRole("button", { name })).toHaveClass("h-12");
+    expect(card).toHaveClass("min-h-64");
+    expect(within(card).getByRole("heading")).toHaveClass("line-clamp-2", "min-h-[2lh]");
   });
 });
 

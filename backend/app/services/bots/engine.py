@@ -14,8 +14,9 @@ for each one:
    5xx); a source that fails is noted in its site health and skipped: one
    source never stops the run;
 2. drops repeats within the run (source id → canonical link → company +
-   title + place), titles that aren't the user's (company feeds list every
-   job a company has), and runs ``decide_row`` on every row;
+   title + place), titles that aren't close to the user's (every source:
+   feeds list every job a company has, and APIs and boards match loosely),
+   and runs ``decide_row`` on every row;
 3. drops jobs already in My Jobs or seen before (as ``check_jobs`` does);
 4. opens the posting when the source can and the row didn't carry it, runs
    ``decide_posting``, scores it and keeps it as a Scout finding (with a page
@@ -40,7 +41,6 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
-from rapidfuzz import fuzz
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
@@ -75,7 +75,7 @@ from app.models.scout import (
     ScoutRun,
 )
 from app.models.user import User
-from app.services import allowance
+from app.services import allowance, master_profile, skill_inventory
 from app.services import scout_log as log_svc
 from app.services import scout_runs as runs
 from app.services import skipped_sites as sites_svc
@@ -101,6 +101,7 @@ from app.services.scout_rules import (
     decide_row,
     score,
 )
+from app.services.scout_rules import titles as titles_mod
 from app.services.scout_rules.facts import REASONS
 from app.services.scout_rules.posted import days_ago
 from app.services.scout_rules.text import fold
@@ -135,8 +136,6 @@ MAX_SEARCH_TITLES = 3
 # Retries: tries per request and the first wait (doubling).
 TRIES = 3
 BACKOFF = 1.0
-# A title from a company feed fits at this similarity to one of the user's.
-TITLE_FIT = 60
 # Board work orders nobody picked up are skipped after this, and a run whose
 # server part never finished (the server restarted) ends after STALE.
 ORDER_WAIT = timedelta(minutes=30)
@@ -252,17 +251,16 @@ def search_titles(c: dict) -> list[str]:
 
 
 def title_fits(title: str, c: dict) -> bool:
-    """A company-feed title close to one the user searches for."""
+    """A title in some way one the user searches for (its titles or related
+    ones): any field word in common keeps it ("3rd Grade Teacher" for
+    "Elementary Teacher"); a shared "Specialist" alone doesn't. Used only to
+    drop from sources that list a company's every job; how close it is
+    counts in the score."""
     track = c.get("track") or {}
     names = list(track.get("titles") or []) + list(track.get("related") or [])
-    if not names:
+    if not any(fold(n) for n in names):
         return True  # nothing to compare: keep when in doubt
-    key = fold(title)
-    for name in names:
-        n = fold(name)
-        if n and (n in key or fuzz.token_set_ratio(key, n) >= TITLE_FIT):
-            return True
-    return False
+    return titles_mod.overlaps(title, names)
 
 
 def query_of(c: dict) -> Query:
@@ -507,6 +505,8 @@ class Ctx:
     track: ResumeTrack | None
     resume_text: str | None
     min_fit: int
+    # The user's "Have it" skills (skill_inventory), blended into the score.
+    have: tuple[str, ...] = ()
     ids: set[str] = field(default_factory=set)
     urls: set[str] = field(default_factory=set)
     jobs: set[tuple[str, str, str]] = field(default_factory=set)
@@ -519,19 +519,28 @@ class Ctx:
 
 async def context(db: AsyncSession, run: ScoutRun) -> Ctx:
     track = await db.get(ResumeTrack, run.track_id) if run.track_id else None
+    # The type's own résumé, else the user's master (else the active one),
+    # else none: scores read what the user has, not only typed key skills.
     resume_text = None
     if track is not None and track.resume_id is not None:
         resume_text = await db.scalar(
-            select(Resume.extracted_text).where(Resume.id == track.resume_id)
+            select(Resume.extracted_text).where(
+                Resume.id == track.resume_id, Resume.user_id == run.user_id
+            )
         )
+    if not resume_text:
+        master = await master_profile.master_resume(db, run.user_id)
+        resume_text = master.extracted_text if master is not None else None
+    have = skill_inventory.have(await skill_inventory.list_skills(db, run.user_id))
     c = run.criteria or {}
     ctx = Ctx(
         run=run,
         user=await db.get(User, run.user_id),
         criteria=criteria_of(c, await sites_svc.hosts(db, run.user_id)),
         track=track,
-        resume_text=resume_text,
+        resume_text=resume_text or None,
         min_fit=int(c.get("min_fit") or config.MIN_FIT),
+        have=tuple(have),
     )
     # What the run already has (a work order arriving later sees it too).
     for uk, ck, tk, where in (
@@ -605,11 +614,17 @@ async def judge_rows(
     items: Sequence[Item],
     tally: dict,
     *,
-    feed: bool,
+    by_company: bool = False,
     dropped: list[dict] | None = None,
 ) -> list[tuple[int, Item]]:
     """The row rules on every item: (index, item) of those that stay. Drops
-    are stored as they're made (and listed in ``dropped`` with their index)."""
+    are stored as they're made (and listed in ``dropped`` with their index).
+
+    ``by_company``: the source lists a company's every job without searching
+    by title (company feeds, careers pages): titles in no way the user's are
+    dropped. Title-searched sources (APIs, boards) are never dropped on title;
+    an off-title job there is scored, and its title score of 0 keeps it below
+    the bar."""
     tally["found"] += len(items)
     staying: list[tuple[int, Item]] = []
     gone = dropped if dropped is not None else []
@@ -627,8 +642,8 @@ async def judge_rows(
         if skip_companies and fold(item.company) in skip_companies:
             drop(i, item, COMPANY_SKIPPED, f"{item.company} is a company you skip")
             continue
-        if feed and not title_fits(item.title, ctx.c):
-            drop(i, item, TITLE_OFF, "Not one of the titles you search for")
+        if by_company and not title_fits(item.title, ctx.c):
+            drop(i, item, TITLE_OFF, "Not one of your titles")
             continue
         decision = decide_row(item.row(), ctx.criteria)
         if isinstance(decision, Drop):
@@ -682,7 +697,13 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
         )
         return {"dropped": out["reason"], "why": out["why"]}
     assert isinstance(decision, Keep)
-    s = score(item.posting(), ctx.criteria, ctx.resume_text)
+    s = score(
+        item.posting(),
+        ctx.criteria,
+        ctx.resume_text,
+        have=ctx.have,
+        bar=ctx.min_fit,
+    )
     flags = [{"kind": f.kind, "text": f.text, **dict(f.detail)} for f in decision.flags]
     years = next((f.get("asked") for f in flags if f["kind"] == "years"), None)
     key = url_key(item.url) or item.url[:500]
@@ -750,12 +771,12 @@ async def _read(
     query: Query,
     tally: dict,
     *,
-    feed: bool,
+    by_company: bool = False,
 ) -> None:
     items = await call(
         lambda: source.fetch(client, query), source.timeout * 2, source.tries
     )
-    staying = await judge_rows(db, ctx, items, tally, feed=feed)
+    staying = await judge_rows(db, ctx, items, tally, by_company=by_company)
     opened = 0
     for _, row_item in staying:
         item = row_item
@@ -825,7 +846,7 @@ async def _feeds(
         tally = _tally()
         query = replace(base, board=feed.board, company=feed.company)
         try:
-            await _read(db, ctx, client, source, query, tally, feed=True)
+            await _read(db, ctx, client, source, query, tally, by_company=True)
         except SourceError as exc:
             feed.last_status = "not_found" if exc.status in (404, 410) else "error"
             if exc.retry:
@@ -889,7 +910,7 @@ async def _apis(
             continue
         tally = _tally()
         try:
-            await _read(db, ctx, client, source, query, tally, feed=False)
+            await _read(db, ctx, client, source, query, tally)
         except SourceError as exc:
             await health.mark_problem(db, user_id, source.name, f"{source.label} {exc}")
             await write_source(db, run, source.name, tally, error=str(exc)[:80])

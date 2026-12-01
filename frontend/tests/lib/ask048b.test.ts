@@ -5,6 +5,7 @@
 import { describe, expect, it } from "vitest";
 import {
   changesData,
+  chipParts,
   closeness,
   commandKey,
   jobName,
@@ -355,5 +356,25 @@ describe("Waiting for your OK: which cards", () => {
     expect(timeLeft(card("f", -1).expires_at, NOW)).toBe("");
     expect(asQuestion("Mark Acme as applied")).toBe("Mark Acme as applied?");
     expect(asQuestion("Can't be done any more: Not found")).toBe("Can't be done any more: Not found");
+  });
+});
+
+describe("chip parts (0.55.1): the title may be cut, never what tells jobs apart", () => {
+  it("a job command: verb + title, then company and twin tag", () => {
+    const [a] = tagTwins([
+      job("6", "Cashier", "Kwik Example", { location: "Springfield, IL" }),
+      job("7", "Cashier", "Kwik Example", { location: "Shelbyville, IL" }),
+    ]);
+    expect(chipParts({ kind: "apply", job: a })).toEqual({
+      main: "apply to Cashier",
+      detail: "at Kwik Example (Springfield, IL)",
+    });
+    expect(chipParts({ kind: "build_resume", job: ACME })).toEqual({
+      main: "build my résumé for Help Desk Analyst",
+      detail: "at Acme Widgets",
+    });
+  });
+  it("other commands: all main", () => {
+    expect(chipParts({ kind: "needs_me" })).toEqual({ main: "what needs me?", detail: "" });
   });
 });

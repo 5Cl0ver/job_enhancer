@@ -10,12 +10,12 @@
  * `inline`: the phone's Ask sheet (chips and preview in the flow, input at
  * the bottom). Otherwise the computer's bar at the top, with a drop-down.
  */
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { MessageSquare } from "lucide-react";
 import { AskPreview } from "@/components/ask/AskPreview";
 import { useAskData } from "@/hooks/useAssistant";
-import { commandKey, parse, phrase, routeFor, suggest, type Command } from "@/lib/ask";
+import { chipParts, commandKey, parse, phrase, routeFor, suggest, type Command } from "@/lib/ask";
 import { cn } from "@/lib/utils";
 
 function typingSomewhere(el: Element | null): boolean {
@@ -54,7 +54,10 @@ export function AskBar({
   const [message, setMessage] = useState<string | null>(null);
   const [choices, setChoices] = useState<Command[] | null>(null);
 
-  const chips = useMemo(() => choices ?? suggest(text, data), [choices, text, data]);
+  // The chips follow the typing a beat behind, so a long list of jobs never
+  // slows the box itself down.
+  const typed = useDeferredValue(text);
+  const chips = useMemo(() => choices ?? suggest(typed, data), [choices, typed, data]);
 
   const reset = () => {
     setText("");
@@ -125,7 +128,9 @@ export function AskBar({
       }
       return;
     }
-    const got = parse(text, data);
+    // What's in the box right now (the last key typed included), not the
+    // last render's state.
+    const got = parse(input.current?.value ?? text, data);
     if (got.command) choose(got.command);
     else {
       setMessage(got.message ?? null);
@@ -182,31 +187,55 @@ export function AskBar({
   const showingList = !!panel && !preview;
   const optionId = (i: number) => `${listId}-opt-${i}`;
   const body = panel ? (
-    <div className="space-y-2">
+    <div className="min-w-0 space-y-2">
       {preview ? (
         <AskPreview command={preview} onDone={done} />
       ) : (
         <>
           {message && <p className="px-1 text-sm text-muted-foreground">{message}</p>}
-          <ul id={listId} role="listbox" aria-label="Commands" className="flex flex-wrap gap-2">
-            {chips.map((c, i) => (
-              <li key={commandKey(c)} id={optionId(i)} role="option" aria-selected={i === active}>
-                <button
-                  type="button"
-                  // Keep the focus in the box, so keys still work after a tap.
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => choose(c)}
-                  className={cn(
-                    "max-w-[18rem] truncate rounded-full border px-3 py-1.5 text-left text-sm transition-colors pointer-coarse:py-2",
-                    i === active
-                      ? "border-primary bg-primary text-primary-foreground"
-                      : "bg-background hover:bg-accent",
-                  )}
+          <ul id={listId} role="listbox" aria-label="Commands" className="flex min-w-0 flex-wrap gap-2">
+            {chips.map((c, i) => {
+              const { main, detail } = chipParts(c);
+              return (
+                <li
+                  key={commandKey(c)}
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={i === active}
+                  className="min-w-0 max-w-full"
                 >
-                  {phrase(c)}
-                </button>
-              </li>
-            ))}
+                  <button
+                    type="button"
+                    // Keep the focus in the box, so keys still work after a tap.
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => choose(c)}
+                    aria-label={phrase(c)}
+                    title={phrase(c)}
+                    className={cn(
+                      "flex min-w-0 max-w-full items-baseline gap-1 rounded-full border px-3 py-1.5 text-left text-sm transition-colors pointer-coarse:py-2",
+                      i === active
+                        ? "border-primary bg-primary text-primary-foreground"
+                        : "bg-background hover:bg-accent",
+                    )}
+                  >
+                    {/* The job's title gives way first; what tells two jobs
+                        apart (company, place or day) stays in view. */}
+                    <span className="min-w-[4ch] truncate">{main}</span>
+                    {detail && (
+                      <span
+                        data-testid="chip-detail"
+                        className={cn(
+                          "min-w-0 shrink-[0.01] truncate",
+                          i === active ? "text-primary-foreground/80" : "text-muted-foreground",
+                        )}
+                      >
+                        {detail}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              );
+            })}
           </ul>
         </>
       )}
@@ -214,7 +243,7 @@ export function AskBar({
   ) : null;
 
   const field = (
-    <div className="relative flex items-center">
+    <div className="relative flex min-w-0 items-center">
       <MessageSquare className="pointer-events-none absolute left-3 h-4 w-4 text-muted-foreground" aria-hidden />
       <input
         ref={input}
@@ -240,14 +269,14 @@ export function AskBar({
           setOpen(true);
         }}
         onKeyDown={onKeyDown}
-        className="h-10 w-full rounded-full border bg-background pl-9 pr-4 text-base outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring md:text-sm pointer-coarse:h-12"
+        className="h-10 w-full min-w-0 rounded-full border bg-background pl-9 pr-4 text-base outline-none ring-offset-background focus-visible:ring-2 focus-visible:ring-ring md:text-sm pointer-coarse:h-12"
       />
     </div>
   );
 
   if (inline) {
     return (
-      <div ref={box} className="flex flex-col gap-3">
+      <div ref={box} className="flex min-w-0 flex-col gap-3">
         {body}
         {field}
       </div>

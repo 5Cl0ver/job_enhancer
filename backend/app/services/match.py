@@ -319,22 +319,47 @@ def mentions(text: str, term: str) -> bool:
     return _contains(text, term)
 
 
+#: Generic traits any job could ask for: listed, but they don't count toward
+#: the match score (saying "communication" proves nothing for the role).
+#: Field skills such as troubleshooting are not here: they count.
+_TRAITS: frozenset[str] = frozenset(
+    {
+        "communication",
+        "leadership",
+        "collaboration",
+        "problem solving",
+        "mentoring",
+        "cross-functional",
+        "documentation",
+    }
+)
+
+
+def is_soft(term: str) -> bool:
+    """A generic trait ("communication", "documentation"), not a skill the
+    match score counts."""
+    return term.lower() in _TRAITS
+
+
 @dataclass
 class MatchResult:
-    score: int  # 0-100 (% of the job's keywords covered by the resume)
+    score: int  # 0-100 (% of the job's hard skills covered by the resume)
     matched: list[str] = field(default_factory=list)
     missing: list[str] = field(default_factory=list)
 
 
 def match_resume(resume_text: str, description: str) -> MatchResult:
-    """Which of the job's keywords does the resume cover?"""
+    """Which of the job's keywords does the resume cover?
+
+    ``matched`` and ``missing`` list every keyword, soft ones too (a user may
+    still list "communication"), but the score counts only real skills, not
+    generic traits: saying "communication" never raises the match. A posting
+    that names nothing but traits is scored on those."""
     keywords = extract_keywords(description)
     if not keywords:
         return MatchResult(score=0)
     matched = [k for k in keywords if _contains(resume_text, k)]
     missing = [k for k in keywords if k not in matched]
-    return MatchResult(
-        score=round(len(matched) / len(keywords) * 100),
-        matched=matched,
-        missing=missing,
-    )
+    counted = [k for k in keywords if not is_soft(k)] or keywords
+    score = round(sum(1 for k in counted if k in matched) / len(counted) * 100)
+    return MatchResult(score=score, matched=matched, missing=missing)

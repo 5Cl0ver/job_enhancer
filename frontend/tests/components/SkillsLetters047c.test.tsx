@@ -52,21 +52,45 @@ beforeEach(() => {
 });
 
 describe("SkillCards", () => {
-  it("asks once: an answer is saved and the card goes away", async () => {
-    wrap(
-      <SkillCards
-        skills={[
-          { skill: "kubernetes", label: "Kubernetes" },
-          { skill: "go", label: "Go" },
-        ]}
-      />,
-    );
+  it("asks once: an answer is saved and the card is marked in its place", async () => {
+    const skills = [
+      { skill: "kubernetes", label: "Kubernetes" },
+      { skill: "go", label: "Go" },
+    ];
+    const { rerender } = wrap(<SkillCards skills={skills} />);
     await userEvent.click(screen.getByRole("button", { name: "Kubernetes: Have it" }));
     expect(put).toHaveBeenCalledWith("/v1/skill-inventory", { skill: "kubernetes", level: "have" });
-    await waitFor(() => expect(screen.queryByText("Kubernetes")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Kubernetes: Have it" })).not.toBeInTheDocument(),
+    );
+    const rows = () => within(screen.getByLabelText("Skills this job asks for")).getAllByRole("listitem");
+    // Still there, first, marked: nothing below it moved up.
+    expect(rows()[0]).toHaveTextContent("Kubernetes");
+    expect(rows()[0]).toHaveAttribute("data-answered", "true");
+    expect(within(rows()[0]).getByRole("status")).toHaveTextContent("Have it");
+    // The server's list drops it: it keeps its place.
+    rerender(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <SkillCards skills={[skills[1]]} />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(rows()).toHaveLength(2);
+    expect(rows()[0]).toHaveTextContent("Kubernetes");
+    expect(rows()[1]).toHaveTextContent(/^Go/);
     await userEvent.click(screen.getByRole("button", { name: "Go: No" }));
     expect(put).toHaveBeenLastCalledWith("/v1/skill-inventory", { skill: "go", level: "no" });
-    await waitFor(() => expect(screen.queryByLabelText("Skills this job asks for")).not.toBeInTheDocument());
+    await waitFor(() => expect(rows()[1]).toHaveAttribute("data-answered", "true"));
+  });
+
+  it("nothing looks picked before a tap: every answer button is the same", () => {
+    wrap(<SkillCards skills={[{ skill: "docker", label: "Docker" }]} />);
+    const classes = ["Have it", "A little", "No"].map(
+      (l) => screen.getByRole("button", { name: `Docker: ${l}` }).className,
+    );
+    expect(new Set(classes).size).toBe(1);
+    expect(classes[0]).toContain("border"); // outline, not filled
   });
 
   it("shows nothing with nothing to ask", () => {

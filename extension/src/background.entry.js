@@ -691,6 +691,7 @@ const bot = createBotRunner({
   api: signedApi,
   notify: () => chrome.runtime.sendMessage({ type: "botChanged" }).catch(() => {}),
   testPaceMs: localApp && Number.isFinite(cfg.BOT_TEST_PACE_MS) ? cfg.BOT_TEST_PACE_MS : null,
+  testLoadMs: localApp && Number.isFinite(cfg.BOT_TEST_LOAD_MS) ? cfg.BOT_TEST_LOAD_MS : null,
 });
 bot.keepAwake().catch(() => {});
 chrome.runtime.onStartup?.addListener(() => bot.poll().catch(() => {}));
