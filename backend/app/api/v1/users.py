@@ -13,6 +13,7 @@ from sqlalchemy.orm import defer, selectinload
 from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
+from app.models.action_confirmation import ActionConfirmation
 from app.models.application_profile import ApplicationProfile
 from app.models.apply import ApplyRun, ProfileFact
 from app.models.collection import Collection
@@ -400,6 +401,14 @@ async def export_data(
             )
         )
     ).all()
+    # What a connected AI asked for and what the user said (spec 048).
+    confirmations = (
+        await db.scalars(
+            select(ActionConfirmation)
+            .where(ActionConfirmation.user_id == user.id)
+            .order_by(ActionConfirmation.created_at)
+        )
+    ).all()
 
     def _dt(v: datetime | None) -> str | None:
         return v.isoformat() if v else None
@@ -570,6 +579,17 @@ async def export_data(
         ),
         "usage": [
             {"kind": u.kind, "period": u.period, "count": u.count} for u in usage_rows
+        ],
+        "assistant_confirmations": [
+            {
+                "action": c.action,
+                "payload": c.payload,
+                "status": c.status,
+                "via": c.via,
+                "created_at": _dt(c.created_at),
+                "confirmed_at": _dt(c.confirmed_at),
+            }
+            for c in confirmations
         ],
     }
 

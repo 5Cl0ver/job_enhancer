@@ -1,0 +1,98 @@
+"""REMEMBER actions (spec 048): facts the user told the app ("things told to
+Claude", Settings › Résumés). Applications are filled from these, so adding
+or changing one when an AI asks needs the user's OK in the app."""
+
+from __future__ import annotations
+
+import uuid
+from datetime import UTC, datetime
+
+from fastapi import HTTPException
+from pydantic import Field
+from sqlalchemy import select
+
+from app.models.apply import ProfileFact
+from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
+
+MAX_FACTS = 300
+_SHOWN = 80  # characters of a fact shown in a confirm card
+
+
+def _short(text: str) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= _SHOWN else text[: _SHOWN - 1].rstrip() + "…"
+
+
+class AddFactIn(ActionIn):
+    question: str = Field(min_length=1, max_length=300)
+    answer: str = Field(min_length=1, max_length=2000)
+
+
+async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
+    return f'Remember "{_short(data.question)}": "{_short(data.answer)}"'
+
+
+@action("add_fact", AddFactIn, needs_confirm=True, summary=_add_summary)
+async def add_fact(ctx: Ctx, data: AddFactIn) -> dict:
+    """A new fact; the same question again changes its answer instead."""
+    rows = list(
+        await ctx.db.scalars(
+            select(ProfileFact).where(ProfileFact.user_id == ctx.user_id)
+        )
+    )
+    same = next(
+        (f for f in rows if f.question.strip().lower() == data.question.lower()), None
+    )
+    now = datetime.now(UTC)
+    if same is not None:
+        same.answer, same.updated_at = data.answer, now
+        fact = same
+    else:
+        if len(rows) >= MAX_FACTS:
+            raise HTTPException(
+                status_code=422, detail=f"You can keep up to {MAX_FACTS} facts."
+            )
+        fact = ProfileFact(
+            id=uuid.uuid4(),
+            user_id=ctx.user_id,
+            question=data.question,
+            answer=data.answer,
+            created_at=now,
+            updated_at=now,
+        )
+        ctx.db.add(fact)
+    await ctx.db.flush()
+    return out({"fact_id": fact.id, "question": fact.question, "answer": fact.answer})
+
+
+class EditFactIn(ActionIn):
+    fact_id: str = Field(min_length=1, max_length=40)
+    answer: str = Field(min_length=1, max_length=2000)
+
+
+async def _own_fact(ctx: Ctx, fact_id: str) -> ProfileFact:
+    fact = await ctx.db.scalar(
+        select(ProfileFact).where(
+            ProfileFact.id == parse_id(fact_id, "fact"),
+            ProfileFact.user_id == ctx.user_id,
+        )
+    )
+    if fact is None:
+        raise HTTPException(status_code=404, detail="That fact isn't yours.")
+    return fact
+
+
+async def _edit_summary(ctx: Ctx, data: EditFactIn) -> str:
+    fact = await _own_fact(ctx, data.fact_id)
+    return (
+        f'Change "{_short(fact.question)}" from "{_short(fact.answer)}" '
+        f'to "{_short(data.answer)}"'
+    )
+
+
+@action("edit_fact", EditFactIn, needs_confirm=True, summary=_edit_summary)
+async def edit_fact(ctx: Ctx, data: EditFactIn) -> dict:
+    fact = await _own_fact(ctx, data.fact_id)
+    fact.answer, fact.updated_at = data.answer, datetime.now(UTC)
+    await ctx.db.flush()
+    return out({"fact_id": fact.id, "question": fact.question, "answer": fact.answer})

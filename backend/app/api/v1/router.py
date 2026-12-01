@@ -3,6 +3,7 @@
 from fastapi import APIRouter
 
 from app.api.v1 import (
+    actions,
     admin,
     admin_bugs,
     ai,
@@ -73,6 +74,7 @@ api_router.include_router(attention.router, prefix="/attention", tags=["Attentio
 api_router.include_router(scout.router, prefix="/scout", tags=["Scout"])
 api_router.include_router(bots.router, prefix="/bots", tags=["Job Bots"])
 api_router.include_router(notify.router, prefix="/notify", tags=["Morning summary"])
+api_router.include_router(actions.router, prefix="/actions", tags=["Assistant"])
 api_router.include_router(
     skipped_sites.router, prefix="/skipped-sites", tags=["Sites to skip"]
 )

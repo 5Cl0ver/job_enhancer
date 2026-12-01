@@ -17,7 +17,6 @@ import uuid
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from slowapi import Limiter
-from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -35,8 +34,8 @@ from app.schemas.letter_block import (
     LetterPreview,
     LetterWarning,
 )
-from app.services import cover_letters
 from app.services import letter_builder as svc
+from app.services.actions import prepare
 from app.utils.rate_limit import rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -143,26 +142,7 @@ async def remove_piece(
 async def _build(
     db: AsyncSession, user: User, saved_job_id: uuid.UUID, data: LetterChoices
 ) -> tuple[SavedJob, JobListing, svc.Letter]:
-    sj = await db.scalar(
-        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user.id)
-    )
-    listing = await db.get(JobListing, sj.job_listing_id) if sj else None
-    if sj is None or listing is None:
-        raise HTTPException(status_code=404, detail="That job isn't yours.")
-    try:
-        hello = svc.check_hello(data.hello_name)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    letter = svc.build(
-        await svc.list_blocks(db, user.id),
-        listing.description or "",
-        company=listing.company or "",
-        title=listing.title or "",
-        signer=await cover_letters.signer_name(db, user.id),
-        hello_name=hello,
-        chosen={"hook": data.hook, "story": data.story, "close": data.close},
-    )
-    return sj, listing, letter
+    return await prepare.build_letter_for(db, user, saved_job_id, data)
 
 
 @router.post("/{saved_job_id}/letter/build", response_model=LetterPreview)
@@ -207,18 +187,9 @@ async def approve(
     db: AsyncSession = Depends(get_db),
 ) -> LetterApproved:
     """Make the built letter (with your choices) this job's cover letter."""
-    sj, _, letter = await _build(db, user, saved_job_id, data or LetterChoices())
-    if letter.empty:
-        raise HTTPException(
-            status_code=422,
-            detail="Add a hook or a story first (Settings › Cover letters).",
-        )
-    try:
-        doc = await cover_letters.write_for_job(
-            db, user.id, sj.id, letter.text, model=cover_letters.BUILDER_MODEL
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    doc, letter = await prepare.approve_letter_for(
+        db, user, saved_job_id, data or LetterChoices()
+    )
     await db.commit()
     logger.info(
         "letter builder: approved for a job (%d words, %d warnings)",
