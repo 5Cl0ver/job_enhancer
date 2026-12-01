@@ -6,6 +6,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
+import type { ResumeRecord } from "@/hooks/useAI";
 import { type ApplyMode, type ApplyRun, type ApplyRunShort, type Fix, isOpenApply } from "@/lib/apply";
 
 const LIVE_MS = 3000;
@@ -347,11 +348,27 @@ export function useDeleteFact() {
 
 // --- Master and made-for-a-job résumés ----------------------------------------
 
+/** Everything that reads which résumé is the main one (spec 050 B). */
+export function invalidateResumeChoice(qc: ReturnType<typeof useQueryClient>) {
+  qc.invalidateQueries({ queryKey: ["resumes"] });
+  qc.invalidateQueries({ queryKey: ["resume-pieces"] });
+  qc.invalidateQueries({ queryKey: ["match"] });
+}
+
 export function useSetMasterResume() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.put(`/v1/ai/resumes/${id}/master`, {}),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["resumes"] }),
+    mutationFn: (id: string) => api.put<ResumeRecord>(`/v1/ai/resumes/${id}/master`, {}),
+    onSuccess: () => invalidateResumeChoice(qc),
+  });
+}
+
+/** Make this the résumé sent with applications (spec 050 B). */
+export function useMakeUsualResume() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.put<ResumeRecord>(`/v1/ai/resumes/${id}/usual`, {}),
+    onSuccess: () => invalidateResumeChoice(qc),
   });
 }
 
@@ -360,7 +377,7 @@ export function useDeleteResume() {
   return useMutation({
     mutationFn: (id: string) => api.delete(`/v1/ai/resumes/${id}`),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["resumes"] });
+      invalidateResumeChoice(qc);
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
     },
   });

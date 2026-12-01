@@ -1,4 +1,7 @@
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { useSetSmartBoost, useSmartBoost } from "@/hooks/useSmartBoost";
@@ -9,9 +12,31 @@ import { useSetSmartBoost, useSmartBoost } from "@/hooks/useSmartBoost";
  * is sent and to whom. Everything works the same with it off.
  */
 export function SmartBoostCard() {
-  const { data } = useSmartBoost();
+  const { data, isError, refetch, isFetching } = useSmartBoost();
   const set = useSetSmartBoost();
-  if (!data) return null;
+  if (!data) {
+    return (
+      <Card>
+        <CardContent className="flex items-center justify-between gap-3 py-4">
+          {isError ? (
+            <>
+              <p role="alert" className="text-sm text-muted-foreground">
+                Couldn&apos;t load Smart boost.
+              </p>
+              <Button size="sm" variant="outline" className="h-11 md:h-8" disabled={isFetching} onClick={() => refetch()}>
+                Try again
+              </Button>
+            </>
+          ) : (
+            <div className="w-full space-y-2" aria-busy="true" aria-label="Loading Smart boost">
+              <Skeleton className="h-4 w-28" />
+              <Skeleton className="h-3 w-full" />
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
   return (
     <Card>
       <CardContent className="flex items-start justify-between gap-3 py-4">
@@ -33,7 +58,12 @@ export function SmartBoostCard() {
           className="shrink-0"
           checked={data.on}
           disabled={set.isPending || (!data.available && !data.on)}
-          onCheckedChange={(on) => set.mutate(on)}
+          onCheckedChange={(on) =>
+            set.mutate(on, {
+              onSuccess: () => toast.success(on ? "Smart boost on" : "Smart boost off"),
+              onError: () => toast.error("Couldn't save that. Try again."),
+            })
+          }
         />
       </CardContent>
     </Card>

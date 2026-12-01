@@ -144,7 +144,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 ## `ai/` (final phase)
 | File | Purpose |
 |---|---|
-| `ResumeUpload.tsx` | Drag-drop PDF/DOCX upload (≤10 MB) |
+| `ResumeUpload.tsx` | Drag-drop PDF/DOCX upload (≤10 MB); spec 050 B: `useResumeUploader` (one upload per pick, toasts: added / already have it / make it main too?), keyboard-openable drop zone, `showMain` |
 | `GeneratedDocViewer.tsx` | Tabbed resume/cover editor + AI-transparency footer |
 | `DocumentControls.tsx` | Regenerate / copy / View PDF (in the app viewer, Download there) |
 | `JobDocuments.tsx` | Per-job résumés/cover letters (incl. Claude connector drafts): read, edit, copy, View PDF (in the app viewer) |

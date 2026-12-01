@@ -83,18 +83,20 @@ function renderCard() {
 }
 
 describe("Settings › Résumés", () => {
-  it("the usual one is the master until another is picked", async () => {
+  it("one label for the main résumé; Make main moves it (sent one with it)", async () => {
     renderCard();
-    expect(await screen.findByText("Master")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /Make master/ }));
-    await waitFor(() => expect(put).toHaveBeenCalledWith("/v1/ai/resumes/b/master", {}));
+    expect(await screen.findByText("Main résumé")).toBeInTheDocument();
+    expect(screen.queryByText(/Usual|Master|\(active\)/)).toBeNull();
+    // Main and sent are the same résumé: no second label, no split line.
+    expect(screen.queryByText("Sent with applications")).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: /Make main/ }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/v1/ai/resumes/b/usual", {}));
   });
 
-  it("a résumé made for a job can be deleted; the usual one can't", async () => {
+  it("a résumé made for a job can be deleted", async () => {
     vi.spyOn(window, "confirm").mockReturnValue(true);
     renderCard();
     expect(await screen.findByText("Made for a job")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete usual.pdf" })).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: "Delete Sam - Résumé.pdf" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("/v1/ai/resumes/c"));
   });

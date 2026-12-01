@@ -94,7 +94,7 @@ export default function AIApplyPage() {
               <CardTitle className="text-base">Your Resume</CardTitle>
             </CardHeader>
             <CardContent>
-              <ResumeUpload />
+              <ResumeUpload showMain />
             </CardContent>
           </Card>
 

@@ -17,7 +17,13 @@ export interface ResumeRecord {
   is_master?: boolean;
   /** Set on a résumé made for one job (spec 022). */
   document_id?: string | null;
+  /** Added on one job's page for that job (spec 042). */
+  uploaded_for_job?: boolean;
   created_at: string;
+  /** Upload answers (spec 050 B): this very file was already there (that one
+   * is returned); the main résumé is another one, so ask before moving it. */
+  already_had?: boolean;
+  ask_master?: boolean;
 }
 
 /** Your résumés. Ones Claude made for one job (spec 022) are left out unless
@@ -45,8 +51,10 @@ export function useUploadResume() {
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["resumes"] });
-      // A new resume changes every job's match score.
+      // A new resume changes every job's match score, and a new main one
+      // its pieces (spec 050 B).
       qc.invalidateQueries({ queryKey: ["match"] });
+      qc.invalidateQueries({ queryKey: ["resume-pieces"] });
     },
   });
 }

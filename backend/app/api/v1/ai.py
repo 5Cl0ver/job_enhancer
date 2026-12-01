@@ -46,6 +46,7 @@ from app.services import (
     allowance,
     apply_resume,
     cover_letters,
+    resume_choice,
     resume_history,
     resume_parser,
 )
@@ -102,36 +103,54 @@ async def upload_resume(
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
 
-    parsed_text = await resume_parser.parse_resume(content, mime)
-
-    current = (
-        await db.scalars(
-            select(Resume).where(Resume.user_id == user.id, Resume.is_active.is_(True))
+    main_before = await resume_choice.main_id(db, user.id)
+    # The very same file again (spec 050 B): no copy; the one already there.
+    resume = await resume_choice.find_same_file(db, user.id, content)
+    already_had = resume is not None
+    if resume is None:
+        resume = Resume(
+            id=uuid.uuid4(),
+            user_id=user.id,
+            filename=filename,
+            mime_type=mime,
+            file_size_bytes=len(content),
+            extracted_text=await resume_parser.parse_resume(content, mime),
+            file_data=content,  # original bytes — ATS autofill re-attaches the file
+            is_active=False,
         )
-    ).all()
-    activate = make_active or not current
-    if activate:  # the new upload replaces the main resume
-        for old in current:
-            old.is_active = False
+        db.add(resume)
+        await db.flush()
 
-    resume = Resume(
-        id=uuid.uuid4(),
-        user_id=user.id,
-        filename=filename,
-        mime_type=mime,
-        file_size_bytes=len(content),
-        extracted_text=parsed_text,
-        file_data=content,  # original bytes — ATS autofill re-attaches the real file
-        is_active=activate,
-    )
-    db.add(resume)
+    rows = await resume_choice.own_rows(db, user.id)
+    change = resume_choice.UsualChange()
+    # The first résumé is always the one sent; a Settings upload replaces it
+    # (the main one follows when they were the same résumé).
+    if not resume.is_active and (
+        make_active or not any(r.is_active for r in rows if r.id != resume.id)
+    ):
+        change = resume_choice.make_usual(rows, resume)
     await db.commit()
-    # Read it into its details for autofill, after responding (every résumé:
-    # any of them can be the one chosen for a job — spec 020).
-    background.add_task(resume_history.read_in_background, resume.id)
-    # Open bot results scored again with this résumé (050 C).
+    if not already_had:
+        # Read it into its details for autofill, after responding (every
+        # résumé: any of them can be the one chosen for a job — spec 020).
+        background.add_task(resume_history.read_in_background, resume.id)
+    await _after_choice(db, background, user, main_before)
+    out = ResumeSchema.model_validate(resume)
+    out.already_had, out.ask_master = already_had, change.ask_master
+    return out
+
+
+async def _after_choice(
+    db: AsyncSession,
+    background: BackgroundTasks,
+    user: User,
+    main_before: uuid.UUID | None,
+) -> None:
+    """After résumés changed: a new main résumé is read into the pieces, then
+    open bot results are scored again (050 C), both after responding."""
+    if await resume_choice.main_id(db, user.id) != main_before:
+        background.add_task(resume_choice.follow_master, user.id)
     background.add_task(rescore.after_change, user.id)
-    return ResumeSchema.model_validate(resume)
 
 
 @router.get("/resumes/active/file")
@@ -211,8 +230,9 @@ async def set_master_resume(
     resume = await _own_resume(db, user, resume_id)
     if resume.document_id is not None:
         raise HTTPException(
-            status_code=400, detail="A résumé made for one job can't be the master."
+            status_code=400, detail="A résumé made for one job can't be the main one."
         )
+    main_before = await resume_choice.main_id(db, user.id)
     await db.execute(
         update(Resume)
         .where(Resume.user_id == user.id, Resume.id != resume.id)
@@ -220,26 +240,54 @@ async def set_master_resume(
     )
     resume.is_master = True
     await db.commit()
-    background.add_task(rescore.after_change, user.id)  # 050 C
+    await _after_choice(db, background, user, main_before)
     return ResumeSchema.model_validate(resume)
+
+
+@router.put("/resumes/{resume_id}/usual", response_model=ResumeSchema)
+async def set_usual_resume(
+    resume_id: uuid.UUID,
+    background: BackgroundTasks,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ResumeSchema:
+    """Make this the résumé sent with applications (spec 050 B). The main
+    résumé moves with it when it was the old one; when the person picked a
+    different main one, ``ask_master`` says to ask them."""
+    resume = await _own_resume(db, user, resume_id)
+    if resume.document_id is not None:
+        raise HTTPException(
+            status_code=400,
+            detail="A résumé made for one job is only sent with that job.",
+        )
+    main_before = await resume_choice.main_id(db, user.id)
+    change = resume_choice.make_usual(await resume_choice.own_rows(db, user.id), resume)
+    await db.commit()
+    await _after_choice(db, background, user, main_before)
+    out = ResumeSchema.model_validate(resume)
+    out.ask_master = change.ask_master
+    return out
 
 
 @router.delete("/resumes/{resume_id}", status_code=204)
 async def delete_resume(
     resume_id: uuid.UUID,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
-    """Delete a résumé. Never the usual one or the master; jobs that used it
-    go back to the usual one (spec 022)."""
+    """Delete a résumé; jobs that used it go back to the sent one (spec 022).
+    Deleting the sent or main one hands its place to the newest other résumé
+    (spec 050 B); the only one can't go: replace it instead."""
     resume = await _own_resume(db, user, resume_id)
-    if resume.is_active or resume.is_master:
-        raise HTTPException(
-            status_code=400,
-            detail="Pick another usual or master résumé before deleting this one.",
-        )
+    main_before = await resume_choice.main_id(db, user.id)
+    try:
+        resume_choice.take_over(await resume_choice.own_rows(db, user.id), resume)
+    except resume_choice.OnlyResume as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     await apply_resume.forget_resume(db, resume)
     await db.commit()
+    await _after_choice(db, background, user, main_before)
 
 
 @router.get("/resumes/{resume_id}/skills", response_model=ResumeSkills)

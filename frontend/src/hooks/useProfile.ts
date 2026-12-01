@@ -32,6 +32,10 @@ export function useUpdateProfile() {
       data: Partial<Pick<UserProfile, "name" | "follow_up_days" | "claude_project_url" | "review_resumes">>,
     ) =>
       api.patch<UserProfile>("/v1/users/me", data),
-    onSuccess: (updated) => qc.setQueryData(["profile"], updated),
+    onSuccess: (updated) => {
+      qc.setQueryData(["profile"], updated);
+      // Read it back: what's shown is what the server kept (spec 050 B).
+      qc.invalidateQueries({ queryKey: ["profile"] });
+    },
   });
 }

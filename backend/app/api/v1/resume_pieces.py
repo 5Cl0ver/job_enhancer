@@ -45,14 +45,15 @@ async def list_pieces(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumePiecesOut:
-    """The pieces in résumé order. None yet and a master to read: read it now."""
+    """The pieces in résumé order. None yet and a master to read, or a new
+    master since they were read (spec 050 B): read it now, edits kept."""
     master = await master_profile.master_resume(db, user.id)
     blocks = await svc.list_blocks(db, user.id)
-    if not blocks and master is not None:
+    if master is not None and (not blocks or _out(master, blocks).stale):
         try:
             await svc.import_master(db, user.id, master)
         except svc.NoMaster:
-            return _out(master, [])
+            return _out(master, blocks)
         await db.commit()
         blocks = await svc.list_blocks(db, user.id)
     return _out(master, blocks)

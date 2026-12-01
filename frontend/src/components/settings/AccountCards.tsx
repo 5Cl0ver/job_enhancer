@@ -7,6 +7,8 @@ import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { Bug, Check, Download, Loader2, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { errorText } from "@/components/scout/errorText";
 import { createClient } from "@/lib/supabase/client";
 import { useProfile, useUpdateProfile } from "@/hooks/useProfile";
 import { useOnboarding, useUpdateOnboarding } from "@/hooks/useOnboarding";
@@ -55,10 +57,17 @@ export function FollowUpDaysCard() {
     update.mutate(
       { follow_up_days: days },
       {
-        onSuccess: () => {
+        onSuccess: (updated) => {
+          // What the server kept, not what was typed (spec 050 B).
+          if (updated?.follow_up_days !== days) {
+            toast.error("Follow-up days didn't save. Try again.");
+            return;
+          }
+          toast.success(`Follow-up days saved: ${days}`);
           setSaved(true);
           setTimeout(() => setSaved(false), 2000);
         },
+        onError: (e) => toast.error(errorText(e, "Couldn't save follow-up days. Try again.")),
       },
     );
   };
@@ -152,8 +161,9 @@ export function DataExportCard() {
       a.download = "job_enhancer_export.json";
       a.click();
       URL.revokeObjectURL(url);
+      toast.success("Your data is downloading", { description: "job_enhancer_export.json" });
     } catch {
-      // Silent — user can retry
+      toast.error("Couldn't export your data. Try again.");
     } finally {
       setDownloading(false);
     }
@@ -184,10 +194,12 @@ export function DeleteAccountCard({ email }: { email: string }) {
   const deleteAccount = useMutation({
     mutationFn: () => api.delete("/v1/users/me"),
     onSuccess: async () => {
+      toast.success("Your account is deleted");
       const supabase = createClient();
       await supabase.auth.signOut();
       window.location.href = "/login";
     },
+    onError: (e) => toast.error(errorText(e, "Couldn't delete your account. Try again.")),
   });
 
   const canDelete = confirmation === email && !deleteAccount.isPending;
@@ -266,14 +278,30 @@ export function GettingStartedCard() {
           <Switch
             checked={data ? !data.checklist_hidden : true}
             disabled={!data || update.isPending}
-            onCheckedChange={(on) => update.mutate({ checklist_hidden: !on })}
+            onCheckedChange={(on) =>
+              update.mutate(
+                { checklist_hidden: !on },
+                {
+                  onSuccess: () => toast.success(on ? "Getting started is back in Today" : "Getting started hidden"),
+                  onError: (e) => toast.error(errorText(e, "Couldn't change that. Try again.")),
+                },
+              )
+            }
           />
         </label>
         <Button
           variant="outline"
           className="self-start"
           disabled={update.isPending}
-          onClick={() => update.mutate({ welcome_done: false }, { onSuccess: () => navigate("/welcome") })}
+          onClick={() =>
+            update.mutate(
+              { welcome_done: false },
+              {
+                onSuccess: () => navigate("/welcome"),
+                onError: (e) => toast.error(errorText(e, "Couldn't open the welcome. Try again.")),
+              },
+            )
+          }
         >
           Show the welcome again
         </Button>
