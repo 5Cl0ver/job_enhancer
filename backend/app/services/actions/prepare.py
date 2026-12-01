@@ -102,7 +102,7 @@ async def build_resume_for(db, user: User, saved_job_id: uuid.UUID, data: BuildC
     return sj, listing, built
 
 
-async def _made_before(
+async def made_before(
     db, user: User, listing: JobListing
 ) -> tuple[uuid.UUID | None, uuid.UUID | None]:
     """The (document, résumé) the builder made for this job before, if any."""
@@ -143,7 +143,7 @@ async def approve_resume_for(
         None,
         model=BUILDER,
         filename=resume_builder.file_name(person, listing.title or ""),
-        reuse=await _made_before(db, user, listing),
+        reuse=await made_before(db, user, listing),
     )
     return resume, doc, built
 

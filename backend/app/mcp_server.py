@@ -1563,7 +1563,9 @@ async def start_apply_for_me(job_id: str, mode: str = "page") -> dict:
     """Start Apply for me on a saved job: the app and the user's Job Catcher
     fill the application, no AI. ``mode``: "page" (the user looks over each
     step) or "keep" (fill every step, look at the end). It waits for the
-    files' OK first (continue_apply). It never submits: the final check and
+    files' OK first (continue_apply); a job with no résumé of its own gets
+    one built from the user's pieces (files.built, with the match before and
+    after), saved as the job's only at that OK. It never submits: the final check and
     the site's Submit are always the user's own."""
     return await _act("start_apply_for_me", job_id=job_id, mode=mode)
 

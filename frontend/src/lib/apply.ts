@@ -240,9 +240,9 @@ export interface ApplyRunShort {
 
 // --- Apply for me (spec 045) -----------------------------------------------
 
-/** Where a file came from: the job, its résumé type, the master résumé, or
- * the user's pick at the OK. */
-export type FileFrom = "job" | "type" | "master" | "you";
+/** Where a file came from: the job, its résumé type, the master résumé, the
+ * user's pick at the OK, or built for the job at its OK (049 C). */
+export type FileFrom = "job" | "type" | "master" | "you" | "built";
 
 export interface RunFile {
   id: string;
@@ -250,11 +250,22 @@ export interface RunFile {
   from?: FileFrom;
 }
 
+/** Files built for the job when the run started (049 C): proposed, saved as
+ * the job's only at the files OK. The text is gone after the OK. */
+export interface BuiltFiles {
+  resume: { filename: string; markdown?: string; before: number; after: number } | null;
+  letter: { filename: string; text?: string; words: number } | null;
+}
+
 export interface RunFiles {
   resume: RunFile | null;
   letter: RunFile | null;
   no_letter: boolean;
   ok_at: string | null;
+  /** Built for the job (049 C), else null. */
+  built?: BuiltFiles | null;
+  /** Why nothing was built, in one line. */
+  note?: string | null;
 }
 
 /** A required box Job Catcher couldn't fill, with the site's own choices. */
