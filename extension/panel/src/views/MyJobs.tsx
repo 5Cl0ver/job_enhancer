@@ -11,13 +11,47 @@ import { usePanel } from "@/lib/store";
 import type { SavedJob } from "@/lib/context";
 
 const SHOWN = 50;
-/** How long Mark applied can be taken back before it's sent. */
-export const UNDO_MS = 5000;
 
 export function MyJobs() {
   const { saved, reloadSaved } = usePanel();
   const [q, setQ] = React.useState("");
   const [retrying, setRetrying] = React.useState(false);
+  // Mark applied presses still in their Undo time, and the ones that failed.
+  // Kept here, not in a row: a search hiding the row never loses its Undo.
+  // The press itself waits in the background, so closing the panel never drops it.
+  const [pending, setPending] = React.useState<Set<string>>(() => new Set());
+  const [failed, setFailed] = React.useState<Set<string>>(() => new Set());
+  const drop = (set: Set<string>, id: string) => {
+    const next = new Set(set);
+    next.delete(id);
+    return next;
+  };
+  React.useEffect(() => {
+    const onMsg = (msg: { type?: string; id?: string; ok?: boolean }) => {
+      if (msg?.type !== "markAppliedDone" || !msg.id) return;
+      const id = msg.id;
+      setPending((p) => drop(p, id));
+      setFailed((f) => (msg.ok ? drop(f, id) : new Set(f).add(id)));
+      reloadSaved();
+    };
+    chrome.runtime.onMessage.addListener(onMsg);
+    return () => chrome.runtime.onMessage.removeListener(onMsg);
+  }, [reloadSaved]);
+
+  async function mark(job: SavedJob) {
+    setFailed((f) => drop(f, job.id));
+    setPending((p) => new Set(p).add(job.id));
+    const r = (await send({ type: "markAppliedLater", job: { id: job.id, title: job.title, company: job.company } })) as { ok?: boolean } | null;
+    if (!r?.ok) {
+      setPending((p) => drop(p, job.id));
+      setFailed((f) => new Set(f).add(job.id));
+    }
+  }
+  async function undo(id: string) {
+    const r = (await send({ type: "cancelMarkApplied", id })) as { cancelled?: boolean } | null;
+    // Too late (already sent): it stays applied, as the list will say.
+    if (r?.cancelled) setPending((p) => drop(p, id));
+  }
 
   const needle = q.trim().toLowerCase();
   const jobs = needle
@@ -75,7 +109,14 @@ export function MyJobs() {
 
       <ul className="flex flex-col divide-y rounded-xl bg-card ring-1 ring-foreground/10 empty:hidden">
         {jobs.slice(0, SHOWN).map((j) => (
-          <JobRow key={j.id} job={j} />
+          <JobRow
+            key={j.id}
+            job={j}
+            pending={pending.has(j.id)}
+            failed={failed.has(j.id)}
+            onMark={() => mark(j)}
+            onUndo={() => undo(j.id)}
+          />
         ))}
       </ul>
       {jobs.length > SHOWN && <Muted className="text-center">Showing {SHOWN} of {jobs.length}. Search to find the rest.</Muted>}
@@ -83,52 +124,22 @@ export function MyJobs() {
   );
 }
 
-function JobRow({ job }: { job: SavedJob }) {
-  const { reloadSaved } = usePanel();
+function JobRow({
+  job,
+  pending,
+  failed,
+  onMark,
+  onUndo,
+}: {
+  job: SavedJob;
+  /** Pressed, still in its Undo time (UNDO_MS in src/background/markLater.js). */
+  pending: boolean;
+  failed: boolean;
+  onMark: () => void;
+  onUndo: () => void;
+}) {
   const [open, setOpen] = React.useState(false);
-  // "Applied" shown at once; sent after UNDO_MS unless Undo is pressed.
-  const [pending, setPending] = React.useState(false);
-  const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState("");
-  const timer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const details = React.useId();
-
-  const commit = React.useCallback(async () => {
-    timer.current = null;
-    setBusy(true);
-    const r = (await send({ type: "markApplied", job: { id: job.id, title: job.title, company: job.company } })) as { ok?: boolean; matched?: boolean } | null;
-    if (!r?.ok || r.matched === false) setError("Couldn't mark it applied. Try again.");
-    await reloadSaved();
-    setPending(false);
-    setBusy(false);
-  }, [job.id, job.title, job.company, reloadSaved]);
-
-  // The panel closing mid-Undo still sends it: the user did press it.
-  React.useEffect(() => {
-    const flush = () => {
-      if (!timer.current) return;
-      clearTimeout(timer.current);
-      timer.current = null;
-      void send({ type: "markApplied", job: { id: job.id, title: job.title, company: job.company } });
-    };
-    window.addEventListener("pagehide", flush);
-    return () => {
-      window.removeEventListener("pagehide", flush);
-      flush();
-    };
-  }, [job.id, job.title, job.company]);
-
-  function markApplied() {
-    setError("");
-    setPending(true);
-    timer.current = setTimeout(() => void commit(), UNDO_MS);
-  }
-
-  function undo() {
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = null;
-    setPending(false);
-  }
 
   const where = [job.company, job.location].filter(Boolean).join(" · ");
   const base = appUrl();
@@ -156,23 +167,21 @@ function JobRow({ job }: { job: SavedJob }) {
             <CheckCircle2 aria-hidden /> Applied
           </Badge>
         ) : (
-          <Button variant="outline" size="sm" onClick={markApplied} title="Move this job to Applied" aria-label={`Mark ${job.title} applied`}>
+          <Button variant="outline" size="sm" onClick={onMark} title="Move this job to Applied" aria-label={`Mark ${job.title} applied`}>
             Mark applied
           </Button>
         )}
       </div>
-      {pending && (
+      {pending && !job.applied && (
         <div className="flex items-center justify-end gap-2 text-xs text-muted-foreground" role="status">
-          {busy ? "Marking it applied…" : "Marked applied."}
-          {!busy && (
-            <Button variant="ghost" size="sm" onClick={undo} aria-label={`Undo marking ${job.title} applied`}>
-              <Undo2 />
-              Undo
-            </Button>
-          )}
+          Marked applied.
+          <Button variant="ghost" size="sm" onClick={onUndo} aria-label={`Undo marking ${job.title} applied`}>
+            <Undo2 />
+            Undo
+          </Button>
         </div>
       )}
-      {error && <p className="pb-1 text-xs text-destructive">{error}</p>}
+      {failed && <p className="pb-1 text-xs text-destructive">Couldn't mark it applied. Try again.</p>}
       {open && (
         <div id={details} className="flex flex-wrap gap-2 pt-1 pb-1.5">
           {job.url && (

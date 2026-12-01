@@ -483,8 +483,12 @@ async function fill(auto, nonce = null) {
   status({ phase: "filling", done: 0, total: 0, note: "Getting your details…" }, { now: true });
   // The first use on a computer may wait for a sleeping server.
   const slow = setTimeout(() => status({ phase: "filling", done: 0, total: 0, note: "Waking up the app…" }, { now: true }), 1500);
-  const copy = await stillFilling(() => loadCopy({ auto, nonce }));
-  clearTimeout(slow);
+  let copy;
+  try {
+    copy = await stillFilling(() => loadCopy({ auto, nonce }));
+  } finally {
+    clearTimeout(slow); // never "Waking up the app…" after a failed load
+  }
   if (copy.signedOut || copy.unreachable) {
     const problem = copy.signedOut ? "signed_out" : "asleep";
     status({ phase: "problem", problem }, { now: true });

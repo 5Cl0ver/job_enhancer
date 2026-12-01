@@ -1,55 +1,140 @@
-// A degree list's choice (spec 050): the résumé's degree in the list's own
-// words first ("Bachelor's Degree", "Bachelors"…); else, only when it's
-// sure, the ONE choice of the same level ("BS" for "Bachelor of Science").
-// Two choices of that level, or none: no pick — the user chooses. Pure.
+// A degree list's choice (spec 050). Only a sure pick, never a near one:
+//   1. a choice that IS the résumé's degree, or one of its usual wordings
+//      ("Bachelor's Degree", "Bachelors"…), exactly;
+//   2. else, by what the degree is — its level (bachelor, master…) and its
+//      kind (Science, Arts, Business…): the ONE choice that is exactly that
+//      ("BS" for "Bachelor of Science in Computer Science"), or, when the list
+//      has a single choice of that level and it names no kind, that one
+//      ("Bachelor's Degree" for "B.S.").
+// Anything else — two that could be it, a kind that differs (Arts for a
+// Science), a choice naming a major ("BS in Nursing") — is no pick: the user
+// chooses. Pure.
 import { matchOption } from "./answers.js";
 import { degreeForms } from "./profileKeys.js";
 
-// Each level's words, on text with dots and apostrophes taken out
-// ("B.S." → "bs", "Master's" → "masters"). Certificates aren't a level here:
-// "Graduate Certificate" and "Certificate" are too different to guess.
-const LEVELS = [
-  ["doctorate", (w) => w.some((x) => ["doctorate", "doctoral", "doctor", "phd", "edd", "dphil"].includes(x))],
-  ["master", (w) => w.some((x) => ["master", "masters", "ms", "msc", "ma", "mba", "meng", "mfa"].includes(x))],
-  ["bachelor", (w) => w.some((x) => ["bachelor", "bachelors", "bs", "bsc", "ba", "beng", "bfa"].includes(x))],
-  // "as" is an English word too: an associate's only as the first word ("AS Degree").
-  ["associate", (w) => w.some((x) => ["associate", "associates", "aa", "aas"].includes(x)) || w[0] === "as"],
-  ["high_school", (w, s) => /\bhigh school\b/.test(s) || w.includes("ged") || w.includes("secondary")],
+// Abbreviations, on text with dots and apostrophes taken out ("B.S." → "bs").
+const ABBR = {
+  bs: ["bachelor", "science"],
+  bsc: ["bachelor", "science"],
+  ba: ["bachelor", "arts"],
+  bba: ["bachelor", "business"],
+  beng: ["bachelor", "engineering"],
+  bfa: ["bachelor", "fine arts"],
+  ms: ["master", "science"],
+  msc: ["master", "science"],
+  ma: ["master", "arts"],
+  mba: ["master", "business"],
+  meng: ["master", "engineering"],
+  mfa: ["master", "fine arts"],
+  as: ["associate", "science"],
+  aa: ["associate", "arts"],
+  aas: ["associate", "applied science"],
+  phd: ["doctorate", null],
+  edd: ["doctorate", "education"],
+  dphil: ["doctorate", null],
+  ged: ["high_school", null],
+};
+// English words too: an abbreviation only as the first word ("AS Degree", "MA").
+const FIRST_ONLY = new Set(["as", "ma"]);
+
+// The words a choice may have and still be only a level and a kind.
+const DEGREE_WORDS = new Set([
+  ...Object.keys(ABBR),
+  "bachelor", "bachelors", "baccalaureate", "master", "masters", "associate", "associates",
+  "doctorate", "doctoral", "doctor", "degree", "of", "s", "the", "or", "equivalent",
+  "high", "school", "diploma", "secondary", "science", "sciences", "arts", "applied", "fine",
+  "business", "administration", "engineering", "education", "philosophy",
+]);
+
+// The kind after "of" ("Bachelor of Science", "Master of Business Administration").
+const KINDS = [
+  [/^applied sciences?\b/, "applied science"],
+  [/^fine arts\b/, "fine arts"],
+  [/^sciences?\b/, "science"],
+  [/^arts\b/, "arts"],
+  [/^business\b/, "business"],
+  [/^engineering\b/, "engineering"],
+  [/^education\b/, "education"],
+  [/^philosophy\b/, null], // Doctor of Philosophy: a PhD, no kind
 ];
 
-const words = (text) => {
+function words(text) {
   const s = String(text ?? "")
     .toLowerCase()
+    .replace(/&/g, " and ")
     .replace(/[.'’]/g, "")
     .replace(/[^a-z0-9]+/g, " ")
     .trim();
   return { s, w: s ? s.split(" ") : [] };
-};
-
-/** A degree's level ("bachelor", "master"…), or null when it names none or more than one. */
-export function degreeLevel(text) {
-  const { s, w } = words(text);
-  if (!w.length) return null;
-  const hits = LEVELS.filter(([, test]) => test(w, s)).map(([level]) => level);
-  return hits.length === 1 ? hits[0] : null;
 }
 
 /**
- * Which of a list's options is this degree: its index, or -1.
+ * What a degree's text says it is: {level, kind, clean} — `level` null when
+ * it names none or two; `kind` null when it names none; `clean` when every
+ * word is a degree word (no major, no job title).
+ */
+export function parseDegree(text) {
+  const { s, w } = words(text);
+  const levels = new Set();
+  let kind = null;
+  const setKind = (k) => {
+    if (k && !kind) kind = k;
+  };
+  w.forEach((x, i) => {
+    const abbr = ABBR[x];
+    if (abbr && (!FIRST_ONLY.has(x) || i === 0)) {
+      levels.add(abbr[0]);
+      setKind(abbr[1]);
+    }
+  });
+  // The words, each only where it names a degree: "Master Electrician" isn't
+  // one, "Master of Science", "Masters", "Master's Degree" are.
+  const named = (i) => ["of", "degree", "s"].includes(w[i + 1]) || w.length === 1 || w.includes("degree");
+  w.forEach((x, i) => {
+    let level = null;
+    if (x === "bachelors" || x === "baccalaureate" || (x === "bachelor" && named(i))) level = "bachelor";
+    else if (x === "masters" || (x === "master" && named(i))) level = "master";
+    else if (x === "associates" || (x === "associate" && named(i))) level = "associate";
+    else if (x === "doctorate" || x === "doctoral" || (x === "doctor" && w[i + 1] === "of")) level = "doctorate";
+    if (!level) return;
+    levels.add(level);
+    if (w[i + 1] === "of") {
+      const rest = w.slice(i + 2).join(" ");
+      const hit = KINDS.find(([re]) => re.test(rest));
+      setKind(hit ? hit[1] : w[i + 2] || null);
+    }
+  });
+  if (/\bhigh school\b/.test(s) || /^secondary\b/.test(s)) levels.add("high_school");
+  return {
+    level: levels.size === 1 ? [...levels][0] : null,
+    kind,
+    clean: w.length > 0 && w.every((x) => DEGREE_WORDS.has(x)),
+  };
+}
+
+/** A degree's level ("bachelor", "master"…), or null when it names none or more than one. */
+export function degreeLevel(text) {
+  return parseDegree(text).level;
+}
+
+/**
+ * Which of a list's options is this degree: its index, or -1 (the user picks).
  * @param {string} degree the résumé's ("B.S. Computer Science")
  * @param {{label: string}[]} options
  */
 export function degreePick(degree, options) {
   if (!options?.length) return -1;
-  const forms = degreeForms(degree);
-  for (const strict of [true, false]) {
-    for (const f of forms) {
-      const i = matchOption(f, options, { strict });
-      if (i >= 0) return i;
-    }
+  // 1. Exactly the résumé's words, or exactly one of its usual wordings.
+  for (const f of degreeForms(degree)) {
+    const i = matchOption(f, options, { strict: true });
+    if (i >= 0) return i;
   }
-  const want = degreeLevel(degree);
-  if (!want) return -1;
-  const same = options.map((o, i) => (degreeLevel(o.label) === want ? i : -1)).filter((i) => i >= 0);
-  return same.length === 1 ? same[0] : -1;
+  // 2. By level and kind, only when sure.
+  const want = parseDegree(degree);
+  if (!want.level) return -1;
+  const same = options.map((o, i) => ({ i, d: parseDegree(o.label) })).filter((x) => x.d.level === want.level);
+  const exact = same.filter((x) => x.d.clean && want.kind && x.d.kind === want.kind);
+  if (exact.length === 1) return exact[0].i;
+  if (!exact.length && same.length === 1 && same[0].d.clean && !same[0].d.kind) return same[0].i;
+  return -1;
 }

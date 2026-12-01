@@ -414,13 +414,19 @@ export function requiredErrors(doc) {
   const out = [];
   const seen = new Set();
   const fields = new Set();
+  // Only in the résumé sections' form (a row, a section, Skills): never a
+  // box elsewhere on the page.
+  const inForm = (ff) => !!ff && !!ff.closest(`${ROW}, [aria-labelledby$="-section"], ${FF("skills")}`);
+  // Workday's own error message under the box…
   for (const err of doc.querySelectorAll(ERROR)) {
     const ff = err.closest('[data-automation-id^="formField-"]');
-    if (ff && shownBox(err)) fields.add(ff);
+    if (inForm(ff) && shownBox(err)) fields.add(ff);
   }
+  // …or a box marked invalid that is itself required (aria-required, or the
+  // label's asterisk): never an invalid box the user may leave empty.
   for (const el of doc.querySelectorAll('[aria-invalid="true"]')) {
     const ff = el.closest('[data-automation-id^="formField-"]');
-    if (ff) fields.add(ff);
+    if (inForm(ff) && requiredBox(ff, el)) fields.add(ff);
   }
   for (const ff of fields) {
     const el = [...ff.querySelectorAll(CONTROL)].find(shownBox);
@@ -432,6 +438,14 @@ export function requiredErrors(doc) {
     out.push(box(el, kind, rowLabel(el) || labelOf(el) || "Required"));
   }
   return out;
+}
+
+/** Is this box required: aria-required, or an asterisk on its label? */
+function requiredBox(ff, el) {
+  if (el.getAttribute("aria-required") === "true" || ff.querySelector('[aria-required="true"], [required]')) return true;
+  const label = ff.querySelector("label, legend");
+  // The label's raw text: the asterisk is cleaned out of `textOf`.
+  return !!label && (/\*\s*$/.test(label.textContent || "") || !!label.querySelector('abbr[title*="required" i], [data-automation-id="requiredIndicator"]'));
 }
 
 /** "Education 1 · Degree": the row's heading and the box's label. */

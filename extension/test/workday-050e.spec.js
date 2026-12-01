@@ -4,7 +4,7 @@
 // fits is chosen by its level only when sure, else left with its choices, and
 // Workday's own "required" errors are listed. Invented applicant only.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { degreeLevel, degreePick } from "../src/autofill/classify/degree.js";
+import { degreeLevel, degreePick, parseDegree } from "../src/autofill/classify/degree.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { KEEP_ALIVE_MS, whileWorking } from "../src/autofill/keepAlive.js";
 import { fillSections } from "../src/autofill/sections/index.js";
@@ -119,16 +119,49 @@ describe("a degree by its level (only when sure)", () => {
     expect(degreeLevel("Same as above")).toBe(null);
     expect(degreeLevel("BS/MS combined")).toBe(null);
     expect(degreeLevel("Select One")).toBe(null);
+    // Degree words only where they name a degree; post-secondary isn't high school.
+    expect(degreeLevel("Master Electrician")).toBe(null);
+    expect(degreeLevel("Associate Engineer")).toBe(null);
+    expect(degreeLevel("Some post-secondary education")).toBe(null);
+    expect(degreeLevel("Secondary school diploma")).toBe("high_school");
+    expect(degreeLevel("GED")).toBe("high_school");
   });
 
-  it("the list's own wording first, else the ONE choice of the same level, else none", () => {
+  it("reads the kind too: BS/B.S./BSc are Science, MBA is Business, AAS is Applied Science", () => {
+    expect(parseDegree("B.S.")).toMatchObject({ level: "bachelor", kind: "science", clean: true });
+    expect(parseDegree("BSc")).toMatchObject({ level: "bachelor", kind: "science" });
+    expect(parseDegree("Bachelor of Science (BS)")).toMatchObject({ level: "bachelor", kind: "science", clean: true });
+    expect(parseDegree("MBA")).toMatchObject({ level: "master", kind: "business" });
+    expect(parseDegree("Master of Business Administration")).toMatchObject({ level: "master", kind: "business", clean: true });
+    expect(parseDegree("M.S. Computer Science")).toMatchObject({ level: "master", kind: "science", clean: false });
+    expect(parseDegree("AAS")).toMatchObject({ level: "associate", kind: "applied science" });
+    expect(parseDegree("Associate of Applied Science")).toMatchObject({ level: "associate", kind: "applied science" });
+    expect(parseDegree("BS in Nursing")).toMatchObject({ level: "bachelor", kind: "science", clean: false });
+    expect(parseDegree("Bachelor's Degree")).toMatchObject({ level: "bachelor", kind: null, clean: true });
+  });
+
+  it("never a near pick: a different kind, two that could be it, or a major is left for you", () => {
+    // From the PR review: each of these used to pick the wrong one.
+    expect(degreePick("BS Computer Science", opts("Bachelor of Science", "Bachelor of Arts"))).toBe(0);
+    expect(degreePick("B.S.", opts("BA", "BS in Nursing"))).toBe(-1);
+    expect(degreePick("MBA", opts("MS", "MBA"))).toBe(1);
+    expect(degreePick("M.S. Computer Science", opts("MBA", "Master of Arts"))).toBe(-1);
+    expect(degreePick("Associate of Applied Science", opts("AA", "AS"))).toBe(-1);
+    expect(degreePick("A.S.", opts("Associate of Arts", "Bachelor of Science"))).toBe(-1);
+    expect(degreePick("Bachelor of Science", opts("Select One", "BA", "BS", "MS"))).toBe(2);
+    expect(degreePick("Bachelor", opts("Select One", "BA", "BS"))).toBe(-1);
+    expect(degreePick("Bachelor of Science", opts("Select One", "GED", "MS"))).toBe(-1);
+    expect(degreePick("Bachelor of Science", opts("Bachelor of Arts"))).toBe(-1);
+  });
+
+  it("the safe ones: an exact wording, the one exact kind, or the list's only plain choice of that level", () => {
     expect(degreePick("Bachelor of Science", opts("Select One", "Bachelor's Degree", "Master's Degree"))).toBe(1);
     expect(degreePick("Bachelor of Science", opts("Select One", "High School", "BS", "MS", "PhD"))).toBe(2);
     expect(degreePick("B.S. Computer Science", opts("Associates", "Bachelors", "Masters"))).toBe(1);
-    // Two bachelor's choices: not sure, no pick.
-    expect(degreePick("Bachelor of Science", opts("Select One", "BA", "BS", "MS"))).toBe(-1);
-    // No choice of that level: no pick.
-    expect(degreePick("Bachelor of Science", opts("Select One", "GED", "MS"))).toBe(-1);
+    expect(degreePick("B.S.", opts("High School Diploma", "Bachelor's Degree", "Master's Degree"))).toBe(1);
+    expect(degreePick("Master of Business Administration", opts("MS", "MBA", "MA"))).toBe(1);
+    expect(degreePick("AAS", opts("Associate of Arts", "Associate of Applied Science"))).toBe(1);
+    expect(degreePick("Ph.D. Physics", opts("Master's Degree", "Doctorate"))).toBe(1);
   });
 });
 
@@ -141,10 +174,10 @@ describe("Workday's Education Degree (spec 050)", () => {
     expect(s.report().need_you.find((n) => /Degree/.test(n.label))).toBeUndefined();
   }, 20000);
 
-  it("not sure which (BA or BS): nothing picked, left for you with the list's choices", async () => {
+  it("a Bachelor's of no kind and BA or BS: nothing picked, left for you with the list's choices", async () => {
     const { doc, degree } = experiencePage({ degrees: ["BA", "BS", "MS"] });
     const s = session(doc);
-    await fillSections(doc, copyOf({ education: [{ school: "Harborview Community College", degree: "Bachelor of Science" }] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
+    await fillSections(doc, copyOf({ education: [{ school: "Harborview Community College", degree: "Bachelor's" }] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
     expect(degree()).toBe("Select One");
     const need = s.report().need_you.find((n) => /Degree/.test(n.label));
     expect(need).toMatchObject({ reason: "no_option", kind: "combobox" });
@@ -154,7 +187,7 @@ describe("Workday's Education Degree (spec 050)", () => {
   it("the user's tap fills the choice they tapped, never the level guess", async () => {
     const { doc, degree } = experiencePage({ degrees: ["BA", "BS", "MS"] });
     const s = session(doc);
-    await fillSections(doc, copyOf({ education: [{ school: "Harborview Community College", degree: "Bachelor of Science" }] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
+    await fillSections(doc, copyOf({ education: [{ school: "Harborview Community College", degree: "Bachelor's" }] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
     const need = s.report().need_you.find((n) => /Degree/.test(n.label));
     const res = await s.fix(need.id, "BA", { remember: false });
     expect(res.ok).toBe(true);
@@ -179,6 +212,18 @@ describe("Workday's own 'required' errors (spec 050)", () => {
     const { doc } = experiencePage({ degrees: ["BA", "BS"], degreeError: true });
     doc.querySelector('[data-automation-id="formField-degree"] button').textContent = "BS";
     expect(requiredErrors(doc)).toEqual([]);
+  });
+
+  it("only required boxes in the résumé sections: an optional invalid box, or one outside them, is never listed", () => {
+    const doc = parse(`<div aria-labelledby="Education-section"><h3 id="Education-section">Education</h3>
+      <div role="group" aria-labelledby="Education-1-panel"><h4 id="Education-1-panel">Education 1</h4>
+        <div data-automation-id="formField-schoolName"><label>School</label><input value="Harborview Community College"></div>
+        <div data-automation-id="formField-fieldOfStudy"><label>Field of Study</label><input aria-invalid="true"></div>
+        <div data-automation-id="formField-gpa"><label>Overall Result (GPA)*</label><input aria-invalid="true"></div>
+      </div></div>
+      <div data-automation-id="formField-phoneNumber"><label>Phone Number*</label><input aria-invalid="true">
+        <div data-automation-id="errorMessage">Error: required</div></div>`);
+    expect(requiredErrors(doc).map((f) => f.question)).toEqual(["Education 1 · Overall Result (GPA)"]);
   });
 });
 

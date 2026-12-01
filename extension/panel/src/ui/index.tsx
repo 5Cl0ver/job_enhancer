@@ -5,7 +5,7 @@ import * as React from "react";
 import { cva, type VariantProps } from "class-variance-authority";
 import { AlertCircle, CheckCircle2, Info, Loader2, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { choiceMode, filterChoices, tapChoices } from "@/lib/choices";
+import { choiceMode, filterChoices, tapChoices, typeItOffered } from "@/lib/choices";
 
 export const buttonVariants = cva(
   "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
@@ -422,6 +422,12 @@ export function ChoicePicker({
         ))}
       </div>
       {mode === "search" && !shown.length && <p className="text-xs text-muted-foreground">No choice has “{q}”.</p>}
+      {/* Not in the list (or the list was cut): what's typed, as the answer. */}
+      {typeItOffered(choices, q, shown.length) && (
+        <Button variant="secondary" busy={busy === q.trim()} disabled={busy !== null} onClick={() => pick(q.trim())} className="h-auto min-h-11 justify-start whitespace-normal break-words py-2 text-left">
+          Type it: “{q.trim()}”
+        </Button>
+      )}
       {failed && <p className="text-xs text-destructive">The page didn't take “{failed}”. Pick another or choose it on the page.</p>}
     </div>
   );

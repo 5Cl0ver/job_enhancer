@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
-import { TAP_MAX, choiceMode, filterChoices, tapChoices } from "../panel/src/lib/choices.ts";
+import { CHOICES_CAP, TAP_MAX, choiceMode, filterChoices, tapChoices, typeItOffered } from "../panel/src/lib/choices.ts";
 import { ChoicePicker, ClampText } from "../panel/src/ui/index.tsx";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,7 +30,8 @@ const DEVICE = ["Select One", "Mobile", "Home", "Work"];
 describe("choices as taps", () => {
   it("drops the 'Select One' row and repeats; a few are buttons, many get a search", () => {
     expect(tapChoices(DEVICE)).toEqual(["Mobile", "Home", "Work"]);
-    expect(tapChoices(["Yes", "yes", "", "No"])).toEqual(["Yes", "No"]);
+    // Only the exact same words are one choice: "yes" and "Yes" may differ on the page.
+    expect(tapChoices(["Yes", "Yes", "yes", "", "No"])).toEqual(["Yes", "yes", "No"]);
     expect(choiceMode(tapChoices(DEVICE))).toBe("buttons");
     expect(choiceMode(Array.from({ length: TAP_MAX + 1 }, (_, i) => `Choice ${i}`))).toBe("search");
     expect(choiceMode([])).toBe("none");
@@ -66,6 +67,28 @@ describe("choices as taps", () => {
       search.dispatchEvent(new Event("input", { bubbles: true }));
     });
     expect([...el.querySelectorAll('[role="group"] button')].map((b) => b.textContent)).toEqual(["Oregon", "Ohio", "Oklahoma", "Idaho", "Iowa", "Vermont"]);
+    // A hit: no "Type it".
+    expect([...el.querySelectorAll("button")].some((b) => b.textContent.startsWith("Type it"))).toBe(false);
+  });
+
+  it("no hit, or a list cut at 60: 'Type it' answers with what's typed", async () => {
+    const onPick = vi.fn(async () => true);
+    const states = ["Oregon", "Ohio", "Oklahoma", "Nevada", "Utah", "Idaho", "Iowa", "Maine", "Texas", "Vermont"];
+    const el = render(React.createElement(ChoicePicker, { options: states, label: "State", onPick }));
+    const search = el.querySelector('input[aria-label="Search the choices for State"]');
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value").set;
+    await act(async () => {
+      setter.call(search, "Wyoming");
+      search.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    const typeIt = [...el.querySelectorAll("button")].find((b) => b.textContent.startsWith("Type it"));
+    expect(typeIt.textContent).toBe("Type it: “Wyoming”");
+    await act(async () => typeIt.click());
+    expect(onPick).toHaveBeenCalledWith("Wyoming");
+    const many = Array.from({ length: CHOICES_CAP }, (_, i) => `Choice ${i}`);
+    expect(typeItOffered(many, "Choice 1", 11)).toBe(true);
+    expect(typeItOffered(states, "o", 6)).toBe(false);
+    expect(typeItOffered(["Yes", "No"], "Maybe", 0)).toBe(false); // a few: buttons only
   });
 });
 

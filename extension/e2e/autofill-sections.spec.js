@@ -222,9 +222,49 @@ test("SuccessFactors-style rows: the 'Add' row control is used; each row gets it
   await page.close();
 });
 
+/** The lab Workday page with the side panel beside it, after one Autofill press. */
+async function workdayWithPanel(query) {
+  const url = lab.url(`/lab/workday-sections.html?${query}`);
+  const page = await ext.context.newPage();
+  await page.goto(url);
+  const tabId = await ext.worker.evaluate(async (u) => (await chrome.tabs.query({ url: u }))[0].id, url);
+  const panel = await ext.context.newPage();
+  await panel.setViewportSize({ width: 380, height: 900 });
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${tabId}`);
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await expect(panel.getByTestId("fill-status")).toHaveText(/Done/, { timeout: 60000 });
+  return { page, panel };
+}
+
+test("Workday Degree: 'Bachelor of Science' and a list saying BA / BS / MS: BS, never BA (050 E)", async () => {
+  test.setTimeout(90000);
+  api.state.history = { ...HISTORY, work: [], education: [{ school: "Harborview Community College", degree: "Bachelor of Science", field_of_study: "", start_year: null, end_year: null }], skills: [] };
+  api.state.bundleVersion++;
+  const page = await ext.context.newPage();
+  await page.goto(lab.url("/lab/workday-sections.html?degrees=BA|BS|MS"));
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect(page.locator("#e1-degree")).toHaveText("BS");
+  await page.close();
+});
+
+test("Workday's required Degree, empty, nothing on the résumé for it: Needs you WITH the list's choices as taps (050 E)", async () => {
+  test.setTimeout(90000);
+  api.state.history = { ...HISTORY, work: [], education: [], skills: [] };
+  api.state.bundleVersion++;
+  const { page, panel } = await workdayWithPanel("degreeError");
+  const degree = panel.getByRole("listitem").filter({ hasText: "Education 1 · Degree" });
+  await expect(degree).toContainText("The page says this is required");
+  const taps = degree.getByRole("group", { name: /^Choices for/ });
+  await expect(taps.getByRole("button")).toHaveText(["High School Diploma", "Associate's Degree", "Bachelor's Degree", "Master's Degree"]);
+  await taps.getByRole("button", { name: "Associate's Degree" }).click();
+  await expect(page.locator("#e1-degree")).toHaveText("Associate's Degree");
+  await Promise.all([page.close(), panel.close()]);
+});
+
 test("Workday Degree no wording fits and two could (BA, BS): left for you as taps; a tap fills it; Workday's missing skills a plain note (050 E)", async () => {
   test.setTimeout(90000);
-  api.state.history = { ...HISTORY, work: [], education: [{ school: "Harborview Community College", degree: "Bachelor of Science", field_of_study: "", start_year: null, end_year: null }], skills: ["Python", "Cobol"] };
+  // A bachelor's of no kind: BA or BS, not sure which.
+  api.state.history = { ...HISTORY, work: [], education: [{ school: "Harborview Community College", degree: "Bachelor's", field_of_study: "", start_year: null, end_year: null }], skills: ["Python", "Cobol"] };
   api.state.bundleVersion++;
   const url = lab.url("/lab/workday-sections.html?degrees=BA|BS|MS");
   const page = await ext.context.newPage();
