@@ -3,7 +3,7 @@ import {
   QueryClient,
   QueryClientProvider,
 } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +22,21 @@ vi.mock("@/lib/api", () => ({
   getAccessToken: vi.fn().mockResolvedValue("token"),
   API_BASE: "http://localhost:8000",
 }));
+
+const phone = { value: false };
+vi.mock("@/hooks/useIsPhone", () => ({ useIsPhone: () => phone.value }));
+
+// jsdom has no PointerEvent: a MouseEvent carries clientX for the swipes.
+if (!("PointerEvent" in window)) {
+  class PointerEventShim extends MouseEvent {
+    pointerId: number;
+    constructor(type: string, init: PointerEventInit = {}) {
+      super(type, init);
+      this.pointerId = init.pointerId ?? 1;
+    }
+  }
+  Object.assign(window, { PointerEvent: PointerEventShim });
+}
 
 import { toast } from "sonner";
 import { ScoutResults } from "@/components/scout/ScoutResults";
@@ -109,6 +124,7 @@ function show(at = "/?view=results") {
 }
 
 beforeEach(() => {
+  phone.value = false;
   get.mockReset();
   post.mockReset();
   get.mockImplementation((path: string) => {
@@ -157,7 +173,7 @@ describe("Scout Results", () => {
     );
     // Only the copied one can be saved from here.
     expect(
-      screen.getAllByRole("button", { name: "Save to My Jobs" }),
+      screen.getAllByRole("button", { name: "Keep" }),
     ).toHaveLength(2);
   });
 
@@ -173,13 +189,62 @@ describe("Scout Results", () => {
       "li",
     )!;
     await userEvent.click(
-      within(row).getByRole("button", { name: "Save to My Jobs" }),
+      within(row).getByRole("button", { name: "Keep" }),
     );
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {});
-    await userEvent.click(within(row).getByRole("button", { name: "Pass" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Skip" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/pass", {}),
     );
+  });
+
+  it("phone: Keep / Skip are big, and a swipe keeps or skips", async () => {
+    phone.value = true;
+    post.mockResolvedValue({
+      finding_id: "a",
+      saved_job_id: "s1",
+      already: false,
+      folder: { id: "c1", name: "IT Admin" },
+    });
+    show();
+    expect(
+      await screen.findByText(/Swipe a job right to keep it \(saves to My Jobs\)/),
+    ).toBeInTheDocument();
+    const row = screen.getByText("Systems Administrator").closest("li")!;
+    for (const name of ["Keep", "Skip"]) {
+      expect(within(row).getByRole("button", { name })).toHaveClass("max-md:h-11");
+    }
+    // A short drag is nothing.
+    fireEvent.pointerDown(row, { clientX: 100 });
+    fireEvent.pointerMove(row, { clientX: 130 });
+    fireEvent.pointerUp(row, { clientX: 130 });
+    expect(post).not.toHaveBeenCalled();
+    // Right: kept.
+    fireEvent.pointerDown(row, { clientX: 100 });
+    fireEvent.pointerMove(row, { clientX: 260 });
+    fireEvent.pointerUp(row, { clientX: 260 });
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {}),
+    );
+    // Left: skipped.
+    fireEvent.pointerDown(row, { clientX: 300 });
+    fireEvent.pointerMove(row, { clientX: 100 });
+    fireEvent.pointerUp(row, { clientX: 100 });
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/pass", {}),
+    );
+  });
+
+  it("a computer gets no swipe", async () => {
+    show();
+    const row = (await screen.findByText("Systems Administrator")).closest(
+      "li",
+    )!;
+    fireEvent.pointerDown(row, { clientX: 100 });
+    fireEvent.pointerMove(row, { clientX: 300 });
+    fireEvent.pointerUp(row, { clientX: 300 });
+    expect(post).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Swipe a job right/)).toBeNull();
   });
 
   it("saves a job whose page wasn't copied with Save anyway", async () => {
@@ -195,7 +260,7 @@ describe("Scout Results", () => {
       "li",
     )!;
     expect(
-      within(row).queryByRole("button", { name: "Save to My Jobs" }),
+      within(row).queryByRole("button", { name: "Keep" }),
     ).toBeNull();
     await userEvent.click(
       within(row).getByRole("button", { name: "Save anyway" }),

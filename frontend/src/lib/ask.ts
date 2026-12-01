@@ -221,6 +221,28 @@ export function phrase(c: Command): string {
   }
 }
 
+/** A chip's words in two parts: `main` may be cut short on a narrow chip,
+ * `detail` never is (it's what tells two jobs apart: the company, and the
+ * place or day for twins). */
+export function chipParts(c: Command): { main: string; detail: string } {
+  switch (c.kind) {
+    case "apply":
+    case "build_resume":
+    case "write_letter":
+    case "match": {
+      const full = phrase(c);
+      const name = jobName(c.job);
+      const verb = full.slice(0, full.length - name.length);
+      const detail = [c.job.company && `at ${c.job.company}`, c.job.tag && `(${c.job.tag})`]
+        .filter(Boolean)
+        .join(" ");
+      return { main: `${verb}${c.job.title}`, detail };
+    }
+    default:
+      return { main: phrase(c), detail: "" };
+  }
+}
+
 /** Where a command that only opens a screen goes (pre-filled), or null for
  * one that changes data (it waits for Confirm) or answers right in the bar. */
 export function routeFor(c: Command): string | null {

@@ -16,8 +16,9 @@ The user keeps short pieces in their own words (``letter_blocks``):
     sign-off  ("Best," and the name from the profile)
 
 The user can swap each part for another of their own, or leave a part out.
-``{company}`` and ``{title}`` in a piece are filled with the job's company and
-title; nothing else is ever written for them. The letter is checked with the
+``{company}`` and ``{title}`` in a piece (also written ``(company)`` or
+``[company]``) are filled with the job's company and title; nothing else is
+ever written for them. The letter is checked with the
 same rules as Claude's letters (``cover_letters.letter_problems``) plus a
 citizenship / visa / sponsorship line check, and every problem is shown as a
 friendly warning: the user decides.
@@ -47,7 +48,14 @@ MAX_HELLO = 60
 NONE = "none"
 SIGN_OFF = "Best,"
 
-_TOKEN = re.compile(r"\{\s*(company|title)\s*\}", re.I)
+#: {company}, (company) or [company]; the same for title ("job title" and
+#: "company name" too). The brackets must pair up.
+_TOKEN = re.compile(
+    r"\{\s*(company|title)(?:\s+name)?\s*\}|\(\s*(company|title)(?:\s+name)?\s*\)"
+    r"|\[\s*(company|title)(?:\s+name)?\s*\]"
+    r"|\{\s*job\s+(title)\s*\}|\(\s*job\s+(title)\s*\)|\[\s*job\s+(title)\s*\]",
+    re.I,
+)
 _LEFTOVER = re.compile(r"\{[^{}\n]{1,40}\}|\[[^\]\n]{2,40}\]")
 _WORK_AUTH = re.compile(
     r"\b(citizen(ship)?|green\s*card|visas?|h-?1b|sponsor(ship|ed|ing)?"
@@ -166,7 +174,8 @@ def fill(text: str, company: str, title: str) -> str:
     when the job doesn't say (and then flagged as a placeholder)."""
 
     def sub(m: re.Match) -> str:
-        value = company if m.group(1).lower() == "company" else title
+        which = next(g for g in m.groups() if g).lower()
+        value = company if which == "company" else title
         # One line, single spaces: a job's title or company never brings
         # its own line breaks into the letter.
         return " ".join((value or "").split()) or m.group(0)
@@ -224,7 +233,7 @@ def rank(
 
 def _warnings(text: str, signer: str) -> list[tuple[str, str]]:
     codes = cover_letters.letter_problems(text)
-    if "placeholder" not in codes and _LEFTOVER.search(text):
+    if "placeholder" not in codes and (_LEFTOVER.search(text) or _TOKEN.search(text)):
         codes.append("placeholder")
     if _WORK_AUTH.search(text):
         codes.append("work_auth")

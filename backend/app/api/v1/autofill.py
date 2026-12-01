@@ -27,7 +27,7 @@ from app.models.resume import Resume
 from app.models.taught_field import TaughtField
 from app.models.user import User
 from app.schemas.resume import CoverLetterFileOut
-from app.services import apply_resume, cover_letters, resume_history
+from app.services import apply_resume, cover_letters, resume_blocks, resume_history
 from app.services import autofill_bundle as svc
 from app.services.extension_connect import TOKEN_PREFIX
 from app.utils.content_disposition import file_headers
@@ -335,11 +335,20 @@ def _details(resume: Resume) -> ResumeDetailsOut:
         for w in _texts(stored.get("websites"), 300, 50)
         if w.lower().startswith(("http://", "https://")) and " " not in w
     ][:10]
+    work = _valid(WorkEntry, stored.get("work"), 15)
+    if any(not w.description.strip() for w in work) and resume.extracted_text:
+        # "What you did" left empty: the job's own bullets from the résumé.
+        found = resume_blocks.descriptions_for(
+            [w.model_dump() for w in work], resume.extracted_text, stored
+        )
+        for w, text in zip(work, found, strict=True):
+            if not w.description.strip() and text:
+                w.description = text
     return ResumeDetailsOut(
         resume_id=resume.id,
         filename=resume.filename,
         read=resume.parsed_history_at is not None,
-        work=_valid(WorkEntry, stored.get("work"), 15),
+        work=work,
         education=_valid(SchoolEntry, stored.get("education"), 8),
         skills=_texts(stored.get("skills"), 160, 80),
         certifications=_texts(stored.get("certifications"), 160, 30),
