@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Lab results page 1 (spec 046 C e2e), ZipRecruiter's shape: an ItemList of
+     the results, one card each, a next-page link. Invented jobs only. -->
+<html lang="en">
+  <head>
+    <title>3 Help Desk jobs in Harborview, OR - ZipRecruiter</title>
+    <link rel="next" href="/lab/bot/zip-p2.html" />
+  </head>
+  <body>
+    <h1>3 Help Desk jobs in Harborview, OR</h1>
+    <script type="application/ld+json">{"@context":"https://schema.org","@type":"ItemList","itemListElement":[
+      {"@type":"ListItem","position":"1","name":"Help Desk Analyst","url":"/lab/bot/posting.html?job=1"},
+      {"@type":"ListItem","position":"2","name":"Senior IT Director","url":"/lab/bot/posting.html?job=2"}
+    ]}</script>
+    <div data-testid="job-results">
+      <article id="job-card-lab1">
+        <p><a data-testid="job-card-company" href="#">Quillfeather Supply</a></p>
+        <div data-testid="serp-job-card-title"><h2>Help Desk Analyst</h2></div>
+        <p><a data-testid="job-card-location" href="#">Harborview, OR</a></p>
+        <p>$24 - $30/hr</p>
+        <p>Posted today</p>
+        <button type="button" onclick="document.body.dataset.clicked = 'apply'">1-Click Apply</button>
+      </article>
+      <article id="job-card-lab2">
+        <p><a data-testid="job-card-company" href="#">Brightwater Mills</a></p>
+        <div data-testid="serp-job-card-title"><h2>Senior IT Director</h2></div>
+        <p><a data-testid="job-card-location" href="#">Remote</a></p>
+      </article>
+    </div>
+  </body>
+</html>

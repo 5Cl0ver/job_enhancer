@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- Lab check page (spec 046 C e2e): a Cloudflare-style "Just a moment..."
+     challenge. Anything pressed on it is recorded; the bot must press nothing. -->
+<html lang="en">
+  <head>
+    <title>Just a moment...</title>
+  </head>
+  <body>
+    <h1>Checking if the site connection is secure</h1>
+    <form id="challenge-form" action="/__submit" method="post">
+      <label><input type="checkbox" name="human" onclick="document.body.dataset.clicked = 'box'" /> Verify you are human</label>
+      <button type="submit" onclick="document.body.dataset.clicked = 'button'">Continue</button>
+    </form>
+    <script>
+      for (const t of ["click", "keydown", "input", "submit"]) addEventListener(t, () => (document.body.dataset.touched = t), true);
+    </script>
+  </body>
+</html>

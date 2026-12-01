@@ -68,7 +68,7 @@ function installBuild(dir, from) {
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 }
 
-function makeCopy(apiUrl, from = ROOT) {
+function makeCopy(apiUrl, from = ROOT, config = {}) {
   const dir = mkdtempSync(join(tmpdir(), "je-ext-"));
   cpSync(ROOT, dir, {
     recursive: true,
@@ -82,6 +82,7 @@ function makeCopy(apiUrl, from = ROOT) {
         APP_URL: apiUrl,
         SUPABASE_URL: apiUrl,
         SUPABASE_ANON_KEY: "test-anon-key",
+        ...config,
       }) +
       ";\n",
   );
@@ -90,12 +91,13 @@ function makeCopy(apiUrl, from = ROOT) {
 }
 
 /**
- * @param {{apiUrl: string, signedIn?: boolean, from?: string}} opts
+ * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object}} opts
  *   `from`: a folder with an older build (see buildLegacy) to start on.
+ *   `config`: more config.js values (the bot tests' BOT_TEST_PACE_MS).
  * @returns {Promise<{context, worker, extensionId, dir, seedSignedIn, reload, upgrade, close}>}
  */
-export async function launchExtension({ apiUrl, signedIn = true, from = ROOT }) {
-  const dir = makeCopy(apiUrl, from);
+export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {} }) {
+  const dir = makeCopy(apiUrl, from, config);
   const context = await chromium.launchPersistentContext("", {
     headless: false,
     args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],

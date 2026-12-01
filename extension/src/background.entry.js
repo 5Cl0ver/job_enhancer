@@ -15,6 +15,7 @@ import { createAutofillCopy } from "./background/autofillCopy.js";
 import { createFillPresence } from "./background/fillPresence.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
+import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { capture } from "./background/pagePhoto.js";
@@ -201,6 +202,8 @@ chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === VERSION_ALARM) checkVersion().catch(() => {});
   // A run is open: carry on its requests even with no page ticking (spec 040).
   if (alarm.name === APPLY_ALARM) applyRun.wake().catch(() => {});
+  // Job bots (spec 046): any board searches to read in this browser?
+  if (alarm.name === BOT_ALARM) bot.poll().catch(() => {});
 });
 
 function browserName() {
@@ -630,20 +633,23 @@ async function pressTab(tabId, { nonce = null } = {}) {
 }
 
 // Apply with Claude (spec 022): photos, fill on request, the Submit block.
+// The API with this browser's session or pass; null when signed out.
+async function signedApi(path, init = {}) {
+  const token = await getValidToken();
+  if (!token) return null;
+  const json = typeof init.body === "string";
+  return fetchWithTimeout(`${cfg.API_BASE}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${token}`,
+      ...(json ? { "Content-Type": "application/json" } : {}),
+      ...(init.headers || {}),
+    },
+  });
+}
+
 const applyRun = createApplyRun({
-  api: async (path, init = {}) => {
-    const token = await getValidToken();
-    if (!token) return null;
-    const json = typeof init.body === "string";
-    return fetchWithTimeout(`${cfg.API_BASE}${path}`, {
-      ...init,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        ...(json ? { "Content-Type": "application/json" } : {}),
-        ...(init.headers || {}),
-      },
-    });
-  },
+  api: signedApi,
   press: (tabId) => pressTab(tabId),
   fillSession: (tabId) => getFillSession(tabId),
   // A press filling the tab (panel, toolbar): no photos then (spec 037).
@@ -676,6 +682,18 @@ const applyRun = createApplyRun({
 // The worker just started (a reload, an update, Chrome stopped it): an open
 // run's requests are carried on at once, not at the next page tick (spec 040).
 applyRun.wake().catch(() => {});
+
+// Job bots (spec 046 C): Job Catcher reads the boards' searches a bot run asks
+// for, in one labeled tab of this browser, at a steady pace. The browser tests
+// (an app on this computer) may shorten the waits; users' copies never do.
+const localApp = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?$/.test(cfg.API_BASE || "");
+const bot = createBotRunner({
+  api: signedApi,
+  notify: () => chrome.runtime.sendMessage({ type: "botChanged" }).catch(() => {}),
+  testPaceMs: localApp && Number.isFinite(cfg.BOT_TEST_PACE_MS) ? cfg.BOT_TEST_PACE_MS : null,
+});
+bot.keepAwake().catch(() => {});
+chrome.runtime.onStartup?.addListener(() => bot.poll().catch(() => {}));
 
 async function getFillSession(tabId) {
   const key = fillKey(tabId);
@@ -2262,6 +2280,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, ...(await listSaved(msg.version || null)) });
       } else if (msg.type === "reportProblem") {
         sendResponse(await reportProblem(msg));
+      } else if (/^bot[A-Z]/.test(msg.type || "") && !String(sender.url || "").startsWith(chrome.runtime.getURL(""))) {
+        // The bot's buttons are the side panel's only, never a page's.
+        sendResponse({ ok: false, error: "unknown message" });
+      } else if (msg.type === "botState") {
+        sendResponse({ ok: true, ...(await bot.view()) });
+      } else if (msg.type === "botStop") {
+        sendResponse(await bot.stop(msg.runId ? String(msg.runId) : null));
+      } else if (msg.type === "botContinue") {
+        sendResponse(await bot.resume(String(msg.site || "")));
+      } else if (msg.type === "botOpenTab") {
+        sendResponse(await bot.openTab(String(msg.site || "")));
+      } else if (msg.type === "botPoll") {
+        bot.poll().catch(() => {});
+        sendResponse({ ok: true });
       } else if (msg.type === "saveJob") {
         let saved;
         try {

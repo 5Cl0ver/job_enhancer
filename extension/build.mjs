@@ -15,6 +15,7 @@ const options = {
     background: "src/background.entry.js", // service worker (API/auth/backfill)
     autofill: "src/autofill.entry.js", // ATS application pages (Greenhouse/Lever)
     scoutpage: "src/scoutpage.entry.js", // Claude Scout page copies on companies' own sites
+    botpage: "src/botpage.entry.js", // job bots (046): reads the bot's own tab, injected on demand
   },
   bundle: true,
   format: "iife",

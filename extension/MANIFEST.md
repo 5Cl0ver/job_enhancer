@@ -91,6 +91,21 @@ Vite + React 19 + Tailwind v4 + lucide, the same stack and tokens as `frontend/`
 | `panel/src/lib/extractPage.js` | Self-contained page reader injected on sites without the content script |
 | `panel/src/lib/readAgain.ts` | What "Read the page again" saw, in plain words (spec 034): a sign-up page, N boxes, a sign-in page's boxes, or truly none |
 | `panel/src/theme.css` · `panel/src/ui/` | The app's tokens (drift-tested) and components |
+| `panel/src/views/Bot.tsx` | The job bot's card on top of every view (spec 046 C): "Reading Indeed — page 2 of 3 · 14 rows", Needs you (Open the tab · Continue) for a site check, Stop, and "I never apply and never sneak past a site." |
+
+## Job bots in the browser (`src/bot/`, spec 046 C)
+
+The server decides every keep/drop; Job Catcher only reads, paces, spots checks and reports
+(`specs/046-job-bots/contracts/bot-api.md` "Work orders"). It never types, submits, applies or saves on a
+site, and never tries to get past a check.
+
+| File | Purpose |
+|---|---|
+| `src/bot/runner.js` | Asks for work (`GET /v1/bots/work`) every minute (alarm `je-bot-wake`), every 15 s while a run had work. One visible tab in the user's window, opened in the background, in a tab group "Job Catcher bot" with the same words before its title; if the user goes to it, it's theirs (let go of, never closed) and the bot stops for now; closing it = Stop. Its tab, a Stop and "working" live in `chrome.storage.session` (`je_bot_live`): a restarted worker never forgets a Stop and closes a tab it left behind (only if still in the bot's group and not in front). A wait before every page load, the first of each search too. Only https pages on the board's own hosts (`src/bot/hosts.js`). Per order: results page → rows → the postings the server opens, one at a time → next page up to the order's limit → done. Check → `problem kind=check`, the tab is left for the user, the site waits for Continue. Results shown but no rows twice → `problem kind=not_reading` with the page's structure only. Daily limit reached → `done` with `limit_reached` |
+| `src/bot/pace.js` | Pure: waits (8–15 s a page, 6–12 s a posting by default; an order's minimums only inside the safe range) and per-site daily limits counted across runs: postings (`je_bot_daily`) and results pages (`je_bot_daily_pages`: 30 a day, LinkedIn 10) |
+| `src/bot/checks.js` | Pure: captcha / "verify you are human" / Cloudflare challenge / sign-in wall / too many requests, by widget, address, or words in the title and headings (a short page's body too), so a posting that mentions a captcha is not a check |
+| `src/bot/page.js` · `src/botpage.entry.js` → `dist/botpage.js` | What is read in the bot's tab (injected on demand, never a content script): a check first, then results, a posting (Job Catcher's `extractJob`), or a posting's own "See more" (`expandMore`) |
+| `src/bot/readers/{indeed,ziprecruiter,linkedin}.js` · `common.js` | One reader per board: rows (title, company, link, place, pay, posted, level when shown), the count, the next page, `pageShape` (tag counts and class names, never text) |
 
 ## Build & test
 

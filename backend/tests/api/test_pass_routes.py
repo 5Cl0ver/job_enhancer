@@ -76,6 +76,9 @@ PASS_ROUTES = {
     ("POST", "/v1/bots/work/{order_id}/posting"),
     ("POST", "/v1/bots/work/{order_id}/problem"),
     ("POST", "/v1/bots/work/{order_id}/done"),
+    # The bot card's Stop and Continue after a site check (046 C).
+    ("POST", "/v1/bots/runs/{run_id}/stop"),
+    ("POST", "/v1/bots/health/{site}/continue"),
     ("POST", "/v1/extension/hello"),
     # Job Catcher's own failures, kept with no user (spec 032).
     ("POST", "/v1/bugs/caught"),
