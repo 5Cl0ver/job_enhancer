@@ -655,6 +655,10 @@ const applyRun = createApplyRun({
     const { [k]: held } = await chrome.storage.session.get(k);
     if (held && (held.run || "") !== runId) await chrome.storage.session.remove(k);
   },
+  // Apply for me (spec 045): the saved job a page links to decides whose
+  // application it is; the run's tab keeps filling each step by itself.
+  jobOf: async (tab) => (await linkedJob(tab).catch(() => null))?.id || null,
+  keepOn: (tabId) => chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: true }).catch(() => null),
 });
 // The worker just started (a reload, an update, Chrome stopped it): an open
 // run's requests are carried on at once, not at the next page tick (spec 040).
@@ -1704,6 +1708,19 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // "Thank you for applying" on the application's tab (spec 023).
         await applyRun.event("confirmation_seen", sender.tab, msg.url, String(msg.words || "").slice(0, 200));
         sendResponse({ ok: true });
+      } else if (msg.type === "getAppRun" || msg.type === "stopAppRun") {
+        // Apply for me (spec 045), the side panel's card: only the
+        // extension's own pages ask, never a web page's script.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (msg.type === "stopAppRun") {
+          sendResponse(await applyRun.stop(String(msg.runId || "")));
+          return;
+        }
+        const tabId = typeof msg.tabId === "number" ? msg.tabId : null;
+        sendResponse({ ok: true, run: await applyRun.panelState(tabId).catch(() => null) });
       } else if (msg.type === "scoutCapture") {
         sendResponse({ ok: true, ...(await scoutCapture(msg.job)) });
       } else if (msg.type === "backfillJob") {
@@ -1816,6 +1833,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (msg.session?.resume === "failed") {
           caught.report("resume_failed", sender.url || sender.tab?.url, "The résumé didn't go into the upload box.");
         }
+        // Apply for me (spec 045): a step filled on the run's tab goes to the
+        // app once it settles; a box answered after (the page, the panel)
+        // only while the app waits on that step.
+        applyRun.stepFilled(sender.tab, { waiting: !!(msg.session?.action || msg.session?.refresh) });
         sendResponse({ ok: true });
       } else if (msg.type === "answersNoticed") {
         // Saved straight away (spec 018): what the user answered, when they
@@ -2003,10 +2024,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const rk = `je_resume:${tabId}`;
         const { [rk]: resume } = tabId != null ? await chrome.storage.session.get(rk) : {};
         const same = !!keep && sameApplication(keep, here);
-        const on = !!keep?.on && same && (keep.until || 0) > Date.now();
+        // An Apply for me run's own tab (spec 045): every step of its
+        // application fills by itself, never another job's.
+        const appRun = !!sender.tab && (await applyRun.keepFor(sender.tab).catch(() => false));
+        const on = appRun || (!!keep?.on && same && (keep.until || 0) > Date.now());
         // Each confirmed step becomes the one the next is compared with (a
         // step with no id, like Taleo's flow.jsf, keeps the last id seen).
-        if (on) await chrome.storage.session.set({ [keepKey(tabId)]: followApplication(keep, here) });
+        if (on && keep && same) await chrome.storage.session.set({ [keepKey(tabId)]: followApplication(keep, here) });
         sendResponse({
           ok: true,
           resumeDone: !!resume && sameApplication(resume, here) && Date.now() - resume.at < KEEP_MS,

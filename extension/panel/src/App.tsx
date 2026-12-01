@@ -13,6 +13,7 @@ import { MyJobs } from "@/views/MyJobs";
 import { Write, type WriteAsk } from "@/views/Write";
 import { Settings } from "@/views/Settings";
 import { ReportProblem } from "@/views/Report";
+import { AppRunCard } from "@/views/AppRun";
 
 export type View = "page" | "jobs" | "write" | "settings";
 
@@ -134,6 +135,8 @@ export function App() {
           letter just written, a job being checked) survives switching views. */}
       <main className="flex-1 overflow-y-auto px-3 py-3">
         <div hidden={view !== "page"} className="flex flex-col gap-3">
+          {/* Apply for me (spec 045): where the app's run is, first. */}
+          <AppRunCard />
           <ThisPage
             onWrite={(jobListingId, own) => {
               if (jobListingId) setAsk((a) => ({ job: jobListingId, own: !!own, n: (a?.n || 0) + 1, email: auth.email }));

@@ -61,7 +61,7 @@ export function shotPlan(height, view, max = 8) {
   return [...new Set(out)].slice(0, max);
 }
 
-const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|\bsin\b|social insurance|security (?:question|answer|code)|one[- ]time|\botp\b|verification code|\bcvv\b|card number/i;
+export const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|\bsin\b|social insurance|security (?:question|answer|code)|one[- ]time|\botp\b|verification code|\bcvv\b|card number/i;
 
 // A dropdown's prompt, never one of its choices (spec 033).
 const PLACEHOLDER = /^(?:[-—–_.\s]+|select(?: one| an? option| one or more)?|choose(?: one| an? option)?|please (?:select|choose)(?: one| an? option)?|none selected|no selection)\W*$/i;
