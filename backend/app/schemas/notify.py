@@ -4,6 +4,8 @@ import uuid
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.services.notify.webpush import push_host_ok
+
 
 class PrefsIn(BaseModel):
     time: str | None = Field(None, max_length=5)
@@ -39,9 +41,11 @@ class DeviceIn(BaseModel):
 
     @field_validator("endpoint")
     @classmethod
-    def _https(cls, v: str) -> str:
-        if not v.startswith("https://"):
-            raise ValueError("Push endpoint must be https")
+    def _push_service(cls, v: str) -> str:
+        # Only the browsers' own push services: never an address of the
+        # user's choosing for the server to post to.
+        if not push_host_ok(v):
+            raise ValueError("Not a known push service")
         return v
 
 

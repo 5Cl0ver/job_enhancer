@@ -11,8 +11,16 @@ import { LevelWords } from "@/components/bots/LevelWords";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useBotDrops, useRuleChange } from "@/hooks/useBots";
-import { type Bot, dropFix, groupDrops, type RuleInput } from "@/lib/bots";
+import { useBotDrops, useRuleChange, useUpdateBot } from "@/hooks/useBots";
+import { useUpdateTrack } from "@/hooks/useScout";
+import {
+  type Bot,
+  dropFix,
+  groupDrops,
+  type RuleInput,
+  type Undo,
+  undoOf,
+} from "@/lib/bots";
 import type { Track } from "@/lib/scout";
 
 const SHOWN = 3;
@@ -28,6 +36,8 @@ export function FilteredOut({
 }) {
   const { data, isLoading, isError } = useBotDrops(runId);
   const change = useRuleChange();
+  const updateBot = useUpdateBot();
+  const updateTrack = useUpdateTrack();
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [done, setDone] = useState<Set<string>>(new Set());
 
@@ -35,14 +45,35 @@ export function FilteredOut({
   if (isError) return <p className="text-sm text-destructive">Couldn't load what was left out.</p>;
   const groups = groupDrops(data?.items ?? []);
 
+  const putBack = async (label: string, undo: Undo) => {
+    if (!bot) return;
+    try {
+      if (undo.rule) await change.mutateAsync({ botId: bot.id, ...undo.rule });
+      if (undo.bot) await updateBot.mutateAsync({ id: bot.id, ...undo.bot });
+      if (undo.track && track) await updateTrack.mutateAsync({ id: track.id, ...undo.track });
+      setDone((s) => {
+        const n = new Set(s);
+        n.delete(label);
+        return n;
+      });
+      toast.success("Put back as it was");
+    } catch (e) {
+      toast.error(errorText(e, "Couldn't undo"));
+    }
+  };
+
   const apply = (label: string, rule: RuleInput) => {
     if (!bot) return;
+    // The previous values, taken before the change.
+    const undo = undoOf(rule, bot, track);
     change.mutate(
       { botId: bot.id, ...rule },
       {
         onSuccess: () => {
           setDone((s) => new Set(s).add(label));
-          toast.success("Changed — the next run uses it");
+          toast.success("Changed — the next run uses it", {
+            action: undo ? { label: "Undo", onClick: () => void putBack(label, undo) } : undefined,
+          });
         },
         onError: (e) => toast.error(errorText(e, "Couldn't change the rule")),
       },

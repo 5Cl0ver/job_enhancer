@@ -11,6 +11,7 @@ import {
   lastRunLine,
   receipt,
   statusPill,
+  undoOf,
   whyChips,
 } from "@/lib/bots";
 
@@ -239,5 +240,45 @@ describe("the Filtered-out bin", () => {
       ["b", 2],
       ["a", 1],
     ]);
+  });
+});
+
+describe("undo after a one-tap rule change", () => {
+  const bot = {
+    min_pay: { amount: 50000, currency: "USD", period: "year" as const },
+    radius: null,
+    remote: "no" as const,
+    titles: [],
+    rules: { exclude: ["contract"], skip_companies: [], dismissed: [] },
+  };
+  const track = {
+    level_words: { too_senior: ["Lead"], fine: [] },
+    skip_rules: { degree_only: false, max_years: null, exclude: ["Contract", "Intern"] },
+  };
+
+  it("puts back the previous values", () => {
+    expect(undoOf({ kind: "min_pay", amount: 40000 }, bot)).toEqual({
+      rule: { kind: "min_pay", amount: 50000 },
+    });
+    expect(undoOf({ kind: "min_pay", amount: 0 }, { ...bot, min_pay: null })).toEqual({
+      rule: { kind: "min_pay", amount: 0 },
+    });
+    expect(undoOf({ kind: "radius", amount: 50 }, bot)).toEqual({
+      rule: { kind: "radius", amount: 25 },
+    });
+    expect(undoOf({ kind: "remote", value: "any" }, bot)).toEqual({
+      rule: { kind: "remote", value: "no" },
+    });
+    expect(undoOf({ kind: "add_title", value: "Help Desk" }, bot)).toEqual({
+      bot: { titles: [] },
+    });
+    expect(undoOf({ kind: "allow_level_word", value: "Lead" }, bot, track)).toEqual({
+      track: { level_words: { too_senior: ["Lead"], fine: [] } },
+    });
+    expect(undoOf({ kind: "unexclude_word", value: "contract" }, bot, track)).toEqual({
+      rule: { kind: "exclude_word", value: "contract" },
+      track: { skip_rules: track.skip_rules },
+    });
+    expect(undoOf({ kind: "allow_level_word", value: "Lead" }, bot, null)).toBeNull();
   });
 });

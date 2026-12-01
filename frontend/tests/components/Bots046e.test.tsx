@@ -25,6 +25,22 @@ vi.mock("@/lib/api", () => ({
 const phone = { value: false };
 vi.mock("@/hooks/useIsPhone", () => ({ useIsPhone: () => phone.value }));
 
+type ToastOpts = { action?: { label: string; onClick: () => void } };
+const toasts = vi.hoisted(() => [] as { text: string; opts?: ToastOpts }[]);
+vi.mock("sonner", () => {
+  const record = (text: string, opts?: ToastOpts) => {
+    toasts.push({ text, opts });
+  };
+  return { toast: Object.assign(record, { success: record, error: record }) };
+});
+
+/** Press Undo on the last toast that says `text`. */
+function undo(text: string) {
+  const t = [...toasts].reverse().find((x) => x.text === text);
+  expect(t?.opts?.action?.label).toBe("Undo");
+  t!.opts!.action!.onClick();
+}
+
 import BotsPage from "@/routes/BotsPage";
 import BotRunPage from "@/routes/BotRunPage";
 import { BotEditor } from "@/components/bots/BotEditor";
@@ -223,6 +239,7 @@ if (!("PointerEvent" in window)) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  toasts.length = 0;
   phone.value = false;
   routes = {
     "/v1/scout/tracks": [TRACK],
@@ -561,6 +578,13 @@ describe("Triage", () => {
     await user.click(screen.getByRole("button", { name: "Contract" }));
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/b/pass", { reason: "contract" });
     expect(await screen.findByText(/All sorted/)).toBeInTheDocument();
+    // Undo in the toast puts the skipped job back.
+    await waitFor(() => expect(toasts.some((t) => t.text === "Skipped")).toBe(true));
+    undo("Skipped");
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/scout/findings/b/restore", {}),
+    );
+    expect(await screen.findByText("Desktop Support")).toBeInTheDocument();
   });
 
   it("desktop buttons: Skip then Just skip sends no reason", async () => {
@@ -652,6 +676,17 @@ describe("Filtered out", () => {
       value: "Lead",
     });
     expect(await within(senior).findByText("✓ Allow “Lead” titles for IT Support")).toBeInTheDocument();
+    // Undo puts the résumé type's level words back as they were.
+    patch.mockResolvedValue(TRACK);
+    undo("Changed — the next run uses it");
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/v1/scout/tracks/t1", {
+        level_words: { too_senior: ["Principal"], fine: [] },
+      }),
+    );
+    expect(
+      await within(senior).findByRole("button", { name: "Allow “Lead” titles for IT Support" }),
+    ).toBeInTheDocument();
     const pay = screen.getByRole("region", { name: "Pay under your minimum" });
     await user.click(within(pay).getByRole("button", { name: /Lower minimum pay to \$41,600 a year/ }));
     expect(post).toHaveBeenCalledWith("/v1/bots/b1/rules", { kind: "min_pay", amount: 41600 });

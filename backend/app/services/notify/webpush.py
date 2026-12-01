@@ -35,6 +35,35 @@ TTL_SECONDS = 86400
 MAX_PAYLOAD = 3000
 
 
+# The browsers' own push services: a device's endpoint must be on one of
+# these, so the server never posts to an address a user made up (SSRF).
+PUSH_HOSTS = frozenset(
+    {
+        "fcm.googleapis.com",
+        "updates.push.services.mozilla.com",
+        "web.push.apple.com",
+    }
+)
+PUSH_HOST_SUFFIXES = (".notify.windows.com", ".push.apple.com")
+
+
+def push_host_ok(endpoint: str) -> bool:
+    """An https endpoint on a known push service (no port, no user info)."""
+    try:
+        parts = urlsplit(endpoint or "")
+        port = parts.port
+    except ValueError:
+        return False
+    host = (parts.hostname or "").lower()
+    if parts.scheme != "https" or port not in (None, 443) or parts.username:
+        return False
+    if parts.password is not None or "@" in parts.netloc:
+        return False
+    return host in PUSH_HOSTS or any(
+        host.endswith(s) and len(host) > len(s) for s in PUSH_HOST_SUFFIXES
+    )
+
+
 def b64d(text: str) -> bytes:
     text = (text or "").strip()
     return base64.urlsafe_b64decode(text + "=" * (-len(text) % 4))
@@ -152,10 +181,13 @@ async def send(
     payload = json.dumps(note, separators=(",", ":")).encode()
     if len(payload) > MAX_PAYLOAD:
         raise ValueError("Note too long for a push")
-    if not device.endpoint.startswith("https://"):
+    if not push_host_ok(device.endpoint):
+        # Checked again before each send, not only on subscribe: a row that
+        # isn't a known push service is forgotten, never posted to.
         raise Gone()
     resp = await client.post(
         device.endpoint,
+        follow_redirects=False,
         content=encrypt(device.p256dh, device.auth, payload),
         headers={
             "Authorization": vapid_header(device.endpoint, key, subject),
@@ -166,6 +198,8 @@ async def send(
         },
         timeout=15,
     )
+    if 300 <= resp.status_code < 400:
+        raise RuntimeError(f"push redirected ({resp.status_code})")
     if resp.status_code in (404, 410):
         raise Gone()
     if resp.status_code >= 400:

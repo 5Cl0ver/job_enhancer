@@ -186,13 +186,16 @@ def test_push_note_is_encrypted_for_the_device():
 def test_vapid_header_is_signed_by_the_server_key():
     key = ec.generate_private_key(ec.SECP256R1())
     value = webpush.vapid_header(
-        "https://push.example.com/send/abc", key, "mailto:owner@example.com", now=100
+        "https://fcm.googleapis.com/fcm/send/abc",
+        key,
+        "mailto:owner@example.com",
+        now=100,
     )
     token = value.split("t=")[1].split(",")[0]
     head, claims, sig = token.split(".")
     payload = json.loads(webpush.b64d(claims))
     assert payload == {
-        "aud": "https://push.example.com",
+        "aud": "https://fcm.googleapis.com",
         "exp": 100 + 12 * 3600,
         "sub": "mailto:owner@example.com",
     }
@@ -204,6 +207,62 @@ def test_vapid_header_is_signed_by_the_server_key():
         der, f"{head}.{claims}".encode(), ec.ECDSA(hashes.SHA256())
     )  # raises when wrong
     assert value.endswith(f"k={webpush.b64e(_raw_pub(key))}")
+
+
+def test_only_known_push_services():
+    ok = (
+        "https://fcm.googleapis.com/fcm/send/abc",
+        "https://updates.push.services.mozilla.com/wpush/v2/abc",
+        "https://wns2-par02p.notify.windows.com/w/?token=abc",
+        "https://web.push.apple.com/abc",
+        "https://api.push.apple.com/abc",
+    )
+    for url in ok:
+        assert webpush.push_host_ok(url), url
+    for url in (
+        "https://push.apple.com/x",  # the suffix alone isn't a host
+        "https://notify.windows.com.example.com/x",
+        "https://example.com/fcm.googleapis.com",
+        "http://fcm.googleapis.com/x",
+        "https://10.0.0.1/x",
+        "",
+    ):
+        assert not webpush.push_host_ok(url), url
+
+
+@pytest.mark.asyncio
+async def test_send_checks_the_host_again_and_never_follows_redirects():
+    import httpx
+
+    calls = []
+
+    def handler(request):
+        calls.append(str(request.url))
+        return httpx.Response(302, headers={"location": "https://10.0.0.1/"})
+
+    _, p256dh, auth = _device_keys()
+    key = ec.generate_private_key(ec.SECP256R1())
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+        # A stored row that isn't a push service is never posted to.
+        with pytest.raises(webpush.Gone):
+            await webpush.send(
+                client,
+                webpush.Device("https://10.0.0.1/x", p256dh, auth),
+                {"title": "t"},
+                key=key,
+                subject="mailto:owner@example.com",
+            )
+        assert calls == []
+        # A redirect from a push service is refused, not followed.
+        with pytest.raises(RuntimeError, match="redirected"):
+            await webpush.send(
+                client,
+                webpush.Device("https://fcm.googleapis.com/fcm/send/a", p256dh, auth),
+                {"title": "t"},
+                key=key,
+                subject="mailto:owner@example.com",
+            )
+        assert calls == ["https://fcm.googleapis.com/fcm/send/a"]
 
 
 # --------------------------------------------------------------------------- #
@@ -280,7 +339,7 @@ async def test_prefs(client, monkeypatch):
 async def test_devices_belong_to_their_owner(client, db_session, test_user):
     _, p256dh, auth = _device_keys()
     sub = {
-        "endpoint": "https://push.example.com/send/one",
+        "endpoint": "https://fcm.googleapis.com/fcm/send/one",
         "keys": {"p256dh": p256dh, "auth": auth},
         "label": "Chrome on Android",
     }
@@ -290,8 +349,17 @@ async def test_devices_belong_to_their_owner(client, db_session, test_user):
     rows = list(await db_session.scalars(select(PushSubscription)))
     assert len(rows) == 1 and rows[0].user_id == test_user.id
 
-    bad = {**sub, "endpoint": "http://push.example.com/x"}
-    assert (await client.post("/v1/notify/push/devices", json=bad)).status_code == 422
+    for endpoint in (
+        "http://fcm.googleapis.com/x",
+        "https://169.254.169.254/latest/meta-data",
+        "https://localhost:8000/v1/admin",
+        "https://fcm.googleapis.com.evil.example/x",
+        "https://user@fcm.googleapis.com/x",
+        "https://fcm.googleapis.com:8443/x",
+    ):
+        bad = {**sub, "endpoint": endpoint}
+        r = await client.post("/v1/notify/push/devices", json=bad)
+        assert r.status_code == 422, endpoint
     bad = {**sub, "keys": {"p256dh": "A" * 40, "auth": auth}}
     assert (await client.post("/v1/notify/push/devices", json=bad)).status_code == 422
 
@@ -360,14 +428,14 @@ async def test_send_due_once_a_day_at_their_time(db_session, test_user, finds):
             PushSubscription(
                 id=uuid.uuid4(),
                 user_id=test_user.id,
-                endpoint="https://push.example.com/send/ok",
+                endpoint="https://fcm.googleapis.com/fcm/send/ok",
                 p256dh=p256dh,
                 auth=auth,
             ),
             PushSubscription(
                 id=uuid.uuid4(),
                 user_id=test_user.id,
-                endpoint="https://push.example.com/send/gone",
+                endpoint="https://fcm.googleapis.com/fcm/send/gone",
                 p256dh=p256dh,
                 auth=auth,
             ),
@@ -396,7 +464,7 @@ async def test_send_due_once_a_day_at_their_time(db_session, test_user, finds):
     assert "https://api.example.com/v1/notify/keep?t=" in email.text
     # The device that's gone is forgotten.
     ends = {s.endpoint for s in await db_session.scalars(select(PushSubscription))}
-    assert ends == {"https://push.example.com/send/ok"}
+    assert ends == {"https://fcm.googleapis.com/fcm/send/ok"}
     p = await db_session.get(NotifyPrefs, test_user.id)
     assert p.last_sent_on == date(2026, 12, 1)
 
@@ -409,6 +477,42 @@ async def test_send_due_once_a_day_at_their_time(db_session, test_user, finds):
     nxt = at + timedelta(days=1)
     assert await service.send_due(db_session, nxt, mail=mail, push=push) == 0
     assert len(mail.sent) == 1 and len(pushed) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_second_server_never_sends_twice(engine, db_session, test_user, finds):
+    """Two servers (or one after a restart) see the same summary due: only
+    the one that claims it first sends."""
+    from sqlalchemy import update
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+
+    db_session.add(
+        NotifyPrefs(user_id=test_user.id, digest_time="08:00", tz="UTC", email_on=True)
+    )
+    await db_session.commit()
+    at = datetime(2026, 12, 1, 8, 5, tzinfo=UTC)
+    # This server read the row as not sent yet...
+    stale = await db_session.get(NotifyPrefs, test_user.id)
+    assert service.is_due(stale, at)
+    # ...then the other server claimed and sent it.
+    other = async_sessionmaker(bind=engine, expire_on_commit=False)
+    async with other() as db2:
+        assert await service.claim(db2, test_user.id, date(2026, 12, 1)) is True
+        assert await service.claim(db2, test_user.id, date(2026, 12, 1)) is False
+    mail = FakeMail()
+    assert await service.send_due(db_session, at, mail=mail) == 0
+    assert mail.sent == []
+
+    # A new day is claimable again.
+    async with other() as db2:
+        await db2.execute(
+            update(NotifyPrefs)
+            .where(NotifyPrefs.user_id == test_user.id)
+            .values(last_sent_on=None)
+        )
+        await db2.commit()
+    assert await service.send_due(db_session, at, mail=mail) == 1
+    assert len(mail.sent) == 1
 
 
 # --------------------------------------------------------------------------- #

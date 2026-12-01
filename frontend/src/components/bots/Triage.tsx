@@ -133,6 +133,20 @@ function useTriage(where: Where) {
     pass.mutate(
       { id: f.id, reason },
       {
+        onSuccess: () =>
+          toast("Skipped", {
+            action: {
+              label: "Undo",
+              onClick: () =>
+                pass.mutate(
+                  { id: f.id, undo: true },
+                  {
+                    onSuccess: () => unhide(f.id),
+                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
+                  },
+                ),
+            },
+          }),
         onError: (e) => {
           unhide(f.id);
           toast.error(errorText(e, "Couldn't skip it"));

@@ -16,7 +16,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
@@ -158,6 +158,8 @@ async def add_device(
 ) -> PushSubscription:
     """Remember a device. The same device signed in as someone else now is
     theirs: whoever holds the device gets its notes."""
+    if not webpush.push_host_ok(endpoint):
+        raise HTTPException(status_code=422, detail="Not a known push service")
     try:
         if len(webpush.b64d(p256dh)) != 65 or len(webpush.b64d(auth)) < 16:
             raise ValueError
@@ -430,20 +432,43 @@ async def send_due(
             )
         )
     ).all()
+    due = [(p.user_id, _local_now(p, now).date()) for p, _ in rows if is_due(p, now)]
     done = 0
-    for p, user in rows:
-        if not is_due(p, now):
+    for user_id, today in due:
+        # Claim today's summary first and commit, then send: a second server,
+        # or this one after a restart, finds it claimed and sends nothing.
+        if not await claim(db, user_id, today):
+            continue
+        p = await db.get(NotifyPrefs, user_id, populate_existing=True)
+        user = await db.get(User, user_id)
+        if p is None or user is None:
             continue
         try:
-            async with db.begin_nested():
-                result = await send_one(db, user, p, now, mail=mail, push=push)
+            result = await send_one(db, user, p, now, mail=mail, push=push)
+            await db.commit()
         except Exception:  # noqa: BLE001 — one user never stops the rest
-            logger.exception("digest failed user=%s", user.id)
+            logger.exception("digest failed user=%s", user_id)
+            await db.rollback()
             continue
         if result["push"] or result["email"]:
             done += 1
-    await db.commit()
     return done
+
+
+async def claim(db: AsyncSession, user_id: uuid.UUID, today) -> bool:
+    """Mark today's summary as taken for this user — only if nobody did yet —
+    and commit. True when this call took it."""
+    result = await db.execute(
+        update(NotifyPrefs)
+        .where(
+            NotifyPrefs.user_id == user_id,
+            NotifyPrefs.last_sent_on.is_distinct_from(today),
+        )
+        .values(last_sent_on=today)
+        .execution_options(synchronize_session=False)
+    )
+    await db.commit()
+    return result.rowcount == 1
 
 
 async def digest_job(sessions=None) -> None:

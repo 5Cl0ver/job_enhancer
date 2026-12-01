@@ -614,6 +614,51 @@ export function dropFix(
   }
 }
 
+/** What puts things back after a one-tap rule change: the previous values,
+ * as a bot rule, a bot edit and/or a résumé type edit. */
+export interface Undo {
+  rule?: RuleInput;
+  bot?: Partial<Pick<Bot, "titles">>;
+  track?: {
+    level_words?: { too_senior: string[]; fine: string[] } | null;
+    skip_rules?: { degree_only: boolean; max_years: number | null; exclude: string[] };
+  };
+}
+
+export function undoOf(
+  rule: RuleInput,
+  bot: Pick<Bot, "min_pay" | "radius" | "remote" | "titles" | "rules">,
+  track?: {
+    level_words?: { too_senior: string[]; fine: string[] } | null;
+    skip_rules?: { degree_only: boolean; max_years: number | null; exclude: string[] };
+  } | null,
+): Undo | null {
+  const same = (a: string, b?: string) => a.toLowerCase() === (b ?? "").toLowerCase();
+  switch (rule.kind) {
+    case "min_pay":
+      return { rule: { kind: "min_pay", amount: bot.min_pay?.amount ?? 0 } };
+    case "radius":
+      return { rule: { kind: "radius", amount: bot.radius ?? 25 } };
+    case "remote":
+      return { rule: { kind: "remote", value: bot.remote } };
+    case "add_title":
+      return { bot: { titles: [...bot.titles] } };
+    case "allow_level_word":
+    case "block_level_word":
+      return track ? { track: { level_words: track.level_words ?? null } } : null;
+    case "unexclude_word": {
+      const out: Undo = {};
+      if (bot.rules?.exclude.some((w) => same(w, rule.value)))
+        out.rule = { kind: "exclude_word", value: rule.value };
+      if (track?.skip_rules?.exclude.some((w) => same(w, rule.value)))
+        out.track = { skip_rules: track.skip_rules };
+      return out.rule || out.track ? out : null;
+    }
+    default:
+      return null;
+  }
+}
+
 export interface DropGroup {
   reason: string;
   label: string;
