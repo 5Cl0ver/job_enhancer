@@ -49,3 +49,16 @@ New user to daily jobs ≈12–15 taps (three hunters, checklist doesn't point t
 - Available and answering: `nvidia/nemotron-3.5-bolt-e4b` (~0.5–0.8 s), `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` (~1.2 s); `nemotron-3.5-lightning`, `minimax-m3.1-flash`, `mistral-large-4` answer but spend output on reasoning (need larger token budgets/longer waits); several listed models 404.
 - Quality sample (invented nurse résumé → 8 titles, bolt-e4b, 0.8 s): mostly right, one wrong (suggested an advanced-practice role the résumé doesn't qualify for) → any use must be suggestions the user taps, never automatic.
 - Candidate uses (owner deciding): titles from résumé; a second look at the top few results; answers for brand-new questions; bullet rewording. Each opt-in per person, capped, cached, silent fallback to rules.
+
+## R7 — Field data for any job (O*NET + ESCO), 2026-12-01
+
+- **Decision**: ship a prebuilt subset (gzipped JSON, a few MB) from **O*NET 31.0** (US, CC BY 4.0) and **ESCO v1.2.1** (EU, 28 languages, CC BY 4.0 terms via Decision 2011/833/EU). Both allow commercial use and changes with credit and a "modified" note.
+  - `titles` (normalized title → occupation codes): O*NET Job Titles (54k) + Sample of Reported Titles + ESCO preferred/alternative labels (English first; other languages lazy-loaded).
+  - `occupations`: code → title, Job Zone (1–5, a level hint), top related occupations; ESCO → ISCO.
+  - `skills_by_occupation`: O*NET Software Skills ("hot" flagged) + top Knowledge/Skills by importance; ESCO essential skills; capped ~40 each. This replaces the tech-only `match.SKILLS` as the per-field vocabulary.
+  - `licenses_by_occupation`: from CareerOneStop's downloadable Licenses/Certifications files **only after a manual terms check** (pages unreachable in research; an undated terms PDF asks for a link/icon near the data). ESCO covers some licence-like skills for the EU.
+- **Title → occupation without AI**: normalize (lowercase, strip level words, location/remote tags) → exact lookup → rapidfuzz token-sort ≥ 88 among candidates sharing a key word → head-noun fallback (top 3). Level from the stripped words + Job Zone.
+- **"Titles you'd be good at"**: for each past title → occupation → related occupations + their sample titles, ranked by skill overlap with the résumé, within ±1 Job Zone. (Smart boost can add AI suggestions on top.)
+- **Rejected**: Lightcast Open Skills (terms bar commercial use and sublicensing); mixed-license GitHub lists.
+- **Credits page wording** (required): "This app includes information from the O*NET® 31.0 Database by the U.S. Department of Labor, Employment and Training Administration (USDOL/ETA), used under the CC BY 4.0 license. [App] has modified all or some of this information. USDOL/ETA has not approved, endorsed, or tested these modifications. O*NET® is a trademark of USDOL/ETA." and "This service uses the ESCO classification of the European Commission (modified: subset and re-indexed)." Use "O*NET" only as an adjective with ®.
+- **Optional later**: Canada NOC 2021 (Statistics Canada Open Licence), UK SOC 2020 (OGL).
