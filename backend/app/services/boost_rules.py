@@ -39,7 +39,7 @@ SELF_ID, CONSENT, LEGAL, AGE, SALARY, SECRET = (
 )
 _AGE = re.compile(
     r"\bhow old\b|\bage\b|years of age|\b(?:18|eighteen|21|twenty[- ]one)\b"
-    r".{0,25}\b(?:years|older|old|over)\b|\bover (?:the age of )?(?:18|21)\b|"
+    r".{0,25}\b(?:years|older|old|over)\b|\b(?:over|under) (?:the age of )?(?:18|21)\b|"
     r"\bminor\b|\bbirth\b",
     re.I,
 )
@@ -50,6 +50,30 @@ _SALARY = re.compile(
     re.I,
 )
 _SPONSOR = re.compile(r"sponsor|visa\b|h-?1b|immigration", re.I)
+# The profile's answers are reused only for the exact question they answer.
+_ASKS_SPONSOR = re.compile(
+    r"\b(?:will|do|would)\s+you\s+(?:now\s+or\s+in\s+the\s+future\s+)?"
+    r"(?:require|need)\b.*\bsponsor",
+    re.I,
+)
+_WITHOUT = re.compile(r"\bwithout\b", re.I)
+# "18 or older", "at least 18", "over the age of 18" (not 21: over_18 doesn't
+# say that).
+_OVER_18 = re.compile(
+    r"\b(?:at least|over)\s+(?:the\s+age\s+of\s+)?(?:18|eighteen)\b|"
+    r"\b(?:18|eighteen)\s+(?:years\s+)?(?:of\s+age\s+|old\s+)?or\s+(?:older|over)\b",
+    re.I,
+)
+_NOT_OVER = re.compile(r"\bunder\b|\bminor\b|how old|\b21\b|twenty[- ]one", re.I)
+_DESIRED = re.compile(r"desired|expected|expectation", re.I)
+_PAST_PAY = re.compile(r"current|previous|last|present|prior", re.I)
+# Screening a person: drug tests, references, past firings. Theirs to answer.
+SCREENING = "screening"
+_SCREENING = re.compile(
+    r"\bdrug|\bscreen(?:ing)?\b|\breferences?\b|\breferee|terminat|\bfired\b|"
+    r"\bdismissed\b",
+    re.I,
+)
 _AUTHORIZED = re.compile(
     r"authori[sz]ed to work|work authori[sz]ation|legally (?:eligible|authori[sz]ed|"
     r"able|entitled)|right to work|eligib\w* to work|work permit",
@@ -82,6 +106,8 @@ def private_kind(question: str) -> str | None:
         return SALARY
     if _AGE.search(q):
         return AGE
+    if _SCREENING.search(q):
+        return SCREENING
     return None
 
 
@@ -112,21 +138,27 @@ def profile_answer(
     site's own); consent and secrets never."""
     if profile is None:
         return None
-    q = question or ""
+    q = " ".join((question or "").split())
     if kind == LEGAL:
-        if _SPONSOR.search(q):
+        asks_sponsor = bool(_ASKS_SPONSOR.search(q)) and not _WITHOUT.search(q)
+        asks_authorized = bool(_AUTHORIZED.search(q))
+        if asks_sponsor and not asks_authorized:
             return _yes_no(getattr(profile, "requires_sponsorship", None), choices)
-        if _AUTHORIZED.search(q):
+        if asks_authorized and not _SPONSOR.search(q):
             return _yes_no(getattr(profile, "authorized_to_work", None), choices)
-        return None
+        return None  # both in one question, or anything else: theirs to answer
     if kind == AGE:
-        return _yes_no(getattr(profile, "over_18", None), choices)
+        if _OVER_18.search(q) and not _NOT_OVER.search(q):
+            return _yes_no(getattr(profile, "over_18", None), choices)
+        return None
     if kind == SALARY:
         pay = getattr(profile, "desired_salary", None)
-        if not pay or choices:
+        if not pay or choices or not _DESIRED.search(q) or _PAST_PAY.search(q):
             return None
         return str(int(pay))
     if kind == SELF_ID:
+        if not choices:
+            return None  # only ever the site's own choice
         saved: Mapping = getattr(profile, "sensitive_answers", None) or {}
         for name, words in _SENSITIVE_KINDS:
             if not words.search(q):
@@ -135,8 +167,6 @@ def profile_answer(
             if not isinstance(entry, Mapping) or not entry.get("on"):
                 return None
             mine = [str(c) for c in entry.get("choices") or [] if str(c).strip()]
-            if not choices:
-                return mine[0] if mine else None
             folded = {c.strip().lower(): c for c in choices}
             return next((folded[m.lower()] for m in mine if m.lower() in folded), None)
         return None
@@ -253,6 +283,19 @@ _MONTHS = frozenset(
     ]
 )
 # Words that state a job title or rank: only from the bullet itself.
+# Words that claim leading, scope, rank or the opposite: only from the bullet.
+_CLAIM_WORDS = frozenset(
+    {
+        "led", "lead", "leading", "managed", "managing", "supervised",
+        "mentored", "mentoring", "oversaw", "overseeing", "directed",
+        "headed", "spearheaded", "owned", "owning", "sole", "solely", "team",
+        "teams", "company-wide", "organization-wide", "organisation-wide",
+        "enterprise", "enterprise-wide", "cross-functional", "global",
+        "globally", "national", "nationally", "top", "best", "award",
+        "awarded", "ranked", "ranking", "executive", "executives", "entire",
+        "all", "not", "never", "no", "none", "nobody", "nothing", "without",
+    }
+)  # fmt: skip
 _TITLE_WORDS = frozenset(
     [
         "senior",
@@ -446,8 +489,15 @@ def no_new_facts(
     for word, starts in _tokens(new):
         low = word.lower()
         parts = [p for p in re.split(r"[-/]", low) if p] or [low]
-        if low in own_words or all(p in own_words for p in parts):
+        if low in own_words:
             continue
+        # Leading, scope, rank and negation words state a fact of their own.
+        if low in _CLAIM_WORDS or low.endswith("n't"):
+            return False
+        if all(p in own_words for p in parts):
+            continue
+        if any(p in _CLAIM_WORDS for p in parts):
+            return False
         if any(p in _NUMBER_WORDS or p in _MONTHS or p in _TITLE_WORDS for p in parts):
             return False
         if _is_name(word, starts) and not (

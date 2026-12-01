@@ -1064,15 +1064,35 @@ async def _second_look_after_commit(db: AsyncSession, run: ScoutRun) -> None:
 
     if not await smart_helpers.look_wanted(db, run):
         return
-    run_id = run.id
+    session = db.sync_session
+    # Runs waiting for their end to be saved; a rollback forgets them (a
+    # listener can't be removed while SQLAlchemy is calling it, so the
+    # session keeps one pair of listeners and this list).
+    waiting: list = session.info.setdefault(_LOOK_KEY, [])
+    if run.id not in waiting:
+        waiting.append(run.id)
+    if event.contains(session, "after_commit", _start_looks):
+        return
+    event.listen(session, "after_commit", _start_looks)
+    event.listen(session, "after_rollback", _forget_looks)
 
-    def start(_session: Any) -> None:
+
+_LOOK_KEY = "second_looks"
+
+
+def _start_looks(session: Any) -> None:
+    from app.services import smart_helpers
+
+    for run_id in session.info.pop(_LOOK_KEY, None) or []:
         try:
             smart_helpers.launch_look(run_id)
         except RuntimeError:  # no event loop (a sync caller): no second look
             logger.info("second look not started run=%s", run_id)
 
-    event.listen(db.sync_session, "after_commit", start, once=True)
+
+def _forget_looks(session: Any) -> None:
+    """The run's end wasn't saved: no second look for it."""
+    session.info.pop(_LOOK_KEY, None)
 
 
 async def sweep(db: AsyncSession, now: datetime | None = None) -> int:

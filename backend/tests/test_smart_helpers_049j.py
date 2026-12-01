@@ -12,6 +12,7 @@ Invented people, companies and places.
 import json
 import random
 import uuid
+from types import SimpleNamespace
 
 import httpx
 import pytest
@@ -383,6 +384,25 @@ async def test_run_end_starts_the_look_after_commit(db_session, on, monkeypatch)
     assert started == [run.id]
 
 
+async def test_run_end_rolled_back_starts_nothing(db_session, on, monkeypatch):
+    started: list = []
+    monkeypatch.setattr(smart_helpers, "launch_look", started.append)
+    run, _ = await _bot_run(db_session, on.id, [9], status=RUN_RUNNING)
+    run_id = run.id
+    assert await bot_engine.finish_if_done(db_session, run)
+    await db_session.rollback()  # the run's end wasn't saved
+    session = db_session.sync_session
+    assert not session.info.get(bot_engine._LOOK_KEY)  # forgotten
+    await db_session.commit()
+    assert started == []
+    # A later end that is saved still starts it, once.
+    run = await db_session.get(ScoutRun, run_id)
+    assert await bot_engine.finish_if_done(db_session, run)
+    await db_session.commit()
+    await db_session.commit()
+    assert started == [run_id]
+
+
 async def test_run_end_with_boost_off_starts_nothing(
     db_session, test_user, monkeypatch
 ):
@@ -512,6 +532,13 @@ PRIVATE_QUESTIONS = [
     "Expected hourly rate of pay",
     "What is your Social Security number?",
     "Bank account number for direct deposit",
+    "Are you willing to take a drug test?",
+    "Can you pass a pre-employment screening?",
+    "Please list two references",
+    "Referee contact details",
+    "Have you ever been terminated from a job?",
+    "Have you ever been fired?",
+    "Were you dismissed from a position?",
 ]
 
 
@@ -857,3 +884,121 @@ def test_no_invention_accepts_exactly_the_accepted_rewording():
         b.check_no_invention(
             built.markdown, pieces, reworded={piece.text_hash: new + " Again"}
         )
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: the profile's answer only for the exact question it answers
+# --------------------------------------------------------------------------- #
+PROFILE = SimpleNamespace(
+    authorized_to_work=True,
+    requires_sponsorship=False,
+    over_18=True,
+    desired_salary=82000,
+    sensitive_answers={"veteran": {"on": True, "choices": ["I am not a veteran"]}},
+)
+YN = ["Yes", "No"]
+
+
+def _profile(question, choices=YN):
+    kind = boost_rules.private_kind(question)
+    assert kind is not None, question
+    return boost_rules.profile_answer(kind, question, PROFILE, choices)
+
+
+@pytest.mark.parametrize(
+    ("question", "choices", "want"),
+    [
+        ("Are you legally authorized to work in the US?", YN, "Yes"),
+        ("Will you now or in the future require sponsorship for a visa?", YN, "No"),
+        ("Do you need visa sponsorship?", YN, "No"),
+        ("Are you at least 18 years old?", YN, "Yes"),
+        ("Are you 18 years of age or older?", YN, "Yes"),
+        ("Are you over the age of 18?", YN, "Yes"),
+        ("Desired salary", [], "82000"),
+        ("What are your salary expectations?", [], "82000"),
+        ("Expected salary", [], "82000"),
+        (
+            "Veteran status",
+            ["I am a veteran", "I am not a veteran"],
+            "I am not a veteran",
+        ),
+    ],
+)
+def test_profile_answers_its_own_questions(question, choices, want):
+    assert _profile(question, choices) == want
+
+
+@pytest.mark.parametrize(
+    ("question", "choices"),
+    [
+        # Both in one question: "without sponsorship" flips the answer.
+        (
+            "Are you authorized to work in the US without the need for visa "
+            "sponsorship?",
+            YN,
+        ),
+        ("Will you work without sponsorship?", YN),
+        ("Do you currently hold an H-1B visa?", YN),
+        ("What is your visa status?", YN),
+        ("Are you a minor?", YN),
+        ("Are you under 18?", YN),
+        ("How old are you?", []),
+        ("Are you at least 21 years old?", YN),
+        ("What is your current salary?", []),
+        ("Previous salary", []),
+        ("Salary at your last job", []),
+        ("Desired salary", ["Under $50k", "$50k+"]),
+        ("Have you been convicted of a crime?", YN),
+        ("Are you a U.S. citizen?", YN),
+        ("Veteran status", []),  # self-ID only as the site's own choice
+        ("What is your gender?", ["Female", "Male"]),  # not turned on
+        ("I agree to the terms", YN),
+        ("Are you willing to take a drug test?", YN),
+    ],
+)
+def test_profile_never_answers_anything_else(question, choices):
+    assert _profile(question, choices) is None
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: leading, scope, rank and negation claims
+# --------------------------------------------------------------------------- #
+CLAIM_BULLET = "Built a billing dashboard for the finance office."
+
+
+@pytest.mark.parametrize(
+    "rewording",
+    [
+        "Led a team that built a billing dashboard for the finance office.",
+        "Managed a team of engineers to build a billing dashboard for finance.",
+        "Built a company-wide billing dashboard for the finance office.",
+        "Mentored juniors while building a billing dashboard for the finance office.",
+        "Built a billing dashboard for the finance office, ranking top among peers.",
+        "Owned end-to-end a billing dashboard for executives in the finance office.",
+        "Solely built a billing dashboard for the finance office.",
+        "Built a global billing dashboard for the finance office.",
+        "Built an award-winning billing dashboard for the finance office.",
+        "Built the entire billing dashboard for the finance office.",
+        "Built a billing dashboard for all of the finance office.",
+        "Built a cross-functional billing dashboard for the finance office.",
+        "Spearheaded a billing dashboard for the finance office.",
+        "Supervised the build of a billing dashboard for the finance office.",
+        "Built a billing dashboard for the finance office, not the sales team.",
+        "Never built a billing dashboard for the finance office.",
+        "Built no billing dashboard for the finance office.",
+        "Didn't build a billing dashboard for the finance office.",
+        "Built the best billing dashboard for the finance office.",
+        "Built an enterprise billing dashboard for the finance office.",
+    ],
+)
+def test_claims_not_in_the_bullet_are_rejected(rewording):
+    assert not boost_rules.reword_ok(CLAIM_BULLET, rewording, ""), rewording
+
+
+def test_claim_words_the_bullet_has_are_fine():
+    bullet = "Led a team that built a billing dashboard for the finance office."
+    ok = "Led a team that created a billing dashboard for the finance office."
+    assert boost_rules.reword_ok(bullet, ok, "")
+    assert boost_rules.reword_ok(
+        CLAIM_BULLET, "Created a billing dashboard for the finance office.", ""
+    )
