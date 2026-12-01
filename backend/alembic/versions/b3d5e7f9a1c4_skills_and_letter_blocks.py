@@ -1,7 +1,7 @@
 """Skills I have + letter pieces (spec 047 C)
 
 Revision ID: b3d5e7f9a1c4
-Revises: f1b2c3d4e5f7
+Revises: a2c3d4e5f6b8
 Create Date: 2026-11-30
 
 - skill_inventory: the user's answer for a skill a posting asked for (have,
@@ -17,7 +17,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "b3d5e7f9a1c4"
-down_revision = "f1b2c3d4e5f7"
+down_revision = "a2c3d4e5f6b8"
 branch_labels = None
 depends_on = None
 
