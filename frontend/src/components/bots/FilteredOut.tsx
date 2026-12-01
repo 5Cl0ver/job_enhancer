@@ -17,6 +17,7 @@ import {
   type Bot,
   dropFix,
   groupDrops,
+  inUse,
   type RuleInput,
   type Undo,
   undoOf,
@@ -65,7 +66,7 @@ export function FilteredOut({
   const apply = (label: string, rule: RuleInput) => {
     if (!bot) return;
     // The previous values, taken before the change.
-    const undo = undoOf(rule, bot, track);
+    const undo = undoOf(rule, { ...bot, ...inUse(bot) }, track);
     change.mutate(
       { botId: bot.id, ...rule },
       {
@@ -91,7 +92,7 @@ export function FilteredOut({
           const fixes = new Map<string, RuleInput>();
           if (bot) {
             for (const d of g.items) {
-              const fix = dropFix(d, bot, track?.name);
+              const fix = dropFix(d, inUse(bot), track?.name);
               if (fix && fixes.size < 3) fixes.set(fix.label, fix.rule);
             }
           }

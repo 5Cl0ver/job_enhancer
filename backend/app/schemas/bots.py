@@ -17,6 +17,8 @@ class BotPlace(BaseModel):
     country: str | None = Field(None, pattern=r"^[A-Za-z]{2}$")
     region: str | None = Field(None, max_length=80)
     city: str | None = Field(None, max_length=80)
+    # "No place for this bot", even when the profile has one (spec 049 D).
+    anywhere: bool = Field(False, exclude=True)  # input only
 
 
 class BotPay(BaseModel):
@@ -90,11 +92,15 @@ class BotOut(BaseModel):
     name: str
     resume_track_id: uuid.UUID
     titles: list[str]
+    # The bot's own overrides (null = the profile's, spec 049 D) ...
     place: dict | None
     radius: int | None
     radius_unit: str
-    remote: str
+    remote: str | None
     min_pay: dict | None
+    # ... and what it really uses, with where each came from
+    # (services/effective_settings.Effective.as_dict).
+    effective: dict = Field(default_factory=dict)
     posted_within_days: int
     sources: dict[str, bool]
     limits: dict[str, dict[str, int]]
@@ -190,6 +196,8 @@ class DropPage(BaseModel):
 RuleKind = Literal[
     "exclude_word",
     "unexclude_word",
+    # Undo of "let this word through for this bot" (049 D).
+    "unallow_word",
     "skip_company",
     "allow_level_word",
     "block_level_word",

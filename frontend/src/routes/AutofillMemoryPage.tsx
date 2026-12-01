@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useLocation, useSearchParams } from "react-router-dom";
 import { Search } from "lucide-react";
 import { ApplicationProfileCard } from "@/components/settings/ApplicationProfileCard";
+import { LookingForCard } from "@/components/settings/LookingForCard";
 import { SavedAnswersCard } from "@/components/settings/SavedAnswersCard";
 import { TaughtBoxesCard } from "@/components/autofill/TaughtBoxesCard";
 import { ResumeDetailsCard } from "@/components/autofill/ResumeDetailsCard";
@@ -13,6 +14,7 @@ import { Input } from "@/components/ui/input";
 // A long page (spec 044): jump straight to a part of it.
 const PARTS = [
   { id: "profile", label: "Profile" },
+  { id: "looking-for", label: "Looking for" },
   { id: "more", label: "Screening & sensitive" },
   { id: "resume", label: "Résumé" },
   { id: "answers", label: "Answers" },
@@ -35,6 +37,9 @@ export default function AutofillMemoryPage() {
   const answersRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (hash === "#profile") profileRef.current?.scrollIntoView?.({ block: "start" });
+    // "Change it everywhere" from a bot or résumé type (049 D).
+    else if (hash === "#looking-for")
+      document.getElementById("looking-for")?.scrollIntoView?.({ block: "start" });
   }, [hash]);
   const jump = (id: string) =>
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
@@ -94,6 +99,9 @@ export default function AutofillMemoryPage() {
       {/* Getting started's "Check your profile" opens here (#profile). */}
       <div id="profile" ref={profileRef} className="scroll-mt-16">
         <ApplicationProfileCard />
+      </div>
+      <div id="looking-for" className="scroll-mt-16">
+        <LookingForCard />
       </div>
       <div id="more" className="scroll-mt-16">
         <MoreAnswersCard />

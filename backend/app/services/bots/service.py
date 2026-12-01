@@ -41,9 +41,11 @@ from app.schemas.bots import (
     NeedsYou,
     RuleIn,
 )
+from app.services import effective_settings as eff_svc
 from app.services.bots import config, engine, health, learn, work
 from app.services.bots import rules as rules_mod
 from app.services.bots import schedule as sched
+from app.services.scout_rules.text import fold
 from app.services.scout_tracks import get_track
 
 logger = logging.getLogger(__name__)
@@ -89,12 +91,19 @@ def _apply(bot: Bot, data: BotCreate | BotUpdate, *, new: bool) -> None:
     fields = data.model_fields_set
     if data.titles is not None:
         bot.titles = data.titles
+    # Place, radius, remote and pay are overrides (spec 049 D): null = use
+    # the profile's; {"anywhere": true}, radius 0 and pay 0 = "none here".
     if "place" in fields:
-        bot.place = (
-            {k: v for k, v in data.place.model_dump().items() if v}
-            if data.place
-            else None
-        )
+        if data.place is None:
+            bot.place = None
+        elif data.place.anywhere:
+            bot.place = {"anywhere": True}
+        else:
+            bot.place = {
+                k: v
+                for k, v in data.place.model_dump().items()
+                if v and k != "anywhere"
+            } or {"anywhere": True}
         if bot.place and bot.place.get("country"):
             bot.place["country"] = bot.place["country"].upper()
     if data.radius_unit is not None:
@@ -102,14 +111,14 @@ def _apply(bot: Bot, data: BotCreate | BotUpdate, *, new: bool) -> None:
     if "radius" in fields:
         top = config.MAX_RADIUS[bot.radius_unit or "mi"]
         bot.radius = (
-            config.clamp(data.radius, 0, top, 25) or None if data.radius else None
+            None if data.radius is None else config.clamp(data.radius, 0, top, 25)
         )
-    if data.remote is not None:
+    if "remote" in fields:
         bot.remote = data.remote
     if "min_pay" in fields:
         bot.min_pay = (
             {**data.min_pay.model_dump(), "currency": data.min_pay.currency.upper()}
-            if data.min_pay and data.min_pay.amount > 0
+            if data.min_pay
             else None
         )
     if data.posted_within_days is not None:
@@ -158,7 +167,7 @@ async def create_bot(db: AsyncSession, user_id: uuid.UUID, data: BotCreate) -> B
         resume_track_id=data.resume_track_id,
         titles=[],
         radius_unit="mi",
-        remote="any",
+        remote=None,  # the profile's (049 D)
         posted_within_days=7,
         paused=False,
         created_at=now,
@@ -237,8 +246,21 @@ async def bots_out(
         h.status == HEALTH_NEEDS_YOU for h in await health.all_sites(db, user_id)
     )
     now = _now()
+    profile = await eff_svc.load_profile(db, user_id)
+    track_ids = {b.resume_track_id for b in bots}
+    tracks = (
+        {
+            t.id: t
+            for t in await db.scalars(
+                select(ResumeTrack).where(ResumeTrack.id.in_(track_ids))
+            )
+        }
+        if track_ids
+        else {}
+    )
     out = []
     for b in bots:
+        eff = eff_svc.resolve(profile, tracks.get(b.resume_track_id), b)
         run = last.get(b.id)
         if b.paused:
             status = "paused"
@@ -259,6 +281,7 @@ async def bots_out(
                 radius_unit=b.radius_unit,
                 remote=b.remote,
                 min_pay=b.min_pay,
+                effective=eff.as_dict(),
                 posted_within_days=b.posted_within_days,
                 sources=config.sources(None, current=b.sources),
                 limits=config.limits(b.limits),
@@ -445,9 +468,9 @@ async def change_rule(
     kind = data.kind
     try:
         if kind == "exclude_word":
-            r["exclude"] = rules_mod.add(
-                r["exclude"], rules_mod.clean(data.value), rules_mod.MAX_WORDS
-            )
+            word = rules_mod.clean(data.value)
+            r["exclude"] = rules_mod.add(r["exclude"], word, rules_mod.MAX_WORDS)
+            r["allow"] = rules_mod.remove(r["allow"], word)
         elif kind == "unexclude_word":
             word = rules_mod.clean(data.value)
             r["exclude"] = rules_mod.remove(r["exclude"], word)
@@ -456,6 +479,15 @@ async def change_rule(
             if skip.get("exclude"):
                 skip["exclude"] = rules_mod.remove(skip["exclude"], word)
                 track.skip_rules = skip
+            # A word the profile avoids is let through for THIS bot only
+            # (049 D); the profile is changed only under Me.
+            profile = await eff_svc.load_profile(db, user_id)
+            if profile is not None and any(
+                fold(w) == fold(word) for w in profile.avoid_words or []
+            ):
+                r["allow"] = rules_mod.add(r["allow"], word, rules_mod.MAX_WORDS)
+        elif kind == "unallow_word":
+            r["allow"] = rules_mod.remove(r["allow"], rules_mod.clean(data.value))
         elif kind == "skip_company":
             r["skip_companies"] = rules_mod.add(
                 r["skip_companies"],
@@ -470,17 +502,17 @@ async def change_rule(
                 fine=kind == "allow_level_word",
             )
         elif kind == "min_pay":
+            # On this bot only; 0 = "no minimum for this bot" (049 D). A new
+            # override starts from what the bot used (currency, period).
             amount = _need(data.amount, data.value)
-            bot.min_pay = (
-                {
-                    "currency": "USD",
-                    "period": "year",
-                    **dict(bot.min_pay or {}),
-                    "amount": amount,
-                }
-                if amount > 0
-                else None
-            )
+            track = await db.get(ResumeTrack, bot.resume_track_id)
+            used = (await eff_svc.effective_settings(db, user_id, track, bot)).min_pay
+            bot.min_pay = {
+                "currency": "USD",
+                "period": "year",
+                **dict(bot.min_pay or used or {}),
+                "amount": amount,
+            }
         elif kind == "radius":
             top = config.MAX_RADIUS[bot.radius_unit or "mi"]
             bot.radius = config.clamp(_need(data.amount, data.value), 1, top, 25)
@@ -551,18 +583,17 @@ async def offers(
         *((track.related_titles or []) if track else []),
     ]
     r = rules_mod.bot_rules(bot.rules)
-    excluded = r["exclude"] + list(
-        ((track.skip_rules if track else None) or {}).get("exclude") or []
-    )
-    floor = dict(bot.min_pay or {})
+    used = eff_svc.resolve(await eff_svc.load_profile(db, user_id), track, bot)
+    excluded = used.avoid_words
+    floor = dict(used.min_pay or {})
     period = str(floor.get("period") or "year")
     try:
         amount = float(floor.get("amount") or 0) or None
     except (TypeError, ValueError):
         amount = None
     settings = learn.Settings(
-        radius=bot.radius,
-        radius_unit=bot.radius_unit or "mi",
+        radius=used.radius,
+        radius_unit=used.radius_unit,
         min_pay=amount,
         pay_period=period,
         currency=str(floor.get("currency") or "USD"),
@@ -582,7 +613,7 @@ async def offers(
         ],
         own_titles=own,
         excluded=excluded,
-        skipped_companies=r["skip_companies"],
+        skipped_companies=used.skip_companies,
         dismissed=r["dismissed"],
         settings=settings,
     )

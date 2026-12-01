@@ -56,6 +56,23 @@ export interface BotPlace {
   country?: string | null;
   region?: string | null;
   city?: string | null;
+  /** "No place for this bot", even when the profile has one (049 D). */
+  anywhere?: boolean;
+}
+export type RemoteRule = "any" | "only" | "no";
+/** What a bot really uses, and where each came from (049 D). */
+export interface BotEffective {
+  min_pay: BotPay | null;
+  min_pay_from: "profile" | "type" | "bot";
+  place: BotPlace | null;
+  place_from: "profile" | "bot";
+  radius: number | null;
+  radius_unit: "mi" | "km";
+  radius_from: "profile" | "bot";
+  remote: RemoteRule;
+  remote_from: "profile" | "bot";
+  avoid_words: string[];
+  skip_companies: string[];
 }
 export interface BotPay {
   amount: number;
@@ -71,6 +88,8 @@ export interface BotRules {
   exclude: string[];
   skip_companies: string[];
   dismissed: string[];
+  /** Words let through for this bot only (049 D). */
+  allow?: string[];
 }
 export interface BotRunSummary {
   id: string;
@@ -87,11 +106,14 @@ export interface Bot {
   name: string;
   resume_track_id: string;
   titles: string[];
+  /** Overrides only: null = the profile's (049 D). */
   place: BotPlace | null;
   radius: number | null;
   radius_unit: "mi" | "km";
-  remote: "any" | "only" | "no";
+  remote: RemoteRule | null;
   min_pay: BotPay | null;
+  /** What the bot really uses. */
+  effective?: BotEffective;
   posted_within_days: number;
   sources: Record<SourceKey, boolean>;
   limits: Record<string, Record<string, number>>;
@@ -112,7 +134,7 @@ export interface BotInput {
   place: BotPlace | null;
   radius: number | null;
   radius_unit: "mi" | "km";
-  remote: "any" | "only" | "no";
+  remote: RemoteRule | null;
   min_pay: BotPay | null;
   posted_within_days: number;
   sources: Record<SourceKey, boolean>;
@@ -237,6 +259,7 @@ export interface Offer {
 export type RuleKind =
   | "exclude_word"
   | "unexclude_word"
+  | "unallow_word"
   | "skip_company"
   | "allow_level_word"
   | "block_level_word"
@@ -314,6 +337,32 @@ export function money(amount: number, currency = "USD"): string {
 export function payWords(pay: BotPay | null): string | null {
   if (!pay || !pay.amount) return null;
   return `${money(pay.amount, pay.currency)} ${PERIOD_WORD[pay.period]}`;
+}
+
+/** A bot's place, radius, remote and pay as it really runs: its own
+ * overrides, else the profile's (spec 049 D). */
+export type InUse = Pick<Bot, "place" | "radius" | "radius_unit" | "min_pay"> & {
+  remote: RemoteRule;
+};
+
+export function inUse(b: Bot): InUse {
+  const e = b.effective;
+  if (!e) {
+    return {
+      place: b.place,
+      radius: b.radius,
+      radius_unit: b.radius_unit,
+      remote: b.remote ?? "any",
+      min_pay: b.min_pay,
+    };
+  }
+  return {
+    place: e.place,
+    radius: e.radius,
+    radius_unit: e.radius_unit,
+    remote: e.remote,
+    min_pay: e.min_pay,
+  };
 }
 
 export function placeWords(
@@ -677,19 +726,23 @@ export function undoOf(
     case "radius":
       return { rule: { kind: "radius", amount: bot.radius ?? 25 } };
     case "remote":
-      return { rule: { kind: "remote", value: bot.remote } };
+      return { rule: { kind: "remote", value: bot.remote ?? "any" } };
     case "add_title":
       return { bot: { titles: [...bot.titles] } };
     case "allow_level_word":
     case "block_level_word":
       return track ? { track: { level_words: track.level_words ?? null } } : null;
     case "unexclude_word": {
-      const out: Undo = {};
-      if (bot.rules?.exclude.some((w) => same(w, rule.value)))
-        out.rule = { kind: "exclude_word", value: rule.value };
+      // The bot's own word comes back; a word the profile avoids was only let
+      // through for this bot, so that is taken back (049 D).
+      const out: Undo = {
+        rule: bot.rules?.exclude.some((w) => same(w, rule.value))
+          ? { kind: "exclude_word", value: rule.value }
+          : { kind: "unallow_word", value: rule.value },
+      };
       if (track?.skip_rules?.exclude.some((w) => same(w, rule.value)))
         out.track = { skip_rules: track.skip_rules };
-      return out.rule || out.track ? out : null;
+      return out;
     }
     default:
       return null;

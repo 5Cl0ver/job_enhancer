@@ -67,6 +67,20 @@ class ApplicationProfile(Base):
     # race, veteran, disability, sms_consent. Off unless the user turns one on.
     sensitive_answers: Mapped[dict | None] = mapped_column(JSON)
 
+    # What I'm looking for (spec 049 D): the ONE place each of these is set.
+    # Résumé types and bots hold only overrides (null = use these). Read them
+    # through ``services/effective_settings.py``.
+    # {"amount", "currency", "period"}; null = no minimum.
+    min_pay: Mapped[dict | None] = mapped_column(JSON)
+    # Where I want to work: {"text", "country"}; null = the address above.
+    search_place: Mapped[dict | None] = mapped_column(JSON)
+    search_radius: Mapped[int | None] = mapped_column(Integer)
+    search_radius_unit: Mapped[str | None] = mapped_column(String(2))  # mi / km
+    remote_rule: Mapped[str | None] = mapped_column(String(4))  # any/only/no
+    # Words that rule a job out; companies I never want to see.
+    avoid_words: Mapped[list | None] = mapped_column(JSON)
+    skip_companies: Mapped[list | None] = mapped_column(JSON)
+
     # Languages (spec 020): [{language, native, comprehension, reading,
     # speaking, writing, overall}], levels 1-5; Workday asks for them.
     languages: Mapped[list | None] = mapped_column(JSON)

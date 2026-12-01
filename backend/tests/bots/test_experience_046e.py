@@ -69,7 +69,12 @@ async def _run(client, engine_, bot_id, items):
 @pytest.mark.asyncio
 async def test_rule_changes(client, db_session, track):
     bot = (await client.post("/v1/bots", json=body(track))).json()
-    assert bot["rules"] == {"exclude": [], "skip_companies": [], "dismissed": []}
+    assert bot["rules"] == {
+        "exclude": [],
+        "skip_companies": [],
+        "dismissed": [],
+        "allow": [],
+    }
     url = f"/v1/bots/{bot['id']}/rules"
 
     r = await client.post(url, json={"kind": "exclude_word", "value": " contract "})
@@ -84,8 +89,11 @@ async def test_rule_changes(client, db_session, track):
 
     r = await client.post(url, json={"kind": "min_pay", "amount": 40000})
     assert r.json()["min_pay"] == {"amount": 40000, "currency": "USD", "period": "year"}
+    # 0 = "no minimum for this bot" (049 D): an override, not "use the profile".
     r = await client.post(url, json={"kind": "min_pay", "amount": 0})
-    assert r.json()["min_pay"] is None
+    assert r.json()["min_pay"]["amount"] == 0
+    assert r.json()["effective"]["min_pay"] is None
+    assert r.json()["effective"]["min_pay_from"] == "bot"
 
     r = await client.post(url, json={"kind": "radius", "amount": 50})
     assert r.json()["radius"] == 50
