@@ -309,8 +309,9 @@ async def next_work(
     db: AsyncSession = Depends(get_db),
 ) -> WorkOrderOut:
     order = await work.next_order(db, user.id)
+    status = await work.catcher_status(db, user.id)
     await db.commit()
-    return WorkOrderOut(order=order)
+    return WorkOrderOut(order=order, **status)
 
 
 @router.get("/work/{order_id}")

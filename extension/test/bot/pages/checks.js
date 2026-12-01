@@ -25,6 +25,15 @@ export const CHECK_PAGES = {
       <div class="h-captcha" data-sitekey="00000000-0000-0000-0000-000000000000"></div></body></html>`,
     kind: "captcha",
   },
+  // 050: a challenge shown on top of an ordinary-looking page (long text, no
+  // check words) is still a check: the widget itself shows.
+  shownWidgetOnLongPage: {
+    url: "https://www.indeed.com/jobs?q=help+desk",
+    html: `<!doctype html><html><head><title>Help Desk Jobs | Indeed</title></head><body>
+      <div class="cf-turnstile" data-sitekey="0x0000000000000000000000" style="width: 300px; height: 65px"></div>
+      <ul><li>${"Help Desk Technician · Quillfeather Supply ".repeat(60)}</li></ul></body></html>`,
+    kind: "cloudflare",
+  },
   verifyWords: {
     url: "https://www.indeed.com/jobs?q=help+desk",
     html: `<!doctype html><html><head><title>Indeed</title></head><body>
@@ -63,6 +72,21 @@ export const NOT_CHECKS = {
     html: `<!doctype html><html><head><title>Help Desk Jobs | Indeed</title></head><body>
       <header><a href="/account/login">Sign in</a></header>
       <h1>429 help desk jobs in Harborview, OR</h1><ul><li>${"Help Desk Technician · Quillfeather Supply ".repeat(60)}</li></ul></body></html>`,
+  },
+  // 050: board pages load Cloudflare's script, or keep an invisible widget, on
+  // ordinary results. Only a challenge the user can see is a check.
+  resultsWithChallengeScript: {
+    url: "https://www.indeed.com/jobs?q=help+desk",
+    html: `<!doctype html><html><head><title>Help Desk Jobs | Indeed</title>
+      <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async></script></head><body>
+      <h1>212 help desk jobs in Harborview, OR</h1><ul><li>${"Help Desk Technician · Quillfeather Supply ".repeat(60)}</li></ul></body></html>`,
+  },
+  resultsWithHiddenWidget: {
+    url: "https://www.ziprecruiter.com/jobs-search?search=help+desk",
+    html: `<!doctype html><html><head><title>Help Desk Jobs | ZipRecruiter</title></head><body>
+      <div style="display: none"><div class="cf-turnstile" data-sitekey="0x0000000000000000000000"></div></div>
+      <div class="g-recaptcha" hidden></div>
+      <h1>Help desk jobs near Fernwick</h1><ul><li>${"Desktop Support Technician · Larkspur Dental Group ".repeat(60)}</li></ul></body></html>`,
   },
   airportSecurity: {
     url: "https://www.ziprecruiter.com/c/Fernwick-Air/Job/Security-Checkpoint-Officer",

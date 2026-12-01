@@ -272,6 +272,11 @@ class CompanyFeedOut(BaseModel):
 # --------------------------------------------------------------------------- #
 class WorkOrderOut(BaseModel):
     order: dict | None = None
+    # Kept in step with Job Catcher's prompts (050): the running bot runs,
+    # each board's saved health, and boards a running run left out (and why).
+    runs: list[str] = []
+    sites: dict[str, str] = {}
+    skipped: list[dict] = []
 
 
 class BoardRow(BaseModel):

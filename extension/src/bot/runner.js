@@ -36,6 +36,12 @@
 //   time limit: a page that never finishes loading is reported as a problem
 //   and the run moves on. A Stop (here or in the app, which Job Catcher asks
 //   about while it works) closes the tab at once.
+// - 050: a check is saved (its tab, page and run) and the tab let go of
+//   before the app hears, so nothing closes it meanwhile; "Open the tab" opens
+//   the check's page again if its tab is gone. Every answer to "any work?"
+//   (also the idle minute's) says which runs are going and each board's
+//   health: a check whose run is over goes (its tab closes unless the user is
+//   on it), one cleared in the app goes. Stop works from a check's card too.
 import { checkWords } from "./checks.js";
 import { onSite } from "./hosts.js";
 import { countPosting, dailyLimit, dailyPageLimit, dayOf, pageLimit, roomToday, waitMs, waitsFor } from "./pace.js";
@@ -60,6 +66,7 @@ const EMPTY_AGAIN_MS = 4_000; // a page with results but no rows: look once more
 const EXPAND_MS = 1_000;
 const MAX_ORDERS = 30; // orders in one go
 const NEEDS_YOU_MS = 24 * 3600_000;
+const SERVER_FRESH_MS = 10 * 60_000; // the app's word on runs and boards counts this long
 
 /**
  * @param {{
@@ -112,7 +119,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   // ---- state the panel shows -------------------------------------------------
   async function getState() {
     const got = await chrome.storage.local.get(STATE_KEY);
-    return { run: null, needsYou: {}, limited: {}, notReading: {}, ...(got[STATE_KEY] || {}) };
+    return { run: null, needsYou: {}, limited: {}, notReading: {}, server: null, ...(got[STATE_KEY] || {}) };
   }
   async function setState(patch) {
     const next = { ...(await getState()), ...patch };
@@ -130,17 +137,89 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const today = dayOf(now());
     const list = (o, extra = () => ({})) =>
       Object.entries(o || {}).map(([site, v]) => ({ site, label: LABELS[site] || site, ...extra(v) }));
+    const server = fresh(s.server);
+    // The app's word on each board wins over what this side remembers: a
+    // check cleared there (Continue, or a Stop that ended its run) is gone.
+    const asking = Object.entries(s.needsYou || {}).filter(
+      ([site, v]) => now() - (v?.at || 0) < NEEDS_YOU_MS && !(server && clearedThere(server, site, v)),
+    );
+    const waitingOn = new Set(asking.map(([site]) => site));
     return {
       run: busy ? s.run : null,
-      // A check the user cleared in the app after its run ended never comes
-      // back here: it stops asking after a day.
-      needsYou: list(
-        Object.fromEntries(Object.entries(s.needsYou || {}).filter(([, v]) => now() - (v?.at || 0) < NEEDS_YOU_MS)),
-        (v) => ({ message: v.message, tabId: v.tabId ?? null }),
-      ),
+      needsYou: list(Object.fromEntries(asking), (v) => ({ message: v.message, tabId: v.tabId ?? null, runId: v.run_id || null })),
       limited: list(Object.fromEntries(Object.entries(s.limited || {}).filter(([, d]) => d === today))),
       notReading: list(Object.fromEntries(Object.entries(s.notReading || {}).filter(([, d]) => d === today))),
+      // Boards a running run left out at its start (their saved health), and why.
+      skipped: (server?.skipped || [])
+        .filter((k) => LABELS[k.site] && !waitingOn.has(k.site))
+        .map((k) => ({ site: k.site, label: LABELS[k.site], why: String(k.why || ""), retry: !!k.retry, runId: k.run_id || null })),
     };
+  }
+
+  // ---- in step with the app (050) ------------------------------------------------
+  /** The app's last word (runs going, boards' health, boards left out), while recent. */
+  function fresh(server) {
+    return server && now() - (server.at || 0) < SERVER_FRESH_MS ? server : null;
+  }
+  /**
+   * A remembered check the app says is over: its run ended (Stop, or done), or
+   * its site is fine there (the user pressed Continue in the app). A check
+   * not yet heard by the app is only ended by its run ending.
+   */
+  function runOver(server, v) {
+    return !!v?.run_id && Array.isArray(server.runs) && !server.runs.includes(v.run_id);
+  }
+  function clearedThere(server, site, v) {
+    if (runOver(server, v)) return true;
+    const there = server.sites?.[site];
+    return v?.reported !== false && !!there && there !== "needs_you";
+  }
+
+  /**
+   * Keep the checks in step with the app's answer to "any work?" (every
+   * minute when idle, before every search): a check whose run is over goes,
+   * and its tab closes unless the user is looking at it; one cleared in the
+   * app goes (its tab is left: the user did the check in it).
+   */
+  async function sync(answer) {
+    if (!answer || !Array.isArray(answer.runs)) return; // an older app: nothing to go on
+    const server = { runs: answer.runs, sites: answer.sites || {}, skipped: answer.skipped || [], at: now() };
+    const s = await getState();
+    const needsYou = { ...(s.needsYou || {}) };
+    const close = [];
+    for (const [site, v] of Object.entries(needsYou)) {
+      if (!clearedThere(server, site, v)) continue;
+      delete needsYou[site];
+      if (runOver(server, v) && v?.tabId != null) close.push(v.tabId);
+    }
+    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const changed = !same(needsYou, s.needsYou || {}) || !same({ ...server, at: 0 }, { ...(s.server || {}), at: 0 });
+    if (changed) await setState({ needsYou, server });
+    else await chrome.storage.local.set({ [STATE_KEY]: { ...s, server } }); // fresher, nothing to redraw
+    await closeLeft(close);
+  }
+
+  /** Close tabs left for the user at a check, except one they're looking at. */
+  async function closeLeft(ids) {
+    for (const id of ids) {
+      const tab = await tabAlive(id);
+      if (tab && !tab.active) await shut([id]);
+    }
+  }
+
+  /** Forget the checks of a run (stopped here): their tabs close unless the user is on one. */
+  async function endChecks(runId) {
+    const s = await getState();
+    const needsYou = { ...(s.needsYou || {}) };
+    const close = [];
+    for (const [site, v] of Object.entries(needsYou)) {
+      if (v?.run_id && v.run_id !== runId) continue;
+      delete needsYou[site];
+      if (v?.tabId != null) close.push(v.tabId);
+    }
+    const server = s.server ? { ...s.server, skipped: (s.server.skipped || []).filter((k) => k.run_id !== runId), runs: (s.server.runs || []).filter((r) => r !== runId) } : null;
+    await setState({ needsYou, server });
+    await closeLeft(close);
   }
 
   // ---- talking to the app ------------------------------------------------------
@@ -360,10 +439,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   /**
    * Wait, looking for a Stop every half second. Each tick makes a Chrome call
    * (which keeps the worker alive through the wait) and now and then marks
-   * the loop as working. False when stopped.
+   * the loop as working. False when stopped. `show(until)` tells the panel
+   * when the wait ends (its countdown).
    */
-  async function pause(range, order) {
+  async function pause(range, order, show = async () => {}) {
     const until = now() + fast(waitMs(range, rand));
+    await show(until);
     while (now() < until) {
       if (stopped(order)) return false;
       await chrome.runtime.getPlatformInfo().catch(() => {});
@@ -390,18 +471,35 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     await report(order, "done", { counts });
   }
 
-  async function onCheck(order, check) {
+  /**
+   * A site check on `url`. The tab is the user's now: they do the check in it,
+   * out of the bot's group (never closed with the bot's). The next search gets
+   * a new tab. Saved and let go of BEFORE the app hears (050): while that
+   * call is out, nothing (a Stop, the run's end, a search ended elsewhere) may
+   * take or close it as the bot's. The page's address is kept so "Open the
+   * tab" can open it again if the tab is gone.
+   */
+  async function onCheck(order, check, url) {
     const label = LABELS[order.site] || order.site;
-    await report(order, "problem", { kind: "check", site: order.site, page_shape: { check: check.kind } });
-    const s = await getState();
-    // The tab is the user's now: they do the check in it, out of the bot's
-    // group (never closed with the bot's). The next search gets a new tab.
-    // Remembered first: from now on it is never taken or closed as the bot's,
-    // even if taking it out of the group fails.
     const left = tabId;
-    await setState({ needsYou: { ...s.needsYou, [order.site]: { message: checkWords(label), tabId: left, at: now() } } });
+    const entry = { message: checkWords(label), tabId: left, url: allowed(order.site, url) ? url : null, run_id: order.run_id, at: now(), reported: false };
+    const s = await getState();
+    await setState({ needsYou: { ...s.needsYou, [order.site]: entry } });
     await setTab(null);
-    if (left != null) await chrome.tabs.ungroup(left).catch(() => {});
+    if (left != null) {
+      // Out of the bot's group; tried once more if Chrome was busy (a tab being dragged).
+      const out = () => chrome.tabs.ungroup(left).then(() => true, () => false);
+      if (!(await out())) {
+        await sleep(fast(300));
+        if (!(await out())) console.warn("JE bot: a check's tab stayed in the bot's group");
+      }
+    }
+    const r = await report(order, "problem", { kind: "check", site: order.site, page_shape: { check: check.kind } });
+    if (r.ok || over(r)) {
+      const now2 = await getState();
+      const v = now2.needsYou?.[order.site];
+      if (v && v.at === entry.at) await setState({ needsYou: { ...now2.needsYou, [order.site]: { ...v, reported: true } } });
+    }
   }
 
   async function onNotReading(order, shape) {
@@ -467,8 +565,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       return;
     }
     const s = await getState();
-    if (s.needsYou?.[site]) {
-      // The app handed this site's search back: the user pressed Continue there.
+    const check = s.needsYou?.[site];
+    // The app handed this run's search of that site back and says the site is
+    // fine: the user pressed Continue there. Any other check (another run's,
+    // or the app not saying so) stays until the app clears it (050).
+    const fine = fresh(s.server)?.sites?.[site];
+    if (check && (!check.run_id || check.run_id === order.run_id) && fine && fine !== "needs_you") {
       const needsYou = { ...s.needsYou };
       delete needsYou[site];
       await setState({ needsYou });
@@ -488,8 +590,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       await finish(order, { ...counts, limit_reached: 1 });
       return;
     }
-    const progress = (page, phase = "reading") =>
-      setRun({ run_id: order.run_id, order_id: order.id, site, label, title: order.title || "", page, pages, rows: counts.rows, postings: counts.postings, phase });
+    // What the panel shows: the page, "Opening job n of m", and when a wait ends.
+    let job = 0;
+    let jobs = 0;
+    const progress = (page, phase = "reading", until = null) =>
+      setRun({ run_id: order.run_id, order_id: order.id, site, label, title: order.title || "", page, pages, rows: counts.rows, postings: counts.postings, job, jobs, phase, until });
+    const waitShown = (page) => (until) => progress(page, "waiting", until);
 
     let url = order.search_url;
     if (!allowed(site, url)) {
@@ -505,8 +611,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         break;
       }
       // A wait before every page, the first of each search too.
-      await progress(page, "waiting");
-      if (!(await pause(waits.page, order))) return;
+      job = jobs = 0;
+      if (!(await pause(waits.page, order, waitShown(page)))) return;
       page += 1;
       await progress(page);
       let res = await visit(order, url, "results");
@@ -515,7 +621,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       if (res.handed) return finish(order, { ...counts, user_on_tab: 1 });
       if (res.offSite) break;
       await countPage(site);
-      if (res.check) return onCheck(order, res.check);
+      if (res.check) return onCheck(order, res.check, url);
       if (res.timeout || res.error) {
         // A page that never loaded (or couldn't be read): this search ends
         // with that reason and the run moves on to the next.
@@ -528,7 +634,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         await sleep(fast(EMPTY_AGAIN_MS));
         res = await inject("results", site);
         if (res.gone) return onGone(order);
-        if (res.check) return onCheck(order, res.check);
+        if (res.check) return onCheck(order, res.check, url);
         if (!res.rows?.length) return onNotReading(order, res.shape);
       }
       if (!res.rows?.length) break; // no results: this search is done
@@ -541,19 +647,21 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         await report(order, "problem", { kind: "error", site, page_shape: { rows_refused: answer.status } });
         return;
       }
-      for (const i of answer.data?.open || []) {
+      const toOpen = (answer.data?.open || []).filter((i) => res.rows[i]);
+      jobs = Math.min(toOpen.length, room);
+      for (const i of toOpen) {
         const r = res.rows[i];
-        if (!r) continue;
         if (room <= 0) {
           limitHit = true;
           break;
         }
         if (!allowed(site, r.url)) {
           counts.off_site = (counts.off_site || 0) + 1;
+          jobs = Math.max(job, jobs - 1);
           continue;
         }
-        await progress(page, "waiting");
-        if (!(await pause(waits.posting, order))) return;
+        job += 1;
+        if (!(await pause(waits.posting, order, waitShown(page)))) return;
         await progress(page);
         const got = await visit(order, r.url, "posting");
         if (got.gone) return onGone(order);
@@ -562,7 +670,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         // Opened: it counts toward today's limit, read or not.
         room -= 1;
         await countOne(site);
-        if (got.check) return onCheck(order, got.check);
+        if (got.check) return onCheck(order, got.check, r.url);
         if (got.posting?.capture?.title) {
           const sent = await report(order, "posting", { url: r.url, capture: got.posting.capture });
           if (over(sent) || stopped(order)) return;
@@ -580,9 +688,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
 
   // ---- the loop ------------------------------------------------------------------
+  /** The next search, if any; the answer also keeps the checks in step with the app. */
   async function nextOrder() {
     const r = await call("/v1/bots/work");
-    return r.ok ? r.data?.order || null : null;
+    if (!r.ok) return null;
+    await sync(r.data).catch(() => {});
+    return r.data?.order || null;
   }
 
   /** Ask for work and do it. One loop at a time. */
@@ -637,17 +748,25 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
 
   // ---- the user's buttons ------------------------------------------------------
-  /** Stop: the app ends the run (all its searches); this tab closes. */
+  /**
+   * Stop: the app ends the run (all its searches); the bot's tab closes, and
+   * the run's site checks go (their tabs close unless the user is on one).
+   * Works while a check waits too, with no search going.
+   */
   async function stop(runId) {
     const s = await getState();
-    const id = runId || s.run?.run_id;
+    const id = runId || s.run?.run_id || Object.values(s.needsYou || {}).find((v) => v?.run_id)?.run_id;
     if (!id) return { ok: false, error: "No bot run is going" };
     // The tab closes at once while the app hears; the search sees the Stop.
     const [r] = await Promise.all([call(`/v1/bots/runs/${encodeURIComponent(id)}/stop`, {}), halt(id)]);
+    await endChecks(id);
     return r.ok || over(r) ? { ok: true } : { ok: false, error: "Couldn't reach Job Enhancer to stop the run. It stopped here." };
   }
 
-  /** Continue: the user did the site's check; the app hands its searches back. */
+  /**
+   * Continue (or "Try it again" on a site a run left out): the user did the
+   * site's check; the app hands its searches back.
+   */
   async function resume(site) {
     if (!LABELS[site]) return { ok: false, error: "Unknown site" };
     const r = await call(`/v1/bots/health/${encodeURIComponent(site)}/continue`, {});
@@ -655,21 +774,52 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const s = await getState();
     const needsYou = { ...s.needsYou };
     delete needsYou[site];
-    await setState({ needsYou });
+    const server = s.server ? { ...s.server, skipped: (s.server.skipped || []).filter((k) => k.site !== site), sites: { ...(s.server.sites || {}), [site]: "ok" } } : null;
+    await setState({ needsYou, server });
     lastWork = now();
     setTimeout(() => poll().catch(() => {}), 0);
     return { ok: true };
   }
 
-  /** Show the tab a check is on. */
-  async function openTab(site) {
+  /** Dismiss: stop showing a check here. Its tab and the app's word on the site stay. */
+  async function dismiss(site) {
     const s = await getState();
-    const tab = await tabAlive(s.needsYou?.[site]?.tabId);
-    if (!tab) return { ok: false, error: "That tab was closed. Open the site yourself, then press Continue." };
-    await chrome.tabs.update(tab.id, { active: true });
-    await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    if (!s.needsYou?.[site]) return { ok: true };
+    const needsYou = { ...s.needsYou };
+    delete needsYou[site];
+    await setState({ needsYou });
     return { ok: true };
   }
 
-  return { poll, keepAwake, view, stop, resume, openTab, get busy() { return busy; } };
+  /**
+   * Show the tab a check is on. Gone (closed by the user or Chrome): the
+   * check's page opens again, as a normal tab of the user's in front (never in
+   * the bot's group), and is remembered as the check's tab.
+   */
+  async function openTab(site) {
+    const s = await getState();
+    const check = s.needsYou?.[site];
+    if (!check) return { ok: false, error: "Nothing is waiting on that site now." };
+    let tab = await tabAlive(check.tabId);
+    if (tab) {
+      // Still in the bot's group (letting go failed earlier): out of it first.
+      const { groups } = await ours();
+      if (groups.some((g) => g.id === tab.groupId)) await chrome.tabs.ungroup(tab.id).catch(() => {});
+      await chrome.tabs.update(tab.id, { active: true }).catch(() => {});
+    } else {
+      if (!check.url || !allowed(site, check.url)) return { ok: false, error: "That tab was closed. Open the site yourself, then press Continue." };
+      const win = await userWindow();
+      try {
+        tab = await chrome.tabs.create({ ...(win ? { windowId: win.id } : {}), url: check.url, active: true });
+      } catch {
+        return { ok: false, error: "Couldn't open the tab. Open the site yourself, then press Continue." };
+      }
+      const st = await getState();
+      if (st.needsYou?.[site]) await setState({ needsYou: { ...st.needsYou, [site]: { ...st.needsYou[site], tabId: tab.id } } });
+    }
+    if (tab.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+    return { ok: true };
+  }
+
+  return { poll, keepAwake, view, stop, resume, dismiss, openTab, get busy() { return busy; } };
 }

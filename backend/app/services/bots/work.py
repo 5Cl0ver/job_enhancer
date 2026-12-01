@@ -15,11 +15,12 @@ engine and Job Catcher never write over each other.
 
 from __future__ import annotations
 
+import math
 import uuid
 from datetime import UTC, datetime, timedelta
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import (
@@ -55,10 +56,23 @@ ACTIVE = (ORDER_QUEUED, ORDER_WORKING)
 # stopped mid-search). Sooner, it is still being read: handing
 # it out again would read its first page over and over and hold up the others.
 WORKING_STALE = timedelta(minutes=5)
+# The fewest postings one search may open, whatever its share of the day.
+ORDER_CAP_MIN = 5
 
 
 def _now() -> datetime:
     return datetime.now(UTC)
+
+
+def order_cap(daily_limit: int, searches: int | None) -> int:
+    """Postings one search may open (050). The site's limit is per DAY and
+    shared by the run's searches of that site, so one search gets its share
+    (never under ``ORDER_CAP_MIN``, never over the limit): page 1 of the first
+    search no longer opens the whole day's postings while the rest wait."""
+    if daily_limit <= 0:
+        return 0
+    share = math.ceil(daily_limit / max(1, int(searches or 1)))
+    return min(daily_limit, max(ORDER_CAP_MIN, share))
 
 
 def order_out(order: BotWorkOrder) -> dict:
@@ -75,40 +89,129 @@ def order_out(order: BotWorkOrder) -> dict:
     }
 
 
+def _utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+def fair_pick(
+    candidates: list[BotWorkOrder], last_turn: dict[str, datetime | None]
+) -> BotWorkOrder | None:
+    """Fair turns (050): the site whose last search was handed out longest
+    ago (never first) goes next, so one board never waits behind all of
+    another's searches. PURE. Ties: the boards' own order, then the given
+    order (the search titles in turn)."""
+    if not candidates:
+        return None
+    oldest = datetime.min.replace(tzinfo=UTC)
+
+    def key(pair: tuple[int, BotWorkOrder]) -> tuple:
+        i, o = pair
+        turn = _utc(last_turn.get(o.site)) or oldest
+        rank = BOARDS.index(o.site) if o.site in BOARDS else len(BOARDS)
+        return (turn, rank, i)
+
+    return min(enumerate(candidates), key=key)[1]
+
+
 async def next_order(
     db: AsyncSession, user_id: uuid.UUID, now: datetime | None = None
 ) -> dict | None:
     """The next board search for this user's Job Catcher, or None: a queued
-    one, or one taken but not reported on for ``WORKING_STALE``."""
+    one, or one taken but not reported on for ``WORKING_STALE``. The oldest
+    running run goes first; inside it the boards take turns (``fair_pick``)."""
     cutoff = (now or _now()) - WORKING_STALE
-    order = await db.scalar(
-        select(BotWorkOrder)
-        .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
-        .where(
-            BotWorkOrder.user_id == user_id,
-            or_(
-                BotWorkOrder.status == ORDER_QUEUED,
-                and_(
-                    BotWorkOrder.status == ORDER_WORKING,
-                    or_(
-                        BotWorkOrder.polled_at.is_(None),
-                        BotWorkOrder.polled_at < cutoff,
+    candidates = list(
+        await db.scalars(
+            select(BotWorkOrder)
+            .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+            .where(
+                BotWorkOrder.user_id == user_id,
+                or_(
+                    BotWorkOrder.status == ORDER_QUEUED,
+                    and_(
+                        BotWorkOrder.status == ORDER_WORKING,
+                        or_(
+                            BotWorkOrder.polled_at.is_(None),
+                            BotWorkOrder.polled_at < cutoff,
+                        ),
                     ),
                 ),
-            ),
-            ScoutRun.driver == DRIVER_BOT,
-            ScoutRun.status == RUN_RUNNING,
+                ScoutRun.driver == DRIVER_BOT,
+                ScoutRun.status == RUN_RUNNING,
+            )
+            .order_by(
+                ScoutRun.started_at,
+                BotWorkOrder.created_at,
+                BotWorkOrder.title,
+                BotWorkOrder.id,
+            )
+            .with_for_update(of=BotWorkOrder, skip_locked=True)
         )
-        .order_by(ScoutRun.started_at, BotWorkOrder.created_at, BotWorkOrder.id)
-        .limit(1)
-        .with_for_update(of=BotWorkOrder, skip_locked=True)
     )
-    if order is None:
+    if not candidates:
         return None
+    run_id = candidates[0].run_id
+    last_turn = dict(
+        (
+            await db.execute(
+                select(BotWorkOrder.site, func.max(BotWorkOrder.polled_at))
+                .where(BotWorkOrder.run_id == run_id)
+                .group_by(BotWorkOrder.site)
+            )
+        ).all()
+    )
+    # Inside a board, its searches in the run's own title order (049 G: the
+    # titles that worked first).
+    run = await db.get(ScoutRun, run_id)
+    titles = engine.search_titles((run.criteria if run else None) or {})
+    mine = sorted(
+        (o for o in candidates if o.run_id == run_id),
+        key=lambda o: titles.index(o.title) if o.title in titles else len(titles),
+    )
+    order = fair_pick(mine, last_turn)
+    assert order is not None
     order.status = ORDER_WORKING
     order.polled_at = order.updated_at = _now()
     await db.flush()
     return order_out(order)
+
+
+async def catcher_status(db: AsyncSession, user_id: uuid.UUID) -> dict:
+    """What Job Catcher keeps its prompts in step with (050), sent with every
+    answer to "any work?": the user's running bot runs (a check whose run is
+    over goes away), each board's saved health (a check the user cleared in
+    the app goes away), and the boards a running run left out, with why."""
+    running = list(
+        await db.scalars(
+            select(ScoutRun).where(
+                ScoutRun.user_id == user_id,
+                ScoutRun.driver == DRIVER_BOT,
+                ScoutRun.status == RUN_RUNNING,
+            )
+        )
+    )
+    sites = {
+        h.site: h.status
+        for h in await health.all_sites(db, user_id)
+        if h.site in BOARDS
+    }
+    skipped = []
+    for run in running:
+        by = (run.stats or {}).get("by_source") or {}
+        for site in BOARDS:
+            t = by.get(site) or {}
+            if t.get("skipped"):
+                skipped.append(
+                    {
+                        "run_id": str(run.id),
+                        "site": site,
+                        "why": str(t["skipped"])[:120],
+                        "retry": bool(t.get("retry")),
+                    }
+                )
+    return {"runs": [str(r.id) for r in running], "sites": sites, "skipped": skipped}
 
 
 async def _order(
@@ -203,7 +306,13 @@ async def rows(
     )
     index = [i for i, _ in items]
     opened = int((order.counts or {}).get("opened", 0))
-    room = max(0, int((order.limits or {}).get("posting_limit") or 0) - opened)
+    searches = await db.scalar(
+        select(func.count()).where(
+            BotWorkOrder.run_id == run.id, BotWorkOrder.site == site
+        )
+    )
+    cap = order_cap(int((order.limits or {}).get("posting_limit") or 0), searches)
+    room = max(0, cap - opened)
     to_open = [index[j] for j, _ in staying][:room]
     _count(order, pages=1, opened=len(to_open))
     if data.total is not None:

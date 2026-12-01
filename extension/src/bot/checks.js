@@ -10,11 +10,34 @@
 // "sign in" in its text, so words count only in the page's title and headings,
 // or in the body of a short page (a check page has little else on it).
 
-// Widgets and challenge pages, by their own markup.
+// Widgets and challenge pages, by their own markup, counted only when SHOWN
+// (050): ordinary board pages load Cloudflare's or a captcha's script, or keep
+// an invisible widget, and that is no check. A script tag alone never counts.
 const WIDGETS = [
-  ["cloudflare", "#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, .cf-turnstile, script[src*='challenges.cloudflare.com'], iframe[src*='challenges.cloudflare.com']"],
+  ["cloudflare", "#challenge-form, #challenge-running, #cf-challenge-running, #challenge-stage, .cf-turnstile, iframe[src*='challenges.cloudflare.com']"],
   ["captcha", ".g-recaptcha, .h-captcha, #px-captcha, iframe[src*='recaptcha'], iframe[src*='hcaptcha.com'], iframe[src*='captcha-delivery.com'], iframe[src*='arkoselabs'], iframe[src*='funcaptcha'], [data-hcaptcha-widget-id]"],
 ];
+
+/**
+ * Is this element shown to the user? Hidden by an attribute or a style (its
+ * own or a parent's) is not; with a real layout (a browser), neither is one
+ * with no size. Only looks: nothing is clicked or changed.
+ */
+function shown(el, doc) {
+  const view = doc.defaultView;
+  for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+    if (node.hidden || node.getAttribute("aria-hidden") === "true") return false;
+    const style = view?.getComputedStyle?.(node);
+    if (style && (style.display === "none" || style.visibility === "hidden" || style.opacity === "0")) return false;
+  }
+  // A page laid out (a browser) gives sizes: a zero-size widget is an invisible one.
+  const page = doc.body?.getBoundingClientRect?.();
+  if (page && page.width > 0) {
+    const box = el.getBoundingClientRect?.();
+    if (box && (box.width < 2 || box.height < 2)) return false;
+  }
+  return true;
+}
 
 // Words, read in the title and headings (and a short page's body).
 const WORDS = [
@@ -44,7 +67,7 @@ function textOf(el) {
 export function detectCheck(doc, url) {
   if (!doc?.querySelector) return null;
   for (const [kind, selector] of WIDGETS) {
-    if (doc.querySelector(selector)) return { kind, why: "widget" };
+    if ([...doc.querySelectorAll(selector)].some((el) => shown(el, doc))) return { kind, why: "widget" };
   }
 
   let host = "";

@@ -1,29 +1,63 @@
-// The job bot's card (spec 046 C): shown on top of every view while a bot run
-// reads a board in this browser, or while a site waits for the user. What it
-// is doing ("Reading Indeed — page 2 of 3 · 14 rows"), Needs you for a site
-// check (open the tab, do it, Continue), and Stop. The promise next to Stop.
+// The job bot's card (spec 046 C, 050 D): shown on top of every view while a
+// bot run reads a board in this browser, while a site waits for the user, or
+// while a board is left out today (its limit, a page it can't read, or a run
+// that skipped it). What it is doing ("Reading Indeed — page 2 of 3 · 14 rows
+// · opening job 3 of 7", a countdown during waits), Needs you for a site check
+// (open the tab, do it, Continue — or Stop run / Dismiss), boards left out
+// with why and "Try it again" where that's safe, and Stop. The promise next
+// to Stop.
 import * as React from "react";
-import { Bot as BotIcon, ExternalLink, Square } from "lucide-react";
+import { Bot as BotIcon, ExternalLink, RotateCw, Square, X } from "lucide-react";
 import { Alert, Button, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 
-type Run = { run_id: string; site: string; label: string; page: number; pages: number; rows: number; postings: number; phase: "reading" | "waiting" };
-type Site = { site: string; label: string; message?: string; tabId?: number | null };
-type State = { run: Run | null; needsYou: Site[]; limited: Site[]; notReading: Site[] };
+type Run = {
+  run_id: string;
+  site: string;
+  label: string;
+  page: number;
+  pages: number;
+  rows: number;
+  postings: number;
+  job?: number;
+  jobs?: number;
+  phase: "reading" | "waiting";
+  until?: number | null;
+};
+type Site = { site: string; label: string; message?: string; tabId?: number | null; runId?: string | null };
+type Skipped = { site: string; label: string; why: string; retry: boolean; runId?: string | null };
+type State = { run: Run | null; needsYou: Site[]; limited: Site[]; notReading: Site[]; skipped: Skipped[] };
 
-const EMPTY: State = { run: null, needsYou: [], limited: [], notReading: [] };
+const EMPTY: State = { run: null, needsYou: [], limited: [], notReading: [], skipped: [] };
 
+/** What the bot is doing, in one line. */
 export function runLine(run: Run): string {
   const rows = `${run.rows} ${run.rows === 1 ? "row" : "rows"}`;
-  const opened = run.postings ? ` · ${run.postings} opened` : "";
-  return `Reading ${run.label} — page ${Math.max(1, run.page)} of ${run.pages} · ${rows}${opened}`;
+  let doing = "";
+  if (run.jobs) doing = ` · opening job ${Math.max(1, run.job || 1)} of ${run.jobs}`;
+  else if (run.postings) doing = ` · ${run.postings} opened`;
+  return `Reading ${run.label} — page ${Math.max(1, run.page)} of ${run.pages} · ${rows}${doing}`;
+}
+
+/** "next in 7 s" during a wait (never below 1 s), or "next in a moment". */
+export function waitLine(run: Run, now: number = Date.now()): string {
+  if (!run.until) return "next in a moment";
+  const s = Math.ceil((run.until - now) / 1000);
+  return s > 0 ? `next in ${s} s` : "next in a moment";
 }
 
 function useBot(): [State, () => void] {
   const [state, setState] = React.useState<State>(EMPTY);
   const load = React.useCallback(() => {
     send({ type: "botState" }).then((r) => {
-      if (r?.ok) setState({ run: r.run || null, needsYou: r.needsYou || [], limited: r.limited || [], notReading: r.notReading || [] });
+      if (r?.ok)
+        setState({
+          run: r.run || null,
+          needsYou: r.needsYou || [],
+          limited: r.limited || [],
+          notReading: r.notReading || [],
+          skipped: r.skipped || [],
+        });
     });
   }, []);
   React.useEffect(() => {
@@ -34,23 +68,36 @@ function useBot(): [State, () => void] {
     chrome.runtime.onMessage.addListener(onMsg);
     return () => chrome.runtime.onMessage.removeListener(onMsg);
   }, [load]);
-  // While the card shows, look again now and then (a worker Chrome stopped
-  // sends nothing). When idle the panel only listens: no messages at all.
-  const shown = !!state.run || state.needsYou.length > 0;
+  // While a run or a check shows, look again now and then (a worker Chrome
+  // stopped sends nothing). Otherwise the panel only listens.
+  const live = !!state.run || state.needsYou.length > 0;
   React.useEffect(() => {
-    if (!shown) return;
+    if (!live) return;
     const t = setInterval(load, 10_000);
     return () => clearInterval(t);
-  }, [shown, load]);
+  }, [live, load]);
   return [state, load];
+}
+
+/** A clock that ticks each second while `on` (the wait's countdown). */
+function useTick(on: boolean): number {
+  const [now, setNow] = React.useState(() => Date.now());
+  React.useEffect(() => {
+    if (!on) return;
+    setNow(Date.now());
+    const t = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(t);
+  }, [on]);
+  return now;
 }
 
 export function BotCard() {
   const [state, reload] = useBot();
   const [busy, setBusy] = React.useState("");
   const [error, setError] = React.useState("");
-  const { run, needsYou, limited, notReading } = state;
-  if (!run && !needsYou.length) return null;
+  const { run, needsYou, limited, notReading, skipped } = state;
+  const now = useTick(run?.phase === "waiting" && !!run.until);
+  if (!run && !needsYou.length && !limited.length && !notReading.length && !skipped.length) return null;
 
   const act = async (key: string, msg: Record<string, unknown>) => {
     setBusy(key);
@@ -60,6 +107,8 @@ export function BotCard() {
     if (!r?.ok) setError(r?.error || "Couldn't do that. Try again.");
     reload();
   };
+  // Stop on the card while a run reads here; on a check's own card otherwise.
+  const stopOnCheck = (s: Site) => !run && !!s.runId;
 
   return (
     <section aria-label="Job bot" data-testid="bot-card" className="flex flex-col gap-2 border-b bg-primary/5 px-3 py-2.5 text-sm">
@@ -76,7 +125,12 @@ export function BotCard() {
       {run && (
         <p role="status" data-testid="bot-line" className="text-xs">
           {runLine(run)}
-          {run.phase === "waiting" && <span className="text-muted-foreground"> · next in a moment</span>}
+          {run.phase === "waiting" && (
+            <span data-testid="bot-wait" className="text-muted-foreground">
+              {" "}
+              · {waitLine(run, now)}
+            </span>
+          )}
         </p>
       )}
       {needsYou.map((s) => (
@@ -90,8 +144,31 @@ export function BotCard() {
             <Button size="sm" busy={busy === `go-${s.site}`} onClick={() => act(`go-${s.site}`, { type: "botContinue", site: s.site })}>
               Continue
             </Button>
+            {stopOnCheck(s) && (
+              <Button size="sm" variant="outline" busy={busy === `stop-${s.site}`} onClick={() => act(`stop-${s.site}`, { type: "botStop", runId: s.runId })}>
+                <Square />
+                Stop run
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" busy={busy === `dismiss-${s.site}`} onClick={() => act(`dismiss-${s.site}`, { type: "botDismiss", site: s.site })}>
+              <X />
+              Dismiss
+            </Button>
           </div>
         </Alert>
+      ))}
+      {skipped.map((s) => (
+        <div key={`s-${s.site}`} data-testid="bot-skipped" className="flex flex-wrap items-center gap-2">
+          <Muted className="min-w-0 flex-1">
+            {s.label} was left out of this run: {s.why}.
+          </Muted>
+          {s.retry && (
+            <Button size="sm" variant="outline" busy={busy === `retry-${s.site}`} onClick={() => act(`retry-${s.site}`, { type: "botContinue", site: s.site })}>
+              <RotateCw />
+              Try it again
+            </Button>
+          )}
+        </div>
       ))}
       {limited.map((s) => (
         <Muted key={`l-${s.site}`}>{s.label}: today's limit is reached. It carries on tomorrow.</Muted>

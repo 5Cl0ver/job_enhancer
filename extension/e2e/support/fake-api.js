@@ -98,6 +98,10 @@ export async function startFakeApi() {
     // decides which rows of a page to open (default: all of them).
     botOrders: [],
     botOpen: null,
+    // Each board's saved health (050): "needs_you" after a check, "ok" after
+    // Continue or a Stop; and the boards a running run left out.
+    botHealth: {},
+    botSkipped: [],
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -509,10 +513,13 @@ export async function startFakeApi() {
     },
     "GET /v1/bots/work": () => {
       const order = state.botOrders.find((o) => o.status === "queued" || o.status === "working");
-      if (!order) return { body: { order: null } };
-      order.status = "working";
+      if (order) order.status = "working";
+      // A run goes on while any of its searches is open (050: sent with every answer).
+      const runs = [...new Set(state.botOrders.filter((o) => ["queued", "working", "waiting"].includes(o.status)).map((o) => o.run_id))];
+      const status = { runs, sites: { ...state.botHealth }, skipped: state.botSkipped.filter((k) => runs.includes(k.run_id)) };
+      if (!order) return { body: { order: null, ...status } };
       const { status: _s, ...out } = order;
-      return { body: { order: { ...out, read: ["rows", "postings"], status: "working" } } };
+      return { body: { order: { ...out, read: ["rows", "postings"], status: "working" }, ...status } };
     },
     "POST /v1/bots/work/:id/rows": (b, req) => {
       const order = botOrder(req);
@@ -527,6 +534,7 @@ export async function startFakeApi() {
       const order = botOrder(req);
       if (!order) return { status: 409, body: { detail: "This search is over" } };
       if (b?.kind === "check") {
+        state.botHealth[order.site] = "needs_you";
         for (const o of state.botOrders) if (o.run_id === order.run_id && o.site === order.site && ["queued", "working"].includes(o.status)) o.status = "waiting";
       } else order.status = "done";
       return { body: { site: order.site, status: b?.kind, message: "" } };
@@ -539,12 +547,20 @@ export async function startFakeApi() {
     },
     "POST /v1/bots/runs/:id/stop": (_b, req) => {
       const runId = req.url.split("/")[4];
-      for (const o of state.botOrders) if (o.run_id === runId && o.status !== "done") o.status = "stopped";
+      const sites = new Set();
+      for (const o of state.botOrders)
+        if (o.run_id === runId && o.status !== "done") {
+          o.status = "stopped";
+          sites.add(o.site);
+        }
+      for (const site of sites) if (state.botHealth[site] === "needs_you") state.botHealth[site] = "ok";
       return { body: { id: runId, status: "stopped" } };
     },
     "POST /v1/bots/health/:site/continue": (_b, req) => {
       const site = req.url.split("/")[4];
       for (const o of state.botOrders) if (o.site === site && o.status === "waiting") o.status = "queued";
+      state.botHealth[site] = "ok";
+      state.botSkipped = state.botSkipped.filter((k) => k.site !== site);
       return { body: { site, status: "ok" } };
     },
   };
