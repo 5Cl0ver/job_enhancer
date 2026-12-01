@@ -485,12 +485,15 @@ describe("Live run", () => {
     expect(sources).toHaveTextContent("Page 2 of 3");
     expect(await screen.findByText("Greenhouse · Quillfeather: 42 read, 5 kept")).toBeInTheDocument();
     expect(screen.getAllByText("I never apply and never sneak past a site.").length).toBeGreaterThan(0);
-    await user.click(screen.getByRole("button", { name: /Stop/ }));
-    expect(post).toHaveBeenCalledWith("/v1/bots/runs/r1/stop", {});
     patch.mockResolvedValue(bot({ paused: true }));
     await user.click(screen.getByRole("button", { name: /Pause bot/ }));
     expect(patch).toHaveBeenCalledWith("/v1/bots/b1", { paused: true });
-    expect(screen.queryByRole("region", { name: "Run receipt" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /Stop/ }));
+    expect(post).toHaveBeenCalledWith("/v1/bots/runs/r1/stop", {});
+    // Stopped at once: no Stop, no Pause bot (0.55.1).
+    expect(await screen.findByText("Stopped")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Pause bot|Resume bot/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Stop/ })).not.toBeInTheDocument();
   });
 
   it("needs you: Continue after the check", async () => {

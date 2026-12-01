@@ -198,7 +198,7 @@ test("Stop ends the run and closes the bot's tab", async () => {
   await ext.bg({ type: "botPoll" });
   await expect(panel.getByTestId("bot-line")).toHaveText(/page 1 of 3 · 2 rows/, { timeout: 15_000 });
   await panel.getByRole("button", { name: "Stop" }).click();
-  expect(api.calls().some((c) => c.path === "/v1/bots/runs/run-1/stop")).toBe(true);
+  await expect.poll(() => api.calls().some((c) => c.path === "/v1/bots/runs/run-1/stop")).toBe(true);
   await expect.poll(async () => (await botTabs()).length, { timeout: 15_000 }).toBe(0);
   // Nothing more was read or sent for the stopped run.
   expect(reports("posting")).toHaveLength(0);

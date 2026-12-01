@@ -477,6 +477,14 @@ export async function startFakeApi() {
       return { status: 202, body: { kept: true } };
     },
     // ---- Job bots' work orders (spec 046 C), as the server answers them ----
+    // (A taken search is handed out again at once here — the worst case for
+    // Job Catcher; the real server waits a few minutes first.)
+    "GET /v1/bots/work/:id": (_b, req) => {
+      const id = decodeURIComponent((req.url || "").split("/")[4] || "");
+      const runId = state.botOrders.find((o) => o.id === id)?.run_id;
+      const runGoing = !state.botOrders.some((o) => o.run_id === runId && o.status === "stopped");
+      return { body: { going: !!botOrder(req), run_going: runGoing } };
+    },
     "GET /v1/bots/work": () => {
       const order = state.botOrders.find((o) => o.status === "queued" || o.status === "working");
       if (!order) return { body: { order: null } };
@@ -536,6 +544,7 @@ export async function startFakeApi() {
     if (/^POST \/v1\/admin\/bugs\/[^/]+\/shots$/.test(key)) key = "POST /v1/admin/bugs/:id/shots";
     const botWork = key.match(/^POST \/v1\/bots\/work\/[^/]+\/(rows|posting|problem|done)$/);
     if (botWork) key = `POST /v1/bots/work/:id/${botWork[1]}`;
+    if (/^GET \/v1\/bots\/work\/[^/]+$/.test(key)) key = "GET /v1/bots/work/:id";
     if (/^POST \/v1\/bots\/runs\/[^/]+\/stop$/.test(key)) key = "POST /v1/bots/runs/:id/stop";
     if (/^POST \/v1\/bots\/health\/[^/]+\/continue$/.test(key)) key = "POST /v1/bots/health/:site/continue";
     if (/^DELETE \/v1\/autofill\/taught\/[^/]+$/.test(key)) key = "DELETE /v1/autofill/taught/:id";

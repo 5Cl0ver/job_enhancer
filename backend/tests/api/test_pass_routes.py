@@ -72,6 +72,8 @@ PASS_ROUTES = {
     ("POST", "/v1/apply/runs/{run_id}/step-report"),
     # Job Catcher's board searches for a job bot (spec 046, work orders).
     ("GET", "/v1/bots/work"),
+    # Is a search still going? (closes Job Catcher's tab after a Stop, 0.55.1)
+    ("GET", "/v1/bots/work/{order_id}"),
     ("POST", "/v1/bots/work/{order_id}/rows"),
     ("POST", "/v1/bots/work/{order_id}/posting"),
     ("POST", "/v1/bots/work/{order_id}/problem"),
