@@ -81,8 +81,8 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `Navbar.tsx`, `Sidebar.tsx` | ⚠️ Legacy shell — the live app frame is `routes/DashboardLayout.tsx`; these are pending consolidation |
 | `OfflineBanner.tsx` | Offline indicator when the browser goes offline |
 | `UpdateBanner.tsx` | Spec 034: on every app page, "Job Catcher on your computer is out of date (0.42.0 → 0.45.0)" with How to update and Hide for a day (localStorage, per release); hidden on /job-catcher |
-| `nav.ts` | The page list: desktop sidebar order, the phone's three tabs (`TABS`) and its More sheet (`MORE`), admin-only filtering, `pageFor(path)`, `subPageTitle(path)` (Bugs & ideas), `signOut` |
-| `PhoneNav.tsx` | The phone frame (under 768px): `TopBar` (page title, back arrow on inner pages, a slot for the page's buttons via `TopBarActions`), `TabBar` (My Jobs · Email with count · Find Jobs · More → sheet with the rest + Sign out; the owner's new bugs on More and Admin), `CountBadge`; `TopBar extra` holds the owner's Add a bug or idea |
+| `nav.ts` | The page list: the desktop sidebar (`SIDEBAR`), Me's parts (`ME_PAGES`, each with `up` = where Back goes), the phone's tabs (`TABS`: Today · Find · Inbox · Me; Ask sits between), admin-only filtering, `pageFor(path)`, `areaFor`, `isTopLevel`, `subPageTitle(path)`, `upFor(path)`, `signOut` |
+| `PhoneNav.tsx` | The phone frame (under 768px): `TopBar` (page title, back arrow on inner pages and Me's parts, a slot for the page's buttons via `TopBarActions`), `TabBar` (spec 049 F: Today · Find · Ask · Inbox · Me, 44px+ targets; badges: new finds on Find, email updates on Inbox, waiting OKs on Ask, the owner's new bugs on Me), `CountBadge`; `TopBar extra` holds the owner's Add a bug or idea |
 
 ## `email/`
 | File | Purpose |
@@ -111,12 +111,12 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `LetterBuilderSheet.tsx` | "Build my letter" (spec 047 C, no AI): your best hook and story for the job, a greeting with the company (or the name you type), your close and name; swap or leave out each part; live word count; friendly warnings; Approve makes it the job's letter. Opened from `JobCoverLetterPicker` (job page and application page) |
 | `StagePicker.tsx` | A saved job's stage as a coloured pill you can change (the board's move, from the job page; pinned at the bottom on a phone) |
 | `PhoneJobList.tsx` | My Jobs list on a phone: rows (about ten a screen), stage chips with counts (remembered per device), search, filters in a bottom sheet, 30 rows at a time |
-| `JobDetail.tsx` | Full job view (legacy; no `/jobs/:id` route yet) |
+| `JobDetail.tsx` | A job's page body (spec 049 F): header, ONE Apply (`ApplyChooser`; pinned bar with the stage on a phone), Status, Files, Why it fits (`MatchScore`), Description folded, More |
 | `SaveButton.tsx` | Optimistic save/unsave toggle |
 | `SaveSearchButton.tsx` | Save current search criteria (FR-024) |
-| `CollectionSidebar.tsx` | Collection list + create/delete + filter |
+| `CollectionSidebar.tsx` | My Jobs' folders on a computer: filter, drop a job on one, New folder, Rename / Delete (with Undo) on hover, Manage → Folders. `Folders.tsx` (spec 049 F): `NewFolderButton`, `RenameFolderDialog`, `MoveToDialog`, `SelectBar` (N picked · Pick all · Move to…), `FolderTag` (a job's folder on its card/row) |
 | `AddJobDialog.tsx` | Manually add a job by URL (`source=manual`) |
-| `ApplyButton.tsx` | Opens external apply link; asks "Did you apply?" once its tab is closed (never mid-application), with a quiet "I applied" meanwhile |
+| `ApplyButton.tsx` | Opens external apply link; asks "Did you apply?" once its tab is closed (never mid-application), with a quiet "I applied" meanwhile. `useOpenPosting` is the same for a press that isn't a link (the Apply chooser) |
 
 ## `tracker/`
 | File | Purpose |

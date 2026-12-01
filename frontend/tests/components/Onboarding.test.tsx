@@ -199,7 +199,7 @@ describe("Getting started", () => {
     expect(within(card).getByText("1 of 5 done")).toBeInTheDocument();
     const next = within(card).getByRole("link", { name: "Check your profile" });
     expect(next).toHaveClass("font-medium");
-    expect(next).toHaveAttribute("href", "/autofill#profile");
+    expect(next).toHaveAttribute("href", "/me/profile#profile");
     expect(within(card).getAllByText("Optional")).toHaveLength(2);
     expect(within(card).getByRole("link", { name: "Add your résumé, done" })).toBeInTheDocument();
     // Spec 049: making a bot is part of getting started.

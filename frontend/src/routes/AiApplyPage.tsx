@@ -67,9 +67,9 @@ export default function AIApplyPage() {
   return (
     <div className="container mx-auto max-w-4xl space-y-6 md:px-4 md:py-6">
       <div className="space-y-1 max-md:hidden">
-        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">AI Quick Apply <InfoBubble topic="aiApply" /></h1>
+        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">Tailored résumé and letter <InfoBubble topic="aiApply" /></h1>
         <p className="text-sm text-muted-foreground">
-          Upload your resume, select a job, and get AI-tailored documents in seconds.
+          Pick a job and get a résumé and cover letter written for it.
         </p>
       </div>
 

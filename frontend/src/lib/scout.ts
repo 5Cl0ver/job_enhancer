@@ -964,7 +964,7 @@ export function instructionsLine(
       ([key, when]) =>
         `${names[key] ?? key}: edited ${new Date(when as string).toLocaleDateString(undefined, SHORT_DATE)}`,
     );
-  if (edited.length === 0) return "Instructions: the originals";
+  if (edited.length === 0) return "Rules: the originals";
   return `Instructions: ${edited.join(" · ")} · the rest original`;
 }
 

@@ -66,15 +66,46 @@ function Option({
  */
 export function ApplyWithClaudeButton({ savedJobId }: { savedJobId: string }) {
   const navigate = useNavigate();
+  const { data: runs = [] } = useJobApplyRuns(savedJobId);
+  const [asking, setAsking] = useState(false);
+  const going = runs.find(isOpenApply);
+
+  if (going) {
+    return (
+      <Button variant="outline" className="gap-1.5" onClick={() => navigate(`/apply/${going.id}`)}>
+        <Sparkles className="h-4 w-4" aria-hidden /> Open application
+      </Button>
+    );
+  }
+  return (
+    <span className="flex flex-col gap-1">
+      <Button variant="outline" className="gap-1.5" onClick={() => setAsking(true)}>
+        <Sparkles className="h-4 w-4" aria-hidden />
+        Apply with Claude
+      </Button>
+      <ApplyWithClaudeDialog savedJobId={savedJobId} open={asking} onOpenChange={setAsking} />
+    </span>
+  );
+}
+
+/** Apply with my AI's first question (spec 025): which résumé. Starting
+ * opens the job's application page. Used by the job page's Apply chooser. */
+export function ApplyWithClaudeDialog({
+  savedJobId,
+  open: asking,
+  onOpenChange: setAsking,
+}: {
+  savedJobId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const navigate = useNavigate();
   const start = useStartApply();
   const stop = useStopApply();
-  const { data: runs = [] } = useJobApplyRuns(savedJobId);
   const { data: saved } = useSavedJobs();
   const { data: all = [] } = useResumes({ withMade: true });
-  const [asking, setAsking] = useState(false);
   const [choice, setChoice] = useState<Choice | null>(null);
   const [otherId, setOtherId] = useState("");
-  const going = runs.find(isOpenApply);
   const busy = start.error instanceof BusyError ? start.error : null;
 
   const job = saved?.find((sj) => sj.id === savedJobId);
@@ -86,13 +117,6 @@ export function ApplyWithClaudeButton({ savedJobId }: { savedJobId: string }) {
   const resumeId = picked === "job" ? onJob?.id : picked === "other" ? otherId || null : null;
   const ready = picked !== "other" || !!otherId;
 
-  if (going) {
-    return (
-      <Button variant="outline" className="gap-1.5" onClick={() => navigate(`/apply/${going.id}`)}>
-        <Sparkles className="h-4 w-4" aria-hidden /> Open application
-      </Button>
-    );
-  }
   const go = () =>
     start.mutate(
       { savedJobId, resumeId },
@@ -104,12 +128,7 @@ export function ApplyWithClaudeButton({ savedJobId }: { savedJobId: string }) {
       },
     );
   return (
-    <span className="flex flex-col gap-1">
-      <Button variant="outline" className="gap-1.5" onClick={() => setAsking(true)}>
-        <Sparkles className="h-4 w-4" aria-hidden />
-        Apply with Claude
-      </Button>
-      <Dialog open={asking} onOpenChange={(o) => !start.isPending && setAsking(o)}>
+    <Dialog open={asking} onOpenChange={(o) => !start.isPending && setAsking(o)}>
         <DialogContent className="max-h-[95dvh] max-w-md overflow-y-auto">
           <DialogTitle>Which résumé?</DialogTitle>
           <DialogDescription>Job Catcher attaches it to the application.</DialogDescription>
@@ -202,6 +221,5 @@ export function ApplyWithClaudeButton({ savedJobId }: { savedJobId: string }) {
           {start.isError && !busy && <p className="text-xs text-destructive">Couldn't start. Try again.</p>}
         </DialogContent>
       </Dialog>
-    </span>
   );
 }

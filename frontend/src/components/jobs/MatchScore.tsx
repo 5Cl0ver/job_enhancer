@@ -22,8 +22,8 @@ export function MatchScore({ jobId }: { jobId: string }) {
       <Card>
         <CardContent className="py-4 text-sm text-muted-foreground">
           <Target className="mr-1.5 inline h-4 w-4 align-text-bottom" aria-hidden />
-          <Link to="/ai-apply" className="underline hover:text-foreground">
-            Upload your resume
+          <Link to="/me/resumes" className="underline hover:text-foreground">
+            Upload your résumé
           </Link>{" "}
           to see how well it matches this job.
         </CardContent>
@@ -43,7 +43,7 @@ export function MatchScore({ jobId }: { jobId: string }) {
         <CardTitle className="flex items-center justify-between text-base">
           <span className="flex items-center gap-1.5">
             <Target className="h-4 w-4" aria-hidden />
-            Resume match
+            Why it fits
           </span>
           <span className={tone}>
             {data.score}%{" "}

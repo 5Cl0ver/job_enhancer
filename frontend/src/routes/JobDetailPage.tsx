@@ -1,4 +1,4 @@
-import { useParams, useNavigate } from "react-router-dom";
+import { Link, useParams, useNavigate } from "react-router-dom";
 import { useJob } from "@/hooks/useJobs";
 import { useSavedJobId, useSaveJob, useUnsaveJob } from "@/hooks/useSavedJobs";
 import { JobDetail } from "@/components/jobs/JobDetail";
@@ -10,29 +10,49 @@ import { WhereFrom } from "@/components/jobs/WhereFrom";
 import { JobResumeType } from "@/components/scout/JobResumeType";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
+import { JobDocuments } from "@/components/ai/JobDocuments";
 import { StagePicker } from "@/components/jobs/StagePicker";
-import { ApplyWithClaudeButton } from "@/components/apply/ApplyWithClaudeButton";
 import { WhatYouSent } from "@/components/apply/WhatYouSent";
-import { ApplyForMeButton } from "@/components/apply/ApplyForMeButton";
 import { ApplyLog } from "@/components/apply/ApplyLog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { useProfile } from "@/hooks/useProfile";
 import { usePipelineStages } from "@/hooks/useTracker";
+import { useAiWritingOn } from "@/hooks/useUsage";
+import { DEFAULT_FOLLOW_UP_DAYS, followUpLine } from "@/lib/checkIn";
+import { ME } from "@/lib/me";
 import type { SavedJob } from "@/types/api";
 
-/** "In Phone Screen since Aug 20": the stage in words, with when it got there. */
+/** "In Phone Screen since Aug 20 · Follow up in 5 days": where the job stands
+ * in words, with when it got there and when to follow up. */
 function StageSince({ savedJob }: { savedJob: SavedJob }) {
   const { data: stages = [] } = usePipelineStages();
+  const { data: profile } = useProfile();
   const stage = stages.find((s) => s.id === savedJob.pipeline_stage_id);
   if (!stage) return null;
+  const followUp = followUpLine(
+    savedJob,
+    stage.name,
+    profile?.follow_up_days ?? DEFAULT_FOLLOW_UP_DAYS,
+  );
   return (
-    <p className="text-sm text-muted-foreground">
-      In <span className="font-medium text-foreground">{stage.name}</span> since{" "}
-      {new Date(savedJob.last_stage_change).toLocaleDateString(undefined, {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      })}
-    </p>
+    <div className="space-y-0.5 text-sm text-muted-foreground">
+      <p>
+        In <span className="font-medium text-foreground">{stage.name}</span> since{" "}
+        {new Date(savedJob.last_stage_change).toLocaleDateString(undefined, {
+          month: "short",
+          day: "numeric",
+          year: "numeric",
+        })}
+      </p>
+      {followUp && (
+        <p>
+          {followUp} ·{" "}
+          <Link to={`${ME.account}#follow-up`} className="text-primary underline-offset-2 hover:underline">
+            change days
+          </Link>
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -44,9 +64,9 @@ export function JobDetailPage() {
   const { savedJobId, savedJob } = useSavedJobId(id);
   const saveJob = useSaveJob();
   const unsaveJob = useUnsaveJob();
+  const aiOn = useAiWritingOn();
 
   const isSaved = !!savedJobId;
-  const canApply = !!savedJob && savedJob.origin !== "email" && !!job?.apply_url;
   const toggleSave = () => {
     if (isSaved && savedJobId) unsaveJob.mutate(savedJobId);
     else saveJob.mutate({ job_listing_id: id });
@@ -54,7 +74,7 @@ export function JobDetailPage() {
 
   return (
     // max-md:pb-16: room for the phone's pinned Stage / Apply bar, below the
-    // last thing on the page (the job's emails).
+    // last thing on the page.
     <div className="container mx-auto max-w-3xl max-md:pb-16 md:px-4 md:py-6">
       {isLoading ? (
         <div className="space-y-4">
@@ -71,48 +91,57 @@ export function JobDetailPage() {
           job={job}
           isSaved={isSaved}
           onSave={toggleSave}
-          onGenerateDocuments={() => navigate(`/ai-apply?job=${id}`)}
-          aside={
-            isSaved ? (
+          stage={savedJob ? <StagePicker savedJob={savedJob} /> : null}
+          savedJob={savedJob}
+          status={
+            savedJob && (
               <>
-                {/* First: where this job stands, and the emails that explain it. */}
-                {savedJob && <NameCheck savedJob={savedJob} />}
-                {savedJob && <WhatYouSent savedJobId={savedJob.id} />}
-                {savedJob && <ApplyLog savedJobId={savedJob.id} />}
-                {savedJob && (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <StageSince savedJob={savedJob} />
-                    <span className="flex flex-wrap gap-1">
-                      {/* A job made from an email may really be one already saved. */}
-                      <SameJobButton
-                        savedJob={savedJob}
-                        onLinked={(r) => navigate(`/jobs/${r.job_listing_id}`, { replace: true })}
-                      />
-                      <RenameButton savedJob={savedJob} />
-                    </span>
-                  </div>
-                )}
-                {savedJob && <WhereFrom savedJob={savedJob} />}
+                <NameCheck savedJob={savedJob} />
+                <StageSince savedJob={savedJob} />
+                <WhatYouSent savedJobId={savedJob.id} />
+                <ApplyLog savedJobId={savedJob.id} />
                 <JobEmails jobListingId={id} sayWhenNone />
-                {/* The same actions the board's pop-up has. */}
-                {savedJob && <JobActions page savedJob={savedJob} listing={job} />}
+              </>
+            )
+          }
+          files={
+            savedJob && (
+              <>
                 <JobResumeType jobListingId={id} />
                 <JobResumePicker jobListingId={id} />
                 {/* Right under the résumé, always there (spec 039). */}
                 <JobCoverLetterPicker jobListingId={id} company={job.company} />
+                {/* Résumés and letters saved for this job — built here or
+                    written by your AI. */}
+                <JobDocuments jobListingId={job.id} company={job.company} besidePickers />
+                {/* The app's own AI writing: only while it's on (spec 039). */}
+                {aiOn && (
+                  <Link
+                    to={`/ai-apply?job=${id}`}
+                    className="inline-flex min-h-11 items-center text-sm font-medium text-primary underline-offset-2 hover:underline"
+                  >
+                    Tailored résumé and letter ›
+                  </Link>
+                )}
               </>
-            ) : null
+            )
           }
-          stage={savedJob ? <StagePicker savedJob={savedJob} /> : null}
-          savedJob={savedJob}
-          applyWithClaude={
-            // A job made from an email has no posting to apply on (its link is the email).
-            canApply && savedJob ? <ApplyWithClaudeButton savedJobId={savedJob.id} /> : null
-          }
-          applyForMe={
-            canApply && savedJob
-              ? (compact) => <ApplyForMeButton savedJobId={savedJob.id} compact={compact} />
-              : undefined
+          more={
+            savedJob && (
+              <>
+                <div className="flex flex-wrap gap-1">
+                  {/* A job made from an email may really be one already saved. */}
+                  <SameJobButton
+                    savedJob={savedJob}
+                    onLinked={(r) => navigate(`/jobs/${r.job_listing_id}`, { replace: true })}
+                  />
+                  <RenameButton savedJob={savedJob} />
+                </div>
+                <WhereFrom savedJob={savedJob} />
+                {/* The same actions the board's pop-up has. */}
+                <JobActions page savedJob={savedJob} listing={job} />
+              </>
+            )
           }
         />
       )}

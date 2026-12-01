@@ -64,7 +64,10 @@ function renderList() {
   );
 }
 
-const rows = () => screen.getAllByRole("link").filter((a) => a.getAttribute("href")?.startsWith("/jobs/"));
+const rows = () =>
+  screen
+    .getAllByRole("link")
+    .filter((a) => a.getAttribute("href")?.startsWith("/jobs/") && a.getAttribute("href") !== "/jobs/folders");
 
 beforeEach(() => {
   window.localStorage.clear();

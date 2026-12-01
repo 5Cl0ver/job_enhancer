@@ -104,7 +104,7 @@ export function useAddSkippedSite() {
         return await api.post<SiteAdded>("/v1/skipped-sites", { site, confirm });
       } catch (err) {
         if (err instanceof ApiError && err.status === 409) {
-          let why = "Claude Scout searches this site. Skip it anyway?";
+          let why = "Claude searches this site for you. Skip it anyway?";
           try {
             const detail = (JSON.parse(err.message) as { detail?: { why?: unknown } }).detail;
             if (typeof detail?.why === "string") why = detail.why;

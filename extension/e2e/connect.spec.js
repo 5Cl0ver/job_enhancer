@@ -79,7 +79,7 @@ test("connect with one press: approve in the app, the panel is signed in with it
   expect(api.state.hellos[0].version).toBe(version);
 
   // Signing out revokes the pass on the server first.
-  await panel.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("navigation").getByRole("button", { name: "Me", exact: true }).click();
   await panel.getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible();
   const revoke = api.calls("/v1/extension/tokens/current");
@@ -203,7 +203,7 @@ test("sign-out that can't reach the server revokes the pass later", async () => 
   );
   api.override("DELETE /v1/extension/tokens/current", { status: 500, body: { detail: "down" } });
   const { panel } = await openPanel();
-  await panel.getByRole("navigation").getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("navigation").getByRole("button", { name: "Me", exact: true }).click();
   await panel.getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible({ timeout: 30_000 });
   const pending = await ext.worker.evaluate(() => chrome.storage.local.get("je_pending_revoke"));

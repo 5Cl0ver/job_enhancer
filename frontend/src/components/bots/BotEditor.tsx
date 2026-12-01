@@ -152,7 +152,7 @@ function UsesProfile({
         <Button size="sm" type="button" variant="outline" onClick={onChange}>
           Change for this bot only
         </Button>
-        <Link to="/autofill#looking-for" className="self-center text-muted-foreground underline">
+        <Link to="/me/profile#looking-for" className="self-center text-muted-foreground underline">
           Change it everywhere
         </Link>
       </div>

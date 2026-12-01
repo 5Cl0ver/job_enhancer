@@ -37,7 +37,9 @@ function Frame() {
   const phone = useIsPhone();
   const area = areaFor(useLocation().pathname);
   const emailCount = attention?.email_review ?? 0;
-  // Good fits from Claude Scout waiting to be ticked and saved (on Find Jobs).
+  // New finds on Find: only those not reviewed yet (outcome "picked": no
+  // Keep or Skip), from bots and Claude alike, so the badge clears as you
+  // go through them. Not the 24-hour Today count, which never clears.
   const scoutCount = attention?.scout_review ?? 0;
   // New bugs in Bugs & ideas, on Admin (the owner's only; spec 032).
   const bugsCount = isAdmin ? (attention?.bugs_new ?? 0) : 0;

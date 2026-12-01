@@ -199,7 +199,7 @@ test("point at a box no reader can name, say what goes there: it fills, and next
   await expect(again.locator("#other")).toHaveValue(""); // never taught: never guessed
 
   // Settings lists them; Remove forgets one.
-  await panel.getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("button", { name: "Me", exact: true }).click();
   const list = panel.getByTestId("taught-list");
   await expect(list.getByText(/→ Email/)).toBeVisible();
   await list.getByRole("button", { name: "Remove" }).first().click();

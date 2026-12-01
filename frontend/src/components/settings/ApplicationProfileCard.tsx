@@ -477,7 +477,7 @@ export function ApplicationProfileCard() {
             variant="outline"
             onClick={handleFillFromResume}
             disabled={!hasResume || fillFromResume.isPending}
-            title={hasResume ? undefined : "Upload a resume in AI Apply first"}
+            title={hasResume ? undefined : "Upload a résumé in Me › Résumés first"}
             className="gap-2"
           >
             {fillFromResume.isPending ? (

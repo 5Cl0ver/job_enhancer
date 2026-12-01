@@ -212,7 +212,7 @@ describe("LetterBuilderSheet", () => {
     wrap(<LetterBuilderSheet savedJobId="sj1" open onClose={vi.fn()} />);
     expect(await screen.findByRole("link", { name: "Add my stories" })).toHaveAttribute(
       "href",
-      "/settings#cover-letters",
+      "/me/letters",
     );
   });
 });

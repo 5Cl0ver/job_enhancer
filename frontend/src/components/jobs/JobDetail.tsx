@@ -1,87 +1,84 @@
-import { Building2, MapPin, DollarSign, Clock, Wifi, ArrowLeft, ExternalLink, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { Building2, MapPin, DollarSign, Clock, Wifi, ArrowLeft, Trash2 } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatDistanceToNow, format } from "date-fns";
-import { ApplyButton } from "@/components/jobs/ApplyButton";
+import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { MatchScore } from "@/components/jobs/MatchScore";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
-import { JobDocuments } from "@/components/ai/JobDocuments";
+import { MoreSection } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Separator } from "@/components/ui/separator";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { useAiWritingOn } from "@/hooks/useUsage";
-import { cleanDescription, cn, formatSalary } from "@/lib/utils";
+import { cleanDescription, formatSalary } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
 
 interface JobDetailProps {
   job: JobListing;
   onSave?: () => void;
   isSaved?: boolean;
-  onGenerateDocuments?: () => void;
-  /** Shown right under the actions, above the description (e.g. resume type). */
-  aside?: React.ReactNode;
-  /** The saved job's stage control: by the title on a computer, in the action
-   * bar pinned to the bottom on a phone. */
+  /** The saved job's stage control: in Status on a computer, in the bar
+   * pinned to the bottom on a phone. */
   stage?: React.ReactNode;
   /** The saved job, when it is one: says where it came from by the title. */
   savedJob?: SavedJob | null;
-  /** "Apply with Claude" (spec 022), in the actions row on phone and computer. */
-  applyWithClaude?: React.ReactNode;
-  /** "Apply for me" (spec 045): in the actions row on a computer, in the
-   * phone's pinned bar (`compact`) on a phone. */
-  applyForMe?: (compact: boolean) => React.ReactNode;
+  /** Status: where the job stands, its emails, the follow-up. */
+  status?: React.ReactNode;
+  /** Files: the résumé and letter for this job, and Build. */
+  files?: React.ReactNode;
+  /** Everything else (where it's from, rename, write to the company…), folded. */
+  more?: React.ReactNode;
 }
 
-/** Descriptions longer than this start folded on a phone. */
-const LONG_DESCRIPTION = 700;
-
-function Description({ text }: { text: string }) {
-  const [open, setOpen] = useState(false);
-  const long = text.length > LONG_DESCRIPTION;
+function Part({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-2">
-      <h2 className="text-lg font-semibold">Job Description</h2>
-      <div
-        className={cn(
-          "whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground",
-          // A phone shows the start and fades out; a computer shows it all.
-          long &&
-            !open &&
-            "max-md:max-h-64 max-md:overflow-hidden max-md:[mask-image:linear-gradient(to_bottom,black_55%,transparent)]",
-        )}
-      >
-        {text}
-      </div>
-      {long && (
-        <Button
-          variant="outline"
-          className="w-full md:hidden"
-          aria-expanded={open}
-          onClick={() => setOpen((o) => !o)}
-        >
-          {open ? "Show less" : "Read the full description"}
-        </Button>
-      )}
-    </div>
+    <section aria-label={title} className="space-y-3 rounded-xl border bg-card p-4">
+      <h2 className="text-sm font-semibold">{title}</h2>
+      {children}
+    </section>
   );
 }
 
+/** The posting's own text, folded under its name (spec 049 F). Open from the
+ * start on a job you haven't saved: there's little else to read. */
+function Description({ text, open }: { text: string | null; open: boolean }) {
+  return (
+    <details open={open || undefined} className="group rounded-xl border bg-card">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        Description
+        <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">
+          ›
+        </span>
+      </summary>
+      <div className="border-t p-4">
+        {text ? (
+          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
+            {text}
+          </div>
+        ) : (
+          <p className="text-sm italic text-muted-foreground">
+            No description here. Open the posting for the details.
+          </p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/**
+ * One job's page (spec 049 F): the header, ONE Apply button (pinned to the
+ * bottom on a phone) that asks how to apply, then Status, Files, Why it fits
+ * and the description folded; anything else under More.
+ */
 export function JobDetail({
   job,
   onSave,
   isSaved = false,
-  onGenerateDocuments,
-  aside,
   stage,
   savedJob,
-  applyWithClaude,
-  applyForMe,
+  status,
+  files,
+  more,
 }: JobDetailProps) {
   const phone = useIsPhone();
-  const aiOn = useAiWritingOn();
-  // Made from an email: its link is that email, not a posting to apply on.
-  const fromEmail = savedJob?.origin === "email";
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
   const postedAgo = job.posted_at
     ? formatDistanceToNow(new Date(job.posted_at), { addSuffix: true })
@@ -90,8 +87,25 @@ export function JobDetail({
     ? format(new Date(job.posted_at), "MMM d, yyyy")
     : null;
 
+  const saveButton =
+    onSave &&
+    (isSaved ? (
+      <Button
+        variant="ghost"
+        onClick={onSave}
+        className="h-11 text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:h-9"
+      >
+        <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
+        Remove
+      </Button>
+    ) : (
+      <Button variant="outline" className="h-11 md:h-9" onClick={onSave}>
+        Save job
+      </Button>
+    ));
+
   return (
-    <div className="mx-auto max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-4">
       {/* Back link (a phone has the back arrow in its top bar instead) */}
       <Link
         to="/jobs"
@@ -149,76 +163,33 @@ export function JobDetail({
         </div>
       </div>
 
-      {/* On a phone the stage and Apply sit in the bar pinned to the bottom. */}
-      {stage && !phone && <div className="flex items-center gap-2">{stage}</div>}
-
-      {/* Actions */}
-      <div className="flex flex-wrap gap-3">
-        {!phone && <ApplyButton job={job} fromEmail={fromEmail} />}
-        {/* Always a link to the original posting (for now this is the same as
-            Apply; once we capture a separate company-apply URL, Apply Now goes
-            to the employer and this stays pointed at the source listing). */}
-        {job.apply_url && !fromEmail && (
-          <Button variant="ghost" asChild>
-            <a href={job.apply_url} target="_blank" rel="noopener noreferrer">
-              View listing
-              <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
-            </a>
-          </Button>
-        )}
-        {onSave &&
-          (isSaved ? (
-            <Button
-              variant="outline"
-              onClick={onSave}
-              className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            >
-              <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
-              Remove
-            </Button>
-          ) : (
-            <Button variant="outline" onClick={onSave}>
-              Save Job
-            </Button>
-          ))}
-        {!phone && applyForMe?.(false)}
-        {applyWithClaude}
-        {/* The app's own AI writing: hidden while it's off (the app works
-            without it), never a button that fails (spec 039). */}
-        {onGenerateDocuments && aiOn && (
-          <Button variant="outline" onClick={onGenerateDocuments}>
-            Generate Documents
-          </Button>
-        )}
+      {/* The one Apply (a computer: here; a phone: the pinned bar below). */}
+      <div className="flex flex-wrap items-center gap-2">
+        {!phone && <ApplyChooser job={job} savedJob={savedJob} className="min-w-40" />}
+        {saveButton}
       </div>
 
-      <Separator />
+      {isSaved && status && (
+        <Part title="Status">
+          {!phone && stage && <div className="flex items-center gap-2">{stage}</div>}
+          {status}
+        </Part>
+      )}
+      {isSaved && files && <Part title="Files">{files}</Part>}
 
-      {aside}
-
-      {/* How well the resume covers this job's named skills */}
+      {/* How well your résumé covers this job's named skills. */}
       <MatchScore jobId={job.id} />
 
-      {/* Résumés and cover letters saved for this job — app-generated or written
-          by Claude through the MCP connector. */}
-      <JobDocuments jobListingId={job.id} company={job.company} besidePickers={isSaved} />
+      <Description text={job.description ? cleanDescription(job.description) : null} open={!isSaved} />
 
-      {/* Description */}
-      {job.description ? (
-        <Description text={cleanDescription(job.description)} />
-      ) : (
-        <p className="text-sm text-muted-foreground italic">
-          No description available. Visit the job posting for full details.
-        </p>
-      )}
+      {isSaved && more && <MoreSection>{more}</MoreSection>}
 
-      {/* Phone: the two things you came to do stay in reach, above the tab bar.
-          The page leaves room for this bar (JobDetailPage). */}
+      {/* Phone: the stage and Apply stay in reach, above the tab bar. The page
+          leaves room for this bar (JobDetailPage). */}
       {phone && (
         <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 border-t bg-background px-4 py-2">
           {stage}
-          <ApplyButton job={job} className="min-w-0 flex-1" fromEmail={fromEmail} showApplied={false} />
-          {applyForMe?.(true)}
+          <ApplyChooser job={job} savedJob={savedJob} className="min-w-0 flex-1" showApplied={false} />
         </div>
       )}
     </div>

@@ -188,7 +188,12 @@ export function isOpen(r: Pick<BugRow, "type" | "status">): boolean {
 /** The section a page belongs to, for the add form's first guess. */
 export function sectionForPath(pathname: string, search = ""): BugSection {
   if (pathname.startsWith("/email-updates")) return "email";
-  if (pathname.startsWith("/job-catcher") || pathname.startsWith("/autofill"))
+  if (
+    pathname.startsWith("/job-catcher") ||
+    pathname.startsWith("/autofill") ||
+    pathname.startsWith("/me/job-catcher") ||
+    pathname.startsWith("/me/profile")
+  )
     return "job_catcher";
   if (pathname.startsWith("/apply/")) return "apply";
   // Find's bots and Claude's searches (spec 049); the board search is the app.
@@ -198,7 +203,7 @@ export function sectionForPath(pathname: string, search = ""): BugSection {
     (pathname.startsWith("/search") && new URLSearchParams(search).get("tab") === "scout")
   )
     return "scout";
-  if (pathname.startsWith("/settings")) return "other";
+  if (pathname.startsWith("/settings") || pathname.startsWith("/me")) return "other";
   return "app";
 }
 

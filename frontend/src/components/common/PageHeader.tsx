@@ -1,0 +1,68 @@
+/**
+ * The top of every page (spec 049, page layout rule): the title (the nav
+ * label) with its ⓘ, one line saying what the page is for, and the page's one
+ * primary action on the right. On a phone the title is already in the top
+ * bar, so only the line shows here.
+ */
+import { useLocation } from "react-router-dom";
+import { InfoBubble } from "@/components/common/InfoBubble";
+import type { HelpKey } from "@/lib/help";
+
+export function PageHeader({
+  title,
+  purpose,
+  help,
+  action,
+}: {
+  title: string;
+  purpose: React.ReactNode;
+  help?: HelpKey;
+  action?: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="min-w-0 space-y-1">
+        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight max-md:sr-only">
+          {title} {help && <InfoBubble topic={help} />}
+        </h1>
+        <p className="text-sm text-muted-foreground">{purpose}</p>
+      </div>
+      {action && <div className="shrink-0">{action}</div>}
+    </div>
+  );
+}
+
+/** One of a page's (at most three) sections. */
+export function PageSection({
+  id,
+  title,
+  children,
+}: {
+  id?: string;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section id={id} aria-label={title} className="scroll-mt-16 space-y-3">
+      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      {children}
+    </section>
+  );
+}
+
+/** Everything past a page's three sections, folded (spec 049). A link to it
+ * (`#id`) opens it. */
+export function MoreSection({ id, children }: { id?: string; children: React.ReactNode }) {
+  const { hash } = useLocation();
+  return (
+    <details id={id} open={!!id && hash === `#${id}` ? true : undefined} className="group scroll-mt-16 rounded-xl border bg-card">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+        More
+        <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">
+          ›
+        </span>
+      </summary>
+      <div className="space-y-3 border-t p-4">{children}</div>
+    </details>
+  );
+}

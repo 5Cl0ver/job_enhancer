@@ -4,7 +4,7 @@ import { Login } from "@/routes/Login";
 import { AuthCallback } from "@/routes/AuthCallback";
 import OAuthConsent from "@/routes/OAuthConsent";
 import { FindPage } from "@/routes/FindPage";
-import { LegacyRedirect } from "@/routes/LegacyRedirect";
+import { LegacyMeRedirect, LegacyRedirect } from "@/routes/LegacyRedirect";
 import MePage from "@/routes/MePage";
 import ResumesPage from "@/routes/ResumesPage";
 import MyJobsPage from "@/routes/MyJobsPage";
@@ -14,7 +14,8 @@ import BotEditPage from "@/routes/BotEditPage";
 import BotRunPage from "@/routes/BotRunPage";
 import AnalyticsPage from "@/routes/AnalyticsPage";
 import AiApplyPage from "@/routes/AiApplyPage";
-import SettingsPage from "@/routes/SettingsPage";
+import { MeAccountPage, MeAiPage, MeEmailPage, MeLettersPage } from "@/routes/MeSectionPage";
+import FoldersPage from "@/routes/FoldersPage";
 import AutofillMemoryPage from "@/routes/AutofillMemoryPage";
 import AdminPage from "@/routes/AdminPage";
 import AdminBugsPage from "@/routes/AdminBugsPage";
@@ -101,6 +102,7 @@ export const router = createBrowserRouter([
           { path: "matches", element: <LegacyRedirect /> },
           // Saved + Tracker are one page now — same jobs, List/Board views.
           { path: "jobs", element: <MyJobsPage /> },
+          { path: "jobs/folders", element: <FoldersPage /> },
           { path: "jobs/:id", element: <JobDetailPage /> },
           { path: "apply/:runId", element: <ApplyRunPage /> },
           { path: "saved", element: <Navigate to="/jobs" replace /> },
@@ -114,12 +116,19 @@ export const router = createBrowserRouter([
           { path: "email-updates", element: <EmailUpdatesPage /> },
           { path: "analytics", element: <AnalyticsPage /> },
           { path: "ai-apply", element: <AiApplyPage /> },
-          { path: "autofill", element: <AutofillMemoryPage /> },
-          { path: "job-catcher", element: <JobCatcherPage /> },
-          { path: "settings", element: <SettingsPage /> },
-          // Me (spec 049): a list of its parts for now; résumé types live here.
+          // Me (spec 049 F): a short list; each part is its own short page.
           { path: "me", element: <MePage /> },
+          { path: "me/profile", element: <AutofillMemoryPage /> },
           { path: "me/resumes", element: <ResumesPage /> },
+          { path: "me/letters", element: <MeLettersPage /> },
+          { path: "me/ai", element: <MeAiPage /> },
+          { path: "me/email", element: <MeEmailPage /> },
+          { path: "me/job-catcher", element: <JobCatcherPage /> },
+          { path: "me/account", element: <MeAccountPage /> },
+          // Old addresses keep working: each lands on its part of Me.
+          { path: "settings", element: <LegacyMeRedirect /> },
+          { path: "autofill", element: <LegacyMeRedirect /> },
+          { path: "job-catcher", element: <LegacyMeRedirect /> },
           { path: "admin", element: <AdminPage /> },
           { path: "admin/bugs", element: <AdminBugsPage /> },
         ],

@@ -8,8 +8,8 @@ import { TaughtBoxesCard } from "@/components/autofill/TaughtBoxesCard";
 import { ResumeDetailsCard } from "@/components/autofill/ResumeDetailsCard";
 import { LanguagesCard } from "@/components/autofill/LanguagesCard";
 import { MoreAnswersCard } from "@/components/autofill/MoreAnswersCard";
-import { InfoBubble } from "@/components/common/InfoBubble";
 import { Input } from "@/components/ui/input";
+import { MeShell } from "@/routes/MeSectionPage";
 
 // A long page (spec 044): jump straight to a part of it.
 const PARTS = [
@@ -45,14 +45,11 @@ export default function AutofillMemoryPage() {
     document.getElementById(id)?.scrollIntoView?.({ behavior: "smooth", block: "start" });
 
   return (
-    <div className="container mx-auto flex max-w-2xl flex-col gap-3 md:gap-6 md:px-4 md:py-6">
-      <div className="space-y-1 max-md:hidden">
-        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">Autofill memory <InfoBubble topic="autofill" /></h1>
-        <p className="text-sm text-muted-foreground">
-          Everything Job Catcher fills applications with, and everything it learned while
-          you applied. Change or remove anything; your next application uses it.
-        </p>
-      </div>
+    <MeShell
+      title="Profile & answers"
+      help="autofill"
+      purpose="Everything Job Catcher fills applications with, and what it learned while you applied. Change anything; your next application uses it."
+    >
       <div className="space-y-2">
         <div className="relative">
           <Search
@@ -116,6 +113,6 @@ export default function AutofillMemoryPage() {
       <div id="taught" className="scroll-mt-16">
         <TaughtBoxesCard />
       </div>
-    </div>
+    </MeShell>
   );
 }

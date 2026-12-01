@@ -341,7 +341,7 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
         </p>
         <p>
           The newest is {jc.latest}. Takes 1 minute, and you stay signed in.{" "}
-          <Link className="underline" to="/job-catcher#update">
+          <Link className="underline" to="/me/job-catcher#update">
             How to update
           </Link>
         </p>
@@ -372,7 +372,7 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
       </p>
       <p>
         {old} Without it, Claude can't take photos of the pages or fill what Job Catcher knows.{" "}
-        <Link className="underline" to="/job-catcher">
+        <Link className="underline" to="/me/job-catcher">
           How to update
         </Link>
       </p>

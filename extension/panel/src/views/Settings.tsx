@@ -19,7 +19,7 @@ export function Settings({ onReport }: { onReport?: () => void }) {
 
   return (
     <div className="flex flex-col gap-3">
-      <SectionTitle>Settings</SectionTitle>
+      <SectionTitle>Me</SectionTitle>
 
       <Card className="flex flex-col gap-2">
         <Muted className="font-medium uppercase tracking-wide">Account</Muted>

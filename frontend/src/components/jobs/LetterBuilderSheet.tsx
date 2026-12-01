@@ -144,7 +144,7 @@ export function LetterBuilderSheet({
           <div className="space-y-3 py-6 text-center">
             <p className="text-sm">Add a hook and a story first. They're short pieces in your own words.</p>
             <Button asChild size="sm">
-              <Link to="/settings#cover-letters" onClick={onClose}>
+              <Link to="/me/letters" onClick={onClose}>
                 Add my stories
               </Link>
             </Button>

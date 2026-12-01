@@ -251,7 +251,7 @@ describe("Run log", () => {
   it("says which instructions a run used", () => {
     expect(instructionsLine(null)).toBeNull();
     expect(instructionsLine({ playbook: null, rubric: null })).toBe(
-      "Instructions: the originals",
+      "Rules: the originals",
     );
     expect(
       instructionsLine({ playbook: "2026-11-21T10:00:00+00:00", rubric: null }),

@@ -245,10 +245,10 @@ describe("the review after a Scout search", () => {
     await screen.findByRole("region", { name: "Pick what to keep" });
     await user.click(box(/Keep IT Administrator/));
     await user.click(screen.getByRole("combobox", { name: "Save into" }));
-    await user.click(await screen.findByRole("option", { name: "New collection…" }));
+    await user.click(await screen.findByRole("option", { name: "New folder…" }));
     const save = screen.getByRole("button", { name: "Save 1 to My Jobs" });
     expect(save).toBeDisabled();
-    await user.type(screen.getByRole("textbox", { name: "New collection name" }), "This week");
+    await user.type(screen.getByRole("textbox", { name: "New folder name" }), "This week");
     expect(save).toBeEnabled();
     await user.click(save);
     expect(post).toHaveBeenCalledWith(

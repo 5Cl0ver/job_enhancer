@@ -93,7 +93,7 @@ describe("navigation (contracts/navigation.md)", () => {
 
   it("page titles are the nav labels; Find's views are top level", () => {
     expect(pageFor("/find/history")?.label).toBe("Find");
-    expect(pageFor("/me/resumes")?.label).toBe("Résumés");
+    expect(pageFor("/me/resumes")?.label).toBe("Résumés, types & skills");
     expect(isTopLevel("/find/boards")).toBe(true);
     expect(isTopLevel("/jobs/1")).toBe(false);
     expect(subPageTitle("/bots/b1/edit")).toBe("Edit bot");

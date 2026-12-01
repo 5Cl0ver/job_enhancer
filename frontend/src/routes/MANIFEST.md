@@ -11,17 +11,17 @@ React Router **page components** (the app's screens), wired up in
 | `Login.tsx` | `/login` | Email/password + GitHub sign in/up | `lib/supabase` |
 | `AuthCallback.tsx` | `/auth/callback` | OAuth redirect landing → session → `/search` | `lib/supabase` |
 | `FindPage.tsx` | `/find`, `/find/results`, `/find/history`, `/find/boards`, `/find/claude` | Find (spec 049): Today on top, then Bots (your bots, "Claude searches for me", saved searches as bots), one Results list (filter by who found it), one History, Job boards (search bar + filters + results); Claude's Start / Rules | `components/find`, `components/scout`, `components/jobs`, `lib/find` |
-| `LegacyRedirect.tsx` | `/search…`, `/bots`, `/matches` | Old addresses → the right Find view, keeping query and `#section` (`lib/find` `newFindPath`) | `lib/find` |
-| `MePage.tsx`, `ResumesPage.tsx` | `/me`, `/me/resumes` | Me (spec 049): where each part about you lives (part F builds it out); Résumés: the résumé types editor, moved out of Claude Scout | `components/scout/ResumeTypes` |
+| `LegacyRedirect.tsx` | `/search…`, `/bots`, `/matches`; `/settings`, `/autofill`, `/job-catcher` | Old addresses → the right Find view (`lib/find` `newFindPath`) or the right part of Me (`lib/me` `newMePath`, spec 049 F), keeping query and `#section` | `lib/find`, `lib/me` |
+| `MePage.tsx`, `MeSectionPage.tsx`, `ResumesPage.tsx` | `/me`, `/me/profile`, `/me/resumes`, `/me/letters`, `/me/ai`, `/me/email`, `/me/job-catcher`, `/me/account` | Me (spec 049 F): a short list; each part its own short page (`MeShell`: back to Me, title + one line, ≤3 sections, More). Profile & answers is `AutofillMemoryPage`, Job Catcher is `JobCatcherPage`; Résumés, types & skills; Cover letters & stories; My AI; Email connection; Account (look, follow-up days, export, report, delete, sign out) | `lib/me`, `components/settings/*` |
 | `SavedPage.tsx` | `/saved` | Saved jobs + collections sidebar | `hooks/useSavedJobs`, `components/jobs` |
 | `TrackerPage.tsx` | `/tracker` | Kanban board wrapper | `components/tracker` |
 | `AnalyticsPage.tsx` | `/analytics` | Personal stats + chart | `hooks/useAnalytics`, `components/analytics` |
 | `AiApplyPage.tsx` | `/ai-apply` | AI resume/cover letter (final phase) | `hooks/useAI`, `components/ai` |
-| `SettingsPage.tsx` | `/settings` | Data export + account delete; a link to Sites to skip (Claude) | `hooks/useProfile`, `lib/api` |
+| `FoldersPage.tsx` | `/jobs/folders` | Folders (spec 049 F): each with its job count; New folder, Rename, Delete with Undo, Select jobs → My Jobs picking | `components/jobs/Folders`, `hooks/useFolders` |
 | `AdminPage.tsx` | `/admin` | Owner-only dashboard (role-guarded), with the way into Bugs & ideas and its new-bug count | `hooks/useAdmin`, `components/admin` |
 | `AdminBugsPage.tsx` | `/admin/bugs?id=` | Bugs & ideas (spec 032), owner only: the list, and the open report as a side panel (computer) or a sheet (phone) | `hooks/useBugReports`, `components/bugs` |
 | `Placeholder.tsx` | — | Dev stub for un-ported pages (none currently) | — |
-| `JobCatcherPage.tsx` | `/job-catcher` | Get Job Catcher: download, 6-step guide, version, what's new in the latest release (spec 034), how to update, connected computers (spec 019) | `hooks/useJobCatcher`, `components/jobcatcher` |
+| `JobCatcherPage.tsx` | `/me/job-catcher` | Get Job Catcher: download, 6-step guide, version, what's new in the latest release (spec 034), how to update, connected computers (spec 019) | `hooks/useJobCatcher`, `components/jobcatcher` |
 | `ConnectPage.tsx` | `/connect?code=` | Approve a Job Catcher with one press; needs the proof from the Job Catcher in this Chrome (spec 019) | `lib/jobCatcher`, `hooks/useJobCatcher` |
 | `ForgotPasswordPage.tsx` | `/forgot-password` | Email a reset link; always the same neutral message | `lib/supabase/client` |
 | `ResetPasswordPage.tsx` | `/reset-password` | Choose a new password (8+ characters, twice) | `lib/supabase/client`, `lib/recovery` |

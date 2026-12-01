@@ -504,7 +504,7 @@ function MissionForm({
       return setProblem(
         "Add a city or area: Scout looks for companies near it.",
       );
-    if (!whereReady(where)) return setProblem("Name the new collection.");
+    if (!whereReady(where)) return setProblem("Name the new folder.");
     setProblem(null);
     let collectionId = where.collectionId;
     if (where.newName !== null) {
@@ -528,7 +528,7 @@ function MissionForm({
           .catch(() => []);
         collectionId = byName(fresh)?.id ?? null;
         if (!collectionId)
-          return setProblem("Couldn't make that collection. Try another name.");
+          return setProblem("Couldn't make that folder. Try another name.");
       }
     }
     const data: MissionInput & { id?: string } = {
@@ -742,10 +742,10 @@ function MissionForm({
           onChange={setWhere}
           ownLabel={
             broad
-              ? "A collection named “Claude's picks”"
+              ? "A folder named “Claude's picks”"
               : track
-                ? `A collection named “${track.name}”`
-                : "A collection for this search"
+                ? `A folder named “${track.name}”`
+                : "A folder for this search"
           }
         />
       </Field>

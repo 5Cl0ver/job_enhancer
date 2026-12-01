@@ -20,6 +20,9 @@ class OnboardingOut(BaseModel):
     items: list[ChecklistItem]
     required_done: int
     required_total: int
+    # An AI used the connector lately (spec 049 F): the job page offers
+    # "Apply with my AI" only then. A Claude Project link alone isn't enough.
+    ai_connected: bool = False
 
 
 class OnboardingPatch(BaseModel):
