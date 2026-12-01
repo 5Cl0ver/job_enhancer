@@ -10,13 +10,13 @@
 // asked for. What's typed or pasted is kept per job, and a reply that comes
 // back after the job changed is never shown under the new one.
 import * as React from "react";
-import { Bot, CheckCircle2, ClipboardCopy, Download, ExternalLink, FileText, Mail, PenLine, RotateCw, Save, Sparkles, User } from "lucide-react";
+import { Bot, CheckCircle2, ClipboardCopy, Download, ExternalLink, FileText, Mail, PenLine, RotateCw, Save, Sparkles, User, Wand2 } from "lucide-react";
 import { Alert, Button, Card, Field, InfoBubble, Muted, SectionTitle, Segmented, Select, Textarea } from "@/ui";
 import { HELP } from "@/lib/help";
-import { copyText, hasClaudeTab, openClaude, openClaudeProject, pdfBlobUrl, send } from "@/lib/chrome";
+import { appUrl, copyText, hasClaudeTab, openClaude, openClaudeProject, pdfBlobUrl, send } from "@/lib/chrome";
 import { downloadFilename } from "@/lib/context";
 import { usePanel } from "@/lib/store";
-import { defaultEngine, enginesFor, letterProblems, type DocType, type Engine } from "@/lib/write";
+import { buildResumeUrl, defaultEngine, enginesFor, letterProblems, type DocType, type Engine } from "@/lib/write";
 
 type Note = { tone: "info" | "success" | "warning" | "error"; text: string };
 type Letter = { text: string; edited: boolean };
@@ -362,6 +362,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   }
 
   const what = docType === "resume" ? "résumé" : "cover letter";
+  const buildUrl = buildResumeUrl(appUrl(), jobId);
   const name = nameOf(job);
   const myText = mine?.text.trim() || "";
   return (
@@ -418,6 +419,14 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
             )}
             {aiWriting === false && <Muted>The free AI writer is paused for now.</Muted>}
           </>
+        )}
+        {docType === "resume" && buildUrl && (
+          // No AI: the app picks your own lines for this job (spec 047 B).
+          <Button variant="link" className="self-start" onClick={() => chrome.tabs.create({ url: buildUrl })}>
+            <Wand2 />
+            Build my résumé from my own lines
+            <ExternalLink />
+          </Button>
         )}
       </Card>
 

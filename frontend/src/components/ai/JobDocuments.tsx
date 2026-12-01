@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Sparkles,
   Pencil,
+  Wand2,
 } from "lucide-react";
 import { format } from "date-fns";
 import { Badge } from "@/components/ui/badge";
@@ -25,6 +26,8 @@ const LABEL: Record<string, string> = {
 
 /** Documents written by the connector carry this marker (see mcp_server.save_draft). */
 const CLAUDE_MODEL = "claude-connector";
+/** Built from the user's own résumé pieces (spec 047 B, "Build my résumé"). */
+const BUILDER_MODEL = "builder";
 
 function docText(doc: GeneratedDocument) {
   return doc.edited_content?.trim() || doc.content;
@@ -94,6 +97,11 @@ function DocumentRow({ doc, company }: { doc: GeneratedDocument; company?: strin
         {fromClaude && (
           <Badge variant="secondary" className="shrink-0 gap-1 text-[11px]">
             <Sparkles className="h-3 w-3" aria-hidden /> Claude
+          </Badge>
+        )}
+        {doc.model_used === BUILDER_MODEL && (
+          <Badge variant="secondary" className="shrink-0 gap-1 text-[11px]">
+            <Wand2 className="h-3 w-3" aria-hidden /> Built
           </Badge>
         )}
         <ChevronDown

@@ -54,3 +54,60 @@ class ResumePiecePatch(BaseModel):
     tags: list[str] | None = Field(default=None, max_length=50)
     default_on: bool | None = None
     move: Literal["up", "down"] | None = None
+
+
+# --------------------------------------------------------------------------- #
+# The résumé builder (spec 047 B)
+# --------------------------------------------------------------------------- #
+class BuildChoices(BaseModel):
+    """The user's choices in the builder's sheet, by piece ``text_hash``:
+    on/off for the pieces they changed, and the order of the ones they moved.
+    Empty = the builder picks."""
+
+    on: dict[str, bool] = Field(default_factory=dict, max_length=400)
+    order: list[str] = Field(default_factory=list, max_length=400)
+
+
+class BuildPick(BaseModel):
+    hash: str
+    kind: str
+    text: str
+    group: str
+    on: bool
+    choosable: bool
+    reason: str
+    skills: list[str]
+    user_set: bool
+
+
+class BuildGroup(BaseModel):
+    key: str
+    title: str
+
+
+class BuildScore(BaseModel):
+    score: int
+    matched: list[str]
+    missing: list[str]
+
+
+class BuildPreview(BaseModel):
+    markdown: str
+    # The PDF as it will be saved, base64 (one request per change).
+    pdf_base64: str
+    pages: int
+    before: BuildScore
+    after: BuildScore
+    groups: list[BuildGroup]
+    picks: list[BuildPick]
+    file_name: str
+    # Why it can't be approved yet, in plain words ("" = it can).
+    layout_problem: str
+    notes: list[str]
+
+
+class BuildApproved(BaseModel):
+    resume_id: uuid.UUID
+    document_id: uuid.UUID
+    filename: str
+    score: int
