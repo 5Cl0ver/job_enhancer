@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Loader2, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Loader2, Plus, RotateCcw } from "lucide-react";
 import { PdfViewer } from "@/components/common/PdfViewer";
+import { SkillCards } from "@/components/jobs/SkillCards";
 import { plainText } from "@/components/settings/ResumePiecesCard";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
@@ -8,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import {
   type BuildChoices,
   type BuildPick,
+  type BuildSkill,
   type BuildPreview,
   moved,
   pdfBlob,
@@ -41,6 +43,54 @@ export function MatchMeter({ before, after }: { before: number; after: number })
         />
       </div>
     </div>
+  );
+}
+
+/**
+ * Skills you said you have that this job asks for (spec 047 C): added to one
+ * of your skills rows. Tap one to leave it out of this résumé, or back in.
+ */
+function HaveSkills({
+  added,
+  leftOut,
+  busy,
+  onChange,
+}: {
+  added: BuildSkill[];
+  leftOut: BuildSkill[];
+  busy: boolean;
+  onChange: (skill: string, off: boolean) => void;
+}) {
+  if (!added.length && !leftOut.length) return null;
+  const chip = (s: BuildSkill, on: boolean) => (
+    <li key={s.skill}>
+      <button
+        type="button"
+        disabled={busy}
+        aria-pressed={on}
+        aria-label={on ? `Leave out ${s.label}` : `Add ${s.label}`}
+        className={cn(
+          "inline-flex h-8 items-center gap-1 rounded-full border px-3 text-xs pointer-coarse:h-10",
+          on ? "border-primary/40 bg-primary/10" : "text-muted-foreground line-through",
+        )}
+        onClick={() => onChange(s.skill, on)}
+      >
+        {on ? <Check className="h-3 w-3" aria-hidden /> : <Plus className="h-3 w-3" aria-hidden />}
+        {s.label}
+      </button>
+    </li>
+  );
+  return (
+    <section className="mb-4 space-y-1.5">
+      <h3 className="text-sm font-semibold">Skills you have</h3>
+      <p className="text-xs text-muted-foreground">
+        Added to your skills list because you said you have them. Tap one to leave it out of this résumé.
+      </p>
+      <ul className="flex flex-wrap gap-1.5">
+        {added.map((s) => chip(s, true))}
+        {leftOut.map((s) => chip(s, false))}
+      </ul>
+    </section>
   );
 }
 
@@ -200,7 +250,13 @@ export function ResumeBuilderSheet({
   );
   const blob = useMemo(() => (data ? pdfBlob(data.pdf_base64) : null), [data]);
   const waiting = choices !== settled || preview.isFetching;
-  const changed = Object.keys(choices.on).length > 0 || choices.order.length > 0;
+  const changed =
+    Object.keys(choices.on).length > 0 || choices.order.length > 0 || (choices.skills_off?.length ?? 0) > 0;
+  const skillOff = (skill: string, off: boolean) =>
+    setChoices((c) => {
+      const rest = (c.skills_off ?? []).filter((s) => s !== skill);
+      return { ...c, skills_off: off ? [...rest, skill] : rest };
+    });
 
   const toggle = (p: BuildPick) =>
     // From the latest choice, not the preview's: a second tap before the new
@@ -283,6 +339,13 @@ export function ResumeBuilderSheet({
               <div
                 className={cn("min-h-0 overflow-y-auto overscroll-contain md:pr-1", tab !== "pieces" && "max-md:hidden")}
               >
+                <SkillCards skills={data.ask ?? []} className="mb-4" />
+                <HaveSkills
+                  added={data.added ?? []}
+                  leftOut={data.left_out ?? []}
+                  busy={approve.isPending}
+                  onChange={skillOff}
+                />
                 <Pieces data={shown ?? data} busy={approve.isPending} onToggle={toggle} onMove={move} />
               </div>
               <div className={cn("relative flex min-h-0 flex-col", tab !== "preview" && "max-md:hidden")}>

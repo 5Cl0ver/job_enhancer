@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
-import { Download, Eye, Loader2, Mail, Pencil, Plus } from "lucide-react";
+import { Download, Eye, Loader2, Mail, Pencil, Plus, Wand2 } from "lucide-react";
+import { LetterBuilderSheet } from "@/components/jobs/LetterBuilderSheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { documentFile, pdfName, useFileViewer } from "@/components/common/FileViewer";
@@ -286,6 +287,7 @@ export function JobCoverLetterPicker({
   const letters = listed ?? [];
   const setLetter = useSetJobCoverLetter();
   const upload = useUploadJobCoverLetter();
+  const [building, setBuilding] = useState(false);
   const job = saved?.find((sj) => sj.job_listing_id === jobListingId);
   // Not a saved job (and no run to speak for it): nothing to show.
   if (!job && letter === undefined) return null;
@@ -350,15 +352,34 @@ export function JobCoverLetterPicker({
           savedJobId={job.id}
           replaces={!!chosen}
           beside={
-            <UploadFileButton
-              label="Upload a cover letter for this job"
-              busy={upload.isPending}
-              onFile={(file) => {
-                setLetter.reset();
-                upload.mutate({ savedJobId: job.id, file });
-              }}
-            />
+            <>
+              {/* Spec 047 C: from your own hooks and stories, no AI. */}
+              <Button
+                variant="outline"
+                size="sm"
+                className="h-9 gap-1.5 pointer-coarse:h-11"
+                onClick={() => setBuilding(true)}
+              >
+                <Wand2 className="h-3.5 w-3.5" aria-hidden /> Build my letter
+              </Button>
+              <UploadFileButton
+                label="Upload a cover letter for this job"
+                busy={upload.isPending}
+                onFile={(file) => {
+                  setLetter.reset();
+                  upload.mutate({ savedJobId: job.id, file });
+                }}
+              />
+            </>
           }
+        />
+      )}
+      {job && (
+        <LetterBuilderSheet
+          savedJobId={job.id}
+          open={building}
+          replaces={!!chosen}
+          onClose={() => setBuilding(false)}
         />
       )}
     </section>

@@ -12,6 +12,14 @@ export interface BuildChoices {
   on: Record<string, boolean>;
   /** The order of the pieces, by text_hash (empty = the builder's). */
   order: string[];
+  /** Skills you have that you don't want added to this résumé (spec 047 C). */
+  skills_off?: string[];
+}
+
+/** A skill as kept ("kubernetes") and as shown ("Kubernetes"). */
+export interface BuildSkill {
+  skill: string;
+  label: string;
 }
 
 export interface BuildPick {
@@ -48,6 +56,12 @@ export interface BuildPreview {
   /** Why it can't be approved yet ("" = it can). */
   layout_problem: string;
   notes: string[];
+  /** The posting's skills you haven't answered yet: quick cards (spec 047 C). */
+  ask?: BuildSkill[];
+  /** Skills you have, added to a skills row of this résumé. */
+  added?: BuildSkill[];
+  /** Skills you have that this job asks for, left out by you. */
+  left_out?: BuildSkill[];
 }
 
 export interface BuildApproved {

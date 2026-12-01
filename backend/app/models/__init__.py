@@ -45,6 +45,7 @@ from app.models.extension import (  # noqa: E402, F401
 )
 from app.models.generated_document import GeneratedDocument  # noqa: E402, F401
 from app.models.job_listing import JobListing  # noqa: E402, F401
+from app.models.letter_block import LetterBlock  # noqa: E402, F401
 from app.models.onboarding import UserOnboarding  # noqa: E402, F401
 from app.models.pipeline_stage import PipelineStage  # noqa: E402, F401
 from app.models.resume import Resume  # noqa: E402, F401
@@ -63,6 +64,7 @@ from app.models.scout import (  # noqa: E402, F401
     ScoutRunEvent,
     ScoutTitle,
 )
+from app.models.skill_inventory import SkillInventory  # noqa: E402, F401
 from app.models.skipped_site import SkippedSite  # noqa: E402, F401
 from app.models.taught_field import TaughtField  # noqa: E402, F401
 from app.models.usage import AppSetting, UsageCounter  # noqa: E402, F401
@@ -94,6 +96,8 @@ __all__ = [
     "SavedJob",
     "Resume",
     "ResumeBlock",
+    "LetterBlock",
+    "SkillInventory",
     "ResumeTrack",
     "GeneratedDocument",
     "SavedSearch",

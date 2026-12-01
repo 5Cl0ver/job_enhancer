@@ -66,6 +66,15 @@ class BuildChoices(BaseModel):
 
     on: dict[str, bool] = Field(default_factory=dict, max_length=400)
     order: list[str] = Field(default_factory=list, max_length=400)
+    # Skills you have that you don't want added to this résumé (spec 047 C).
+    skills_off: list[str] = Field(default_factory=list, max_length=100)
+
+
+class SkillOut(BaseModel):
+    """A skill as kept ("kubernetes") and as shown ("Kubernetes")."""
+
+    skill: str
+    label: str
 
 
 class BuildPick(BaseModel):
@@ -104,6 +113,12 @@ class BuildPreview(BaseModel):
     # Why it can't be approved yet, in plain words ("" = it can).
     layout_problem: str
     notes: list[str]
+    # Spec 047 C: the posting's skills you haven't answered yet (quick cards),
+    # the ones you have that were added to a skills row, and the ones you
+    # have but left out of this résumé.
+    ask: list[SkillOut] = Field(default_factory=list)
+    added: list[SkillOut] = Field(default_factory=list)
+    left_out: list[SkillOut] = Field(default_factory=list)
 
 
 class BuildApproved(BaseModel):

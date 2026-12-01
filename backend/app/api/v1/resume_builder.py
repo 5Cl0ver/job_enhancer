@@ -34,10 +34,12 @@ from app.schemas.resume_block import (
     BuildPick,
     BuildPreview,
     BuildScore,
+    SkillOut,
 )
 from app.services import apply_resume, master_profile
 from app.services import resume_blocks as blocks_svc
 from app.services import resume_builder as svc
+from app.services import skill_inventory as skills_svc
 from app.utils.rate_limit import rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -85,7 +87,10 @@ async def _build(
 ) -> tuple[SavedJob, JobListing, svc.Built]:
     sj, listing = await _job(db, user, saved_job_id)
     rows = await _pieces(db, user)
-    choices = svc.Choices(on=dict(data.on), order=list(data.order))
+    choices = svc.Choices(
+        on=dict(data.on), order=list(data.order), skills_off=list(data.skills_off)
+    )
+    have = skills_svc.have(await skills_svc.list_skills(db, user.id))
     try:
         # Drawing the pages to fit the budget takes a moment: off the loop.
         built = await run_in_threadpool(
@@ -94,6 +99,7 @@ async def _build(
             listing.description or "",
             title=listing.title or "",
             choices=choices,
+            have=have,
         )
     except svc.Invented as exc:
         logger.error("resume builder: no-invention check failed")
@@ -125,7 +131,13 @@ async def build_preview(
     _, listing, built = await _build(db, user, saved_job_id, data or BuildChoices())
     pdf = await run_in_threadpool(_pdf, built)
     person = await apply_resume.person_name(db, user)
+    posting = listing.description or ""
+    answered = [r.skill for r in await skills_svc.list_skills(db, user.id)]
+    ask = skills_svc.to_ask(built.before.missing, answered)
     return BuildPreview(
+        ask=[SkillOut(skill=k, label=skills_svc.label(k, posting)) for k in ask],
+        added=[SkillOut(skill=k, label=w) for k, w in built.added],
+        left_out=[SkillOut(skill=k, label=w) for k, w in built.left_out],
         markdown=built.markdown,
         pdf_base64=base64.b64encode(pdf).decode(),
         pages=built.pages,
