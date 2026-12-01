@@ -10,6 +10,7 @@
  * a server. What a command DOES lives in components/ask (the same hooks and
  * routes the buttons use).
  */
+import { isAppQuestion } from "@/lib/boostWords";
 import { FIND, boardsLink } from "@/lib/find";
 
 export interface AskJob {
@@ -56,7 +57,10 @@ export type Command =
   | { kind: "match"; job: AskJob }
   | { kind: "needs_me" }
   | { kind: "bots_report" }
-  | { kind: "show_applied" };
+  | { kind: "show_applied" }
+  /** An application question to draft an answer for (050 F); the job page
+   * you're on, if any, is the job it's for. */
+  | { kind: "draft_answer"; question: string; jobId?: string };
 
 export type Kind = Command["kind"];
 
@@ -189,6 +193,8 @@ export function commandKey(c: Command): string {
     case "write_letter":
     case "match":
       return `${c.kind}|${c.job.savedJobId}`;
+    case "draft_answer":
+      return `draft_answer|${norm(c.question)}`;
     default:
       return c.kind;
   }
@@ -219,6 +225,18 @@ export function phrase(c: Command): string {
       return "how did my bots do?";
     case "show_applied":
       return "show my applied jobs";
+    case "draft_answer":
+      return `draft an answer to ${c.question}`;
+  }
+}
+
+/** A chip's short words ("Draft an answer to this" for a draft). */
+function chipWords(c: Command): string {
+  switch (c.kind) {
+    case "draft_answer":
+      return "Draft an answer to this";
+    default:
+      return phrase(c);
   }
 }
 
@@ -240,7 +258,7 @@ export function chipParts(c: Command): { main: string; detail: string } {
       return { main: `${verb}${c.job.title}`, detail };
     }
     default:
-      return { main: phrase(c), detail: "" };
+      return { main: chipWords(c), detail: "" };
   }
 }
 
@@ -342,6 +360,18 @@ function parseFind(rest: string, data: AskData): Parsed {
   return { command: { kind: "find", title, place }, choices: [] };
 }
 
+/** Draft an answer to a question, for the job page you're on (if any). */
+function draftAnswer(question: string, data: AskData): Parsed {
+  const here = data.currentListingId
+    ? data.jobs.find((j) => j.listingId === data.currentListingId)
+    : undefined;
+  const q = question.slice(0, 500);
+  return {
+    command: here ? { kind: "draft_answer", question: q, jobId: here.savedJobId } : { kind: "draft_answer", question: q },
+    choices: [],
+  };
+}
+
 /** What the user meant, from their words. */
 export function parse(text: string, data: AskData): Parsed {
   const raw = text.trim().replace(/[?!.]+$/, "").trim();
@@ -378,11 +408,26 @@ export function parse(text: string, data: AskData): Parsed {
   if (n && !/^(run|start)( my)? (apply|application)/.test(t)) return resolveBot("run_bot", after(n), data);
   n = verbWords(/^(stop|pause|cancel|halt)( my)?\b/);
   if (n) return resolveBot("stop_bot", after(n), data);
+  n = verbWords(/^(draft|write)( me)?( an?)? answer( for| to)?\b/);
+  if (n) {
+    const question = text.trim().split(/\s+/).slice(n).join(" ").replace(/^[:\s]+/, "");
+    if (question) return draftAnswer(question, data);
+    return { message: "Type the question after it, e.g. draft an answer to why do you want to work here?", choices: [] };
+  }
   n = verbWords(/^(find|search( for)?|look for|get me|show me)\b/);
   if (n) return parseFind(after(n), data);
 
+  // An application question ("Why do you want to work here?"): draft an
+  // answer (050 F). Only once it's none of the commands above.
+  if (isAppQuestion(text)) return draftAnswer(text.trim(), data);
+
   const tries = suggest(raw, data, 4);
-  return { message: "Not sure what you mean. Try:", choices: tries.length ? tries : starters(data) };
+  // Maybe it's a question from an application: offered, never assumed.
+  const draft = draftAnswer(text.trim(), data).command!;
+  return {
+    message: "Not sure what you mean. Try:",
+    choices: [...(tries.length ? tries : starters(data)).slice(0, 5), draft],
+  };
 }
 
 // --------------------------------------------------------------- suggest --

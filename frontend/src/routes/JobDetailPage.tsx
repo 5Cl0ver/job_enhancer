@@ -12,6 +12,7 @@ import { JobResumeType } from "@/components/scout/JobResumeType";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { JobDocuments } from "@/components/ai/JobDocuments";
+import { JobDraftBox } from "@/components/answers/JobDraftBox";
 import { StagePicker } from "@/components/jobs/StagePicker";
 import { WhatYouSent } from "@/components/apply/WhatYouSent";
 import { ApplyLog } from "@/components/apply/ApplyLog";
@@ -125,6 +126,8 @@ export function JobDetailPage() {
                 {/* Résumés and letters saved for this job — built here or
                     written by your AI. */}
                 <JobDocuments jobListingId={job.id} company={job.company} besidePickers />
+                {/* An application question, drafted for this job (050 F). */}
+                <JobDraftBox savedJobId={savedJob.id} />
                 {/* The app's own AI writing: only while it's on (spec 039). */}
                 {aiOn && (
                   <Link

@@ -4,7 +4,7 @@
  * AI has nothing, the screen shows its usual rules-only content and nothing
  * else.
  */
-import { useMutation, useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { useSmartBoost } from "@/hooks/useSmartBoost";
 
@@ -16,6 +16,15 @@ export interface BoostTitle {
 export interface BoostTitles {
   available: boolean;
   titles: BoostTitle[];
+  /** Why none: "off", "nothing_read", "none_new" or "unavailable" (050 F). */
+  reason?: string | null;
+}
+
+export interface BoostLook {
+  available: boolean;
+  noted: number;
+  /** Why none (or not all): "off", "all_noted" or "unavailable". */
+  reason: string | null;
 }
 
 export interface BoostDraft {
@@ -81,6 +90,20 @@ export function useBoostReword() {
   return useMutation({
     mutationFn: (v: { savedJobId: string; pieceId: string }) =>
       api.post<BoostReword>("/v1/boost/reword", { job_id: v.savedJobId, piece_id: v.pieceId }),
+  });
+}
+
+/** A second look, now, at the results on screen (any run, Claude's too;
+ * 050 F). The lists refresh with the notes it added. */
+export function useBoostLook() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (findingIds: string[]) =>
+      api.post<BoostLook>("/v1/boost/look", { finding_ids: findingIds }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["scout-findings"] });
+      qc.invalidateQueries({ queryKey: ["notify-today"] });
+    },
   });
 }
 

@@ -10,7 +10,9 @@ that breaks a rule) gives nothing: the screen shows its rules-only result.
 2. ``second_look``: after a bot run, a short note and a nudge (-1..+1) on
    its top results. The nudge moves a result in the order only: the rule
    score shown never changes and nothing is dropped. Runs in the
-   background after the run ends, never holding it up.
+   background after the run ends, never holding it up; ``look_now`` runs
+   it on demand on the results on screen (any run, Claude's too, and one
+   the background look missed: a cap, a restart; 050 F).
 3. ``answer_draft``: a draft for a question the answer bank doesn't know.
    Never for self-ID, consent, legal facts, age or pay (the profile's own
    answer is reused when it has one).
@@ -25,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -61,6 +64,16 @@ logger = logging.getLogger(__name__)
 
 # Unavailable reasons (the screen shows nothing for any of them).
 OFF, PRIVATE, KNOWN, NONE = "off", "private", "known", "unavailable"
+# Title ideas (050 F): nothing read from the résumé (no titles, no skills);
+# every idea was a repeat or licensed work.
+NOTHING_READ, NONE_NEW = "nothing_read", "none_new"
+# A second look on demand (050 F): every one asked about already has a note
+# (or is a long shot, which never gets one).
+ALL_NOTED = "all_noted"
+# …and some are left for the next press (the per-press count or time).
+MORE = "more"
+LOOKS_PER_PRESS = 5
+LOOK_BUDGET_S = 25.0
 
 MAX_TITLE_IDEAS = 6
 MAX_LOOKS = 10
@@ -140,14 +153,22 @@ def keep_ideas(
     return out
 
 
-async def title_ideas(db: AsyncSession, user: User, track=None) -> list[Idea]:
-    """AI title ideas for the person (or one résumé type): [] when off or
-    nothing good came back."""
+@dataclass(frozen=True)
+class IdeasOut:
+    ideas: list[Idea]
+    # With none: why (OFF, NOTHING_READ, NONE_NEW or NONE), for the screen.
+    reason: str | None = None
+
+
+async def title_ideas(db: AsyncSession, user: User, track=None) -> IdeasOut:
+    """AI title ideas for the person (or one résumé type), or why there are
+    none: off, nothing read from the résumé, all repeats or licensed work,
+    or the AI gave nothing."""
     if not ai_boost.is_on(user):
-        return []
+        return IdeasOut([], OFF)
     about = await about_me.about_me(db, user.id, track)
     if not about.past_titles and not about.skills:
-        return []
+        return IdeasOut([], NOTHING_READ)
     rules = [s.title for s in bot_titles.suggest(about)]
     messages = [
         {
@@ -172,8 +193,9 @@ async def title_ideas(db: AsyncSession, user: User, track=None) -> list[Idea]:
     ]
     answer = await ai_boost.ask(user, "titles", messages, TitleIdeas)
     if answer is None:
-        return []
-    return keep_ideas(answer.titles, about, rules)
+        return IdeasOut([], NONE)
+    ideas = keep_ideas(answer.titles, about, rules)
+    return IdeasOut(ideas, None if ideas else NONE_NEW)
 
 
 # --------------------------------------------------------------------------- #
@@ -222,42 +244,142 @@ async def second_look(
             findings = await _look_findings(db, run)
             if not findings:
                 return 0
-            track = await _track(db, run)
-            about = await about_me.about_me(db, user.id, track)
-            summary = resume_summary(about)
-            texts = dict(
-                (
-                    await db.execute(
-                        select(ScoutCapture.url_key, ScoutCapture.description).where(
-                            ScoutCapture.run_id == run.id,
-                            ScoutCapture.url_key.in_([f.url_key for f in findings]),
-                        )
-                    )
-                ).all()
-            )
-            asks = [
-                (f.id, _look_messages(summary, f, texts.get(f.url_key)))
-                for f in findings
-            ]
-            await db.commit()  # nothing held open while the AI answers
-            for finding_id, messages in asks:
-                look = await ai_boost.ask(user, "look", messages, Look)
-                if look is None:
-                    break
-                # Only the note and the nudge: the score, the outcome and the
-                # rest stay exactly as the rules set them.
-                await db.execute(
-                    update(ScoutFinding)
-                    .where(ScoutFinding.id == finding_id)
-                    .values(ai_note=_clip(look.note, 300), ai_nudge=look.nudge)
-                    .execution_options(synchronize_session=False)
-                )
-                await db.commit()
-                done += 1
+            done, _ = await _note(db, user, findings)
     except Exception:  # noqa: BLE001 — a second look never breaks anything
         logger.warning("second look failed run=%s", run_id, exc_info=True)
     logger.info("second look run=%s notes=%d", run_id, done)
     return done
+
+
+async def _look_asks(
+    db: AsyncSession, user: User, findings: Sequence[ScoutFinding]
+) -> list[tuple[uuid.UUID, list[dict]]]:
+    """What to ask about each finding: the résumé its run read (each run's
+    own résumé type) and the posting the run captured."""
+    run_ids = {f.run_id for f in findings}
+    runs = {
+        r.id: r
+        for r in await db.scalars(select(ScoutRun).where(ScoutRun.id.in_(run_ids)))
+    }
+    texts = {
+        (rid, key): text
+        for rid, key, text in (
+            await db.execute(
+                select(
+                    ScoutCapture.run_id, ScoutCapture.url_key, ScoutCapture.description
+                ).where(
+                    ScoutCapture.run_id.in_(run_ids),
+                    ScoutCapture.url_key.in_([f.url_key for f in findings]),
+                )
+            )
+        ).all()
+    }
+    summaries: dict[uuid.UUID | None, str] = {}
+    asks = []
+    for f in findings:
+        run = runs.get(f.run_id)
+        track_id = run.track_id if run is not None else None
+        if track_id not in summaries:
+            track = await _track(db, run) if run is not None else None
+            summaries[track_id] = resume_summary(
+                await about_me.about_me(db, user.id, track)
+            )
+        posting = texts.get((f.run_id, f.url_key))
+        asks.append((f.id, _look_messages(summaries[track_id], f, posting)))
+    return asks
+
+
+async def _note(
+    db: AsyncSession,
+    user: User,
+    findings: Sequence[ScoutFinding],
+    budget_s: float | None = None,
+) -> tuple[int, str | None]:
+    """A note on each finding, top first. Stops at the first answer that
+    doesn't come (off, a cap, a failure: "failed") or, with a time budget,
+    once it's spent after at least one ("time"). Returns (notes added, why
+    it stopped early or None)."""
+    asks = await _look_asks(db, user, findings)
+    await db.commit()  # nothing held open while the AI answers
+    done = 0
+    start = time.monotonic()
+    for finding_id, messages in asks:
+        if done and budget_s is not None and time.monotonic() - start >= budget_s:
+            return done, "time"
+        look = await ai_boost.ask(user, "look", messages, Look)
+        if look is None:
+            return done, "failed"
+        # Only the note and the nudge: the score, the outcome and the rest
+        # stay exactly as the rules set them.
+        await db.execute(
+            update(ScoutFinding)
+            .where(ScoutFinding.id == finding_id)
+            .values(ai_note=_clip(look.note, 300), ai_nudge=look.nudge)
+            .execution_options(synchronize_session=False)
+        )
+        await db.commit()
+        done += 1
+    return done, None
+
+
+@dataclass(frozen=True)
+class LookOut:
+    available: bool
+    noted: int = 0
+    # Why none (or not all): OFF, ALL_NOTED, MORE (press again) or NONE (a
+    # cap or a failure).
+    reason: str | None = None
+
+
+async def look_now(
+    db: AsyncSession, user: User, finding_ids: Sequence[uuid.UUID]
+) -> LookOut:
+    """A second look on demand (050 F) at the results on screen: any run,
+    the bots' and Claude's alike, and a look the run's own one missed (a
+    cap, a restart). The person's own findings only, ≤10 a press, top
+    first, never a long shot; the same daily cap as the run's look. One
+    press asks about ≤5 and stops after ~25 s, saying there's more."""
+    if not ai_boost.is_on(user):
+        return LookOut(False, reason=OFF)
+    rows = list(
+        await db.scalars(
+            select(ScoutFinding)
+            .where(
+                ScoutFinding.user_id == user.id,
+                ScoutFinding.id.in_(list(finding_ids)[:50]),
+                ScoutFinding.outcome.in_((PICKED, BELOW_BAR)),
+                ScoutFinding.ai_note.is_(None),
+            )
+            .order_by(ScoutFinding.fit_score.desc(), ScoutFinding.created_at)
+        )
+    )
+    bars = dict(
+        (
+            await db.execute(
+                select(ScoutRun.id, ScoutRun.criteria).where(
+                    ScoutRun.id.in_({f.run_id for f in rows})
+                )
+            )
+        ).all()
+    )
+    findings = [
+        f
+        for f in rows
+        if (f.fit_score or 0)
+        >= max(1, int((bars.get(f.run_id) or {}).get("min_fit") or 6) - POSSIBLE_GAP)
+    ]
+    if not findings:
+        return LookOut(True, 0, ALL_NOTED)
+    done, stopped = await _note(
+        db, user, findings[:LOOKS_PER_PRESS], budget_s=LOOK_BUDGET_S
+    )
+    logger.info("second look on demand notes=%d stopped=%s", done, stopped)
+    if done == 0:
+        return LookOut(False, reason=NONE)
+    if stopped == "failed":
+        return LookOut(True, done, NONE)
+    more = stopped == "time" or len(findings) > LOOKS_PER_PRESS
+    return LookOut(True, done, MORE if more else None)
 
 
 async def _track(db: AsyncSession, run: ScoutRun):

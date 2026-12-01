@@ -12,6 +12,7 @@ import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { FindBots } from "@/components/find/FindBots";
+import { TitlesCard } from "@/components/bots/TitlesCard";
 import { SaveSearchButton } from "@/components/jobs/SaveSearchButton";
 import { SearchBar } from "@/components/jobs/SearchBar";
 import { SearchFilters } from "@/components/jobs/SearchFilters";
@@ -83,7 +84,13 @@ export function FindPage({ view }: { view: FindView }) {
         })}
       </nav>
 
-      {view === "bots" && <FindBots />}
+      {view === "bots" && (
+        <>
+          <FindBots />
+          {/* Titles from your résumé, one tap from a bot (050 F). */}
+          <TitlesCard />
+        </>
+      )}
       {view === "results" && <ScoutResults />}
       {view === "history" && <ScoutHistory />}
       {view === "boards" && <BoardSearch />}

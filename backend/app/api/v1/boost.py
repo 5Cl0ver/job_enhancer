@@ -3,8 +3,9 @@
 POST /v1/boost/titles, /answer, /reword: suggestions the person taps to
 accept. Each answers ``{available: false}`` (never an error) when the switch
 is off, the AI fails, a cap is hit or the answer breaks a rule; the screen
-then shows its rules-only result. The second look has no route: it runs by
-itself after a bot run (``smart_helpers.second_look``).
+then shows its rules-only result. The second look runs by itself after a bot
+run (``smart_helpers.second_look``); POST /v1/boost/look runs it on demand on
+the results on screen, any run (050 F).
 """
 
 import uuid
@@ -38,6 +39,24 @@ class TitleIdeaOut(BaseModel):
 class TitlesOut(BaseModel):
     available: bool
     titles: list[TitleIdeaOut] = Field(default_factory=list)
+    # Why none: "off", "nothing_read" (no titles or skills read from the
+    # résumé), "none_new" (all repeats or licensed work), "unavailable".
+    reason: str | None = None
+
+
+class LookIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    # The results on screen, top first (≤5 are looked at a press).
+    finding_ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+
+
+class LookOut(BaseModel):
+    available: bool
+    noted: int = 0
+    # Why none (or not all): "off", "all_noted", "more" (press again for
+    # the rest: ≤5 and ~25 s a press), "unavailable" (a cap or a failure).
+    reason: str | None = None
 
 
 class AnswerIn(BaseModel):
@@ -87,11 +106,25 @@ async def boost_titles(
         if data.resume_type_id
         else None
     )
-    ideas = await smart_helpers.title_ideas(db, user, track)
+    out = await smart_helpers.title_ideas(db, user, track)
     return TitlesOut(
-        available=bool(ideas),
-        titles=[TitleIdeaOut(title=i.title, why=i.why) for i in ideas],
+        available=bool(out.ideas),
+        titles=[TitleIdeaOut(title=i.title, why=i.why) for i in out.ideas],
+        reason=out.reason,
     )
+
+
+@router.post("/look", response_model=LookOut)
+@_limiter.limit("10/minute")
+async def boost_look(
+    request: Request,
+    data: LookIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> LookOut:
+    """A second look at the results on screen, now."""
+    out = await smart_helpers.look_now(db, user, data.finding_ids)
+    return LookOut(available=out.available, noted=out.noted, reason=out.reason)
 
 
 @router.post("/answer", response_model=AnswerOut)
