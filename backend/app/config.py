@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     adzuna_app_id: str = ""
     adzuna_app_key: str = ""
     jsearch_api_key: str = ""
+    # Brave Search API — OPTIONAL. Job bots' "Local companies" asks it for
+    # employers near the user's place; empty = that step is off (the bot still
+    # uses open map data and the user's own companies).
+    brave_search_api_key: str = ""
 
     # Email auto-status. Fernet key (url-safe base64, 32 bytes) used to encrypt
     # a user's mailbox app-password at rest before it's stored in the database.

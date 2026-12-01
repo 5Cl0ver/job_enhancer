@@ -5,7 +5,7 @@ yearly. Pure.
 
 from __future__ import annotations
 
-from app.models.bots import BOARDS, DEFAULT_SOURCES, FEEDS, SOURCE_ORDER
+from app.models.bots import BOARDS, DEFAULT_SOURCES, FEEDS, LOCAL, SOURCE_ORDER
 
 # Per site: (default, lowest, highest).
 LIMIT_RANGES = {
@@ -20,9 +20,12 @@ LIMIT_RANGES = {
 }
 # LinkedIn stays well under the others.
 LINKEDIN_RANGES = {"postings_per_day": (20, 0, 30), "pages_per_run": (2, 1, 3)}
+# Local companies' own sites are visited a few pages each: fewer per run.
+LOCAL_RANGES = {"companies_per_run": (10, 1, 25)}
 SITE_KEYS = {
     FEEDS: ("companies_per_run",),
     "apis": (),
+    LOCAL: ("companies_per_run",),
     **{
         site: (
             "postings_per_day",
@@ -45,6 +48,8 @@ MIN_FIT = 6
 def _range(site: str, key: str) -> tuple[int, int, int]:
     if site == "linkedin" and key in LINKEDIN_RANGES:
         return LINKEDIN_RANGES[key]
+    if site == LOCAL and key in LOCAL_RANGES:
+        return LOCAL_RANGES[key]
     return LIMIT_RANGES[key]
 
 

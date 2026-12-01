@@ -1,0 +1,14 @@
+{
+  "type": "search",
+  "query": {"original": "IT Support Specialist employers near Maplecrest, TX"},
+  "web": {
+    "type": "search",
+    "results": [
+      {"title": "Hollowbrook Systems | Managed IT in Maplecrest", "url": "https://hollowbrook.example/services", "description": "Managed IT services."},
+      {"title": "IT Support jobs in Maplecrest, TX - Indeed", "url": "https://www.indeed.com/q-it-support-l-maplecrest,-tx-jobs.html", "description": "Jobs."},
+      {"title": "Top 10 IT companies in Maplecrest", "url": "https://citylists.example/top-it", "description": "A list."},
+      {"title": "Jobs at Pebblestone Networks", "url": "https://jobs.lever.co/pebblestone", "description": "Open roles."},
+      {"title": "Hollowbrook Systems - About", "url": "https://hollowbrook.example/about", "description": "Again."}
+    ]
+  }
+}

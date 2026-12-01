@@ -61,6 +61,7 @@ async def test_create_list_edit_delete(client, track):
     assert bot["sources"] == {
         "feeds": True,
         "apis": True,
+        "local_companies": False,
         "indeed": False,
         "ziprecruiter": False,
         "linkedin": False,
@@ -315,5 +316,13 @@ async def test_no_work_when_no_bot_is_running(client):
 @pytest.mark.asyncio
 async def test_sources_list_names_the_order_and_credit(client):
     out = (await client.get("/v1/bots/sources")).json()
-    assert out["order"] == ["feeds", "apis", "indeed", "ziprecruiter", "linkedin"]
+    assert out["order"] == [
+        "feeds",
+        "apis",
+        "local_companies",
+        "indeed",
+        "ziprecruiter",
+        "linkedin",
+    ]
+    assert out["labels"]["local_companies"] == "Local companies"
     assert out["attribution"]["adzuna"] == "Jobs by Adzuna"

@@ -36,7 +36,10 @@ API = "api"
 TIMEOUT = 15.0
 # The most items one fetch returns (a big company's feed can list thousands).
 MAX_ITEMS = 500
-USER_AGENT = f"JobEnhancerBot/{api_version()} (job search for one person)"
+USER_AGENT = (
+    f"JobEnhancerBot/{api_version()} "
+    "(job search for one person; +https://github.com/5Cl0ver/job_enhancer)"
+)
 
 _TAG = re.compile(r"<[^>]+>")
 _BLOCK = re.compile(r"</?(?:p|div|br|li|ul|ol|h[1-6]|tr|section)\b[^>]*>", re.I)

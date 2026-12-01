@@ -1,0 +1,14 @@
+{
+  "version": 0.6,
+  "generator": "Overpass API (recorded shape, invented places)",
+  "osm3s": {"timestamp_osm_base": "2026-11-29T00:00:00Z"},
+  "elements": [
+    {"type": "node", "id": 1001, "tags": {"name": "Quillfeather Labs", "office": "it", "website": "https://www.quillfeather.example/"}},
+    {"type": "way", "id": 1002, "tags": {"name": "Lantern Loop Clinic", "amenity": "clinic", "contact:website": "lanternloop-clinic.example"}},
+    {"type": "node", "id": 1003, "tags": {"name": "Brambleworks Hardware", "shop": "hardware"}},
+    {"type": "node", "id": 1004, "tags": {"name": "Quillfeather Labs Annex", "office": "it", "website": "https://quillfeather.example/annex"}},
+    {"type": "node", "id": 1005, "tags": {"office": "company"}},
+    {"type": "relation", "id": 1006, "tags": {"name": "Copperkettle Insurance", "office": "insurance", "url": "https://copperkettle.example; https://other.example"}},
+    {"type": "node", "id": 1007, "tags": {"name": "Driftwood Staffing", "office": "employment_agency", "website": "https://www.indeed.com/cmp/driftwood"}}
+  ]
+}
