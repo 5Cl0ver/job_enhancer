@@ -1,46 +1,72 @@
 /**
- * Me (spec 049, US5): everything about you, in one place. For now a list of
- * where each part lives (spec 049 part F builds them into Me itself).
+ * Me (spec 049, US5): everything about you, in one place — a short list, each
+ * row its own short page (routes/MeSectionPage). The old Settings, Autofill
+ * memory and Job Catcher pages all live here now. Sign out at the bottom;
+ * Admin for the owner (a phone has no other way to it).
  */
 import { Link } from "react-router-dom";
-import { ChevronRight } from "lucide-react";
-import { RESUMES_PATH } from "@/lib/find";
+import { ChevronRight, LogOut } from "lucide-react";
+import { CountBadge } from "@/components/layout/PhoneNav";
+import { MoreSection, PageHeader } from "@/components/common/PageHeader";
+import { signOut } from "@/components/layout/nav";
+import { useAttention } from "@/hooks/useAttention";
+import { useProfile } from "@/hooks/useProfile";
+import { ME_SECTIONS } from "@/lib/me";
 
-const ME_LINKS: { to: string; name: string; sub: string }[] = [
-  { to: "/autofill", name: "Profile & answers", sub: "Name, place, pay, answers you taught" },
-  { to: RESUMES_PATH, name: "Résumés, types & skills", sub: "Your résumé types and the jobs each one looks for" },
-  { to: "/settings#resumes", name: "Résumé files & cover letters", sub: "Upload résumés, your letters and stories" },
-  { to: "/settings#claude", name: "My AI", sub: "Connect Claude or another AI" },
-  { to: "/settings#email", name: "Email connection", sub: "Read employer emails" },
-  { to: "/ai-apply", name: "AI Apply", sub: "Tailored résumé and letter for a job" },
-  { to: "/job-catcher", name: "Job Catcher", sub: "The browser helper that saves and fills" },
-  { to: "/analytics", name: "Analytics", sub: "How your search is going" },
-  { to: "/settings", name: "Account", sub: "Look, export, report a problem, delete" },
-];
+const ROW =
+  "flex min-h-14 items-center justify-between gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent active:bg-accent";
+
+function Row({ to, name, sub, extra }: { to: string; name: string; sub: string; extra?: React.ReactNode }) {
+  return (
+    <li>
+      <Link to={to} className={ROW}>
+        <span className="min-w-0">
+          <span className="block font-semibold">{name}</span>
+          <span className="block text-sm text-muted-foreground">{sub}</span>
+        </span>
+        <span className="flex shrink-0 items-center gap-2">
+          {extra}
+          <ChevronRight className="h-5 w-5 text-muted-foreground" aria-hidden />
+        </span>
+      </Link>
+    </li>
+  );
+}
 
 export default function MePage() {
+  const { data: profile } = useProfile();
+  const { data: attention } = useAttention();
+  const isAdmin = profile?.role === "admin";
+
   return (
     <div className="container mx-auto max-w-2xl space-y-5 md:px-4 md:py-6">
-      <div className="max-md:hidden">
-        <h1 className="text-2xl font-bold tracking-tight">Me</h1>
-        <p className="text-sm text-muted-foreground">Everything about you, in one place.</p>
-      </div>
-      <ul className="space-y-2">
-        {ME_LINKS.map((item) => (
-          <li key={item.name}>
-            <Link
-              to={item.to}
-              className="flex min-h-14 items-center justify-between gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-accent"
-            >
-              <span className="min-w-0">
-                <span className="block font-semibold">{item.name}</span>
-                <span className="block text-sm text-muted-foreground">{item.sub}</span>
-              </span>
-              <ChevronRight className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-            </Link>
-          </li>
+      <PageHeader title="Me" purpose="Everything about you, in one place." />
+      <ul className="space-y-2" aria-label="Me">
+        {ME_SECTIONS.map((s) => (
+          <Row key={s.id} to={s.to} name={s.name} sub={s.sub} />
         ))}
+        {isAdmin && (
+          <Row
+            to="/admin"
+            name="Admin"
+            sub="Health, people, bugs and ideas"
+            extra={<CountBadge count={attention?.bugs_new ?? 0} />}
+          />
+        )}
       </ul>
+      <MoreSection>
+        <ul className="space-y-2">
+          <Row to="/analytics" name="Analytics" sub="How your search is going" />
+          <Row to="/ai-apply" name="Tailored résumé and letter" sub="A résumé and letter written for one job" />
+        </ul>
+      </MoreSection>
+      <button
+        type="button"
+        onClick={signOut}
+        className="flex min-h-12 w-full items-center gap-3 rounded-xl px-4 text-base font-medium text-muted-foreground hover:bg-accent active:bg-accent"
+      >
+        <LogOut className="h-5 w-5" aria-hidden /> Sign out
+      </button>
     </div>
   );
 }

@@ -8,6 +8,7 @@ import { CountBadge, TabBar, TopBar } from "@/components/layout/PhoneNav";
 import { SIDEBAR, allowed, areaFor, signOut } from "@/components/layout/nav";
 import { FIND } from "@/lib/find";
 import { useAttention } from "@/hooks/useAttention";
+import { useToday } from "@/hooks/useBots";
 import { useProfile } from "@/hooks/useProfile";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { AddBugButton } from "@/components/bugs/AddBugSheet";
@@ -37,8 +38,10 @@ function Frame() {
   const phone = useIsPhone();
   const area = areaFor(useLocation().pathname);
   const emailCount = attention?.email_review ?? 0;
-  // Good fits from Claude Scout waiting to be ticked and saved (on Find Jobs).
-  const scoutCount = attention?.scout_review ?? 0;
+  // New finds on Find: the bots' new results and Claude's picks waiting to
+  // be ticked and saved.
+  const { data: today } = useToday();
+  const scoutCount = (attention?.scout_review ?? 0) + (today?.counts.new ?? 0);
   // New bugs in Bugs & ideas, on Admin (the owner's only; spec 032).
   const bugsCount = isAdmin ? (attention?.bugs_new ?? 0) : 0;
 

@@ -29,7 +29,7 @@ export function JobCatcherStep({ onNext }: { onNext: () => void }) {
         <ShareJobCatcherCard />
       ) : (
         <Button asChild size="lg" className="gap-2 self-start">
-          <a href="/job-catcher" target="_blank" rel="noopener">
+          <a href="/me/job-catcher" target="_blank" rel="noopener">
             Get Job Catcher <ExternalLink className="h-4 w-4" aria-hidden />
           </a>
         </Button>

@@ -101,7 +101,7 @@ export default function ResetPasswordPage({ retryMs = RETRY_MS }: { retryMs?: nu
             <div className="space-y-3" role="status">
               <p className="text-sm">{done === "all" ? DISCONNECTED : NOT_DISCONNECTED}</p>
               {done === "password-only" && (
-                <Button variant="outline" className="w-full" onClick={() => navigate("/job-catcher")}>
+                <Button variant="outline" className="w-full" onClick={() => navigate("/me/job-catcher")}>
                   Open Connected computers
                 </Button>
               )}

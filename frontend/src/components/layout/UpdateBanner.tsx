@@ -39,7 +39,7 @@ export function UpdateBanner() {
   const { pathname } = useLocation();
   const [hidden, setHidden] = useState(false);
   const behind = outdatedJobCatcher(installs, release?.version, Date.now(), here);
-  if (!behind || hidden || hiddenFor(behind.latest) || pathname.startsWith("/job-catcher")) return null;
+  if (!behind || hidden || hiddenFor(behind.latest) || pathname.startsWith("/me/job-catcher")) return null;
   const where = behind.where ? `on ${behind.where}` : "on your computer";
   return (
     <div
@@ -52,7 +52,7 @@ export function UpdateBanner() {
         Job Catcher {where} is out of date ({behind.version} → {behind.latest}). Update it so the latest fixes work.
       </span>
       <span className="flex shrink-0 items-center gap-3">
-        <Link to="/job-catcher#update" className="font-medium text-primary underline underline-offset-2">
+        <Link to="/me/job-catcher#update" className="font-medium text-primary underline underline-offset-2">
           How to update
         </Link>
         <button

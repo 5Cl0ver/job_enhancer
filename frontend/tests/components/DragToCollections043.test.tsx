@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -79,8 +79,11 @@ function wrap(ui: React.ReactNode) {
 const dt = () => ({ setData: vi.fn(), effectAllowed: "", dropEffect: "" });
 const card = (title: string) =>
   screen.getByText(title).closest("[draggable='true']") as HTMLElement;
+// In the folders list (a card names its folder too, spec 049 F).
 const folder = (name: string) =>
-  screen.getByText(name, { selector: "span.truncate" }).closest("div[class*='group']") as HTMLElement;
+  within(screen.getByRole("complementary"))
+    .getByText(name, { selector: "span.truncate" })
+    .closest("div[class*='group']") as HTMLElement;
 
 beforeEach(() => {
   get.mockReset();
@@ -139,7 +142,7 @@ describe("Drag jobs into collections (043)", () => {
     const own = folder("Saved");
     expect(own).not.toHaveAttribute("data-drop-target");
     fireEvent.drop(own, { dataTransfer: dt() });
-    expect(screen.getByRole("button", { name: "All saved jobs" })).not.toHaveAttribute("data-drop-target");
+    expect(screen.getByRole("button", { name: "All jobs" })).not.toHaveAttribute("data-drop-target");
     expect(patch).not.toHaveBeenCalled();
 
     fireEvent.dragEnd(from);
@@ -195,7 +198,7 @@ describe("Drag jobs into collections (043)", () => {
 
   it("Move to on the job moves it only on Move (phones, keyboards)", async () => {
     wrap(<WhereFrom savedJob={JOBS[0] as unknown as SavedJob} />);
-    const select = await screen.findByRole("combobox", { name: "Move to collection" });
+    const select = await screen.findByRole("combobox", { name: "Move to folder" });
     // The job's own collection isn't offered.
     expect(screen.queryByRole("option", { name: "Saved" })).not.toBeInTheDocument();
     const move = screen.getByRole("button", { name: "Move" });
@@ -219,6 +222,6 @@ describe("Drag jobs into collections (043)", () => {
     });
     wrap(<WhereFrom savedJob={JOBS[0] as unknown as SavedJob} />);
     expect(await screen.findByText("Saved", { selector: "span" })).toBeInTheDocument();
-    expect(screen.queryByRole("combobox", { name: "Move to collection" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Move to folder" })).not.toBeInTheDocument();
   });
 });

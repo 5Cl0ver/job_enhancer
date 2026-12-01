@@ -86,13 +86,13 @@ export function FolderSelect({
             </SelectItem>
           ))}
           <SelectSeparator />
-          <SelectItem value={NEW}>New collection…</SelectItem>
+          <SelectItem value={NEW}>New folder…</SelectItem>
         </SelectContent>
       </Select>
       {value.newName !== null && (
         <Input
           autoFocus
-          aria-label="New collection name"
+          aria-label="New folder name"
           placeholder="Name it"
           maxLength={100}
           value={value.newName}

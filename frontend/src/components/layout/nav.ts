@@ -4,22 +4,26 @@ import {
   Brain,
   Briefcase,
   FileText,
+  Mail,
   MailCheck,
+  PenLine,
   Puzzle,
   Search,
   Settings,
   Shield,
+  Sparkles,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import type { HelpKey } from "@/lib/help";
-import { FIND, RESUMES_PATH } from "@/lib/find";
+import { FIND } from "@/lib/find";
+import { ME } from "@/lib/me";
 
 export type NavItem = {
   to: string;
   label: string;
-  /** A shorter name for the phone's tab bar. */
+  /** A shorter name for the phone's tab bar and top bar. */
   short?: string;
   icon: LucideIcon;
   adminOnly?: boolean;
@@ -28,6 +32,9 @@ export type NavItem = {
   /** Other top-level addresses that are views of this page (Find's tabs):
    * no back arrow there. */
   views?: string[];
+  /** A page one level down from an area (Me's parts): its name in the
+   * phone's top bar, with a way back up to this address. */
+  up?: string;
 };
 
 /**
@@ -36,7 +43,7 @@ export type NavItem = {
  * Page titles are these labels.
  */
 export const SIDEBAR: NavItem[] = [
-  { to: "/jobs", label: "Today & My Jobs", short: "My Jobs", icon: Briefcase },
+  { to: "/jobs", label: "Today & My Jobs", short: "Today", icon: Briefcase },
   {
     to: FIND.bots,
     label: "Find",
@@ -44,38 +51,38 @@ export const SIDEBAR: NavItem[] = [
     views: [FIND.results, FIND.history, FIND.boards, FIND.claude],
   },
   { to: "/email-updates", label: "Inbox", icon: MailCheck, help: "emailUpdates" },
-  { to: "/me", label: "Me", icon: UserRound },
-  { to: "/admin", label: "Admin", icon: Shield, adminOnly: true },
+  { to: ME.home, label: "Me", icon: UserRound },
+  // On a phone it opens from Me (the owner's only), with a way back there.
+  { to: "/admin", label: "Admin", icon: Shield, adminOnly: true, up: ME.home },
 ];
 
-/** Everything about the user, opened from Me (until Me is built out, these
- * are their own pages). */
+/** Me's parts (spec 049 F), each a short page under Me. */
 export const ME_PAGES: NavItem[] = [
-  { to: "/autofill", label: "Autofill memory", short: "Memory", icon: Brain, help: "autofill" },
-  { to: RESUMES_PATH, label: "Résumés", icon: FileText },
-  { to: "/job-catcher", label: "Job Catcher", icon: Puzzle, help: "jobCatcher" },
-  { to: "/ai-apply", label: "AI Apply", icon: Bot, help: "aiApply" },
-  { to: "/analytics", label: "Analytics", icon: BarChart3, help: "analytics" },
-  { to: "/settings", label: "Settings", icon: Settings },
+  { to: ME.profile, label: "Profile & answers", icon: Brain, help: "autofill", up: ME.home },
+  { to: ME.resumes, label: "Résumés, types & skills", icon: FileText, up: ME.home },
+  { to: ME.letters, label: "Cover letters & stories", icon: PenLine, up: ME.home },
+  { to: ME.ai, label: "My AI", icon: Sparkles, help: "settingsClaude", up: ME.home },
+  { to: ME.email, label: "Email connection", icon: Mail, help: "settingsEmail", up: ME.home },
+  { to: ME.jobCatcher, label: "Job Catcher", icon: Puzzle, help: "jobCatcher", up: ME.home },
+  { to: ME.account, label: "Account", icon: Settings, up: ME.home },
+  {
+    to: "/ai-apply",
+    label: "Tailored résumé and letter",
+    icon: Bot,
+    help: "aiApply",
+    up: ME.resumes,
+  },
+  { to: "/analytics", label: "Analytics", icon: BarChart3, help: "analytics", up: ME.home },
 ];
 
-const ADMIN = SIDEBAR.filter((item) => item.adminOnly);
+/** Every page: the areas, then Me's parts. */
+export const NAV: NavItem[] = [...SIDEBAR, ...ME_PAGES];
 
-/** Every page: the areas, then the pages under Me, then Admin. */
-export const NAV: NavItem[] = [
-  ...SIDEBAR.filter((item) => !item.adminOnly),
-  ...ME_PAGES,
-  ...ADMIN,
-];
-
-// The phone's bottom bar holds the three things done on a phone (check your
-// jobs, check your email updates, find jobs) plus More for everything else.
-// Spec 049 part F brings the phone's own five areas; until then, the same
-// slots with the new names.
-const TAB_ORDER = ["/jobs", "/email-updates", FIND.bots];
-
-export const TABS = TAB_ORDER.map((to) => NAV.find((item) => item.to === to)!);
-export const MORE = NAV.filter((item) => !TAB_ORDER.includes(item.to));
+/** The phone's bottom bar (spec 049 F): Today · Find · Ask · Inbox · Me. Ask
+ * isn't a page (it slides up the Ask sheet): it sits between Find and Inbox. */
+export const TABS: NavItem[] = ["/jobs", FIND.bots, "/email-updates", ME.home].map(
+  (to) => SIDEBAR.find((item) => item.to === to)!,
+);
 
 /** The pages this user can open. */
 export function allowed(items: NavItem[], isAdmin: boolean): NavItem[] {
@@ -102,15 +109,18 @@ export function pageFor(pathname: string): NavItem | undefined {
 export function areaFor(pathname: string): string | undefined {
   const page = pageFor(pathname);
   if (!page) return undefined;
-  if (ME_PAGES.includes(page)) return "/me";
-  return page.to;
+  if (SIDEBAR.includes(page)) return page.to;
+  return ME.home;
 }
+
+const trim = (pathname: string) => pathname.replace(/\/$/, "") || "/";
 
 /** A top-level page or one of its views: no way back to show. */
 export function isTopLevel(pathname: string): boolean {
   const page = pageFor(pathname);
-  const path = pathname.replace(/\/$/, "") || "/";
-  return !!page && (path === page.to || !!page.views?.includes(path));
+  const path = trim(pathname);
+  if (!page || page.up) return false;
+  return path === page.to || !!page.views?.includes(path);
 }
 
 /** Pages one level down that have their own name in the phone's top bar
@@ -120,11 +130,24 @@ const SUBPAGES: [RegExp, string][] = [
   [/^\/bots\/new$/, "New bot"],
   [/^\/bots\/[^/]+\/edit$/, "Edit bot"],
   [/^\/bots\/runs\/[^/]+$/, "Bot run"],
+  [/^\/jobs\/folders$/, "Folders"],
 ];
 
 export function subPageTitle(pathname: string): string | undefined {
-  const path = pathname.replace(/\/$/, "");
-  return SUBPAGES.find(([re]) => re.test(path))?.[1];
+  const path = trim(pathname);
+  const named = SUBPAGES.find(([re]) => re.test(path))?.[1];
+  if (named) return named;
+  // A part of Me (or Admin on a phone): its own name.
+  const page = pageFor(path);
+  return page?.up && path === page.to ? page.label : undefined;
+}
+
+/** Where the phone's Back goes when there is no page to go back to: a part
+ * of Me goes up to Me, anything inside a page goes to that page. */
+export function upFor(pathname: string): string | undefined {
+  const page = pageFor(pathname);
+  if (!page) return undefined;
+  return page.up && trim(pathname) === page.to ? page.up : page.to;
 }
 
 export async function signOut() {

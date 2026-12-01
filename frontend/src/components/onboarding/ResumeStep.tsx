@@ -159,7 +159,7 @@ function Review({ resumeId, fresh, onDone }: { resumeId: string; fresh: boolean;
           <>
             We found {jobs} {jobs === 1 ? "job" : "jobs"} and {schools} {schools === 1 ? "school" : "schools"} on your
             résumé. Job Catcher fills job applications with them.{" "}
-            <Link to="/autofill" className="font-medium text-primary underline underline-offset-2">
+            <Link to="/me/profile" className="font-medium text-primary underline underline-offset-2">
               Check them
             </Link>
           </>

@@ -347,7 +347,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
         <SectionTitle>Your jobs didn't load</SectionTitle>
-        <Muted>Open My jobs and press Retry, then come back here.</Muted>
+        <Muted>Open My Jobs and press Retry, then come back here.</Muted>
       </div>
     );
   }

@@ -177,7 +177,7 @@ describe("My Jobs list (computer)", () => {
     await userEvent.click(await within(dialog).findByRole("link", { name: /In IT Admin/ }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     // And it doesn't come back by itself.
-    await userEvent.click(screen.getByRole("button", { name: /All saved jobs/ }));
+    await userEvent.click(screen.getByRole("button", { name: /All jobs/ }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 

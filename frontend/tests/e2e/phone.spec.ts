@@ -11,7 +11,9 @@ const PAGES = [
   "/search?tab=scout",
   "/search?tab=scout&view=history",
   "/matches",
-  "/settings",
+  "/me",
+  "/me/account",
+  "/jobs/folders",
 ];
 
 test.describe("Phone layout", () => {
@@ -20,30 +22,22 @@ test.describe("Phone layout", () => {
     await signIn(page);
   });
 
-  test("opens on My Jobs with a five-slot bottom bar", async ({ page }) => {
+  test("opens on Today with a five-slot bottom bar (spec 049 F)", async ({ page }) => {
     await expect(page).toHaveURL(/\/jobs/);
     const bar = page.getByRole("navigation", { name: "Main" });
-    await expect(bar.locator("a, button")).toHaveText(["My Jobs", /Inbox/, "Find", "Ask", "More"]);
+    await expect(bar.locator("a, button")).toHaveText([/Today/, /Find/, /Ask/, /Inbox/, /Me/]);
   });
 
   test("Email updates is one tap from anywhere", async ({ page }) => {
-    await page.goto("/settings");
+    await page.goto("/me/account");
     await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Inbox/ }).click();
     await expect(page).toHaveURL(/\/email-updates/);
   });
 
-  test("More holds the other pages and Sign out", async ({ page }) => {
-    await page.getByRole("button", { name: "More", exact: true }).click();
-    const sheet = page.getByRole("dialog");
-    await expect(sheet.getByRole("link", { name: "Settings" })).toBeVisible();
-    await expect(sheet.getByRole("button", { name: "Sign out" })).toBeVisible();
-    // Once it has slid up, the sheet sits at the bottom of the screen, inside it.
-    await expect
-      .poll(async () => {
-        const box = (await sheet.boundingBox())!;
-        return Math.round(box.y + box.height);
-      })
-      .toBeLessThanOrEqual(845);
+  test("Me holds everything about you and Sign out", async ({ page }) => {
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: /Me/ }).click();
+    await expect(page.getByRole("link", { name: /Account/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
   });
 
   test("no page scrolls sideways", async ({ page }) => {
@@ -67,7 +61,7 @@ test.describe("Phone layout", () => {
   });
 
   test("buttons in the page are big enough for a thumb", async ({ page }) => {
-    for (const path of ["/jobs", "/email-updates", "/search", "/search?tab=scout", "/settings"]) {
+    for (const path of ["/jobs", "/email-updates", "/search", "/search?tab=scout", "/me/account"]) {
       await page.goto(path);
       await page.waitForLoadState("networkidle");
       const small = await page.evaluate(() =>

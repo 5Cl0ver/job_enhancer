@@ -163,7 +163,7 @@ test("anyone signed in reports a problem (spec 044), with no picture", async () 
   await panel.waitForTimeout(500);
 
   // From Settings: it opens under This page, about this page.
-  await panel.getByRole("navigation", { name: "Job Catcher" }).getByRole("button", { name: "Settings" }).click();
+  await panel.getByRole("navigation", { name: "Job Catcher" }).getByRole("button", { name: "Me", exact: true }).click();
   await panel.getByRole("button", { name: "Report a problem" }).click();
   const form = panel.getByRole("form", { name: "Report a problem" });
   await expect(form).toBeVisible();

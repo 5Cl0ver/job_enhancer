@@ -17,7 +17,7 @@ from urllib.parse import (
 
 from fastapi import HTTPException
 from rapidfuzz import fuzz
-from sqlalchemy import String, cast, func, select
+from sqlalchemy import String, cast, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload, with_expression
@@ -1437,6 +1437,29 @@ async def update_saved_job(
 
     await db.flush()
     return sj
+
+
+async def move_saved_jobs(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    saved_job_ids: Sequence[uuid.UUID],
+    collection_id: uuid.UUID | None,
+) -> int:
+    """Move many of the user's saved jobs into one folder (spec 049 F), in one
+    statement. Only the user's own jobs move (others' ids are ignored) and only
+    into one of their own folders (404 otherwise). Returns how many moved."""
+    if collection_id is not None:
+        from app.services.collections import get_collection
+
+        await get_collection(db, collection_id, user_id)
+    result = await db.execute(
+        update(SavedJob)
+        .where(SavedJob.user_id == user_id, SavedJob.id.in_(set(saved_job_ids)))
+        .values(collection_id=collection_id)
+        .execution_options(synchronize_session=False)
+    )
+    await db.flush()
+    return result.rowcount or 0
 
 
 async def delete_saved_job(

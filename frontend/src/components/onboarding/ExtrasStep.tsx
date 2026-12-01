@@ -11,14 +11,14 @@ const EXTRAS = [
     icon: MailCheck,
     title: "Email updates",
     text: "If job emails (interviews, rejections) come to one inbox, Job Enhancer can move your jobs along for you. Needs an app password; we show you how.",
-    to: "/settings#email",
+    to: "/me/email",
   },
   {
     key: "claude",
     icon: Bot,
     title: "Claude",
-    text: "Have a Claude account? Connect it and Claude can search job sites for you (Claude Scout) and save what it finds. Not needed for anything else.",
-    to: "/settings#claude",
+    text: "Have a Claude account? Connect it and Claude can search job sites for you and save what it finds. Not needed for anything else.",
+    to: "/me/ai",
   },
 ] as const;
 

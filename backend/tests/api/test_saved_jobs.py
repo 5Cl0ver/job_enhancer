@@ -404,6 +404,70 @@ async def test_move_to_collection_only_into_own(
 
 
 @pytest.mark.asyncio
+async def test_bulk_move_into_folder(client: AsyncClient, db_session: AsyncSession):
+    """Select → Move to… (spec 049 F): many jobs into one folder in one call;
+    another user's jobs never move and another user's folder is a 404; null
+    takes them out of every folder."""
+    from app.models.collection import Collection
+    from app.models.saved_job import SavedJob
+    from tests.api.test_scout_tracks import _other_user
+
+    ids = []
+    for n in range(3):
+        r = await client.post(
+            "/v1/saved-jobs/manual",
+            json={
+                "url": f"https://careers.northwind.example/jobs/{n}",
+                "title": f"Field Technician {n}",
+                "company": "Northwind Labs",
+            },
+        )
+        ids.append(r.json()["id"])
+    folder = (await client.post("/v1/collections/", json={"name": "Dream jobs"})).json()
+
+    other = await _other_user(db_session)
+    theirs = Collection(id=uuid.uuid4(), user_id=other.id, name="Not yours")
+    db_session.add(theirs)
+    await db_session.commit()
+    sample = await db_session.get(SavedJob, uuid.UUID(ids[0]))
+    their_job = SavedJob(
+        id=uuid.uuid4(), user_id=other.id, job_listing_id=sample.job_listing_id
+    )
+    db_session.add(their_job)
+    await db_session.commit()
+
+    r = await client.post(
+        "/v1/saved-jobs/move",
+        json={
+            "saved_job_ids": [*ids, str(their_job.id)],
+            "collection_id": folder["id"],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json() == {"moved": 3}
+    listed = (await client.get("/v1/saved-jobs/")).json()
+    assert {sj["collection_id"] for sj in listed} == {folder["id"]}
+    await db_session.refresh(their_job)
+    assert their_job.collection_id is None
+
+    r = await client.post(
+        "/v1/saved-jobs/move",
+        json={"saved_job_ids": ids, "collection_id": str(theirs.id)},
+    )
+    assert r.status_code == 404
+
+    r = await client.post(
+        "/v1/saved-jobs/move", json={"saved_job_ids": ids[:1], "collection_id": None}
+    )
+    assert r.json() == {"moved": 1}
+    listed = {sj["id"]: sj for sj in (await client.get("/v1/saved-jobs/")).json()}
+    assert listed[ids[0]]["collection_id"] is None
+
+    r = await client.post("/v1/saved-jobs/move", json={"saved_job_ids": []})
+    assert r.status_code == 422
+
+
+@pytest.mark.asyncio
 async def test_save_only_into_own_collection(
     client: AsyncClient, sample_job: JobListing, db_session: AsyncSession
 ):

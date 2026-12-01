@@ -77,7 +77,7 @@ export function ResumeDetailsCard() {
         {isLoading ? (
           <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading" />
         ) : !resumes.length ? (
-          <p className="text-sm text-muted-foreground">Upload a résumé on AI Apply first; its details show up here.</p>
+          <p className="text-sm text-muted-foreground">Upload a résumé in Me › Résumés first; its details show up here.</p>
         ) : (
           <>
             <label className="flex flex-col gap-1 text-sm font-medium">

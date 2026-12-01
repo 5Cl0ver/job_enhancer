@@ -102,7 +102,7 @@ export function WhereFrom({ savedJob }: { savedJob: SavedJob }) {
             }}
           >
             <select
-              aria-label="Move to collection"
+              aria-label="Move to folder"
               className="h-8 max-w-[12rem] rounded-md border bg-background px-2 text-sm text-foreground focus:outline-none focus:ring-1 focus:ring-ring pointer-coarse:h-11"
               value={moveTo}
               onChange={(e) => setMoveTo(e.target.value)}

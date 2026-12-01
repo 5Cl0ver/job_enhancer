@@ -1,8 +1,9 @@
-// "My jobs": the saved jobs, newest first, with Mark applied and a link to each.
+// "My Jobs": the saved jobs, newest first, with Mark applied and a link to each.
 import * as React from "react";
 import { CheckCircle2, ExternalLink, RotateCw, Search } from "lucide-react";
 import { Alert, Badge, Button, Input, Muted, SectionTitle, Spinner } from "@/ui";
 import { appUrl, send } from "@/lib/chrome";
+import { myJobsUrl } from "@/lib/nav";
 import { usePanel } from "@/lib/store";
 import type { SavedJob } from "@/lib/context";
 
@@ -28,9 +29,9 @@ export function MyJobs() {
     <div className="flex flex-col gap-3">
       <div className="flex items-baseline justify-between">
         <SectionTitle>
-          My jobs {saved.loaded && <span className="font-normal text-muted-foreground">({saved.jobs.length})</span>}
+          My Jobs {saved.loaded && <span className="font-normal text-muted-foreground">({saved.jobs.length})</span>}
         </SectionTitle>
-        <Button variant="link" size="sm" onClick={() => chrome.tabs.create({ url: `${appUrl()}/saved` })}>
+        <Button variant="link" size="sm" onClick={() => chrome.tabs.create({ url: myJobsUrl(appUrl()) })}>
           Open in the app
         </Button>
       </div>

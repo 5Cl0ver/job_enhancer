@@ -1,10 +1,11 @@
 // Job Catcher's side panel: what you're doing on the tab beside it comes first
 // (This page), everything else is one tap away in the bottom bar.
 import * as React from "react";
-import { BriefcaseBusiness, Download, ExternalLink, PenLine, ScanSearch, Settings as SettingsIcon } from "lucide-react";
+import { BriefcaseBusiness, Download, ExternalLink, PenLine, ScanSearch, UserRound } from "lucide-react";
 import { Button, Spinner } from "@/ui";
 import { cn } from "@/lib/utils";
 import { appUrl } from "@/lib/chrome";
+import { PANEL_TABS, myJobsUrl, type View } from "@/lib/nav";
 import { usePageJob } from "@/lib/pageJob";
 import { usePanel } from "@/lib/store";
 import { SignIn } from "@/views/SignIn";
@@ -16,14 +17,15 @@ import { ReportProblem } from "@/views/Report";
 import { AppRunCard } from "@/views/AppRun";
 import { BotCard } from "@/views/Bot";
 
-export type View = "page" | "jobs" | "write" | "settings";
+export type { View };
 
-const NAV: { view: View; label: string; Icon: typeof ScanSearch }[] = [
-  { view: "page", label: "This page", Icon: ScanSearch },
-  { view: "jobs", label: "My jobs", Icon: BriefcaseBusiness },
-  { view: "write", label: "Write", Icon: PenLine },
-  { view: "settings", label: "Settings", Icon: SettingsIcon },
-];
+const ICONS: Record<View, typeof ScanSearch> = {
+  page: ScanSearch,
+  jobs: BriefcaseBusiness,
+  write: PenLine,
+  me: UserRound,
+};
+const NAV = PANEL_TABS.map((t) => ({ ...t, Icon: ICONS[t.view] }));
 
 export function Logo({ className }: { className?: string }) {
   return (
@@ -119,15 +121,17 @@ export function App() {
   if (auth.state === "loading") return <Spinner label="Starting…" />;
   if (auth.state === "out") return <SignIn />;
 
-  const openApp = () => chrome.tabs.create({ url: `${appUrl()}/saved` });
+  // "Open app": the app's My Jobs, with Today on top (spec 049 F).
+  const openApp = () => chrome.tabs.create({ url: myJobsUrl(appUrl()) });
 
   return (
     <div className="flex h-dvh flex-col">
       <header className="flex items-center gap-2 border-b px-3 py-2.5">
         <Logo />
         <span className="font-semibold tracking-tight">Job Catcher</span>
-        <Button variant="ghost" size="icon-sm" className="ml-auto" onClick={openApp} title="Open Job Enhancer" aria-label="Open Job Enhancer">
+        <Button variant="ghost" size="sm" className="ml-auto" onClick={openApp} title="Open Job Enhancer">
           <ExternalLink />
+          Open app
         </Button>
       </header>
       {auth.latest && <UpdateCard version={auth.version || ""} latest={auth.latest} />}
@@ -154,7 +158,7 @@ export function App() {
         <div hidden={view !== "write"}>
           <Write key={auth.email} preferJob={preferJob} ask={ask?.email === auth.email ? ask : null} shown={view === "write"} />
         </div>
-        <div hidden={view !== "settings"}>
+        <div hidden={view !== "me"}>
           <Settings
             onReport={() => {
               setView("page");

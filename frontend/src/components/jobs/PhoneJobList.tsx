@@ -6,9 +6,11 @@
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { BookmarkX, Mail, Search, SlidersHorizontal, X } from "lucide-react";
+import { BookmarkX, Check, Mail, Search, SlidersHorizontal, X } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
+import { FolderTag, MoveToDialog, SelectBar } from "@/components/jobs/Folders";
+import { useSelection } from "@/hooks/useFolders";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
 import { CountBadge } from "@/components/layout/PhoneNav";
@@ -42,7 +44,7 @@ import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
 import { readPref, writePref } from "@/lib/prefs";
 import { stageTone } from "@/lib/stageStyle";
 import { cn, savedWhen } from "@/lib/utils";
-import type { SavedJob } from "@/types/api";
+import type { Collection, SavedJob } from "@/types/api";
 
 const ALL = "all";
 
@@ -91,29 +93,85 @@ function JobRow({
   stageName,
   hasEmail,
   onOpen,
+  folders,
+  picking,
 }: {
   savedJob: SavedJob;
   stageName: string | null;
   /** An email is behind this job's stage; its page shows it first. */
   hasEmail: boolean;
   onOpen: () => void;
+  /** The folders, to name this job's on its row (none while one is chosen). */
+  folders?: Collection[];
+  /** Picking jobs to move (spec 049 F): a tap picks the row instead. */
+  picking?: { picked: boolean; onToggle: () => void };
 }) {
   const j = savedJob.job_listing;
   const where = [j.company, j.is_remote ? "Remote" : j.location].filter(Boolean).join(" · ");
   const when = savedWhen(savedJob);
+  const body = (
+    <>
+      {picking && (
+        <span
+          aria-hidden
+          className={cn(
+            "flex h-6 w-6 shrink-0 items-center justify-center rounded-md border-2",
+            picking.picked ? "border-primary bg-primary text-primary-foreground" : "border-muted-foreground/40",
+          )}
+        >
+          {picking.picked && <Check className="h-4 w-4" />}
+        </span>
+      )}
+      <div className="min-w-0 flex-1">
+        <p className="truncate font-medium leading-snug">{j.title}</p>
+        <p className="truncate text-sm text-muted-foreground">{where}</p>
+        <span className="flex min-w-0 max-w-full gap-2">
+          <OriginLabel savedJob={savedJob} className="flex min-w-0" />
+          <FolderTag collectionId={savedJob.collection_id} folders={folders} className="flex shrink-0" />
+        </span>
+        <NameCheckLine savedJob={savedJob} />
+      </div>
+    </>
+  );
+  const rowClass = "-mx-4 flex min-h-16 items-center gap-3 px-4 py-2.5 active:bg-accent";
   return (
     <li>
-      <Link
-        to={`/jobs/${j.id}`}
-        onClick={onOpen}
-        className="-mx-4 flex min-h-16 items-center gap-3 px-4 py-2.5 active:bg-accent"
-      >
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-medium leading-snug">{j.title}</p>
-          <p className="truncate text-sm text-muted-foreground">{where}</p>
-          <OriginLabel savedJob={savedJob} className="flex max-w-full" />
-          <NameCheckLine savedJob={savedJob} />
-        </div>
+      {picking ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={picking.picked}
+          aria-label={`${j.title}, ${j.company}`}
+          onClick={picking.onToggle}
+          className={cn(rowClass, "w-[calc(100%+2rem)] text-left")}
+        >
+          {body}
+          <RowEnd savedJob={savedJob} stageName={stageName} hasEmail={hasEmail} when={when} />
+        </button>
+      ) : (
+        <Link to={`/jobs/${j.id}`} onClick={onOpen} className={rowClass}>
+          {body}
+          <RowEnd savedJob={savedJob} stageName={stageName} hasEmail={hasEmail} when={when} />
+        </Link>
+      )}
+    </li>
+  );
+}
+
+function RowEnd({
+  savedJob,
+  stageName,
+  hasEmail,
+  when,
+}: {
+  savedJob: SavedJob;
+  stageName: string | null;
+  hasEmail: boolean;
+  when: string | null;
+}) {
+  const j = savedJob.job_listing;
+  return (
+    <>
         {hasEmail && (
           <Mail className="h-4 w-4 shrink-0 text-primary" aria-label="Has an email" />
         )}
@@ -136,8 +194,7 @@ function JobRow({
           )}
           {when && <span className="whitespace-nowrap text-[11px] text-muted-foreground">{when}</span>}
         </div>
-      </Link>
-    </li>
+    </>
   );
 }
 
@@ -192,6 +249,11 @@ export function PhoneJobList() {
   const jobTypes = useMemo(() => jobTypesIn(jobs), [jobs]);
   const origins = useMemo(() => originChoices(jobs, origin), [jobs, origin]);
 
+  // Picking jobs to move into a folder (spec 049 F).
+  const { selecting, setSelecting, picked, toggle, pickAll } = useSelection();
+  const [moveOpen, setMoveOpen] = useState(false);
+  const pickedJobs = useMemo(() => jobs.filter((sj) => picked.has(sj.id)), [jobs, picked]);
+
   const set = (patch: Partial<JobFilters>) => setTyped((f) => ({ ...f, ...patch }));
   useAppliedLink(() => set({ applied: "applied" }));
   const chooseStage = (id: string) => {
@@ -213,7 +275,22 @@ export function PhoneJobList() {
   }
 
   return (
-    <div>
+    <div className={cn(selecting && "pb-16")}>
+      {/* My Jobs under Today: pick jobs to move, and the folders. */}
+      <div className="mb-1 flex items-center gap-1">
+        <h2 className="flex-1 text-base font-semibold">My Jobs</h2>
+        <Button
+          variant="ghost"
+          className="h-11 px-3 font-semibold text-primary"
+          aria-pressed={selecting}
+          onClick={() => setSelecting(!selecting)}
+        >
+          {selecting ? "Done" : "Select"}
+        </Button>
+        <Button asChild variant="ghost" className="-mr-3 h-11 px-3 font-semibold text-primary">
+          <Link to="/jobs/folders">Folders ›</Link>
+        </Button>
+      </div>
       {/* Stays under the top bar while the rows scroll. */}
       <div className="sticky top-[calc(3rem+env(safe-area-inset-top))] z-20 -mx-4 space-y-2 bg-background px-4 pb-2">
         <div className="flex gap-2">
@@ -318,6 +395,8 @@ export function PhoneJobList() {
                 savedJob={sj}
                 hasEmail={emails?.has(sj.id) ?? false}
                 onOpen={keepPlace}
+                folders={folder ? undefined : collections}
+                picking={selecting ? { picked: picked.has(sj.id), onToggle: () => toggle(sj.id) } : undefined}
                 // The stage is in the chip above when one is chosen.
                 stageName={
                   active === ALL ? (stageNames.get(sj.pipeline_stage_id ?? "") ?? null) : null
@@ -339,6 +418,22 @@ export function PhoneJobList() {
         </>
       )}
 
+      {selecting && (
+        <SelectBar
+          count={picked.size}
+          total={shown.length}
+          onPickAll={() => pickAll(shown.map((sj) => sj.id))}
+          onMove={() => setMoveOpen(true)}
+          onDone={() => setSelecting(false)}
+        />
+      )}
+      <MoveToDialog
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        jobs={pickedJobs}
+        onMoved={() => setSelecting(false)}
+      />
+
       <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
         <DialogContent>
           <DialogHeader>
@@ -347,13 +442,13 @@ export function PhoneJobList() {
           </DialogHeader>
           <div className="space-y-3">
             <label className="block space-y-1 text-sm font-medium">
-              Collection
+              Folder
               <select
                 className={FIELD}
                 value={folder ?? ""}
                 onChange={(e) => setFolder(e.target.value || null)}
               >
-                <option value="">All saved jobs</option>
+                <option value="">All folders</option>
                 {collections.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}

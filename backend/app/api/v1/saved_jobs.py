@@ -37,6 +37,8 @@ from app.schemas.saved_job import (
     ManualJobCreate,
     MarkAppliedRequest,
     MarkAppliedResult,
+    MoveJobsIn,
+    MoveJobsOut,
     SavedJobCreate,
     SavedJobListItem,
     SavedJobSchema,
@@ -203,6 +205,20 @@ async def mark_applied(
     if matched:
         await db.commit()
     return MarkAppliedResult(matched=matched, created=created)
+
+
+@router.post("/move", response_model=MoveJobsOut)
+async def move_saved_jobs(
+    data: MoveJobsIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> MoveJobsOut:
+    """Select jobs → Move to… (spec 049 F): many jobs into one folder at once."""
+    moved = await svc.move_saved_jobs(
+        db, user.id, data.saved_job_ids, data.collection_id
+    )
+    await db.commit()
+    return MoveJobsOut(moved=moved)
 
 
 @router.post("/sync-applications", response_model=ApplicationSyncResult)

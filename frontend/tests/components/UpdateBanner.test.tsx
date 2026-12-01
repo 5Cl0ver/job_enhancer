@@ -46,7 +46,7 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
     expect(banner).toHaveTextContent(
       "Job Catcher on your computer is out of date (0.42.0 → 0.45.0). Update it so the latest fixes work.",
     );
-    expect(screen.getByRole("link", { name: "How to update" })).toHaveAttribute("href", "/job-catcher#update");
+    expect(screen.getByRole("link", { name: "How to update" })).toHaveAttribute("href", "/me/job-catcher#update");
   });
 
   it("the newest version: no banner", async () => {
@@ -70,7 +70,7 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
   });
 
   it("not on the Job Catcher page itself", async () => {
-    setup([{ version: "0.42.0", browser: "Chrome 142", last_seen_at: now() }], RELEASE, "/job-catcher");
+    setup([{ version: "0.42.0", browser: "Chrome 142", last_seen_at: now() }], RELEASE, "/me/job-catcher");
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("jc-update-banner")).not.toBeInTheDocument();
   });

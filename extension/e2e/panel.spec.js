@@ -89,7 +89,20 @@ const shown = (panel) => panel.locator("main > div:not([hidden])");
 
 const nav = (panel, name) => panel.getByRole("navigation").getByRole("button", { name }).click();
 
-test("sign in, then sign out from Settings", async () => {
+test("tabs are This page · My Jobs · Write · Me; Open app lands on My Jobs (049 F)", async () => {
+  const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
+  await expect(panel.getByRole("heading", { name: "Save this job" })).toBeVisible();
+  await expect(panel.getByRole("navigation").getByRole("button")).toHaveText(["This page", "My Jobs", "Write", "Me"]);
+  const [app] = await Promise.all([
+    ext.context.waitForEvent("page"),
+    panel.getByRole("button", { name: "Open app", exact: true }).click(),
+  ]);
+  await expect.poll(() => new URL(app.url()).pathname).toBe("/jobs");
+  expect(errors).toEqual([]);
+  await Promise.all([tab.close(), panel.close(), app.close()]);
+});
+
+test("sign in, then sign out from Me", async () => {
   await ext.worker.evaluate(() => chrome.storage.local.clear());
   const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible();
@@ -100,7 +113,7 @@ test("sign in, then sign out from Settings", async () => {
   await expect(panel.getByRole("heading", { name: "Save this job" })).toBeVisible();
   expect(api.calls("/auth/v1/token")).toHaveLength(1);
 
-  await nav(panel, "Settings");
+  await nav(panel, "Me");
   await expect(panel.getByText("wren@example.com")).toBeVisible();
   await panel.getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible();
@@ -137,7 +150,7 @@ test("save a posting in one press, then open it in My Jobs (spec 044)", async ()
   const appTab = await opened;
   await expect.poll(() => appTab.url()).toMatch(/\/jobs\/listing-\d+$/);
   await appTab.close();
-  await nav(panel, "My jobs");
+  await nav(panel, "My Jobs");
   await expect(shown(panel).getByText("Field Service Technician")).toBeVisible();
   expect(errors).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
@@ -166,7 +179,7 @@ test("saving a job you already have warns first", async () => {
 test("My jobs: search, mark applied, and a failed load offers Retry", async () => {
   api.override("GET /v1/saved-jobs/summary", { status: 500, body: { detail: "boom" } });
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
-  await nav(panel, "My jobs");
+  await nav(panel, "My Jobs");
   await expect(panel.getByRole("alert")).toBeVisible();
   api.reset();
   await panel.getByRole("button", { name: "Retry" }).click();
@@ -313,7 +326,7 @@ test("Write with my Claude: the prompt is copied, Claude opens, the answer is sa
 
 test("Settings: the Claude Project link is saved to the account", async () => {
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
-  await nav(panel, "Settings");
+  await nav(panel, "Me");
   await panel.getByLabel("Claude Project link").fill("https://claude.ai/project/wren-jobs");
   await expect.poll(() => api.state.claudeProjectUrl, { timeout: 4000 }).toBe("https://claude.ai/project/wren-jobs");
   await Promise.all([tab.close(), panel.close()]);
@@ -334,7 +347,7 @@ for (const scheme of ["light", "dark"]) {
       expect(violations.map((v) => `${where}: ${v.id} — ${v.nodes.map((n) => n.target).join(", ")}`)).toEqual([]);
     };
     await check("This page");
-    for (const view of ["My jobs", "Write", "Settings"]) {
+    for (const view of ["My Jobs", "Write", "Me"]) {
       await nav(panel, view);
       await panel.waitForTimeout(300);
       await check(view);
@@ -352,7 +365,7 @@ test("work in progress survives switching views", async () => {
   await panel.getByRole("button", { name: "Write my cover letter" }).click();
   await expect(panel.getByLabel("Your cover letter")).toHaveValue(/Dear Hiring Team/);
   await nav(panel, "This page");
-  await nav(panel, "My jobs");
+  await nav(panel, "My Jobs");
   await nav(panel, "Write");
   await expect(panel.getByLabel("Your cover letter")).toHaveValue(/Dear Hiring Team/);
   expect(api.calls("/v1/ai/generate")).toHaveLength(1); // nothing written twice
@@ -371,7 +384,7 @@ test("a failed lookup never overwrites the account's Claude link with an old one
   await ext.worker.evaluate(() => chrome.storage.local.set({ je_claude_url: "https://claude.ai/project/old-one" }));
   api.override("GET /v1/users/me", { status: 503, body: { detail: "waking up" } });
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
-  await nav(panel, "Settings");
+  await nav(panel, "Me");
   await expect(panel.getByLabel("Claude Project link")).toHaveValue("https://claude.ai/project/old-one");
   await panel.waitForTimeout(1500);
   expect(api.state.claudeProjectUrl).toBe("https://claude.ai/project/new-one");

@@ -84,6 +84,33 @@ interface ApplyButtonProps extends Pick<ButtonProps, "size" | "variant"> {
  * yet". Status is NEVER changed without confirmation.
  */
 export function ApplyButton({ job, className, size, variant, fromEmail, showApplied = true }: ApplyButtonProps) {
+  const posting = useOpenPosting(job, { showApplied });
+  return (
+    <>
+      <Button asChild size={size} variant={variant} className={className}>
+        <a
+          href={webUrl(job.apply_url) ?? undefined}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={fromEmail ? undefined : posting.onLinkClick}
+        >
+          {fromEmail ? "Open the email" : "Apply Now"}
+          <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
+        </a>
+      </Button>
+      {posting.extras}
+    </>
+  );
+}
+
+/**
+ * "Open the posting myself" (spec 040, 049 F): opens the posting in a tab the
+ * app watches and asks "Did you apply?" once that tab closes, as Apply Now
+ * does. `open()` is for a press that isn't on a link (the Apply chooser);
+ * `onLinkClick` for a link. `extras` holds the quiet "I applied" and the
+ * question: render it beside whatever opened the posting.
+ */
+export function useOpenPosting(job: JobListing, { showApplied = true }: { showApplied?: boolean } = {}) {
   const [confirmOpen, setConfirmOpen] = useState(false);
   // Pressed Apply Now and not answered yet: the quiet "I applied" shows.
   const [pending, setPending] = useState(false);
@@ -117,7 +144,7 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
     return () => clearInterval(t);
   }, [pending]);
 
-  function handleApplyClick(e: MouseEvent<HTMLAnchorElement>) {
+  function onLinkClick(e: MouseEvent<HTMLAnchorElement>) {
     if (!webUrl(job.apply_url)) {
       e.preventDefault(); // not a web address: never followed
       return;
@@ -128,6 +155,20 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
     tab.current = opened;
     openedAt.current = Date.now();
     setPending(true);
+  }
+
+  /** Open it from a press that isn't a link. False when it couldn't open
+   * (not a web address, or the browser blocked the new tab). */
+  function open(): boolean {
+    const href = webUrl(job.apply_url);
+    if (!href) return false;
+    const opened = openWatched(href);
+    // Blocked: the caller offers a plain link instead.
+    if (!opened) return false;
+    tab.current = opened;
+    openedAt.current = Date.now();
+    setPending(true);
+    return true;
   }
 
   async function markApplied() {
@@ -153,20 +194,8 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
     }
   }
 
-  return (
+  const extras = (
     <>
-      <Button asChild size={size} variant={variant} className={className}>
-        <a
-          href={webUrl(job.apply_url) ?? undefined}
-          target="_blank"
-          rel="noopener noreferrer"
-          onClick={fromEmail ? undefined : handleApplyClick}
-        >
-          {fromEmail ? "Open the email" : "Apply Now"}
-          <ExternalLink className="ml-1.5 h-3.5 w-3.5" aria-hidden />
-        </a>
-      </Button>
-
       {markFailed && !applied && (
         <span role="status" className="text-xs text-destructive">
           Couldn't mark it applied. Try again.
@@ -206,4 +235,5 @@ export function ApplyButton({ job, className, size, variant, fromEmail, showAppl
       </Dialog>
     </>
   );
+  return { open, onLinkClick, extras, valid: !!webUrl(job.apply_url) };
 }

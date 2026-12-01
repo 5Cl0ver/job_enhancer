@@ -24,7 +24,7 @@ export function TitleIdeas({
     return (
       <p className="text-sm text-muted-foreground">
         {setup.resume ? "No title ideas from your résumé yet. " : "Add your résumé and you'll get title ideas here. "}
-        <Link to="/settings#resumes" className="font-medium text-primary underline underline-offset-2">
+        <Link to="/me/resumes" className="font-medium text-primary underline underline-offset-2">
           {setup.resume ? "Check your résumé" : "Add résumé"}
         </Link>
       </p>

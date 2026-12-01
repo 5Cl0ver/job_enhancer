@@ -1,7 +1,9 @@
 import { useMemo, useRef, useState, type ReactNode } from "react";
-import { BookmarkX, X } from "lucide-react";
+import { BookmarkX, Check, X } from "lucide-react";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { CollectionSidebar } from "@/components/jobs/CollectionSidebar";
+import { MoveToDialog, SelectBar } from "@/components/jobs/Folders";
+import { useSelection } from "@/hooks/useFolders";
 import { JobCard } from "@/components/jobs/JobCard";
 import { JobDetailDialog } from "@/components/tracker/JobDetailDialog";
 import { Button } from "@/components/ui/button";
@@ -78,6 +80,9 @@ export function SavedJobsBody() {
   const [dragging, setDragging] = useState<SavedJob | null>(null);
   const pressedOnControl = useRef(false);
   const openEmail = emailFor ? emails?.get(emailFor) : undefined;
+  // Picking jobs to move into a folder in one go (spec 049 F).
+  const { selecting, setSelecting, picked, toggle, pickAll } = useSelection();
+  const [moveOpen, setMoveOpen] = useState(false);
 
   const [typed, setTyped] = useState<JobFilters>(NO_FILTERS);
   const filters = useMemo(() => ({ ...typed, origin }), [typed, origin]);
@@ -232,19 +237,70 @@ export function SavedJobsBody() {
           </div>
         ) : (
           <>
-            <p className="mb-2 text-xs text-muted-foreground">
-              Showing {filtered.length} of {savedJobs.length}
-              {collections && collections.length > 0 && (
-                <span className="hidden md:inline"> · Drag a job onto a collection to move it</span>
-              )}
-            </p>
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                Showing {filtered.length} of {savedJobs.length}
+                {!selecting && collections && collections.length > 0 && (
+                  <span className="hidden md:inline"> · Drag a job onto a folder, or Select to move many</span>
+                )}
+              </p>
+              <Button
+                variant={selecting ? "default" : "outline"}
+                size="sm"
+                aria-pressed={selecting}
+                onClick={() => setSelecting(!selecting)}
+              >
+                {selecting ? "Done" : "Select"}
+              </Button>
+            </div>
             <div className="grid gap-4 sm:grid-cols-2">
-              {filtered.slice(0, limit).map((sj) => (
+              {filtered.slice(0, limit).map((sj) =>
+                selecting ? (
+                  // Picking jobs to move (spec 049 F): a click picks the card.
+                  <div
+                    key={sj.id}
+                    role="checkbox"
+                    tabIndex={0}
+                    aria-checked={picked.has(sj.id)}
+                    aria-label={`${sj.job_listing.title}, ${sj.job_listing.company}`}
+                    onClick={() => toggle(sj.id)}
+                    onKeyDown={(e) => {
+                      if (e.key === " " || e.key === "Enter") {
+                        e.preventDefault();
+                        toggle(sj.id);
+                      }
+                    }}
+                    className={cn(
+                      "relative cursor-pointer rounded-xl text-left outline-offset-2",
+                      picked.has(sj.id) && "outline outline-2 outline-primary",
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        "absolute left-2 top-2 z-10 flex h-6 w-6 items-center justify-center rounded-md border-2 bg-background",
+                        picked.has(sj.id) && "border-primary bg-primary text-primary-foreground",
+                      )}
+                    >
+                      {picked.has(sj.id) && <Check className="h-4 w-4" />}
+                    </span>
+                    {/* The card's own buttons sleep while picking. */}
+                    <div inert className="pointer-events-none">
+                      <JobCard
+                        job={sj.job_listing}
+                        isSaved
+                        applied={!!sj.applied_at}
+                        savedJob={sj}
+                        folders={selectedCollection ? undefined : collections}
+                      />
+                    </div>
+                  </div>
+                ) : (
                 <div
                   key={sj.id}
                   draggable
                   aria-roledescription="draggable job"
-                  title="Drag onto a collection to move it"
+                  title="Drag onto a folder to move it"
                   onPointerDown={(e) => {
                     const control = (e.target as Element).closest(NO_DRAG);
                     pressedOnControl.current = !!control && !control.hasAttribute("data-drag-ok");
@@ -284,9 +340,11 @@ export function SavedJobsBody() {
                     email={emails?.get(sj.id)}
                     onOpenEmail={() => setEmailFor(sj.id)}
                     onSave={() => unsaveJob.mutate(sj.id)}
+                    folders={selectedCollection ? undefined : collections}
                   />
                 </div>
-              ))}
+                ),
+              )}
             </div>
             {filtered.length > limit && (
               <button
@@ -299,9 +357,24 @@ export function SavedJobsBody() {
                 Show more ({filtered.length - limit} left)
               </button>
             )}
+            {selecting && (
+              <SelectBar
+                count={picked.size}
+                total={filtered.length}
+                onPickAll={() => pickAll(filtered.map((sj) => sj.id))}
+                onMove={() => setMoveOpen(true)}
+                onDone={() => setSelecting(false)}
+              />
+            )}
           </>
         )}
       </main>
+      <MoveToDialog
+        open={moveOpen}
+        onOpenChange={setMoveOpen}
+        jobs={savedJobs.filter((sj) => picked.has(sj.id))}
+        onMoved={() => setSelecting(false)}
+      />
 
       {openJob && (
         <JobDetailDialog

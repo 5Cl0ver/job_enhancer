@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Check, Undo2, Mail } from "lucide-react";
 import { ApplyButton } from "@/components/jobs/ApplyButton";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
+import { FolderTag } from "@/components/jobs/Folders";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -12,7 +13,7 @@ import { cleanDescription, formatSalary, savedWhen } from "@/lib/utils";
 import type { JobEmailLatest } from "@/hooks/useEmailAccount";
 import { useToggleApplied } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
-import type { JobListing, SavedJob } from "@/types/api";
+import type { Collection, JobListing, SavedJob } from "@/types/api";
 
 interface JobCardProps {
   job: JobListing;
@@ -31,6 +32,8 @@ interface JobCardProps {
   /** The email behind this job's stage, and what opening it does. */
   email?: JobEmailLatest;
   onOpenEmail?: () => void;
+  /** The folders, to name the one this saved job is in (spec 049 F). */
+  folders?: Pick<Collection, "id" | "name">[];
 }
 
 export function JobCard({
@@ -43,6 +46,7 @@ export function JobCard({
   onOpen,
   email,
   onOpenEmail,
+  folders,
 }: JobCardProps) {
   const toggleApplied = useToggleApplied();
   const { data: stages } = usePipelineStages();
@@ -88,7 +92,10 @@ export function JobCard({
               <Badge className="bg-green-600 text-xs hover:bg-green-600">✓ Applied</Badge>
             )}
             {savedJob ? (
-              <OriginLabel savedJob={savedJob} className="max-w-40" />
+              <>
+                <OriginLabel savedJob={savedJob} className="max-w-40" />
+                <FolderTag collectionId={savedJob.collection_id} folders={folders} className="max-w-40" />
+              </>
             ) : (
               <Badge variant="outline" className="text-xs capitalize">
                 {job.source}

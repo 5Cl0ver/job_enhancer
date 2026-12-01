@@ -207,6 +207,18 @@ class SavedJobUpdate(BaseModel):
     emailed_at: datetime | None = None
 
 
+class MoveJobsIn(BaseModel):
+    """Move many saved jobs into one folder at once (spec 049 F): "Select →
+    Move to…". `collection_id` null takes them out of every folder."""
+
+    saved_job_ids: list[uuid.UUID] = Field(min_length=1, max_length=500)
+    collection_id: uuid.UUID | None = None
+
+
+class MoveJobsOut(BaseModel):
+    moved: int
+
+
 class ScoutFit(BaseModel):
     """Claude Scout's score for a job it found, and the run that found it."""
 

@@ -18,12 +18,12 @@ import { cn } from "@/lib/utils";
 
 const ITEMS: Record<ChecklistKey, { label: string; to: string }> = {
   resume: { label: "Add your résumé", to: "/welcome?step=1" },
-  profile: { label: "Check your profile", to: "/autofill#profile" },
+  profile: { label: "Check your profile", to: "/me/profile#profile" },
   first_bot: { label: "Make your first bot", to: "/bots/new" },
-  job_catcher: { label: "Get Job Catcher", to: "/job-catcher" },
+  job_catcher: { label: "Get Job Catcher", to: "/me/job-catcher" },
   first_job: { label: "Save your first job", to: FIND.bots },
-  email: { label: "Email updates", to: "/settings#email" },
-  claude: { label: "Claude", to: "/settings#claude" },
+  email: { label: "Email updates", to: "/me/email" },
+  claude: { label: "Claude", to: "/me/ai" },
 };
 
 /** Whether Getting started still has something to show. */
