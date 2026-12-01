@@ -135,7 +135,7 @@ describe("Bot editor: overrides only", () => {
     );
     expect(screen.getByRole("link", { name: "Change it everywhere" })).toHaveAttribute(
       "href",
-      "/autofill#looking-for",
+      "/me/profile#looking-for",
     );
     await user.click(screen.getByRole("button", { name: "Change for this bot only" }));
     const amount = screen.getByLabelText("At least (0 = any pay)");

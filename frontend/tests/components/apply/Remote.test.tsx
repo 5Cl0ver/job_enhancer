@@ -76,7 +76,7 @@ function renderPage() {
       <MemoryRouter initialEntries={["/apply/r1"]}>
         <Routes>
           <Route path="/apply/:runId" element={<ApplyRunPage />} />
-          <Route path="/job-catcher" element={<p>job catcher page</p>} />
+          <Route path="/me/job-catcher" element={<p>job catcher page</p>} />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,

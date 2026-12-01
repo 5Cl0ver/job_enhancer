@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
  * so send yourself the link to open it there later.
  */
 export function ShareJobCatcherCard() {
-  const link = `${window.location.origin}/job-catcher`;
+  const link = `${window.location.origin}/me/job-catcher`;
   const share = async () => {
     try {
       await navigator.share({ title: "Get Job Catcher", url: link });

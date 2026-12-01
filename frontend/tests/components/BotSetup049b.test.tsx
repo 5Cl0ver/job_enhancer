@@ -180,7 +180,7 @@ describe("New bot knows you", () => {
     routes["/v1/bots/title-suggestions"] = { ...SETUP, titles: [], resume: null };
     wrap(<BotEditor />);
     const link = await screen.findByRole("link", { name: "Add résumé" });
-    expect(link).toHaveAttribute("href", "/settings#resumes");
+    expect(link).toHaveAttribute("href", "/me/resumes");
     expect(screen.queryByRole("region", { name: "Titles you'd be good at" })).toBeNull();
   });
 

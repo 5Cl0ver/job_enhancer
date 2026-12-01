@@ -84,7 +84,7 @@ export function MeLettersPage() {
 export function MeAiPage() {
   return (
     <MeShell title="My AI" help="settingsClaude" purpose="Connect your own Claude (or another AI). The app works without one.">
-      <PageSection id="smart-boost" title="Smart boost">
+      <PageSection id="boost" title="Smart boost">
         <SmartBoostCard />
       </PageSection>
       <PageSection id="connect" title="Connect">
