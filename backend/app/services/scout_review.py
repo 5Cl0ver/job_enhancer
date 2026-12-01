@@ -21,6 +21,7 @@ from app.models.saved_job import ORIGIN_SCOUT, SavedJob
 from app.models.scout import (
     BELOW_BAR,
     DUPLICATE,
+    FILTERED,
     NO_COPY,
     PICKED,
     SAVED,
@@ -71,6 +72,11 @@ FOUND_ON = {"local_companies": "a local company's own site"}
 # that arrived after Claude moved on counts too).
 SAVEABLE = (PICKED, SKIPPED, BELOW_BAR, NO_COPY, WAITING)
 NO_COPY_REASON = "The copy of this job's page is gone. Open the posting and save it."
+# Scored again and moved out of the results (spec 050 C).
+FILTERED_REASON = (
+    "This job isn't one of your titles, so it was moved out of your results. "
+    "Open the posting to save it yourself."
+)
 
 
 # --------------------------------------------------------------------------- #
@@ -326,7 +332,8 @@ async def confirm_run(
             )
             continue
         if f.outcome not in SAVEABLE:
-            out.failed.append(FindingFailed(finding_id=f.id, reason=NO_COPY_REASON))
+            why = FILTERED_REASON if f.outcome == FILTERED else NO_COPY_REASON
+            out.failed.append(FindingFailed(finding_id=f.id, reason=why))
             continue
         capture = await _capture(db, user_id, f.url_key)
         if capture is None:
@@ -397,6 +404,8 @@ async def save_one(
             already=True,
             folder=folder,
         )
+    if finding.outcome == FILTERED:
+        raise HTTPException(status_code=409, detail=FILTERED_REASON)
     capture = (
         await _capture(db, user_id, finding.url_key)
         if finding.outcome in SAVEABLE

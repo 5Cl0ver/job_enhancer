@@ -703,7 +703,7 @@ def _posted_words(posted: Any) -> str | None:
     return "today" if n == 0 else f"{n} day{'s' if n != 1 else ''} ago"
 
 
-def rate(item: Item, ctx: Ctx) -> Score:
+def rate(item: Item, ctx: Ctx, *, pay_earned: float | None = None) -> Score:
     """A kept posting's score: the rules, then the small nudge from jobs the
     user kept (049 G), never over the bar. Also used to score stored results
     again (``rescore``)."""
@@ -713,6 +713,7 @@ def rate(item: Item, ctx: Ctx) -> Score:
         ctx.resume_text,
         have=ctx.have,
         bar=ctx.min_fit,
+        pay_earned=pay_earned,
     )
     title_part = s.parts.get("title")
     bump, note = title_learning.nudge(

@@ -9,7 +9,15 @@ and the user hasn't answered yet (the cards on the job's page).
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from slowapi import Limiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +31,7 @@ from app.schemas.resume_block import SkillOut
 from app.schemas.skill_inventory import JobSkillsOut, SkillItem, SkillSet
 from app.services import master_profile, match
 from app.services import skill_inventory as svc
+from app.services.bots import rescore
 from app.utils.rate_limit import rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -55,6 +64,7 @@ async def list_skills(
 async def set_skill(
     request: Request,
     data: SkillSet,
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SkillItem:
@@ -65,6 +75,7 @@ async def set_skill(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     await db.commit()
     await db.refresh(row)
+    background.add_task(rescore.after_change, user.id, rescore.AFTER_SKILL)  # 050 C
     return _item(row)
 
 
@@ -72,6 +83,7 @@ async def set_skill(
 @_limiter.limit("60/minute")
 async def remove_skill(
     request: Request,
+    background: BackgroundTasks,
     skill: str = Query(min_length=1, max_length=40),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
@@ -80,6 +92,7 @@ async def remove_skill(
     if not await svc.remove(db, user.id, skill):
         raise HTTPException(status_code=404, detail="That skill isn't in your list.")
     await db.commit()
+    background.add_task(rescore.after_change, user.id, rescore.AFTER_SKILL)  # 050 C
     return Response(status_code=204)
 
 

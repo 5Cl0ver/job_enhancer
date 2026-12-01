@@ -334,7 +334,8 @@ export type Outcome =
   | "duplicate"
   | "waiting_for_copy"
   | "no_copy"
-  | "too_far"; // outside the search's area
+  | "too_far" // outside the search's area
+  | "filtered"; // a bot result scored again that a run today leaves out on title (050 C)
 
 export interface Finding {
   id: string;
@@ -412,7 +413,7 @@ export interface Run {
   findings: Finding[];
   /** Jobs found per Results group (repeats and too-far ones left out). */
   bands?: Record<Band, number>;
-  hidden?: { repeats: number; too_far: number };
+  hidden?: { repeats: number; too_far: number; off_title?: number };
   /** Pages the extension never copied. */
   not_copied?: number;
   /** Titles Claude added for this run (the resume type had none of its own). */
@@ -735,6 +736,7 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   waiting_for_copy: "Copying…",
   no_copy: "Not copied",
   too_far: "Too far",
+  filtered: "Not one of your titles",
 };
 
 /** Good fits a run found: waiting, saved, or passed on by the user. */

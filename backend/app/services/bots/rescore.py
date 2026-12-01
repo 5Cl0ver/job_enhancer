@@ -7,14 +7,22 @@ are scored again with today's rules, the same way a run would:
 
 - the run's own criteria (its titles, levels, pay and place), with the
   user's résumé and skills as they are now (About me);
-- the page copy the run kept (``ScoutCapture``) as the posting's words;
+- the page copy the run kept (``ScoutCapture``) as the posting's words, and
+  the level the run read;
+- the pay part as stored when the pay's currency can't be told again (the
+  copy keeps the numbers, not the currency);
 - a good fit is waiting (picked), under the bar is below bar;
 - a job a run today would leave out on title (from a source that lists a
   company's every job) is hidden as ``FILTERED``, never deleted.
 
-Kept, saved and skipped results are never touched. Listing results scores
-a bounded batch of out-of-date ones (``refresh_stale``); ``rescore_open``
-scores every open one again (after a résumé or profile change).
+Kept, saved and skipped results are never touched: each row is written only
+while it is still open as it was read (the UPDATE checks), so a Keep or Skip
+made at the same moment always wins. A row that can't be scored is still
+marked with the version, so it isn't tried again on every listing.
+
+Listing results scores a bounded batch of out-of-date ones
+(``refresh_stale``); ``rescore_open`` scores the open ones again after a
+résumé or profile change. Callers commit.
 """
 
 from __future__ import annotations
@@ -22,8 +30,9 @@ from __future__ import annotations
 import logging
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
-from sqlalchemy import or_, select
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import LOCAL
@@ -42,6 +51,7 @@ from app.services import skipped_sites as sites_svc
 from app.services.bots import config, engine
 from app.services.bots.sources import FEEDS as FEED_SOURCES
 from app.services.bots.sources import Item
+from app.services.scout_rules import place
 from app.services.scout_rules.posted import days_ago
 from app.services.scout_rules.score import SCORE_VERSION
 
@@ -51,10 +61,28 @@ logger = logging.getLogger(__name__)
 OPEN = (PICKED, BELOW_BAR)
 #: How many out-of-date results one listing scores again at most.
 BATCH = 200
-#: How many open results a résumé or profile change scores again at most.
-MAX_OPEN = 1000
+#: How many open results a résumé or profile change scores again at most
+#: (the newest; older ones wait for the next change).
+MAX_OPEN = 300
 #: Sources that list a company's every job: off-title jobs are dropped there.
 BY_COMPANY = frozenset({*FEED_SOURCES, LOCAL})
+#: The result's columns read (never the row objects: the writes are checked
+#: UPDATEs, so nothing stale is left in the session).
+_COLS = (
+    ScoutFinding.id,
+    ScoutFinding.run_id,
+    ScoutFinding.source,
+    ScoutFinding.url,
+    ScoutFinding.url_key,
+    ScoutFinding.title,
+    ScoutFinding.company,
+    ScoutFinding.location,
+    ScoutFinding.level,
+    ScoutFinding.posted,
+    ScoutFinding.outcome,
+    ScoutFinding.score_parts,
+    ScoutFinding.created_at,
+)
 
 
 def _pay_text(c: ScoutCapture | None) -> str:
@@ -67,17 +95,17 @@ def _pay_text(c: ScoutCapture | None) -> str:
     return f"{amount} {per}".strip()
 
 
-def _posted(f: ScoutFinding) -> datetime | None:
+def _posted(f: Any) -> datetime | None:
     """When it was posted: the days the run read, counted from when it was
     found (so recency fades as it would)."""
     n = days_ago(f.posted)
-    if n is None:
+    if n is None or f.created_at is None:
         return None
     found = f.created_at if f.created_at.tzinfo else f.created_at.replace(tzinfo=UTC)
     return found - timedelta(days=n)
 
 
-def item_of(f: ScoutFinding, c: ScoutCapture | None) -> Item:
+def item_of(f: Any, c: ScoutCapture | None) -> Item:
     """The posting as the run saw it, rebuilt from the result and its copy."""
     text = (c.description if c is not None else "") or ""
     return Item(
@@ -89,35 +117,49 @@ def item_of(f: ScoutFinding, c: ScoutCapture | None) -> Item:
         place=(c.location if c is not None and c.location else f.location) or "",
         pay=_pay_text(c),
         posted=_posted(f),
-        level=None,
+        level=f.level,
         text=text,
         full=bool(text.strip()),
         is_remote=bool(c.is_remote) if c is not None else False,
     )
 
 
-def apply(f: ScoutFinding, item: Item, ctx: engine.Ctx) -> None:
-    """Score one open result again and file it as a run today would."""
+def _kept_pay(f: Any, ctx: engine.Ctx) -> float | None:
+    """The stored pay part, kept when the copy's numbers would be read in a
+    currency other than the user's minimum (the copy has no currency)."""
+    read_as = place.currency_of(ctx.criteria.search_country)
+    if read_as and read_as == ctx.criteria.pay_currency:
+        return None
+    stored = (f.score_parts or {}).get("pay")
+    return float(stored) if isinstance(stored, int | float) else None
+
+
+def changes(f: Any, item: Item, ctx: engine.Ctx) -> dict:
+    """What a run today would write for one open result."""
     if f.source in BY_COMPANY and not engine.title_fits(item.title, ctx.c):
-        f.outcome = FILTERED
-        f.app_note = "Not one of your titles"
-        f.score_version = SCORE_VERSION
-        return
-    s = engine.rate(item, ctx)
-    f.fit_score = s.total
-    f.why_fit = "; ".join(s.reasons)[:600]
-    f.score_parts = s.as_parts()
+        return {
+            "outcome": FILTERED,
+            "app_note": "Not one of your titles",
+            "score_version": SCORE_VERSION,
+        }
+    s = engine.rate(item, ctx, pay_earned=_kept_pay(f, ctx))
+    out = {
+        "fit_score": s.total,
+        "why_fit": "; ".join(s.reasons)[:600],
+        "score_parts": s.as_parts(),
+        "outcome": PICKED if s.total >= ctx.min_fit else BELOW_BAR,
+        "score_version": SCORE_VERSION,
+    }
     years = engine.years_asked(item.text)
     if years is not None:
-        f.years_asked = years
-    f.outcome = PICKED if s.total >= ctx.min_fit else BELOW_BAR
-    f.score_version = SCORE_VERSION
+        out["years_asked"] = years
+    return out
 
 
 async def _copies(
     db: AsyncSession, user_id: uuid.UUID, keys: set[str]
 ) -> dict[tuple[uuid.UUID, str], ScoutCapture]:
-    """Each result's page copy, by (run, url key)."""
+    """Each result's page copy, by (run, url key): the longest."""
     if not keys:
         return {}
     rows = await db.scalars(
@@ -134,11 +176,37 @@ async def _copies(
     return out
 
 
+async def _contexts(
+    db: AsyncSession, user_id: uuid.UUID, runs: list[ScoutRun]
+) -> dict[uuid.UUID, engine.Ctx]:
+    """Each run's scoring context: its criteria, the user's résumé and
+    skills as they are now (read fresh, no run cache)."""
+    skipped = await sites_svc.hosts(db, user_id)
+    abouts: dict[uuid.UUID | None, tuple] = {}
+    out: dict[uuid.UUID, engine.Ctx] = {}
+    for run in runs:
+        if run.track_id not in abouts:
+            track = await db.get(ResumeTrack, run.track_id) if run.track_id else None
+            abouts[run.track_id] = (track, await about_me.about_me(db, user_id, track))
+        track, about = abouts[run.track_id]
+        c = run.criteria or {}
+        out[run.id] = engine.Ctx(
+            run=run,
+            user=None,
+            criteria=engine.criteria_of(c, skipped),
+            track=track,
+            resume_text=about.resume_text,
+            min_fit=int(c.get("min_fit") or config.MIN_FIT),
+            have=about.skills,
+        )
+    return out
+
+
 async def _rescore(
     db: AsyncSession, user_id: uuid.UUID, *, stale_only: bool, limit: int
 ) -> int:
     query = (
-        select(ScoutFinding, ScoutRun)
+        select(*_COLS, ScoutRun)
         .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
         .where(
             ScoutFinding.user_id == user_id,
@@ -148,6 +216,8 @@ async def _rescore(
         )
         .order_by(ScoutFinding.created_at.desc())
         .limit(limit)
+        # Rows another request is writing (a Keep, a Skip) are left alone.
+        .with_for_update(of=ScoutFinding, skip_locked=True)
     )
     if stale_only:
         query = query.where(
@@ -159,44 +229,42 @@ async def _rescore(
     rows = (await db.execute(query)).all()
     if not rows:
         return 0
-    copies = await _copies(db, user_id, {f.url_key for f, _ in rows})
-    skipped = await sites_svc.hosts(db, user_id)
-    abouts: dict[uuid.UUID | None, tuple] = {}
-    contexts: dict[uuid.UUID, engine.Ctx] = {}
+    copies = await _copies(db, user_id, {r.url_key for r in rows})
+    runs = {r.ScoutRun.id: r.ScoutRun for r in rows}
+    contexts = await _contexts(db, user_id, list(runs.values()))
     done = 0
-    for f, run in rows:
-        ctx = contexts.get(run.id)
-        if ctx is None:
-            if run.track_id not in abouts:
-                track = (
-                    await db.get(ResumeTrack, run.track_id) if run.track_id else None
-                )
-                # Read fresh (no run cache): the résumé or skills may have
-                # just changed.
-                abouts[run.track_id] = (
-                    track,
-                    await about_me.about_me(db, user_id, track),
-                )
-            track, about = abouts[run.track_id]
-            c = run.criteria or {}
-            ctx = contexts[run.id] = engine.Ctx(
-                run=run,
-                user=None,
-                criteria=engine.criteria_of(c, skipped),
-                track=track,
-                resume_text=about.resume_text,
-                min_fit=int(c.get("min_fit") or config.MIN_FIT),
-                have=about.skills,
-            )
+    for r in rows:
         try:
-            apply(f, item_of(f, copies.get((f.run_id, f.url_key))), ctx)
+            values = changes(
+                r, item_of(r, copies.get((r.run_id, r.url_key))), contexts[r.run_id]
+            )
         except Exception:  # noqa: BLE001 — one result never stops the rest
-            logger.exception("bot rescore failed finding=%s", f.id)
-            continue
-        done += 1
-    await db.flush()
+            logger.exception("bot rescore failed finding=%s", r.id)
+            # Marked anyway: not tried again on every listing.
+            values = {"score_version": SCORE_VERSION}
+        else:
+            done += 1
+        await _write(db, r.id, r.outcome, values)
     logger.info("bot rescore user=%s scored=%d", user_id, done)
     return done
+
+
+async def _write(
+    db: AsyncSession, finding_id: uuid.UUID, read_as: str, values: dict
+) -> bool:
+    """Write one result's new score, only while it is still open as it was
+    read: a Keep or Skip made since then wins. True when written."""
+    res = await db.execute(
+        update(ScoutFinding)
+        .where(
+            ScoutFinding.id == finding_id,
+            ScoutFinding.outcome == read_as,
+            ScoutFinding.saved_job_id.is_(None),
+        )
+        .values(**values)
+        .execution_options(synchronize_session="fetch")
+    )
+    return bool(res.rowcount)
 
 
 async def refresh_stale(
@@ -210,6 +278,30 @@ async def refresh_stale(
 async def rescore_open(
     db: AsyncSession, user_id: uuid.UUID, *, limit: int = MAX_OPEN
 ) -> int:
-    """Score every open result again (after a résumé or profile change). The
-    caller commits."""
+    """Score the open results again (after a résumé or profile change; the
+    newest ``limit``). The caller commits."""
     return await _rescore(db, user_id, stale_only=False, limit=limit)
+
+
+def _sessions():
+    """Sessions of its own (tests point it at the test database)."""
+    return engine.session_factory()
+
+
+#: A skill answer is one tap (often several in a row): fewer results each.
+AFTER_SKILL = 100
+
+
+async def after_change(
+    user_id: uuid.UUID, limit: int = MAX_OPEN, *, sessions=None
+) -> None:
+    """``rescore_open`` after a résumé or About-me change, run after the
+    response (a background task) in its own session, so the save stays
+    quick and never fails because of it: on an error the scores catch up on
+    the next change."""
+    try:
+        async with (sessions or _sessions())() as db:
+            await rescore_open(db, user_id, limit=limit)
+            await db.commit()
+    except Exception:  # noqa: BLE001
+        logger.exception("bot rescore after a change failed user=%s", user_id)

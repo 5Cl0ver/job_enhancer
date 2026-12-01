@@ -8,7 +8,7 @@ take new text.
 import uuid
 from dataclasses import asdict
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -24,6 +24,7 @@ from app.schemas.resume_block import (
 )
 from app.services import master_profile
 from app.services import resume_blocks as svc
+from app.services.bots import rescore
 
 router = APIRouter()
 
@@ -59,6 +60,7 @@ async def list_pieces(
 
 @router.post("/import", response_model=ResumePiecesOut)
 async def import_pieces(
+    background: BackgroundTasks,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumePiecesOut:
@@ -71,6 +73,7 @@ async def import_pieces(
     await db.commit()
     out = _out(master, await svc.list_blocks(db, user.id))
     out.result = ImportCounts(**asdict(result))
+    background.add_task(rescore.after_change, user.id)  # 050 C
     return out
 
 

@@ -306,12 +306,15 @@ def score(
     *,
     have: Iterable[str] = (),
     bar: int = DEFAULT_BAR,
+    pay_earned: float | None = None,
 ) -> Score:
     """A posting's rule score out of 10, its parts and the reasons.
 
     ``have``: the user's "Have it" skills (``skill_inventory``). ``bar``: the
     score a "great" result reaches; an off-title job, or one with no real
-    skill evidence, stays below it."""
+    skill evidence, stays below it. ``pay_earned``: the pay part's points as
+    stored, kept as they are (scoring a stored result again when its pay's
+    currency can't be read again, spec 050 C)."""
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
     skill, skill_why, compared = _skills(
@@ -332,6 +335,10 @@ def score(
         "recency": _recency(p),
     }
     rubric = {**RUBRIC, **dict(criteria.rubric or {})}
+    if pay_earned is not None:
+        w = _weight(rubric, "pay_location") * _WEIGHT_OF["pay"][1]
+        share = min(1.0, max(0.0, pay_earned / w)) if w else 1.0
+        shares["pay"] = (share, "Pay is under your minimum" if share == 0 else "")
     parts: dict[str, Part] = {}
     for name in PARTS:
         key, split = _WEIGHT_OF[name]

@@ -6,9 +6,11 @@ companies throughout; no network, no AI."""
 
 import uuid
 from datetime import UTC, datetime
+from types import SimpleNamespace
 
 import httpx
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.models.application_profile import ApplicationProfile
@@ -21,14 +23,16 @@ from app.models.scout import (
     SKIPPED,
     ScoutCapture,
     ScoutFinding,
+    ScoutRun,
 )
 from app.models.skill_inventory import SkillInventory
-from app.schemas.scout import CaptureIn
+from app.schemas.scout import CaptureIn, SaveFindingIn
 from app.services import apply_resume, person_names, scout_results, scout_runs
 from app.services import resume_builder as b
+from app.services import scout_review as review
 from app.services import skill_inventory as si
 from app.services.bots import engine, rescore, service
-from app.services.scout_rules import score
+from app.services.scout_rules import Criteria, score
 from app.services.scout_rules.score import OFF_TITLE_CAP, SCORE_VERSION
 from tests.bots.test_engine import Fake, item, make_bot, start
 from tests.scout_rules.profiles import criteria
@@ -370,3 +374,103 @@ async def test_drops_are_capped_per_reason_and_the_view_says_so(
     view = await service.run_view(db_session, test_user.id, run.id)
     got = {d.reason: (d.count, d.stored) for d in view.dropped}
     assert got == {"repeat": (4, 2), "too_senior": (3, 2)}
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: a Keep or Skip always wins, failures aren't retried, the
+# level and an unreadable pay are kept, FILTERED is told plainly
+# --------------------------------------------------------------------------- #
+@pytest.mark.asyncio
+async def test_a_skip_made_meanwhile_wins(db_session, sessions, test_user, track):
+    run = await _bot_run(db_session, test_user, track, sessions)
+    f = await _old(db_session, run, test_user, "Fraud Operations Specialist")
+    await db_session.commit()
+    # Read as picked; the user skips it before the new score is written.
+    f.outcome = SKIPPED
+    await db_session.commit()
+    wrote = await rescore._write(db_session, f.id, PICKED, {"fit_score": 2})
+    await db_session.commit()
+    db_session.expunge_all()
+    got = await db_session.get(ScoutFinding, f.id)
+    assert not wrote and (got.outcome, got.fit_score) == (SKIPPED, 7)
+
+
+@pytest.mark.asyncio
+async def test_a_result_that_cant_be_scored_isnt_tried_again(
+    db_session, sessions, test_user, track, monkeypatch
+):
+    run = await _bot_run(db_session, test_user, track, sessions)
+    f = await _old(db_session, run, test_user, "IT Support Specialist")
+    await db_session.commit()
+
+    def broken(*_a):
+        raise ValueError("unreadable")
+
+    monkeypatch.setattr(rescore, "changes", broken)
+    assert await rescore.refresh_stale(db_session, test_user.id) == 0
+    await db_session.commit()
+    db_session.expunge_all()
+    got = await db_session.get(ScoutFinding, f.id)
+    assert got.score_version == SCORE_VERSION and got.fit_score == 7
+    monkeypatch.undo()
+    assert await rescore.refresh_stale(db_session, test_user.id) == 0
+
+
+def test_the_level_is_kept_and_a_foreign_pay_part_too():
+    row = ScoutFinding(
+        source="remotive",
+        url_key="k",
+        url="https://jobs.example.com/k",
+        title="IT Support Specialist",
+        company="Kestrel Byte",
+        level="mid",
+        posted=None,
+        score_parts={"pay": 0.0, "total": 5},
+    )
+    assert rescore.item_of(row, None).level == "mid"
+    ctx = SimpleNamespace(criteria=criteria("it_us"))
+    # Same currency as the minimum: pay is scored again.
+    assert rescore._kept_pay(row, ctx) is None
+    euros = SimpleNamespace(
+        criteria=Criteria.from_scout(
+            {"track": {"name": "IT"}, "min_pay": 50000}, min_pay_currency="EUR"
+        )
+    )
+    assert rescore._kept_pay(row, euros) == 0.0
+
+
+@pytest.mark.asyncio
+async def test_after_a_change_open_results_are_scored_again(
+    db_session, sessions, test_user, track
+):
+    run = await _bot_run(db_session, test_user, track, sessions)
+    f = await _old(db_session, run, test_user, "IT Support Specialist")
+    f.score_version = SCORE_VERSION
+    await db_session.commit()
+    await rescore.after_change(test_user.id, sessions=sessions)
+    db_session.expunge_all()
+    got = await db_session.get(ScoutFinding, f.id)
+    assert got.why_fit != "Title is close to IT Support Specialist"
+    # Never fails the save it follows.
+    await rescore.after_change(test_user.id)  # tests refuse its own sessions
+
+
+@pytest.mark.asyncio
+async def test_a_filtered_result_says_why(db_session, sessions, test_user, track):
+    run = await _bot_run(db_session, test_user, track, sessions)
+    f = await _old(db_session, run, test_user, "Payroll Clerk", source="lever")
+    await db_session.commit()
+    await rescore.refresh_stale(db_session, test_user.id)
+    await db_session.commit()
+    with pytest.raises(HTTPException) as kept:
+        await review.save_one(db_session, test_user.id, f.id, SaveFindingIn())
+    assert kept.value.status_code == 409
+    assert "isn't one of your titles" in kept.value.detail
+    with pytest.raises(HTTPException) as passed:
+        await scout_results.pass_finding(db_session, test_user.id, f.id)
+    assert "isn't one of your titles" in passed.value.detail
+    db_session.expunge_all()
+    bands = await scout_runs._bands(
+        db_session, [await db_session.get(ScoutRun, run.id)]
+    )
+    assert bands[run.id].get("off_title") == 1 and "repeats" not in bands[run.id]

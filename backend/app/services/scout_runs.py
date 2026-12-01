@@ -46,6 +46,7 @@ from app.models.scout import (
     DRIVER_BOT,
     DRIVER_CLAUDE,
     DUPLICATE,
+    FILTERED,
     LOCAL,
     NO_COPY,
     PASS_DAYS,
@@ -888,7 +889,7 @@ async def _bands(db: AsyncSession, runs: Sequence[ScoutRun]) -> dict:
     for run_id, fit, outcome, saved_job_id in rows.all():
         group = out.setdefault(run_id, {})
         if status_of(outcome, saved_job_id) == "hidden":
-            key = "too_far" if outcome == TOO_FAR else "repeats"
+            key = {TOO_FAR: "too_far", FILTERED: "off_title"}.get(outcome, "repeats")
             group[key] = group.get(key, 0) + 1
             continue
         b = band(fit, bars[run_id])

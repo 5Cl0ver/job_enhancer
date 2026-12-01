@@ -150,6 +150,18 @@ def _no_real_database_for_server_errors(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_database_for_rescore(monkeypatch):
+    """Bot results scored again after a change (spec 050 C) use sessions of
+    their own: never the real database in a test."""
+    from app.services.bots import rescore
+
+    def _refuse():
+        raise RuntimeError("no real database in tests")
+
+    monkeypatch.setattr(rescore, "_sessions", _refuse)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_database_for_smart_boost(monkeypatch):
     """Smart boost (spec 049) uses sessions of its own too: never the real
     database in a test (test_smart_boost_049i points it at the test one)."""

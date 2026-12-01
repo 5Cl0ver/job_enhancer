@@ -102,12 +102,13 @@ export function LastRun({
       {companies && (
         <p className="text-sm text-muted-foreground">{companies}</p>
       )}
-      {(hidden.repeats > 0 || hidden.too_far > 0) && (
+      {(hidden.repeats > 0 || hidden.too_far > 0 || (hidden.off_title ?? 0) > 0) && (
         <p className="text-xs text-muted-foreground">
           Hidden:{" "}
           {[
             hidden.repeats && `${hidden.repeats} you'd already seen`,
             hidden.too_far && `${hidden.too_far} too far away`,
+            hidden.off_title && `${hidden.off_title} not one of your titles`,
           ]
             .filter(Boolean)
             .join(" · ")}
