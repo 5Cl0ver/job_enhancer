@@ -10,4 +10,6 @@
 - ``service``  the user's actions (bots, runs, drops, companies)
 - ``rules``    a bot's own rules and a type's level words, one tap at a time
 - ``learn``    rules offered after repeated skips (pure, no AI)
+- ``title_learning`` keeps and applies order a bot's titles and nudge
+  scores; shared anonymous title links (pure, no AI; 049 G)
 """

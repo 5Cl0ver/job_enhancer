@@ -74,11 +74,11 @@ from app.models.scout import (
     ScoutRun,
 )
 from app.models.user import User
-from app.services import about_me, allowance
+from app.services import about_me, allowance, title_links
 from app.services import scout_log as log_svc
 from app.services import scout_runs as runs
 from app.services import skipped_sites as sites_svc
-from app.services.bots import config, health
+from app.services.bots import config, health, title_learning
 from app.services.bots import feeds as feeds_svc
 from app.services.bots.rules import bot_rules
 from app.services.bots.sources import APIS as API_SOURCES
@@ -227,6 +227,21 @@ async def bot_criteria(
         skip["exclude"] = list(skip.get("exclude") or []) + own["exclude"]
         c["track"]["skip"] = skip
     c["skip_companies"] = own["skip_companies"]
+    # What the user kept, applied to and skipped (049 G): the titles' search
+    # order and the small score nudge. Never stops a run.
+    try:
+        async with db.begin_nested():
+            c["learned"] = await title_links.learned(
+                db,
+                user_id,
+                track,
+                _candidates(c),
+                own=list(c["track"].get("titles") or []),
+                slots=MAX_SEARCH_TITLES,
+                round_no=int(c["round"]),
+            )
+    except Exception:  # noqa: BLE001
+        logger.exception("bot learning skipped bot=%s", bot.id)
     return c
 
 
@@ -239,13 +254,21 @@ def criteria_of(c: dict, skipped: Iterable[str] = ()) -> Criteria:
     )
 
 
-def search_titles(c: dict) -> list[str]:
+def _candidates(c: dict) -> list[str]:
     track = c.get("track") or {}
     seen, out = set(), []
     for t in list(track.get("titles") or []) + list(track.get("related") or []):
         if t and t.lower() not in seen:
             seen.add(t.lower())
             out.append(t)
+    return out
+
+
+def search_titles(c: dict) -> list[str]:
+    """The titles a run searches: in the learned order when the run has one
+    (049 G: titles that worked first, the last one taking turns)."""
+    track = c.get("track") or {}
+    out = list((c.get("learned") or {}).get("order") or []) or _candidates(c)
     return (out or [track.get("name") or ""])[:MAX_SEARCH_TITLES]
 
 
@@ -398,6 +421,12 @@ async def start_run(
     if await open_run(db, bot.id) is not None:
         raise HTTPException(status_code=409, detail=ALREADY_RUNNING)
     track = await get_track(db, bot.resume_track_id, user_id)
+    # The user's new keeps and applies join the shared title links (049 G).
+    try:
+        async with db.begin_nested():
+            await title_links.harvest(db, user_id)
+    except Exception:  # noqa: BLE001
+        logger.exception("title links skipped")
     c = await bot_criteria(db, user_id, bot, track)
     out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
     now = _now()
@@ -697,6 +726,18 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
         have=ctx.have,
         bar=ctx.min_fit,
     )
+    # Like jobs the user kept (049 G): a small nudge, never over the bar.
+    title_part = s.parts.get("title")
+    bump, note = title_learning.nudge(
+        ctx.c.get("learned"),
+        item.title,
+        item.company,
+        total=s.total,
+        bar=ctx.min_fit,
+        title_earned=title_part.earned if title_part else 0.0,
+    )
+    if note:
+        s = replace(s, total=s.total + bump, reasons=(note, *s.reasons))
     flags = [{"kind": f.kind, "text": f.text, **dict(f.detail)} for f in decision.flags]
     years = next((f.get("asked") for f in flags if f["kind"] == "years"), None)
     key = url_key(item.url) or item.url[:500]
