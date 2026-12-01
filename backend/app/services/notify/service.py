@@ -280,7 +280,9 @@ async def gather(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> words
 async def today(db: AsyncSession, user_id: uuid.UUID) -> dict:
     """The in-app "Today" card: the bots' new finds of the last 24 hours, and
     ``to_review``, the one count of found jobs waiting on the user (the same
-    number as the nav badge, Needs you and Results' New)."""
+    number as the nav badge, Needs you and Results' New). Out-of-date bot
+    scores are refreshed first (050 C); the caller commits."""
+    await scout_results.refresh_scores(db, user_id)
     d = await gather(db, user_id, _now() - WINDOW)
     return {
         "headline": words.headline(d),

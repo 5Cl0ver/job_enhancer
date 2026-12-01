@@ -112,7 +112,9 @@ async def remove_device(
 async def today(
     user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)
 ) -> dict:
-    return await service.today(db, user.id)
+    out = await service.today(db, user.id)
+    await db.commit()  # keep any scores refreshed (050 C)
+    return out
 
 
 # --------------------------------------------------------------------------- #

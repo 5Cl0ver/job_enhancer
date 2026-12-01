@@ -203,6 +203,28 @@ async def test_listing_scores_old_open_results_again(
 
 
 @pytest.mark.asyncio
+async def test_the_badge_matches_results_new_right_after_a_deploy(
+    client, db_session, sessions, test_user, track
+):
+    """Stale rows (scored before this version), one of which a run today
+    leaves out: the badge, read first, already counts what Results lists."""
+    run = await _bot_run(db_session, test_user, track, sessions)
+    await _old(db_session, run, test_user, "IT Support Specialist")
+    await _old(db_session, run, test_user, "Fraud Operations Specialist")
+    await _old(db_session, run, test_user, "Payroll Clerk", source="lever")
+    await db_session.commit()
+    db_session.expunge_all()
+
+    badge = (await client.get("/v1/attention")).json()["scout_review"]
+    today = (await client.get("/v1/notify/today")).json()["counts"]["to_review"]
+    page = (await client.get("/v1/scout/findings", params={"status": "new"})).json()
+    assert badge == today == page["counts"]["new"] == len(page["items"])
+    assert "Payroll Clerk" not in {i["title"] for i in page["items"]}
+    # The refresh was kept: nothing is out of date any more.
+    assert await rescore.refresh_stale(db_session, test_user.id) == 0
+
+
+@pytest.mark.asyncio
 async def test_rescore_open_after_a_resume_change(
     db_session, sessions, test_user, track
 ):

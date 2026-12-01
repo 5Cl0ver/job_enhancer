@@ -103,7 +103,9 @@ async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
     """How many found jobs wait on the user: exactly the New count of Results
     with nothing narrowed (every run, one per job, not saved, passed or
     hidden). The nav badge, Needs you and Today all show this one number, so
-    a count always matches the list it links to (spec 050)."""
+    a count always matches the list it links to (spec 050). Out-of-date bot
+    scores are refreshed first, as the list does (050 C); callers commit."""
+    await refresh_scores(db, user_id)
     rows = (
         await db.execute(
             select(
@@ -163,7 +165,7 @@ async def list_findings(
         raise HTTPException(status_code=422, detail="Unknown sort")
     limit = max(1, min(int(limit), MAX_LIMIT))
     offset = max(0, int(offset))
-    await _refresh_scores(db, user_id)
+    await refresh_scores(db, user_id)
     query = (
         select(ScoutFinding, ScoutRun.criteria, SavedJob.job_listing_id)
         .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
@@ -235,7 +237,7 @@ async def list_findings(
     return _page(items, limit, offset, status, sort)
 
 
-async def _refresh_scores(db: AsyncSession, user_id: uuid.UUID) -> None:
+async def refresh_scores(db: AsyncSession, user_id: uuid.UUID) -> None:
     """Bot results scored under older rules are scored again first (spec 050
     C), a bounded batch at a time; the caller commits. A failure never stops
     the listing: the old scores show until the next try."""
