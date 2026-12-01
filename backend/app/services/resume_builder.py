@@ -41,6 +41,7 @@ from typing import Protocol
 
 from app.services import match
 from app.services.apply_resume import check_layout, plain
+from app.services.boost_rules import reword_ok
 from app.services.resume_blocks import (
     ENTRIES,
     Piece,
@@ -107,6 +108,10 @@ class Choices:
     order: list[str] = field(default_factory=list)
     #: Skills the user has that they don't want added to this résumé.
     skills_off: list[str] = field(default_factory=list)
+    #: Bullets reworded for this résumé only (Smart boost, spec 049 J), by
+    #: ``text_hash``: the piece itself never changes. Each must pass the
+    #: no-new-facts check again here, or the user's own words are used.
+    reworded: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -123,6 +128,7 @@ class Pick:
     skills: list[str] = field(default_factory=list)  # as the piece writes them
     score: float = 0.0
     user_set: bool = False
+    reworded: bool = False
 
 
 @dataclass
@@ -250,7 +256,10 @@ def _row_with_extras(
 
 
 def check_no_invention(
-    markdown: str, pieces: Iterable[PieceIn], have: Iterable[str] = ()
+    markdown: str,
+    pieces: Iterable[PieceIn],
+    have: Iterable[str] = (),
+    reworded: dict[str, str] | None = None,
 ) -> None:
     """Raise ``Invented`` unless every line of ``markdown`` is the user's own:
     a piece's line (prefix and text), a line of the header, a ``## `` heading
@@ -260,7 +269,11 @@ def check_no_invention(
     ``have`` is the skills the user said they have (spec 047 C): those, and
     only those, may also appear as extra items in one of their own skills
     rows (same label, every one of the row's items kept), each at most once in
-    the whole résumé. Never as a line of their own."""
+    the whole résumé. Never as a line of their own.
+
+    ``reworded`` (by ``text_hash``) is the bullets the user accepted a
+    rewording of for this résumé (already checked for new facts): exactly
+    that line is accepted for that bullet, nothing else."""
     allowed = _have_names(have)
     added: list[str] = []
     lines: set[str] = set()
@@ -274,6 +287,8 @@ def check_no_invention(
             continue
         line = f"{p.prefix}{p.text}".rstrip()
         lines.add(line)
+        if reworded and p.text_hash in reworded and not p.locked:
+            lines.add(f"{p.prefix}{reworded[p.text_hash]}".rstrip())
         if p.section:
             lines.add(f"## {p.section}")
         if is_row(p) and (key := _row_key(line)):
@@ -459,6 +474,37 @@ def _add_have(
     return wanted, left_out
 
 
+def _reworded(
+    pieces: Sequence[PieceIn],
+    choices: Choices,
+    resume_text: str,
+    posting: str,
+    title: str,
+    company: str,
+    notes: list[str],
+) -> dict[str, str]:
+    """The rewordings the user accepted that still pass the no-new-facts
+    check: only for their own unlocked bullets. One that doesn't pass is
+    left out (their own words are used) and a note says so."""
+    by_hash = {p.text_hash: p for p in pieces}
+    out: dict[str, str] = {}
+    dropped = 0
+    for h, text in (choices.reworded or {}).items():
+        p = by_hash.get(h)
+        text = " ".join(str(text or "").split())
+        if p is None or p.kind != "bullet" or p.locked or not text:
+            continue
+        if reword_ok(
+            p.text, text, resume_text, posting=posting, title=title, company=company
+        ):
+            out[h] = text
+        else:
+            dropped += 1
+    if dropped:
+        notes.append("A reworded line added something new, so your own words are used.")
+    return out
+
+
 def build(
     blocks: Iterable[PieceIn],
     posting: str,
@@ -467,6 +513,7 @@ def build(
     choices: Choices | None = None,
     budget: int = PAGE_BUDGET,
     have: Sequence[str] = (),
+    company: str = "",
 ) -> Built:
     """The built résumé for ``posting``. See the module's notes. ``have`` is
     the skills the user said they have (spec 047 C): the posting's skills
@@ -588,6 +635,8 @@ def build(
             final[i] = p
 
     texts = {p.text_hash: _reorder_row(p.text, matched) for p in final if is_row(p)}
+    reworded = _reworded(pieces, choices, plain(full), posting, title, company, notes)
+    texts.update(reworded)
     added, left_out = _add_have(final, on, texts, hits, before, posting, have, choices)
     if added is None:
         added = []
@@ -674,7 +723,7 @@ def build(
         after = match.match_resume(plain(md), posting or "")
         pages = page_count(md)
 
-    check_no_invention(md, pieces, have=[k for k, _ in added])
+    check_no_invention(md, pieces, have=[k for k, _ in added], reworded=reworded)
     try:
         check_layout(md)
         problem = ""
@@ -711,6 +760,7 @@ def build(
                 skills=shown,
                 score=score.get(h, 0.0),
                 user_set=bool(user_set.get(h)),
+                reworded=h in reworded,
             )
         )
     logger.info(

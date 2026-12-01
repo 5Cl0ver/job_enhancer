@@ -1,7 +1,7 @@
 """Pydantic schemas for résumé pieces (spec 047 A)."""
 
 import uuid
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -68,6 +68,11 @@ class BuildChoices(BaseModel):
     order: list[str] = Field(default_factory=list, max_length=400)
     # Skills you have that you don't want added to this résumé (spec 047 C).
     skills_off: list[str] = Field(default_factory=list, max_length=100)
+    # Bullets reworded for this résumé only (Smart boost, spec 049 J): each is
+    # checked again for new facts, the piece itself never changes.
+    reworded: dict[str, Annotated[str, Field(max_length=600)]] = Field(
+        default_factory=dict, max_length=60
+    )
 
 
 class SkillOut(BaseModel):
@@ -85,6 +90,7 @@ class BuildPick(BaseModel):
     on: bool
     choosable: bool
     reason: str
+    reworded: bool = False
     skills: list[str]
     user_set: bool
 

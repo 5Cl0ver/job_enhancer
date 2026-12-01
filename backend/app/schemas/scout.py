@@ -477,6 +477,10 @@ class FindingItem(BaseModel):
     # chip the user picked when skipping it.
     also_on: list[str] = Field(default_factory=list)
     skip_reason: str | None = None
+    # Smart boost's second look (spec 049 J): the AI's note, and its nudge to
+    # the order (the fit above is always the rule score).
+    ai_note: str | None = None
+    ai_nudge: int | None = None
     found_at: datetime
 
 

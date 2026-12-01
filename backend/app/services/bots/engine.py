@@ -41,7 +41,7 @@ from typing import Any
 
 import httpx
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import event, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -1052,7 +1052,27 @@ async def finish_if_done(db: AsyncSession, run: ScoutRun) -> bool:
     run.finished_at = _now()
     run.note = _note(run)
     await log_svc._add(db, run, "bot_done", run.note[:300], None, totals(s), ok=True)
+    await _second_look_after_commit(db, run)
     return True
+
+
+async def _second_look_after_commit(db: AsyncSession, run: ScoutRun) -> None:
+    """With the person's Smart boost on, the AI's second look at the top
+    results (spec 049 J) starts once the run's end is saved: in the
+    background, never holding the run up."""
+    from app.services import smart_helpers
+
+    if not await smart_helpers.look_wanted(db, run):
+        return
+    run_id = run.id
+
+    def start(_session: Any) -> None:
+        try:
+            smart_helpers.launch_look(run_id)
+        except RuntimeError:  # no event loop (a sync caller): no second look
+            logger.info("second look not started run=%s", run_id)
+
+    event.listen(db.sync_session, "after_commit", start, once=True)
 
 
 async def sweep(db: AsyncSession, now: datetime | None = None) -> int:

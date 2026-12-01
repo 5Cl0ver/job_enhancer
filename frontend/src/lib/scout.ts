@@ -553,6 +553,9 @@ export interface FindingItem {
   /** Spec 046 E: other sources that listed it, and why it was skipped. */
   also_on?: string[];
   skip_reason?: string | null;
+  /** Spec 049 J: Smart boost's second look (the fit is always the rule score). */
+  ai_note?: string | null;
+  ai_nudge?: number | null;
   found_at: string;
 }
 

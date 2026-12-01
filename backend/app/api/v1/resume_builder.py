@@ -98,6 +98,7 @@ async def build_preview(
                 reason=p.reason,
                 skills=p.skills,
                 user_set=p.user_set,
+                reworded=p.reworded,
             )
             for p in built.picks
         ],

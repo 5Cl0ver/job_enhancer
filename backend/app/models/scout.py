@@ -301,6 +301,10 @@ class ScoutFinding(Base):
     # notes like {"kind": "years", "asked": 8, "have": 5}. Null for Claude's.
     score_parts: Mapped[dict | None] = mapped_column(JSON)
     flags: Mapped[list | None] = mapped_column(JSON)
+    # Smart boost's second look (spec 049 J): a short note shown as the AI's,
+    # and a nudge (-1..+1) to the order only. The score above never changes.
+    ai_note: Mapped[str | None] = mapped_column(String(300))
+    ai_nudge: Mapped[int | None] = mapped_column(SmallInteger)
     created_at: Mapped[datetime] = _now_col()
 
     __table_args__ = (

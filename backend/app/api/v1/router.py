@@ -12,6 +12,7 @@ from app.api.v1 import (
     apply,
     attention,
     autofill,
+    boost,
     bots,
     bugs,
     collections,
@@ -68,6 +69,7 @@ api_router.include_router(
 api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(smart_boost.router, prefix="/me", tags=["Smart boost"])
 api_router.include_router(looking_for.router, prefix="/users", tags=["Users"])
+api_router.include_router(boost.router, prefix="/boost", tags=["Smart boost"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 api_router.include_router(
     admin_bugs.router, prefix="/admin/bugs", tags=["Bugs & ideas"]

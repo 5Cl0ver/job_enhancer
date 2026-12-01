@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDown, ArrowUp, Check, Loader2, Plus, RotateCcw } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, Loader2, Plus, RotateCcw, Sparkles } from "lucide-react";
 import { PdfViewer } from "@/components/common/PdfViewer";
 import { SkillCards } from "@/components/jobs/SkillCards";
 import { plainText } from "@/components/settings/ResumePiecesCard";
@@ -16,7 +16,86 @@ import {
   useApproveBuild,
   useBuildPreview,
 } from "@/hooks/useResumeBuilder";
+import { useBoostOn, useBoostReword } from "@/hooks/useBoost";
 import { cn } from "@/lib/utils";
+
+/** Rewording a bullet for this résumé only (Smart boost, 049 J). */
+interface Reword {
+  savedJobId: string;
+  accept: (hash: string, text: string) => void;
+  undo: (hash: string) => void;
+}
+
+/**
+ * "Reword" under a bullet (Smart boost, 049 J): the AI offers a rewording
+ * toward this job with no new facts; Use it sets that bullet's words for this
+ * résumé only (your résumé pieces never change). Undo goes back.
+ */
+export function RewordLine({ pick, reword, busy }: { pick: BuildPick; reword: Reword; busy: boolean }) {
+  const ask = useBoostReword();
+  const [hidden, setHidden] = useState(false);
+  if (pick.reworded) {
+    return (
+      <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+        <span className="flex items-center gap-1">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden /> Reworded for this job
+        </span>
+        <button
+          type="button"
+          className="font-medium text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11"
+          disabled={busy}
+          onClick={() => reword.undo(pick.hash)}
+        >
+          Undo
+        </button>
+      </p>
+    );
+  }
+  const offer = ask.data?.available && !hidden ? ask.data.text : null;
+  if (offer) {
+    return (
+      <div className="mt-1.5 space-y-1.5 rounded-md border border-dashed bg-muted/40 p-2" aria-label="Suggested rewording">
+        <p className="flex items-center gap-1 text-xs text-muted-foreground">
+          <Sparkles className="h-3.5 w-3.5" aria-hidden /> Suggested by AI
+        </p>
+        <p className="break-words text-sm">{offer}</p>
+        <div className="flex gap-2">
+          <Button
+            size="sm"
+            className="pointer-coarse:min-h-11"
+            disabled={busy}
+            onClick={() => {
+              reword.accept(pick.hash, offer);
+              setHidden(true);
+            }}
+          >
+            Use it
+          </Button>
+          <Button size="sm" variant="ghost" className="pointer-coarse:min-h-11" onClick={() => setHidden(true)}>
+            No
+          </Button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
+      <button
+        type="button"
+        className="flex items-center gap-1 font-medium text-primary underline-offset-2 hover:underline disabled:opacity-60 pointer-coarse:min-h-11"
+        disabled={busy || ask.isPending}
+        onClick={() => {
+          setHidden(false);
+          ask.mutate({ savedJobId: reword.savedJobId, pieceId: pick.hash });
+        }}
+      >
+        {ask.isPending ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Sparkles className="h-3.5 w-3.5" aria-hidden />}
+        Reword
+      </button>
+      {(ask.isError || (ask.data && !ask.data.available)) && !ask.isPending && <span>Not available right now.</span>}
+    </p>
+  );
+}
 
 const EMPTY: BuildChoices = { on: {}, order: [] };
 /** Wait this long after a tap before building again (taps in a row = one build). */
@@ -101,6 +180,7 @@ function PieceRow({
   busy,
   onToggle,
   onMove,
+  reword,
 }: {
   pick: BuildPick;
   first: boolean;
@@ -108,6 +188,7 @@ function PieceRow({
   busy: boolean;
   onToggle: () => void;
   onMove: (dir: "up" | "down") => void;
+  reword?: Reword;
 }) {
   const text = plainText(pick.text);
   return (
@@ -124,6 +205,7 @@ function PieceRow({
           {text}
         </p>
         {pick.reason && <p className="mt-0.5 text-xs text-muted-foreground">{pick.reason}</p>}
+        {reword && pick.kind === "bullet" && pick.on && <RewordLine pick={pick} reword={reword} busy={busy} />}
       </div>
       <div className="flex shrink-0 flex-col">
         <Button
@@ -156,11 +238,13 @@ function Pieces({
   busy,
   onToggle,
   onMove,
+  reword,
 }: {
   data: BuildPreview;
   busy: boolean;
   onToggle: (p: BuildPick) => void;
   onMove: (p: BuildPick, dir: "up" | "down") => void;
+  reword?: Reword;
 }) {
   return (
     <div className="space-y-4">
@@ -186,6 +270,7 @@ function Pieces({
                   busy={busy}
                   onToggle={() => onToggle(p)}
                   onMove={(dir) => onMove(p, dir)}
+                  reword={reword}
                 />
               ))}
             </ul>
@@ -251,7 +336,23 @@ export function ResumeBuilderSheet({
   const blob = useMemo(() => (data ? pdfBlob(data.pdf_base64) : null), [data]);
   const waiting = choices !== settled || preview.isFetching;
   const changed =
-    Object.keys(choices.on).length > 0 || choices.order.length > 0 || (choices.skills_off?.length ?? 0) > 0;
+    Object.keys(choices.on).length > 0 ||
+    choices.order.length > 0 ||
+    (choices.skills_off?.length ?? 0) > 0 ||
+    Object.keys(choices.reworded ?? {}).length > 0;
+  const boostOn = useBoostOn();
+  const reword: Reword | undefined = boostOn
+    ? {
+        savedJobId,
+        accept: (hash, text) => setChoices((c) => ({ ...c, reworded: { ...c.reworded, [hash]: text } })),
+        undo: (hash) =>
+          setChoices((c) => {
+            const rest = { ...c.reworded };
+            delete rest[hash];
+            return { ...c, reworded: rest };
+          }),
+      }
+    : undefined;
   const skillOff = (skill: string, off: boolean) =>
     setChoices((c) => {
       const rest = (c.skills_off ?? []).filter((s) => s !== skill);
@@ -346,7 +447,13 @@ export function ResumeBuilderSheet({
                   busy={approve.isPending}
                   onChange={skillOff}
                 />
-                <Pieces data={shown ?? data} busy={approve.isPending} onToggle={toggle} onMove={move} />
+                <Pieces
+                  data={shown ?? data}
+                  busy={approve.isPending}
+                  onToggle={toggle}
+                  onMove={move}
+                  reword={reword}
+                />
               </div>
               <div className={cn("relative flex min-h-0 flex-col", tab !== "preview" && "max-md:hidden")}>
                 {blob && (
