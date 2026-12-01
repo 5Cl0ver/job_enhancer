@@ -6,15 +6,14 @@
  */
 import { Link } from "react-router-dom";
 import { ChevronRight, Plus, Radar, Sparkles, Trash2 } from "lucide-react";
-import { toast } from "sonner";
 import { BotCard } from "@/components/bots/BotCard";
 import { StatusPill } from "@/components/bots/BotBits";
 import { SummarySettings } from "@/components/bots/SummarySettings";
-import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBotHealth, useBots } from "@/hooks/useBots";
 import { useDeleteSavedSearch, useNewMatches } from "@/hooks/useSavedSearches";
+import { useUndoRemove } from "@/hooks/useUndoRemove";
 import { useRuns, useTracks } from "@/hooks/useScout";
 import { PROMISE } from "@/lib/bots";
 import { FIND, botFromSearchLink, searchSentence } from "@/lib/find";
@@ -113,13 +112,23 @@ function ClaudeBotCard() {
 /** A saved search, shown as a bot (it checks the job boards once a day). */
 function SavedSearchBot({ match }: { match: SearchMatches }) {
   const remove = useDeleteSavedSearch();
+  // Delete waits for the Undo toast to go (spec 050).
+  const undo = useUndoRemove({
+    scope: "saved-searches",
+    path: (id) => `/v1/saved-searches/${id}`,
+    remove: (id) => remove.mutateAsync(id),
+    failText: "Couldn't delete it",
+  });
   const { search, new_count } = match;
+  if (undo.hidden.has(search.id)) return null;
 
   return (
     <article aria-label={search.name} className="space-y-3 rounded-xl border bg-card p-4 shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <h2 className="truncate font-semibold">{search.name}</h2>
+          <h2 className="truncate font-semibold" title={search.name}>
+            {search.name}
+          </h2>
           <p className="text-sm text-muted-foreground">
             Saved search on the job boards: {searchSentence(search)} · checked daily
           </p>
@@ -149,12 +158,7 @@ function SavedSearchBot({ match }: { match: SearchMatches }) {
           variant="ghost"
           className={`text-muted-foreground ${big}`}
           aria-label={`Delete saved search ${search.name}`}
-          disabled={remove.isPending}
-          onClick={() =>
-            remove.mutate(search.id, {
-              onError: (e) => toast.error(errorText(e, "Couldn't delete it")),
-            })
-          }
+          onClick={() => undo.removeWithUndo(search.id, "Saved search deleted")}
         >
           <Trash2 aria-hidden /> Delete
         </Button>

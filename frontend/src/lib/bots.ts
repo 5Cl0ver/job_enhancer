@@ -276,17 +276,26 @@ export interface RuleInput {
 
 export interface Today {
   headline: string;
-  counts: { new: number; great: number; filtered: number };
+  /** ``to_review``: found jobs waiting on the user, all runs — the one
+   * count the nav, Needs you and Results' New show too (spec 050). */
+  counts: { new: number; great: number; filtered: number; to_review?: number };
   needs_you: string[];
-  top: {
-    id: string;
-    title: string;
-    company: string;
-    fit: number;
-    band: string;
-    source: string;
-    why: string[];
-  }[];
+  top: TodayJob[];
+}
+
+export interface TodayJob {
+  id: string;
+  title: string;
+  company: string;
+  fit: number;
+  band: string;
+  source: string;
+  why: string[];
+  url?: string;
+  location?: string | null;
+  ai_note?: string | null;
+  /** Every reason, good and not, for the job's detail. */
+  reasons?: { text: string; plus: boolean }[];
 }
 
 export interface NotifyPrefs {

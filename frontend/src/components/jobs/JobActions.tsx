@@ -1,7 +1,7 @@
 /**
  * What you can do with a saved job, the same wherever the job is opened: the
  * board's pop-up, the list's pop-up and the job's full page. Write to the
- * company, research it with Claude, put it on Contact Further, never this
+ * company, research it with Claude, put it on Reach out (once "Contact Further"), never this
  * site again (spec 024).
  */
 import { useState } from "react";
@@ -17,6 +17,9 @@ import {
   Sparkles,
 } from "lucide-react";
 import { format } from "date-fns";
+import { ApplyChooser } from "@/components/apply/ApplyChooser";
+import { webUrl } from "@/components/jobs/ApplyButton";
+import { AddPostingLink } from "@/components/jobs/RenameJob";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/components/scout/errorText";
 import { useProfile } from "@/hooks/useProfile";
@@ -88,13 +91,27 @@ export function JobActions({
         Actions
       </h3>
       <div className="grid gap-2 sm:grid-cols-2">
-        {!page && listing.apply_url && (
-          <Button asChild className="gap-1.5 sm:col-span-2">
-            <a href={listing.apply_url} target="_blank" rel="noopener noreferrer">
-              {fromEmail ? "Open the email" : "Open job posting"}{" "}
-              <ExternalLink className="h-4 w-4" aria-hidden />
-            </a>
-          </Button>
+        {/* The one Apply, the same chooser as the job's page (spec 050); the
+            posting itself is a small link beside it. */}
+        {!page && (
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 sm:col-span-2">
+            <ApplyChooser
+              job={listing}
+              savedJob={savedJob}
+              className="min-w-40 max-sm:w-full"
+              noLink={<AddPostingLink savedJob={savedJob} className="max-sm:w-full" />}
+            />
+            {!fromEmail && webUrl(listing.apply_url) && (
+              <a
+                href={webUrl(listing.apply_url) ?? undefined}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground underline underline-offset-2 hover:text-foreground"
+              >
+                Open job posting <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+              </a>
+            )}
+          </div>
         )}
         {savedJob.emailed_at ? (
           <div className="flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 text-sm">
@@ -140,7 +157,7 @@ export function JobActions({
           }
         >
           <Search className="h-4 w-4" aria-hidden />
-          {savedJob.flagged_for_research ? "Remove from Contact Further" : "Add to Contact Further"}
+          {savedJob.flagged_for_research ? "Remove from Reach out" : "Add to Reach out"}
         </Button>
         {/* A job made from an email has no site of its own (its link is the email). */}
         {!fromEmail && <NeverThisSite url={listing.apply_url} />}

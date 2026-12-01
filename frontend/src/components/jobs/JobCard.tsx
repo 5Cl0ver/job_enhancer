@@ -1,6 +1,6 @@
 import { Link } from "react-router-dom";
 import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Check, Undo2, Mail } from "lucide-react";
-import { ApplyButton } from "@/components/jobs/ApplyButton";
+import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { FolderTag } from "@/components/jobs/Folders";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
@@ -234,13 +234,13 @@ export function JobCard({
               )}
             </Button>
           )}
-          <ApplyButton
+          {/* The one Apply, the same chooser as the job's page (spec 050). */}
+          <ApplyChooser
             job={job}
-            size="sm"
-            variant="outline"
-            className="h-7 text-xs"
-            fromEmail={savedJob?.origin === "email"}
+            savedJob={savedJob}
+            className="h-7 text-xs max-md:min-h-11"
             showApplied={false}
+            lazy
           />
         </div>
       </CardFooter>

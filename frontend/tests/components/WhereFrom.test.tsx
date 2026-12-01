@@ -143,7 +143,8 @@ describe("a saved job's card", () => {
     show(<JobCard job={LISTING as never} isSaved savedJob={saved({ origin: "extension" })} />);
     expect(screen.getByText("Job Catcher")).toBeInTheDocument();
     expect(screen.queryByText(/manual/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Apply Now/ })).toBeInTheDocument();
+    // The one Apply (spec 050), the same chooser as the job page.
+    expect(screen.getByRole("button", { name: "Apply" })).toBeInTheDocument();
   });
 
   it("shows no label when the origin isn't known", () => {

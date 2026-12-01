@@ -138,7 +138,7 @@ describe("My Jobs list (computer)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Systems Administrator" }));
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Actions")).toBeInTheDocument();
-    for (const name of [/Write to the company/, /Research it with Claude/, /Add to Contact Further/]) {
+    for (const name of [/Write to the company/, /Research it with Claude/, /Add to Reach out/]) {
       expect(within(dialog).getByRole("button", { name })).toBeInTheDocument();
     }
     expect(within(dialog).getByRole("link", { name: /Open the full page/ })).toHaveAttribute(

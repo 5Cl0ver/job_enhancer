@@ -1,6 +1,7 @@
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useJob } from "@/hooks/useJobs";
-import { useSavedJobId, useSaveJob, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { savedJobPath, useSavedJobId, useSaveJob, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { useUndoRemove } from "@/hooks/useUndoRemove";
 import { JobDetail } from "@/components/jobs/JobDetail";
 import { JobEmails } from "@/components/email/JobEmails";
 import { JobActions } from "@/components/jobs/JobActions";
@@ -66,10 +67,20 @@ export function JobDetailPage() {
   const unsaveJob = useUnsaveJob();
   const aiOn = useAiWritingOn();
 
-  const isSaved = !!savedJobId;
+  // Remove waits for the Undo toast (spec 050): back to My Jobs, where the
+  // job is already gone from the list until the toast goes.
+  const undo = useUndoRemove({
+    scope: "saved-jobs",
+    path: savedJobPath,
+    remove: (sid) => unsaveJob.mutateAsync(sid),
+    failText: "Couldn't remove the job",
+  });
+  const isSaved = !!savedJobId && !undo.hidden.has(savedJobId);
   const toggleSave = () => {
-    if (isSaved && savedJobId) unsaveJob.mutate(savedJobId);
-    else saveJob.mutate({ job_listing_id: id });
+    if (isSaved && savedJobId) {
+      navigate("/jobs");
+      undo.removeWithUndo(savedJobId, "Job removed");
+    } else saveJob.mutate({ job_listing_id: id });
   };
 
   return (

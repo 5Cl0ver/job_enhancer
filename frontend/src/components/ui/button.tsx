@@ -22,8 +22,11 @@ const buttonVariants = cva(
       },
       size: {
         // pointer-coarse: a finger needs 44px; a mouse keeps the compact sizes.
+        // Under md (a phone, whatever the pointer says) small buttons are at
+        // least 44px tall too: min-h, so a call site's own h-7 still holds on
+        // a computer.
         default: "h-9 px-4 py-2 pointer-coarse:h-11",
-        sm: "h-8 rounded-md px-3 text-xs pointer-coarse:h-11 pointer-coarse:text-sm",
+        sm: "h-8 rounded-md px-3 text-xs max-md:min-h-11 pointer-coarse:h-11 pointer-coarse:text-sm",
         lg: "h-10 rounded-md px-8 pointer-coarse:h-11",
         icon: "h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11",
       },

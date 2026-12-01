@@ -1,6 +1,7 @@
 import { Bookmark, BookmarkCheck, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { useSaveJob, useUnsaveJob, useSavedJobId } from "@/hooks/useSavedJobs";
+import { savedJobPath, useSaveJob, useUnsaveJob, useSavedJobId } from "@/hooks/useSavedJobs";
+import { useUndoRemove } from "@/hooks/useUndoRemove";
 import { cn } from "@/lib/utils";
 
 interface SaveButtonProps {
@@ -14,12 +15,23 @@ export function SaveButton({ jobId, className, variant = "button" }: SaveButtonP
   const saveJob = useSaveJob();
   const unsaveJob = useUnsaveJob();
 
-  const isSaved = !!savedJobId;
+  // Unsave waits for the Undo toast (spec 050); pressing Save again in the
+  // meantime is the same as Undo.
+  const undo = useUndoRemove({
+    scope: "saved-jobs",
+    path: savedJobPath,
+    remove: (id) => unsaveJob.mutateAsync(id),
+    failText: "Couldn't remove the job",
+  });
+  const waiting = !!savedJobId && undo.hidden.has(savedJobId);
+  const isSaved = !!savedJobId && !waiting;
   const isPending = saveJob.isPending || unsaveJob.isPending || checkLoading;
 
   const handleClick = () => {
     if (isSaved && savedJobId) {
-      unsaveJob.mutate(savedJobId);
+      undo.removeWithUndo(savedJobId, "Job removed");
+    } else if (waiting && savedJobId) {
+      undo.undoRemove(savedJobId);
     } else {
       saveJob.mutate({ job_listing_id: jobId });
     }

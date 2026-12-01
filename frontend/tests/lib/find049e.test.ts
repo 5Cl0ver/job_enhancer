@@ -109,10 +109,11 @@ describe("navigation (contracts/navigation.md)", () => {
 });
 
 describe("Today's line", () => {
-  it("counts the bots' finds", () => {
-    expect(findsLine({ new: 14, great: 3 })).toBe("Your bots found 14 · 3 great");
-    expect(findsLine({ new: 2, great: 0 })).toBe("Your bots found 2");
-    expect(findsLine({ new: 0, great: 0 })).toBeNull();
+  // Spec 050: one count, worded like Needs you and the Results list it opens.
+  it("counts the found jobs to look at", () => {
+    expect(findsLine({ to_review: 14 })).toBe("14 found jobs to look at");
+    expect(findsLine({ to_review: 1 })).toBe("1 found job to look at");
+    expect(findsLine({ to_review: 0 })).toBeNull();
     expect(findsLine(undefined)).toBeNull();
   });
 });

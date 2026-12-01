@@ -31,6 +31,11 @@ class TopJob:
     band: str
     source: str
     why: tuple[str, ...] = ()
+    # For the Today card's in-place detail (spec 050): look before acting.
+    url: str = ""
+    location: str | None = None
+    ai_note: str | None = None
+    reasons: tuple[tuple[str, bool], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,13 @@ def why_chips(why_fit: str | None, limit: int = MAX_WHY) -> tuple[str, ...]:
     parts = [p.strip() for p in (why_fit or "").split(";") if p.strip()]
     plus = [p for p in parts if not any(m in p.lower() for m in _MINUS)]
     return tuple(plus[:limit])
+
+
+def all_reasons(why_fit: str | None) -> tuple[tuple[str, bool], ...]:
+    """Every reason, good and not, as ``(text, plus)``: the job's detail
+    shows them all, not just the top chips."""
+    parts = [p.strip() for p in (why_fit or "").split(";") if p.strip()]
+    return tuple((p, not any(m in p.lower() for m in _MINUS)) for p in parts)
 
 
 def _plural(n: int, word: str) -> str:

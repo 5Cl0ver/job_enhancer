@@ -7,7 +7,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
 from app.schemas.attention import AttentionOut
-from app.services import bug_reports, email_review, scout_review
+from app.services import bug_reports, email_review, scout_results
 
 router = APIRouter()
 
@@ -19,6 +19,6 @@ async def attention(
 ) -> AttentionOut:
     return AttentionOut(
         email_review=await email_review.count_to_review(db, user.id),
-        scout_review=await scout_review.count_to_review(db, user.id),
+        scout_review=await scout_results.count_new(db, user.id),
         bugs_new=(await bug_reports.count_new_bugs(db) if user.role == "admin" else 0),
     )

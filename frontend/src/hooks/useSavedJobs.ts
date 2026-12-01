@@ -256,10 +256,13 @@ export function useToggleApplied() {
   });
 }
 
+/** The path that deletes one saved job. */
+export const savedJobPath = (id: string) => `/v1/saved-jobs/${id}`;
+
 export function useUnsaveJob() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (id: string) => api.delete(`/v1/saved-jobs/${id}`),
+    mutationFn: (id: string) => api.delete(savedJobPath(id)),
     // Optimistic: drop the card from every saved-jobs cache immediately so the
     // UI reacts the instant you click, then reconcile with the server.
     onMutate: async (id: string) => {

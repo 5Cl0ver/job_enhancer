@@ -11,6 +11,7 @@ import { useAttention } from "@/hooks/useAttention";
 import { useProfile } from "@/hooks/useProfile";
 import { useRealtimeSync } from "@/hooks/useRealtimeSync";
 import { AddBugButton } from "@/components/bugs/AddBugSheet";
+import { ReportProblemButton } from "@/components/bugs/ReportProblem";
 import { AskBar } from "@/components/ask/AskBar";
 import { ConfirmTrayButton } from "@/components/ask/ConfirmTray";
 import { useIsPhone } from "@/hooks/useIsPhone";
@@ -37,9 +38,8 @@ function Frame() {
   const phone = useIsPhone();
   const area = areaFor(useLocation().pathname);
   const emailCount = attention?.email_review ?? 0;
-  // New finds on Find: only those not reviewed yet (outcome "picked": no
-  // Keep or Skip), from bots and Claude alike, so the badge clears as you
-  // go through them. Not the 24-hour Today count, which never clears.
+  // Found jobs to look at: the one count (spec 050) that Today, Needs you
+  // and Results' New show too, so it clears as you keep or skip them.
   const scoutCount = attention?.scout_review ?? 0;
   // New bugs in Bugs & ideas, on Admin (the owner's only; spec 032).
   const bugsCount = isAdmin ? (attention?.bugs_new ?? 0) : 0;
@@ -88,17 +88,28 @@ function Frame() {
               <AddBugButton variant="sidebar" />
             </div>
           )}
-          <button
-            onClick={signOut}
-            className="mt-auto flex items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
-          >
-            <LogOut className="h-4 w-4" />
-            Sign out
-          </button>
+          {/* The foot: Report a problem from any page (spec 050), Sign out. */}
+          <div className="mt-auto flex flex-col gap-1 border-t pt-3">
+            <ReportProblemButton variant="sidebar" />
+            <button
+              onClick={signOut}
+              className="flex min-h-11 items-center gap-2 rounded-md px-3 py-2 text-sm font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-accent-foreground"
+            >
+              <LogOut className="h-4 w-4" />
+              Sign out
+            </button>
+          </div>
         </aside>
 
         <div className="flex min-w-0 flex-1 flex-col">
-          <TopBar extra={isAdmin ? <AddBugButton variant="icon" /> : undefined} />
+          <TopBar
+            extra={
+              <>
+                <ReportProblemButton variant="icon" />
+                {isAdmin && <AddBugButton variant="icon" />}
+              </>
+            }
+          />
           {/* The Ask bar (spec 048 B), on a computer: across the top, with
               what's waiting for your OK beside it. A phone has its Ask tab. */}
           {!phone && (

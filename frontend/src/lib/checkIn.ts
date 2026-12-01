@@ -58,10 +58,10 @@ export function followUpLine(
   return `Follow up now (${since} ${since === 1 ? "day" : "days"}, no news)`;
 }
 
-/** Today's one line about the bots (spec 049): "Your bots found 14 · 3 great". */
-export function findsLine(counts: { new: number; great: number } | undefined): string | null {
-  if (!counts || counts.new <= 0) return null;
-  return counts.great > 0
-    ? `Your bots found ${counts.new} · ${counts.great} great`
-    : `Your bots found ${counts.new}`;
+/** Today's one line about found jobs (spec 050): "14 found jobs to look at",
+ * the same count and words as Needs you and the Results list it opens. */
+export function findsLine(counts: { to_review?: number } | undefined): string | null {
+  const n = counts?.to_review ?? 0;
+  if (n <= 0) return null;
+  return `${n} found ${n === 1 ? "job" : "jobs"} to look at`;
 }

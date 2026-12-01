@@ -45,10 +45,12 @@ export function useApplyRun(id: string | undefined) {
   });
 }
 
-/** The open run (for the top banner), checked every 15 s while there is one. */
-export function useOpenApply() {
+/** The open run (for the top banner), checked every 15 s while there is one.
+ * ``enabled`` false only reads what the banner already fetched (job cards). */
+export function useOpenApply(enabled = true) {
   return useQuery<ApplyRunShort | null>({
     queryKey: ["apply-open"],
+    enabled,
     queryFn: () => api.get<ApplyRunShort | null>("/v1/apply/runs/open"),
     // 15 s while one is open; a slow minute otherwise, so a run started on the
     // computer reaches the phone's banner too.

@@ -12,7 +12,7 @@ from app.models.apply import (
     APPLY_SUBMITTING,
 )
 from app.models.bots import HEALTH_NEEDS_YOU
-from app.services import apply_runs, email_review, scout_review
+from app.services import apply_runs, email_review, scout_results
 from app.services.actions import confirmations
 from app.services.actions.apply import status_of
 from app.services.actions.base import ActionIn, Ctx, action, out
@@ -67,7 +67,7 @@ async def needs_you(ctx: Ctx, data: NoInput) -> dict:
                 )
             )
 
-    found = await scout_review.count_to_review(ctx.db, ctx.user_id)
+    found = await scout_results.count_new(ctx.db, ctx.user_id)
     if found:
         items.append(
             {

@@ -258,17 +258,21 @@ describe("the one Today", () => {
     };
     routes["/v1/notify/today"] = {
       headline: "",
-      counts: { new: 9, great: 2, filtered: 0 },
+      counts: { new: 9, great: 2, filtered: 0, to_review: 9 },
       needs_you: [],
       top: [{ id: "f1", title: "Service Desk Analyst", company: "Blue Harbor Co", fit: 8, band: "best", source: "lever", why: ["Title matches"] }],
     };
     routes["/v1/actions/needs-you"] = {
-      count: 1,
-      items: [{ kind: "results", title: "4 jobs to look at", detail: "From your bots" }],
+      count: 2,
+      items: [
+        { kind: "results", title: "9 found jobs to look at", detail: "Keep or skip them.", count: 9 },
+        { kind: "email", title: "2 email updates", detail: "Look them over in Email updates.", count: 2 },
+      ],
     };
     wrap(<TodayCard />, "/jobs");
     const today = await screen.findByRole("region", { name: "Today" });
-    expect(within(today).getByText("Your bots found 9 · 2 great")).toBeInTheDocument();
+    // One count (spec 050), worded like Needs you and the list it opens.
+    expect(within(today).getByText("9 found jobs to look at")).toBeInTheDocument();
     expect(await within(today).findByTestId("getting-started")).toBeInTheDocument();
     expect(within(today).getByRole("link", { name: "Make your first bot" })).toHaveAttribute("href", "/bots/new");
     expect(within(today).getByText("Service Desk Analyst")).toBeInTheDocument();
@@ -276,8 +280,10 @@ describe("the one Today", () => {
       "href",
       "/find/results?status=new",
     );
-    expect(await within(today).findByText("4 jobs to look at")).toBeInTheDocument();
-    expect(within(today).getByRole("link", { name: /Look/ })).toHaveAttribute("href", "/find/results?status=new");
+    // New finds already list them: Needs you doesn't say it twice.
+    expect(await within(today).findByText("2 email updates")).toBeInTheDocument();
+    expect(within(today).getAllByText("9 found jobs to look at")).toHaveLength(1);
+    expect(within(today).queryByRole("link", { name: /Look/ })).not.toBeInTheDocument();
     // One Today: no second card beside it.
     expect(screen.getAllByRole("region", { name: "Today" })).toHaveLength(1);
   });

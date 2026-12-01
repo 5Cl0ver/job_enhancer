@@ -24,7 +24,7 @@ from app.models.bots import HEALTH_NEEDS_YOU, ScoutDrop
 from app.models.notify import DEFAULT_TIME, DEFAULT_TZ, NotifyPrefs, PushSubscription
 from app.models.scout import BELOW_BAR, DRIVER_BOT, PICKED, ScoutFinding, ScoutRun
 from app.models.user import User
-from app.services import keep_warm
+from app.services import keep_warm, scout_results
 from app.services.bots import health
 from app.services.bots import schedule as sched
 from app.services.bots.sources import LABELS
@@ -252,6 +252,10 @@ async def gather(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> words
                     band=b,
                     source=f.source,
                     why=words.why_chips(f.why_fit),
+                    url=f.url,
+                    location=f.location,
+                    ai_note=f.ai_note,
+                    reasons=words.all_reasons(f.why_fit),
                 )
             )
     filtered = await db.scalar(
@@ -274,11 +278,18 @@ async def gather(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> words
 
 
 async def today(db: AsyncSession, user_id: uuid.UUID) -> dict:
-    """The in-app "Today" card: the bots' new finds of the last 24 hours."""
+    """The in-app "Today" card: the bots' new finds of the last 24 hours, and
+    ``to_review``, the one count of found jobs waiting on the user (the same
+    number as the nav badge, Needs you and Results' New)."""
     d = await gather(db, user_id, _now() - WINDOW)
     return {
         "headline": words.headline(d),
-        "counts": {"new": d.new, "great": d.great, "filtered": d.filtered},
+        "counts": {
+            "new": d.new,
+            "great": d.great,
+            "filtered": d.filtered,
+            "to_review": await scout_results.count_new(db, user_id),
+        },
         "needs_you": list(d.needs_you),
         "top": [
             {
@@ -289,6 +300,10 @@ async def today(db: AsyncSession, user_id: uuid.UUID) -> dict:
                 "band": j.band,
                 "source": j.source,
                 "why": list(j.why),
+                "url": j.url,
+                "location": j.location,
+                "ai_note": j.ai_note,
+                "reasons": [{"text": t, "plus": p} for t, p in j.reasons],
             }
             for j in d.top
         ],
