@@ -107,17 +107,19 @@ class Bot(Base):
     )
     # Empty: the résumé type's own titles.
     titles: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
-    # {"text", "country", "region", "city"}
+    # Overrides only (spec 049 D): null = the profile's setting, read through
+    # ``services/effective_settings.py``.
+    # {"text", "country", "region", "city"}; {"anywhere": true} = no place.
     place: Mapped[dict | None] = mapped_column(JSON)
+    # 0 = the job board's own default.
     radius: Mapped[int | None] = mapped_column(Integer)
     radius_unit: Mapped[str] = mapped_column(
         String(2), nullable=False, default="mi", server_default="mi"
     )
     # "any" / "only" / "no"
-    remote: Mapped[str] = mapped_column(
-        String(4), nullable=False, default="any", server_default="any"
-    )
-    # {"amount", "currency", "period"}
+    remote: Mapped[str | None] = mapped_column(String(4))
+    # {"amount", "currency", "period"}; null = the résumé type's, else the
+    # profile's; amount 0 = no minimum for this bot.
     min_pay: Mapped[dict | None] = mapped_column(JSON)
     posted_within_days: Mapped[int] = mapped_column(
         Integer, nullable=False, default=7, server_default="7"

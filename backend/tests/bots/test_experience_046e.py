@@ -84,8 +84,11 @@ async def test_rule_changes(client, db_session, track):
 
     r = await client.post(url, json={"kind": "min_pay", "amount": 40000})
     assert r.json()["min_pay"] == {"amount": 40000, "currency": "USD", "period": "year"}
+    # 0 = "no minimum for this bot" (049 D): an override, not "use the profile".
     r = await client.post(url, json={"kind": "min_pay", "amount": 0})
-    assert r.json()["min_pay"] is None
+    assert r.json()["min_pay"]["amount"] == 0
+    assert r.json()["effective"]["min_pay"] is None
+    assert r.json()["effective"]["min_pay_from"] == "bot"
 
     r = await client.post(url, json={"kind": "radius", "amount": 50})
     assert r.json()["radius"] == 50

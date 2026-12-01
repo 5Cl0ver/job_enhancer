@@ -468,6 +468,23 @@ async def export_data(
             if app_profile
             else None
         ),
+        # What I'm looking for (spec 049 D).
+        "looking_for": (
+            {
+                k: getattr(app_profile, k)
+                for k in (
+                    "min_pay",
+                    "search_place",
+                    "search_radius",
+                    "search_radius_unit",
+                    "remote_rule",
+                    "avoid_words",
+                    "skip_companies",
+                )
+            }
+            if app_profile
+            else None
+        ),
         "custom_answers": [
             {
                 "question_key": a.question_key,

@@ -55,7 +55,9 @@ class ResumeTrack(Base):
     rules_changed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # {"degree_only": bool, "max_years": int | None, "exclude": [str]}
     skip_rules: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
-    min_pay: Mapped[int | None] = mapped_column(Integer)  # yearly USD
+    # Yearly USD; null = the profile's minimum, 0 = none for this type (049 D).
+    # Its "exclude" words add to the profile's avoid words.
+    min_pay: Mapped[int | None] = mapped_column(Integer)
     # The job levels to look for: a non-empty subset of entry, mid, senior
     # (spec 012), and the user's years of experience for the level cap.
     levels: Mapped[list] = mapped_column(

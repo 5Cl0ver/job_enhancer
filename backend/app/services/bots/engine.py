@@ -80,10 +80,10 @@ from app.services import scout_runs as runs
 from app.services import skipped_sites as sites_svc
 from app.services.bots import config, health, title_learning
 from app.services.bots import feeds as feeds_svc
-from app.services.bots.rules import bot_rules
 from app.services.bots.sources import APIS as API_SOURCES
 from app.services.bots.sources import FEEDS as FEED_SOURCES
 from app.services.bots.sources import Item, Query, Source, SourceError
+from app.services.effective_settings import effective_settings
 from app.services.scout_dedupe import (
     company_key,
     job_key,
@@ -165,20 +165,14 @@ def session_factory() -> SessionFactory:
 # --------------------------------------------------------------------------- #
 # Criteria
 # --------------------------------------------------------------------------- #
-def place_text(bot: Bot) -> str | None:
-    p = bot.place or {}
-    text = " ".join(str(p.get("text") or "").split())
-    if not text:
-        text = ", ".join(str(p[k]) for k in ("city", "region") if p.get(k))
-    return text[:120] or None
-
-
 async def bot_criteria(
     db: AsyncSession, user_id: uuid.UUID, bot: Bot, track: ResumeTrack
 ) -> dict:
     """The run's snapshot: Scout's own ``_criteria`` for the résumé type and
-    instructions, with the bot's settings on top."""
-    remote = REMOTE.get(bot.remote, "any")
+    instructions, with the bot's settings on top. Pay, place, radius, remote,
+    avoid words and skipped companies come from the profile unless the type
+    or bot overrides them (spec 049 D)."""
+    eff = await effective_settings(db, user_id, track=track, bot=bot)
     view = SimpleNamespace(
         id=bot.id,
         name=bot.name,
@@ -186,9 +180,9 @@ async def bot_criteria(
         job_count=0,
         posted_within_days=bot.posted_within_days,
         min_pay=None,
-        location=place_text(bot),
-        radius_miles=config.radius_miles(bot.radius, bot.radius_unit),
-        remote=remote,
+        location=eff.place_text,
+        radius_miles=config.radius_miles(eff.radius, eff.radius_unit),
+        remote=REMOTE.get(eff.remote, "any"),
         min_fit=config.MIN_FIT,
         extra_instructions=None,
         collection_id=None,
@@ -197,17 +191,12 @@ async def bot_criteria(
         overrides=None,
     )
     c = await runs._criteria(db, user_id, view, track)
-    yearly, currency = config.yearly(bot.min_pay)
-    if yearly:
-        c["min_pay"], c["min_pay_currency"] = yearly, currency
-    elif c.get("min_pay"):
-        c["min_pay_currency"] = "USD"  # the résumé type's minimum is yearly USD
-    country = str((bot.place or {}).get("country") or "").strip().upper()
+    c["min_pay"], c["min_pay_currency"] = eff.yearly_min_pay
     c.update(
         {
             "driver": DRIVER_BOT,
             "bot_id": str(bot.id),
-            "country": country or None,
+            "country": eff.country,
             "sources": config.sources(bot.sources, current=bot.sources),
             "limits": config.limits(bot.limits),
             "round": await db.scalar(
@@ -219,14 +208,12 @@ async def bot_criteria(
     if bot.titles:
         c["track"]["titles"] = list(bot.titles)
     c["track"]["level_words"] = dict(track.level_words or {})
-    # The bot's own rules (046 E): its excluded words join the type's, and
-    # companies the user skips are dropped by name.
-    own = bot_rules(bot.rules)
-    if own["exclude"]:
-        skip = dict(c["track"].get("skip") or {})
-        skip["exclude"] = list(skip.get("exclude") or []) + own["exclude"]
-        c["track"]["skip"] = skip
-    c["skip_companies"] = own["skip_companies"]
+    # Avoid words: the profile's, the type's and the bot's own (046 E);
+    # companies the user skips (profile + bot) are dropped by name.
+    skip = dict(c["track"].get("skip") or {})
+    skip["exclude"] = eff.avoid_words
+    c["track"]["skip"] = skip
+    c["skip_companies"] = eff.skip_companies
     # What the user kept, applied to and skipped (049 G): the titles' search
     # order and the small score nudge. Never stops a run.
     try:

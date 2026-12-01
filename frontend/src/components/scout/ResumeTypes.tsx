@@ -18,6 +18,7 @@ import { errorText } from "@/components/scout/errorText";
 import { FillSkills, PassedTitles } from "@/components/scout/TrackMemory";
 import { RecommendedButton } from "@/components/scout/Recommended";
 import { useResumes } from "@/hooks/useAI";
+import { useLookingFor } from "@/hooks/useLookingFor";
 import { resumeFile, useFileViewer } from "@/components/common/FileViewer";
 import {
   resumeSkills,
@@ -336,6 +337,8 @@ function EditorForm({
   onClose: () => void;
 }) {
   const { data: resumes = [] } = useResumes();
+  // Pay and avoid words live in your profile (049 D): here only overrides.
+  const { data: prefs } = useLookingFor();
   const create = useCreateTrack();
   const update = useUpdateTrack();
   const remove = useDeleteTrack();
@@ -579,14 +582,19 @@ function EditorForm({
 
       <div className="grid gap-4 sm:grid-cols-2">
         <div className="space-y-1.5">
-          <Label htmlFor="track-pay">Minimum pay (yearly)</Label>
+          <Label htmlFor="track-pay">Minimum pay (yearly, USD)</Label>
           <Input
             id="track-pay"
             inputMode="numeric"
             value={pay}
-            placeholder="e.g. $70K"
+            placeholder={`Your profile: ${prefs?.pay_words ?? "any pay"}`}
             onChange={(e) => setPay(e.target.value)}
           />
+          <p className="text-xs text-muted-foreground">
+            {pay.trim()
+              ? "For this type only. Clear it to use your profile's."
+              : "Uses your profile. Type an amount (0 = any pay) to change it for this type only."}
+          </p>
         </div>
         <div className="space-y-1.5">
           <Label htmlFor="track-years">Skip jobs asking for more than</Label>
@@ -743,6 +751,11 @@ function EditorForm({
             placeholder="e.g. clearance, SAP, Director"
             onChange={(e) => setExclude(e.target.value)}
           />
+          {!!prefs?.avoid_words?.length && (
+            <p className="text-xs text-muted-foreground">
+              Added to your profile's: {prefs.avoid_words.join(", ")}
+            </p>
+          )}
         </div>
       </div>
 

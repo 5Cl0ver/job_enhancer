@@ -16,6 +16,14 @@ from app.models.apply import ProfileFact
 from app.models.custom_answer import CustomAnswer
 from app.models.resume import Resume
 from app.models.user import User
+from app.services.effective_settings import (
+    default_currency,
+    my_skills,
+    pay_words,
+    resolve,
+    where_words,
+    years_from_history,
+)
 
 MAX_FACTS = 200
 
@@ -57,6 +65,13 @@ async def profile_text(db: AsyncSession, user: User) -> str:
     )
     resume = await master_resume(db, user.id)
     told = await facts(db, user.id)
+    # Pay, place, avoid words and skills from their one place (spec 049 D).
+    eff = resolve(
+        p,
+        skills=await my_skills(db, user.id),
+        years=years_from_history(resume.parsed_history) if resume else None,
+    )
+    currency = default_currency(p)
 
     tri = lambda v: "Yes" if v is True else "No" if v is False else None  # noqa: E731
     pairs = [
@@ -73,7 +88,16 @@ async def profile_text(db: AsyncSession, user: User) -> str:
         ("Authorized to work", tri(p and p.authorized_to_work)),
         ("Needs visa sponsorship", tri(p and p.requires_sponsorship)),
         ("Willing to relocate", tri(p and p.willing_to_relocate)),
-        ("Desired salary (USD/yr)", p and p.desired_salary),
+        (
+            f"Desired salary ({currency} a year)",
+            f"{p.desired_salary:,}" if p and p.desired_salary else None,
+        ),
+        ("Minimum pay", pay_words(eff.min_pay)),
+        ("Where I want to work", where_words(eff)),
+        ("Years of experience (from résumé dates)", eff.years),
+        ("Skills I have", ", ".join(eff.skills) or None),
+        ("Jobs to avoid (words)", ", ".join(eff.avoid_words) or None),
+        ("Companies to skip", ", ".join(eff.skip_companies) or None),
         ("Earliest start / notice", p and p.notice_period),
     ]
     lines = [f"- {k}: {v}" for k, v in pairs if v not in (None, "")]

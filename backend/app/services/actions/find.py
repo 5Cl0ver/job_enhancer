@@ -122,8 +122,9 @@ async def list_bots(ctx: Ctx, data: NoInput) -> dict:
                     "name": b.name,
                     "status": b.status,
                     "titles": b.titles,
-                    "place": b.place,
-                    "remote": b.remote,
+                    # What the bot really uses (its own, else the profile's).
+                    "place": b.effective.get("place"),
+                    "remote": b.effective.get("remote", "any"),
                     "paused": b.paused,
                     "next_run_at": b.next_run_at,
                     "last_run": b.last_run.model_dump() if b.last_run else None,

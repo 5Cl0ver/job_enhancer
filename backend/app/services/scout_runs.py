@@ -90,6 +90,7 @@ from app.services import scout_levels as levels_svc
 from app.services import scout_review as review
 from app.services import scout_titles as titles_svc
 from app.services import skipped_sites as sites_svc
+from app.services.effective_settings import effective_settings
 from app.services.scout_dedupe import (
     BOARD_HOSTS,
     company_key,
@@ -721,15 +722,22 @@ async def _criteria(
     edits never change a run that's already going."""
     broad = track.kind == BROAD
     overrides = titles_svc.overrides({"overrides": mission.overrides})
+    # Pay and avoid words: the profile's unless the type overrides (049 D).
+    eff = await effective_settings(db, user_id, track=track)
     skip = dict(track.skip_rules or {})
+    skip["exclude"] = eff.avoid_words
     if broad:
         skip["exclude"] = list(skip.get("exclude") or []) + overrides["avoid"]
+    min_pay, pay_currency = (
+        (mission.min_pay, "USD") if mission.min_pay is not None else eff.yearly_min_pay
+    )
     criteria = {
         "name": mission.name,
         "source": mission.source,
         "job_count": mission.job_count,
         "posted_within_days": mission.posted_within_days,
-        "min_pay": mission.min_pay if mission.min_pay is not None else track.min_pay,
+        "min_pay": min_pay or None,
+        "min_pay_currency": pay_currency if min_pay else None,
         "location": mission.location,
         # The same place with its state, for the search links (spec 021).
         "where": await _with_state(db, user_id, mission.location),
@@ -1415,6 +1423,7 @@ async def _brief_body(
         "start_urls": [] if choosing else start_urls(c),
         "track": c["track"],
         "min_pay": c.get("min_pay"),
+        "min_pay_currency": c.get("min_pay_currency"),
         "min_fit": c["min_fit"],
         "rubric": rubric,
         "extra_instructions": c.get("extra_instructions"),
@@ -2088,7 +2097,9 @@ def _geo_id(url: str) -> str | None:
     return geo if geo.isascii() and geo.isdigit() and len(geo) <= 20 else None
 
 
-def _pay_note(capture: ScoutCapture, min_pay: int | None) -> str | None:
+def _pay_note(
+    capture: ScoutCapture, min_pay: float | None, currency: str | None = None
+) -> str | None:
     """The app's own pay check, on the pay the posting lists (never Claude's)."""
     top = capture.salary_max or capture.salary_min
     if not min_pay or not top:
@@ -2096,7 +2107,12 @@ def _pay_note(capture: ScoutCapture, min_pay: int | None) -> str | None:
     yearly = top * HOURS_PER_YEAR if capture.salary_period == "hourly" else top
     if yearly >= min_pay:
         return None
-    return f"Pay listed up to ${yearly:,}, under your ${min_pay:,} minimum"
+    code = (currency or "USD").upper()
+
+    def money(n: float) -> str:
+        return f"${n:,.0f}" if code == "USD" else f"{n:,.0f} {code}"
+
+    return f"Pay listed up to {money(yearly)}, under your {money(min_pay)} minimum"
 
 
 async def _closest_track(
@@ -2254,7 +2270,7 @@ async def report_job(
         track=track,
         mission_id=run.mission_id,
     )
-    pay_note = _pay_note(capture, c.get("min_pay"))
+    pay_note = _pay_note(capture, c.get("min_pay"), c.get("min_pay_currency"))
     if seen:
         why = seen.get(pair) or seen.get(key)
         finding.outcome = DUPLICATE

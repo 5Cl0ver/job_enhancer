@@ -7,10 +7,11 @@
  * with results streaming into the live view.
  *
  * Spec 049 B: "Titles you'd be good at" from the résumé as tap chips, and a
- * new bot starts from the profile's place and currency.
+ * bot's own pay starts in the profile's currency. Spec 049 D: place and pay
+ * are the profile's ("Uses your profile") unless changed for this bot only.
  */
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ChevronDown, Loader2, Play, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/components/scout/errorText";
@@ -20,6 +21,7 @@ import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
 import { useBotSetup, useCreateBot, useStartBot, useUpdateBot } from "@/hooks/useBots";
+import { useLookingFor } from "@/hooks/useLookingFor";
 import { useCreateTrack, useTracks } from "@/hooks/useScout";
 import {
   type Bot,
@@ -31,7 +33,6 @@ import {
   localZone,
   payWords,
   placeWords,
-  prefillPlace,
   PROMISE,
   scheduleWords,
   SOURCE_HINT,
@@ -61,10 +62,11 @@ export function emptyDraft(): Draft {
     resume_track_id: null,
     newTrackName: null,
     titles: [],
+    // Place, radius, remote and pay: null = your profile's (spec 049 D).
     place: null,
-    radius: 25,
+    radius: null,
     radius_unit: "mi",
-    remote: "any",
+    remote: null,
     min_pay: null,
     posted_within_days: 7,
     sources: { ...DEFAULT_SOURCES },
@@ -129,8 +131,49 @@ function Chip({
   );
 }
 
+/** "Uses your profile: $50,000 a year · Change for this bot only" (049 D). */
+function UsesProfile({
+  id,
+  words,
+  from,
+  onChange,
+}: {
+  id: string;
+  words: string;
+  from: string;
+  onChange: () => void;
+}) {
+  return (
+    <section id={id} className="space-y-2 rounded-lg border p-3 text-sm">
+      <p>
+        Uses {from}: <span className="font-medium">{words}</span>
+      </p>
+      <div className="flex flex-wrap gap-x-4 gap-y-1">
+        <Button size="sm" type="button" variant="outline" onClick={onChange}>
+          Change for this bot only
+        </Button>
+        <Link to="/autofill#looking-for" className="self-center text-muted-foreground underline">
+          Change it everywhere
+        </Link>
+      </div>
+    </section>
+  );
+}
+
+function BackToProfile({ onClick, from = "your profile" }: { onClick: () => void; from?: string }) {
+  return (
+    <p className="text-xs text-muted-foreground">
+      For this bot only.{" "}
+      <button type="button" className="underline hover:text-foreground" onClick={onClick}>
+        Use {from} instead
+      </button>
+    </p>
+  );
+}
+
 export function BotEditor({ bot }: { bot?: Bot }) {
   const navigate = useNavigate();
+  const { data: prefs } = useLookingFor();
   const { data: tracks = [], isLoading: tracksLoading } = useTracks();
   const createTrack = useCreateTrack();
   const create = useCreateBot();
@@ -142,13 +185,8 @@ export function BotEditor({ bot }: { bot?: Bot }) {
   const [linkedinYes, setLinkedinYes] = useState(false);
   const set = (change: Partial<Draft>) => setD((x) => ({ ...x, ...change }));
   const { data: setup } = useBotSetup(d.resume_track_id);
-  // A new bot starts from the profile's place, once (adjusted while
-  // rendering, so the first sentence the user reads already has it).
-  const [prefilled, setPrefilled] = useState(!!bot);
-  if (!prefilled && setup) {
-    setPrefilled(true);
-    setD((x) => ({ ...x, place: prefillPlace(x.place, setup.place) }));
-  }
+  // A new bot leaves place and pay null: it uses the profile's (049 D) and
+  // shows them as "Uses your profile"; nothing is copied into the bot.
   const currency = setup?.currency || "USD";
 
   const track = tracks.find((t) => t.id === d.resume_track_id);
@@ -234,7 +272,35 @@ export function BotEditor({ bot }: { bot?: Bot }) {
     }
   };
 
-  const pay = payWords(d.min_pay);
+  // What the bot will really use: its own overrides, else the résumé type's
+  // pay, else your profile's (spec 049 D).
+  const typePay: BotPay | null =
+    track?.min_pay != null ? { amount: track.min_pay, currency: "USD", period: "year" } : null;
+  const fallbackPay = track?.min_pay != null ? typePay : (prefs?.min_pay ?? null);
+  const pay = payWords(d.min_pay ?? fallbackPay);
+  const payFrom = track?.min_pay != null ? `your résumé type “${track.name}”` : "your profile";
+  const ownPlace = d.place !== null || d.radius !== null || d.remote !== null;
+  const shownPlace = ownPlace
+    ? {
+        place: d.place,
+        radius: d.radius,
+        radius_unit: d.radius_unit,
+        remote: d.remote ?? prefs?.remote_rule ?? "any",
+      }
+    : {
+        place: prefs?.place ?? null,
+        radius: prefs?.search_radius ?? null,
+        radius_unit: prefs?.search_radius_unit ?? "mi",
+        remote: prefs?.remote_rule ?? "any",
+      };
+  const placeOwn = () =>
+    set({
+      place: prefs?.place ? { ...prefs.place } : { anywhere: true },
+      radius: prefs?.search_radius ?? 0,
+      radius_unit: prefs?.search_radius_unit ?? "mi",
+      remote: prefs?.remote_rule ?? "any",
+    });
+  const placeProfile = () => set({ place: null, radius: null, remote: null });
   const chip = (part: Part, text: React.ReactNode) => (
     <Chip part={part} open={open} onOpen={setOpen}>
       {text}
@@ -285,7 +351,7 @@ export function BotEditor({ bot }: { bot?: Bot }) {
       </div>
 
       <p className="rounded-xl border bg-card p-4 text-lg leading-relaxed" aria-label="Your bot">
-        Find {chip("titles", titleWords)} jobs {chip("place", placeWords(d))},{" "}
+        Find {chip("titles", titleWords)} jobs {chip("place", placeWords(shownPlace))},{" "}
         {chip("pay", pay ? `paying at least ${pay}` : "any pay")}, posted in the{" "}
         {chip("recent", `last ${d.posted_within_days} day${d.posted_within_days === 1 ? "" : "s"}`)},
         from {chip("sources", `${sourceCount} source${sourceCount === 1 ? "" : "s"}`)},{" "}
@@ -325,8 +391,18 @@ export function BotEditor({ bot }: { bot?: Bot }) {
         </section>
       )}
 
-      {open === "place" && (
+      {open === "place" && !ownPlace && (
+        <UsesProfile
+          id="part-place"
+          words={prefs?.where_words ?? "Anywhere"}
+          from="your profile"
+          onChange={placeOwn}
+        />
+      )}
+
+      {open === "place" && ownPlace && (
         <section id="part-place" className="space-y-3 rounded-lg border p-3">
+          <BackToProfile onClick={placeProfile} />
           <div className="flex flex-wrap gap-2" role="group" aria-label="Remote">
             {(
               [
@@ -354,8 +430,10 @@ export function BotEditor({ bot }: { bot?: Bot }) {
                 <Input
                   id="bot-place"
                   value={d.place?.text ?? ""}
-                  placeholder="Town, region"
-                  onChange={(e) => set({ place: { ...d.place, text: e.target.value } })}
+                  placeholder="Anywhere"
+                  onChange={(e) =>
+                    set({ place: { ...d.place, anywhere: false, text: e.target.value } })
+                  }
                 />
               </div>
               <div className="space-y-1">
@@ -365,8 +443,8 @@ export function BotEditor({ bot }: { bot?: Bot }) {
                   type="number"
                   min={1}
                   className="w-20"
-                  value={d.radius ?? ""}
-                  onChange={(e) => set({ radius: Number(e.target.value) || null })}
+                  value={d.radius || ""}
+                  onChange={(e) => set({ radius: Number(e.target.value) || 0 })}
                 />
               </div>
               <select
@@ -388,15 +466,31 @@ export function BotEditor({ bot }: { bot?: Bot }) {
               maxLength={2}
               value={d.place?.country ?? ""}
               onChange={(e) =>
-                set({ place: { ...d.place, country: e.target.value.toUpperCase() || null } })
+                set({
+                  place: { ...d.place, anywhere: false, country: e.target.value.toUpperCase() || null },
+                })
               }
             />
           </div>
         </section>
       )}
 
-      {open === "pay" && (
+      {open === "pay" && d.min_pay === null && (
+        <UsesProfile
+          id="part-pay"
+          words={payWords(fallbackPay) ?? "Any pay"}
+          from={payFrom}
+          onChange={() =>
+            set({ min_pay: fallbackPay ? { ...fallbackPay } : { amount: 0, currency, period: "year" } })
+          }
+        />
+      )}
+
+      {open === "pay" && d.min_pay !== null && (
         <section id="part-pay" className="grid grid-cols-[1fr_auto_auto] items-end gap-2 rounded-lg border p-3">
+          <div className="col-span-3">
+            <BackToProfile onClick={() => set({ min_pay: null })} from={payFrom} />
+          </div>
           <div className="space-y-1">
             <Label htmlFor="bot-pay">At least (0 = any pay)</Label>
             <Input
@@ -405,12 +499,9 @@ export function BotEditor({ bot }: { bot?: Bot }) {
               min={0}
               value={d.min_pay?.amount ?? 0}
               onChange={(e) => {
+                // 0 = no minimum for this bot (still its own setting).
                 const amount = Number(e.target.value) || 0;
-                set({
-                  min_pay: amount
-                    ? { currency, period: "year", ...d.min_pay, amount }
-                    : null,
-                });
+                set({ min_pay: { currency, period: "year", ...d.min_pay, amount } });
               }}
             />
           </div>
