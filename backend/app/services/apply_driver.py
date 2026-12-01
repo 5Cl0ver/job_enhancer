@@ -443,6 +443,7 @@ def for_job_catcher(run: ApplyRun) -> dict[str, Any]:
                 "q": f.get("q"),
                 "k": f.get("k", 1),
                 "to": f["to"],
+                "keep": f.get("keep") is not False,
             }
             for f in run.fixes or []
             if isinstance(f, dict) and f.get("status") == "sent" and f.get("to")
@@ -861,6 +862,11 @@ async def step_fixes(
             to=to,
             now=now,
         )
+        if f.get("keep") is False:
+            # "Save for next time" off: Job Catcher puts it in, keeps nothing.
+            made["keep"] = False
+        else:
+            made.pop("keep", None)
         ids.append(made["id"])
     run.fixes = sheet_svc.send(run.fixes, set(ids), now)
     _leave_needs(run)
@@ -881,18 +887,21 @@ async def final_ok(
     user_id: uuid.UUID,
     run_id: uuid.UUID,
     *,
-    accept_open: bool = False,
+    accept_open: list[str] | None = None,
 ) -> ApplyRun:
     """The user's OK at the final check: the Submit lock lifts, and the user
     presses the site's Submit. With items still open, only when the user
-    says OK anyway (``accept_open``): Job Catcher can't read every box."""
+    said OK anyway to each of them (``accept_open``, their keys): Job Catcher
+    can't read every box. An item that opened after the user looked (the
+    checklist changed) is refused."""
     run = await _locked(db, user_id, run_id)
     if run.status != APPLY_FINAL_CHECK:
         raise ValueError("The final check isn't ready yet.")
     items = await _final(db, run, None)
     left = open_items(items)
-    if left and not accept_open:
-        n = len(left)
+    unseen = [k for k in left if k not in set(accept_open or [])]
+    if unseen:
+        n = len(unseen)
         raise ValueError(
             f"{_count(n, 'thing', 'things')} still need{'s' if n == 1 else ''} a look."
         )

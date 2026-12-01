@@ -168,6 +168,8 @@ class StepFixIn(BaseModel):
     q: str = Field(min_length=1, max_length=300)
     k: int = Field(default=1, ge=1, le=120)
     to: str = Field(min_length=1, max_length=2000)
+    # "Save for next time" (on by default): Job Catcher keeps the answer.
+    keep: bool = True
 
 
 class StepFixesIn(BaseModel):
@@ -175,8 +177,11 @@ class StepFixesIn(BaseModel):
 
 
 class FinalOkIn(BaseModel):
-    # OK anyway with items still open (Job Catcher can't read every box).
-    accept_open: bool = False
+    # OK anyway with items still open (Job Catcher can't read every box): the
+    # keys of the items the user looked at. Any other item open → refused.
+    accept_open: list[Literal["files", "required", "names", "sensitive", "checks"]] = (
+        Field(default_factory=list, max_length=5)
+    )
 
 
 class StepReportIn(BaseModel):

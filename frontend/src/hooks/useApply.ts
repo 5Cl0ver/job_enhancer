@@ -75,6 +75,8 @@ export class BusyError extends Error {
     public title = "",
     public company = "",
     public status = "",
+    /** The open run's saved job (spec 045: the same job is only finished). */
+    public savedJobId: string | null = null,
   ) {
     super("Another application is already going.");
   }
@@ -252,6 +254,65 @@ export const useDecide = () =>
 export const useMarkSent = () => useRunAction<string>((id) => `/v1/apply/runs/${id}/sent`);
 
 export const useStopApply = () => useRunAction<string>((id) => `/v1/apply/runs/${id}/stop`);
+
+// --- Apply for me (spec 045): the app runs it, no AI --------------------------
+
+/** Start an Apply for me run; another open run comes back as a BusyError. */
+export function useStartAppApply() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ savedJobId }: { savedJobId: string }) => {
+      try {
+        return await api.post<ApplyRun>("/v1/apply/runs/app", { saved_job_id: savedJobId });
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 409) {
+          const open = await api.get<ApplyRunShort | null>("/v1/apply/runs/open").catch(() => null);
+          throw new BusyError(
+            open?.id ?? null,
+            open?.job?.title ?? "",
+            open?.job?.company ?? "",
+            open?.status ?? "",
+            open?.job?.job_id ?? null,
+          );
+        }
+        throw err;
+      }
+    },
+    onSuccess: (run) => {
+      qc.setQueryData(["apply-run", run.id], run);
+      qc.invalidateQueries({ queryKey: ["apply-open"] });
+      qc.invalidateQueries({ queryKey: ["apply-runs"] });
+    },
+  });
+}
+
+/** "Use these": the files are OK'd (or others picked, or No letter). */
+export const useFilesOk = () =>
+  useRunAction<{ runId: string; body: { resume_id?: string; cover_letter_id?: string; no_letter?: boolean } }>(
+    (v) => `/v1/apply/runs/${v.runId}/files-ok`,
+    (v) => v.body,
+  );
+
+/** "Looks good": Job Catcher goes on to the next step. */
+export const useStepOk = () => useRunAction<string>((id) => `/v1/apply/runs/${id}/step-ok`);
+
+/** "Fix this", or the answers to Needs you: Job Catcher puts them in. */
+export const useStepFixes = () =>
+  useRunAction<{
+    runId: string;
+    fixes: { step?: string; q: string; k: number; to: string; keep?: boolean }[];
+  }>(
+    (v) => `/v1/apply/runs/${v.runId}/step-fixes`,
+    (v) => ({ fixes: v.fixes }),
+  );
+
+/** "OK — I'll press Submit": the site's Submit unlocks for one press. */
+export const useFinalOk = () =>
+  useRunAction<{ runId: string; acceptOpen?: string[] }>(
+    (v) => `/v1/apply/runs/${v.runId}/final-ok`,
+    // The open items the user looked at: any other open item is refused.
+    (v) => ({ accept_open: v.acceptOpen ?? [] }),
+  );
 
 // --- Things told to Claude --------------------------------------------------
 

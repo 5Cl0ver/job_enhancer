@@ -4,6 +4,7 @@ import { ArrowLeft, CheckCircle2, ChevronDown, Loader2, Square } from "lucide-re
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ApplySteps } from "@/components/apply/ApplySteps";
+import { AppRunView } from "@/components/apply/AppRunView";
 import { Pages } from "@/components/apply/Pages";
 import { Problems } from "@/components/apply/Problems";
 import { Questions } from "@/components/apply/Questions";
@@ -165,10 +166,13 @@ export function ApplyRunPage() {
   if (!run) {
     return (
       <div className="mx-auto max-w-3xl rounded-lg border border-destructive/50 bg-destructive/10 p-6 text-center text-sm text-destructive">
-        Couldn't load this application.
+        Couldn't load this application. Reload the page, or open it again from the job.
       </div>
     );
   }
+
+  // Apply for me (spec 045): the app runs it, its own screen.
+  if (run.driver === "app") return <AppRunView run={run} reconnecting={isError} />;
 
   const step = currentStep(run);
   const open = isOpenApply(run);

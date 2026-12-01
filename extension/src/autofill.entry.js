@@ -849,7 +849,8 @@ globalThis.__jecAutofill = {
     const field = boxForFix(session.scan(), fix);
     if (!field) return { ok: false, reason: "not_here" };
     if (field.el && isUsers(field.el)) return { ok: false, reason: "yours" };
-    const r = await session.fix(field.id, String(fix.to), { remember: true });
+    // "Save for next time" off in the app (045 C): put in, never kept.
+    const r = await session.fix(field.id, String(fix.to), { remember: fix.keep !== false });
     usedHere = true;
     report({ action: true });
     return { ok: !!r.ok };

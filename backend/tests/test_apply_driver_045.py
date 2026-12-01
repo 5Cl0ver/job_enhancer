@@ -731,7 +731,13 @@ async def test_open_items_need_an_ok_anyway(
     r = await client.post(f"{BASE}/{rid}/final-ok", json={})
     assert r.status_code == 400 and "1 thing still needs a look" in r.json()["detail"]
     assert (await _state(db_session, test_user))["guard"] is True
+    # 045 C review: a bare "OK anyway" isn't one; nor one for other items.
     r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": True})
+    assert r.status_code == 422
+    r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": ["names"]})
+    assert r.status_code == 400 and "1 thing still needs a look" in r.json()["detail"]
+    assert (await _state(db_session, test_user))["guard"] is True
+    r = await client.post(f"{BASE}/{rid}/final-ok", json={"accept_open": ["checks"]})
     assert r.status_code == 200 and r.json()["status"] == "submitting"
     assert (await _state(db_session, test_user))["guard"] is False
     # OK'd once.
@@ -1146,3 +1152,34 @@ async def test_a_step_on_another_site_is_refused(
     r = await _report(client, rid, url="https://apply.northwind.example/next")
     assert r.status_code == 400
     assert (await _run(client, rid))["status"] == "submitting"
+
+
+@pytest.mark.asyncio
+async def test_save_for_next_time_reaches_job_catcher(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """045 C: "Save for next time" is on unless the user turns it off; Job
+    Catcher is told per fix whether to keep the answer."""
+    rid, _sj = await _filling(client, db_session, test_user)
+    boxes = [
+        *INFO,
+        _box("Phone", "", required=True, options=["Mobile", "Home"]),
+        _box("Pronouns", "", required=True),
+    ]
+    r = await _report(client, rid, boxes=boxes)
+    assert r.json()["status"] == "needs_you"
+    r = await client.post(
+        f"{BASE}/{rid}/step-fixes",
+        json={
+            "fixes": [
+                {"q": "Phone", "to": "Mobile"},
+                {"q": "Pronouns", "to": "They/them", "keep": False},
+            ]
+        },
+    )
+    assert r.status_code == 200, r.text
+    drive = (await _state(db_session, test_user))["drive"]
+    assert {f["q"]: f["keep"] for f in drive["fixes"]} == {
+        "Phone": True,
+        "Pronouns": False,
+    }

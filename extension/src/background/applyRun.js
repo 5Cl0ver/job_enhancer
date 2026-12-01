@@ -872,7 +872,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     for (const f of mine.slice(0, 20)) {
       tried[f.id] = true;
       const at = fixTarget(cur.places, f);
-      if (at && (await putFix(tab.id, at.frameId, { q: f.q, k: at.k, to: f.to }))) made++;
+      if (at && (await putFix(tab.id, at.frameId, { q: f.q, k: at.k, to: f.to, keep: f.keep }))) made++;
     }
     await update(driveKey(data.run_id), (s) => ({ ...s, tried: { ...(s.tried || {}), ...tried } }));
     // The step again, with the fixes in it: the app marks them done.
@@ -885,7 +885,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
       const results = await c.scripting.executeScript({
         target: { tabId, frameIds: [frameId] },
         func: (f) => globalThis.__jecAutofill?.fixBox?.(f) || null,
-        args: [{ q: String(fix.q), k: fix.k || 1, to: String(fix.to) }],
+        args: [{ q: String(fix.q), k: fix.k || 1, to: String(fix.to), keep: fix.keep !== false }],
       });
       return results.some((r) => r?.result?.ok);
     } catch {

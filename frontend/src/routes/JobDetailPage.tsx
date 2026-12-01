@@ -13,6 +13,8 @@ import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { StagePicker } from "@/components/jobs/StagePicker";
 import { ApplyWithClaudeButton } from "@/components/apply/ApplyWithClaudeButton";
 import { WhatYouSent } from "@/components/apply/WhatYouSent";
+import { ApplyForMeButton } from "@/components/apply/ApplyForMeButton";
+import { ApplyLog } from "@/components/apply/ApplyLog";
 import { Skeleton } from "@/components/ui/skeleton";
 import { usePipelineStages } from "@/hooks/useTracker";
 import type { SavedJob } from "@/types/api";
@@ -44,6 +46,7 @@ export function JobDetailPage() {
   const unsaveJob = useUnsaveJob();
 
   const isSaved = !!savedJobId;
+  const canApply = !!savedJob && savedJob.origin !== "email" && !!job?.apply_url;
   const toggleSave = () => {
     if (isSaved && savedJobId) unsaveJob.mutate(savedJobId);
     else saveJob.mutate({ job_listing_id: id });
@@ -75,6 +78,7 @@ export function JobDetailPage() {
                 {/* First: where this job stands, and the emails that explain it. */}
                 {savedJob && <NameCheck savedJob={savedJob} />}
                 {savedJob && <WhatYouSent savedJobId={savedJob.id} />}
+                {savedJob && <ApplyLog savedJobId={savedJob.id} />}
                 {savedJob && (
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StageSince savedJob={savedJob} />
@@ -103,9 +107,12 @@ export function JobDetailPage() {
           savedJob={savedJob}
           applyWithClaude={
             // A job made from an email has no posting to apply on (its link is the email).
-            savedJob && savedJob.origin !== "email" && job.apply_url ? (
-              <ApplyWithClaudeButton savedJobId={savedJob.id} />
-            ) : null
+            canApply && savedJob ? <ApplyWithClaudeButton savedJobId={savedJob.id} /> : null
+          }
+          applyForMe={
+            canApply && savedJob
+              ? (compact) => <ApplyForMeButton savedJobId={savedJob.id} compact={compact} />
+              : undefined
           }
         />
       )}
