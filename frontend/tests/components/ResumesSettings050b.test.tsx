@@ -103,6 +103,14 @@ describe("which résumé is which (pure)", () => {
     expect(deletePlan([sent, full], full).text).toBe("Delete full.pdf? sent.pdf becomes your main résumé.");
     expect(deletePlan([sent, full], sent).text).toBe("Delete sent.pdf? full.pdf is sent with applications instead.");
   });
+
+  it("a main one with nothing sent names the same successor the server picks", () => {
+    const main = r("m", "main.pdf", { is_master: true, created_at: "2026-11-05T00:00:00Z" });
+    expect(deletePlan([main, older, newer, onJob], main).text).toBe(
+      "Delete main.pdf? newer.pdf becomes your main résumé.",
+    );
+    expect(deletePlan([main], main).blocked).toBe(true);
+  });
 });
 
 describe("Me › Résumés", () => {
@@ -117,6 +125,18 @@ describe("Me › Résumés", () => {
     expect(confirm).toHaveBeenCalledWith("Delete new.pdf? old.docx becomes your main résumé.");
     await waitFor(() => expect(del).toHaveBeenCalledWith("/v1/ai/resumes/a"));
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Deleted new.pdf"));
+  });
+
+  it("a résumé an application is using: the server's words in the toast", async () => {
+    resumes = [r("a", "sent.pdf", { is_active: true }), r("b", "other.pdf")];
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { ApiError } = await import("@/lib/api");
+    del.mockRejectedValue(new ApiError("An application is using this résumé. Finish or stop it first."));
+    wrap(<ResumesCard />);
+    await userEvent.click(await screen.findByRole("button", { name: "Delete sent.pdf" }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith("An application is using this résumé. Finish or stop it first."),
+    );
   });
 
   it("the only résumé offers Replace instead of Delete", async () => {

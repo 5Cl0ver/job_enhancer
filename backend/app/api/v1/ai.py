@@ -45,6 +45,7 @@ from app.services import (
     ai_service,
     allowance,
     apply_resume,
+    apply_runs,
     cover_letters,
     resume_choice,
     resume_history,
@@ -70,6 +71,9 @@ _ALLOWED_MIME_TYPES = {
     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
 }
 _MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+
+#: An unfinished application is using the résumé (spec 050 B).
+RESUME_IN_USE = "An application is using this résumé. Finish or stop it first."
 
 
 # ---------------------------------------------------------------------------
@@ -239,6 +243,7 @@ async def set_master_resume(
         .values(is_master=False)
     )
     resume.is_master = True
+    resume.uploaded_for_job = False  # everyone's now, not one job's (050 B)
     await db.commit()
     await _after_choice(db, background, user, main_before)
     return ResumeSchema.model_validate(resume)
@@ -280,6 +285,11 @@ async def delete_resume(
     Deleting the sent or main one hands its place to the newest other résumé
     (spec 050 B); the only one can't go: replace it instead."""
     resume = await _own_resume(db, user, resume_id)
+    run = await apply_runs.open_run(db, user.id)
+    if run is not None and (
+        run.resume_id == resume.id or (run.resume_id is None and resume.is_active)
+    ):
+        raise HTTPException(status_code=409, detail=RESUME_IN_USE)
     main_before = await resume_choice.main_id(db, user.id)
     try:
         resume_choice.take_over(await resume_choice.own_rows(db, user.id), resume)

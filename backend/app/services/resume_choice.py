@@ -24,6 +24,7 @@ from app.models.resume import Resume
 from app.services import master_profile
 from app.services import resume_blocks as blocks_svc
 from app.services.bots import engine
+from app.services.resume_history import MAX_ATTEMPTS as MAX_READS
 
 logger = logging.getLogger(__name__)
 
@@ -74,17 +75,36 @@ async def find_same_file(
     db: AsyncSession, user_id: uuid.UUID, content: bytes
 ) -> Resume | None:
     """The user's résumé that is this very file: only same-size files are
-    loaded to compare."""
+    loaded to compare. One added on a job's page is never a match: Replace
+    there changes it in place (spec 042)."""
     rows = list(
         await db.scalars(
             select(Resume).where(
                 Resume.user_id == user_id,
                 Resume.file_size_bytes == len(content),
                 Resume.document_id.is_(None),
+                Resume.uploaded_for_job.is_(False),
             )
         )
     )
     return same_file(rows, content)
+
+
+def still_reading(resume: Resume) -> bool:
+    """Its first reading (work history, after the upload) hasn't run yet:
+    pieces read now would miss which lines name a job. ``follow_master``
+    runs after that reading."""
+    return (
+        resume.parsed_history is None
+        and resume.parsed_history_at is None
+        and resume.read_attempts < MAX_READS
+    )
+
+
+def _for_everything(resume: Resume) -> None:
+    """A résumé taking over as sent or main is no longer one job's: Replace
+    on that job's page must never change it in place."""
+    resume.uploaded_for_job = False
 
 
 def make_usual(rows: Sequence[Resume], resume: Resume) -> UsualChange:
@@ -95,6 +115,7 @@ def make_usual(rows: Sequence[Resume], resume: Resume) -> UsualChange:
     for r in was_usual:
         r.is_active = False
     resume.is_active = True
+    _for_everything(resume)
     if master is None or master.id == resume.id:
         return UsualChange()
     if any(r.id == master.id for r in was_usual):
@@ -120,6 +141,7 @@ def take_over(rows: Sequence[Resume], leaving: Resume) -> None:
     if nxt is None:
         raise OnlyResume("This is your only résumé. Upload a new one to replace it.")
     nxt.is_active = True
+    _for_everything(nxt)
     if leaving.is_master:
         nxt.is_master = True
 

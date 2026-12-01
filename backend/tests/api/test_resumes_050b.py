@@ -253,15 +253,160 @@ async def test_pieces_follow_never_fails_the_save(test_user):
 
 
 async def test_upload_reads_the_new_main_into_pieces(client, db_session, test_user):
+    """The pieces follow after the upload's own reading, never before it: the
+    background order is read first, then the pieces. Opening the pieces while
+    that reading hasn't run leaves them to it (old ones, marked stale)."""
     old = await _master(db_session, test_user, NEW_LAYOUT, "old.pdf")
     await rb.import_master(db_session, test_user.id, old)
     await db_session.commit()
-    with patch(
-        "app.api.v1.ai.resume_parser.parse_resume",
-        new=AsyncMock(return_value=OLD_LAYOUT),
+    order: list[str] = []
+
+    async def read(_rid):
+        order.append("read")
+
+    async def follow(_uid, **_kw):
+        order.append("pieces")
+
+    with (
+        patch(
+            "app.api.v1.ai.resume_parser.parse_resume",
+            new=AsyncMock(return_value=OLD_LAYOUT),
+        ),
+        patch("app.api.v1.ai.resume_history.read_in_background", new=read),
+        patch("app.api.v1.ai.resume_choice.follow_master", new=follow),
     ):
         res = await client.post("/v1/ai/resumes", files=_pdf(b"new", "new.pdf"))
     assert res.status_code == 201
+    assert order == ["read", "pieces"]
+
     body = (await client.get("/v1/resume-pieces")).json()
-    assert body["master"]["filename"] == "new.pdf" and body["stale"] is False
+    assert body["master"]["filename"] == "new.pdf" and body["stale"] is True
+    assert body["pieces"][0]["text"].startswith("# Jordan Vale")
+
+    # The reading done: the next look reads the new main résumé in.
+    new = (await _rows(db_session, test_user))["new.pdf"]
+    new.parsed_history = {"work": [], "education": []}
+    new.parsed_history_at = datetime(2026, 12, 1)
+    await db_session.commit()
+    body = (await client.get("/v1/resume-pieces")).json()
+    assert body["stale"] is False
     assert body["pieces"][0]["text"].startswith("# Casey Morrow")
+
+
+async def test_a_failed_reading_shows_the_old_pieces(client, db_session, test_user):
+    old = await _master(db_session, test_user, NEW_LAYOUT, "old.pdf")
+    await rb.import_master(db_session, test_user.id, old)
+    old.is_active = False
+    await db_session.commit()
+    new = await _master(db_session, test_user, OLD_LAYOUT, "new.pdf")
+    new.parsed_history_at = datetime(2026, 12, 1)
+    await db_session.commit()
+    with patch(
+        "app.api.v1.resume_pieces.svc.import_master",
+        new=AsyncMock(side_effect=RuntimeError("database hiccup")),
+    ):
+        res = await client.get("/v1/resume-pieces")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["stale"] is True
+    assert body["pieces"][0]["text"].startswith("# Jordan Vale")
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes: job-page résumés, applications going
+# --------------------------------------------------------------------------- #
+def _job_page_resume(user: User, body: bytes, **extra) -> Resume:
+    return Resume(
+        user_id=user.id,
+        filename="for-acme.pdf",
+        mime_type="application/pdf",
+        file_size_bytes=len(body),
+        file_data=body,
+        uploaded_for_job=True,
+        is_active=False,
+        **extra,
+    )
+
+
+async def test_a_job_page_resume_is_never_the_duplicate(client, db_session, test_user):
+    await _upload(client, b"sent", "sent.pdf")
+    db_session.add(_job_page_resume(test_user, b"%PDF-1.4 same"))
+    await db_session.commit()
+    mine = await _upload(client, b"same", "settings.pdf")
+    assert mine["already_had"] is False and mine["filename"] == "settings.pdf"
+    assert len(await _rows(db_session, test_user)) == 3
+
+
+async def test_a_job_page_resume_taking_over_is_everyones(
+    client, db_session, test_user
+):
+    sent = await _upload(client, b"sent", "sent.pdf")
+    job = _job_page_resume(test_user, b"%PDF-1.4 job")
+    db_session.add(job)
+    await db_session.commit()
+    # Taking over on delete.
+    assert (await client.delete(f"/v1/ai/resumes/{sent['id']}")).status_code == 204
+    rows = await _rows(db_session, test_user)
+    assert rows["for-acme.pdf"].is_active is True
+    assert rows["for-acme.pdf"].uploaded_for_job is False
+
+    # Made the sent one, or the main one.
+    for path in ("usual", "master"):
+        other = _job_page_resume(test_user, b"%PDF-1.4 " + path.encode())
+        other.filename = f"{path}.pdf"
+        db_session.add(other)
+        await db_session.commit()
+        assert (await client.put(f"/v1/ai/resumes/{other.id}/{path}")).status_code
+        assert (await _rows(db_session, test_user))[
+            f"{path}.pdf"
+        ].uploaded_for_job is False
+
+
+async def _open_run(client, db_session, test_user, resume_id):
+    from app.models.apply import ApplyRun
+    from app.services.apply_playbook import APPLY_PLAYBOOK_VERSION
+
+    job = await client.post(
+        "/v1/saved-jobs/manual",
+        json={
+            "url": "https://jobs.example.com/acme/1",
+            "title": "IT Engineer",
+            "company": "Acme",
+            "description": "Okta and Intune. " * 40,
+        },
+    )
+    assert job.status_code in (200, 201), job.text
+    run = ApplyRun(
+        user_id=test_user.id,
+        saved_job_id=uuid.UUID(job.json()["id"]),
+        status="waiting",
+        playbook_version=APPLY_PLAYBOOK_VERSION,
+        resume_id=resume_id,
+    )
+    db_session.add(run)
+    await db_session.commit()
+    return run
+
+
+async def test_no_delete_while_an_application_uses_it(client, db_session, test_user):
+    await _upload(client, b"older", "older.pdf")
+    used = await _upload(client, b"used", "used.pdf", make_active="false")
+    run = await _open_run(client, db_session, test_user, uuid.UUID(used["id"]))
+    res = await client.delete(f"/v1/ai/resumes/{used['id']}")
+    assert res.status_code == 409
+    assert res.json()["detail"] == (
+        "An application is using this résumé. Finish or stop it first."
+    )
+    run.status = "stopped"
+    await db_session.commit()
+    assert (await client.delete(f"/v1/ai/resumes/{used['id']}")).status_code == 204
+
+
+async def test_a_run_with_no_resume_uses_the_sent_one(client, db_session, test_user):
+    sent = await _upload(client, b"sent", "sent.pdf")
+    other = await _upload(client, b"other", "other.pdf", make_active="false")
+    await _open_run(client, db_session, test_user, None)
+    res = await client.delete(f"/v1/ai/resumes/{sent['id']}")
+    assert res.status_code == 409
+    # Another résumé is free to go.
+    assert (await client.delete(f"/v1/ai/resumes/{other['id']}")).status_code == 204

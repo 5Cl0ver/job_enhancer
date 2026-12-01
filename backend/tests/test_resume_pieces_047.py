@@ -582,7 +582,14 @@ class TestApi:
         await _get(client)
         old.is_master = False
         await db_session.commit()
-        await _master(db_session, test_user, OLD_LAYOUT, name="new.pdf")
+        # Already read after its upload (else follow_master reads it in).
+        await _master(
+            db_session,
+            test_user,
+            OLD_LAYOUT,
+            name="new.pdf",
+            history={"work": [], "education": []},
+        )
         body = await _get(client)
         assert body["stale"] is False
         assert body["pieces"][0]["text"].startswith("# Casey Morrow")

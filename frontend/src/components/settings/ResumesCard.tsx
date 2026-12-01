@@ -171,7 +171,7 @@ export function ResumesCard() {
         <CardTitle>Résumés</CardTitle>
         <CardDescription>
           Your <strong>main résumé</strong> is the full one with everything you've done: titles, scores,
-          résumé pieces and Claude all read it. Tap a résumé to open it.
+          résumé pieces and Claude all read it. Open a résumé to look at it.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">

@@ -55,10 +55,12 @@ export function deletePlan(rows: ResumeRecord[], leaving: ResumeRecord): DeleteP
   if (!isSent && !isMain) {
     return { blocked: false, text: `${base} Jobs that used it go back to ${sent?.filename ?? "your main résumé"}.` };
   }
-  if (!isSent) {
+  if (!isSent && sent) {
     // A main résumé picked apart from the sent one: the sent one is main again.
-    return { blocked: false, text: `${base} ${sent?.filename ?? "Your other résumé"} becomes your main résumé.` };
+    return { blocked: false, text: `${base} ${sent.filename} becomes your main résumé.` };
   }
+  // The sent one (or a main one with nothing sent): the server hands its
+  // place to the same successor.
   const next = successor(rows, leaving);
   if (!next) {
     return { blocked: true, text: "This is your only résumé. Upload a new one to replace it." };
