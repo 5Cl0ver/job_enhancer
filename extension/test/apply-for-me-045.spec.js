@@ -6,7 +6,7 @@ import { describe, it, expect, vi } from "vitest";
 import { Window } from "happy-dom";
 import { boxForFix, finalSubmitShown, norm, stepBoxes } from "../src/autofill/stepSheet.js";
 import { appRunView, bestFileState, fixTarget, stepReportBody, stepReportParts, stepSig } from "../src/background/stepReport.js";
-import { createApplyRun } from "../src/background/applyRun.js";
+import { createApplyRun, hopAllowed } from "../src/background/applyRun.js";
 
 function page(html, url = "https://careers.tidewell.example/apply?job=4711") {
   const win = new Window({ url });
@@ -191,13 +191,32 @@ describe("the side panel's line", () => {
   });
 });
 
+describe("the one hop to another site (pure)", () => {
+  const PAGE = "https://careers.tidewell.example/jobs/4711";
+  const WD = "https://tidewell.wd5.myworkdayjobs.com/en-US/careers/job/R2041";
+  it("goes only where the job's application is, when its link is known", () => {
+    expect(hopAllowed(PAGE, `${WD}/apply`, [WD])).toBe(true);
+    expect(hopAllowed(PAGE, "https://tidewell.wd5.myworkdayjobs.com/en-US/careers/job/R9999/apply", [WD])).toBe(false);
+    expect(hopAllowed(PAGE, "https://globex.wd1.myworkdayjobs.com/en-US/jobs/job/R2041/apply", [WD])).toBe(false);
+    expect(hopAllowed("https://boards.greenhouse.io/acme/jobs/111", "https://boards.greenhouse.io/otherco/jobs/123", ["https://boards.greenhouse.io/acme/jobs/111"])).toBe(false);
+  });
+  it("with no link known (or only a board's): a different applicant system's host, never from one", () => {
+    expect(hopAllowed(PAGE, `${WD}/apply`, [])).toBe(true);
+    expect(hopAllowed(PAGE, `${WD}/apply`, ["https://www.linkedin.com/jobs/view/111"])).toBe(true);
+    expect(hopAllowed(PAGE, "https://www.linkedin.com/jobs/view/4455/apply", ["https://www.linkedin.com/jobs/view/111"])).toBe(false);
+    expect(hopAllowed(PAGE, "https://shop.example/checkout", [])).toBe(false);
+    expect(hopAllowed("https://boards.greenhouse.io/acme/jobs/111", "https://boards.greenhouse.io/otherco/jobs/123", [])).toBe(false);
+    expect(hopAllowed(`${WD}/apply`, "https://globex.wd1.myworkdayjobs.com/en-US/jobs/job/R7/apply", [])).toBe(false);
+  });
+});
+
 describe("the background, for an app run", () => {
   const STEP1 = "https://careers.tidewell.example/apply?job=4711&step=1";
   const STEP2 = "https://careers.tidewell.example/apply?job=4711&step=2";
   const OTHER = "https://careers.tidewell.example/apply?job=5822&step=1";
   const SHEET = { boxes: [{ q: "First name", a: "Wren", by: "job_catcher", from: "profile" }], final: false, step: "My Information" };
 
-  function setup({ run = {}, jobs = {}, sheet = SHEET, fixOk = true } = {}) {
+  function setup({ run = {}, jobs = {}, links = [], sheet = SHEET, fixOk = true } = {}) {
     const session = {};
     const list = [{ id: 7, windowId: 1, active: true, url: STEP1, title: "Apply - Tidewell Labs" }];
     const c = {
@@ -237,7 +256,7 @@ describe("the background, for an app run", () => {
     const press = vi.fn(async () => ({ ok: true }));
     const keepOn = vi.fn(async () => {});
     const keepOff = vi.fn(async () => {});
-    const runner = createApplyRun({ api, press, fillSession: vi.fn(async () => ({ frames: { 0: { resume: "attached" } } })), jobOf, keepOn, keepOff, chrome: c });
+    const runner = createApplyRun({ api, press, fillSession: vi.fn(async () => ({ frames: { 0: { resume: "attached" } } })), jobOf, jobLinks: async () => links, keepOn, keepOff, chrome: c });
     return { runner, c, list, state, calls, press, keepOn, keepOff, jobOf };
   }
   // The tab moves to a page (the background reads it too).
@@ -276,6 +295,28 @@ describe("the background, for an app run", () => {
     expect(await runner.keepFor(go(list, "https://shop.example/checkout"))).toBe(false);
     // Its own next step still is.
     expect(await runner.keepFor(go(list, `${workday}/step2`))).toBe(true);
+  });
+
+  it("straight from the job's page: never another company on a shared host, never another job's Easy Apply", async () => {
+    const acme = "https://boards.greenhouse.io/acme/jobs/111";
+    const a = setup({ jobs: { [acme]: "job-a" }, links: [acme] });
+    expect(await a.runner.keepFor(go(a.list, acme))).toBe(true);
+    expect(await a.runner.keepFor(go(a.list, "https://boards.greenhouse.io/otherco/jobs/123"))).toBe(false);
+    // No link known: the same, by the applicant-system rule.
+    const b = setup({ jobs: { [acme]: "job-a" } });
+    expect(await b.runner.keepFor(go(b.list, acme))).toBe(true);
+    expect(await b.runner.keepFor(go(b.list, "https://boards.greenhouse.io/otherco/jobs/123"))).toBe(false);
+    // Another job's LinkedIn Easy Apply, from the job's own page.
+    const c = setup({ jobs: { [STEP1]: "job-a" }, links: ["https://www.linkedin.com/jobs/view/111"] });
+    expect(await c.runner.keepFor(go(c.list, STEP1))).toBe(true);
+    expect(await c.runner.keepFor(go(c.list, "https://www.linkedin.com/jobs/view/4455/apply"))).toBe(false);
+  });
+
+  it("straight from the job's page onto its own apply link's site", async () => {
+    const own = "https://jobs.tidewell.example/careers/apply/R2041";
+    const { runner, list } = setup({ jobs: { [STEP1]: "job-a" }, links: ["https://www.linkedin.com/jobs/view/111", own] });
+    expect(await runner.keepFor(go(list, STEP1))).toBe(true);
+    expect(await runner.keepFor(go(list, `${own}?page=2`))).toBe(true);
   });
 
   it("on one shared applicant host, another company's job is another site", async () => {

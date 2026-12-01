@@ -56,6 +56,8 @@
 //   lifting (the guard, as for Claude).
 import { CHOICE_CHARS, MAX_CHOICES, onRunHost, shotPlan } from "../autofill/applyPage.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "../autofill/application.js";
+import { APPLICANT_HOSTS } from "../autofill/hosts.js";
+import { onJobBoard } from "../tabJob.js";
 import { CAPTURE_GAP_MS, capture as captureTab } from "./pagePhoto.js";
 import { FILL_STATUSES, appRunView, fixTarget, stepReportParts, stepSig } from "./stepReport.js";
 
@@ -120,12 +122,48 @@ function hostOf(url) {
  *   chrome?: typeof chrome,
  * }} deps
  */
+/** An applicant system's page (Workday, Greenhouse…), as hosts.js lists them, or null. */
+function applicantOf(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return null;
+  }
+  return APPLICANT_HOSTS.find((h) => h.host.test(u.hostname) && (!h.path || h.path.test(u.pathname))) || null;
+}
+
+/**
+ * The one hop an app run's tab may make to another site, straight from the
+ * saved job's own page (spec 045). PURE.
+ * - The job's application links are known (`links`: its apply link, the
+ *   company's own): only onto one of their sites (tenant-aware, `siteOf`),
+ *   and never another posting there (both name a job id: the same one).
+ * - None known: only onto a different HOSTNAME that is an applicant system,
+ *   and never from an applicant system's page (another company's or
+ *   tenant's application on a shared host).
+ */
+export function hopAllowed(fromUrl, toUrl, links = []) {
+  const to = applicationOf(toUrl);
+  if (!to.site) return false;
+  // A job board's posting (LinkedIn, Indeed…) is where the job was found,
+  // never where its application is.
+  const known = (links || [])
+    .filter((l) => l && !onJobBoard(l))
+    .map((l) => applicationOf(l))
+    .filter((a) => a.site);
+  if (known.length) return known.some((a) => a.site === to.site && (!a.id || !to.id || a.id === to.id));
+  if (!applicantOf(toUrl) || applicantOf(fromUrl)) return false;
+  return hostOf(fromUrl) !== hostOf(toUrl);
+}
+
 /**
  * Also (spec 045): `jobOf(tab)` → the saved job id the page links to, or
- * null; `keepOn(tabId)` / `keepOff(tabId)` → turn keep filling on / off in
- * the tab's pages.
+ * null; `jobLinks(jobId)` → that saved job's application links (its apply
+ * link, the company's own); `keepOn(tabId)` / `keepOff(tabId)` → turn keep
+ * filling on / off in the tab's pages.
  */
-export function createApplyRun({ api, press, fillSession, onRunFill = async () => {}, filling = () => false, jobOf = async () => null, keepOn = async () => {}, keepOff = async () => {}, chrome: c = globalThis.chrome }) {
+export function createApplyRun({ api, press, fillSession, onRunFill = async () => {}, filling = () => false, jobOf = async () => null, jobLinks = async () => [], keepOn = async () => {}, keepOff = async () => {}, chrome: c = globalThis.chrome }) {
   let state = { at: 0, ttl: IDLE_TTL, data: { run_id: null }, okAt: 0 };
   let asking = null;
   let looping = false;
@@ -725,14 +763,16 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
    * Does the bound tab's page still belong to the run's application? Its
    * saved job; else, on the same site, the same application (044's
    * sameApplication); a new site only straight from a page linked to the
-   * run's saved job (the company's Apply leading to its applicant system),
-   * once — after that hop the next site change needs that link again.
+   * run's saved job, once, and only where that job's application is
+   * (`hopAllowed`) — after that hop the next site change needs the link again.
    */
-  function stillOn(data, held, url, linked) {
+  async function stillOn(data, held, url, linked) {
     if (linked) return linked === data.saved_job_id;
-    const here = { job: linked || null, app: applicationOf(url) };
+    const here = { job: null, app: applicationOf(url) };
     if (held.app?.site === siteOf(url)) return sameApplication(held, here);
-    return !!held.linked;
+    if (!held.linked) return false;
+    const links = await jobLinks(data.saved_job_id).catch(() => []);
+    return hopAllowed(held.url, url, links);
   }
 
   /**
@@ -748,7 +788,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (linked && linked !== data.saved_job_id) return false;
     const held = await readKey(bindKey(data.run_id));
     if (held?.tabId === tab.id) {
-      if (!stillOn(data, held, tab.url, linked)) return false;
+      if (!(await stillOn(data, held, tab.url, linked))) return false;
       if (!look && held.url !== tab.url) {
         const here = { job: linked || null, app: applicationOf(tab.url) };
         await update(bindKey(data.run_id), (h) => ({ ...followApplication(h, here), tabId: tab.id, url: tab.url, linked: linked === data.saved_job_id }));
@@ -759,7 +799,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     // Another tab has the run while it's still on the application: it keeps it.
     if (held?.tabId != null) {
       const other = await c.tabs.get(held.tabId).catch(() => null);
-      if (other?.url && stillOn(data, held, other.url, await jobOf(other).catch(() => null))) return false;
+      if (other?.url && (await stillOn(data, held, other.url, await jobOf(other).catch(() => null)))) return false;
     }
     // The run's job's own page: this tab is the run's now.
     const app = applicationOf(tab.url);

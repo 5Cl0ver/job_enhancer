@@ -658,6 +658,11 @@ const applyRun = createApplyRun({
   // Apply for me (spec 045): the saved job a page links to decides whose
   // application it is; the run's tab keeps filling each step by itself.
   jobOf: async (tab) => (await linkedJob(tab).catch(() => null))?.id || null,
+  // Where the run's job's application is: its apply link, the company's own.
+  jobLinks: async (jobId) => {
+    const job = await savedJobById(jobId);
+    return [job?.url, job?.company_url].filter(Boolean);
+  },
   keepOn: (tabId) => chrome.tabs.sendMessage(tabId, { type: "fillAction", action: "keep", value: true }).catch(() => null),
   // The run stopped or ended: its tab's next steps never fill by themselves
   // (the keep filling its first press turned on ends too).
