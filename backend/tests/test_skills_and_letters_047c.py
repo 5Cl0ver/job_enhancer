@@ -492,6 +492,12 @@ class TestLetterBuilder:
         letter = _letter(chosen={"hook": str(uuid.uuid4())})
         assert letter.parts["hook"] == str(HOOK_SQL.id)
 
+    def test_fill_keeps_one_line(self):
+        assert lb.fill(
+            "At {company}, as {title}.", "Tailspin\n  Clinics ", "IT\tLead"
+        ) == ("At Tailspin Clinics, as IT Lead.")
+        assert lb.fill("At {company}.", " \n ", "") == "At {company}."
+
     def test_options_best_first(self):
         hooks = _letter().options["hook"]
         assert [o.id for o in hooks] == [str(HOOK_SQL.id), str(HOOK_PLAIN.id)]

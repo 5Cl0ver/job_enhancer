@@ -167,7 +167,9 @@ def fill(text: str, company: str, title: str) -> str:
 
     def sub(m: re.Match) -> str:
         value = company if m.group(1).lower() == "company" else title
-        return value.strip() or m.group(0)
+        # One line, single spaces: a job's title or company never brings
+        # its own line breaks into the letter.
+        return " ".join((value or "").split()) or m.group(0)
 
     return _TOKEN.sub(sub, text)
 

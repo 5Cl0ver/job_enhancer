@@ -39,8 +39,8 @@ export function SkillsCard() {
       <CardHeader>
         <CardTitle>Skills I have</CardTitle>
         <CardDescription>
-          When a job asks for a skill your résumé doesn't show, you're asked once. “Have it” skills are added to the
-          skills list of that job's résumé, never as new lines.
+          When a job asks for a skill your résumé doesn't show, you're asked once. “Have it” skills are added to a
+          résumé when a job asks for it: in its skills list, never as new lines.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -111,6 +111,10 @@ export function SkillsCard() {
             </Button>
           </div>
         </form>
+        <p className="text-xs text-muted-foreground">
+          Any skill you add is kept. It's only used when a job's posting names it, so a skill the app doesn't know yet
+          may never be added.
+        </p>
         {(set.isError || remove.isError) && (
           <p className="text-sm text-destructive">
             {((set.error ?? remove.error) as Error)?.message || "Couldn't save that. Try again."}

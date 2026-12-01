@@ -374,7 +374,14 @@ export function JobCoverLetterPicker({
           }
         />
       )}
-      {job && <LetterBuilderSheet savedJobId={job.id} open={building} onClose={() => setBuilding(false)} />}
+      {job && (
+        <LetterBuilderSheet
+          savedJobId={job.id}
+          open={building}
+          replaces={!!chosen}
+          onClose={() => setBuilding(false)}
+        />
+      )}
     </section>
   );
 }

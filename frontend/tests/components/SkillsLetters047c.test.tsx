@@ -165,6 +165,16 @@ describe("LetterBuilderSheet", () => {
     expect(await screen.findByText("It's this job's cover letter now.")).toBeInTheDocument();
   });
 
+  it("says when Approve replaces the job's letter", async () => {
+    post.mockResolvedValue(letterPreview());
+    const { unmount } = wrap(<LetterBuilderSheet savedJobId="sj1" open onClose={vi.fn()} />);
+    await screen.findByLabelText("Your letter");
+    expect(screen.queryByText("This replaces the job's current letter.")).not.toBeInTheDocument();
+    unmount();
+    wrap(<LetterBuilderSheet savedJobId="sj1" open replaces onClose={vi.fn()} />);
+    expect(await screen.findByText("This replaces the job's current letter.")).toBeInTheDocument();
+  });
+
   it("with no stories yet, sends you to add them", async () => {
     post.mockResolvedValue(
       letterPreview({

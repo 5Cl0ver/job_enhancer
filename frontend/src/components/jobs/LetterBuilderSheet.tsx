@@ -74,10 +74,13 @@ export function LetterBuilderSheet({
   savedJobId,
   open,
   onClose,
+  replaces = false,
 }: {
   savedJobId: string;
   open: boolean;
   onClose: () => void;
+  /** The job already has a letter (yours, uploaded or Claude's): say Approve replaces it. */
+  replaces?: boolean;
 }) {
   const [choices, setChoices] = useState<LetterChoices>({});
   const [settled, setSettled] = useState<LetterChoices>({});
@@ -208,6 +211,9 @@ export function LetterBuilderSheet({
               <p className="text-sm text-destructive">
                 {(approve.error as Error)?.message || "Couldn't save it. Try again."}
               </p>
+            )}
+            {replaces && (
+              <p className="text-xs text-muted-foreground sm:text-right">This replaces the job's current letter.</p>
             )}
             <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
               <Button variant="ghost" disabled={approve.isPending} onClick={onClose}>
