@@ -41,6 +41,7 @@ from app.models.job_listing import JobListing  # noqa: E402, F401
 from app.models.onboarding import UserOnboarding  # noqa: E402, F401
 from app.models.pipeline_stage import PipelineStage  # noqa: E402, F401
 from app.models.resume import Resume  # noqa: E402, F401
+from app.models.resume_block import ResumeBlock  # noqa: E402, F401
 from app.models.resume_track import ResumeTrack  # noqa: E402, F401
 from app.models.saved_job import SavedJob  # noqa: E402, F401
 from app.models.saved_search import SavedSearch  # noqa: E402, F401
@@ -80,6 +81,7 @@ __all__ = [
     "PipelineStage",
     "SavedJob",
     "Resume",
+    "ResumeBlock",
     "ResumeTrack",
     "GeneratedDocument",
     "SavedSearch",

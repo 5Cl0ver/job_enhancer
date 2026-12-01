@@ -22,6 +22,7 @@ import { api, getAccessToken, API_BASE } from "@/lib/api";
 import { AppearanceCard } from "@/components/settings/AppearanceCard";
 import { EmailConnectCard } from "@/components/settings/EmailConnectCard";
 import { ResumesCard } from "@/components/settings/ResumesCard";
+import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
 import { CoverLettersCard } from "@/components/settings/CoverLettersCard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
@@ -47,6 +48,7 @@ export default function SettingsPage() {
       </Section>
       <Section id="resumes" title="Résumés">
         <ResumesCard />
+        <ResumePiecesCard />
         <ReviewResumesCard />
       </Section>
       <Section id="cover-letters" title="Cover letters">
