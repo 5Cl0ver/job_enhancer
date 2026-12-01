@@ -443,9 +443,12 @@ async def drops(
 
 async def continue_site(db: AsyncSession, user_id: uuid.UUID, site: str):
     """The user cleared a check on a site: read it again, and put that site's
-    waiting work orders back in the queue."""
+    waiting work orders back in the queue. A running run that left the site
+    out at its start (its saved health) gets the site's searches after all
+    (050: "Try it again")."""
     h = await health.cleared(db, user_id, site)
     await work.requeue_site(db, user_id, site)
+    await engine.retry_skipped(db, user_id, site)
     await db.flush()
     return h
 

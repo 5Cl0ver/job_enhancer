@@ -13,6 +13,7 @@ import {
   Loader2,
   Pause,
   Play,
+  RotateCw,
   Square,
   XCircle,
 } from "lucide-react";
@@ -26,6 +27,7 @@ import {
   type Bot,
   type BotRun,
   checklist,
+  dropSummary,
   PROMISE,
   receipt,
   siteLabel,
@@ -65,6 +67,18 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
       onSuccess: () => toast.success("Stopped. What it found so far is kept."),
       onError: (e) => toast.error(errorText(e, "Couldn't stop it")),
     });
+  // A board this run left out (a check, a page it couldn't read): read it now.
+  const doRetry = (site: string) =>
+    cont.mutate(site, {
+      onSuccess: () =>
+        toast.success(
+          live
+            ? `${siteLabel(site)} is back in this run.`
+            : `${siteLabel(site)} will be read next run.`,
+        ),
+      onError: (e) => toast.error(errorText(e, "Couldn't try it again")),
+    });
+  const why = dropSummary(run);
   const doPause = () =>
     bot &&
     pause.mutate(
@@ -100,6 +114,11 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
             </Button>
           )}
         </div>
+        {why && (
+          <p data-testid="drop-summary" className="w-full text-sm">
+            {why}
+          </p>
+        )}
         <p className="w-full text-xs text-muted-foreground">{PROMISE}</p>
       </div>
 
@@ -140,9 +159,22 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
               <li key={s.key} className="flex items-start gap-3 px-3 py-2">
                 <span className="mt-0.5">{ICON[s.state]}</span>
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-sm font-medium">{s.label}</span>
+                  <span className="block truncate text-sm font-medium" title={s.label}>
+                    {s.label}
+                  </span>
                   <span className="block text-sm text-muted-foreground">{s.text}</span>
                 </span>
+                {s.retrySite && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="min-h-11 sm:min-h-8"
+                    onClick={() => doRetry(s.retrySite as string)}
+                    disabled={cont.isPending}
+                  >
+                    <RotateCw aria-hidden /> Try it again
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

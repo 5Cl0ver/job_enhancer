@@ -187,6 +187,8 @@ export interface SourceTally {
   great?: number;
   dropped?: Record<string, number>;
   skipped?: string;
+  /** A board left out at the run's start that can be tried again (050). */
+  retry?: boolean;
   error?: string;
   attribution?: string;
 }
@@ -513,6 +515,8 @@ export interface Step {
   label: string;
   state: StepState;
   text: string;
+  /** A board left out that can be tried again now (050): its site. */
+  retrySite?: string;
 }
 
 /** "greenhouse:acme" → "Greenhouse · acme"; "adzuna" → "Adzuna". */
@@ -532,7 +536,13 @@ export function checklist(run: BotRun): Step[] {
   const steps: Step[] = [];
   for (const [key, t] of Object.entries(run.by_source ?? {})) {
     if (t.skipped) {
-      steps.push({ key, label: sourceName(key), state: "skipped", text: `Skipped: ${t.skipped}` });
+      steps.push({
+        key,
+        label: sourceName(key),
+        state: "skipped",
+        text: `Skipped: ${t.skipped}`,
+        ...(t.retry && BOARD_SITES.includes(key) ? { retrySite: key } : {}),
+      });
     } else if (t.error) {
       steps.push({
         key,
@@ -573,6 +583,23 @@ export function checklist(run: BotRun): Step[] {
     steps.push({ key: "_next", label: "Next source", state: "working", text: "Reading…" });
   }
   return steps;
+}
+
+/**
+ * Why the jobs read were filtered out, in plain words (050): the top reasons
+ * with their counts, so "0 kept" is never a mystery ("None kept: 1,100 found
+ * before · 40 too senior · 12 not one of your titles."). Null when nothing
+ * was filtered out.
+ */
+export function dropSummary(run: Pick<BotRun, "dropped" | "kept" | "found">, top = 3): string | null {
+  const reasons = run.dropped.filter((d) => d.count > 0).sort((a, b) => b.count - a.count);
+  if (!reasons.length) return null;
+  const words = (label: string) => label.charAt(0).toLowerCase() + label.slice(1);
+  const parts = reasons.slice(0, top).map((d) => `${d.count.toLocaleString("en-US")} ${words(d.label)}`);
+  const rest = reasons.slice(top).reduce((n, d) => n + d.count, 0);
+  if (rest) parts.push(`${rest.toLocaleString("en-US")} for other reasons`);
+  const lead = run.kept === 0 && run.found > 0 ? "None kept: " : "Filtered out: ";
+  return `${lead}${parts.join(" · ")}.`;
 }
 
 /** The run receipt: what it read, how fast, its limits. */

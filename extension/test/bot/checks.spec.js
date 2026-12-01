@@ -10,7 +10,10 @@ import { CHECK_PAGES, NOT_CHECKS } from "./pages/checks.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 function docFrom(html) {
-  const w = new Window();
+  // Saved pages only: no script, frame or style is ever fetched.
+  const w = new Window({
+    settings: { disableJavaScriptFileLoading: true, disableJavaScriptEvaluation: true, disableIframePageLoading: true, disableCSSFileLoading: true, handleDisabledFileLoadingAsSuccess: true },
+  });
   w.document.write(html);
   return w.document;
 }

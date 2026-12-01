@@ -50,11 +50,14 @@ from app.models.bots import (
     BOARDS,
     FEEDS,
     HEALTH_LIMIT,
+    HEALTH_NEEDS_YOU,
+    HEALTH_NOT_READING,
     LOCAL,
     ORDER_OPEN,
     ORDER_QUEUED,
     ORDER_SKIPPED,
     ORDER_STOPPED,
+    ORDER_WAITING,
     STAGE_POSTING,
     STAGE_ROW,
     Bot,
@@ -456,7 +459,76 @@ async def start_run(
         {"orders": len(orders)},
         ok=True,
     )
+    await _note_skipped_boards(db, run, c, out, user_id)
     return run
+
+
+# A board left out at a run's start for one of these can be tried again in one
+# tap (the user cleared the check, or the reader may work again); a used daily
+# limit can't.
+RETRY_OK = (HEALTH_NEEDS_YOU, HEALTH_NOT_READING)
+
+
+async def _note_skipped_boards(
+    db: AsyncSession,
+    run: ScoutRun,
+    c: dict,
+    out: dict[str, str | None],
+    user_id: uuid.UUID,
+) -> None:
+    """A board switched on but left out of this run (its saved health) is
+    said in the run, never silently: which site and why, and whether it can
+    be tried again."""
+    on = c.get("sources") or {}
+    status = {h.site: h.status for h in await health.all_sites(db, user_id)}
+    for site in BOARDS:
+        why = out.get(site)
+        if not on.get(site) or not why:
+            continue
+        retry = status.get(site) in RETRY_OK
+        await write_source(db, run, site, _tally(), skipped=why, retry=retry)
+        await _log(db, run, f"{_board_label(site)}: skipped ({why})", {"source": site})
+
+
+def _board_label(site: str) -> str:
+    return {"indeed": "Indeed", "ziprecruiter": "ZipRecruiter"}.get(site, site.title())
+
+
+async def retry_skipped(db: AsyncSession, user_id: uuid.UUID, site: str) -> int:
+    """The user cleared a site the running runs left out at their start:
+    those runs get that site's searches after all. Returns how many."""
+    if site not in BOARDS:
+        return 0
+    added = 0
+    running = await db.scalars(
+        select(ScoutRun).where(
+            ScoutRun.user_id == user_id,
+            ScoutRun.driver == DRIVER_BOT,
+            ScoutRun.status == RUN_RUNNING,
+        )
+    )
+    for run in running.all():
+        await lock(db, run)
+        by = dict((run.stats or {}).get("by_source") or {})
+        left_out = by.get(site) or {}
+        # Only a board left out for a reason the user can clear (a check, a
+        # page it couldn't read); a used daily limit is never handed back.
+        if (
+            run.status != RUN_RUNNING
+            or not left_out.get("skipped")
+            or not left_out.get("retry")
+        ):
+            continue
+        new = [o for o in _orders(run, run.criteria or {}, {}) if o.site == site]
+        db.add_all(new)
+        by.pop(site, None)
+        stats = {**dict(run.stats or {}), "by_source": by}
+        stats.update(totals(stats))
+        run.stats = stats
+        await db.flush()
+        await _log(db, run, f"{_board_label(site)}: trying it again", {"source": site})
+        added += len(new)
+    return added
 
 
 async def stop_run(db: AsyncSession, run: ScoutRun) -> ScoutRun:
@@ -467,7 +539,38 @@ async def stop_run(db: AsyncSession, run: ScoutRun) -> ScoutRun:
         run.finished_at = _now()
         run.note = _note(run, stopped=True)
         await db.flush()
+        await _release_checks(db, run)
     return run
+
+
+async def _release_checks(db: AsyncSession, run: ScoutRun) -> None:
+    """A Stop ends the run's site checks too: a site waiting for the user only
+    because of this run is ok again (its prompt goes away in Job Catcher and
+    the app), unless another running run of theirs still waits on it."""
+    sites = set(
+        await db.scalars(
+            select(BotWorkOrder.site).where(BotWorkOrder.run_id == run.id).distinct()
+        )
+    )
+    if not sites:
+        return
+    still = set(
+        await db.scalars(
+            select(BotWorkOrder.site)
+            .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
+            .where(
+                BotWorkOrder.user_id == run.user_id,
+                BotWorkOrder.run_id != run.id,
+                BotWorkOrder.status == ORDER_WAITING,
+                ScoutRun.status == RUN_RUNNING,
+            )
+            .distinct()
+        )
+    )
+    for h in await health.all_sites(db, run.user_id):
+        if h.site in sites and h.site not in still and h.status == HEALTH_NEEDS_YOU:
+            await health.cleared(db, run.user_id, h.site)
+    await db.flush()
 
 
 async def _close_orders(

@@ -316,7 +316,12 @@ async def test_companies(client):
 
 @pytest.mark.asyncio
 async def test_no_work_when_no_bot_is_running(client):
-    assert (await client.get("/v1/bots/work")).json() == {"order": None}
+    assert (await client.get("/v1/bots/work")).json() == {
+        "order": None,
+        "runs": [],
+        "sites": {},
+        "skipped": [],
+    }
     r = await client.post("/v1/bots/work/abc/done", json={"counts": {}})
     assert r.status_code == 404
 

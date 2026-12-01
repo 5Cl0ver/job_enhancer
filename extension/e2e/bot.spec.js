@@ -184,8 +184,10 @@ test("the daily limit stops a site for the day, across runs", async () => {
   expect(reports("rows").map(orderOf)).toEqual(["o1"]);
   const daily = await ext.worker.evaluate(async () => (await chrome.storage.local.get("je_bot_daily")).je_bot_daily);
   expect(daily.sites.ziprecruiter).toBe(40);
-  // Stop shows only while a run is going; the limit is said in plain words in the app (run log).
-  await expect(panel.getByTestId("bot-card")).toHaveCount(0);
+  // Stop shows only while a run is going; the limit is said in plain words
+  // here (050: the card stays for it) and in the app (run log).
+  await expect(panel.getByTestId("bot-card")).toContainText("ZipRecruiter: today's limit is reached. It carries on tomorrow.");
+  await expect(panel.getByRole("button", { name: "Stop" })).toHaveCount(0);
 });
 
 test("Stop ends the run and closes the bot's tab", async () => {

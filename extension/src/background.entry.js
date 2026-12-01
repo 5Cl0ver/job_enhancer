@@ -2298,6 +2298,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await bot.resume(String(msg.site || "")));
       } else if (msg.type === "botOpenTab") {
         sendResponse(await bot.openTab(String(msg.site || "")));
+      } else if (msg.type === "botDismiss") {
+        sendResponse(await bot.dismiss(String(msg.site || "")));
       } else if (msg.type === "botPoll") {
         bot.poll().catch(() => {});
         sendResponse({ ok: true });
