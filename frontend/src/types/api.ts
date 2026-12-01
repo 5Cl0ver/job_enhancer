@@ -120,7 +120,12 @@ export type Allowances = Record<
   | "live_search"
   | "jsearch_month_cap"
   | "jsearch_owner_reserve"
-  | "jsearch_person_month",
+  | "jsearch_person_month"
+  | "boost_titles"
+  | "boost_look"
+  | "boost_answer"
+  | "boost_reword"
+  | "boost_app_day",
   number
 >;
 

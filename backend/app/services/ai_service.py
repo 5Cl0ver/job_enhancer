@@ -1,7 +1,8 @@
 """AI service — LangChain NVIDIA NIM integration for document generation.
 
-Model: configured via settings.nvidia_model (see app/config.py — NVIDIA retires
+Model: the first of settings.nvidia_models (see app/config.py — NVIDIA retires
 model ids on an EOL schedule, so this is intentionally not hard-coded here).
+Smart boost's short helpers go through services/ai_boost.py instead.
 Free tier: 40 RPM. On 429, raise HTTPException(429) with Retry-After header.
 Constitution Principle III requires logging model_used and generation_ms.
 """
@@ -20,7 +21,7 @@ from app.config import settings
 
 logger = logging.getLogger(__name__)
 
-_MODEL_ID = settings.nvidia_model
+_MODEL_ID = (settings.nvidia_models or ["nvidia/nemotron-3.5-bolt-e4b"])[0]
 _BASE_URL = "https://integrate.api.nvidia.com/v1"
 # Hard cap so a slow/queued model can never hang document generation (and the
 # UI waiting on it). Comfortably above a normal generation, well below a hang.

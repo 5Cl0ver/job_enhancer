@@ -10,7 +10,7 @@ from app.database import get_db
 from app.middleware.auth import require_admin
 from app.models.user import User
 from app.schemas.user import AdminUserRow, AdminUserUpdate, AllowancesIn, UserProfile
-from app.services import admin_service, allowance
+from app.services import admin_service, ai_boost, allowance
 from app.services.users import soft_delete_user
 
 router = APIRouter()
@@ -39,7 +39,11 @@ async def get_health(
     _user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ) -> list[admin_service.ServiceStatus]:
-    return await admin_service.check_service_health(db)
+    statuses = await admin_service.check_service_health(db)
+    # Each AI model's daily "say OK" check (spec 049 FR-018). Kept out of the
+    # 15-minute health watch: a retired model is reported by the check itself.
+    models = await ai_boost.model_statuses(db)
+    return statuses + [admin_service.ServiceStatus(**m) for m in models]
 
 
 @router.get("/users", response_model=list[AdminUserRow])

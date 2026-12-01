@@ -1,5 +1,6 @@
 """Application configuration loaded from environment variables."""
 
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,13 +23,19 @@ class Settings(BaseSettings):
 
     # AI
     nvidia_api_key: str
-    # NVIDIA NIM model id. NOTE: NVIDIA retires models on an EOL schedule — the
-    # old llama-3.1-8b / llama-3.3-70b instruct ids are now [410] Gone, which
-    # silently breaks autofill (résumé parsing + field mapping). This 11B model
-    # is available on the free tier, returns clean (non-reasoning) output, and is
-    # fast enough for interactive autofill. Override with NVIDIA_MODEL if needed;
-    # verify a candidate first: GET https://integrate.api.nvidia.com/v1/models.
-    nvidia_model: str = "meta/llama-3.2-11b-vision-instruct"
+    # NVIDIA NIM models, in order: the first that answers is used, the next
+    # ones are fallbacks (spec 049 R6). NVIDIA retires model ids on an EOL
+    # schedule ([410] Gone, e.g. meta/llama-3.2-11b-vision-instruct on
+    # 2026-11-05), so the list is config, not code, and a daily check marks a
+    # retired one for the owner. NVIDIA_MODELS is a comma-separated list.
+    nvidia_models_raw: str = Field(
+        default="nvidia/nemotron-3.5-bolt-e4b,"
+        "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning",
+        validation_alias="NVIDIA_MODELS",
+    )
+    # Optional single-model override (older deployments set NVIDIA_MODEL):
+    # when set, it goes first, ahead of the list above.
+    nvidia_model: str = ""
     # AI is paused (owner, 2026-11-24; spec 019 research R13): filling the
     # application profile from a résumé uses the built-in reader only. Turn on
     # in the AI phase once a live model is set.
@@ -96,6 +103,12 @@ class Settings(BaseSettings):
     # Kept as a plain string so pydantic-settings doesn't try to JSON-parse it.
     allowed_origins: str = "http://localhost:5173"
     admin_email: str = ""
+
+    @property
+    def nvidia_models(self) -> list[str]:
+        """The models to try, in order, without repeats."""
+        ids = [self.nvidia_model, *self.nvidia_models_raw.split(",")]
+        return list(dict.fromkeys(m.strip() for m in ids if m.strip()))
 
     @property
     def cors_origins(self) -> list[str]:

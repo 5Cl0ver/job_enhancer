@@ -28,6 +28,7 @@ from app.api.v1 import (
     scout,
     skill_inventory,
     skipped_sites,
+    smart_boost,
     tracker,
     usage,
     users,
@@ -64,6 +65,7 @@ api_router.include_router(
     letter_builder.router, prefix="/saved-jobs", tags=["Résumé builder"]
 )
 api_router.include_router(users.router, prefix="/users", tags=["Users"])
+api_router.include_router(smart_boost.router, prefix="/me", tags=["Smart boost"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 api_router.include_router(
     admin_bugs.router, prefix="/admin/bugs", tags=["Bugs & ideas"]

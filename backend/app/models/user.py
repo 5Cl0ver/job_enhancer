@@ -36,6 +36,15 @@ class User(Base):
     review_resumes: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=True, server_default="true"
     )
+    # Smart boost (spec 049 US9): small AI suggestions through NVIDIA, off
+    # until the person turns it on. Turning it on records when they agreed
+    # to what is sent; off stops every call at once.
+    smart_boost: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    smart_boost_consented_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     # Real use of the app or Job Catcher (spec 019 R10), touched at most every
     # 15 minutes by auth. The admin's "active" counts and user list read it.
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
