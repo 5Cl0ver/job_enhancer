@@ -127,6 +127,27 @@ test("Stop pressed in the app closes the bot's tab and group at once", async () 
   expect(await tabs.seen()).toMatchObject({ tabs: 1, groups: 1 });
 });
 
+test("a search ended elsewhere ends only that search: the run goes on", async () => {
+  api.state.botOrders = [order("o1", "ziprecruiter", "/lab/bot/zip-p1.html"), order("o2", "ziprecruiter", "/lab/bot/zip-p2.html")];
+  api.state.botOpen = () => [];
+  // Hold the first rows answer: meanwhile another computer finishes that search.
+  api.override("/v1/bots/work/o1/rows", { delay: 5000, body: { open: [], dropped: [] } });
+  const tabs = await watchTabs();
+  await userTab();
+
+  await ext.bg({ type: "botPoll" });
+  await expect.poll(() => reports("rows").length, { timeout: 15_000 }).toBe(1);
+  api.state.botOrders[0].status = "done";
+
+  // The next search is read and done; the run was never stopped here.
+  await expect.poll(() => reports("done").map(orderOf), { timeout: 30_000 }).toEqual(["o2"]);
+  expect(reports("rows").map(orderOf)).toEqual(["o1", "o2"]);
+  expect(api.calls().some((c) => /\/stop$/.test(c.path))).toBe(false);
+  expect(await tabs.page.evaluate(async () => (await chrome.storage.session.get("je_bot_live")).je_bot_live?.stopRun ?? null)).toBeNull();
+  expect(await tabs.seen()).toMatchObject({ tabs: 1, groups: 1 });
+  await expect.poll(async () => (await tabs.seen()).now, { timeout: 10_000 }).toEqual({ tabs: [], groups: 0 });
+});
+
 test("a worker Chrome restarts mid-run takes its tab back: never a second tab", async () => {
   api.state.botOrders = [order("o1", "ziprecruiter", "/lab/bot/zip-p1.html")];
   // Hold the first rows answer long enough to stop the worker mid-search.

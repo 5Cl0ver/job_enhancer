@@ -277,9 +277,12 @@ async def work_state(
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
-    """Is this search still going? Job Catcher asks while it waits, so a Stop
-    pressed in the app closes its tab at once (0.55.1)."""
-    return {"going": await work.still_going(db, user.id, order_id[:ORDER_ID_MAX])}
+    """Is this search (and its run) still going? Job Catcher asks while it
+    works, so a Stop pressed in the app closes its tab at once (0.55.1); the
+    question keeps a live search from being handed out again."""
+    out = await work.still_going(db, user.id, order_id[:ORDER_ID_MAX])
+    await db.commit()
+    return out
 
 
 @router.post("/work/{order_id}/rows", response_model=RowsOut)

@@ -83,6 +83,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   let handed = false; // the user took the bot's tab: no more work this time
   let beatAt = 0;
   let current = null; // the search being read (null once this side ended it)
+  let endedOrder = null; // a search ended elsewhere (not a Stop: the run goes on)
   const fast = (ms) => (testPaceMs != null ? Math.min(ms, testPaceMs) : ms);
   const loadMs = testLoadMs != null ? testLoadMs : LOAD_MS;
   const injectMs = testLoadMs != null ? testLoadMs : INJECT_MS;
@@ -180,11 +181,19 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     }
   }
 
-  /** The bot's own groups ("Job Catcher bot"), and every open tab. */
+  /**
+   * The bot's own groups ("Job Catcher bot"), every open tab, and the tabs
+   * left for the user at a site check (never the bot's again: they are
+   * remembered with the check, so this holds after a worker restart too).
+   */
   async function ours() {
     const groups = (await chrome.tabGroups?.query({ title: GROUP_TITLE }).catch(() => null)) || [];
     const tabs = groups.length || tabId != null ? await chrome.tabs.query({}).catch(() => []) : [];
-    return { groups, tabs };
+    const s = await getState().catch(() => ({ needsYou: {} }));
+    const theirs = Object.values(s.needsYou || {})
+      .map((v) => v?.tabId)
+      .filter((id) => id != null);
+    return { groups, tabs, theirs };
   }
 
   /**
@@ -193,8 +202,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
    * never two bot tabs or groups.
    */
   async function adopt() {
-    const { groups, tabs } = await ours();
-    const { keep, close } = chooseTabs(tabs, groups, tabId);
+    const { groups, tabs, theirs } = await ours();
+    const { keep, close } = chooseTabs(tabs, groups, tabId, theirs);
     if (close.length) await shut(close);
     if (keep != null) {
       if (keep !== tabId) await setTab(keep);
@@ -279,14 +288,17 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     }
   }
 
-  /** Close the bot's tab and any other of its own: none is left behind. */
+  /**
+   * Close the bot's tab and any other of its own: none is left behind. The
+   * tab the user is on is never closed: it's let go of (out of the group).
+   */
   async function closeTab() {
     const id = tabId;
+    const { groups, tabs, theirs } = await ours();
     await setTab(null);
-    const { groups, tabs } = await ours();
-    const ids = tabsToClose(tabs, groups, id);
-    if (id != null && !ids.includes(id)) ids.push(id);
-    await shut(ids);
+    const { close, letGo } = tabsToClose(tabs, groups, id, theirs);
+    if (letGo.length) await chrome.tabs.ungroup(letGo).catch(() => {});
+    await shut(close);
   }
 
   /** Run the page reader in the bot's tab (its own copy, injected on demand), within a time limit. */
@@ -343,7 +355,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
 
   // ---- pace --------------------------------------------------------------------
-  const stopped = (order) => !!order && stopRun === order.run_id;
+  // Stopped: its run was (a Stop), or this one search ended elsewhere.
+  const stopped = (order) => !!order && (stopRun === order.run_id || endedOrder === order.id);
   /**
    * Wait, looking for a Stop every half second. Each tick makes a Chrome call
    * (which keeps the worker alive through the wait) and now and then marks
@@ -383,10 +396,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     const s = await getState();
     // The tab is the user's now: they do the check in it, out of the bot's
     // group (never closed with the bot's). The next search gets a new tab.
+    // Remembered first: from now on it is never taken or closed as the bot's,
+    // even if taking it out of the group fails.
     const left = tabId;
+    await setState({ needsYou: { ...s.needsYou, [order.site]: { message: checkWords(label), tabId: left, at: now() } } });
     await setTab(null);
     if (left != null) await chrome.tabs.ungroup(left).catch(() => {});
-    await setState({ needsYou: { ...s.needsYou, [order.site]: { message: checkWords(label), tabId: left, at: now() } } });
   }
 
   async function onNotReading(order, shape) {
@@ -410,13 +425,22 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   }
 
   let asking = false;
-  /** Is the search still going? Ended in the app (its Stop): halt now. */
+  /**
+   * Is the search still going? Its run stopped in the app: halt the run now.
+   * Only this search ended elsewhere (another computer finished it, a check
+   * put it on hold): its tab closes and this search ends; the run goes on.
+   */
   async function checkGoing(order) {
     if (asking || current !== order.id || stopped(order)) return;
     asking = true;
     try {
       const r = await call(`/v1/bots/work/${encodeURIComponent(order.id)}`);
-      if (r.ok && r.data?.going === false && current === order.id) await halt(order.run_id);
+      if (!r.ok || current !== order.id || stopped(order)) return;
+      if (r.data?.run_going === false) await halt(order.run_id);
+      else if (r.data?.going === false) {
+        endedOrder = order.id;
+        await closeTab();
+      }
     } finally {
       asking = false;
     }
@@ -425,6 +449,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   /** One search, start to end, with the app asked now and then whether it was stopped. */
   async function runOrder(order) {
     current = order.id;
+    endedOrder = null; // handed out again (after a Continue): read it afresh
     const watch = setInterval(() => checkGoing(order).catch(() => {}), watchMs);
     try {
       await readOrder(order);
@@ -584,7 +609,8 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
         if (stopRun && stopRun !== order.run_id) stopRun = null;
         lastWork = now();
         await runOrder(order);
-        if (stopped(order) || handed) break;
+        // A Stop ends this go; a search ended elsewhere doesn't: the next one is read.
+        if (stopRun === order.run_id || handed) break;
       }
     } catch (e) {
       console.warn("JE bot: a search stopped early", e?.name || "error");

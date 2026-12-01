@@ -4,35 +4,47 @@
 //
 // A tab is the bot's only while it sits in a group titled "Job Catcher bot".
 // A tab the user is on (active) is never taken or closed here: it is theirs.
-// (A check tab left for the user, or a tab the user went to, is taken out of
-// the group first, so it is never the bot's again.)
+// A tab left for the user (a site check: `theirs`) is never the bot's again,
+// even if taking it out of the group failed.
 
 /**
- * @param {{id: number, active?: boolean, groupId?: number, windowId?: number, index?: number}[]} tabs  every open tab
+ * @param {{id: number, active?: boolean, groupId?: number, windowId?: number}[]} tabs  every open tab
  * @param {{id: number, title?: string, windowId?: number}[]} groups  the bot's groups (titled GROUP_TITLE)
  * @param {number | null} known  the tab the bot remembers (kept first when it's still the bot's)
+ * @param {Iterable<number>} [theirs]  tabs left for the user (site checks)
  * @returns {{keep: number | null, close: number[]}}
  */
-export function chooseTabs(tabs, groups, known = null) {
+export function chooseTabs(tabs, groups, known = null, theirs = []) {
   const ours = new Set((groups || []).map((g) => g.id));
-  const mine = (tabs || []).filter((t) => t && ours.has(t.groupId) && !t.active);
+  const left = new Set(theirs);
+  const mine = (tabs || []).filter((t) => t && ours.has(t.groupId) && !t.active && !left.has(t.id));
   if (!mine.length) return { keep: null, close: [] };
   const keep = mine.find((t) => t.id === known) || mine[0];
   return { keep: keep.id, close: mine.filter((t) => t.id !== keep.id).map((t) => t.id) };
 }
 
 /**
- * The tabs to close when the bot is done or stopped: every tab of its own
- * (in its group, not in front) and the tab it was working in.
+ * What to do with the bot's tabs when it is done or stopped: close every tab
+ * of its own (in its group, not in front) and the tab it was working in. The
+ * one the user is on is never closed: it is let go of (out of the group).
  * @param {{id: number, active?: boolean, groupId?: number}[]} tabs
  * @param {{id: number}[]} groups
  * @param {number | null} current
- * @returns {number[]}
+ * @param {Iterable<number>} [theirs]  tabs left for the user (site checks)
+ * @returns {{close: number[], letGo: number[]}}
  */
-export function tabsToClose(tabs, groups, current = null) {
+export function tabsToClose(tabs, groups, current = null, theirs = []) {
   const ours = new Set((groups || []).map((g) => g.id));
-  const out = (tabs || []).filter((t) => t && (t.id === current || (ours.has(t.groupId) && !t.active))).map((t) => t.id);
-  return [...new Set(out)];
+  const left = new Set(theirs);
+  const close = [];
+  const letGo = [];
+  for (const t of tabs || []) {
+    if (!t || left.has(t.id)) continue;
+    const mine = t.id === current || ours.has(t.groupId);
+    if (!mine) continue;
+    (t.active ? letGo : close).push(t.id);
+  }
+  return { close, letGo };
 }
 
 /**

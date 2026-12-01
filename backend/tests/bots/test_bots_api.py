@@ -3,7 +3,7 @@ start/stop, the run view, drops, health, companies, and bot runs in Scout's
 own history and results."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -12,7 +12,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import bots as bots_api
-from app.models.bots import Bot, CompanyFeed, SiteHealth
+from app.models.bots import Bot, BotWorkOrder, CompanyFeed, SiteHealth
 from app.models.resume_track import ResumeTrack
 from app.models.saved_job import SavedJob
 from app.services.bots import engine, work
@@ -330,7 +330,7 @@ async def test_job_catcher_reports_on_a_search_by_its_full_id(
     order = (await client.get("/v1/bots/work")).json()["order"]
     assert len(order["id"]) == 36
     going = await client.get(f"/v1/bots/work/{order['id']}")
-    assert going.json() == {"going": True}
+    assert going.json() == {"going": True, "run_going": True}
     rows = await client.post(
         f"/v1/bots/work/{order['id']}/rows",
         json={
@@ -352,19 +352,33 @@ async def test_job_catcher_reports_on_a_search_by_its_full_id(
         f"/v1/bots/work/{order['id']}/done", json={"counts": {"pages": 1}}
     )
     assert done.status_code == 200, done.text
+    # That search ended, the run goes on: only that search is over.
     going = await client.get(f"/v1/bots/work/{order['id']}")
-    assert going.json() == {"going": False}
-    # A search taken but never reported on comes back after a while.
+    assert going.json() == {"going": False, "run_going": True}
     assert (await client.get("/v1/bots/work")).json()["order"] is None
-    later = datetime.now(UTC) + work.WORKING_STALE
+
+    # A live search's "still going?" is its heartbeat: long gaps between its
+    # reports never get it handed out again.
+    taken = await db_session.get(BotWorkOrder, uuid.UUID(other["id"]))
+    taken.polled_at = datetime.now(UTC) - timedelta(minutes=30)
+    await db_session.commit()
+    going = await client.get(f"/v1/bots/work/{other['id']}")
+    assert going.json() == {"going": True, "run_going": True}
+    soon = datetime.now(UTC) + timedelta(minutes=4)
+    assert await work.next_order(db_session, test_user.id, now=soon) is None
+    assert timedelta(minutes=5) <= work.WORKING_STALE
+    # Taken and gone quiet (its worker stopped): it comes back after a while.
+    later = datetime.now(UTC) + work.WORKING_STALE + timedelta(seconds=1)
     again = await work.next_order(db_session, test_user.id, now=later)
     assert again["id"] == other["id"]
-    # After a Stop the other search is over too.
+    await db_session.commit()
+
+    # After a Stop the run is over too.
     await client.post(f"/v1/bots/runs/{run.id}/stop")
     going = await client.get(f"/v1/bots/work/{other['id']}")
-    assert going.json() == {"going": False}
+    assert going.json() == {"going": False, "run_going": False}
     bad = await client.get("/v1/bots/work/not-an-id")
-    assert bad.json() == {"going": False}
+    assert bad.json() == {"going": False, "run_going": True}
 
 
 @pytest.mark.asyncio

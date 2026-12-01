@@ -24,8 +24,8 @@ Job Catcher (pass or session auth) polls while Chrome is open and a bot run is a
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | /v1/bots/work | next work order for this user, or none (queued, or taken but not reported on for 3 min) |
-| GET | /v1/bots/work/{order} | `{going}`: is the search still open in a running run (Job Catcher asks while it works, to close its tab after a Stop in the app) |
+| GET | /v1/bots/work | next work order for this user, or none (queued, or taken but not reported on or asked about for 5 min) |
+| GET | /v1/bots/work/{order} | `{going, run_going}`: is the search still open, and its run still going (Job Catcher asks every 5 s while it works, which also keeps the search from being handed out again; run_going false = a Stop: close the tab; only going false = end that search, the run goes on) |
 | POST | /v1/bots/work/{order}/rows | `{page_url, rows:[{title, company, url, place, pay, posted, level}], next_url, total}` → `{open:[i…], dropped:[{i, reason, why}]}` |
 | POST | /v1/bots/work/{order}/posting | `{url, capture}` (Job Catcher's extractJob capture) → `{kept, score, flags}` or `{dropped, why}` |
 | POST | /v1/bots/work/{order}/problem | `{kind: check|not_reading|error, site, page_shape}` → site health updated; check → needs_you |

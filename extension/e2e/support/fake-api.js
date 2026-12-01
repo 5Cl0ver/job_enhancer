@@ -479,7 +479,12 @@ export async function startFakeApi() {
     // ---- Job bots' work orders (spec 046 C), as the server answers them ----
     // (A taken search is handed out again at once here — the worst case for
     // Job Catcher; the real server waits a few minutes first.)
-    "GET /v1/bots/work/:id": (_b, req) => ({ body: { going: !!botOrder(req) } }),
+    "GET /v1/bots/work/:id": (_b, req) => {
+      const id = decodeURIComponent((req.url || "").split("/")[4] || "");
+      const runId = state.botOrders.find((o) => o.id === id)?.run_id;
+      const runGoing = !state.botOrders.some((o) => o.run_id === runId && o.status === "stopped");
+      return { body: { going: !!botOrder(req), run_going: runGoing } };
+    },
     "GET /v1/bots/work": () => {
       const order = state.botOrders.find((o) => o.status === "queued" || o.status === "working");
       if (!order) return { body: { order: null } };

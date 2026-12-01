@@ -50,10 +50,11 @@ LABEL = {"indeed": "Indeed", "ziprecruiter": "ZipRecruiter", "linkedin": "Linked
 # What a page-shape report may hold.
 SHAPE_KEYS = 40
 ACTIVE = (ORDER_QUEUED, ORDER_WORKING)
-# A search Job Catcher took and hasn't reported on for this long is handed out
-# again (its worker stopped mid-search). Sooner, it is still being read: handing
+# A search Job Catcher took and hasn't reported on (or asked about: its 5 s
+# "still going?" is a heartbeat) for this long is handed out again (its worker
+# stopped mid-search). Sooner, it is still being read: handing
 # it out again would read its first page over and over and hold up the others.
-WORKING_STALE = timedelta(minutes=3)
+WORKING_STALE = timedelta(minutes=5)
 
 
 def _now() -> datetime:
@@ -132,21 +133,30 @@ async def _order(
     return run, order
 
 
-async def still_going(db: AsyncSession, user_id: uuid.UUID, order_id: str) -> bool:
-    """Is this search still open, in a running run? (Read only: Job Catcher
-    asks while it waits, to close its tab at once after a Stop in the app.)"""
+async def still_going(db: AsyncSession, user_id: uuid.UUID, order_id: str) -> dict:
+    """Is this search still open, and is its run still going? Job Catcher asks
+    every few seconds while it reads a search: a run stopped in the app closes
+    its tab at once; a search ended elsewhere (another computer finished it, a
+    check put it on hold) ends only that search. The question is also the
+    search's heartbeat: a live search is never handed out again as stale."""
     try:
         oid = uuid.UUID(str(order_id))
     except ValueError:
-        return False
-    row = (
-        await db.execute(
-            select(BotWorkOrder.status, ScoutRun.status)
-            .join(ScoutRun, ScoutRun.id == BotWorkOrder.run_id)
-            .where(BotWorkOrder.id == oid, BotWorkOrder.user_id == user_id)
+        return {"going": False, "run_going": True}
+    order = await db.scalar(
+        select(BotWorkOrder).where(
+            BotWorkOrder.id == oid, BotWorkOrder.user_id == user_id
         )
-    ).first()
-    return bool(row) and row[0] in ACTIVE and row[1] == RUN_RUNNING
+    )
+    if order is None:
+        return {"going": False, "run_going": True}
+    run = await db.get(ScoutRun, order.run_id)
+    run_going = run is not None and run.status == RUN_RUNNING
+    going = run_going and order.status in ACTIVE
+    if going and order.status == ORDER_WORKING:
+        order.polled_at = _now()
+        await db.flush()
+    return {"going": going, "run_going": run_going}
 
 
 def _count(order: BotWorkOrder, **add: int) -> None:

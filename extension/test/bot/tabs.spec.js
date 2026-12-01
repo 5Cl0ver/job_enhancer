@@ -32,11 +32,24 @@ describe("chooseTabs", () => {
 describe("tabsToClose", () => {
   it("closes every tab of its own and the tab it worked in, never the user's", () => {
     const tabs = [tab(1), tab(2, 7), tab(3, 9), tab(4, 7, { active: true }), tab(5)];
-    expect(tabsToClose(tabs, groups, 5)).toEqual([2, 3, 5]);
+    expect(tabsToClose(tabs, groups, 5)).toEqual({ close: [2, 3, 5], letGo: [4] });
   });
 
-  it("closes the tab it worked in even when it is in front", () => {
-    expect(tabsToClose([tab(2, 7, { active: true })], groups, 2)).toEqual([2]);
+  it("never closes the tab it worked in when the user is on it: lets go of it instead", () => {
+    expect(tabsToClose([tab(2, 7, { active: true })], groups, 2)).toEqual({ close: [], letGo: [2] });
+    expect(tabsToClose([tab(2, -1, { active: true })], groups, 2)).toEqual({ close: [], letGo: [2] });
+  });
+
+  it("never touches a tab left for the user at a check, even still in the group", () => {
+    const tabs = [tab(2, 7), tab(3, 7), tab(4, 7, { active: true })];
+    expect(tabsToClose(tabs, groups, 3, [3, 4])).toEqual({ close: [2], letGo: [] });
+  });
+});
+
+describe("chooseTabs and a check's tab", () => {
+  it("never takes back a tab left for the user, even if it is still in the group", () => {
+    expect(chooseTabs([tab(2, 7), tab(3, 7)], groups, 2, [2])).toEqual({ keep: 3, close: [] });
+    expect(chooseTabs([tab(2, 7)], groups, null, new Set([2]))).toEqual({ keep: null, close: [] });
   });
 });
 
