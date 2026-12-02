@@ -209,7 +209,10 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry"]);
+const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required"]);
+// A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
+const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
+const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
@@ -459,19 +462,42 @@ export function createSession(deps) {
     const res = await fillOne(field, values, "profile");
     if (res.ok && prior) filled.get(field.id).entry.corrected = true;
     // Skills the site doesn't offer (spec 037): listed, never dropped silently.
-    if (res.notAdded?.length) notAdded(field, res.notAdded);
+    if (res.notAdded?.length || res.untried?.length) notAdded(field, res.notAdded || [], res.untried || []);
     else if (!res.ok) leave(field, res.reason || "rejected");
     return res;
   }
 
-  /** "Skills not added: Cobol, M365": beside the ones that were (spec 037). */
-  function notAdded(field, names) {
-    const label = `${shortLabel(field.question)} not added: ${names.join(", ")}`;
+  /**
+   * "Workday didn't have these: Cobol, M365" (spec 050): a plain note beside
+   * the skills that went in, not an error — with the ones the time ran out
+   * for said apart (they may be there). `field.site`: the site's name.
+   */
+  function notAdded(field, names, untried = []) {
+    const cut = (s) => (s.length > 200 ? `${s.slice(0, 199)}…` : s);
+    const parts = [];
+    if (names.length) parts.push(`${field.site || "The site"} didn't have these: ${names.join(", ")}`);
+    if (untried.length) parts.push(`No time left to look for: ${untried.join(", ")}`);
     needYou.set(field.id, {
       field,
       fill: fillNo,
-      item: { id: field.id, label: label.length > 200 ? `${label.slice(0, 199)}…` : label, reason: "not_added", kind: field.kind, options: [] },
+      item: { id: field.id, label: cut(parts.join(". ")), reason: "not_added", kind: field.kind, options: [], names, ...(untried.length ? { untried } : {}) },
     });
+  }
+
+  /**
+   * A box the page itself says is required and still empty (Workday's inline
+   * "required" error, spec 050): listed for the user. One already listed
+   * keeps its reason and choices, and is marked required.
+   */
+  function flagRequired(field) {
+    const listed = needYou.get(field.id);
+    if (listed) {
+      listed.item.required = true;
+      return;
+    }
+    if (filled.has(field.id) || hasValue(field)) return;
+    field.hints = { ...(field.hints || {}), required: true };
+    leave(field, "required");
   }
 
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034). */
@@ -1125,9 +1151,18 @@ export function createSession(deps) {
    * answer). `remember` (on unless the user turned "Save for next time"
    * off): the answer is kept, so it fills next time (spec 044).
    */
-  async function fix(id, value, { remember = true } = {}) {
+  async function fix(id, value, { remember = true, exact = false } = {}) {
     const field = find(id);
     if (!field) return { ok: false };
+    // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
+    delete field.pick;
+    // Typed by the user ("Type it", spec 050): only a choice saying exactly
+    // that (case and spaces aside), never a near one.
+    if (exact && CHOICE_KINDS_EXACT.has(field.kind)) {
+      const want = exactKey(value);
+      if (field.kind === "combobox") field.pick = (opts) => opts.findIndex((o) => exactKey(o.label) === want);
+      else if (field.options?.length && !field.options.some((o) => exactKey(o.label) === want)) return { ok: false, reason: "no_option", options: optionLabels(field) };
+    }
     const had = filled.get(id);
     const snap = had?.snap || snapshot(field);
     const res = await writeField(field, [value]);
@@ -1358,6 +1393,7 @@ export function createSession(deps) {
     scan,
     putSection,
     leaveField: leave,
+    flagRequired,
     isApplication,
     hasForm,
     presence,

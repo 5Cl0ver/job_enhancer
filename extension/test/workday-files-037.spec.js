@@ -449,15 +449,15 @@ describe("Workday Skills (bug 4)", () => {
     const res = await writeField(m.field, ["Python", "Intune", "Office 365", "Windows 10", "Windows 11"]);
     expect(Date.now() - t0).toBeLessThan(4000);
     expect(m.chips().length).toBeLessThan(5);
-    expect([...m.chips(), ...res.notAdded].sort()).toEqual(["Intune", "Office 365", "Python", "Windows 10", "Windows 11"]);
+    expect([...m.chips(), ...(res.notAdded || []), ...(res.untried || [])].sort()).toEqual(["Intune", "Office 365", "Python", "Windows 10", "Windows 11"]);
   }, 10_000);
 
-  it("the session lists them: 'Skills not added: …' beside the skills that were", async () => {
+  it("the session lists them: 'The site didn't have these: …' beside the skills that were (spec 050)", async () => {
     const m = skillsBox(CATALOG);
     const s = createSession({ doc: m.input.ownerDocument, send: async () => ({}), visible: () => true });
     await s.putSection(m.field, ["Python", "Cobol", "Fortran"]);
     const r = s.report();
     expect(r.entries.map((e) => e.label)).toEqual(["Skills"]);
-    expect(r.need_you).toEqual([expect.objectContaining({ label: "Skills not added: Cobol, Fortran", reason: "not_added" })]);
+    expect(r.need_you).toEqual([expect.objectContaining({ label: "The site didn't have these: Cobol, Fortran", reason: "not_added" })]);
   });
 });

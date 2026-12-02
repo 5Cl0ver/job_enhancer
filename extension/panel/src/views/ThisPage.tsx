@@ -493,7 +493,7 @@ function SaveJob({
             <Field label="Location" className="flex-1">
               {(id) => <Input id={id} value={draft.location} onChange={(e) => set("location", e.target.value)} />}
             </Field>
-            <label className="flex h-8 items-center gap-2 text-xs text-muted-foreground">
+            <label className="flex h-11 items-center gap-1 text-xs text-muted-foreground">
               <Switch checked={draft.is_remote} onCheckedChange={(v) => set("is_remote", v)} label="Remote" />
               Remote
             </label>
@@ -586,7 +586,7 @@ function SavedCard({ job, link, onChange }: { job: SavedDetails; link: string | 
       <Muted>Wrong? Tap a detail to fix it.</Muted>
       <dl className="flex flex-col">
         {rows.map((r) => (
-          <div key={r.key} className="flex min-h-8 items-center gap-2">
+          <div key={r.key} className="flex min-h-11 items-center gap-2">
             <dt className="w-16 shrink-0 text-xs text-muted-foreground">{r.label}</dt>
             <dd className="min-w-0 flex-1">
               {editing === r.key ? (
@@ -597,7 +597,7 @@ function SavedCard({ job, link, onChange }: { job: SavedDetails; link: string | 
                     void fix();
                   }}
                 >
-                  <Input aria-label={r.label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} className="h-7" />
+                  <Input aria-label={r.label} autoFocus value={value} onChange={(e) => setValue(e.target.value)} />
                   <Button type="submit" size="sm" busy={busy}>
                     Save
                   </Button>
@@ -605,7 +605,8 @@ function SavedCard({ job, link, onChange }: { job: SavedDetails; link: string | 
               ) : (
                 <button
                   type="button"
-                  className="w-full cursor-pointer truncate rounded px-1 py-0.5 text-left text-sm hover:bg-muted"
+                  // The whole detail, wrapped: a long title is read, not cut (spec 050).
+                  className="min-h-11 w-full cursor-pointer break-words rounded px-1 py-1.5 text-left text-sm hover:bg-muted"
                   aria-label={`Fix ${r.label.toLowerCase()}: ${r.value || "not set"}`}
                   onClick={() => {
                     if (r.key === "pay") return void open();
@@ -653,6 +654,8 @@ function IndeedSync() {
   const [busy, setBusy] = React.useState<"read" | "sync" | null>(null);
   const [note, setNote] = React.useState<string>("");
   const [result, setResult] = React.useState<{ updated: number; imported: number; skipped: number; outcomes: Outcome[] } | null>(null);
+  // What was sent, so each outcome can open its application (spec 050).
+  const [synced, setSynced] = React.useState<App[]>([]);
 
   async function read() {
     if (!tab.id) return;
@@ -682,6 +685,7 @@ function IndeedSync() {
     setBusy(null);
     if (res?.error === "NOT_SIGNED_IN") return signedOut();
     if (!res?.ok) return setNote(`Couldn't sync: ${res?.error || "unknown error"}`);
+    setSynced(items);
     setRows(null);
     setResult({ updated: res.updated || 0, imported: res.imported || 0, skipped: res.skipped || 0, outcomes: res.outcomes || [] });
     reloadSaved();
@@ -717,18 +721,21 @@ function IndeedSync() {
                     onChange={(e) => update(i, { keep: e.target.checked })}
                   />
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium">{r.title}</span>
-                    <span className="block truncate text-xs text-muted-foreground">
+                    <span className="block break-words font-medium">{r.title}</span>
+                    <span className="block break-words text-xs text-muted-foreground">
                       {[r.company, r.location].filter(Boolean).join(" · ")}
                     </span>
                   </span>
                   <Badge variant="secondary">{r.status || "Applied"}</Badge>
                 </label>
-                <Select aria-label={`Stage for ${r.title}`} value={r.chosen} onChange={(e) => update(i, { chosen: e.target.value })} className="ml-6 w-auto">
-                  {STAGES.map((s) => (
-                    <option key={s}>{s}</option>
-                  ))}
-                </Select>
+                <div className="ml-6 flex flex-wrap items-center gap-2">
+                  <Select aria-label={`Stage for ${r.title}`} value={r.chosen} onChange={(e) => update(i, { chosen: e.target.value })} className="w-auto">
+                    {STAGES.map((s) => (
+                      <option key={s}>{s}</option>
+                    ))}
+                  </Select>
+                  {r.url && <OpenLink url={r.url} label={r.title} />}
+                </div>
               </li>
             ))}
           </ul>
@@ -757,18 +764,33 @@ function IndeedSync() {
                 <Muted className="font-medium">
                   {label} ({items.length})
                 </Muted>
-                {items.map((o, i) => (
-                  <p key={i} className="truncate text-xs">
-                    {o.title} · {o.company}
-                    {action !== "skipped" && o.stage ? ` → ${o.stage}` : ""}
-                  </p>
-                ))}
+                {items.map((o, i) => {
+                  const url = synced.find((s) => s.title === o.title && s.company === o.company)?.url;
+                  return (
+                    <div key={i} className="flex items-center gap-2">
+                      <p className="min-w-0 flex-1 break-words text-xs">
+                        {o.title} · {o.company}
+                        {action !== "skipped" && o.stage ? ` → ${o.stage}` : ""}
+                      </p>
+                      {url && <OpenLink url={url} label={o.title} />}
+                    </div>
+                  );
+                })}
               </div>
             );
           })}
         </div>
       )}
     </Card>
+  );
+}
+
+/** Open an application read off a job board, in a new tab. */
+function OpenLink({ url, label }: { url: string; label: string }) {
+  return (
+    <Button variant="ghost" size="icon-sm" aria-label={`Open ${label}`} title="Open it" onClick={() => chrome.tabs.create({ url }).catch(() => {})}>
+      <ExternalLink />
+    </Button>
   );
 }
 

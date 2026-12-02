@@ -95,8 +95,8 @@ test("Fix changes the page — a search dropdown included — and Undo puts it b
 
   const auth = panel.getByRole("listitem").filter({ hasText: "legally authorized" });
   await auth.getByRole("button", { name: /^Fix/ }).click();
-  await auth.getByRole("combobox").selectOption("No, I am not authorized");
-  await auth.getByRole("button", { name: "Apply" }).click();
+  // The page's choices, one tap each (spec 050): no dropdown.
+  await auth.getByRole("group", { name: /^Choices for/ }).getByRole("button", { name: "No, I am not authorized" }).click();
   await expect.poll(async () => (await form()).authorized).toBe("No, I am not authorized");
 
   const first = panel.getByRole("listitem").filter({ hasText: "First name" });

@@ -137,7 +137,7 @@ test("Workday Skills: only the site's own entries, other names and 'Windows 10/1
   const tabId = await ext.tabIdOf(page);
   const s = await ext.bg({ type: "getFillSession", tabId });
   const need = Object.values(s.frames).flatMap((f) => (f.need_you || []).map((n) => n.label));
-  expect(need).toContain("Skills not added: Microsoft 365, Cobol");
+  expect(need).toContain("Workday didn't have these: Microsoft 365, Cobol");
   await page.close();
 });
 
@@ -160,6 +160,6 @@ test("Workday Skills drawn again after each chip: every skill goes in, not only 
   const tabId = await ext.tabIdOf(page);
   const s = await ext.bg({ type: "getFillSession", tabId });
   const need = Object.values(s.frames).flatMap((f) => (f.need_you || []).map((n) => n.label));
-  expect(need).toContain("Skills not added: Cobol");
+  expect(need).toContain("Workday didn't have these: Cobol");
   await page.close();
 });

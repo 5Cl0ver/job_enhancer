@@ -19,6 +19,7 @@ import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { capture } from "./background/pagePhoto.js";
+import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { pageId, siteKey } from "./autofill/hosts.js";
@@ -1376,6 +1377,22 @@ async function getDocumentPdf(docId) {
   return { b64: btoa(binary) };
 }
 
+// My Jobs' Mark applied, sent after its Undo time (spec 050): the panel hears
+// how it went (markAppliedDone) and the list is read again.
+const laterMarks = createLaterMarks({
+  run: async (job) => {
+    let ok = false;
+    try {
+      ok = !!(await markApplied(job))?.matched;
+    } catch {
+      ok = false;
+    }
+    await listSaved(null).catch(() => {});
+    chrome.runtime.sendMessage({ type: "jobSaved" }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "markAppliedDone", id: job.id, ok }).catch(() => {});
+  },
+});
+
 // A submit tracked on a tab: "Saved and marked applied" in the panel (spec 034).
 const trackedKey = (tabId) => `je_tracked:${tabId}`;
 const recentSubmits = new Map(); // tab + posting → when (one Submit, one save)
@@ -2222,7 +2239,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // From the side panel, to the frame that owns the field.
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await chrome.tabs
-          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}) }, opts)
+          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}) }, opts)
           .catch(() => null);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "aiMapFields") {
@@ -2242,6 +2259,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "markApplied") {
         // From a page (its Submit): that tab; from the panel: the job it names.
         sendResponse({ ok: true, ...(await markApplied(msg.job || {}, sender.tab || null)) });
+      } else if (msg.type === "markAppliedLater") {
+        // My Jobs' Mark applied with Undo (spec 050): kept here, sent in a few seconds.
+        sendResponse({ ok: laterMarks.schedule(msg.job || {}), ms: laterMarks.ms });
+      } else if (msg.type === "cancelMarkApplied") {
+        sendResponse({ ok: true, cancelled: laterMarks.cancel(msg.id) });
       } else if (msg.type === "generateDocument") {
         const out = await generateDocument(msg.job_listing_id, msg.docType);
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });

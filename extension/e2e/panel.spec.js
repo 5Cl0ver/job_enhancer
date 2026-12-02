@@ -188,17 +188,49 @@ test("My jobs: search, mark applied, and a failed load offers Retry", async () =
 
   await panel.getByLabel("Search my jobs").fill("quill");
   await expect(shown(panel).getByText("Help Desk Analyst")).toHaveCount(0);
+  // The count says how many of how many the search shows (spec 050).
+  await expect(shown(panel).getByTestId("jobs-count")).toHaveText(/\(\d+ of \d+\)/);
   await panel.getByLabel("Search my jobs").fill("");
 
   const row = panel.getByRole("listitem").filter({ hasText: "Help Desk Analyst" });
+  // A tap on the job opens its details: the posting and the app, one tap each.
+  await row.getByRole("button", { name: /Help Desk Analyst/, expanded: false }).click();
+  await expect(row.getByRole("button", { name: "Open the posting for Help Desk Analyst" })).toBeVisible();
+  // Mark applied, then Undo: nothing is sent.
   await row.getByRole("button", { name: "Mark Help Desk Analyst applied" }).click();
   await expect(row.getByText("Applied", { exact: true })).toBeVisible();
+  await row.getByRole("button", { name: "Undo marking Help Desk Analyst applied" }).click();
+  await expect(row.getByRole("button", { name: "Mark Help Desk Analyst applied" })).toBeVisible();
+  await panel.waitForTimeout(6000);
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
+  // Mark applied and leave it: sent once the Undo time is up.
+  await row.getByRole("button", { name: "Mark Help Desk Analyst applied" }).click();
+  await expect(row.getByText("Applied", { exact: true })).toBeVisible();
+  await expect.poll(() => api.calls("/v1/saved-jobs/mark-applied").length, { timeout: 10000 }).toBe(1);
   expect(api.calls("/v1/saved-jobs/mark-applied")[0].body).toEqual({
     title: "Help Desk Analyst",
     company: "Vellacor Robotics",
     saved_job_id: "s1", // that exact job, no guessing by name
   });
   await Promise.all([tab.close(), panel.close()]);
+});
+
+test("My jobs: Mark applied keeps its Undo through a search, and is still sent when the panel closes (050 E)", async () => {
+  const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
+  await nav(panel, "My Jobs");
+  const row = panel.getByRole("listitem").filter({ hasText: "Help Desk Analyst" });
+  await row.getByRole("button", { name: "Mark Help Desk Analyst applied" }).click();
+  // A search hides the row, then shows it again: its Undo is still there, nothing sent.
+  await panel.getByLabel("Search my jobs").fill("quill");
+  await expect(shown(panel).getByText("Help Desk Analyst")).toHaveCount(0);
+  await panel.getByLabel("Search my jobs").fill("");
+  await expect(row.getByRole("button", { name: "Undo marking Help Desk Analyst applied" })).toBeVisible();
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
+  // Closed within the 5 s: the press still goes in.
+  await panel.close();
+  await expect.poll(() => api.calls("/v1/saved-jobs/mark-applied").length, { timeout: 10000 }).toBe(1);
+  expect(api.calls("/v1/saved-jobs/mark-applied")[0].body).toMatchObject({ saved_job_id: "s1" });
+  await tab.close();
 });
 
 test("applying: the panel knows the job, fills the page, and marks it applied", async () => {

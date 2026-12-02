@@ -79,7 +79,8 @@
       const autopick = params.has("autopick");
       const redraw = params.has("redraw");
       const SCHOOLS = ["Harborview Community College","Harborview State University","Salem Technical Institute"];
-      const DEGREES = ["High School Diploma","Associate's Degree","Bachelor's Degree","Master's Degree"];
+      // ?degrees=BA|BS|MS: a tenant whose Degree list words them its own way (spec 050).
+      const DEGREES = params.get("degrees")?.split("|") || ["High School Diploma","Associate's Degree","Bachelor's Degree","Master's Degree"];
 
       const text = (ff, label, id, value = "") => `<div class="field" data-automation-id="formField-${ff}"><label for="${id}">${label}</label><input id="${id}" value="${value}"></div>`;
       const list = (ff, label, id, options) => `<div class="field" data-automation-id="formField-${ff}"><label>${label}</label>
@@ -307,6 +308,17 @@
         cb.dispatchEvent(new Event("change"));
       }
       addRow("edu");
+      // ?degreeError: Workday's own "required" error under an empty Degree, as
+      // after a press of Save and Continue (spec 050).
+      if (params.has("degreeError")) {
+        const ff = document.querySelector('#edu-rows [data-automation-id="formField-degree"]');
+        ff.querySelector("label").textContent = "Degree*";
+        const btn = ff.querySelector("button");
+        btn.setAttribute("aria-required", "true");
+        btn.setAttribute("aria-invalid", "true");
+        ff.insertAdjacentHTML("beforeend", '<div data-automation-id="errorMessage" class="err">Error: The field Degree is required and must have a value.</div>');
+        btn.addEventListener("click", () => setTimeout(() => btn.textContent !== "Select One" && ff.querySelector('[data-automation-id="errorMessage"]')?.remove(), 0));
+      }
       addRow("lang");
       wire(document.querySelector('[data-automation-id="formField-skills"]'));
     </script>

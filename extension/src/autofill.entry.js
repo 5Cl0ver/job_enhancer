@@ -40,6 +40,7 @@ import { startApplyMode } from "./autofill/applyMode.js";
 import { choicesOf, pageAnswers, stepName } from "./autofill/applyPage.js";
 import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
+import { whileWorking } from "./autofill/keepAlive.js";
 
 // This copy owns the page (see orphan.js): drop what older copies drew.
 const isCurrent = claimPage("autofill");
@@ -251,12 +252,19 @@ let taughtHere = []; // boxes the user taught on this site (spec 017)
 // ---- Status for the side panel ------------------------------------------------
 
 let statusAt = 0;
+let lastStatus = null;
 /** What this frame is doing, for the panel's status line (throttled). */
 function status(s, { now = false } = {}) {
+  lastStatus = s;
   if (!now && s.phase === "filling" && Date.now() - statusAt < 150) return;
   statusAt = Date.now();
   send({ type: "fillStatus", status: s });
 }
+
+/** A long step: its last "filling" status said again every 5 s while it runs (spec 050). */
+const stillFilling = (work) => whileWorking(() => lastStatus?.phase === "filling" && status(lastStatus, { now: true }), work);
+/** A step's progress line ("Adding skills 12 of 40…"). */
+const progress = (note) => status({ phase: "filling", done: 0, total: 0, note }, { now: true });
 
 // ---- Is there a form here? ------------------------------------------------------
 // Asked on page changes, so kept cheap on busy pages: the full scan runs only
@@ -475,8 +483,12 @@ async function fill(auto, nonce = null) {
   status({ phase: "filling", done: 0, total: 0, note: "Getting your details…" }, { now: true });
   // The first use on a computer may wait for a sleeping server.
   const slow = setTimeout(() => status({ phase: "filling", done: 0, total: 0, note: "Waking up the app…" }, { now: true }), 1500);
-  const copy = await loadCopy({ auto, nonce });
-  clearTimeout(slow);
+  let copy;
+  try {
+    copy = await stillFilling(() => loadCopy({ auto, nonce }));
+  } finally {
+    clearTimeout(slow); // never "Waking up the app…" after a failed load
+  }
   if (copy.signedOut || copy.unreachable) {
     const problem = copy.signedOut ? "signed_out" : "asleep";
     status({ phase: "problem", problem }, { now: true });
@@ -509,7 +521,9 @@ async function fill(auto, nonce = null) {
   }
   status({ phase: "filling", done: 0, total: 0, note: "Filling your résumé sections…" }, { now: true });
   savedEdits = { ...((await send({ type: "getUserEdits" }))?.edits || {}), ...savedEdits };
-  await fillSections(document, copy, { session, auto, userEdited: isUsers });
+  // Workday's sections can take a while (rows added one by one, up to ~30 s
+  // of skills): each step says what it's on, and the line is kept alive.
+  await stillFilling(() => fillSections(document, copy, { session, auto, userEdited: isUsers, progress }));
 
   // Super autofill: a press starts filling every next step of this application.
   // (Each press ties it to the application on screen now, spec 044.)
@@ -531,12 +545,7 @@ async function fill(auto, nonce = null) {
     const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
     status(asking, { now: true });
     // Still working: the panel's "taking too long" only fires on real silence.
-    const alive = setInterval(() => status(asking, { now: true }), 5000);
-    try {
-      await session.fillWithAi(leftovers);
-    } finally {
-      clearInterval(alive);
-    }
+    await stillFilling(() => session.fillWithAi(leftovers));
     report();
   }
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
@@ -646,7 +655,8 @@ try {
       const act = async () => {
         if (msg.action === "fix") {
           // A Needs-you answer is kept for next time unless the user said no (spec 044).
-          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false });
+          // `exact`: typed by the user ("Type it"): only a choice saying exactly that (spec 050).
+          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true });
           return { ok: r.ok, saved: r.saved || [] };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
