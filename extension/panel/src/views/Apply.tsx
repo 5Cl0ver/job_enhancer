@@ -146,13 +146,25 @@ export function Apply({
     }
   }
 
+  // Mark applied is there whenever the panel tells you to press it (spec
+  // 052): for the linked job, else for the job this application is for (or
+  // the one read off the page, saved from it).
+  const [markError, setMarkError] = React.useState("");
+  React.useEffect(() => setMarkError(""), [tab.url]);
   async function markApplied() {
-    if (!match) return;
     setMarking(true);
-    await send({ type: "markApplied", job: { id: match.id, title: match.title, company: match.company } });
+    setMarkError("");
+    if (match) {
+      await send({ type: "markApplied", job: { id: match.id, title: match.title, company: match.company } });
+    } else if (tab.id != null) {
+      const r = (await send({ type: "markAppliedHere", tabId: tab.id })) as { ok?: boolean; error?: string } | null;
+      if (!r?.ok) setMarkError(r?.error || "Couldn't mark it. Try again.");
+    }
     await reloadSaved();
     setMarking(false);
   }
+  const submitState = fill.submitState;
+  const canMark = match ? !match.applied : !fill.tracked;
 
   return (
     <div className="flex flex-col gap-3">
@@ -293,13 +305,25 @@ export function Apply({
           <Alert tone="success">{fill.tracked.created ? "Saved and marked applied" : "Marked applied"}{fill.tracked.title ? `: ${fill.tracked.title}` : ""}</Alert>
         </div>
       )}
+      {submitState?.kind === "error" && !fill.tracked && (
+        <div data-testid="submit-error">
+          <Alert tone="error">
+            The site showed an error after Submit, so it may not have gone through: <span className="break-words">“{submitState.error}”</span>. Not marked applied.
+          </Alert>
+        </div>
+      )}
+      {submitState?.kind === "sent" && !fill.tracked && (
+        <div data-testid="submit-sent">
+          <Alert tone="info">The site says your application was sent. Press Mark applied to track it.</Alert>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {match?.applied ? (
           <Badge variant="success">
             <CheckCircle2 aria-hidden /> Tracked as applied
           </Badge>
-        ) : match ? (
-          <Button variant="outline" size="sm" onClick={markApplied} busy={marking}>
+        ) : canMark ? (
+          <Button variant="outline" size="sm" className="min-h-11" onClick={markApplied} busy={marking} data-testid="mark-applied">
             {!marking && <ClipboardCheck />}I submitted it: mark applied
           </Button>
         ) : null}
@@ -310,10 +334,13 @@ export function Apply({
           </Button>
         )}
       </div>
+      {markError && <Alert tone="error">{markError}</Alert>}
       <Muted>
         {autoTracked
           ? "Autofill never submits. When you submit, the job moves to Applied by itself."
-          : "Autofill never submits. After you submit, press Mark applied."}
+          : "Autofill never submits. When the site says your application was sent, the job moves to Applied by itself."}
+        {/* Only while the button is there to press (spec 052). */}
+        {canMark && " If it doesn't, press Mark applied."}
       </Muted>
     </div>
   );

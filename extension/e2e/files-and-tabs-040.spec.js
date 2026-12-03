@@ -14,10 +14,11 @@ let ext;
 
 const LI_A = "https://www.linkedin.com/jobs/view/4100000001/";
 const REDIR = "https://www.linkedin.com/redir/redirect?url=x";
-const WD_A = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/IT-Analyst_JR-1234";
+const WD_A = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/Ops-Posting_JR-1234";
 const AD_LAND = "https://www.uni-online.example/careers/apply-now?id=12345";
 const html = (title, body) => `<!doctype html><html><head><title>${title}</title></head><body>${body}</body></html>`;
-// A page that doesn't name the job (a title and company match would link it by itself).
+// A page that doesn't name the job (a title and company match, in its tab title or
+// its Workday address, would link it by itself: spec 052).
 const FORM = `<form>
   <label for="first">First name</label><input id="first" name="first" autocomplete="given-name">
   <label for="resume">Resume</label><input type="file" id="resume" name="resume">
@@ -190,7 +191,7 @@ test("a press inside an ad's frame, or a page script's click, never suggests the
 
 // A two-step application (the next step drawn in place, as Workday does):
 // the second step is filled by itself, an automatic fill (spec 040).
-const WD_STEPS = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/IT-Analyst_JR-1234/apply/applyManually";
+const WD_STEPS = "https://acme.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/Ops-Posting_JR-1234/apply/applyManually";
 const STEPS = html(
   "Workday",
   `<div id="wd"><form><label for="first">First name</label><input id="first" name="first" autocomplete="given-name"><button type="button" id="next" onclick="document.getElementById('wd').innerHTML=document.getElementById('s2').innerHTML">Next</button></form></div>

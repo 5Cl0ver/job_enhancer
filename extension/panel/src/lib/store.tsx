@@ -71,6 +71,8 @@ export interface Tracked {
   title: string;
   at: number;
 }
+/** What the site said after the user's Submit (spec 052), when nothing was marked. */
+export type SubmitState = { kind: "error"; error: string; at: number } | { kind: "sent"; words: string; at: number };
 /** An answer saved automatically on this tab (spec 018), shown with Edit / Undo. */
 export interface SavedAnswer {
   question_key: string;
@@ -150,8 +152,9 @@ export type Fill = {
   already: FillAlready[];
   check: FillCheck[];
   tracked: Tracked | null;
+  submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, saved: [], already: [], check: [], tracked: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
 
@@ -230,6 +233,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       already,
       check,
       tracked: (res?.tracked as Tracked) || null,
+      submitState: (res?.submitState as SubmitState) || null,
     });
   }, []);
 

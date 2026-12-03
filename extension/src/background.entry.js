@@ -22,11 +22,12 @@ import { capture } from "./background/pagePhoto.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
-import { pageId, siteKey } from "./autofill/hosts.js";
+import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { bestJobMatch } from "../panel/src/lib/context.ts";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
+import { SUBMIT_FRESH_MS, namesJob } from "./autofill/applied.js";
 import { promotions } from "./autofill/promote.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "./autofill/application.js";
 
@@ -704,7 +705,8 @@ async function getFillSession(tabId) {
   const ik = pickKey(tabId);
   const sk = savedKey(tabId);
   const tk = trackedKey(tabId);
-  const { [key]: held, [pk]: pending, [kk]: keep, [ik]: pick, [sk]: saved, [tk]: tracked } = await chrome.storage.session.get([key, pk, kk, ik, sk, tk]);
+  const xk = submitStateKey(tabId);
+  const { [key]: held, [pk]: pending, [kk]: keep, [ik]: pick, [sk]: saved, [tk]: tracked, [xk]: submitState } = await chrome.storage.session.get([key, pk, kk, ik, sk, tk, xk]);
   return {
     ...(held || { frames: {} }),
     pending: pending || { answers: [], profile: {} },
@@ -714,6 +716,9 @@ async function getFillSession(tabId) {
     saved: saved || [],
     // A Submit just tracked on this tab (spec 034): the panel says so.
     tracked: tracked && Date.now() - tracked.at < 15 * 60_000 ? tracked : null,
+    // What the site said after a Submit (spec 052): an error, or a
+    // confirmation for a job Job Catcher couldn't tell.
+    submitState: submitState && Date.now() - submitState.at < 15 * 60_000 ? submitState : null,
   };
 }
 
@@ -1091,7 +1096,7 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), `je_edits:${tabId}`, filesKey(tabId)]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId)]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
   chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -1396,6 +1401,7 @@ const laterMarks = createLaterMarks({
 // A submit tracked on a tab: "Saved and marked applied" in the panel (spec 034).
 const trackedKey = (tabId) => `je_tracked:${tabId}`;
 const recentSubmits = new Map(); // tab + posting → when (one Submit, one save)
+const markedOnTab = new Map(); // tab → when its Submit was last tracked (a confirmation after it adds nothing)
 
 // Auto-track: the user submitted an application on an ATS page (`tab`: the
 // page's own tab), or pressed Mark applied in the panel (`job.id`).
@@ -1408,6 +1414,7 @@ async function markApplied(job, tab = null) {
     const once = `${tab.id}|${job.create?.url || job.title}`;
     if (Date.now() - (recentSubmits.get(once) || 0) < 30_000) return { matched: true, repeat: true };
     recentSubmits.set(once, Date.now());
+    markedOnTab.set(tab.id, Date.now());
     // On an applicant system's application (Workday, Greenhouse, Lever: its
     // page only reports its final Submit), the saved job this page is — the
     // same posting — no guessing by name. Anywhere else (a search box on a
@@ -1431,12 +1438,164 @@ async function markApplied(job, tab = null) {
   if (!res.ok) return { matched: false };
   const out = await res.json();
   if (out.matched && tab?.id != null) {
-    await chrome.storage.session.set({ [trackedKey(tab.id)]: { created: !!out.created, title: job.title || "", at: Date.now() } });
+    // Its saved name when it's a saved job (the page's own can differ).
+    const title = (id && (await savedJobById(id))?.title) || job.title || "";
+    await chrome.storage.session.set({ [trackedKey(tab.id)]: { created: !!out.created, title, at: Date.now() } });
+    await chrome.storage.session.remove([submitKey(tab.id), submitStateKey(tab.id)]).catch(() => {});
     await listSaved(null).catch(() => {});
     chrome.runtime.sendMessage({ type: "jobSaved" }).catch(() => {});
     chrome.runtime.sendMessage({ type: "sessionChanged", tabId: tab.id }).catch(() => {});
   }
   return out;
+}
+
+// Applied tracking on any site (spec 052). The user's own final Submit press
+// in a tab (`submitKey`: when, and the job the page was then), then what the
+// site said (`submitStateKey`): an error ("Unable to authenticate request":
+// never marked), or its confirmation for a job Job Catcher can't tell (the
+// panel's Mark applied takes it from there).
+const submitKey = (tabId) => `je_submit:${tabId}`;
+const submitStateKey = (tabId) => `je_submit_state:${tabId}`;
+const TRACKED_MS = 15 * 60_000;
+
+// The page after a Submit is read only when it's the very next one, on the
+// same site, this soon.
+const NEXT_PAGE_MS = 2 * 60_000;
+
+/** "jobs.example.co.uk" → "example.co.uk" (enough to tell a page's own frames from an ad's). */
+function regDomain(url) {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  const parts = host.split(".");
+  const two = parts.slice(-2).join(".");
+  return parts.length > 2 && /^(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/.test(two) ? parts.slice(-3).join(".") : two;
+}
+
+/** A message from the page itself, a frame of its own site, or an applicant system's frame (iCIMS) — never an ad's. */
+function fromPageFrame(sender) {
+  if (sender?.tab?.id == null) return false;
+  if (sender.frameId === 0 || sender.frameId == null) return true;
+  return regDomain(sender.url || "") === regDomain(sender.tab.url || "") || !!applicantHost(sender.url || "");
+}
+
+/**
+ * The saved job a tab's application surely is: the page's own when it's an
+ * applicant system's (as markApplied) or names the saved job's own posting;
+ * else the job an Apply press suggested there. Never a title-and-company
+ * guess on any other site.
+ */
+async function applyingJob(tab) {
+  const own = await linkedJob(tab).catch(() => null);
+  if (own) {
+    const here = postingKey(tab.url || "");
+    const same = (u) => !!here && !!u && postingKey(u)?.key === here.key;
+    if (applicantHost(tab.url || "") || same(own.url) || same(own.company_url)) return { id: own.id, via: "page" };
+  }
+  const offered = await tabJobs.suggestion(tab).catch(() => null);
+  return offered?.jobId ? { id: offered.jobId, via: "suggested" } : null;
+}
+
+async function noteSubmitPressed(tab, application) {
+  if (tab?.id == null) return;
+  const job = await applyingJob(tab);
+  // An application, surely: the button or its form says so (a résumé box),
+  // an applicant system's page, an Apply press led here, or Job Catcher filled it.
+  const { [fillKey(tab.id)]: held } = await chrome.storage.session.get(fillKey(tab.id));
+  const filled = Object.keys(held?.frames || {}).length > 0;
+  const isApp = !!application || !!applicantHost(tab.url || "") || !!detectAts(tab.url || "") || job?.via === "suggested" || filled;
+  await chrome.storage.session.set({
+    [submitKey(tab.id)]: { at: Date.now(), url: tab.url || "", application: isApp, ...(job ? { jobId: job.id, via: job.via } : {}) },
+  });
+  await chrome.storage.session.remove(submitStateKey(tab.id)).catch(() => {});
+  chrome.runtime.sendMessage({ type: "sessionChanged", tabId: tab.id }).catch(() => {});
+}
+
+async function freshSubmit(tabId) {
+  const { [submitKey(tabId)]: rec } = await chrome.storage.session.get(submitKey(tabId));
+  return rec && Date.now() - rec.at < SUBMIT_FRESH_MS ? rec : null;
+}
+
+/**
+ * Is this page the very next one after a Submit in its tab? Same site,
+ * within NEXT_PAGE_MS; the first page to ask claims it, and only that page
+ * (its frames too) is read; any later page never.
+ */
+async function nextPageAfterSubmit(tab) {
+  if (tab?.id == null) return false;
+  const rec = await freshSubmit(tab.id);
+  if (!rec || Date.now() - rec.at > NEXT_PAGE_MS) return false;
+  if (regDomain(tab.url || "") !== regDomain(rec.url || "")) return false;
+  if (rec.next) return rec.next === tab.url;
+  await chrome.storage.session.set({ [submitKey(tab.id)]: { ...rec, next: tab.url } });
+  return true;
+}
+
+async function setSubmitState(tabId, state) {
+  await chrome.storage.session.set({ [submitStateKey(tabId)]: { ...state, at: Date.now() } });
+  chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
+}
+
+/**
+ * The site said the application was sent, after the user's own Submit in
+ * this tab. Moved to Applied only when all is sure: the press was on an
+ * application (noteSubmitPressed), the words say "application"/"applied",
+ * and the job is the one the press was for — the page's own at the press,
+ * or the job an Apply press suggested when the words name it. Never the
+ * job of the page shown now. Anything less: the panel says the site said
+ * it was sent and offers Mark applied. Never twice for one Submit.
+ */
+async function appliedConfirmed(tab, { words, sure, after }) {
+  if (tab?.id == null) return { ok: false };
+  const rec = await freshSubmit(tab.id);
+  if (!rec) return { ok: true, ignored: true };
+  // The page after the Submit: only the very next one (nextPageAfterSubmit claimed it).
+  if (after && (rec.next !== tab.url || Date.now() - rec.at > NEXT_PAGE_MS)) return { ok: true, ignored: true };
+  const { [trackedKey(tab.id)]: tracked } = await chrome.storage.session.get(trackedKey(tab.id));
+  // Tracked already by this Submit (Workday's, Greenhouse's own), or being tracked now.
+  if (tracked && Date.now() - tracked.at < TRACKED_MS && tracked.at >= rec.at) return { ok: true, already: true };
+  if (Date.now() - (markedOnTab.get(tab.id) || 0) < 60_000) return { ok: true, already: true };
+  let id = rec.via === "page" ? rec.jobId : null;
+  if (!id && rec.via === "suggested" && rec.jobId) {
+    const offered = await savedJobById(rec.jobId);
+    if (offered && namesJob(`${words} ${tab.title || ""}`, offered.title)) id = offered.id;
+  }
+  if (!id || !sure || !rec.application) {
+    await setSubmitState(tab.id, { kind: "sent", words: String(words || "").slice(0, 200) });
+    return { ok: true, matched: false };
+  }
+  const job = await savedJobById(id);
+  const out = await markApplied({ id, title: job?.title || "", company: job?.company || "" }, tab);
+  tabJobs.submitted(tab.id).catch(() => {});
+  await chrome.storage.session.remove(submitKey(tab.id)).catch(() => {});
+  return { ok: true, ...out };
+}
+
+/**
+ * The panel's Mark applied on a page with no saved job linked (spec 052):
+ * the job this application is for, else the job read off the page — saved
+ * from it and marked applied, or the saved job with its title and company.
+ */
+async function markAppliedHere(tabId) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab?.url) return { ok: false, error: "This tab is gone." };
+  const rec = await freshSubmit(tabId);
+  const job = (await applyingJob(tab)) || (rec?.jobId ? { id: rec.jobId } : null);
+  if (job?.id) {
+    const saved = await savedJobById(job.id);
+    const out = await markApplied({ id: job.id, title: saved?.title || "", company: saved?.company || "" }, tab);
+    return out.matched ? { ok: true, ...out } : { ok: false, error: "Couldn't mark it. Try again." };
+  }
+  const read = await chrome.tabs.sendMessage(tabId, { type: "extractJob" }, { frameId: 0 }).catch(() => null);
+  const page = read?.ok ? read.job : null;
+  const url = /^https?:/.test(page?.url || "") ? page.url : tab.url;
+  if (!page?.title || !page?.company) return { ok: false, error: "Couldn't tell which job this is. Save it below, then press Mark applied." };
+  const create = { url, title: String(page.title).slice(0, 500), company: String(page.company).slice(0, 255), location: String(page.location || "").slice(0, 255) || "Not specified" };
+  const out = await markApplied({ title: create.title, company: create.company, create }, tab);
+  return out.matched ? { ok: true, ...out } : { ok: false, error: "Couldn't mark it. Try again." };
 }
 
 // Bulk sync: applications the extension read off the user's Indeed "My jobs"
@@ -2259,6 +2418,29 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "markApplied") {
         // From a page (its Submit): that tab; from the panel: the job it names.
         sendResponse({ ok: true, ...(await markApplied(msg.job || {}, sender.tab || null)) });
+      } else if (["submitPressed", "submitRecent", "appliedConfirmed", "submitFailed"].includes(msg.type) && !fromPageFrame(sender)) {
+        // Spec 052: only the page itself or a frame of its own (never an ad's).
+        sendResponse({ ok: false });
+      } else if (msg.type === "submitPressed") {
+        // A page's own final Submit, pressed by the user (spec 052).
+        await noteSubmitPressed(sender.tab, msg.application === true);
+        sendResponse({ ok: true });
+      } else if (msg.type === "submitRecent") {
+        sendResponse({ ok: true, pressed: await nextPageAfterSubmit(sender.tab) });
+      } else if (msg.type === "appliedConfirmed") {
+        sendResponse(await appliedConfirmed(sender.tab, { words: String(msg.words || ""), sure: msg.sure === true, after: msg.after === true }));
+      } else if (msg.type === "submitFailed") {
+        // The site showed an error after Submit: never marked applied.
+        const tab = sender.tab;
+        if (tab?.id != null && (await freshSubmit(tab.id))) await setSubmitState(tab.id, { kind: "error", error: String(msg.error || "").slice(0, 200) });
+        sendResponse({ ok: true });
+      } else if (msg.type === "markAppliedHere") {
+        // The panel's Mark applied on a page with no saved job linked (spec 052).
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        sendResponse(await markAppliedHere(Number(msg.tabId)));
       } else if (msg.type === "markAppliedLater") {
         // My Jobs' Mark applied with Undo (spec 050): kept here, sent in a few seconds.
         sendResponse({ ok: laterMarks.schedule(msg.job || {}), ms: laterMarks.ms });
