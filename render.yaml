@@ -11,7 +11,13 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
-    autoDeploy: true # deploy on every push to the connected branch
+    # Deploy only once GitHub's checks on the commit pass (CI's "CI ok"), and
+    # only when something under backend/ changed (frontend/extension/docs
+    # commits never rebuild the API).
+    autoDeployTrigger: checksPass
+    buildFilter:
+      paths:
+        - backend/**
     envVars:
       - key: DATABASE_URL
         sync: false # Supabase pooler URL (postgresql+asyncpg://...:6543/postgres)
