@@ -25,6 +25,7 @@ import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, pointRefusal } from "./autofill/session.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
 import { watchForSubmit } from "./autofill/track.js";
+import { watchSubmits } from "./autofill/submitWatch.js";
 import { watchApplyPresses } from "./autofill/applyClick.js";
 import { extractFromJsonLd } from "./extract/jsonld.js";
 
@@ -905,6 +906,9 @@ function start() {
   });
   observer.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["open", "hidden", "aria-hidden", "style", "class"] });
   watchForSubmit({ isCurrent, onSubmit: (job) => send({ type: "markApplied", job }) });
+  // Any site (spec 052): the site's own "application sent" after the user's
+  // Submit moves the saved job to Applied; an error instead never does.
+  watchSubmits({ send, isCurrent });
   // A frame going away (a pop-up's frame closed) takes its form with it.
   window.addEventListener("pagehide", () => {
     if (lastSent) send({ type: "formPresence", presence: { form: false } });

@@ -263,7 +263,8 @@ test("Greenhouse: another company's look-alike job is never linked; save this on
   await expect(panel.getByText("Applying on Greenhouse")).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Application in progress" })).toBeVisible();
   await expect(shown(panel).getByText("Software Engineer I", { exact: true })).toHaveCount(0);
-  await expect(panel.getByRole("button", { name: /mark applied/ })).toHaveCount(0);
+  // Mark applied is there (spec 052), for this page's own job, never a look-alike.
+  await expect(panel.getByRole("button", { name: /mark applied/ })).toBeVisible();
 
   // Saving is always there.
   // One press reads the page; a company it can't read is asked for first.

@@ -1183,31 +1183,59 @@ def short_for(site_name: str, company: str) -> bool:
     return False
 
 
+def site_could_be(site_name: str, company: str) -> bool:
+    """A Workday site's name next to a saved job's company (spec 052), used
+    only with the same title and only when one job fits: `short_for`, or the
+    site is the company's whole distinctive first word ("northwind" /
+    "Northwind Traders"). Never a part of a word ("nova" / "Novaline")."""
+    if short_for(site_name, company):
+        return True
+    site = re.sub(r"[^a-z0-9]", "", (site_name or "").lower())
+    words = [w for w in re.split(r"[^a-z0-9]+", (company or "").lower()) if w]
+    return len(site) >= 4 and bool(words) and words[0] == site
+
+
+# A requisition id in a title ("Analyst (JR-1001)", "Analyst - R12345").
+_TITLE_REQ = re.compile(r"\b(?:jr|req|r)[-_]?\d{2,}(?:-\d{1,3})?\b", re.I)
+
+
+def title_core(title: str) -> str:
+    """A job title without its extras (spec 052): parentheses ("(Remote)",
+    "(JR-1001)") and requisition ids, normalized. "Applications Developer II
+    (Hybrid)" and "Applications Developer II" are the same job's title."""
+    t = re.sub(r"\([^)]*\)|\[[^\]]*\]", " ", title or "")
+    return normalize(_TITLE_REQ.sub(" ", t))
+
+
 async def _only_by_title(
     db: AsyncSession, user_id: uuid.UUID, title: str, url: str
 ) -> SavedJob | None:
-    title_norm = normalize(title)
+    """The one saved, not-yet-applied job with this title (extras aside) at
+    a company the Workday site's name could be: the job saved elsewhere (a
+    board) that this application is for. Two that fit: never a guess."""
+    core = title_core(title)
     where = workday_posting(url)
-    if not title_norm or where is None:
+    if not core or where is None:
         return None
     host = where[0]
     site_name = host.split("/", 1)[1] if "/" in host else host.split(".")[0]
     rows = (
         await db.scalars(
             select(SavedJob)
-            .options(selectinload(SavedJob.job_listing))
-            .join(JobListing, SavedJob.job_listing_id == JobListing.id)
-            .where(
-                SavedJob.user_id == user_id,
-                SavedJob.applied_at.is_(None),
-                JobListing.title_normalized == title_norm,
+            .options(
+                selectinload(SavedJob.job_listing).options(
+                    defer(JobListing.description)
+                )
             )
+            .where(SavedJob.user_id == user_id, SavedJob.applied_at.is_(None))
         )
     ).all()
     fits = [
         sj
         for sj in rows
-        if short_for(site_name, sj.custom_company or sj.job_listing.company)
+        if sj.job_listing is not None
+        and title_core(sj.custom_title or sj.job_listing.title or "") == core
+        and site_could_be(site_name, sj.custom_company or sj.job_listing.company)
     ]
     return fits[0] if len(fits) == 1 else None
 

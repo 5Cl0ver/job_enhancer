@@ -195,7 +195,7 @@ export function scrollerOf(doc, win) {
 // anything is sent), never a bare "application … sent" (a "Submit application"
 // button next to other words).
 const CONFIRM =
-  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission))|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|you(?:['’]ve| have) (?:successfully )?applied/i;
+  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission)|submitting your application)|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|you(?:['’]ve| have) (?:successfully )?applied/i;
 
 /** The confirmation's own words in a text, or "". */
 export function confirmationIn(text) {

@@ -2,6 +2,7 @@
 // a context out) so it's unit-tested: test/panel-context.spec.js.
 import { applicantHost, postingKey } from "../../../src/autofill/hosts.js";
 import { sameApplication } from "../../../src/tabJob.js";
+import { workdayAddress } from "../../../src/autofill/track.js";
 
 export type PageContext =
   | { kind: "none" }
@@ -176,14 +177,33 @@ export function bestJobMatch(
   // A saved job whose listing, or whose learned company link (spec 041),
   // surely names another posting at the same company is never this page.
   const another = (k: ReturnType<typeof postingKey>) => !!here?.sure && !!k?.sure && k.scope === here.scope && k.key !== here.key;
-  const fits = pool.filter((j) => {
-    if (!j.title || !j.company) return false;
-    if (another(postingKey(j.url)) || another(j.company_url ? postingKey(j.company_url) : null)) return false;
-    return hasWords(page.title, j.title) && companyOnPage(page, j.company);
-  });
+  const fair = pool.filter((j) => j.title && j.company && !another(postingKey(j.url)) && !another(j.company_url ? postingKey(j.company_url) : null));
+  const fits = fair.filter((j) => hasWords(page.title, j.title) && companyOnPage(page, j.company));
   // The most specific title wins ("Software Engineer II" over "Software Engineer").
   // One posting saved more than once: any of them is this page.
-  return fits.sort((a, b) => norm(b.title).length - norm(a.title).length)[0] || sameSure[0] || null;
+  const best = fits.sort((a, b) => norm(b.title).length - norm(a.title).length)[0] || sameSure[0];
+  if (best) return best;
+  // A Workday page whose tab title doesn't name the job (spec 052): its
+  // address does (…/job/Portland-OR/Applications-Developer-II_JR-1001/apply).
+  // The saved job (from a board) with that very title, extras aside, at the
+  // company the address names is this page; two different ones never.
+  const wd = workdayAddress(page.url);
+  if (wd?.title) {
+    const want = titleCore(wd.title);
+    const same = fair.filter((j) => titleCore(j.title) === want && companyOnPage(page, j.company));
+    const postings = new Set(same.map((j) => `${companyCore(j.company)}|${norm(j.location)}`));
+    if (same.length && postings.size === 1) return same[0];
+  }
+  return null;
+}
+
+/** A title without its extras (spec 052): "(Hybrid)", "(JR-1001)", "- R12345". */
+export function titleCore(title: string): string {
+  return norm(
+    (title || "")
+      .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+      .replace(/(?<![a-z0-9])(?:jr|req|r)[-_]?\d{2,}(?:-\d{1,3})?(?![a-z0-9])/gi, " "),
+  );
 }
 
 /** The company's own application names this same posting by its system's own id (spec 041). */
