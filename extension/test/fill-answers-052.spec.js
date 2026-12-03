@@ -13,10 +13,10 @@
 import { describe, expect, it, vi } from "vitest";
 import { matchOption } from "../src/autofill/classify/answers.js";
 import { countriesIn, isTiesQuestion, otherCountry, plainYesNo } from "../src/autofill/classify/choiceSafety.js";
-import { askedUnit, jobPay, payMismatch, payText } from "../src/autofill/classify/pay.js";
+import { askedUnit, jobPay, payAmount, payMismatch, payText } from "../src/autofill/classify/pay.js";
 import { DECLINE, profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { yearsOption, yearsSubject, yearsValue } from "../src/autofill/classify/years.js";
-import { resolve, sensitivePick } from "../src/autofill/resolve.js";
+import { disabilityMeaning, resolve, sensitivePick, veteranMeaning } from "../src/autofill/resolve.js";
 import { collectFields, groupChoiceLabels } from "../src/autofill/scan.js";
 import { createSession } from "../src/autofill/session.js";
 import { parseSummary } from "../src/savedSync.js";
@@ -303,7 +303,7 @@ describe("6. years of experience", () => {
   it("experience in all gets the résumé's years", () => {
     const d = resolve(field("How many years of work experience do you have?", "text", []), copyOf({ years: 7 }));
     expect(d).toMatchObject({ values: ["7"], source: "profile", key: "years_experience" });
-    const list = field("Years of relevant experience", "select", opts("Select", "0-2", "3-5", "6-10", "10+"));
+    const list = field("Years of professional experience", "select", opts("Select", "0-2", "3-5", "6-10", "10+"));
     expect(resolve(list, copyOf({ years: 7 })).values).toEqual(["6-10"]);
   });
 
@@ -341,7 +341,72 @@ describe("7. SuccessFactors' read-only dropdown boxes", () => {
   });
 });
 
-// Workday's listbox (as in test/workday-050e.spec.js): a press shows the options; a pick sets the button's text.
+describe("review fixes (052)", () => {
+  // Workday's common four-option veteran list.
+  const VETERAN = opts(
+    "I am not a veteran",
+    "I identify as one or more of the classifications of protected veteran listed above",
+    "I am a veteran but not a protected veteran",
+    "I do not wish to self-identify",
+  );
+
+  it("veteran status is matched by meaning, never by a shared 'I am' or shared words", () => {
+    expect(sensitivePick(["I am a protected veteran"], VETERAN, "veteran")).toBe(1);
+    expect(sensitivePick(["I am not a veteran"], VETERAN, "veteran")).toBe(0);
+    expect(sensitivePick(["I am a veteran but not a protected veteran"], VETERAN, "veteran")).toBe(2);
+    expect(sensitivePick(["Decline to answer"], VETERAN, "veteran")).toBe(3);
+    // Says something this list splits two ways, or says too little: blank.
+    expect(sensitivePick(["I am not a protected veteran"], VETERAN, "veteran")).toBe(-1);
+    expect(sensitivePick(["Yes"], VETERAN, "veteran")).toBe(-1);
+    expect(sensitivePick(["I am a veteran"], VETERAN, "veteran")).toBe(-1);
+    // On the usual three-option list, "not a protected veteran" is its own choice.
+    const three = opts("I identify as one or more of the classifications of protected veteran", "I am not a protected veteran", "I don't wish to answer");
+    expect(sensitivePick(["I am not a protected veteran"], three, "veteran")).toBe(1);
+    expect(veteranMeaning("I am a veteran but not a protected veteran")).toBe("veteran_not_protected");
+  });
+
+  it("disability is matched by meaning too", () => {
+    const list = opts("Yes, I have a disability (or previously had a disability)", "No, I do not have a disability and have not had one in the past", "I do not want to answer");
+    expect(sensitivePick(["No, I don't have a disability"], list, "disability")).toBe(1);
+    expect(sensitivePick(["Yes, I have a disability"], list, "disability")).toBe(0);
+    expect(sensitivePick(["Decline to answer"], list, "disability")).toBe(2);
+    expect(disabilityMeaning("I am disabled")).toBe("has");
+    expect(sensitivePick(["Prefer to describe"], list, "disability")).toBe(-1);
+  });
+
+  it("years of relevant, related or industry experience are the user's", () => {
+    for (const q of ["Years of relevant experience", "How many years of industry experience do you have?", "Years of related experience"]) {
+      expect([q, resolve(field(q, "text", []), copyOf({ years: 7 })).skip]).toEqual([q, "unknown"]);
+    }
+    expect(resolve(field("Years of professional experience", "text", []), copyOf({ years: 7 })).values).toEqual(["7"]);
+  });
+
+  it("radios whose words could belong to either side are never named (a blank, never the real No)", () => {
+    const doc = parse(`<div><p>Question?</p><label>No</label><input type="radio" name="a" value="1"><label>Yes</label><input type="radio" name="a" value="2"> <span>Yes, I confirm</span></div>`);
+    const [radio] = collectFields(doc, { visible: () => true });
+    expect(radio.options.map((o) => o.label)).toEqual(["", ""]);
+  });
+
+  it("'unable to work … without sponsorship' is never read the other way round", () => {
+    for (const q of ["Are you unable to work in the United States without sponsorship?", "Would you be unable to start this job without visa sponsorship?", "Can't you work here without sponsorship?"]) {
+      expect([q, profileKeyFor(field(q))]).toEqual([q, null]);
+    }
+    expect(profileKeyFor(field("Are you able to work in the United States without sponsorship?"))).toBe("no_sponsorship_needed");
+  });
+
+  it("pay: '$90k' is 90,000, and a monthly or weekly job is named so", () => {
+    expect(payAmount("$90k")).toBe(90000);
+    expect(payAmount("95,000")).toBe(95000);
+    expect(payText({ min: 4000, max: 5000, period: "monthly" })).toBe("$4,000–$5,000 a month");
+    expect(resolve(field("Desired salary", "text", []), copyOf({ pay: { min: 4000, max: 5000, period: "monthly" } }))).toMatchObject({
+      skip: "pay_range",
+      note: "This job pays $4,000–$5,000 a month. Your saved pay is $95,000 a year.",
+    });
+    expect(payMismatch("$90k", { min: 80000, max: 100000, period: "yearly" }, "Desired salary")).toBe(null);
+  });
+});
+
+// (wireListboxes) Workday listbox (as in test/workday-050e.spec.js): a press shows the options; a pick sets the button's text.
 function wireListboxes(doc) {
   for (const btn of doc.querySelectorAll('button[aria-haspopup="listbox"]')) {
     let popup = null;

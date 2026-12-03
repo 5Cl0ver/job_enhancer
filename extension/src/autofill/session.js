@@ -795,7 +795,7 @@ export function createSession(deps) {
       // A list whose choices show only when opened (Workday's "Select One"):
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
-      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts);
+      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       let res;

@@ -373,7 +373,7 @@ function labelForOption(el) {
 // is named by the words right after it (the usual way) or right before it —
 // and when that can't be told, by nothing: a blank is never a wrong answer.
 
-const INLINE = /^(SPAN|B|I|EM|STRONG|SMALL|FONT|U|ABBR|SUP|SUB|MARK|A)$/;
+const INLINE = /^(SPAN|B|I|EM|STRONG|SMALL|FONT|U|ABBR|SUP|SUB|MARK|A|LABEL)$/;
 
 /** A choice's own name: a <label> around it or for it, its aria name. */
 function ownChoiceLabel(el) {

@@ -12,8 +12,8 @@ const YEARS = /\bhow many (full |total )?years\b[^?]*\b(experience|worked|workin
 const NOT_EXPERIENCE = /\bold\b|\bage\b|\bgap\b|\bat (this|your current|the) (company|employer|job)\b|\bin (your )?current (role|position|job)\b|\bschool|\bdegree\b|\bresiden/i;
 // Words that say nothing about WHAT the experience is in.
 const GENERAL = new Set([
-  "", "work", "working", "professional", "relevant", "total", "overall", "industry", "paid", "full", "time",
-  "full-time", "fulltime", "job", "career", "employment", "related", "of", "the", "your", "you", "do", "have",
+  "", "work", "working", "professional", "total", "overall", "paid", "full", "time",
+  "full-time", "fulltime", "job", "career", "employment", "of", "the", "your", "you", "do", "have",
   "how", "many", "years", "year", "experience", "in", "with", "a", "an", "all", "total", "combined", "general",
 ]);
 

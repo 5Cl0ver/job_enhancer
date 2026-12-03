@@ -471,7 +471,7 @@ export function sensitiveKind(field) {
 
 /** A choice that declines to answer ("Decline to self-identify", "I don't wish to answer"). */
 // (Workday's "Not Declared" / "I do not wish to self-identify", spec 052.)
-export const DECLINE = /\bdecline\b|\b(do not|don['’]?t) wish\b|\bprefer not\b|\bchoose not\b|\bnot (to )?(disclose|answer|say|self[- ]?identify)\b|\bwish not\b|\brather not\b|\bnot declared\b|\bundeclared\b/i;
+export const DECLINE = /\bdecline\b|\b(do not|don['’]?t) wish\b|\bprefer not\b|\bchoose not\b|\bnot (to )?(disclose|answer|say|self[- ]?identify)\b|\bwish not\b|\brather not\b|\bnot declared\b|\bundeclared\b|\b(do not|don['’]?t) want to (answer|say|disclose|self[- ]?identify)\b/i;
 
 /** Ways a site words "I'd rather not say", for a list whose choices aren't known yet. */
 export const DECLINE_FORMS = ["Decline to answer", "Decline to self-identify", "I don't wish to answer", "I do not wish to answer", "I do not wish to self-identify", "Prefer not to say", "I prefer not to answer", "Not Declared"];

@@ -26,6 +26,8 @@ const REVERSED = new RegExp(
     `|\\bsponsor\\w*[^?]{0,25}\\bnot (be )?(required|needed)`,
   "i",
 );
+// "Unable / not able / cannot … without": the reversal reversed.
+const UNABLE = /\b(unable|not able|cannot|can['’]?t|could not|couldn['’]?t|incapable)\b[^?]{0,60}\bwithout\b/i;
 // A direct ask: "Will you (now or in the future) require…", "Do you need…",
 // "Is sponsorship required…" — with no "not" before its verb.
 const DIRECT = /\b(will|do|does|would|is|are|did)\b(?:(?!\bnot\b|\bnever\b|n['’]t\b)[^?]){0,60}?\b(requir|need)\w*/i;
@@ -83,6 +85,9 @@ export function sponsorshipKey(question) {
   const direct = DIRECT.exec(s);
   // Reversed, unless a plain "do you require…" comes first ("Will you
   // require sponsorship, or not?" is still asked the straight way).
+  // "Are you UNABLE to work … without sponsorship?" turns it round again
+  // (spec 052 review): a Yes there means needing it — never guessed.
+  if (rev && UNABLE.test(s)) return null;
   if (rev && !(direct && direct.index + direct[0].length <= rev.index)) return "no_sponsorship_needed";
   if (direct || LABEL.test(s)) return "requires_sponsorship";
   // Only mentioned ("this role does not offer sponsorship"): not the question.

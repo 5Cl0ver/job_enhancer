@@ -19,32 +19,47 @@ export function askedUnit(question) {
   return "";
 }
 
-const num = (v) => {
-  const n = Number(String(v ?? "").replace(/[^\d.]/g, ""));
+/** A pay amount: 95000, "95,000", "$90k" (90,000), "1.2M"; null when none. */
+export function payAmount(v) {
+  const m = /(\d[\d,]*(?:\.\d+)?)\s*([kKmM])?\b/.exec(String(v ?? ""));
+  if (!m) return null;
+  const n = Number(m[1].replace(/,/g, "")) * (/k/i.test(m[2] || "") ? 1000 : /m/i.test(m[2] || "") ? 1_000_000 : 1);
   return Number.isFinite(n) && n > 0 ? n : null;
-};
+}
+
+const PERIODS = { hourly: "an hour", weekly: "a week", monthly: "a month", yearly: "a year" };
+
+/** "hourly" / "weekly" / "monthly" / "yearly" from a saved job's period words, or "". */
+function periodOf(p) {
+  const t = String(p || "").toLowerCase();
+  if (/hour/.test(t)) return "hourly";
+  if (/week/.test(t)) return "weekly";
+  if (/month/.test(t)) return "monthly";
+  if (/year|annual/.test(t)) return "yearly";
+  return "";
+}
 
 /**
  * The job's pay as the saved job has it: `{min, max, period}` where period is
- * "hourly" or "yearly". A job saved with no period but a pay under 1,000 is
- * paid by the hour ("$28–$38").
+ * "hourly", "weekly", "monthly" or "yearly". A job saved with no period but a
+ * pay under 1,000 is paid by the hour ("$28–$38").
  */
 export function jobPay(pay) {
   if (!pay) return null;
-  const min = num(pay.min);
-  const max = num(pay.max);
+  const min = payAmount(pay.min);
+  const max = payAmount(pay.max);
   if (!min && !max) return null;
-  const hourly = pay.period === "hourly" || (pay.period !== "yearly" && (max || min) < 1000);
-  return { min, max, period: hourly ? "hourly" : "yearly" };
+  const period = periodOf(pay.period) || ((max || min) < 1000 ? "hourly" : "yearly");
+  return { min, max, period };
 }
 
 const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
 
-/** "$28–$38 an hour", "$90,000–$110,000 a year", "from $50,000 a year". */
+/** "$28–$38 an hour", "$90,000–$110,000 a year", "from $4,000 a month". */
 export function payText(pay) {
   const p = jobPay(pay);
   if (!p) return "";
-  const unit = p.period === "hourly" ? "an hour" : "a year";
+  const unit = PERIODS[p.period];
   if (p.min && p.max && p.min !== p.max) return `${money(p.min)}–${money(p.max)} ${unit}`;
   if (p.min && p.max) return `${money(p.min)} ${unit}`;
   return p.min ? `from ${money(p.min)} ${unit}` : `up to ${money(p.max)} ${unit}`;
@@ -57,14 +72,15 @@ export function payText(pay) {
  * @returns {{note: string} | null}
  */
 export function payMismatch(expectation, pay, question) {
-  const want = num(expectation);
+  const want = payAmount(expectation);
   if (!want) return null;
   const mine = `Your saved pay is ${money(want)} a year`;
   const unit = askedUnit(question);
   if (unit) return { note: `It asks for pay ${unit === "hourly" ? "by the hour" : unit === "monthly" ? "by the month" : "by the week"}. ${mine}.` };
   const p = jobPay(pay);
   if (!p) return null;
-  if (p.period === "hourly") return { note: `This job pays ${payText(p)}. ${mine}.` };
+  // Paid by the hour, week or month: a yearly pay never goes in.
+  if (p.period !== "yearly") return { note: `This job pays ${payText(p)}. ${mine}.` };
   if ((p.max && want > p.max) || (p.min && want < p.min)) return { note: `This job pays ${payText(p)}. ${mine}.` };
   return null;
 }

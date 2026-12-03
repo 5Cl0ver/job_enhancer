@@ -354,8 +354,8 @@ function checked(field, copy, d) {
     const off = payMismatch(d.values[0], copy.pay, field.question);
     if (off) return { skip: "pay_range", key: d.key, note: off.note };
   }
-  if (d.key === "salary_period" && d.source === "profile" && jobPay(copy.pay)?.period === "hourly") {
-    return { skip: "pay_range", key: d.key, note: payMismatch((copy.values?.desired_salary || [])[0], copy.pay, "")?.note || "This job pays by the hour." };
+  if (d.key === "salary_period" && d.source === "profile" && ["hourly", "weekly", "monthly"].includes(jobPay(copy.pay)?.period)) {
+    return { skip: "pay_range", key: d.key, note: payMismatch((copy.values?.desired_salary || [])[0], copy.pay, "")?.note || "This job isn't paid by the year." };
   }
   return d;
 }
@@ -600,9 +600,9 @@ function sensitiveAnswer(field, copy) {
     // the writer picks by meaning once it's open (Workday's "Not Declared",
     // "I do not wish to self-identify", spec 052).
     const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
-    return { values, source: "profile", key, sensitive: true, choices };
+    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind };
   }
-  const i = sensitivePick(choices, options);
+  const i = sensitivePick(choices, options, kind);
   return i >= 0 ? { values: [options[i].label], source: "profile", key, sensitive: true } : null;
 }
 
@@ -611,13 +611,19 @@ function sensitiveAnswer(field, copy) {
  * or -1. "Decline" only for a declining option; any other choice never lands
  * on a declining option by a loose match. Pure: also the writer's pick for a
  * list whose options show only when opened (spec 052).
+ * Veteran and disability lists (spec 052 review) are matched by MEANING only:
+ * "I am a protected veteran" is never "a veteran but not a protected
+ * veteran" by shared words or a leading "I am".
  * @param {string[]} choices
  * @param {Array<{label: string}>} options
+ * @param {string} [kind] the sensitive kind ("veteran", "disability", …)
  */
-export function sensitivePick(choices, options) {
+export function sensitivePick(choices, options, kind = "") {
+  const meaningOf = MEANINGS[kind];
   for (const choice of choices || []) {
     let i = -1;
     if (DECLINE.test(choice)) i = options.findIndex((o) => DECLINE.test(o?.label || ""));
+    else if (meaningOf) i = sameMeaning(choice, options, meaningOf);
     else {
       i = matchOption(choice, options, { strict: true });
       if (i < 0) i = matchOption(choice, options);
@@ -626,6 +632,44 @@ export function sensitivePick(choices, options) {
     if (i >= 0) return i;
   }
   return -1;
+}
+
+/** What a veteran-status answer means: protected, not protected (either way), not a veteran, a veteran not protected, a veteran (unsaid), or "". */
+export function veteranMeaning(text) {
+  const t = String(text || "").toLowerCase();
+  if (DECLINE.test(t)) return "decline";
+  if (/\bbut not (a )?protected\b|\bveteran,? (but )?not (a )?protected\b/.test(t)) return "veteran_not_protected";
+  if (/\bnot (a )?protected veteran\b|\bnot a protected\b/.test(t)) return "not_protected";
+  if (/\bnot a veteran\b|\bnon-?veteran\b|\bnever served\b|\bno military\b|^\s*no\b/.test(t)) return "not_veteran";
+  if (/\bprotected veteran|\bclassifications? of protected\b|\bidentify as (one or more|a protected)\b/.test(t)) return "protected";
+  if (/\bveteran\b|^\s*yes\b/.test(t)) return "veteran";
+  return "";
+}
+
+/** What a disability answer means: has one, has none, or "". */
+export function disabilityMeaning(text) {
+  const t = String(text || "").toLowerCase();
+  if (DECLINE.test(t)) return "decline";
+  if (/\b(do not|don['’]?t|does not) have a disability\b|\bno disability\b|\bnot disabled\b|^\s*no\b/.test(t)) return "has_not";
+  if (/\b(have|had) a disability\b|\bdisabled\b|^\s*yes\b/.test(t)) return "has";
+  return "";
+}
+
+const MEANINGS = { veteran: veteranMeaning, disability: disabilityMeaning };
+
+/**
+ * The one option that means the same as `choice`; with no meaning read from
+ * it, only its exact words or an option starting with them. Else -1.
+ */
+function sameMeaning(choice, options, meaningOf) {
+  const want = meaningOf(choice);
+  const one = (hits) => (hits.length === 1 ? hits[0] : -1);
+  const idx = (test) => options.map((o, k) => (test(String(o?.label || ""), k) ? k : -1)).filter((k) => k >= 0);
+  if (want) return one(idx((l) => meaningOf(l) === want));
+  const exact = matchOption(choice, options, { strict: true });
+  if (exact >= 0) return exact;
+  const c = String(choice).trim().toLowerCase();
+  return c.length >= 4 ? one(idx((l) => l.trim().toLowerCase().startsWith(c) && !DECLINE.test(l))) : -1;
 }
 
 /**
