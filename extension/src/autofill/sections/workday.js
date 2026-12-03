@@ -301,9 +301,13 @@ function hasData(kind, e) {
 }
 
 /** Does a row hold nothing at all (no text, no chip, no choice, no tick)? */
-export function rowEmpty(row) {
+export function rowEmpty(row, { searchText = true } = {}) {
   if (row.querySelector('[data-automation-id="selectedItem"]')) return false;
   for (const el of row.querySelectorAll("input:not([type=hidden]), textarea")) {
+    // Words left in a search prompt's box are no choice (Workday clears them
+    // on leaving): a row Job Catcher added holding only those is still empty
+    // (spec 052: two empty Certification rows were left).
+    if (!searchText && el.closest(PROMPT_BOX)) continue;
     if (el.type === "checkbox" || el.type === "radio" ? el.checked : (el.value || "").trim()) return false;
   }
   return [...row.querySelectorAll(LISTBOX)].every((b) => !readField({ el: b, kind: "combobox" }).trim());
@@ -339,7 +343,10 @@ async function waitFor(test, ctx, ms = 2000) {
 export async function fillWorkday(doc, data, ctx) {
   let filled = 0;
   const details = [];
-  for (const kind of ["work", "education", "languages", "websites", "certifications"]) {
+  // Websites are never added (spec 052): a "Websites" row doesn't ask for any
+  // one link, and a GitHub row the user didn't ask for is a wrong answer.
+  // LinkedIn has its own box on Workday, filled from the profile.
+  for (const kind of ["work", "education", "languages", "certifications"]) {
     const entries = (data[kind] || []).filter((e) => hasData(kind, e)).slice(0, 10);
     let sec = workdaySections(doc).get(kind);
     if (!sec || !entries.length) continue;
@@ -373,7 +380,7 @@ export async function fillWorkday(doc, data, ctx) {
         at++;
         continue;
       }
-      if (at === spare && rowEmpty(row)) {
+      if (at === spare && rowEmpty(row, { searchText: false })) {
         if (await dropRow(ctx, row)) spare = -1;
         continue; // the next entry gets this place
       }

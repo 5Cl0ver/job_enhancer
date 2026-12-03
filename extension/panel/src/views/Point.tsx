@@ -213,7 +213,9 @@ function WhatGoesHere({ pick, onDone }: { pick: Pick; onDone: () => void }) {
             <Button size="sm" variant="outline" disabled={!answer || !!busy} busy={busy === "once"} onClick={() => fill({ answer }, false, "once")}>
               Fill once
             </Button>
-            {known?.source === "profile" && PROFILE_SAVES.has(known.key) && (
+            {/* Only what the user wrote here: never the site's own re-written
+                copy of it ("Southwest Main Street", spec 052) over the profile's. */}
+            {known?.source === "profile" && PROFILE_SAVES.has(known.key) && !(pick.value && answer === pick.value.trim()) && (
               <Button size="sm" variant="outline" disabled={!answer || !!busy} busy={busy === "profile"} onClick={() => fill({ answer, updateProfile: true }, false, "profile")}>
                 Update my profile
               </Button>

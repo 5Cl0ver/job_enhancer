@@ -211,12 +211,11 @@ describe("Workday résumé sections", () => {
     expect(openPopupCount(doc)).toBe(0);
   }, 20000);
 
-  it("websites: the first Add makes the row; skills become chips, one at a time", async () => {
+  it("websites: never a row it wasn't asked for (spec 052); skills become chips, one at a time", async () => {
     const { doc } = workdayPage({ prefilled: false });
     const s = session(doc);
     await fillSections(doc, copyOf({ work: [], websites: ["https://wren.example"], skills: ["Python", "SQL", "Cobol"] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
-    expect(rowsOf(doc, "websites")).toHaveLength(1);
-    expect(val(rowsOf(doc, "websites")[0], "url")).toBe("https://wren.example");
+    expect(rowsOf(doc, "websites")).toHaveLength(0);
     const chips = [...doc.querySelectorAll('[data-automation-id="selectedItem"]')].map((c) => c.textContent);
     expect(chips).toEqual(["Python", "SQL"]); // Cobol isn't offered: skipped
     expect(openPopupCount(doc)).toBe(0);

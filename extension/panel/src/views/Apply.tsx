@@ -139,11 +139,16 @@ export function Apply({
   }, [st?.phase, st?.at]);
   const filling = busy || (st?.phase === "filling" && Date.now() - st.at < STUCK_MS);
 
+  // What Undo all couldn't put back (spec 052): said, never a silent no.
+  const [undoNote, setUndoNote] = React.useState("");
   async function undoAll() {
     if (!tab.id) return;
+    const failed: string[] = [];
     for (const frameId of new Set(entries.map((e) => e.frameId))) {
-      await send({ type: "fillAction", tabId: tab.id, frameId, action: "undo" });
+      const r = (await send({ type: "fillAction", tabId: tab.id, frameId, action: "undo" })) as { failed?: string[] } | null;
+      failed.push(...(r?.failed || []));
     }
+    setUndoNote(failed.length ? `Couldn't undo ${failed.join(", ")}. Change ${failed.length === 1 ? "it" : "those"} on the page.` : "");
   }
 
   // Mark applied is there whenever the panel tells you to press it (spec
@@ -233,6 +238,11 @@ export function Apply({
             </Button>
           )}
           <Remember />
+        </div>
+      )}
+      {undoNote && (
+        <div data-testid="undo-note">
+          <Alert tone="warning">{undoNote}</Alert>
         </div>
       )}
 
@@ -762,6 +772,9 @@ function Section({ title, count, tone, children }: { title: string; count: numbe
   );
 }
 
+// Boxes holding a choice: Undo can only re-choose what was there before.
+const UNDO_CHOICE = new Set(["radio", "buttons", "combobox", "select"]);
+
 function useAction() {
   const { tab } = usePanel();
   return React.useCallback(
@@ -828,6 +841,7 @@ function Editor({
 function EntryRow({ entry }: { entry: FillEntry }) {
   const act = useAction();
   const [editing, setEditing] = React.useState(false);
+  const [undoFailed, setUndoFailed] = React.useState(false);
   const src = entry.fixed ? { label: "You", tone: "bg-muted text-foreground" } : SOURCE[entry.source] || SOURCE.profile;
   return (
     <li className="px-4 py-2.5">
@@ -850,11 +864,27 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           </Button>
         )}
         {entry.can_undo && (
-          <Button variant="ghost" size="icon-sm" aria-label={`Undo ${entry.label}`} title="Undo" onClick={() => act(entry.frameId, "undo", entry.id)}>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            aria-label={`Undo ${entry.label}`}
+            title="Undo"
+            onClick={async () => {
+              const r = (await act(entry.frameId, "undo", entry.id)) as { failed?: string[] } | null;
+              setUndoFailed(!!r?.failed?.length);
+            }}
+          >
             <Undo2 />
           </Button>
         )}
       </div>
+      {/* A choice Undo can't take back (none was chosen before), or one it
+          tried and couldn't: said, so the user changes it on the page (spec 052). */}
+      {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind))) && (
+        <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300" data-testid="cant-undo">
+          {undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.
+        </p>
+      )}
       {entry.unsure && !entry.fixed && <p className="mt-1 text-[11px] text-muted-foreground">No suggestion matched it on the site: check this one.</p>}
       {entry.stale && <StaleAnswer stale={entry.stale} />}
       {editing && entry.source !== "ai" && (

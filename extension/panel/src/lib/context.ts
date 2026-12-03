@@ -167,12 +167,23 @@ export function bestJobMatch(
   if (here) {
     // Its listing, or the company's own application (spec 040) when that
     // names one posting (never a careers home page or a sign-in).
-    const same = pool.filter((j) => postingKey(j.url)?.key === here.key || ownLink(j.company_url, here.key) || sameApplication(j.company_url, page.url));
+    // (Its own listing on the company's site names the same posting the way
+    // its application step does — SuccessFactors' career_job_req_id, spec
+    // 052 — so the job's own résumé is the one used there.)
+    const same = pool.filter(
+      (j) => postingKey(j.url)?.key === here.key || ownLink(j.company_url, here.key) || sameApplication(j.company_url, page.url) || sameApplication(j.url, page.url),
+    );
     if (same.length === 1) return same[0];
     if (here.sure) sameSure = same;
     // Several saved from one address (a careers page listing many jobs): the
     // title and company decide between them.
     if (same.length > 1) pool = same;
+  } else {
+    // An address with no posting key of its own (SuccessFactors' /careers?…
+    // &career_job_req_id=…, spec 052): one saved job whose own listing or
+    // company link names this same posting is this page.
+    const same = pool.filter((j) => sameApplication(j.company_url, page.url) || sameApplication(j.url, page.url));
+    if (same.length === 1) return same[0];
   }
   // A saved job whose listing, or whose learned company link (spec 041),
   // surely names another posting at the same company is never this page.

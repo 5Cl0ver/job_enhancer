@@ -287,6 +287,37 @@ function yesNoBox(field, copy) {
 }
 
 /**
+ * The street line for an Address Line 1 box (spec 052): with an Address
+ * Line 2 box on the page (`copy.line2Box`), the street alone (the unit goes
+ * there); without one, the whole line, unit and all. Always as the profile
+ * writes it.
+ */
+function streetLine(copy) {
+  const v = copy.values || {};
+  // (Not known which: the profile's line 1 as it is.)
+  const pick = copy.line2Box === true ? v.address_street : copy.line2Box === false ? v.address_full : null;
+  return pick?.length ? pick : v.address_line1 || [];
+}
+
+// "I have a preferred name" (Workday), "Do you go by another name?": the tick
+// that shows the preferred name's boxes (spec 052).
+const PREFERRED_TICK = /^(i\s+)?(have|use|go by)\s+(a\s+)?(preferred|different|another)\s+(first\s+)?name\b|^preferred\s+name\??$|^(do you )?go by (a |an )?(another|different|other) name\??$/i;
+
+/**
+ * Ticked when the profile has a preferred name that isn't the legal first
+ * name, so the page shows its boxes and they get it; otherwise left as it is.
+ * Null: not that box.
+ */
+function preferredNameBox(field, copy) {
+  if (!PREFERRED_TICK.test(String(field.question || "").trim())) return null;
+  const v = copy.values || {};
+  const preferred = v.fallback?.has?.("preferred_name") ? "" : String(v.preferred_name?.[0] || "").trim();
+  const legal = String(v.first_name?.[0] || "").trim();
+  if (preferred && preferred.toLowerCase() !== legal.toLowerCase()) return { values: ["Yes"], source: "profile", key: "has_preferred_name" };
+  return { skip: "unknown", quiet: true };
+}
+
+/**
  * @typedef {{values: Record<string, string[]>, answers: Array<{question_key: string, answer: string}>, resumeFile?: File|null, coverLetterFile?: File|null, coverLetterText?: string, company?: string, history?: object}} Copy
  * @returns {{values: Array<string|File>, source: "profile"|"learned", key?: string, learnKey?: string}
  *          | {skip: "sensitive"|"consent"|"essay"|"noise"|"no_data"|"unknown"|"other_file"|"other_person"|"too_long", key?: string}}
@@ -337,7 +368,7 @@ export function resolve(field, copy) {
   // A lone checkbox that reads like an agreement was stopped by the guard
   // above (only the user ticks those). Any other is a yes/no question
   // ("I currently have secondary employment", spec 034).
-  if (field.kind === "checkbox") return yesNoBox(field, copy);
+  if (field.kind === "checkbox") return preferredNameBox(field, copy) || yesNoBox(field, copy);
   const key = profileKeyFor(field); // never the user's own details for someone else
   // One ordered source per key (spec 044, research R2): the profile first; a
   // learned answer only where the profile has no value (or only a stand-in,
@@ -371,7 +402,7 @@ export function resolve(field, copy) {
   }
   if (learned && learned.tier !== "close" && learned.tier !== "offer") return use(learned);
   if (key) {
-    let values = copy.values[key] || [];
+    let values = key === "address_line1" ? streetLine(copy) : copy.values[key] || [];
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
     if (values.length) {
       // An old remembered answer that says otherwise ("Fernwick, OR" where

@@ -2344,6 +2344,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             else if (pick.learn && IDENTITY_LEARN.has(pick.learn.key)) {
               // Your name, email or phone: only an explicit "Always use this"
               // changes it, never just pointing at a box (spec 020 review).
+            } else if (known?.source === "profile") {
+              // A box the profile answers: what the site shows there is its
+              // copy of it (an address it re-wrote, spec 052), never saved.
             } else if (pick.learn) {
               const out = await learnAnswer(pick.learn, pick.value);
               if (out.ok) pick.autoSaved = { key: pick.learn.key, previous: out.previous, answer: pick.value, scope: pick.learn.scope };
