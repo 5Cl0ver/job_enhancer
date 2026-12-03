@@ -1,10 +1,11 @@
 // Job Catcher's side panel: what you're doing on the tab beside it comes first
 // (This page), everything else is one tap away in the bottom bar.
 import * as React from "react";
-import { BriefcaseBusiness, Download, ExternalLink, PenLine, ScanSearch, UserRound } from "lucide-react";
+import { BriefcaseBusiness, Download, ExternalLink, PenLine, RotateCw, ScanSearch, UserRound } from "lucide-react";
 import { Button, Spinner } from "@/ui";
 import { cn } from "@/lib/utils";
-import { appUrl } from "@/lib/chrome";
+import { appUrl, send } from "@/lib/chrome";
+import { downloadUrl } from "@/lib/update";
 import { PANEL_TABS, myJobsUrl, type View } from "@/lib/nav";
 import { usePageJob } from "@/lib/pageJob";
 import { usePanel } from "@/lib/store";
@@ -41,15 +42,16 @@ export function Logo({ className }: { className?: string }) {
   );
 }
 
-const DOWNLOAD_URL = "https://github.com/5Cl0ver/job_enhancer/releases/latest/download/job-catcher.zip";
-
 /**
- * Never out of date (spec 034): Job Catcher is a zip install, so Chrome can't
- * update it. When a newer one is out this card sits on top of every view:
- * Download, and How (three short steps). You stay signed in.
+ * Never out of date (spec 034, 052): Job Catcher is a zip install, so Chrome
+ * can't update it. When a newer one is out this row sits on top of every
+ * view: "Update ready", Download (that version's zip) and How to update —
+ * three steps, the last a Reload button that loads the new files. You stay
+ * signed in.
  */
 export function UpdateCard({ version, latest }: { version: string; latest: string }) {
   const [how, setHow] = React.useState(false);
+  const link = (url: string) => () => chrome.tabs.create({ url }).catch(() => {});
   return (
     <section
       role="status"
@@ -60,36 +62,46 @@ export function UpdateCard({ version, latest }: { version: string; latest: strin
       <div className="flex items-start gap-2">
         <Download className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
         <div className="min-w-0 flex-1">
-          <p className="font-semibold">Update Job Catcher</p>
+          <p className="font-semibold">Update ready: {latest}</p>
           <p className="text-xs text-muted-foreground">
-            {version ? `You have ${version}, the newest is ${latest}.` : `The newest is ${latest}.`} Takes 1 minute.
+            {version ? `You have ${version}.` : ""} Takes 1 minute. You stay signed in.
           </p>
         </div>
       </div>
       <div className="flex gap-2">
-        <Button size="sm" className="flex-1" onClick={() => chrome.tabs.create({ url: DOWNLOAD_URL }).catch(() => {})}>
+        <Button size="sm" className="flex-1" onClick={link(downloadUrl(latest))}>
           <Download />
-          Download
+          Download {latest}
         </Button>
         <Button size="sm" variant="outline" aria-expanded={how} onClick={() => setHow((v) => !v)}>
-          How
+          How to update
         </Button>
       </div>
       {how && (
-        <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs">
-          <li>Unzip the download into your Job Catcher folder, replacing the files.</li>
+        <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-xs" data-testid="update-steps">
+          <li>Press Download {latest}.</li>
           <li>
-            Open{" "}
-            <button
-              type="button"
-              className="cursor-pointer font-medium text-primary underline underline-offset-2"
-              onClick={() => chrome.tabs.create({ url: "chrome://extensions" }).catch(() => {})}
-            >
-              chrome://extensions
-            </button>
-            .
+            Unzip it. It makes a <span className="font-medium">job-catcher</span> folder: copy everything inside it
+            into your Job Catcher folder, replacing the old files.
           </li>
-          <li>Press ↻ on Job Catcher. You stay signed in.</li>
+          <li className="flex flex-col items-start gap-1">
+            <span>Then press Reload. Job Catcher closes and opens again as {latest}.</span>
+            <Button size="sm" variant="outline" onClick={() => send({ type: "reloadJobCatcher" })}>
+              <RotateCw />
+              Reload Job Catcher
+            </Button>
+            <span className="text-muted-foreground">
+              Or press ↻ on Job Catcher in{" "}
+              <button
+                type="button"
+                className="cursor-pointer font-medium text-primary underline underline-offset-2"
+                onClick={link("chrome://extensions")}
+              >
+                chrome://extensions
+              </button>
+              .
+            </span>
+          </li>
         </ol>
       )}
     </section>

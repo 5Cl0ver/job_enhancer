@@ -5,6 +5,7 @@ import { createSavedSync, MIN_INTERVAL_MS } from "../../../src/savedSync.js";
 import { detectContext, type PageContext, type SavedJob } from "./context";
 import { appUrl, send, targetTab } from "./chrome";
 import { useClaudeUrlState } from "./claudeUrl";
+import { CHECK_EVERY_MS } from "./update";
 
 // `latest`: the newest Job Catcher release, when this one is older (spec 019).
 // `version`: this Job Catcher's own version (the update card says both).
@@ -313,6 +314,16 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     refreshAuth();
     refreshTab();
     send({ type: "refreshAutofillCopy" });
+    // A newer Job Catcher (spec 052): asked when the panel opens, when it's
+    // shown again and every few hours it stays open — never only after a
+    // reload. The background asks at most every 15 minutes; a new answer
+    // comes back as "authChanged", which shows the update row.
+    const checkVersion = () => {
+      if (document.visibilityState === "visible") send({ type: "checkVersion" });
+    };
+    checkVersion();
+    document.addEventListener("visibilitychange", checkVersion);
+    const versionTimer = setInterval(checkVersion, CHECK_EVERY_MS);
     // Saved jobs: a change check on focus / visibility / each minute (skipped
     // unless the panel is visible and focused); saves force one.
     const maybe = () => sync.check();
@@ -336,6 +347,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     chrome.runtime.onMessage.addListener(onMessage);
     return () => {
       document.removeEventListener("visibilitychange", maybe);
+      document.removeEventListener("visibilitychange", checkVersion);
+      clearInterval(versionTimer);
       window.removeEventListener("focus", maybe);
       clearInterval(minute);
       clearInterval(tick);

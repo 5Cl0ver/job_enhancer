@@ -11,8 +11,16 @@
 export const JOB_CATCHER_ID: string =
   import.meta.env.VITE_JOB_CATCHER_ID || "jihebibpgbfpmponcpphjbgnppodffed";
 
+/** Only while no version is known: "latest" can be a release that isn't Job Catcher's. */
 export const DOWNLOAD_URL =
   "https://github.com/5Cl0ver/job_enhancer/releases/latest/download/job-catcher.zip";
+
+/** That version's own zip (spec 052); the generic link when the version isn't known. */
+export function downloadUrlFor(version?: string | null): string {
+  return version && /^\d+(\.\d+){1,3}$/.test(version)
+    ? `https://github.com/5Cl0ver/job_enhancer/releases/download/job-catcher-v${version}/job-catcher.zip`
+    : DOWNLOAD_URL;
+}
 
 type ChromeRuntime = {
   sendMessage: (

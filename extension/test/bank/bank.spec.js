@@ -59,7 +59,9 @@ function scoreSave(a) {
     add(field, !norm(got) ? "empty" : norm(got) === norm(want) ? "right" : "wrong", got, want);
   }
   if (a.location != null) {
-    add("location", !norm(job.location) ? "empty" : norm(job.location).includes(norm(a.location)) ? "right" : "wrong", job.location, a.location);
+    // location_exact: nothing more than the place (spec 052: never "<title's last words> Brennick, OR").
+    const placeOk = a.location_exact ? norm(job.location) === norm(a.location) : norm(job.location).includes(norm(a.location));
+    add("location", !norm(job.location) ? "empty" : placeOk ? "right" : "wrong", job.location, a.location);
   }
   if (a.is_remote != null) add("is_remote", job.is_remote === a.is_remote ? "right" : "wrong", job.is_remote, a.is_remote);
   // The description's shape: no escaped line breaks, no words run together across blocks.

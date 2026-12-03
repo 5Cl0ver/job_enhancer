@@ -41,7 +41,7 @@ chrome.runtime.onInstalled.addListener(({ reason }) => {
   // version is already running in those tabs.
   if (reason === "install" || reason === "update") reinjectOpenTabs().catch(() => {});
   // A new version says hello again right away (the update note goes away),
-  // and checks for a newer one every 6 hours from now on (spec 034).
+  // and checks for a newer one every 3 hours from now on (spec 034).
   chrome.storage.local
     .remove("je_hello_at")
     .then(() => keepChecking())
@@ -230,7 +230,7 @@ async function installId() {
 
 /**
  * Tell Job Enhancer which version this is: on sign-in, when Chrome starts and
- * every 6 hours (spec 034), and when the panel opens (at most hourly). The
+ * every 3 hours (spec 034, 052), and when the panel opens (at most hourly). The
  * answer says which version is the newest: an older Job Catcher shows "NEW"
  * on its toolbar icon and an update card in the panel.
  */
@@ -275,11 +275,11 @@ async function storeLatest(latest) {
 
 // ---- Never out of date (spec 034) -------------------------------------------
 // Job Catcher is installed from a zip, so Chrome can't update it by itself:
-// it checks for a newer version when Chrome starts and every 6 hours, and an
+// it checks for a newer version when Chrome starts and every 3 hours (and when the panel opens: spec 052), and an
 // older one says so on its toolbar icon ("NEW"), in the panel and in the app.
 
 const VERSION_ALARM = "je-version";
-const VERSION_EVERY_MIN = 360;
+const VERSION_EVERY_MIN = 180;
 const NEW_BADGE = { text: "NEW", color: "#dc2626" };
 
 /** "NEW" when a newer Job Catcher is out; nothing otherwise (offline: as last known). */
@@ -307,14 +307,34 @@ async function checkVersion() {
     await hello(true);
     return;
   }
+  await askLatest();
+}
+
+/** The public answer (the server caches GitHub's for 30 minutes): cheap, no sign-in. */
+async function askLatest() {
   const res = await wakeFetch(`${cfg.API_BASE}/v1/extension/latest`, {}).catch(() => null);
   if (!res?.ok) return; // offline: try again at the next check
   const d = await res.json().catch(() => ({}));
-  await storeLatest(typeof d.version === "string" ? d.version : null);
+  if (typeof d.version === "string") await storeLatest(d.version);
+}
+
+/**
+ * The panel is open (spec 052): it asks when it opens and every few hours it
+ * stays open, so an update shows without reloading anything. At most every 15
+ * minutes, however often the panel asks.
+ */
+const PANEL_CHECK_MS = 15 * 60_000;
+async function checkVersionFromPanel() {
+  const { je_version_at } = await chrome.storage.local.get("je_version_at");
+  if (je_version_at && Date.now() - je_version_at < PANEL_CHECK_MS && je_version_at <= Date.now()) return;
+  await chrome.storage.local.set({ je_version_at: Date.now() });
+  await askLatest();
 }
 
 async function keepChecking() {
-  if (!(await chrome.alarms?.get(VERSION_ALARM).catch(() => null))) {
+  const alarm = await chrome.alarms?.get(VERSION_ALARM).catch(() => null);
+  // An alarm from an older Job Catcher (every 6 hours) is set again at the new pace.
+  if (!alarm || alarm.periodInMinutes !== VERSION_EVERY_MIN) {
     chrome.alarms?.create(VERSION_ALARM, { delayInMinutes: VERSION_EVERY_MIN, periodInMinutes: VERSION_EVERY_MIN });
   }
 }
@@ -1687,6 +1707,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           updateAvailable: isOlder(version, je_latest),
           isOwner: !!token && je_is_owner === true,
         });
+      } else if (msg.type === "checkVersion") {
+        // The panel opened, or has been open a while (spec 052). A newer
+        // version found says "authChanged" (storeLatest), so the card shows.
+        await checkVersionFromPanel();
+        sendResponse({ ok: true });
+      } else if (msg.type === "reloadJobCatcher") {
+        // "Reload" on the update card, after the new files are in the folder:
+        // Chrome loads the folder again (the panel closes). Only the panel's
+        // own button (never a page's content script), on the user's press.
+        if (sender.tab) return sendResponse({ ok: false });
+        sendResponse({ ok: true });
+        setTimeout(() => chrome.runtime.reload(), 50);
       } else if (msg.type === "connectStart") {
         sendResponse(await connect.start());
       } else if (msg.type === "connectStatus") {

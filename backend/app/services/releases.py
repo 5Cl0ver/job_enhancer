@@ -20,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 REPO = "5Cl0ver/job_enhancer"
 TAG_PREFIX = "job-catcher-v"
+# Only while no release is known; a known one links its own zip (spec 052):
+# "latest" can point at a release that isn't Job Catcher's.
 DOWNLOAD_URL = f"https://github.com/{REPO}/releases/latest/download/job-catcher.zip"
 CACHE_SECONDS = 1800
 _VERSION = re.compile(r"^\d+(\.\d+){1,3}$")
@@ -42,6 +44,16 @@ def version_tuple(v: str | None) -> tuple[int, ...]:
     if not v or not _VERSION.match(v):
         return ()
     return tuple(int(p) for p in v.split("."))
+
+
+def download_url(version: str | None) -> str:
+    """That version's own zip; the generic link only when none is known."""
+    if not version_tuple(version):
+        return DOWNLOAD_URL
+    return (
+        f"https://github.com/{REPO}/releases/download/"
+        f"{TAG_PREFIX}{version}/job-catcher.zip"
+    )
 
 
 def is_older(have: str | None, latest: str | None) -> bool:
@@ -80,6 +92,7 @@ async def _fetch() -> dict[str, Any] | None:
             "version": best["version"],
             "notes": str(release.get("body") or "")[:500],
             "published_at": release.get("published_at"),
+            "download_url": download_url(best["version"]),
         }
         asset = next(
             (a for a in release.get("assets") or [] if a.get("name") == "latest.json"),

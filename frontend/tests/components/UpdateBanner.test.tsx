@@ -46,7 +46,9 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
     expect(banner).toHaveTextContent(
       "Job Catcher on your computer is out of date (0.42.0 → 0.45.0). Update it so the latest fixes work.",
     );
-    expect(screen.getByRole("link", { name: "How to update" })).toHaveAttribute("href", "/me/job-catcher#update");
+    expect(screen.getByRole("link", { name: "How to update" })).toHaveAttribute("href", "/me/job-catcher#update-ready");
+    // Spec 052: that release's own zip, right from the banner.
+    expect(screen.getByRole("link", { name: "Download 0.45.0" })).toHaveAttribute("href", RELEASE.download_url);
   });
 
   it("the newest version: no banner", async () => {

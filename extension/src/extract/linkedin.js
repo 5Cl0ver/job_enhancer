@@ -21,12 +21,16 @@ const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
  * strings for non-job pages ("Feed | LinkedIn") so we never save garbage.
  */
 export function titleFromDocTitle(rawTitle) {
-  const parts = clean(rawTitle)
+  let parts = clean(rawTitle)
     .split("|")
     .map((p) => clean(p).replace(/^\(\d+\)\s*/, "")) // drop the "(3) " unread badge
     .filter((p) => p && !/^linkedin( jobs)?$/i.test(p));
-  if (parts.length < 2) return { title: "", company: "" }; // not a job view
-  return { title: parts[0], company: parts[1] };
+  // "Title · Company · Place | LinkedIn": the same three parts, dotted.
+  if (parts.length === 1) parts = parts[0].split(/\s+·\s+/).map(clean).filter(Boolean);
+  if (parts.length < 2) return { title: "", company: "", location: "" }; // not a job view
+  // A third part is the place only when it reads like one.
+  const place = parts.slice(2).map((p) => placeOf(p)).find(Boolean) || "";
+  return { title: parts[0], company: parts[1], location: place };
 }
 
 /**
@@ -135,7 +139,7 @@ export function extractLinkedIn(doc, url) {
   if (id) return extractSelected(doc, id);
   const guest = extractGuest(doc, url);
   if (guest) return guest;
-  const { title: docTitle, company: docCompany } = titleFromDocTitle(
+  const { title: docTitle, company: docCompany, location: docPlace } = titleFromDocTitle(
     doc.querySelector("title")?.textContent || "",
   );
 
@@ -145,7 +149,8 @@ export function extractLinkedIn(doc, url) {
   if (SEARCH_HEADING.test(title)) title = "";
   const org = doc.querySelector('a[href*="/company/"]');
   const company = docCompany || clean(org?.textContent || "");
-  const location = locationNear(org, company);
+  const h1 = doc.querySelector("h1");
+  const location = placeNear(org, [org, h1].filter(Boolean), [title, company]) || docPlace;
   const body = doc.body?.textContent || "";
   return {
     title,
@@ -175,7 +180,7 @@ function extractSelected(doc, id) {
   const top = around(link, id, COMPANY);
   const org = top?.querySelector('a[href*="/company/"]') || null;
   const company = clean(org?.textContent || "");
-  const location = top ? placeIn(top, [link, org]) : "";
+  const location = top ? placeIn(top, [link, org], [title, company]) : "";
   // The pane: the nearest box around the title holding "About the job".
   const pane = around(link, id, ABOUT);
   return {
@@ -189,20 +194,38 @@ function extractSelected(doc, id) {
 }
 
 /**
- * Location: scope a "City, ST" search to the top card around the company link
- * (a full-page search would match unrelated text). Best-effort — the save only
+ * Location on a job's own page: the top card around the company link, piece
+ * by piece (see placeIn), never its whole text — that ran the title's last
+ * words into the place ("Support Services Fernwick, QX"). Widens a step at a
+ * time, never as far as the "About the job" text. Best-effort: the save only
  * needs title + company, so a miss here is harmless.
  */
-function locationNear(org, company) {
-  let box = org;
-  for (let i = 0; i < 4 && box; i++) box = box.parentElement;
-  return cityIn(box, company);
+function placeNear(org, skip, known) {
+  let box = org?.parentElement;
+  for (let i = 0; i < 8 && box; i++, box = box.parentElement) {
+    if (ABOUT(box)) return "";
+    const place = placeIn(box, skip, known);
+    if (place) return place;
+  }
+  return "";
 }
 
 const PLACE = "[A-Z][A-Za-z.'-]+(?:\\s[A-Z][A-Za-z.'-]+){0,2},\\s*[A-Z]{2}";
 const PLACE_ONLY = new RegExp(`^(${PLACE})$`);
 // "Fernwick, QX · 1 day ago": the place, then a separator or nothing.
 const PLACE_FIRST = new RegExp(`^(${PLACE})(?=\\s*(?:[·•|(–—-]|$))`);
+// Places LinkedIn writes in full: "Fernwick, Quexo, United States",
+// "United States", "Greater Fernwick Area", "Fernwick Metropolitan Area".
+const PLACE_WIDE =
+  /^((?:[A-Z][A-Za-z.' -]+,\s*){0,2}(?:United States|Canada|United Kingdom)|(?:Greater\s)?[A-Z][A-Za-z.' -]+?\s(?:Metropolitan\s|Metro\s)?Area)(?=\s*(?:\([^)]*\))?\s*$)/;
+// Top-card pieces run together with dots: "Acme · Fernwick, QX · 2 days ago".
+const DOTS = /\s*[·•|]\s*/;
+
+/** The place a piece of text starts with, or "". */
+function placeOf(text) {
+  const t = clean(text);
+  return PLACE_ONLY.exec(t)?.[1] || PLACE_FIRST.exec(t)?.[1] || PLACE_WIDE.exec(t)?.[1]?.trim() || "";
+}
 
 /**
  * The text pieces of a box, one per text node, leaving out what's inside
@@ -225,26 +248,27 @@ export function textPieces(box, skip = []) {
 }
 
 /**
- * A list page's top card: its place ("Fernwick, QX"). A piece that is only a
- * place wins, then one that starts a line with it ("Fernwick, QX · 1 day ago").
+ * A top card's place ("Fernwick, QX"). Each piece is split at its dots
+ * ("Title · Company · Fernwick, QX"), and a part that IS the title or the
+ * company (`known`) is never read. A part that is only a place wins, then one
+ * that starts with it ("Fernwick, QX (Hybrid)"), then a place written in full.
+ * A place is never found in the middle of text, so a title's last words never
+ * join it.
  */
-export function placeIn(top, skip = []) {
-  const pieces = textPieces(top, skip);
-  for (const t of pieces) if (PLACE_ONLY.test(t)) return t;
-  for (const t of pieces) {
+export function placeIn(top, skip = [], known = []) {
+  const not = new Set(known.map((k) => clean(k).toLowerCase()).filter(Boolean));
+  const parts = textPieces(top, skip)
+    .flatMap((t) => t.split(DOTS))
+    .map(clean)
+    .filter((t) => t && !not.has(t.toLowerCase()));
+  for (const t of parts) if (PLACE_ONLY.test(t)) return t;
+  for (const t of parts) {
     const m = PLACE_FIRST.exec(t);
     if (m) return m[1];
   }
+  for (const t of parts) {
+    const m = PLACE_WIDE.exec(t);
+    if (m) return m[1].trim();
+  }
   return "";
-}
-
-/** The first "City, ST" in a box's text, after dropping the company's name. */
-function cityIn(box, company) {
-  let location = "";
-  // Drop the company name first so "Initech, Inc." can't be read as the location.
-  let near = clean(box?.textContent || "");
-  if (company) near = near.split(company).join(" ");
-  const loc = near.match(/([A-Z][A-Za-z.'-]+(?:\s[A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2})\b/);
-  if (loc) location = loc[1];
-  return location;
 }

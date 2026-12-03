@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, focusManager } from "@tanstack/react-query";
-import { act, render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -43,7 +43,7 @@ import ConnectPage, { NOT_HERE } from "@/routes/ConnectPage";
 import JobCatcherPage from "@/routes/JobCatcherPage";
 import ForgotPasswordPage, { RESET_SENT } from "@/routes/ForgotPasswordPage";
 import ResetPasswordPage, { DISCONNECTED, NOT_DISCONNECTED } from "@/routes/ResetPasswordPage";
-import { isOlder } from "@/lib/jobCatcher";
+import { downloadUrlFor, isOlder } from "@/lib/jobCatcher";
 
 function wrap(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -182,6 +182,11 @@ describe("Get Job Catcher page", () => {
     );
     wrap(<JobCatcherPage />);
     expect(await screen.findByText(/Update available: you have 0.34.1/)).toBeInTheDocument();
+    // Spec 052: the steps first on the page, with that version's zip.
+    const ready = screen.getByTestId("jc-update-ready");
+    expect(ready).toHaveTextContent("Update ready: 0.35.0");
+    expect(ready).toHaveTextContent("job-catcher folder");
+    expect(within(ready).getByRole("link", { name: "Download 0.35.0" })).toHaveAttribute("href", RELEASE.download_url);
     await userEvent.click(screen.getByRole("button", { name: "Disconnect Chrome 142" }));
     expect(del).toHaveBeenCalledWith("/v1/extension/tokens/t1");
   });
@@ -200,6 +205,14 @@ describe("Get Job Catcher page", () => {
     expect(isOlder("0.9.0", "0.10.0")).toBe(true);
     expect(isOlder("0.35.0", "0.35.0")).toBe(false);
     expect(isOlder(null, "0.35.0")).toBe(false);
+  });
+
+  it("links a version's own zip, the generic one only when no version is known (spec 052)", () => {
+    expect(downloadUrlFor("0.58.0")).toBe(
+      "https://github.com/5Cl0ver/job_enhancer/releases/download/job-catcher-v0.58.0/job-catcher.zip",
+    );
+    expect(downloadUrlFor(null)).toMatch(/\/releases\/latest\/download\/job-catcher\.zip$/);
+    expect(downloadUrlFor("1;rm")).toMatch(/\/releases\/latest\//);
   });
 });
 

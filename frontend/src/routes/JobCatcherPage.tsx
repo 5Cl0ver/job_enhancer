@@ -8,7 +8,7 @@ import {
   useJobCatcherRelease,
   type JobCatcherConnection,
 } from "@/hooks/useJobCatcher";
-import { DOWNLOAD_URL, RECENT_MS, isOlder, olderCopy, outdatedJobCatcher, type HereJobCatcher } from "@/lib/jobCatcher";
+import { RECENT_MS, downloadUrlFor, isOlder, olderCopy, outdatedJobCatcher, type HereJobCatcher } from "@/lib/jobCatcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -24,10 +24,10 @@ import { CopyButton, ShareJobCatcherCard } from "@/components/jobcatcher/ShareCa
 import { InfoBubble } from "@/components/common/InfoBubble";
 
 const STEPS = [
-  { art: UnzipArt, text: "Unzip the download into a folder you'll keep, for example Documents › Job Catcher." },
+  { art: UnzipArt, text: "Unzip the download somewhere you'll keep it, for example Documents. It makes a job-catcher folder." },
   { art: AddressArt, text: "In Chrome, go to chrome://extensions.", copy: "chrome://extensions" },
   { art: DevModeArt, text: "Turn on Developer mode (top right)." },
-  { art: LoadUnpackedArt, text: "Press Load unpacked and choose the Job Catcher folder." },
+  { art: LoadUnpackedArt, text: "Press Load unpacked and choose the job-catcher folder." },
   { art: PinArt, text: "Pin it: press the puzzle piece, then the pin next to Job Catcher." },
   { art: ConnectArt, text: "Click Job Catcher, then Connect to Job Enhancer. Approve it here, and you're done." },
 ];
@@ -67,6 +67,8 @@ export default function JobCatcherPage() {
         </p>
       </div>
 
+      {behind && latest && <UpdateSteps have={behind} latest={latest} href={release.data?.download_url || downloadUrlFor(latest)} phone={phone} />}
+
       {latest && release.data?.notes && (
         <div role="note" data-testid="jc-whats-new" className="rounded-lg border bg-muted/40 p-3 text-sm">
           <span className="font-medium">What's new in {latest}:</span> {release.data.notes}
@@ -91,7 +93,7 @@ export default function JobCatcherPage() {
           </div>
           {phone ? <ShareJobCatcherCard /> : (
             <Button asChild size="lg" className="gap-2 self-start">
-              <a href={release.data?.download_url || DOWNLOAD_URL}>
+              <a href={release.data?.download_url || downloadUrlFor(latest)}>
                 <Download className="h-4 w-4" /> Download Job Catcher (.zip)
               </a>
             </Button>
@@ -146,10 +148,11 @@ export default function JobCatcherPage() {
           <div id="update">
             <p className="font-medium">Updating</p>
             <p className="text-muted-foreground">
-              Download the new zip and unzip it into the same folder, replacing the files. Then
-              press ↻ (reload) on Job Catcher in chrome://extensions. You stay signed in. Job
-              Catcher checks for a new version every few hours and shows NEW on its icon when one
-              is out.
+              Download the new zip and unzip it. Copy everything in its job-catcher folder into
+              your Job Catcher folder, replacing the old files. Then press Reload on the update
+              row in Job Catcher (or ↻ on Job Catcher in chrome://extensions). You stay signed in.
+              Job Catcher checks for a new version when you open it and every few hours, and shows
+              NEW on its icon when one is out.
             </p>
           </div>
           <div>
@@ -219,6 +222,40 @@ function Connections({
             );
           })}
         </ul>
+      </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * Update ready (spec 052): the first thing on the page when a Job Catcher of
+ * this account is behind. Job Catcher is loaded from a folder, so Chrome
+ * can't update it: three steps, and that version's own zip.
+ */
+function UpdateSteps({ have, latest, href, phone }: { have: string; latest: string; href: string; phone: boolean }) {
+  return (
+    <Card id="update-ready" data-testid="jc-update-ready" className="border-amber-500/50 bg-amber-500/10">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <Download className="h-5 w-5 text-amber-700 dark:text-amber-300" aria-hidden /> Update ready: {latest}
+        </CardTitle>
+        <CardDescription>
+          You have {have}. Takes about a minute{phone ? " on your computer" : ""}, and you stay signed in.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <ol className="flex list-decimal flex-col gap-1.5 pl-5">
+          <li>Download {latest}.</li>
+          <li>Unzip it. Copy everything in its job-catcher folder into your Job Catcher folder, replacing the old files.</li>
+          <li>Press Reload on the update row in Job Catcher (or ↻ on Job Catcher in chrome://extensions).</li>
+        </ol>
+        {!phone && (
+          <Button asChild className="min-h-11 gap-2 self-start">
+            <a href={href}>
+              <Download className="h-4 w-4" /> Download {latest}
+            </a>
+          </Button>
+        )}
       </CardContent>
     </Card>
   );

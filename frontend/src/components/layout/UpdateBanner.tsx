@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { Download, X } from "lucide-react";
 import { useJobCatcherHere, useJobCatcherInstalls, useJobCatcherRelease } from "@/hooks/useJobCatcher";
-import { outdatedJobCatcher } from "@/lib/jobCatcher";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { downloadUrlFor, outdatedJobCatcher } from "@/lib/jobCatcher";
 
 const HIDE_KEY = "je_jc_update_hidden";
 const DAY_MS = 24 * 3600 * 1000;
@@ -29,14 +30,16 @@ function hideForADay(latest: string) {
  * Never out of date (spec 034): on every app page, when the user's Job
  * Catcher (any computer seen in the last 30 days, and the one in this very
  * browser, asked directly: spec 040) is older than the newest release. Job Catcher is a zip install, so Chrome can't update it by itself.
- * "How to update" goes to the Job Catcher page; "Hide for a day" hides it for
- * this release.
+ * "Download <version>" gets that version's zip (spec 052, on a computer);
+ * "How to update" goes to the steps on the Job Catcher page; "Hide for a day"
+ * hides it for this release.
  */
 export function UpdateBanner() {
   const { data: installs } = useJobCatcherInstalls();
   const { data: release } = useJobCatcherRelease();
   const { data: here } = useJobCatcherHere();
   const { pathname } = useLocation();
+  const phone = useIsPhone();
   const [hidden, setHidden] = useState(false);
   const behind = outdatedJobCatcher(installs, release?.version, Date.now(), here);
   if (!behind || hidden || hiddenFor(behind.latest) || pathname.startsWith("/me/job-catcher")) return null;
@@ -49,10 +52,24 @@ export function UpdateBanner() {
     >
       <Download className="h-4 w-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
       <span className="min-w-0 flex-1">
-        Job Catcher {where} is out of date ({behind.version} → {behind.latest}). Update it so the latest fixes work.
+        <span className="font-semibold">
+          Job Catcher {where} is out of date ({behind.version} → {behind.latest}).
+        </span>{" "}
+        Update it so the latest fixes work.
       </span>
-      <span className="flex shrink-0 items-center gap-3">
-        <Link to="/me/job-catcher#update" className="font-medium text-primary underline underline-offset-2">
+      <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
+        {!phone && (
+          <a
+            href={release?.download_url || downloadUrlFor(behind.latest)}
+            className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-2 md:min-h-0"
+          >
+            Download {behind.latest}
+          </a>
+        )}
+        <Link
+          to="/me/job-catcher#update-ready"
+          className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-2 md:min-h-0"
+        >
           How to update
         </Link>
         <button
@@ -61,7 +78,7 @@ export function UpdateBanner() {
             hideForADay(behind.latest);
             setHidden(true);
           }}
-          className="flex items-center gap-1 text-muted-foreground hover:text-foreground"
+          className="flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground md:min-h-0"
         >
           <X className="h-3.5 w-3.5" aria-hidden /> Hide for a day
         </button>
