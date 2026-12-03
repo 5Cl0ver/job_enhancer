@@ -1,0 +1,22 @@
+<!doctype html>
+<!-- Spec 052: a Workday "Voluntary Disclosures" step, built from the report's
+     markup patterns (every name invented): Gender, Ethnicity and Veteran
+     Status as "Select One" lists, and the terms checkbox (only the user ticks it). -->
+<html lang="en">
+<head><meta charset="utf-8"><title>Voluntary Disclosures - Brightwater Health Careers</title></head>
+<body>
+<div data-automation-id="mainContent">
+  <div data-automation-id="progressBar"><span data-automation-id="progressBarActiveStep">Voluntary Disclosures</span></div>
+  <h2>Voluntary Disclosures</h2>
+  <div data-automation-id="formField-gender"><label for="gender">Gender</label>
+    <button type="button" aria-haspopup="listbox" aria-expanded="false" id="gender">Select One</button></div>
+  <div data-automation-id="formField-ethnicity"><label for="ethnicity">Ethnicity</label>
+    <button type="button" aria-haspopup="listbox" aria-expanded="false" id="ethnicity">Select One</button></div>
+  <div data-automation-id="formField-veteranStatus"><label for="veteran">Veteran Status</label>
+    <button type="button" aria-haspopup="listbox" aria-expanded="false" id="veteran">Select One</button></div>
+  <div data-automation-id="formField-agreementCheckbox"><fieldset><legend>Terms and Conditions</legend>
+    <input type="checkbox" id="agree" data-automation-id="agreementCheckbox"><label for="agree">Yes, I have read and consent to the terms and conditions</label></fieldset></div>
+  <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+</div>
+</body>
+</html>

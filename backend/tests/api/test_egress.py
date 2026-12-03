@@ -209,6 +209,9 @@ class TestSummaryChangeCheck:
             "resume_usual",  # "your usual résumé" chosen on purpose
             "cover_letter_id",  # the cover letter chosen for the job (spec 031)
             "company_url",  # the company's own application (spec 040)
+            "salary_min",  # the job's pay: autofill never fills outside it (spec 052)
+            "salary_max",
+            "salary_period",
         }
         assert job["id"] == str(sj.id) and job["url"] == "https://jobs.example/1"
         assert len(r.content) < 600  # a few hundred bytes per job, no description

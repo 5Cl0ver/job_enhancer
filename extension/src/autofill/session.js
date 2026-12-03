@@ -8,7 +8,7 @@ import { matchTaught } from "./fingerprint.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
 import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
-import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, uploadKind } from "./resolve.js";
+import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 
@@ -259,7 +259,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["sensitive", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required"]);
+const LEFT_FOR_YOU = new Set(["sensitive", "pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -550,8 +550,9 @@ export function createSession(deps) {
     leave(field, "required");
   }
 
-  /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034). */
-  function leave(field, reason, saved, key) {
+  /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
+   * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
+  function leave(field, reason, saved, key, note) {
     if (!LEFT_FOR_YOU.has(reason)) return;
     needYou.set(field.id, {
       field,
@@ -566,6 +567,7 @@ export function createSession(deps) {
         ...(field.hints?.required ? { required: true } : {}),
         ...(saved ? { saved } : {}),
         ...(key && reason === "no_data" ? { key } : {}),
+        ...(note ? { note: String(note).slice(0, 200) } : {}),
       },
     });
     if (reason !== "sensitive") mark(field, "need");
@@ -772,7 +774,7 @@ export function createSession(deps) {
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
         const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
-        leave(field, d.skip, saved, d.key);
+        leave(field, d.skip, saved, d.key, d.note);
         return;
       }
       if (ONCE_KEYS.has(d.key)) {
@@ -790,6 +792,10 @@ export function createSession(deps) {
       // it — for this write only, never left on the kept field (a later Fix
       // or put-back can't pick a self-ID choice by it).
       field.sensitiveOk = !!d.sensitive;
+      // A list whose choices show only when opened (Workday's "Select One"):
+      // the user's sensitive choices are picked by meaning there (spec 052).
+      const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
+      if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       let res;
@@ -797,6 +803,7 @@ export function createSession(deps) {
         res = await fillOne(field, d.values, d.source);
       } finally {
         field.sensitiveOk = false;
+        if (ownPick) delete field.pick;
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;

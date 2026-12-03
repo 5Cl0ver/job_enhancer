@@ -1,0 +1,17 @@
+{
+  "kind": "fill",
+  "site": "successfactors",
+  "step": 1,
+  "profile": "alex",
+  "_note": "Spec 052. The relatives question was answered Yes on another site: that is never reused here.",
+  "answers": [{ "question_key": "do you have any relatives currently working at northgate outfitters", "answer": "Yes" }],
+  "boxes": [
+    { "label": "First Name", "expect": "Alejandro" },
+    { "label": "Last Name", "expect": "Rivera" },
+    { "label": "Email", "expect": "alex.rivera@example.com" },
+    { "label": "Are you legally eligible to work in the country of this job", "expect": "Yes", "note": "radios without labels: the No button must never take the word Yes" },
+    { "label": "Will you now or in the future require visa sponsorship", "expect": "No" },
+    { "label": "Can you legally work in Canada", "expect": "leave", "note": "another country than the profile's" },
+    { "label": "Do you have any relatives currently working at", "expect": "leave" }
+  ]
+}

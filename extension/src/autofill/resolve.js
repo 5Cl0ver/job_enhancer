@@ -5,6 +5,9 @@ import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from 
 import { formerEmployerAnswer } from "./classify/formerEmployer.js";
 import { DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
+import { isTiesQuestion, otherCountry, plainYesNo } from "./classify/choiceSafety.js";
+import { jobPay, payMismatch } from "./classify/pay.js";
+import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -323,6 +326,95 @@ function preferredNameBox(field, copy) {
  *          | {skip: "sensitive"|"consent"|"essay"|"noise"|"no_data"|"unknown"|"other_file"|"other_person"|"too_long", key?: string}}
  */
 export function resolve(field, copy) {
+  const d = decide(field, copy);
+  return d.skip || !d.key ? d : checked(field, copy, d);
+}
+
+// Notes beside a box left for the user (spec 052): why, in a few words.
+const TIES_NOTE = "About your ties to this company: only you can answer it.";
+const NOT_YES_NO = "Its choices aren't a plain Yes or No: yours to pick.";
+const OTHER_COUNTRY = "It asks about a country other than your profile's.";
+const SENSITIVE_OFF = "To have it filled, turn it on in the app: Profile & answers › Sensitive answers.";
+const SENSITIVE_NO_MATCH = "None of its choices match your saved answers.";
+
+/**
+ * The last look before an answer goes in (spec 052): a wrong answer is worse
+ * than a blank one. A work-authorization or sponsorship answer only into a
+ * plain Yes / No list and never for another country; the profile's yearly pay
+ * never into a box that asks per hour, for a job paid by the hour, or outside
+ * the job's own range.
+ */
+function checked(field, copy, d) {
+  if (LEGAL_KEYS.has(d.key)) {
+    if (CHOICE_KINDS.has(field.kind) && !plainYesNo(field.options)) return { skip: "unknown", key: d.key, note: NOT_YES_NO };
+    if (otherCountry(field.question, (copy.values?.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+  }
+  // (This company's own answer, typed by the user on its site, stays theirs.)
+  if (d.key === "desired_salary" && d.source === "profile") {
+    const off = payMismatch(d.values[0], copy.pay, field.question);
+    if (off) return { skip: "pay_range", key: d.key, note: off.note };
+  }
+  if (d.key === "salary_period" && d.source === "profile" && ["hourly", "weekly", "monthly"].includes(jobPay(copy.pay)?.period)) {
+    return { skip: "pay_range", key: d.key, note: payMismatch((copy.values?.desired_salary || [])[0], copy.pay, "")?.note || "This job isn't paid by the year." };
+  }
+  return d;
+}
+
+/**
+ * A relatives / board / conflict-of-interest question, or one about working
+ * or applying here before (spec 052): the user's own answer on this site, the
+ * job history ("worked here before?"), or a No they gave to the same question
+ * elsewhere. A Yes from anywhere else is only offered; nothing is guessed.
+ */
+function tiesAnswer(field, copy) {
+  const answers = copy.answers || [];
+  const find = (k) => answers.find((a) => a.question_key === k);
+  const own = copy.site
+    ? find(answerKey("site", copy.site, field.key)) || (copy.host && copy.host !== copy.site ? find(answerKey("site", copy.host, field.key)) : null)
+    : null;
+  if (own) return { values: [own.answer], source: "learned", learnKey: own.question_key };
+  const former = formerEmployerAnswer(field.question, copy);
+  if (former) return { values: [former], source: "history", key: "former_employer" };
+  const same = field.key ? find(field.key) : null;
+  if (same && yesNo(same.answer) === "no") return { values: [same.answer], source: "learned", learnKey: same.question_key };
+  return { skip: "unknown", note: TIES_NOTE, ...(same ? { offer: same.answer } : {}) };
+}
+
+const YEARS_BOXES = new Set(["text", "select", "radio", "buttons", "combobox"]);
+
+/**
+ * "How many years of experience do you have?" (spec 052): the user's own
+ * answer, else the years the résumé's dated jobs add up to (the app's one
+ * years value, spec 050 C) — only for experience in all. Years WITH
+ * something are the user's, with the total as a hint. Null: not a years
+ * question.
+ */
+function yearsAnswer(field, copy) {
+  if (!YEARS_BOXES.has(field.kind)) return null;
+  const subject = yearsSubject(field.question);
+  if (subject == null) return null;
+  const learned = learnedFor(field, copy, null);
+  if (learned && (learned.tier === "site" || learned.tier === "exact" || (learned.tier === "key" && !subject))) {
+    return { values: [learned.answer], source: "learned", learnKey: learned.question_key };
+  }
+  const total = yearsValue(copy.years);
+  if (!subject && total != null) {
+    if (field.kind === "text") return { values: [total], source: "profile", key: "years_experience" };
+    const i = field.options?.length ? yearsOption(Number(total), field.options) : -1;
+    if (i >= 0) return { values: [field.options[i].label], source: "profile", key: "years_experience" };
+  }
+  const offer = learned?.tier === "close" || learned?.tier === "offer" ? { offer: learned.answer } : {};
+  const note = subject
+    ? total != null
+      ? `Your résumé shows ${total} years of work in all. How many with ${subject} is yours to say.`
+      : `How many years with ${subject} is yours to say.`
+    : total != null
+      ? `Your résumé shows ${total} years of work, but none of its choices fit.`
+      : "Your résumé has no dated jobs to count years from.";
+  return { skip: "unknown", note, ...offer };
+}
+
+function decide(field, copy) {
   // A job is suggested here and no files were chosen for this fill (spec
   // 040): the résumé and cover-letter boxes are the user's pick.
   if (copy.holdFiles) {
@@ -354,6 +446,9 @@ export function resolve(field, copy) {
     // license?": a Yes/No question, never a signature or a number (spec 044).
     const standing = standingChoice(field, copy);
     if (standing) return standing;
+    // Gender, race, veteran…: say how to have it filled (spec 052).
+    const kind = guard === "sensitive" && CHOICE_BOXES.has(field.kind) ? sensitiveKind(field) : "";
+    if (kind) return { skip: guard, note: (copy.values?.[`sensitive_${kind}`] || []).length ? SENSITIVE_NO_MATCH : SENSITIVE_OFF };
   }
   if (guard) return { skip: guard };
   if (field.kind === "file") {
@@ -369,6 +464,10 @@ export function resolve(field, copy) {
   // above (only the user ticks those). Any other is a yes/no question
   // ("I currently have secondary employment", spec 034).
   if (field.kind === "checkbox") return preferredNameBox(field, copy) || yesNoBox(field, copy);
+  // Relatives, a board seat, past work or applications here (spec 052).
+  if (CHOICE_KINDS.has(field.kind) && isTiesQuestion(field.question)) return tiesAnswer(field, copy);
+  const years = yearsAnswer(field, copy);
+  if (years) return years;
   const key = profileKeyFor(field); // never the user's own details for someone else
   // One ordered source per key (spec 044, research R2): the profile first; a
   // learned answer only where the profile has no value (or only a stand-in,
@@ -497,21 +596,80 @@ function sensitiveAnswer(field, copy) {
   if (!CHOICE_BOXES.has(field.kind)) return null;
   const options = (field.options || []).filter((o) => o?.label);
   if (!options.length) {
-    // A list drawn only when opened: its words aren't known yet.
+    // A list drawn only when opened: its words aren't known yet. `choices`:
+    // the writer picks by meaning once it's open (Workday's "Not Declared",
+    // "I do not wish to self-identify", spec 052).
     const values = choices.flatMap((c) => (DECLINE.test(c) ? DECLINE_FORMS : [c]));
-    return { values, source: "profile", key, sensitive: true };
+    return { values, source: "profile", key, sensitive: true, choices, sensitiveKind: kind };
   }
-  for (const choice of choices) {
+  const i = sensitivePick(choices, options, kind);
+  return i >= 0 ? { values: [options[i].label], source: "profile", key, sensitive: true } : null;
+}
+
+/**
+ * The first of the user's ordered sensitive choices a list offers (spec 044),
+ * or -1. "Decline" only for a declining option; any other choice never lands
+ * on a declining option by a loose match. Pure: also the writer's pick for a
+ * list whose options show only when opened (spec 052).
+ * Veteran and disability lists (spec 052 review) are matched by MEANING only:
+ * "I am a protected veteran" is never "a veteran but not a protected
+ * veteran" by shared words or a leading "I am".
+ * @param {string[]} choices
+ * @param {Array<{label: string}>} options
+ * @param {string} [kind] the sensitive kind ("veteran", "disability", …)
+ */
+export function sensitivePick(choices, options, kind = "") {
+  const meaningOf = MEANINGS[kind];
+  for (const choice of choices || []) {
     let i = -1;
-    if (DECLINE.test(choice)) i = options.findIndex((o) => DECLINE.test(o.label));
+    if (DECLINE.test(choice)) i = options.findIndex((o) => DECLINE.test(o?.label || ""));
+    else if (meaningOf) i = sameMeaning(choice, options, meaningOf);
     else {
       i = matchOption(choice, options, { strict: true });
       if (i < 0) i = matchOption(choice, options);
       if (i >= 0 && DECLINE.test(options[i].label)) i = -1;
     }
-    if (i >= 0) return { values: [options[i].label], source: "profile", key, sensitive: true };
+    if (i >= 0) return i;
   }
-  return null;
+  return -1;
+}
+
+/** What a veteran-status answer means: protected, not protected (either way), not a veteran, a veteran not protected, a veteran (unsaid), or "". */
+export function veteranMeaning(text) {
+  const t = String(text || "").toLowerCase();
+  if (DECLINE.test(t)) return "decline";
+  if (/\bbut not (a )?protected\b|\bveteran,? (but )?not (a )?protected\b/.test(t)) return "veteran_not_protected";
+  if (/\bnot (a )?protected veteran\b|\bnot a protected\b/.test(t)) return "not_protected";
+  if (/\bnot a veteran\b|\bnon-?veteran\b|\bnever served\b|\bno military\b|^\s*no\b/.test(t)) return "not_veteran";
+  if (/\bprotected veteran|\bclassifications? of protected\b|\bidentify as (one or more|a protected)\b/.test(t)) return "protected";
+  if (/\bveteran\b|^\s*yes\b/.test(t)) return "veteran";
+  return "";
+}
+
+/** What a disability answer means: has one, has none, or "". */
+export function disabilityMeaning(text) {
+  const t = String(text || "").toLowerCase();
+  if (DECLINE.test(t)) return "decline";
+  if (/\b(do not|don['’]?t|does not) have a disability\b|\bno disability\b|\bnot disabled\b|^\s*no\b/.test(t)) return "has_not";
+  if (/\b(have|had) a disability\b|\bdisabled\b|^\s*yes\b/.test(t)) return "has";
+  return "";
+}
+
+const MEANINGS = { veteran: veteranMeaning, disability: disabilityMeaning };
+
+/**
+ * The one option that means the same as `choice`; with no meaning read from
+ * it, only its exact words or an option starting with them. Else -1.
+ */
+function sameMeaning(choice, options, meaningOf) {
+  const want = meaningOf(choice);
+  const one = (hits) => (hits.length === 1 ? hits[0] : -1);
+  const idx = (test) => options.map((o, k) => (test(String(o?.label || ""), k) ? k : -1)).filter((k) => k >= 0);
+  if (want) return one(idx((l) => meaningOf(l) === want));
+  const exact = matchOption(choice, options, { strict: true });
+  if (exact >= 0) return exact;
+  const c = String(choice).trim().toLowerCase();
+  return c.length >= 4 ? one(idx((l) => l.trim().toLowerCase().startsWith(c) && !DECLINE.test(l))) : -1;
 }
 
 /**

@@ -337,6 +337,10 @@ class SavedJobSummary(BaseModel):
     # The company's own application, when it differs from the listing's link
     # (spec 040): its pages are this job too.
     company_url: str | None = None
+    # The job's pay (spec 052): Job Catcher never fills a pay outside it.
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_period: str | None = None
 
 
 class CompanyLinkIn(BaseModel):

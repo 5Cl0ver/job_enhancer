@@ -121,6 +121,9 @@ async def saved_jobs_summary(
                 resume_usual=bool(r.resume_usual),
                 cover_letter_id=r.cover_letter_id,
                 company_url=r.custom_apply_url or None,
+                salary_min=r.salary_min,
+                salary_max=r.salary_max,
+                salary_period=r.salary_period,
             )
             for r in rows
         ],

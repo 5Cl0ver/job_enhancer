@@ -418,6 +418,10 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     // before?", spec 034): the linked saved job's, else the page's own job
     // data — never a guess from the site's address ("jj", "pg"…).
     company: res.company || pageJobCompany(document),
+    // The linked saved job's pay (spec 052): {min, max, period} or null.
+    pay: res.pay || null,
+    // Years of work from the résumé's dated jobs (the app's one years value, spec 050 C).
+    years: Number.isFinite(copy.years_experience) ? copy.years_experience : null,
   };
   return lastCopy;
 }

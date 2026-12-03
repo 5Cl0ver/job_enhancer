@@ -68,6 +68,7 @@ export async function startFakeApi() {
     syncs: [], // Indeed applications the panel synced
     bundleVersion: 1, // bumped whenever the profile or answers change
     history: null, // the résumé read into {work, education}
+    years: null, // the years its dated jobs add up to (spec 052)
     aiAnswers: {}, // question label -> {value, confidence} the fake AI gives
     taught: [], // boxes taught with "Point at a box": {id, site, fingerprint, profile_key, answer}
     resume: { filename: "wren-calloway.pdf", bytes: Buffer.from("%PDF-1.4\n% invented résumé\n") },
@@ -180,6 +181,7 @@ export async function startFakeApi() {
           answers: state.answers,
           taught: state.taught,
           history: state.history,
+          years_experience: state.years,
           history_pending: false,
           promoted: state.promoted,
           resume: state.resume

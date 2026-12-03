@@ -366,6 +366,85 @@ function labelForOption(el) {
   return textOf(el.closest?.("label") || el) || questionFor(el) || clean(el.value);
 }
 
+// ---- A group's choices with no <label> of their own (spec 052) -------------
+// "<p>Question?</p><input type=radio> Yes <input type=radio> No": each choice's
+// words sit beside it. Taking "the text above" (questionFor) handed the No
+// button the word "Yes" (SuccessFactors answered eligibility "No"). A choice
+// is named by the words right after it (the usual way) or right before it —
+// and when that can't be told, by nothing: a blank is never a wrong answer.
+
+const INLINE = /^(SPAN|B|I|EM|STRONG|SMALL|FONT|U|ABBR|SUP|SUB|MARK|A|LABEL)$/;
+
+/** A choice's own name: a <label> around it or for it, its aria name. */
+function ownChoiceLabel(el) {
+  const wrap = el.closest?.("label");
+  const wrapped = wrap && textOf(wrap);
+  if (wrapped) return wrapped;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  if (el.id) {
+    const label = root.querySelector?.(`label[for="${esc(el.id)}"]`);
+    const t = label && textOf(label);
+    if (t) return t;
+  }
+  const lb = el.getAttribute?.("aria-labelledby");
+  const named = lb ? byIds(root, lb, el) : "";
+  return named || clean(el.getAttribute?.("aria-label"));
+}
+
+/**
+ * The words beside `node` on one side (`dir` 1: after, -1: before), up to the
+ * next control. `inline`: only words on the same line (text, inline tags) —
+ * a block (a paragraph holding the question) ends it.
+ */
+function besideWords(node, dir, inline) {
+  let out = "";
+  for (let n = dir > 0 ? node.nextSibling : node.previousSibling; n; n = dir > 0 ? n.nextSibling : n.previousSibling) {
+    if (n.nodeType === 1) {
+      if (n.matches?.(CONTROL) || n.querySelector?.(CONTROL)) break;
+      if (n.tagName === "BR" || ((inline || clean(out)) && !INLINE.test(n.tagName))) {
+        if (clean(out) || inline) break;
+        continue;
+      }
+    }
+    const t = n.nodeType === 3 ? n.nodeValue : n.nodeType === 1 ? textOf(n) : "";
+    out = dir > 0 ? `${out} ${t}` : `${t} ${out}`;
+  }
+  return clean(out);
+}
+
+/** besideWords from the choice, or from a wrapper that holds only it (two levels up at most). */
+function besideChoice(el, dir, inline) {
+  let node = el;
+  for (let hop = 0; node && hop < 3; hop++) {
+    const t = besideWords(node, dir, inline);
+    if (t) return t.length <= 120 ? t : "";
+    const up = node.parentElement;
+    if (!up || up.querySelectorAll(CONTROL).length !== 1) return "";
+    node = up;
+  }
+  return "";
+}
+
+/**
+ * Every choice's label in a group of radios or checkboxes: its own label, else
+ * the words beside it — after each one, or before each one, never a mix, and
+ * none at all when the page doesn't make it plain.
+ */
+export function groupChoiceLabels(members) {
+  const own = members.map(ownChoiceLabel);
+  if (own.every(Boolean)) return own;
+  const last = members.length - 1;
+  // The words at the ends count only on the same line: the question above the
+  // first choice is never its label, nor the next question after the last.
+  const after = members.map((m, i) => besideChoice(m, 1, i === last));
+  const before = members.map((m, i) => besideChoice(m, -1, i === 0));
+  const full = (side) => members.every((_, i) => own[i] || side[i]);
+  const pick = full(after) && !full(before) ? after : full(before) && !full(after) ? before : null;
+  // A value that is a word ("Yes"), never a code ("1", "on").
+  const word = (el) => (/^[\p{L}][\p{L} '-]{1,40}$/u.test(String(el.value || "").trim()) && !/^(on|off)$/i.test(el.value.trim()) ? clean(el.value) : "");
+  return members.map((m, i) => own[i] || (pick ? pick[i] : "") || word(m));
+}
+
 /**
  * @typedef {object} Field
  * @property {string} id
@@ -546,7 +625,10 @@ export function collectFields(root, opts = {}) {
         });
         continue;
       }
-      if (!visible(el) || el.readOnly || inStandInList(el)) continue;
+      // A read-only box that opens a list (SuccessFactors' drawn dropdowns,
+      // spec 052) is a dropdown, picked by clicking; any other read-only box is no field.
+      const listBox = el.readOnly && (el.getAttribute("role") === "combobox" || el.getAttribute("aria-haspopup") === "listbox");
+      if (!visible(el) || (el.readOnly && !listBox) || inStandInList(el)) continue;
       // Workday's search prompt (a multiselect: "How Did You Hear About
       // Us?", spec 036): what counts is the pills it adds, never the text
       // typed in its search box (Workday clears that on blur).
@@ -555,7 +637,7 @@ export function collectFields(root, opts = {}) {
         add({ id: fieldId(el), kind: "chips", single: true, el, mark: el.closest(PROMPT_BOX) || comboBox(el), question: q, hints: hintsOf(el) });
         continue;
       }
-      const combo = el.getAttribute("role") === "combobox" || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
+      const combo = listBox || el.getAttribute("role") === "combobox" || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
       const kind = combo ? "combobox" : type === "date" ? "date" : type === "month" ? "month" : "text";
       add({ id: fieldId(el), kind, el, mark: kind === "combobox" ? comboBox(el) : el, question: questionFor(el), hints: hintsOf(el) });
       continue;
@@ -601,8 +683,10 @@ export function collectFields(root, opts = {}) {
   }
 
   for (const { type, members } of groups.values()) {
-    const options = members.map((el) => ({ el, label: labelForOption(el), value: el.value }));
-    if (type === "checkbox" && members.length === 1) {
+    const lone = type === "checkbox" && members.length === 1;
+    const labels = lone ? members.map(labelForOption) : groupChoiceLabels(members);
+    const options = members.map((el, i) => ({ el, label: labels[i], value: el.value }));
+    if (lone) {
       const el = members[0];
       // A box with no words of its own says only its value ("on"): its
       // group's or the nearest question's words, else none (0.55.1).

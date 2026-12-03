@@ -1,0 +1,17 @@
+{
+  "kind": "fill",
+  "site": "workday",
+  "step": 1,
+  "profile": "alex",
+  "_note": "Spec 052. The saved job pays $28-$38 an hour; Alex's saved pay is yearly. The relatives question was answered Yes on another site.",
+  "pay": { "min": 28, "max": 38, "period": "hourly" },
+  "answers": [{ "question_key": "do you have any relatives currently working at brightwater health or serving on its board of directors", "answer": "Yes" }],
+  "boxes": [
+    { "label": "Are you legally authorized to work in the United States", "expect": "Yes" },
+    { "label": "Will you now or in the future require sponsorship", "expect": "No" },
+    { "label": "Do you have any relatives currently working at", "expect": "leave", "note": "never guessed Yes" },
+    { "label": "Have you previously been employed by", "expect": "No", "note": "not in the job history" },
+    { "label": "Have you ever applied to", "expect": "leave" },
+    { "label": "What are your salary expectations", "expect": "leave", "note": "a yearly pay for an hourly job" }
+  ]
+}

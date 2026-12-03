@@ -8,7 +8,10 @@
 // clearly one way round, the question is left for the user — never a guess.
 
 /** Words that make it about sponsorship (a visa for work counts). */
-const SPONSOR = /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b/i;
+// "…without a visa", "a work permit" (spec 052): about a visa too, so an
+// eligibility question that says "without a visa" is never answered from the
+// work authorization alone.
+const SPONSOR = /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b|\bwithout\b[^?.,;]{0,25}\bvisa\b|\bwork permit\b/i;
 const AUTH_WORDS = /authori[sz]|legally|eligib|right to work|lawfully/i;
 
 // "…without sponsorship", "…not require sponsorship", "sponsorship not required".
@@ -23,6 +26,8 @@ const REVERSED = new RegExp(
     `|\\bsponsor\\w*[^?]{0,25}\\bnot (be )?(required|needed)`,
   "i",
 );
+// "Unable / not able / cannot … without": the reversal reversed.
+const UNABLE = /\b(unable|not able|cannot|can['’]?t|could not|couldn['’]?t|incapable)\b[^?]{0,60}\bwithout\b/i;
 // A direct ask: "Will you (now or in the future) require…", "Do you need…",
 // "Is sponsorship required…" — with no "not" before its verb.
 const DIRECT = /\b(will|do|does|would|is|are|did)\b(?:(?!\bnot\b|\bnever\b|n['’]t\b)[^?]){0,60}?\b(requir|need)\w*/i;
@@ -80,6 +85,9 @@ export function sponsorshipKey(question) {
   const direct = DIRECT.exec(s);
   // Reversed, unless a plain "do you require…" comes first ("Will you
   // require sponsorship, or not?" is still asked the straight way).
+  // "Are you UNABLE to work … without sponsorship?" turns it round again
+  // (spec 052 review): a Yes there means needing it — never guessed.
+  if (rev && UNABLE.test(s)) return null;
   if (rev && !(direct && direct.index + direct[0].length <= rev.index)) return "no_sponsorship_needed";
   if (direct || LABEL.test(s)) return "requires_sponsorship";
   // Only mentioned ("this role does not offer sponsorship"): not the question.

@@ -1,0 +1,13 @@
+{
+  "kind": "fill",
+  "site": "workday",
+  "step": 2,
+  "profile": "alex",
+  "_note": "Spec 052. Alex's sensitive answers are on (Decline to answer); the terms box is only ever ticked by the user.",
+  "boxes": [
+    { "label": "Gender", "expect": ["decline", "don't wish", "do not wish", "not declared", "prefer not"] },
+    { "label": "Ethnicity", "expect": ["decline", "don't wish", "do not wish", "not declared", "prefer not"] },
+    { "label": "Veteran Status", "expect": ["decline", "don't wish", "do not wish", "not declared", "prefer not"] },
+    { "label": "Yes, I have read and consent to the terms and conditions", "expect": "leave" }
+  ]
+}
