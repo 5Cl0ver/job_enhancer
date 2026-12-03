@@ -2,8 +2,11 @@
 # main becomes a GitHub Release with a ready-to-load zip that points at the
 # live app. The app's "Get Job Catcher" page links to
 #   https://github.com/5Cl0ver/job_enhancer/releases/download/job-catcher-v<version>/job-catcher.zip
-# The zip holds one folder, job-catcher/, so unzipping never scatters files
-# (spec 052).
+# The zip is FLAT: manifest.json, config.js, dist/ and icons/ sit at its root.
+# Unzipping it (Windows "Extract all" makes a folder named after the zip) gives
+# a folder with manifest.json directly inside, which is the folder Chrome's
+# Load unpacked wants. A job-catcher/ folder inside the zip (0.58.0) made
+# Windows users pick the outer folder and get "Manifest file is missing".
 #
 # Three jobs, least privilege:
 # - check:   read-only token; which version, and is it released already?
@@ -144,24 +147,25 @@ jobs:
           );
           EOF
 
-      - name: Zip (one job-catcher/ folder), check every file the manifest needs is inside, SHA-256
+      - name: Zip (flat, manifest.json at the root), check every file the manifest needs is inside, SHA-256
         id: zip
         run: |
           set -euo pipefail
-          mkdir -p ../out ../stage/job-catcher
-          cp -R manifest.json config.js icons dist ../stage/job-catcher/
-          (cd ../stage && zip -r -q ../out/job-catcher.zip job-catcher)
+          mkdir -p ../out
+          zip -r -q ../out/job-catcher.zip manifest.json config.js icons dist
           unzip -Z1 ../out/job-catcher.zip > ../zip-contents.txt
           node <<'EOF'
           const fs = require("fs");
           const entries = fs.readFileSync("../zip-contents.txt", "utf8").split(/\r?\n/).filter(Boolean);
-          const outside = entries.filter((f) => !f.startsWith("job-catcher/"));
-          if (outside.length) {
-            console.log(`::error::outside the job-catcher/ folder: ${outside.join(", ")}`);
+          // Flat: only these at the root, so manifest.json is right inside the unzipped folder.
+          const roots = new Set(["manifest.json", "config.js", "icons", "dist"]);
+          const stray = entries.filter((f) => !roots.has(f.split("/")[0]));
+          if (stray.length) {
+            console.log(`::error::not at the zip root as expected: ${stray.join(", ")}`);
             process.exit(1);
           }
-          // Paths inside the folder, as the manifest names them.
-          const have = new Set(entries.map((f) => f.slice("job-catcher/".length)).filter(Boolean));
+          // Paths as the manifest names them (folder entries end in /).
+          const have = new Set(entries.filter((f) => !f.endsWith("/")));
           const m = JSON.parse(fs.readFileSync("manifest.json", "utf8"));
           const need = new Set(["manifest.json", "config.js"]);
           if (m.background?.service_worker) need.add(m.background.service_worker);
@@ -242,7 +246,7 @@ jobs:
               published_at: new Date().toISOString(),
             }, null, 2) + "\n");
             require("fs").writeFileSync("out/release-notes.md",
-              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nDownload job-catcher.zip and unzip it: it makes a job-catcher folder. Keep that folder, then load it in chrome://extensions (Developer mode → Load unpacked). Updating: unzip in the same place so the new files replace the old ones (or copy the files from the new folder over your Job Catcher folder), then press Reload in Job Catcher or ↻ in chrome://extensions.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n`);
+              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nInstall: unzip it, then in chrome://extensions (Developer mode) press Load unpacked and pick the unzipped folder.\n\nUpdate: unzip the new one over your Job Catcher folder (replace files), then press Reload.\n\nManifest file is missing? Pick the folder that has manifest.json in it.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n`);
           '
           gh release create "$TAG" out/job-catcher.zip out/latest.json \
             --repo "$GITHUB_REPOSITORY" \

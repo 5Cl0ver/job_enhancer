@@ -12,25 +12,23 @@ import { RECENT_MS, downloadUrlFor, isOlder, olderCopy, outdatedJobCatcher, type
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  AddressArt,
-  ConnectArt,
-  DevModeArt,
-  LoadUnpackedArt,
-  PinArt,
-  UnzipArt,
-} from "@/components/jobcatcher/InstallArt";
+import { ConnectArt, LoadUnpackedArt, UnzipArt } from "@/components/jobcatcher/InstallArt";
 import { CopyButton, ShareJobCatcherCard } from "@/components/jobcatcher/ShareCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 
+// The zip is flat (manifest.json at its root), so the unzipped folder is the
+// one to load. Only the hint for the one error that can happen.
 const STEPS = [
-  { art: UnzipArt, text: "Unzip the download somewhere you'll keep it, for example Documents. It makes a job-catcher folder." },
-  { art: AddressArt, text: "In Chrome, go to chrome://extensions.", copy: "chrome://extensions" },
-  { art: DevModeArt, text: "Turn on Developer mode (top right)." },
-  { art: LoadUnpackedArt, text: "Press Load unpacked and choose the job-catcher folder." },
-  { art: PinArt, text: "Pin it: press the puzzle piece, then the pin next to Job Catcher." },
-  { art: ConnectArt, text: "Click Job Catcher, then Connect to Job Enhancer. Approve it here, and you're done." },
+  { art: UnzipArt, text: "Unzip it." },
+  {
+    art: LoadUnpackedArt,
+    text: "In chrome://extensions, turn on Developer mode, press Load unpacked and pick the unzipped folder.",
+    copy: "chrome://extensions",
+  },
+  { art: ConnectArt, text: "Click Job Catcher, then Connect to Job Enhancer." },
 ];
+const MANIFEST_HINT = "Manifest file is missing? Pick the folder that has manifest.json in it.";
+const UPDATE_STEP = "Unzip the new one over your Job Catcher folder (replace files), then press Reload.";
 
 /**
  * Get Job Catcher (spec 019): download, a picture-led install guide, the
@@ -115,11 +113,11 @@ export default function JobCatcherPage() {
       {!phone && (
         <Card>
           <CardHeader>
-            <CardTitle>Install in 6 steps</CardTitle>
-            <CardDescription>About 3 minutes. Nothing to type except one address.</CardDescription>
+            <CardTitle>Install in 3 steps</CardTitle>
+            <CardDescription>{MANIFEST_HINT}</CardDescription>
           </CardHeader>
           <CardContent>
-            <ol className="grid gap-4 sm:grid-cols-2">
+            <ol className="grid gap-4 sm:grid-cols-3">
               {STEPS.map((s, i) => (
                 <li key={i} className="flex flex-col gap-2 rounded-lg border p-3">
                   <s.art />
@@ -147,13 +145,7 @@ export default function JobCatcherPage() {
           </details>
           <div id="update">
             <p className="font-medium">Updating</p>
-            <p className="text-muted-foreground">
-              Download the new zip and unzip it. Copy everything in its job-catcher folder into
-              your Job Catcher folder, replacing the old files. Then press Reload on the update
-              row in Job Catcher (or ↻ on Job Catcher in chrome://extensions). You stay signed in.
-              Job Catcher checks for a new version when you open it and every few hours, and shows
-              NEW on its icon when one is out.
-            </p>
+            <p className="text-muted-foreground">{UPDATE_STEP}</p>
           </div>
           <div>
             <p className="font-medium">Works in</p>
@@ -230,7 +222,7 @@ function Connections({
 /**
  * Update ready (spec 052): the first thing on the page when a Job Catcher of
  * this account is behind. Job Catcher is loaded from a folder, so Chrome
- * can't update it: three steps, and that version's own zip.
+ * can't update it: two steps, and that version's own zip.
  */
 function UpdateSteps({ have, latest, href, phone }: { have: string; latest: string; href: string; phone: boolean }) {
   return (
@@ -246,8 +238,7 @@ function UpdateSteps({ have, latest, href, phone }: { have: string; latest: stri
       <CardContent className="flex flex-col gap-3 text-sm">
         <ol className="flex list-decimal flex-col gap-1.5 pl-5">
           <li>Download {latest}.</li>
-          <li>Unzip it. Copy everything in its job-catcher folder into your Job Catcher folder, replacing the old files.</li>
-          <li>Press Reload on the update row in Job Catcher (or ↻ on Job Catcher in chrome://extensions).</li>
+          <li>{UPDATE_STEP}</li>
         </ol>
         {!phone && (
           <Button asChild className="min-h-11 gap-2 self-start">
