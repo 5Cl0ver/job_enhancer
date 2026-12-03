@@ -169,8 +169,9 @@ export function extractJobFromPage() {
     const CITY_ST = /^[A-Z][A-Za-z.'-]+(?: [A-Z][A-Za-z.'-]+){0,2},\s*[A-Z]{2}$/;
     if (!listId) {
       for (const el of document.querySelectorAll("span")) {
+        // A whole span only ("Manager, IT" as the title is never the place).
         const t = clean(el.textContent);
-        if (CITY_ST.test(t)) {
+        if (CITY_ST.test(t) && t !== out.title && t !== out.company) {
           out.location = t;
           break;
         }

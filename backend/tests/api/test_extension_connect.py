@@ -411,7 +411,10 @@ async def test_latest_is_cached_and_survives_github_being_down(
     r = (await anon_client.get("/v1/extension/latest")).json()
     assert r["version"] == "0.35.0"
     assert r["notes"] == "Connect" and r["sha256"] == "ab" * 32
-    assert r["download_url"].endswith("/releases/latest/download/job-catcher.zip")
+    # Spec 052: the exact version's zip, never "latest" (another release can be it).
+    assert r["download_url"].endswith(
+        "/releases/download/job-catcher-v0.35.0/job-catcher.zip"
+    )
     seen = calls["n"]
     await anon_client.get("/v1/extension/latest")
     assert calls["n"] == seen  # cached

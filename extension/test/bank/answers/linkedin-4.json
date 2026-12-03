@@ -1,0 +1,12 @@
+{
+  "kind": "save",
+  "site": "linkedin",
+  "url": "https://www.linkedin.com/jobs/view/4200000072/",
+  "title": "Forward Deployed Engineer",
+  "company": "Northgate Analytics",
+  "location": "Brennick, Quexo, United States",
+  "location_exact": true,
+  "is_remote": true,
+  "description_has": ["Requirements"],
+  "description_ends": "This role is remote within the United States."
+}

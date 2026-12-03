@@ -31,12 +31,22 @@ describe("titleFromDocTitle", () => {
     expect(titleFromDocTitle("(3) Senior Platform Engineer | Initech, Inc. | LinkedIn")).toEqual({
       title: "Senior Platform Engineer",
       company: "Initech, Inc.",
+      location: "",
     });
   });
 
+  it("reads 'Title · Company · Place' tab titles, the place only when it is one (spec 052)", () => {
+    expect(titleFromDocTitle("Welder · Quillworks · Fernwick, QX | LinkedIn")).toEqual({
+      title: "Welder",
+      company: "Quillworks",
+      location: "Fernwick, QX",
+    });
+    expect(titleFromDocTitle("Welder | Quillworks | 2 days ago | LinkedIn").location).toBe("");
+  });
+
   it("returns empty for a non-job page so we never save garbage", () => {
-    expect(titleFromDocTitle("Feed | LinkedIn")).toEqual({ title: "", company: "" });
-    expect(titleFromDocTitle("(12) LinkedIn")).toEqual({ title: "", company: "" });
+    expect(titleFromDocTitle("Feed | LinkedIn")).toEqual({ title: "", company: "", location: "" });
+    expect(titleFromDocTitle("(12) LinkedIn")).toEqual({ title: "", company: "", location: "" });
   });
 });
 
@@ -233,5 +243,49 @@ describe("a search page's open job: its place and pane, whatever the markup", ()
     const doc = docFrom("linkedin-search.html");
     expect(extractJob(doc, SEARCH).is_remote).toBe(false);
     expect(inline(doc, SEARCH).is_remote).toBe(false);
+  });
+});
+
+// A job's own page (spec 052, three reports): the title's last words were run
+// into the place ("Support Services Fernwick, QX") because the whole top
+// card's text was searched. The place is now read piece by piece.
+describe("a job's own page: the place alone, never the title's tail", () => {
+  const VIEW = "https://www.linkedin.com/jobs/view/4200000099/";
+  function page(top) {
+    const w = new Window({ url: VIEW });
+    w.document.write(`<title>Desktop Specialist I - IT Support Services | Quillworks Clinic | LinkedIn</title>
+      <main><div class="_top">${top}</div>
+      <section><div><h2>About the job</h2></div><p>Fix laptops. Visit Fernwick, QX clinics.</p></section>
+      <section><h2>Similar jobs</h2><p>Help Desk, Tarnfield, QX</p></section></main>`);
+    return w.document;
+  }
+  const org = '<a href="https://www.linkedin.com/company/quillworks/">Quillworks Clinic</a>';
+
+  it("title, company and place side by side", () => {
+    const doc = page(`${org}<p class="_x"> Desktop Specialist I - IT Support Services </p><div><span>Fernwick, QX</span><span> · 3 days ago</span></div>`);
+    expect(extractJob(doc, VIEW)).toMatchObject({ title: "Desktop Specialist I - IT Support Services", location: "Fernwick, QX" });
+  });
+
+  it("one line 'Title · Company · Place'", () => {
+    const doc = page(`${org}<span>Desktop Specialist I - IT Support Services · Quillworks Clinic · Fernwick, QX (Hybrid) · 1 week ago</span>`);
+    expect(extractJob(doc, VIEW).location).toBe("Fernwick, QX");
+  });
+
+  for (const title of ["Manager, IT", "Engineer, ML Platform", "Sr. Associate"]) {
+    it(`a title like "${title}" next to the place is never read into it`, () => {
+      const doc = page(`${org}<p>${title}</p> <span>Fernwick, QX · 2 days ago</span>`);
+      doc.querySelector("title").textContent = `${title} | Quillworks Clinic | LinkedIn`;
+      expect(extractJob(doc, VIEW).location).toBe("Fernwick, QX");
+    });
+  }
+
+  it("a place written in full, and none at all", () => {
+    const full = page(`${org}<span>Fernwick, Quexo, United States (Remote)</span>`);
+    expect(extractJob(full, VIEW).location).toBe("Fernwick, Quexo, United States");
+    const metro = page(`${org}<span>Greater Fernwick Area · Reposted 1 day ago</span>`);
+    expect(extractJob(metro, VIEW).location).toBe("Greater Fernwick Area");
+    // Never from the description or the sidebar.
+    const none = page(`${org}<span>3 days ago</span>`);
+    expect(extractJob(none, VIEW).location).toBe("");
   });
 });

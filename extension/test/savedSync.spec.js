@@ -49,6 +49,7 @@ describe("the old poll is gone", () => {
       m[2].trim(),
     ]);
     expect(intervals).toEqual([
+      ["checkVersion", "CHECK_EVERY_MS"], // a newer Job Catcher, every 3 hours (spec 052)
       ["maybe", "MIN_INTERVAL_MS"],
       ["refreshTab", "3000"], // the tab beside the panel: no API call
     ]);
