@@ -141,7 +141,7 @@ describe("Get Job Catcher page", () => {
     );
   }
 
-  it("not installed yet: download and the six steps", async () => {
+  it("not installed yet: download and the three steps", async () => {
     api([]);
     wrap(<JobCatcherPage />);
     expect(await screen.findByText("Not installed yet")).toBeInTheDocument();
@@ -149,7 +149,10 @@ describe("Get Job Catcher page", () => {
       "href",
       RELEASE.download_url,
     );
-    expect(screen.getAllByRole("listitem")).toHaveLength(6);
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
+    // Flat zip (0.58.1): pick the unzipped folder; one hint for the one error.
+    expect(screen.getByText(/pick the unzipped folder/)).toBeInTheDocument();
+    expect(screen.getByText(/Manifest file is missing\? Pick the folder that has manifest.json in it/)).toBeInTheDocument();
     expect(await screen.findByText(/Latest version 0.35.0/)).toBeInTheDocument();
     expect(screen.getByText(RELEASE.sha256)).toBeInTheDocument();
   });
@@ -185,7 +188,7 @@ describe("Get Job Catcher page", () => {
     // Spec 052: the steps first on the page, with that version's zip.
     const ready = screen.getByTestId("jc-update-ready");
     expect(ready).toHaveTextContent("Update ready: 0.35.0");
-    expect(ready).toHaveTextContent("job-catcher folder");
+    expect(ready).toHaveTextContent("over your Job Catcher folder");
     expect(within(ready).getByRole("link", { name: "Download 0.35.0" })).toHaveAttribute("href", RELEASE.download_url);
     await userEvent.click(screen.getByRole("button", { name: "Disconnect Chrome 142" }));
     expect(del).toHaveBeenCalledWith("/v1/extension/tokens/t1");
@@ -198,7 +201,7 @@ describe("Get Job Catcher page", () => {
     expect(await screen.findByText(/runs in Chrome on a computer/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Download Job Catcher/ })).not.toBeInTheDocument();
-    expect(screen.queryByText("Install in 6 steps")).not.toBeInTheDocument();
+    expect(screen.queryByText("Install in 3 steps")).not.toBeInTheDocument();
   });
 
   it("compares versions as numbers", () => {

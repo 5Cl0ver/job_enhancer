@@ -80,27 +80,12 @@ export function UpdateCard({ version, latest }: { version: string; latest: strin
       {how && (
         <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-xs" data-testid="update-steps">
           <li>Press Download {latest}.</li>
-          <li>
-            Unzip it. It makes a <span className="font-medium">job-catcher</span> folder: copy everything inside it
-            into your Job Catcher folder, replacing the old files.
-          </li>
           <li className="flex flex-col items-start gap-1">
-            <span>Then press Reload. Job Catcher closes and opens again as {latest}.</span>
+            <span>Unzip the new one over your Job Catcher folder (replace files), then press Reload.</span>
             <Button size="sm" variant="outline" onClick={() => send({ type: "reloadJobCatcher" })}>
               <RotateCw />
               Reload Job Catcher
             </Button>
-            <span className="text-muted-foreground">
-              Or press ↻ on Job Catcher in{" "}
-              <button
-                type="button"
-                className="cursor-pointer font-medium text-primary underline underline-offset-2"
-                onClick={link("chrome://extensions")}
-              >
-                chrome://extensions
-              </button>
-              .
-            </span>
           </li>
         </ol>
       )}

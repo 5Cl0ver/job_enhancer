@@ -161,7 +161,7 @@ test("an older Job Catcher shows the update card (Download, How) and NEW on its 
   await expect.poll(() => ext.worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("NEW");
   await card.getByRole("button", { name: "How to update" }).click();
   const steps = card.getByTestId("update-steps");
-  await expect(steps).toContainText("makes a job-catcher folder");
+  await expect(steps).toContainText("over your Job Catcher folder");
   await expect(steps.getByRole("button", { name: "Reload Job Catcher" })).toBeVisible();
   // (Never the real download in a test.) That exact version's zip, spec 052.
   await ext.context.route("https://github.com/**", (r) => r.fulfill({ status: 200, contentType: "text/plain", body: "zip" }));
