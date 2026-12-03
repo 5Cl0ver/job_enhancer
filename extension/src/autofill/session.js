@@ -3,7 +3,7 @@
 // Nothing is ever submitted, nothing the user typed is overwritten, and
 // self-identification, agreements and essays are never touched.
 import { answerKey, isCompanySpecific, normalizeQuestion, yesNo } from "./classify/answers.js";
-import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
+import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
 import { matchTaught } from "./fingerprint.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
@@ -54,8 +54,19 @@ export function reformatOf(key, now, want) {
   if (loose(n) === loose(w)) return true;
   if (!ADDRESS_KEYS.has(key)) return false;
   const bare = (s) => loose(String(s).replace(UNIT_WORDS, " "));
-  // "4" for "Unit 4"; "123 main st" for "123 Main St, Unit 4".
-  return bare(n) === bare(w) || (loose(n).length >= 6 && loose(w).startsWith(loose(n)) && /\d/.test(n));
+  // "4" for "Unit 4"; "123 main st" for "123 Main St, Unit 4" — only a unit
+  // cut off the end, never "Suite 30" for "Suite 300" or a street's last word.
+  const { street, unit } = addressParts(w, "");
+  return bare(n) === bare(w) || (!!unit && loose(n) === loose(street));
+}
+
+// Workday's legal name boxes ("name--legalName--firstName"): where a go-by
+// name is surely the site's misreading of the résumé (spec 052 review).
+const LEGAL_ID = /legal[\s_-]*name/i;
+
+/** A box the page itself names as the legal name's. */
+export function legalNameBox(field) {
+  return LEGAL_ID.test([field.hints?.id, field.hints?.name].filter(Boolean).join(" "));
 }
 
 /** Is this the profile's preferred (go-by) name, and not its legal first name? */
@@ -698,11 +709,13 @@ export function createSession(deps) {
             // résumé ("123 main st", "4" for "Unit 4", spec 052): the
             // profile's own words go in, on a press only (Undo puts it back).
             // (A step filled by itself changes no filled box: "check this".)
-            // A legal first-name box holding the preferred name (Workday read
-            // the résumé's go-by name into it): the legal name goes in.
+            // A box the page names as the legal first name (Workday's
+            // legalName) holding the go-by name (its reading of the résumé):
+            // the legal name goes in. Anywhere else a go-by name may be the
+            // user's own choice: "check this", the legal name one tap away.
             const exact =
               d.source === "profile" && field.kind === "text" && RETYPE_KEYS.has(d.key)
-                ? d.values.find((v) => reformatOf(d.key, now, v)) || (d.key === "first_name" && goByName(now, fieldCopy) ? d.values[0] : null)
+                ? d.values.find((v) => reformatOf(d.key, now, v)) || (d.key === "first_name" && legalNameBox(field) && goByName(now, fieldCopy) ? d.values[0] : null)
                 : null;
             if (exact && auto) differsFrom(field, now, [exact]);
             else if (exact) {

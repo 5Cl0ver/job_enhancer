@@ -99,6 +99,11 @@ describe("the street as the user wrote it", () => {
     expect(reformatOf("address_line1", "125 Main St", "123 Main St")).toBe(false);
     expect(reformatOf("address_line2", "7", "Unit 4")).toBe(false);
     expect(reformatOf("address_line2", "Apt 7", "Unit 4")).toBe(false);
+    // Only a unit cut off the end is a truncation (spec 052 review).
+    expect(reformatOf("address_line2", "Suite 30", "Suite 300")).toBe(false);
+    expect(reformatOf("address_line1", "100 Main Street", "100 Main Street North")).toBe(false);
+    expect(reformatOf("address_line1", "123 Main St Un", "123 Main St Unit 4")).toBe(false);
+    expect(reformatOf("address_line1", "123 main st", "123 Main St Apt. 2B")).toBe(true);
     // Names: case only, never dropped words.
     expect(reformatOf("first_name", "marisol", "Marisol")).toBe(true);
     expect(reformatOf("first_name", "Mari", "Marisol")).toBe(false);
@@ -159,6 +164,20 @@ describe("legal and preferred names", () => {
     expect(val(doc, "name--legalName--firstName")).toBe("Marisol");
     expect(goByName("wren", copy())).toBe(true);
     expect(goByName("Wren", copy({ ...PROFILE, preferred_name: "" }))).toBe(false);
+  });
+
+  it("elsewhere a go-by name in a First Name box may be the user's choice: 'check this', never written over", async () => {
+    // A Greenhouse-style form (no legalName id), the user's go-by name there from a resumed draft.
+    const doc = parse(`<form><label for="first_name">First Name</label><input id="first_name" name="first_name" value="Wren">
+      <label for="last_name">Last Name</label><input id="last_name" name="last_name"></form>`);
+    const s = session(doc);
+    await s.fillKnown(copy());
+    expect(val(doc, "first_name")).toBe("Wren");
+    expect(s.report().check).toEqual([expect.objectContaining({ value: "Wren", want: "Marisol" })]);
+    expect(s.report().already).toEqual([]);
+    // One tap puts the legal name in.
+    expect((await s.useWanted(s.report().check[0].id)).ok).toBe(true);
+    expect(val(doc, "first_name")).toBe("Marisol");
   });
 
   it("another first name there is 'check this', never written over", async () => {
