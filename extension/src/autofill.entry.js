@@ -661,7 +661,7 @@ try {
           return { ok: r.ok, saved: r.saved || [] };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
-        if (msg.action === "undo") return { undone: await session.undo(msg.id || null) };
+        if (msg.action === "undo") return await session.undoDetail(msg.id || null);
         if (msg.action === "show") return { ok: session.show(msg.id) };
         if (msg.action === "typed") return { answers: session.rememberable(lastCopy?.answers || []) };
         if (msg.action === "use") return { ok: (await session.useSuggestion(msg.id)).ok };

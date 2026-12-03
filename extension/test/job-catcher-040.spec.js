@@ -228,7 +228,7 @@ describe("Dayforce's Candidate Info (e0611725)", () => {
     const copy = (linkedin, answers = []) => ({ values: profileValues({ ...PROFILE, linkedin_url: linkedin }, EMAIL), answers });
     expect(resolve(field, copy(null, [{ question_key: "@linkedin_url", answer: "LinkedIn" }]))).toMatchObject({ skip: "no_data" });
     expect(resolve(field, copy("Job board"))).toMatchObject({ skip: "no_data" });
-    expect(resolve(field, copy("linkedin.com/in/sam-rivera-example"))).toMatchObject({ values: ["linkedin.com/in/sam-rivera-example"] });
+    expect(resolve(field, copy("linkedin.com/in/sam-rivera-example"))).toMatchObject({ values: ["https://www.linkedin.com/in/sam-rivera-example"] }); // written as LinkedIn writes it (spec 052)
   });
 
   it("a past job's Country comes from its location; Reason For Leaving is left", () => {

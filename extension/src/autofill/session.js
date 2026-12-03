@@ -35,6 +35,45 @@ function agrees(field, now, value) {
   }
   return same(now, value);
 }
+// The user's own name and address: a site's re-written copy of them (its
+// résumé reading lower-cased the street, dropped "Unit") is put right (spec 052).
+const RETYPE_KEYS = new Set(["first_name", "last_name", "middle_name", "preferred_name", "preferred_last_name", "address_line1", "address_line2", "city"]);
+const ADDRESS_KEYS = new Set(["address_line1", "address_line2"]);
+const UNIT_WORDS = /\b(unit|apt|apartment|suite|ste|bldg|building|floor|fl|room|rm|lot|space)\b/gi;
+
+/**
+ * Is what a box holds the profile's value re-written by the site — the same
+ * words in another case or punctuation, or (an address) without its unit
+ * word or the unit itself — and not the value exactly? Then the profile's
+ * own words go in. Anything else there is not a re-write.
+ */
+export function reformatOf(key, now, want) {
+  const n = String(now ?? "").trim();
+  const w = String(want ?? "").trim();
+  if (!n || !w || n === w) return false;
+  if (loose(n) === loose(w)) return true;
+  if (!ADDRESS_KEYS.has(key)) return false;
+  const bare = (s) => loose(String(s).replace(UNIT_WORDS, " "));
+  // "4" for "Unit 4"; "123 main st" for "123 Main St, Unit 4".
+  return bare(n) === bare(w) || (loose(n).length >= 6 && loose(w).startsWith(loose(n)) && /\d/.test(n));
+}
+
+/** Is this the profile's preferred (go-by) name, and not its legal first name? */
+export function goByName(now, copy) {
+  const v = copy.values || {};
+  if (v.fallback?.has?.("preferred_name")) return false;
+  const go = loose(v.preferred_name?.[0]);
+  return !!go && go !== loose(v.first_name?.[0]) && loose(now) === go;
+}
+
+/** The profile's own answer for a key (never a stand-in), for a typed box; else null. */
+function profileSays(field, key, copy) {
+  if (field.kind !== "text" && field.kind !== "textarea") return null;
+  if (COMPUTED_KEYS.has(key) || copy.values?.fallback?.has?.(key)) return null;
+  const values = copy.values?.[key] || [];
+  return values.length ? values : null;
+}
+
 import { asWriter, canRestore, fileListed, fire, hasValue, peekOptions, readField, restore, same, snapshot, writeField } from "./widgets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -586,7 +625,9 @@ export function createSession(deps) {
     const site = siteKey(doc.location?.href || "");
     // (Boxes taught before 0.34 on Paycom/ADP are keyed by the host alone.)
     const host = doc.location?.hostname || "";
-    copy = { ...copy, site, host }; // this site's own answers first (spec 018)
+    // An Address Line 2 box here takes the unit; without one it stays on the street line (spec 052).
+    const line2Box = list.some((f) => f.kind === "text" && profileKeyFor(f) === "address_line2");
+    copy = { ...copy, site, host, line2Box }; // this site's own answers first (spec 018)
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.
@@ -647,8 +688,28 @@ export function createSession(deps) {
         if (!mine && !part && !taught.has(field.id) && !userEdited(field.el)) {
           const d = resolve(field, fieldCopy);
           const now = readField(field);
+          // What the profile says for this box, when the decision came from a
+          // remembered answer (a site's old "100,000" saved as this company's
+          // salary, spec 052): a box that disagrees with the profile is "check
+          // this", never counted as done.
+          const mineNow = !d.skip && d.source === "learned" && d.key ? profileSays(field, d.key, fieldCopy) : null;
           if (!d.skip && (!signup || SIGNUP_KEYS.has(d.key))) {
-            if (d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
+            // The user's own name or address as the site re-wrote it from the
+            // résumé ("123 main st", "4" for "Unit 4", spec 052): the
+            // profile's own words go in, on a press only (Undo puts it back).
+            // (A step filled by itself changes no filled box: "check this".)
+            // A legal first-name box holding the preferred name (Workday read
+            // the résumé's go-by name into it): the legal name goes in.
+            const exact =
+              d.source === "profile" && field.kind === "text" && RETYPE_KEYS.has(d.key)
+                ? d.values.find((v) => reformatOf(d.key, now, v)) || (d.key === "first_name" && goByName(now, fieldCopy) ? d.values[0] : null)
+                : null;
+            if (exact && auto) differsFrom(field, now, [exact]);
+            else if (exact) {
+              const res = await fillOne(field, [exact], d.source);
+              if (res.ok) filled.get(field.id).entry.corrected = true;
+            } else if (mineNow && !mineNow.some((v) => agrees(field, now, v))) differsFrom(field, now, mineNow);
+            else if (d.values.some((v) => agrees(field, now, v))) alreadyFilled(field, now);
             // (A place the page holds that isn't the profile's — the site's
             // reading of an old résumé, or what the user typed before — is
             // "check this" too, with the profile's place one tap away: never
@@ -1133,6 +1194,11 @@ export function createSession(deps) {
       const value = readField(field).trim();
       if (!value || value.length > 200) continue;
       if (ours && same(value, ours.entry.value)) continue; // ours, untouched
+      // A different value the user didn't type: the site's own re-write of
+      // the profile's (an address box's "Southwest Main Street", spec 052) — never
+      // offered over the profile.
+      // (Typed boxes only: a choice the user changes is a choice.)
+      if (field.kind === "text" && (ours || (known[key] || []).length) && !userEdited(field.el)) continue;
       const yn = flip ? { yes: "No", no: "Yes" }[yesNo(value)] : null;
       if (flip && !yn) continue;
       const shown = flip ? yn : value;
@@ -1214,12 +1280,27 @@ export function createSession(deps) {
     return answers;
   }
 
-  async function undo(id) {
+  /**
+   * Put boxes back as they were. `failed`: the labels of the boxes it
+   * couldn't put back (a choice that had none before, a list with no
+   * "Select One"), so the panel says so — never a silent no (spec 052).
+   */
+  async function undoDetail(id) {
+    const failed = [];
+    const undone = await undo(id, failed);
+    return { undone, failed };
+  }
+
+  async function undo(id, failed = []) {
     const ids = id ? [id] : [...filled.keys()];
     let undone = 0;
     for (const k of ids) {
       const x = filled.get(k);
-      if (!x || !x.entry.can_undo) continue;
+      if (!x) continue;
+      if (!x.entry.can_undo) {
+        failed.push(x.entry.label);
+        continue;
+      }
       // Changed on the page since? That's the user's now: leave it.
       // (Exactly, or the same digits: "Rich" is not "Richmond".)
       const now = readField(x.field).trim();
@@ -1242,7 +1323,7 @@ export function createSession(deps) {
         undone++;
         // An undone file may go in again on the next press (spec 037).
         if (x.field.kind === "file") forgetFile(x.field);
-      }
+      } else failed.push(x.entry.label);
     }
     return undone;
   }
@@ -1410,6 +1491,7 @@ export function createSession(deps) {
     report,
     fix,
     undo,
+    undoDetail,
     show,
     typedAnswers,
     rememberable,

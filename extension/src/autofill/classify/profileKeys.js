@@ -307,8 +307,12 @@ function profileKeyOf(field) {
 // one. Only the box's OWN group counts (scan.js groupTitle), and only a
 // preferred NAME — never "Preferred Qualifications" or "Preferred contact".
 const PREFERRED_BLOCK = /preferred\s*name|nick\s*name|name you (go|prefer)|\bgo(es)? by\b/i;
+// Workday's own ids for the preferred name's boxes ("name--preferredName--firstName",
+// spec 052): the preferred name's even when no heading over them says so.
+const PREFERRED_ID = /preferred[\s_-]*name/i;
 function inPreferredBlock(field, key) {
-  if (!PREFERRED_BLOCK.test(field.hints?.group || "")) return key;
+  const ids = [field.hints?.id, field.hints?.name].filter(Boolean).join(" ");
+  if (!PREFERRED_BLOCK.test(field.hints?.group || "") && !PREFERRED_ID.test(ids)) return key;
   if (key === "first_name" || key === "full_name") return "preferred_name";
   if (key === "last_name") return "preferred_last_name";
   return key;
@@ -481,6 +485,42 @@ function fallbackKeys(p) {
   return soft;
 }
 
+// A unit at the end of a street line: "Unit 4", "Apt. 2B", "Suite 300",
+// "Ste 5", "#12" (spec 052). Its word is kept as the user wrote it.
+// The unit itself has a digit ("4", "2B", "300") or is one letter ("Bldg C").
+const UNIT_AT_END = /[\s,]+((?:unit|apt\.?|apartment|suite|ste\.?|bldg\.?|building|floor|fl\.?|room|rm\.?|lot|space)\s*#?\s*(?:[\w-]*\d[\w-]*|[a-z])|#\s*[\w-]+)\s*$/i;
+
+/**
+ * The profile's address as each kind of box takes it (spec 052): the street
+ * line exactly as written (`full`, with line 2 after it, for a page with no
+ * line 2 box); the street without its unit (`street`, for a page that has
+ * one); the unit on its own (`unit`: line 2, else a unit ending line 1).
+ * Never re-cased, never a unit word dropped.
+ * @returns {{street: string, unit: string, full: string}}
+ */
+export function addressParts(line1, line2) {
+  const l1 = String(line1 ?? "").trim().replace(/\s+/g, " ");
+  const l2 = String(line2 ?? "").trim().replace(/\s+/g, " ");
+  if (l2) return { street: l1, unit: l2, full: l1 ? `${l1}, ${l2}` : "" };
+  const m = UNIT_AT_END.exec(l1);
+  const street = m ? l1.slice(0, m.index).replace(/[\s,]+$/, "") : l1;
+  if (!m || !street) return { street: l1, unit: "", full: l1 };
+  return { street, unit: m[1].trim(), full: l1 };
+}
+
+/**
+ * A LinkedIn profile link the way LinkedIn writes it (spec 052: a site
+ * refused "linkedin.com/in/…"): https://www.linkedin.com/in/<name>. Anything
+ * that isn't a LinkedIn link is left as it is.
+ */
+export function linkedinUrl(raw) {
+  const s = String(raw ?? "").trim();
+  const m = /^(?:https?:\/\/)?(?:[a-z]{2,3}\.|www\.)?linkedin\.com(\/[^?#\s]*)?([?#]\S*)?$/i.exec(s);
+  if (!m) return s;
+  const path = (m[1] || "").replace(/\/+$/, "");
+  return `https://www.linkedin.com${path}`;
+}
+
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 /** A start date as boxes take it: "12/15/2026" (and the ISO date), its parts. */
@@ -508,6 +548,7 @@ export function profileValues(profile, email, today = new Date(), history = null
   // The application email (spec 044): the profile's, else the account's.
   const mail = String(p.email || "").trim() || email;
   const start = startDate(p.start_date);
+  const addr = addressParts(p.address_line1, p.address_line2);
   const sensitive = {};
   for (const kind of SENSITIVE_KINDS) {
     const s = p.sensitive_answers?.[kind];
@@ -541,8 +582,13 @@ export function profileValues(profile, email, today = new Date(), history = null
     salary_period: list(...(p.desired_salary ? ["Yearly", "Year", "Yr.", "Annually", "Annual", "Per year", "Salary"] : [])),
     ...sensitive,
     contact_method: list(email ? "Email" : null, email ? "E-mail" : null),
+    // The street line exactly as the profile has it (spec 052); on a page
+    // resolve.js picks `address_street` (it has a line 2 box, which takes
+    // the unit) or `address_full` (it has none: the unit stays on this line).
     address_line1: list(p.address_line1),
-    address_line2: list(p.address_line2),
+    address_line2: list(addr.unit),
+    address_street: list(addr.street),
+    address_full: list(addr.full),
     // The profile has two address lines: a third stays empty.
     address_line3: [],
     city: list(city),
@@ -554,7 +600,7 @@ export function profileValues(profile, email, today = new Date(), history = null
       [city, stateFull].filter(Boolean).join(", "),
       city,
     ),
-    linkedin_url: list(p.linkedin_url).filter((v) => fitsKey("linkedin_url", v)),
+    linkedin_url: list(linkedinUrl(p.linkedin_url)).filter((v) => fitsKey("linkedin_url", v)),
     github_url: list(p.github_url).filter((v) => fitsKey("github_url", v)),
     portfolio_url: list(p.portfolio_url).filter((v) => fitsKey("portfolio_url", v)),
     authorized_to_work: list(yn(p.authorized_to_work)),

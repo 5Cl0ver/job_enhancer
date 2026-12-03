@@ -1348,7 +1348,10 @@ export function snapshot(field) {
 /** Can Undo put this field back exactly? (A radio can't be un-chosen in a
  *  way a framework notices; only a previous choice can be re-chosen.) */
 export function canRestore(field, snap) {
-  if (field.kind === "combobox") return !snap.shown || !!clearControl(field);
+  // A list that showed a choice is chosen back; an empty one needs its clear
+  // button, or a list of its own whose "Select One" can be chosen again
+  // (Workday's, spec 052: Undo said nothing and left "Yes").
+  if (field.kind === "combobox") return !!snap.shown || !!clearControl(field) || field.el?.tagName !== "INPUT";
   if (field.kind === "buttons") return snap.pressed.some(Boolean);
   if (field.kind === "radio") return snap.checked.some(Boolean);
   return true;
@@ -1357,6 +1360,30 @@ export function canRestore(field, snap) {
 function clearControl(field) {
   const box = comboBox(field.el);
   return box.querySelector?.('[aria-label*="clear" i], [aria-label*="remove" i], [class*="clear-indicator"], [class*="ClearIndicator"]');
+}
+
+/**
+ * Open a list and choose its no-choice row ("Select One"), the way it was
+ * before Job Catcher chose (spec 052). True only when the box then shows
+ * no choice; otherwise the list is closed and nothing else is picked.
+ */
+async function chooseNoChoice(field) {
+  const doc = field.el.ownerDocument;
+  await closeOpenLists(doc);
+  openCombo(field);
+  let row = null;
+  for (let t = 0; t < 15 && !row; t++) {
+    await sleep(100);
+    row = [...doc.querySelectorAll('[role="option"], [data-automation-id="promptOption"]')].find((o) => shown(o) && isPlaceholderOption(textOf(o)));
+  }
+  if (!row) {
+    await closeOpenLists(doc);
+    return false;
+  }
+  pointerClick(row.querySelector('[data-automation-id="promptLeafNode"]') || row.querySelector('[data-automation-id="promptOption"]') || row);
+  await sleep(80);
+  await closeOpenLists(doc);
+  return !readField(field).trim();
 }
 
 export function restore(field, snap) {
@@ -1370,7 +1397,7 @@ async function restoreNow(field, snap) {
       const i = snap.checked.findIndex(Boolean);
       if (i < 0) return false;
       clickChoice(field.options[i].el);
-      return true;
+      return !!field.options[i].el.checked;
     }
     case "checkbox_list":
     case "checkbox": {
@@ -1386,9 +1413,14 @@ async function restoreNow(field, snap) {
       return true;
     }
     case "select": {
+      // As a choice is made (React keeps its own copy of the value), then read back.
+      const value = el.options[snap.index]?.value ?? "";
+      const setter = nativeSetter(el);
+      if (setter) setter.call(el, value);
       el.selectedIndex = snap.index;
+      fire(el, "Event", "input");
       fire(el, "Event", "change");
-      return true;
+      return el.selectedIndex === snap.index;
     }
     case "file": {
       if (!win(field.el).DataTransfer) return false;
@@ -1401,9 +1433,14 @@ async function restoreNow(field, snap) {
     case "combobox": {
       if (!snap.shown) {
         const clear = clearControl(field);
-        if (!clear) return false;
-        pointerClick(clear);
-        return true;
+        if (clear) {
+          pointerClick(clear);
+          return true;
+        }
+        if (field.el.tagName === "INPUT") return false;
+        // A list of its own (Workday's "Select One"): its no-choice row is
+        // chosen again. Put back only when the box then shows no choice.
+        return chooseNoChoice(field);
       }
       return (await writeCombo(field, [snap.shown], { wait: 1500 })).ok;
     }
