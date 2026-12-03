@@ -151,6 +151,8 @@ export function upFor(pathname: string): string | undefined {
 }
 
 export async function signOut() {
-  await signOutOnPurpose();
-  window.location.href = "/login";
+  const told = await signOutOnPurpose();
+  // Signed out on this device either way; the sign-in page says so when the
+  // server couldn't be reached (other devices may still be signed in).
+  window.location.href = told ? "/login" : "/login?signout=offline";
 }

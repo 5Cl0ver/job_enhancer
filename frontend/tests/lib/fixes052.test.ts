@@ -10,7 +10,9 @@ import { localDay, serverDate, serverTime } from "@/lib/dates";
 import { groupLetters, RECENT_LETTERS } from "@/lib/jobFiles";
 import { saysHybrid, showsRemote } from "@/lib/workplace";
 import {
+  SIGNED_OUT_KEY,
   freshToken,
+  markSignedIn,
   recoverSession,
   resetSessionState,
   signOutOnPurpose,
@@ -139,6 +141,47 @@ describe("staying signed in", () => {
     expect(await recoverSession(client)).toBeNull();
     expect(await freshToken(client)).toBeNull();
     expect(auth.refreshSession).not.toHaveBeenCalled();
+  });
+
+  it("never puts back a session another tab signed out of, even if the server wasn't told", async () => {
+    // This tab saw a working session; the other tab pressed Sign out while
+    // offline (the server still knows the session) and reloaded.
+    listener("SIGNED_IN", fresh);
+    localStorage.setItem(SIGNED_OUT_KEY, "1");
+    window.dispatchEvent(new StorageEvent("storage", { key: SIGNED_OUT_KEY, newValue: "1" }));
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    auth.setSession.mockResolvedValue({ data: { session: fresh }, error: null });
+    expect(await recoverSession(client)).toBeNull();
+    expect(await freshToken(client)).toBeNull();
+    expect(auth.setSession).not.toHaveBeenCalled();
+    expect(auth.refreshSession).not.toHaveBeenCalled();
+    // A later sign-in clears the mark; the old session was forgotten, so even
+    // then it never comes back.
+    markSignedIn();
+    expect(await recoverSession(client)).toBeNull();
+    expect(auth.setSession).not.toHaveBeenCalled();
+  });
+
+  it("keeps the mark after this tab reloads, and recovers again after a real sign-in", async () => {
+    await signOutOnPurpose(client);
+    resetSessionState({ keepMark: true }); // this tab reloads
+    watchSession(client);
+    listener("TOKEN_REFRESHED", fresh); // a stray event: not remembered
+    auth.getSession.mockResolvedValue({ data: { session: null } });
+    expect(await recoverSession(client)).toBeNull();
+    // Signed in again: recovery works (no stuck answer from before).
+    markSignedIn(fresh as never);
+    auth.setSession.mockResolvedValue({ data: { session: fresh }, error: null });
+    expect(await recoverSession(client)).toBe(fresh);
+  });
+
+  it("tries Sign out again when the server can't be reached, and says so", async () => {
+    auth.signOut.mockResolvedValueOnce({ error: new Error("offline") }).mockResolvedValueOnce({ error: new Error("offline") });
+    expect(await signOutOnPurpose(client)).toBe(false);
+    expect(auth.signOut).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(SIGNED_OUT_KEY)).not.toBeNull();
+    auth.signOut.mockResolvedValue({ error: null });
+    expect(await signOutOnPurpose(client)).toBe(true);
   });
 
   it("refreshes once for every request that hit a 401 at the same time", async () => {
