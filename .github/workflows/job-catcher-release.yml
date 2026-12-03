@@ -242,7 +242,7 @@ jobs:
               published_at: new Date().toISOString(),
             }, null, 2) + "\n");
             require("fs").writeFileSync("out/release-notes.md",
-              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nDownload job-catcher.zip and unzip it: it makes a job-catcher folder. Keep that folder, then load it in chrome://extensions (Developer mode → Load unpacked). Updating: unzip in the same place so the new files replace the old ones (or copy the new folder's files over your Job Catcher folder), then press Reload in Job Catcher or ↻ in chrome://extensions.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n`);
+              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nDownload job-catcher.zip and unzip it: it makes a job-catcher folder. Keep that folder, then load it in chrome://extensions (Developer mode → Load unpacked). Updating: unzip in the same place so the new files replace the old ones (or copy the files from the new folder over your Job Catcher folder), then press Reload in Job Catcher or ↻ in chrome://extensions.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n`);
           '
           gh release create "$TAG" out/job-catcher.zip out/latest.json \
             --repo "$GITHUB_REPOSITORY" \
