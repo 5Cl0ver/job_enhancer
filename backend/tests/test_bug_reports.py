@@ -522,7 +522,10 @@ async def test_merge_and_split(admin_client, db_session):
 # The owner only
 # --------------------------------------------------------------------------- #
 
-RID, OTHER, EV = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+# Fixed ids so every pytest-xdist worker collects the same test names.
+RID = uuid.UUID("00000000-0000-4000-8000-000000000001")
+OTHER = uuid.UUID("00000000-0000-4000-8000-000000000002")
+EV = uuid.UUID("00000000-0000-4000-8000-000000000003")
 EVERY_ROUTE = [
     ("get", "/v1/admin/bugs", None),
     ("post", "/v1/admin/bugs", {"title": "x", "section": "app"}),
