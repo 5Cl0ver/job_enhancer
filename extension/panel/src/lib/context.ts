@@ -185,16 +185,56 @@ export function bestJobMatch(
   if (best) return best;
   // A Workday page whose tab title doesn't name the job (spec 052): its
   // address does (…/job/Portland-OR/Applications-Developer-II_JR-1001/apply).
-  // The saved job (from a board) with that very title, extras aside, at the
-  // company the address names is this page; two different ones never.
+  // The saved job (from a board) with that very title, extras aside, at a
+  // company the Workday SITE's name could be (never a place or another part
+  // of the address: "Boston" in /job/Boston/… is no company), in the place
+  // the address names when both say one, is this page; two different ones never.
   const wd = workdayAddress(page.url);
-  if (wd?.title) {
+  if (wd?.title && wd.tenant) {
     const want = titleCore(wd.title);
-    const same = fair.filter((j) => titleCore(j.title) === want && companyOnPage(page, j.company));
+    const same = fair.filter((j) => titleCore(j.title) === want && siteCouldBe(wd.tenant, j.company) && placeFits(j.location, wd.location));
     const postings = new Set(same.map((j) => `${companyCore(j.company)}|${norm(j.location)}`));
     if (same.length && postings.size === 1) return same[0];
   }
   return null;
+}
+
+// Words a company's name ends with that a Workday site's name leaves out
+// (the server's _NAME_TAIL).
+const NAME_TAIL = new Set(["corp", "corporation", "inc", "incorporated", "llc", "ltd", "limited", "co", "company", "labs", "group", "holdings", "technologies", "international", "usa", "us", "plc"]);
+
+/**
+ * Could a Workday site's name be this company's (spec 052, the server's
+ * site_could_be)? The company squashed ("acmecorp"), its initials ("jj" /
+ * "Juniper & Jasper"), its start then only words like Inc or Labs
+ * ("northwind" / "Northwind Labs"), or its whole first word of 4+ letters
+ * ("northwind" / "Northwind Traders"). Never a mere prefix ("nova" / "Novaline").
+ */
+export function siteCouldBe(siteName: string, company: string): boolean {
+  const site = (siteName || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  const words = (company || "")
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w && w !== "and");
+  if (site.length < 2 || !words.length) return false;
+  if (words.join("") === site) return true;
+  if (words.map((w) => w[0]).join("") === site && !words.some((w) => w.startsWith(site))) return true;
+  for (let n = 1; n < words.length; n++) {
+    if (words.slice(0, n).join("") === site && words.slice(n).every((w) => NAME_TAIL.has(w))) return true;
+  }
+  return site.length >= 4 && words[0] === site;
+}
+
+/** A saved job's place and the address's: unknown on either side fits; else the same city, or both remote. */
+export function placeFits(saved: string, address: string): boolean {
+  const known = (s: string) => !!norm(s) && !/^not specified$/i.test((s || "").trim());
+  if (!known(saved) || !known(address)) return true;
+  const remote = (s: string) => /\bremote\b/i.test(s);
+  if (remote(saved) && remote(address)) return true;
+  const city = (s: string) => norm(s.split(",")[0]);
+  const a = city(address);
+  const b = city(saved);
+  return !!a && !!b && (` ${norm(saved)} `.includes(` ${a} `) || ` ${norm(address)} `.includes(` ${b} `));
 }
 
 /** A title without its extras (spec 052): "(Hybrid)", "(JR-1001)", "- R12345". */

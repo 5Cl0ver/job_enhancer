@@ -22,7 +22,7 @@ import { capture } from "./background/pagePhoto.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
-import { pageId, siteKey } from "./autofill/hosts.js";
+import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { bestJobMatch } from "../panel/src/lib/context.ts";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
@@ -1458,18 +1458,58 @@ const submitKey = (tabId) => `je_submit:${tabId}`;
 const submitStateKey = (tabId) => `je_submit_state:${tabId}`;
 const TRACKED_MS = 15 * 60_000;
 
-/** The saved job a tab's application is for: the page's own, else the job an Apply press suggested there. */
+// The page after a Submit is read only when it's the very next one, on the
+// same site, this soon.
+const NEXT_PAGE_MS = 2 * 60_000;
+
+/** "jobs.example.co.uk" → "example.co.uk" (enough to tell a page's own frames from an ad's). */
+function regDomain(url) {
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  const parts = host.split(".");
+  const two = parts.slice(-2).join(".");
+  return parts.length > 2 && /^(co|com|org|net|gov|ac|edu)\.[a-z]{2}$/.test(two) ? parts.slice(-3).join(".") : two;
+}
+
+/** A message from the page itself, a frame of its own site, or an applicant system's frame (iCIMS) — never an ad's. */
+function fromPageFrame(sender) {
+  if (sender?.tab?.id == null) return false;
+  if (sender.frameId === 0 || sender.frameId == null) return true;
+  return regDomain(sender.url || "") === regDomain(sender.tab.url || "") || !!applicantHost(sender.url || "");
+}
+
+/**
+ * The saved job a tab's application surely is: the page's own when it's an
+ * applicant system's (as markApplied) or names the saved job's own posting;
+ * else the job an Apply press suggested there. Never a title-and-company
+ * guess on any other site.
+ */
 async function applyingJob(tab) {
   const own = await linkedJob(tab).catch(() => null);
-  if (own) return { id: own.id, via: "page" };
+  if (own) {
+    const here = postingKey(tab.url || "");
+    const same = (u) => !!here && !!u && postingKey(u)?.key === here.key;
+    if (applicantHost(tab.url || "") || same(own.url) || same(own.company_url)) return { id: own.id, via: "page" };
+  }
   const offered = await tabJobs.suggestion(tab).catch(() => null);
   return offered?.jobId ? { id: offered.jobId, via: "suggested" } : null;
 }
 
-async function noteSubmitPressed(tab) {
+async function noteSubmitPressed(tab, application) {
   if (tab?.id == null) return;
   const job = await applyingJob(tab);
-  await chrome.storage.session.set({ [submitKey(tab.id)]: { at: Date.now(), ...(job ? { jobId: job.id, via: job.via } : {}) } });
+  // An application, surely: the button or its form says so (a résumé box),
+  // an applicant system's page, an Apply press led here, or Job Catcher filled it.
+  const { [fillKey(tab.id)]: held } = await chrome.storage.session.get(fillKey(tab.id));
+  const filled = Object.keys(held?.frames || {}).length > 0;
+  const isApp = !!application || !!applicantHost(tab.url || "") || !!detectAts(tab.url || "") || job?.via === "suggested" || filled;
+  await chrome.storage.session.set({
+    [submitKey(tab.id)]: { at: Date.now(), url: tab.url || "", application: isApp, ...(job ? { jobId: job.id, via: job.via } : {}) },
+  });
   await chrome.storage.session.remove(submitStateKey(tab.id)).catch(() => {});
   chrome.runtime.sendMessage({ type: "sessionChanged", tabId: tab.id }).catch(() => {});
 }
@@ -1479,6 +1519,21 @@ async function freshSubmit(tabId) {
   return rec && Date.now() - rec.at < SUBMIT_FRESH_MS ? rec : null;
 }
 
+/**
+ * Is this page the very next one after a Submit in its tab? Same site,
+ * within NEXT_PAGE_MS; the first page to ask claims it, and only that page
+ * (its frames too) is read; any later page never.
+ */
+async function nextPageAfterSubmit(tab) {
+  if (tab?.id == null) return false;
+  const rec = await freshSubmit(tab.id);
+  if (!rec || Date.now() - rec.at > NEXT_PAGE_MS) return false;
+  if (regDomain(tab.url || "") !== regDomain(rec.url || "")) return false;
+  if (rec.next) return rec.next === tab.url;
+  await chrome.storage.session.set({ [submitKey(tab.id)]: { ...rec, next: tab.url } });
+  return true;
+}
+
 async function setSubmitState(tabId, state) {
   await chrome.storage.session.set({ [submitStateKey(tabId)]: { ...state, at: Date.now() } });
   chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
@@ -1486,32 +1541,36 @@ async function setSubmitState(tabId, state) {
 
 /**
  * The site said the application was sent, after the user's own Submit in
- * this tab: the saved job it's for moves to Applied. That job is the page's
- * own (its posting, or the one it was at the press), or the job an Apply
- * press suggested here when the site's words name it. Anything less sure:
- * the panel says so and offers Mark applied. Never twice for one Submit.
+ * this tab. Moved to Applied only when all is sure: the press was on an
+ * application (noteSubmitPressed), the words say "application"/"applied",
+ * and the job is the one the press was for — the page's own at the press,
+ * or the job an Apply press suggested when the words name it. Never the
+ * job of the page shown now. Anything less: the panel says the site said
+ * it was sent and offers Mark applied. Never twice for one Submit.
  */
-async function appliedConfirmed(tab, words) {
+async function appliedConfirmed(tab, { words, sure, after }) {
   if (tab?.id == null) return { ok: false };
   const rec = await freshSubmit(tab.id);
   if (!rec) return { ok: true, ignored: true };
+  // The page after the Submit: only the very next one (nextPageAfterSubmit claimed it).
+  if (after && (rec.next !== tab.url || Date.now() - rec.at > NEXT_PAGE_MS)) return { ok: true, ignored: true };
   const { [trackedKey(tab.id)]: tracked } = await chrome.storage.session.get(trackedKey(tab.id));
   // Tracked already by this Submit (Workday's, Greenhouse's own), or being tracked now.
   if (tracked && Date.now() - tracked.at < TRACKED_MS && tracked.at >= rec.at) return { ok: true, already: true };
   if (Date.now() - (markedOnTab.get(tab.id) || 0) < 60_000) return { ok: true, already: true };
-  const own = await linkedJob(tab).catch(() => null);
-  let id = own?.id || (rec.via === "page" ? rec.jobId : null);
-  if (!id && rec.jobId) {
+  let id = rec.via === "page" ? rec.jobId : null;
+  if (!id && rec.via === "suggested" && rec.jobId) {
     const offered = await savedJobById(rec.jobId);
     if (offered && namesJob(`${words} ${tab.title || ""}`, offered.title)) id = offered.id;
   }
-  if (!id) {
+  if (!id || !sure || !rec.application) {
     await setSubmitState(tab.id, { kind: "sent", words: String(words || "").slice(0, 200) });
     return { ok: true, matched: false };
   }
   const job = await savedJobById(id);
   const out = await markApplied({ id, title: job?.title || "", company: job?.company || "" }, tab);
   tabJobs.submitted(tab.id).catch(() => {});
+  await chrome.storage.session.remove(submitKey(tab.id)).catch(() => {});
   return { ok: true, ...out };
 }
 
@@ -2359,14 +2418,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "markApplied") {
         // From a page (its Submit): that tab; from the panel: the job it names.
         sendResponse({ ok: true, ...(await markApplied(msg.job || {}, sender.tab || null)) });
+      } else if (["submitPressed", "submitRecent", "appliedConfirmed", "submitFailed"].includes(msg.type) && !fromPageFrame(sender)) {
+        // Spec 052: only the page itself or a frame of its own (never an ad's).
+        sendResponse({ ok: false });
       } else if (msg.type === "submitPressed") {
         // A page's own final Submit, pressed by the user (spec 052).
-        await noteSubmitPressed(sender.tab || null);
+        await noteSubmitPressed(sender.tab, msg.application === true);
         sendResponse({ ok: true });
       } else if (msg.type === "submitRecent") {
-        sendResponse({ ok: true, pressed: sender.tab?.id != null && !!(await freshSubmit(sender.tab.id)) });
+        sendResponse({ ok: true, pressed: await nextPageAfterSubmit(sender.tab) });
       } else if (msg.type === "appliedConfirmed") {
-        sendResponse(await appliedConfirmed(sender.tab || null, String(msg.words || "")));
+        sendResponse(await appliedConfirmed(sender.tab, { words: String(msg.words || ""), sure: msg.sure === true, after: msg.after === true }));
       } else if (msg.type === "submitFailed") {
         // The site showed an error after Submit: never marked applied.
         const tab = sender.tab;

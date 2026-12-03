@@ -23,7 +23,7 @@ const sfPage = (fail) => `<!doctype html><html lang="en"><head><meta charset="ut
 <body><main><h1>Data Analyst</h1><form onsubmit="return false">
 <label>First name <input id="first" name="first" autocomplete="given-name"></label>
 <label>Email <input id="email" name="email" type="email" autocomplete="email"></label>
-<p id="msg"></p>
+<p id="msg" role="status"></p>
 <button type="button" id="submit">Submit</button></form></main>
 <script>document.getElementById("submit").addEventListener("click", () => setTimeout(() => {
   document.getElementById("msg").textContent = ${fail ? '"Unable to authenticate request"' : '"Successfully Applied to Data Analyst (R-1001). Your application has been sent. Thank you!"'};
@@ -40,7 +40,26 @@ test.beforeAll(async () => {
   await ext.context.route((u) => u.href === SF, (r) => r.fulfill({ status: 200, contentType: "text/html", body: sfPage(false) }));
   await ext.context.route((u) => u.href === SF_FAIL, (r) => r.fulfill({ status: 200, contentType: "text/html", body: sfPage(true) }));
   await ext.context.route(LI, (r) => r.fulfill({ status: 200, contentType: "text/html", body: LI_PAGE }));
+  await ext.context.route(ALERTS, (r) => r.fulfill({ status: 200, contentType: "text/html", body: ALERTS_PAGE }));
+  await ext.context.route((u) => u.href === SF_NEXT, (r) => r.fulfill({ status: 200, contentType: "text/html", body: SF_NEXT_PAGE }));
 });
+
+// A saved job's own posting page with a job-alert form: a bare "Submit",
+// then "Thank you for your submission". Not an application.
+const ALERTS = "https://careers.brightwater.example/jobs/2077";
+const ALERTS_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Data Analyst - Brightwater Analytics</title></head>
+<body><main><h1>Data Analyst</h1><p>Read the numbers.</p>
+<form onsubmit="return false"><h2>Get job alerts</h2><label>Email <input id="alert-email" type="email"></label><p id="said" role="status"></p>
+<button type="button" id="alert-go">Submit</button></form></main>
+<script>document.getElementById("alert-go").addEventListener("click", () => setTimeout(() => {
+  document.getElementById("said").textContent = "Thank you for your submission!";
+}, 300));</script></body></html>`;
+
+// Another saved job's page on the same site, whose description talks about
+// "once your application has been received".
+const SF_NEXT = "https://career4.successfactors.com/career?company=brightwaterT&career_job_req_id=2002";
+const SF_NEXT_PAGE = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Report Writer - Brightwater Analytics</title></head>
+<body><main><h1>Report Writer</h1><p>Once your application has been received, we will be in touch.</p></main></body></html>`;
 
 // A LinkedIn-like Easy Apply: a dialog whose last step's "Submit application"
 // turns into "Application sent".
@@ -164,5 +183,49 @@ test("LinkedIn Easy Apply: 'Application sent' after Submit marks the saved job a
   await page.locator("#send").click(); // the user's own press
   await expect.poll(() => api.calls("/v1/saved-jobs/mark-applied").length, { timeout: 10000 }).toBe(1);
   expect(api.calls("/v1/saved-jobs/mark-applied")[0].body).toMatchObject({ saved_job_id: "li9" });
+  await page.close();
+});
+
+const sessionOf = async (page) => ext.bg({ type: "getFillSession", tabId: await ext.tabIdOf(page) });
+
+test("a job-alert form's 'Thank you for your submission' on a saved job's page never marks it applied: it only asks", async () => {
+  api.state.jobs = [saved({ id: "al1", url: ALERTS })];
+  api.state.jobsVersion++;
+  const page = await ext.context.newPage();
+  await page.goto(ALERTS);
+  await page.waitForTimeout(800);
+  await page.locator("#alert-email").fill("wren@example.com");
+  await page.locator("#alert-go").click();
+  await expect.poll(async () => (await sessionOf(page))?.submitState?.kind, { timeout: 10000 }).toBe("sent");
+  await page.waitForTimeout(1500);
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
+  await page.close();
+});
+
+test("a page script's click on Submit is never the user's: nothing is noted or marked", async () => {
+  api.state.jobs = [saved()];
+  api.state.jobsVersion++;
+  const page = await ext.context.newPage();
+  await page.goto(SF);
+  await page.waitForTimeout(800);
+  await page.evaluate(() => document.getElementById("submit").click()); // the page's own script
+  await page.waitForTimeout(3000);
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
+  await page.close();
+});
+
+test("a Submit that errored never marks the NEXT page's job, and its description is no confirmation", async () => {
+  api.state.jobs = [saved({ url: SF_FAIL }), saved({ id: "s2", title: "Report Writer", url: SF_NEXT })];
+  api.state.jobsVersion++;
+  const page = await ext.context.newPage();
+  await page.goto(SF_FAIL);
+  await page.waitForTimeout(800);
+  await page.locator("#submit").click();
+  await expect.poll(async () => (await sessionOf(page))?.submitState?.kind, { timeout: 10000 }).toBe("error");
+  await page.goto(SF_NEXT); // another saved job's page, same site, soon after
+  await page.waitForTimeout(3500);
+  await page.goto(SF); // a later page whose own Submit shows "sent": never read without its own press
+  await page.waitForTimeout(3000);
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
   await page.close();
 });

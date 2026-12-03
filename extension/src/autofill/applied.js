@@ -34,18 +34,40 @@ const tidy = (s) =>
 
 /**
  * After a Submit press: what the page says now, against what it said at the
- * press. `{kind: "sent", words}` once a confirmation shows that wasn't there
- * before; `{kind: "error", error}` once a new error shows and no
+ * press. `{kind: "sent", words, sure}` once a confirmation shows that wasn't
+ * there before (`sure`: its words say "application"/"applied"; "Thank you
+ * for your submission" could be a job-alert or talent-community form's, so
+ * it only ever asks); `{kind: "error", error}` once a new error shows and no
  * confirmation; null while nothing new is said. A confirmation always wins
  * over an error (a "Something went wrong? Contact us" footer).
- * @param {{text: string, alert?: string, before?: {words?: string, error?: string}}} now
+ * `text`: where a confirmation is read (the page's prominent parts, see
+ * prominentText); `errorText`: where an error is (the whole page).
+ * @param {{text: string, errorText?: string, alert?: string, before?: {words?: string, error?: string}}} now
  */
-export function submitOutcome({ text, alert = "", before = {} }) {
+export function submitOutcome({ text, errorText = text, alert = "", before = {} }) {
   const words = confirmationIn(text);
-  if (words && words !== (before.words || "")) return { kind: "sent", words };
-  const error = tidy(alert) || submitErrorIn(text);
+  if (words && words !== (before.words || "")) return { kind: "sent", words, sure: /\bappl(?:y|ied|ying|ication)/i.test(words) };
+  const error = tidy(alert) || submitErrorIn(errorText);
   if (error && error !== (before.error || "")) return { kind: "error", error };
   return null;
+}
+
+// Where a site puts "your application was sent": a dialog, a live or status
+// region, the page's main headings. Never the whole page (a description's
+// "once your application has been received…").
+const PROMINENT = "[role='dialog'], [role='alertdialog'], dialog[open], [aria-live]:not([aria-live='off']), [role='status'], [role='alert'], h1, h2";
+
+/** The words of a page's prominent parts, as a person sees them. */
+export function prominentText(doc, read) {
+  const parts = [];
+  for (const el of doc?.querySelectorAll?.(PROMINENT) || []) {
+    // A heading inside a dialog is read with its dialog.
+    if (/^H[12]$/.test(el.tagName) && el.parentElement?.closest?.(PROMINENT)) continue;
+    const t = read(el);
+    if (t && /\S/.test(t)) parts.push(t);
+    if (parts.length >= 40) break;
+  }
+  return parts.join(" · ");
 }
 
 const norm = (s) =>
