@@ -8,7 +8,10 @@
 // clearly one way round, the question is left for the user — never a guess.
 
 /** Words that make it about sponsorship (a visa for work counts). */
-const SPONSOR = /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b/i;
+// "…without a visa", "a work permit" (spec 052): about a visa too, so an
+// eligibility question that says "without a visa" is never answered from the
+// work authorization alone.
+const SPONSOR = /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b|\bwithout\b[^?.,;]{0,25}\bvisa\b|\bwork permit\b/i;
 const AUTH_WORDS = /authori[sz]|legally|eligib|right to work|lawfully/i;
 
 // "…without sponsorship", "…not require sponsorship", "sponsorship not required".

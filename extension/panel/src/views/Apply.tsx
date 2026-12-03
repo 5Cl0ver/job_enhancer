@@ -37,6 +37,7 @@ const SOURCE: Record<string, { label: string; tone: string }> = {
 
 const WHY: Record<string, string> = {
   sensitive: "Only you answer this",
+  pay_range: "Your saved pay doesn't fit this job",
   consent: "An agreement only you can tick",
   job_history: "From your job history: yours to fill",
   not_on_resume: "Your résumé doesn't say: yours to fill",
@@ -1062,6 +1063,12 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
                     ? "Upload a file"
                     : WHY[need.reason] || "Needs you"}
           </p>
+          {/* Why it was left, said plainly (spec 052): a pay outside the job's, years with one skill… */}
+          {need.note && (
+            <p className="break-words text-xs text-muted-foreground" data-testid="need-note">
+              {need.note}
+            </p>
+          )}
           {/* Choices you can't answer from here (an agreement…): listed so you know them. */}
           {choices.length > 0 && !tap && (
             <p className="mt-0.5 break-words text-xs text-muted-foreground" data-testid="need-choices">

@@ -88,7 +88,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       if (!t) return false;
       const headers = { Authorization: `Bearer ${t}` };
       const { [COPY]: held } = await chrome.storage.local.get(COPY);
-      const qs = held?.version ? `?version=${encodeURIComponent(held.version)}` : "";
+      // A copy kept before it carried the years (spec 052) is fetched whole, once.
+      const qs = held?.version && "years_experience" in held ? `?version=${encodeURIComponent(held.version)}` : "";
       const res = await wakeFetch(`${api}/v1/autofill/bundle${qs}`, { headers });
       if (!res.ok) return false;
       const b = await res.json();
@@ -111,6 +112,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
           answers: b.answers || [],
           taught: b.taught || [],
           history: b.history || null,
+          // Years of work from the résumé's dated jobs (spec 052); null when unknown.
+          years_experience: Number.isFinite(b.years_experience) ? b.years_experience : null,
           resume: b.resume || null,
           promoted: !!b.promoted,
           ai_writing: aiWriting,
@@ -247,7 +250,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       signedIn: true,
       waited,
       resumeId: chosen ? resumeId : null,
-      copy: { profile: held.profile, email: held.email, answers: held.answers, taught: held.taught || [], history },
+      copy: { profile: held.profile, email: held.email, answers: held.answers, taught: held.taught || [], history, years_experience: held.years_experience ?? null },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
       coverLetter: letter ? { b64: letter.b64, filename: letter.filename, mime: letter.mime, text: letter.text } : null,

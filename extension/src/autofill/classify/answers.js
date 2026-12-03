@@ -113,7 +113,8 @@ const clean = (s) =>
 
 const YES = /^(yes|y|true|i am|i do|i have|i will|i can|i agree|correct)\b/;
 const NO = /^(no|n|false|i am not|i do not|i don t|i have not|i will not|i cannot|i can t)\b/;
-const PLACEHOLDER = /^(select|choose|please select|select one|select an option|none selected|)$/;
+// (SuccessFactors' "No Selection" is a placeholder, never a "No", spec 052.)
+const PLACEHOLDER = /^(select|choose|please select|please choose|select one|choose one|select an option|select an answer|make a selection|none selected|no selection|)$/;
 // Places named after a bigger one (spec 041 review).
 const OTHER_PLACE = /\b(minor outlying|outlying islands|virgin islands)\b/;
 
@@ -245,7 +246,7 @@ export function isPlaceholderOption(label) {
  * answer is saved for that company's site only, never reused elsewhere.
  */
 const COMPANY_SPECIFIC =
-  /\b(our|this) (company|organi[sz]ation|firm|business)\b|\b(previously |ever |currently )?(worked|been employed|applied|interviewed) (for|at|with)\b|\bwith us\b|\b(desired|expected|requested|minimum) (salary|pay|compensation|wage|rate)\b|\bsalary (for|expectations?)\b|\b(know|relatives?|family|friends?) (anyone )?(who )?(works?|employed) (here|for|at)\b|\balumn(i|us|a|ae)\b|\bformer (employee|staff|team member|intern)\b|\bpreviously (been )?employed\b|\b(worked|been) (for|at|with) [\w&.' -]{1,40} before\b/i;
+  /\b(our|this) (company|organi[sz]ation|firm|business)\b|\b(previously |ever |currently )?(worked|been employed|applied|interviewed) (for|at|with)\b|\bwith us\b|\b(desired|expected|requested|minimum) (salary|pay|compensation|wage|rate)\b|\bsalary (for|expectations?)\b|\b(know|relatives?|family|friends?) (anyone )?(who )?(works?|employed) (here|for|at)\b|\b(know anyone|relatives?|family( members?)?|friends?)\b[^?]{0,60}\b(works?|working|worked|employed)\s+(here|for|at|by|with)\b|\balumn(i|us|a|ae)\b|\bformer (employee|staff|team member|intern)\b|\bpreviously (been )?employed\b|\b(worked|been) (for|at|with) [\w&.' -]{1,40} before\b/i;
 // Everyday answers even when worded about this job ("How did you hear about this opportunity?").
 const EVERYDAY = /\bhow did you (hear|find|learn)\b|\bwhere did you (hear|find|see)\b/i;
 

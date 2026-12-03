@@ -39,6 +39,8 @@ export function parseSummary(data) {
     cover_letter_id: j.cover_letter_id || null,
     // The company's own application, learned from the board (spec 040).
     company_url: j.company_url || null,
+    // The job's pay (spec 052): autofill never puts a pay outside it.
+    pay: j.salary_min || j.salary_max ? { min: j.salary_min ?? null, max: j.salary_max ?? null, period: j.salary_period || null } : null,
   }));
   return { changed: true, version: data.version, jobs };
 }

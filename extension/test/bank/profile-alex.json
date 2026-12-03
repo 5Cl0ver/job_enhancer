@@ -1,6 +1,7 @@
 {
   "_note": "The invented test applicant the Tester Bot's answer key describes (names kept, every place, address and email invented). The demographic questions use Sensitive answers (spec 044): turned on, with Decline to answer as the one choice.",
   "email": "alex.rivera@example.com",
+  "years_experience": 7,
   "profile": {
     "first_name": "Alejandro",
     "middle_name": "Jose",

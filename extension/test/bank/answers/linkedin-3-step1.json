@@ -1,0 +1,12 @@
+{
+  "kind": "fill",
+  "site": "linkedin",
+  "step": 1,
+  "profile": "alex",
+  "_note": "Spec 052. Alex's résumé adds up to 7 years of work (profile-alex.json years_experience); years with one tool are Alex's own to say.",
+  "boxes": [
+    { "label": "How many years of work experience do you have", "expect": "7" },
+    { "label": "How many years of work experience do you have with Zendesk", "expect": "leave" },
+    { "label": "How many years of Help Desk experience do you currently have", "expect": "leave" }
+  ]
+}

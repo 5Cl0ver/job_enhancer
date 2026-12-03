@@ -847,8 +847,10 @@ const SAVED_CACHE_MS = 2 * 60_000;
 async function linkedJob(tab) {
   if (!tab?.url) return null;
   let { [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE);
-  if (!cache || Date.now() - (cache.at || 0) > SAVED_CACHE_MS) {
-    await listSaved(cache?.version || null).catch(() => {});
+  // A list kept before jobs carried their pay (spec 052) is read again whole, once.
+  const shaped = !!cache?.jobs?.every((j) => "pay" in j);
+  if (!cache || !shaped || Date.now() - (cache.at || 0) > SAVED_CACHE_MS) {
+    await listSaved(shaped ? cache?.version || null : null).catch(() => {});
     ({ [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE));
   }
   return matchJob(tab, cache?.jobs || []);
@@ -1750,6 +1752,7 @@ async function listSavedLegacy(token) {
     location: sj.job_listing?.location || "",
     url: sj.job_listing?.apply_url || "",
     applied: !!sj.applied_at,
+    pay: null,
   }));
   return { signedIn: true, changed: true, version: null, jobs };
 }
@@ -1999,6 +2002,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // here before?"): the saved job linked to the page; else the page
         // works it out itself (the Workday job's company, the site's name).
         const company = linked?.company || "";
+        // Its pay (spec 052): a pay expectation outside it is left for the user.
+        const pay = linked?.pay || null;
         if (runResume) {
           // Never the usual résumé in its place: no file, and Claude is told.
           // Its jobs and schools never come from the usual (master) résumé
@@ -2006,14 +2011,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // it by id (getWorkHistory), else left for Claude.
           const got = await autofill.get({ resumeId: runResume, coverLetterId });
           const failed = got.chosenFailed ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {};
-          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company });
+          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay });
         } else {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
           const resumeId = picked ? picked.resume_id || null : chosen;
           const got = await autofill.get({ resumeId, coverLetterId });
           if (holdFiles) {
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company });
+            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay });
             return;
           }
           if (picked) {
@@ -2025,7 +2030,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               const what = noResume && noLetter ? "résumé and cover letter" : noResume ? "résumé" : "cover letter";
               await tabJobs.noteProblem(tab.id, `${picked.title}'s ${what} didn't load, so nothing went in ${noResume && noLetter ? "those boxes" : "that box"}. Try again, or use your usual résumé.`);
             }
-            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company });
+            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay });
             return;
           }
           // Never a silent switch: the panel says the chosen résumé failed.
@@ -2035,7 +2040,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             await chrome.storage.session.set({ [key]: note });
             if (tab?.id != null) changed(tab.id);
           }
-          sendResponse({ ok: true, ...got, company });
+          sendResponse({ ok: true, ...got, company, pay });
         }
       } else if (msg.type === "listResumes") {
         sendResponse(await listResumes());

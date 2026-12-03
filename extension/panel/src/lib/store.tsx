@@ -44,6 +44,8 @@ export interface FillNeed {
   required?: boolean;
   /** The profile answer a "Not in your profile yet" box wants (Add to profile, spec 034). */
   key?: string;
+  /** Why it was left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
+  note?: string;
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {

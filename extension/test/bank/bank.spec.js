@@ -83,11 +83,17 @@ const POPUP = 'dialog[open], [aria-modal="true"], [role="dialog"]';
 /** On screen for a person, judged by what the saved page's markup says. */
 const visible = (el) => !el.closest("[hidden], [aria-hidden='true'], [style*='display:none'], [style*='visibility:hidden']") || !!el.closest(POPUP);
 
-function alexCopy() {
+/**
+ * The copy a fill uses. A page's answer key may add what the user remembered
+ * elsewhere (`answers`) and the linked saved job's pay (`pay`, spec 052).
+ */
+function alexCopy(a = {}) {
   return {
     values: profileValues(alex.profile, alex.email, new Date("2026-11-30T12:00:00"), alex.history),
-    answers: alex.answers || [],
+    answers: [...(alex.answers || []), ...(a.answers || [])],
     history: alex.history,
+    years: alex.years_experience ?? null,
+    pay: a.pay || null,
     resumeFile: null,
   };
 }
@@ -136,7 +142,7 @@ async function scoreFill(a) {
   const doc = parse(read("pages", `${a.name}.html`));
   const dump = process.env.BANK_DUMP && (process.env.BANK_DUMP === "all" || a.name.startsWith(process.env.BANK_DUMP));
   const before = dump ? new Map(collectFields(doc, { visible }).map((f) => [f.id, shown(f, [], null)])) : null;
-  const copy = alexCopy();
+  const copy = alexCopy(a);
   const session = createSession({ doc, send: vi.fn(async () => ({})), visible });
   // The engine waits for drawn dropdowns to open and settle; nothing here ever
   // answers, so time is run forward instead of waited out.

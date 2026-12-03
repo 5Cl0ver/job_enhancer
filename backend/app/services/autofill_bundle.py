@@ -23,6 +23,7 @@ from app.models.custom_answer import CustomAnswer
 from app.models.resume import Resume
 from app.models.taught_field import TaughtField
 from app.schemas.user import ApplicationProfileSchema
+from app.services.effective_settings import years_from_history
 
 
 async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> str:
@@ -143,6 +144,9 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
         )
         if read
         else None,
+        # Whole years worked from the résumé's dated jobs (the app's one
+        # years value, 050 C): "How many years of experience?" (spec 052).
+        "years_experience": years_from_history(resume.parsed_history) if read else None,
         "history_pending": resume is not None
         and not read
         and bool(resume.extracted_text),

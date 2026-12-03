@@ -145,6 +145,9 @@ async def list_saved_job_summaries(db: AsyncSession, user_id: uuid.UUID) -> list
             SavedJob.resume_usual,
             SavedJob.cover_letter_id,
             SavedJob.custom_apply_url,
+            JobListing.salary_min,
+            JobListing.salary_max,
+            JobListing.salary_period,
         )
         .join(JobListing, SavedJob.job_listing_id == JobListing.id)
         .outerjoin(ResumeTrack, SavedJob.track_id == ResumeTrack.id)
