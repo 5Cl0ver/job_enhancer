@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useId, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Download, Eye, Loader2, Mail, Pencil, Plus, Wand2 } from "lucide-react";
 import { LetterBuilderSheet } from "@/components/jobs/LetterBuilderSheet";
@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { documentFile, pdfName, useFileViewer } from "@/components/common/FileViewer";
 import { saveBlob } from "@/components/common/PdfViewer";
-import { UploadFileButton, uploadError } from "@/components/jobs/UploadFileButton";
+import { UploadFileButton, UploadNote } from "@/components/jobs/UploadFileButton";
 import { useUpdateDocument } from "@/hooks/useAI";
 import {
   useCoverLetters,
@@ -17,6 +17,8 @@ import {
 } from "@/hooks/useCoverLetters";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { api } from "@/lib/api";
+import { localDay } from "@/lib/dates";
+import { groupLetters } from "@/lib/jobFiles";
 import { cn } from "@/lib/utils";
 import type { GeneratedDocument } from "@/types/api";
 
@@ -25,7 +27,7 @@ const MAX_CHARS = 10_000;
 /** What the job page and Settings say when there's no letter at all. */
 export const NO_LETTER_YET = "None yet. Claude writes one when an application asks for it.";
 
-const day = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric" });
+const day = (iso: string) => localDay(iso);
 
 /** "Cover letter - Northwind Labs.pdf": the name it's shown and downloaded under. */
 export const letterFileName = (company?: string | null) => pdfName("Cover letter", company);
@@ -289,6 +291,9 @@ export function JobCoverLetterPicker({
   const setLetter = useSetJobCoverLetter();
   const upload = useUploadJobCoverLetter();
   const [building, setBuilding] = useState(false);
+  const [showAll, setShowAll] = useState(false);
+  const [picking, setPicking] = useState("");
+  const selectId = useId();
   const job = saved?.find((sj) => sj.job_listing_id === jobListingId);
   // `?build=letter` (the Ask bar's "write my letter for …", spec 048 B)
   // opens the builder once, like `?build=resume` does for the résumé.
@@ -311,11 +316,9 @@ export function JobCoverLetterPicker({
   if (listed === undefined && !listFailed) return null;
   const chosen = job ? (job.cover_letter_id ?? "") : (letter?.id ?? "");
   const picked = letters.find((l) => l.id === chosen);
-  // This job's own letters first, then the others (newest first in each).
-  const ordered = [
-    ...letters.filter((l) => l.job_listing_id === jobListingId),
-    ...letters.filter((l) => l.job_listing_id !== jobListingId),
-  ];
+  // This job's own letters first, then the newest few others; the rest
+  // behind "Show all" (spec 052: one list had ~90 letters).
+  const groups = groupLetters(letters, jobListingId, chosen, showAll);
   const own = !picked || picked.job_listing_id === jobListingId;
   const uploaded = !!picked?.file_name;
   // Your own file keeps its own name (spec 042).
@@ -328,26 +331,61 @@ export function JobCoverLetterPicker({
     <section className={cn("space-y-3", !bare && "rounded-lg border p-4")}>
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0">
-          {!bare && <p className="text-sm font-medium">Cover letter for this job</p>}
+          {!bare &&
+            (job && letters.length > 0 ? (
+              <label htmlFor={selectId} className="text-sm font-medium">
+                Cover letter for this job
+              </label>
+            ) : (
+              <p className="text-sm font-medium">Cover letter for this job</p>
+            ))}
           <p className="text-xs text-muted-foreground">Job Catcher attaches it, or pastes it into a cover-letter box.</p>
           {setLetter.isError && <p className="text-xs text-destructive">Couldn't save that. Try again.</p>}
-          {upload.isError && <p className="text-xs text-destructive">{uploadError(upload.error)}</p>}
+          <UploadNote upload={upload} name={picking} done="It's this job's cover letter now." />
         </div>
         {job && letters.length > 0 && (
+          <div className="flex w-full min-w-0 flex-col gap-1 sm:w-56">
           <select
+            id={selectId}
             aria-label="Cover letter for this job"
             className="h-9 w-full min-w-0 rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base sm:w-56"
             value={chosen}
             disabled={setLetter.isPending}
-            onChange={(e) => setLetter.mutate({ savedJobId: job.id, coverLetterId: e.target.value || null })}
+            onChange={(e) => {
+              upload.reset();
+              setLetter.mutate({ savedJobId: job.id, coverLetterId: e.target.value || null });
+            }}
           >
             <option value="">None</option>
-            {ordered.map((l) => (
-              <option key={l.id} value={l.id}>
-                {labelOf(l, jobListingId)}
-              </option>
-            ))}
+            {groups.thisJob.length > 0 && (
+              <optgroup label="For this job">
+                {groups.thisJob.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {labelOf(l, jobListingId)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {groups.others.length > 0 && (
+              <optgroup label={showAll ? "All other letters" : "Recent letters"}>
+                {groups.others.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {labelOf(l, jobListingId)}
+                  </option>
+                ))}
+              </optgroup>
+            )}
           </select>
+          {(groups.hidden > 0 || showAll) && (
+            <button
+              type="button"
+              className="min-h-11 self-start text-xs text-primary underline-offset-2 hover:underline sm:min-h-0"
+              onClick={() => setShowAll((v) => !v)}
+            >
+              {showAll ? "Show fewer letters" : `Show all ${letters.length} letters`}
+            </button>
+          )}
+          </div>
         )}
       </div>
       {chosen && (picked || letter) ? (
@@ -383,7 +421,16 @@ export function JobCoverLetterPicker({
                 busy={upload.isPending}
                 onFile={(file) => {
                   setLetter.reset();
-                  upload.mutate({ savedJobId: job.id, file });
+                  setPicking(file.name);
+                  upload.mutate({
+                    savedJobId: job.id,
+                    file,
+                    job: {
+                      listingId: jobListingId,
+                      title: job.job_listing?.title,
+                      company: company ?? job.job_listing?.company,
+                    },
+                  });
                 }}
               />
             </>

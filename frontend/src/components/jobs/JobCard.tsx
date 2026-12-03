@@ -10,6 +10,7 @@ import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card"
 import { format, formatDistanceToNow } from "date-fns";
 import { emailLabel } from "@/lib/emailUpdates";
 import { cleanDescription, formatSalary, savedWhen } from "@/lib/utils";
+import { showsRemote } from "@/lib/workplace";
 import type { JobEmailLatest } from "@/hooks/useEmailAccount";
 import { useToggleApplied } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -115,7 +116,7 @@ export function JobCard({
           <div className="flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">{job.location}</span>
-            {job.is_remote && (
+            {showsRemote(job) && (
               <span className="flex items-center gap-0.5 text-green-600">
                 <Wifi className="h-3 w-3" />
                 Remote

@@ -15,7 +15,7 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { signOutOnPurpose } from "@/lib/session";
 import type { HelpKey } from "@/lib/help";
 import { FIND } from "@/lib/find";
 import { ME } from "@/lib/me";
@@ -151,6 +151,8 @@ export function upFor(pathname: string): string | undefined {
 }
 
 export async function signOut() {
-  await createClient().auth.signOut();
-  window.location.href = "/login";
+  const told = await signOutOnPurpose();
+  // Signed out on this device either way; the sign-in page says so when the
+  // server couldn't be reached (other devices may still be signed in).
+  window.location.href = told ? "/login" : "/login?signout=offline";
 }

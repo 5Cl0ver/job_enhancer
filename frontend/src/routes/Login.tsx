@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useSearchParams } from "react-router-do
 import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { rememberRedirect, safeRedirect } from "@/lib/safeRedirect";
+import { markSignedIn } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -26,7 +27,11 @@ export function Login() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [info, setInfo] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(
+    params.get("signout") === "offline"
+      ? "You're signed out here. We couldn't reach the server, so other devices may still be signed in."
+      : null,
+  );
   const [loading, setLoading] = useState(false);
 
   const handleEmailAuth = async (e: React.FormEvent) => {
@@ -36,13 +41,15 @@ export function Login() {
     setLoading(true);
     try {
       if (mode === "signin") {
-        const { error } = await supabase.auth.signInWithPassword({ email, password });
+        const { data, error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
+        markSignedIn(data.session);
         navigate(next, { replace: true });
       } else {
         const { data, error } = await supabase.auth.signUp({ email, password });
         if (error) throw error;
         if (data.session) {
+          markSignedIn(data.session);
           navigate(next, { replace: true });
         } else {
           setInfo("Account created! Check your email to confirm, then sign in.");

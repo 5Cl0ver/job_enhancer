@@ -9,7 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { Bug, Check, Download, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/components/scout/errorText";
-import { createClient } from "@/lib/supabase/client";
+import { signOutOnPurpose } from "@/lib/session";
 import { useProfile, useUpdateProfile } from "@/hooks/useProfile";
 import { useOnboarding, useUpdateOnboarding } from "@/hooks/useOnboarding";
 import { Button } from "@/components/ui/button";
@@ -195,8 +195,7 @@ export function DeleteAccountCard({ email }: { email: string }) {
     mutationFn: () => api.delete("/v1/users/me"),
     onSuccess: async () => {
       toast.success("Your account is deleted");
-      const supabase = createClient();
-      await supabase.auth.signOut();
+      await signOutOnPurpose();
       window.location.href = "/login";
     },
     onError: (e) => toast.error(errorText(e, "Couldn't delete your account. Try again.")),

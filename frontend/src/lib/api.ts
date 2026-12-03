@@ -5,6 +5,7 @@
  */
 
 import { createClient } from "@/lib/supabase/client";
+import { freshToken } from "@/lib/session";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 
@@ -44,6 +45,14 @@ export async function getAccessToken(): Promise<string | null> {
   return data.session?.access_token ?? null;
 }
 
+/** Sign in again, then come back to this very page (spec 052). */
+function toSignIn() {
+  if (typeof window === "undefined") return;
+  const { pathname, search, hash } = window.location;
+  if (pathname === "/login") return;
+  window.location.href = `/login?redirect=${encodeURIComponent(`${pathname}${search}${hash}`)}`;
+}
+
 /** Attach the Bearer token and perform the fetch. Shared by JSON + blob helpers. */
 async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getAccessToken();
@@ -56,11 +65,21 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
 
-  const res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+  let res = await fetch(`${API_BASE}${path}`, { ...init, headers });
 
-  if (res.status === 401 && typeof window !== "undefined") {
-    window.location.href = "/login";
+  if (res.status === 401 && token) {
+    // The token went stale (a sleeping laptop, another tab refreshed): get a
+    // new one, shared by every request that hit this at once, and try once
+    // more before asking the user to sign in again.
+    const again = await freshToken();
+    if (again && again !== token) {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...init,
+        headers: { ...headers, Authorization: `Bearer ${again}` },
+      });
+    }
   }
+  if (res.status === 401) toSignIn();
 
   if (!res.ok) {
     const text = await res.text().catch(() => "Unknown error");

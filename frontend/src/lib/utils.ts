@@ -1,5 +1,6 @@
 import { clsx, type ClassValue } from "clsx"
 import { twMerge } from "tailwind-merge"
+import { localDay } from "@/lib/dates"
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
@@ -10,10 +11,8 @@ export function cn(...inputs: ClassValue[]) {
  * (spec 044). "" when the date is missing or unreadable.
  */
 export function savedWhen(job: { applied_at?: string | null; created_at?: string | null }): string {
-  const iso = job.applied_at || job.created_at;
-  const d = iso ? new Date(iso) : null;
-  if (!d || Number.isNaN(d.getTime())) return "";
-  const day = d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  const day = localDay(job.applied_at || job.created_at, { month: "short", day: "numeric" }, "en-US");
+  if (!day) return "";
   return `${job.applied_at ? "Applied" : "Saved"} ${day}`;
 }
 

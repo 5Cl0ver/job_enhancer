@@ -40,12 +40,16 @@ export function JobResumeType({ jobListingId }: { jobListingId: string }) {
         <p className="text-sm font-medium">Resume type</p>
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-          <span className="truncate">
-            {track
-              ? track.resume_filename
-                ? `Apply with ${track.resume_filename}`
-                : `No resume attached to ${track.name} yet`
-              : "Pick the kind of role this is."}
+          <span className="min-w-0 break-words">
+            {job.resume_id
+              ? // Its own résumé wins over the type's (spec 052): say so,
+                // never a bare "Not set" after attaching one.
+                "This job has its own résumé below, so that's the one used. A type only sorts the job."
+              : track
+                ? track.resume_filename
+                  ? `Apply with ${track.resume_filename}`
+                  : `No resume attached to ${track.name} yet`
+                : "Pick the kind of role this is."}
           </span>
         </p>
         {update.isError && (

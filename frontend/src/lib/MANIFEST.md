@@ -4,7 +4,7 @@ Shared utilities and external-service clients.
 
 | File | Purpose |
 |---|---|
-| `api.ts` | Typed fetch wrapper for the FastAPI `/v1` API. Attaches the Supabase access token as `Authorization: Bearer`, throws `ApiError` on non-2xx, redirects to `/login` on 401, handles 204. Exports `api.{get,post,patch,delete}`, `getAccessToken`, `API_BASE`.; `api.upload` sends a file as the raw body with its type (screenshots) |
+| `api.ts` | Typed fetch wrapper for the FastAPI `/v1` API. Attaches the Supabase access token as `Authorization: Bearer`, throws `ApiError` on non-2xx, on a 401 gets one new token (`session.freshToken`) and tries once more, else sends to `/login?redirect=` this page; handles 204. Exports `api.{get,post,patch,delete}`, `getAccessToken`, `API_BASE`.; `api.upload` sends a file as the raw body with its type (screenshots) |
 | `supabase/client.ts` | **Singleton** browser Supabase client (`@supabase/supabase-js`) for auth/session. Reads `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`. |
 | `supabase/server.ts` | ⚠️ **Legacy** (Next.js SSR cookie helper). Unused in the Vite SPA — pending cleanup. |
 | `boardFilter.ts` | Pure board logic: search by title/company (`matchesSearch`), what a column draws (`columnView`: one page, matches first), which column a job belongs in (`stageFor`), marking hits (`highlightParts`). |
@@ -16,8 +16,12 @@ Shared utilities and external-service clients.
 | `pdfjs.ts` | `loadPdfjs()`: PDF.js (legacy build + its worker via Vite `?url`), loaded only when a file is first shown, so it stays out of the main bundle (spec 025). |
 | `prefs.ts` | Layout choices remembered on this device (`localStorage`): `readPref` / `writePref`. |
 | `utils.ts` | `cn()` — classname merge (clsx + tailwind-merge), used by shadcn/ui components. |
+| `dates.ts` | Server dates on the user's own day (spec 052): `serverDate` (a zone-less time is UTC, a plain date is that day here), `serverTime`, `localDay` ("Nov 30"). |
+| `jobFiles.ts` | A job's own files (spec 052): `patchSavedJob` / `addResume` / `addLetter` make an upload this job's at once in the cache; `groupLetters` (this job's letters, the newest 8 others, the rest behind Show all). |
+| `workplace.ts` | `showsRemote(job)`: the Remote tag, never on a job marked hybrid in its title or place (spec 052). |
 | `safeRedirect.ts` | `safeRedirect()`: where to go after sign-in, only ever a page inside the app; keeps the target across a GitHub sign-in. |
 | `recovery.ts` | `watchPasswordRecovery()`: a reset link opens /reset-password wherever it lands. |
+| `session.ts` | Staying signed in (spec 052): `recoverSession()` (one at a time) re-reads the session or puts back the newest one this tab saw after a sign-out the user didn't ask for (two refreshes racing); `freshToken()` one refresh for every request a 401 hit; `signOutOnPurpose()` for the Sign out buttons; `watchSession()`. |
 | `jobCatcher.ts` | Job Catcher's pinned id, the download URL, `askProof()` for Connect, `isOlder()`, `outdatedJobCatcher()` (spec 034: any one install — a browser on a computer — seen in 30 days that's behind the newest release, named "Chrome (macOS)" when there's more than one; an up-to-date computer never hides an old one, but a newer current copy on the same browser and system replaces it), `browserLabel()`, `RECENT_MS`. |
 | `help.ts` | `HELP`: the words in every ⓘ bubble (what it is, why it helps, what it needs), in one place. |
 | `apply.ts` | Apply with Claude (spec 022): run types, the six steps (`STEPS`, `currentStep`), `statusLine` / `needsYou` / `bannerLine`, `pageAnswers` (Job Catcher's reading, Claude's writing marked), `latestPages`, `applyLine` / `carryOnLine` (the job and the run code, spec 036); spec 030: checklist fields on questions, `openBatch`, `ApplyProblem` / `PROBLEM_KIND`; spec 033: `Sheet` / `SheetStep` / `SheetRow` / `RunFix` / `ApplyMode`, `sheetOf` (the server's sheet, else `sheetFromPages`: a redone step once), `checkRows` (each question once), `tagOf` / `TAG_LABEL`, `normQ`, `nthOf`, `fixFor` / `fixLine` / `waitingFixes`, `stepCounts`; a paused step is the user's turn in `needsYou` / `bannerLine` / `statusLine`. Spec 045: `prepare` / `final_check` statuses, `driver`, `RunFiles` / `NeedItem` / `CheckItem`; app runs hand `statusLine` / `needsYou` / `bannerLine` to `applyForMe`. |

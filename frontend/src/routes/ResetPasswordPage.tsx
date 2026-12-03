@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { api } from "@/lib/api";
+import { markSignedIn } from "@/lib/session";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -71,6 +72,8 @@ export default function ResetPasswordPage({ retryMs = RETRY_MS }: { retryMs?: nu
       setError("Couldn't save the new password. Open the link from the email again.");
       return;
     }
+    // Signed in with the new password (spec 052): sessions may be kept again.
+    markSignedIn();
     // A reset may mean someone else knew the password: sign Job Catcher out
     // everywhere too.
     const revoked = await revokeAll(retryMs);

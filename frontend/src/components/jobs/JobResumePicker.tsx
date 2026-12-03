@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Eye, FileText, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { resumeFile, useFileViewer } from "@/components/common/FileViewer";
 import { ResumeBuilderSheet } from "@/components/jobs/ResumeBuilderSheet";
 import { JobSkillCards } from "@/components/jobs/SkillCards";
-import { UploadFileButton, uploadError } from "@/components/jobs/UploadFileButton";
+import { UploadFileButton, UploadNote } from "@/components/jobs/UploadFileButton";
 import { useResumes } from "@/hooks/useAI";
 import { useSetJobResume, useUploadJobResume } from "@/hooks/useResumeDetails";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
@@ -40,8 +40,9 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
       { replace: true },
     );
   }, [askedToBuild, job, setParams]);
-  const chosen =
-    (job as { resume_id?: string | null } | undefined)?.resume_id ?? "";
+  const selectId = useId();
+  const [picked, setPicked] = useState("");
+  const chosen = job?.resume_id ?? "";
   // Your own résumés, plus the one Claude made for THIS job (never another job's).
   const resumes = all.filter((r) => !r.document_id || r.id === chosen);
   if (!job) return null;
@@ -50,26 +51,29 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
     resumes.find((r) => r.id === chosen) ??
     all.find((r) => r.is_active && !r.document_id) ??
     null;
-  const failed = setResume.isError
-    ? "Couldn't save that. Try again."
-    : upload.isError
-      ? uploadError(upload.error)
-      : "";
   return (
     // Text, then its buttons on their own line: with up to four controls the
     // row never squeezes, in the job pop-up or on a phone (spec 042).
     <section className="flex flex-col gap-3 rounded-lg border p-4">
       <div className="min-w-0">
-        <p className="text-sm font-medium">Résumé for this job</p>
+        {resumes.length > 0 ? (
+          <label htmlFor={selectId} className="text-sm font-medium">
+            Résumé for this job
+          </label>
+        ) : (
+          <p className="text-sm font-medium">Résumé for this job</p>
+        )}
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
           <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
           Job Catcher uploads it and fills this application from it.
         </p>
-        {failed && <p className="text-xs text-destructive">{failed}</p>}
+        {setResume.isError && <p className="text-xs text-destructive">Couldn't save that. Try again.</p>}
+        <UploadNote upload={upload} name={picked} done="It's this job's résumé now." />
       </div>
       <div className="flex w-full flex-wrap gap-2">
         {resumes.length > 0 && (
           <select
+            id={selectId}
             aria-label="Résumé for this job"
             className="h-9 min-w-0 basis-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base sm:basis-56 sm:flex-none"
             value={chosen}
@@ -114,6 +118,7 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
           busy={upload.isPending}
           onFile={(file) => {
             setResume.reset();
+            setPicked(file.name);
             upload.mutate({ savedJobId: job.id, file });
           }}
         >

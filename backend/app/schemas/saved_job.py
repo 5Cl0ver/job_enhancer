@@ -1,12 +1,13 @@
 """Pydantic schemas for SavedJobs."""
 
 import uuid
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.job import JobListingSchema, JobListingSummarySchema
+from app.services import workplace
 from app.utils.web_address import public_web_url
 
 
@@ -35,6 +36,15 @@ class ManualJobCreate(BaseModel):
     # Job Catcher says "extension"; the app's own form leaves it. Every other
     # origin is set by the server, never taken from a request.
     origin: Literal["manual", "extension"] = "manual"
+
+    @model_validator(mode="after")
+    def _workplace(self) -> "ManualJobCreate":
+        # Hybrid wins over remote (spec 052): a page's own "remote" flag on a
+        # posting marked "(Hybrid)" isn't a remote job.
+        self.is_remote = workplace.is_remote(
+            self.title, self.location, self.description, self.is_remote
+        )
+        return self
 
     @field_validator("salary_min", "salary_max", mode="before")
     @classmethod
@@ -261,6 +271,23 @@ class SavedJobBase(BaseModel):
     updated_at: datetime
 
     model_config = {"from_attributes": True}
+
+    @field_validator(
+        "applied_at", "last_stage_change", "emailed_at", "created_at", "updated_at"
+    )
+    @classmethod
+    def _utc(cls, v: datetime | None) -> datetime | None:
+        # Every time is kept in UTC. One read back without its zone would be
+        # sent without an offset, and a browser reads that as ITS local time:
+        # "In Applied since" a day off (spec 052). Always send the offset.
+        return as_utc(v)
+
+
+def as_utc(v: datetime | None) -> datetime | None:
+    """A stored time with its UTC offset (a zone-less one is UTC)."""
+    if v is None or v.tzinfo is not None:
+        return v
+    return v.replace(tzinfo=UTC)
 
 
 def _own_names(item):

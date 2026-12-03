@@ -6,6 +6,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { addLetter, patchSavedJob } from "@/lib/jobFiles";
 
 export interface CoverLetterItem {
   id: string;
@@ -65,7 +66,15 @@ export function useWriteJobCoverLetter() {
 export function useUploadJobCoverLetter() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ savedJobId, file }: { savedJobId: string; file: File }) => {
+    mutationFn: ({
+      savedJobId,
+      file,
+    }: {
+      savedJobId: string;
+      file: File;
+      /** The job's listing, title and company, for the letter list. */
+      job?: { listingId: string; title?: string; company?: string };
+    }) => {
       const form = new FormData();
       form.append("file", file);
       return api.post<{ id: string; filename: string }>(
@@ -73,7 +82,10 @@ export function useUploadJobCoverLetter() {
         form,
       );
     },
-    onSuccess: () => {
+    onSuccess: (out, { savedJobId, job }) => {
+      // This job's letter at once (spec 052), before the lists come back.
+      patchSavedJob(qc, savedJobId, { cover_letter_id: out.id });
+      if (job) addLetter(qc, out, job);
       qc.invalidateQueries({ queryKey: ["cover-letters"] });
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
       qc.invalidateQueries({ queryKey: ["apply-run"] });

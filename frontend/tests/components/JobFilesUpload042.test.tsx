@@ -119,7 +119,7 @@ describe("Cover letter for this job (spec 042)", () => {
     );
     await waitFor(() => expect(post.mock.calls[0][0]).toBe("/v1/saved-jobs/s1/cover-letter/upload"));
     expect(await screen.findByText("My letter.docx")).toBeInTheDocument();
-    expect(screen.getByText(/^Uploaded /)).toBeInTheDocument();
+    expect(screen.getByText(/^Uploaded [A-Z][a-z]{2} \d+$/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View My letter.docx" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Download My letter.docx" })).toBeInTheDocument();
     // Its own file goes out as it is: no text to edit.

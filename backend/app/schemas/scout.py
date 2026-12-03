@@ -7,6 +7,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.services import workplace
+
 MAX_TRACKS = 8
 
 
@@ -655,6 +657,10 @@ class ActiveRunOut(BaseModel):
     any_site: bool = False
 
 
+# The salary columns are 32-bit integers.
+MAX_SALARY = 2_147_483_647
+
+
 class CaptureIn(BaseModel):
     """A posting as the extension read it off the page (``extractJob``)."""
 
@@ -675,13 +681,27 @@ class CaptureIn(BaseModel):
     def _salary(cls, v: object) -> object:
         if isinstance(v, (int, float)):
             n = round(v)
-            return n if n > 0 else None
+            # Past what the column holds (a page's typo, a phone number read
+            # as pay) is no salary, not a server error (spec 052).
+            return n if 0 < n <= MAX_SALARY else None
         return v
+
+    @field_validator(
+        "url", "title", "company", "location", "description", mode="before"
+    )
+    @classmethod
+    def _no_nul(cls, v: object) -> object:
+        # Postgres refuses text holding a NUL character; some pages carry one.
+        return v.replace("\x00", "") if isinstance(v, str) else v
 
     @model_validator(mode="after")
     def _period(self) -> "CaptureIn":
         if self.salary_min is None and self.salary_max is None:
             self.salary_period = None
+        # Hybrid wins over remote (spec 052).
+        self.is_remote = workplace.is_remote(
+            self.title, self.location, self.description, self.is_remote
+        )
         return self
 
 

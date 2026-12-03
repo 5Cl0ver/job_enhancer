@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Loader2, Puzzle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
+import { signOutOnPurpose } from "@/lib/session";
 import { askProof } from "@/lib/jobCatcher";
 import { useApproveConnect, useCancelConnect, useConnectStatus } from "@/hooks/useJobCatcher";
 import { Button } from "@/components/ui/button";
@@ -53,7 +54,7 @@ export default function ConnectPage() {
   const cancel = useCancelConnect();
 
   const signOut = async () => {
-    await createClient().auth.signOut();
+    await signOutOnPurpose();
     window.location.href = `/login?redirect=${encodeURIComponent(`/connect?code=${code}`)}`;
   };
 
