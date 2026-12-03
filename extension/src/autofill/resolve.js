@@ -345,7 +345,7 @@ const SENSITIVE_NO_MATCH = "None of its choices match your saved answers.";
  * the job's own range.
  */
 function checked(field, copy, d) {
-  if (LEGAL_KEYS.has(d.key)) {
+  if (LEGAL_KEYS.has(d.key) && d.source === "profile") {
     if (CHOICE_KINDS.has(field.kind) && !plainYesNo(field.options)) return { skip: "unknown", key: d.key, note: NOT_YES_NO };
     if (otherCountry(field.question, (copy.values?.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
   }
