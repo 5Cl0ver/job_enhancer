@@ -6,6 +6,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { addResume, patchSavedJob } from "@/lib/jobFiles";
 
 export interface WorkEntry {
   title: string;
@@ -88,7 +89,10 @@ export function useUploadJobResume() {
         form,
       );
     },
-    onSuccess: () => {
+    onSuccess: (out, { savedJobId }) => {
+      // This job's at once (spec 052): picked in its dropdown, in the list.
+      patchSavedJob(qc, savedJobId, { resume_id: out.resume_id });
+      addResume(qc, out);
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
       qc.invalidateQueries({ queryKey: ["resumes"] });
     },

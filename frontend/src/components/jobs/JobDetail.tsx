@@ -10,6 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { cleanDescription, formatSalary } from "@/lib/utils";
+import { showsRemote } from "@/lib/workplace";
 import type { JobListing, SavedJob } from "@/types/api";
 
 interface JobDetailProps {
@@ -138,7 +139,7 @@ export function JobDetail({
             <MapPin className="h-4 w-4" />
             {job.location}
           </span>
-          {job.is_remote && (
+          {showsRemote(job) && (
             <span className="flex items-center gap-1 text-green-600">
               <Wifi className="h-4 w-4" />
               Remote

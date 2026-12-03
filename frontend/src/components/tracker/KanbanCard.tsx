@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { useDraggable } from "@dnd-kit/core";
 import { Check, Mail, MailCheck, MoreHorizontal, Search } from "lucide-react";
-import { formatDistanceToNow, differenceInDays, format } from "date-fns";
+import { formatDistanceToNow, differenceInDays } from "date-fns";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -19,7 +19,9 @@ import { useToggleResearchFlag } from "@/hooks/useTracker";
 import { highlightParts } from "@/lib/boardFilter";
 import { emailLabel } from "@/lib/emailUpdates";
 import { getNextAction, TONE_DOT } from "@/lib/nextAction";
+import { localDay, serverDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
+import { showsRemote } from "@/lib/workplace";
 import type { PipelineStage, SavedJob } from "@/types/api";
 
 /** Text with the searched words marked. */
@@ -70,12 +72,12 @@ export function CardFace({
   // New emails kept on this job that the user hasn't opened yet (spec 027).
   const { data: unseen } = useUnseenByJob();
   const newEmails = Array.isArray(unseen) ? (unseen.find((u) => u.saved_job_id === savedJob.id)?.count ?? 0) : 0;
-  const daysSinceStageChange = differenceInDays(new Date(), new Date(last_stage_change));
+  const daysSinceStageChange = differenceInDays(new Date(), serverDate(last_stage_change) ?? new Date());
   // The CRM "next step" for this card (what to do / who's ghosting you).
   const nextAction = getNextAction(savedJob, { followUpDays, stageName: stageName ?? null });
   const where = [
     job_listing.company,
-    job_listing.is_remote ? "Remote" : job_listing.location,
+    showsRemote(job_listing) ? "Remote" : job_listing.location,
   ].filter(Boolean);
 
   return (
@@ -119,12 +121,12 @@ export function CardFace({
       {(applied_at || emailed_at) && (
         <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground/80">
           {applied_at && (
-            <span>Applied {formatDistanceToNow(new Date(applied_at), { addSuffix: true })}</span>
+            <span>Applied {formatDistanceToNow(serverDate(applied_at) ?? new Date(), { addSuffix: true })}</span>
           )}
           {emailed_at && (
             <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
               <MailCheck className="h-3 w-3 shrink-0" aria-hidden />
-              Emailed {format(new Date(emailed_at), "MMM d")}
+              Emailed {localDay(emailed_at)}
             </span>
           )}
         </p>
@@ -148,7 +150,7 @@ export function CardFace({
           <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="truncate">
             {emailLabel(email.event_type)} ·{" "}
-            {format(new Date(email.email_date ?? email.created_at), "MMM d")}
+            {localDay(email.email_date ?? email.created_at)}
           </span>
         </button>
       )}

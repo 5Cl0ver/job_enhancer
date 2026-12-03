@@ -15,7 +15,7 @@ import {
   UserRound,
   type LucideIcon,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/client";
+import { signOutOnPurpose } from "@/lib/session";
 import type { HelpKey } from "@/lib/help";
 import { FIND } from "@/lib/find";
 import { ME } from "@/lib/me";
@@ -151,6 +151,6 @@ export function upFor(pathname: string): string | undefined {
 }
 
 export async function signOut() {
-  await createClient().auth.signOut();
+  await signOutOnPurpose();
   window.location.href = "/login";
 }

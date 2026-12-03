@@ -32,6 +32,7 @@ from urllib.parse import parse_qsl, urlencode, urlsplit
 
 from fastapi import HTTPException
 from sqlalchemy import and_, false, func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.application_profile import ApplicationProfile
@@ -1171,21 +1172,32 @@ async def record_capture(db: AsyncSession, user_id: uuid.UUID, data: CaptureIn) 
             return False  # some other site, and no search that looks there
     run_id = run.id
     values = data.model_dump()
-    capture = await db.scalar(
-        select(ScoutCapture).where(
-            ScoutCapture.run_id == run_id, ScoutCapture.url_key == key
-        )
+    same_page = select(ScoutCapture).where(
+        ScoutCapture.run_id == run_id, ScoutCapture.url_key == key
     )
+    capture = await db.scalar(same_page)
     if capture is None:
-        db.add(
-            ScoutCapture(
-                id=uuid.uuid4(), user_id=user_id, run_id=run_id, url_key=key, **values
-            )
-        )
-    else:
-        for field, value in values.items():
-            setattr(capture, field, value)
-        capture.captured_at = _now()
+        try:
+            async with db.begin_nested():
+                db.add(
+                    ScoutCapture(
+                        id=uuid.uuid4(),
+                        user_id=user_id,
+                        run_id=run_id,
+                        url_key=key,
+                        **values,
+                    )
+                )
+            return True
+        except IntegrityError:
+            # The same page sent twice at once (two tabs, a reload): the other
+            # copy is in; this one updates it instead of a server error (052).
+            capture = await db.scalar(same_page)
+            if capture is None:
+                raise
+    for field, value in values.items():
+        setattr(capture, field, value)
+    capture.captured_at = _now()
     await db.flush()
     return True
 

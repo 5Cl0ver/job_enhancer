@@ -21,6 +21,7 @@ import { useProfile } from "@/hooks/useProfile";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { useAiWritingOn } from "@/hooks/useUsage";
 import { DEFAULT_FOLLOW_UP_DAYS, followUpLine } from "@/lib/checkIn";
+import { localDay } from "@/lib/dates";
 import { ME } from "@/lib/me";
 import type { SavedJob } from "@/types/api";
 
@@ -40,11 +41,7 @@ function StageSince({ savedJob }: { savedJob: SavedJob }) {
     <div className="space-y-0.5 text-sm text-muted-foreground">
       <p>
         In <span className="font-medium text-foreground">{stage.name}</span> since{" "}
-        {new Date(savedJob.last_stage_change).toLocaleDateString(undefined, {
-          month: "short",
-          day: "numeric",
-          year: "numeric",
-        })}
+        {localDay(savedJob.last_stage_change, { month: "short", day: "numeric", year: "numeric" })}
       </p>
       {followUp && (
         <p>

@@ -1,4 +1,5 @@
 import { differenceInDays } from "date-fns";
+import { serverDate } from "@/lib/dates";
 import type { SavedJob } from "@/types/api";
 
 /**
@@ -36,7 +37,7 @@ export function getNextAction(
   opts: { followUpDays: number; stageName: string | null },
 ): NextAction | null {
   const stage = (opts.stageName ?? "").toLowerCase();
-  const sinceStage = differenceInDays(new Date(), new Date(sj.last_stage_change));
+  const sinceStage = differenceInDays(new Date(), serverDate(sj.last_stage_change) ?? new Date());
 
   // Good news / dead ends first.
   if (WON.test(stage)) return { label: "🎉 Offer — respond", tone: "win" };

@@ -2,6 +2,7 @@
  * The daily check-in's follow-ups (spec 048 B), pure: the saved jobs whose
  * next step is "follow up" (lib/nextAction's own rule), longest waiting first.
  */
+import { serverTime } from "@/lib/dates";
 import { getNextAction } from "@/lib/nextAction";
 import type { SavedJob } from "@/types/api";
 
@@ -28,7 +29,7 @@ export function followUpsDue(
       }),
     }))
     .filter((x) => !!x.next && /follow up/i.test(x.next.label))
-    .sort((a, b) => Date.parse(a.job.last_stage_change) - Date.parse(b.job.last_stage_change))
+    .sort((a, b) => serverTime(a.job.last_stage_change) - serverTime(b.job.last_stage_change))
     .slice(0, limit)
     .map((x) => ({ job: x.job, label: x.next!.label }));
 }
@@ -52,7 +53,7 @@ export function followUpLine(
   const stage = stageName ?? "";
   if (NO_FOLLOW_UP.test(stage)) return null;
   if (!sj.applied_at && !APPLIED_STAGE.test(stage)) return null;
-  const since = Math.max(0, Math.floor((now - Date.parse(sj.last_stage_change)) / DAY_MS));
+  const since = Math.max(0, Math.floor((now - serverTime(sj.last_stage_change)) / DAY_MS));
   const left = followUpDays - since;
   if (left > 0) return `Follow up in ${left} ${left === 1 ? "day" : "days"} if there's no news`;
   return `Follow up now (${since} ${since === 1 ? "day" : "days"}, no news)`;

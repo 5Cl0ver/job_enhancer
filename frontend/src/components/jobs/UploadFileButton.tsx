@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Loader2, Upload } from "lucide-react";
+import { Check, Loader2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 
 /** What a job's own file may be (spec 042): a PDF or a Word file. */
@@ -10,6 +10,38 @@ const ACCEPT =
 export function uploadError(error: unknown): string {
   const e = error as { status?: number; message?: string } | null;
   return e?.status === 400 && e.message ? e.message : "Couldn't upload that. Try again.";
+}
+
+/**
+ * What one upload box is doing, in words (spec 052): "Uploading …",
+ * "Uploaded …" or why it failed. Read out by screen readers as it changes.
+ */
+export function UploadNote({
+  upload,
+  name,
+  done,
+}: {
+  upload: { isPending: boolean; isSuccess: boolean; isError: boolean; error: unknown };
+  /** The picked file's name. */
+  name: string;
+  /** What the finished upload means ("It's this job's résumé now."). */
+  done: string;
+}) {
+  let text = "";
+  let tone = "text-muted-foreground";
+  if (upload.isPending) text = `Uploading ${name}…`;
+  else if (upload.isSuccess) text = `Uploaded ${name}. ${done}`;
+  else if (upload.isError) {
+    text = uploadError(upload.error);
+    tone = "text-destructive";
+  }
+  return (
+    <p role="status" aria-live="polite" className={`flex items-center gap-1.5 break-words text-xs ${tone}`}>
+      {upload.isPending && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />}
+      {upload.isSuccess && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />}
+      {text}
+    </p>
+  );
 }
 
 /**
@@ -55,7 +87,7 @@ export function UploadFileButton({
         ) : (
           <Upload className="h-3.5 w-3.5" aria-hidden />
         )}
-        {children}
+        {busy ? "Uploading…" : children}
       </Button>
     </>
   );

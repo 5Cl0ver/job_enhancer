@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Navigate, useLocation } from "react-router-dom";
 import type { Session } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/client";
+import { recoverSession, watchSession } from "@/lib/session";
 
 /**
  * Guards the dashboard: only signed-in users get through. Checks the Supabase
@@ -15,17 +16,34 @@ export function RequireAuth({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const supabase = createClient();
+    watchSession(supabase);
+    let live = true;
 
     supabase.auth.getSession().then(({ data }) => {
+      if (!live) return;
       setSession(data.session);
       setLoading(false);
     });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
-      setSession(s);
+      if (s) {
+        setSession(s);
+        return;
+      }
+      // Signed out without pressing Sign out (spec 052): usually two
+      // refreshes racing. Stay on the page if the session can be had back.
+      // (Not awaited here: supabase-js runs this callback inside its own work.)
+      setTimeout(() => {
+        void recoverSession(supabase).then((back) => {
+          if (live) setSession(back);
+        });
+      }, 0);
     });
 
-    return () => sub.subscription.unsubscribe();
+    return () => {
+      live = false;
+      sub.subscription.unsubscribe();
+    };
   }, []);
 
   if (loading) {

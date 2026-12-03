@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Building2, MapPin } from "lucide-react";
-import { format } from "date-fns";
+import { localDay } from "@/lib/dates";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -22,6 +22,7 @@ import { usePipelineStages } from "@/hooks/useTracker";
 import { useJob } from "@/hooks/useJobs";
 import { JobDocuments } from "@/components/ai/JobDocuments";
 import { cleanDescription, cn } from "@/lib/utils";
+import { showsRemote } from "@/lib/workplace";
 import type { JobListing, SavedJob } from "@/types/api";
 
 /** Descriptions longer than this start folded. */
@@ -62,10 +63,10 @@ export function JobDetailDialog({
   const stage = stages.find((st) => st.id === savedJob.pipeline_stage_id);
   const facts = [
     savedJob.applied_at &&
-      `Applied ${format(new Date(savedJob.applied_at), "MMM d")}`,
+      `Applied ${localDay(savedJob.applied_at)}`,
     stage &&
-      `In ${stage.name} since ${format(new Date(savedJob.last_stage_change), "MMM d")}`,
-    `Saved ${format(new Date(savedJob.created_at), "MMM d")}`,
+      `In ${stage.name} since ${localDay(savedJob.last_stage_change)}`,
+    `Saved ${localDay(savedJob.created_at)}`,
   ].filter(Boolean);
 
   return (
@@ -94,7 +95,7 @@ export function JobDetailDialog({
                   <MapPin className="h-4 w-4" aria-hidden /> {j.location}
                 </span>
               )}
-              {j.is_remote && <Badge variant="secondary">Remote</Badge>}
+              {showsRemote(j) && <Badge variant="secondary">Remote</Badge>}
               {pay && (
                 <span className="font-medium text-foreground">{pay}</span>
               )}
