@@ -84,8 +84,11 @@ describe("Taleo, iCIMS and Oracle boxes", () => {
     expect(resolve(field("Phone Number", { kind: "combobox" }), copy()).values).toContain("United States");
   });
 
+  // (The job's pay known, by the year, around the profile's: spec 053.)
+  const YEARLY = { min: 55000, max: 75000, period: "yearly" };
+
   it("the salary time frame is yearly when the salary is", () => {
-    const d = resolve(field("Desired Salary Time Frame", { kind: "select", options: opts("Hr.", "Da.", "Wk.", "Mo.", "Yr.") }), copy());
+    const d = resolve(field("Desired Salary Time Frame", { kind: "select", options: opts("Hr.", "Da.", "Wk.", "Mo.", "Yr.") }), { ...copy(), pay: YEARLY });
     expect(d.values).toContain("Yr.");
   });
 
@@ -100,7 +103,7 @@ describe("Taleo, iCIMS and Oracle boxes", () => {
   it("a list on its first choice only because nothing was picked gets the right one", async () => {
     const doc = parse(`<form><label for="amt">Desired Salary Amount</label><input id="amt">
       <label for="tf">Desired Salary Time Frame</label><select id="tf"><option>Hr.</option><option>Wk.</option><option>Yr.</option></select></form>`);
-    await session(doc).fillKnown(copy());
+    await session(doc).fillKnown({ ...copy(), pay: YEARLY });
     expect(doc.querySelector("#tf").value).toBe("Yr.");
   });
 });
@@ -152,10 +155,10 @@ describe("question kinds (FR-012)", () => {
     expect(matchOption("Other", opts("Internet - Other", "Job Board - Other"))).toBe(-1);
   });
 
-  it("a learned answer for a kind fills every wording of it", () => {
+  it("a learned answer for a kind is offered for every wording of it (filled only from where the job was found, spec 053)", () => {
     const answers = [{ question_key: "@how_heard", answer: "LinkedIn" }];
     const d = resolve(field("How did you learn of this job?", { kind: "select", options: opts("Internet - LinkedIn") }), copy({ ...PROFILE, how_heard: "" }, answers));
-    expect(d).toMatchObject({ values: ["LinkedIn"], source: "learned" });
+    expect(d).toMatchObject({ skip: "unknown", offer: "LinkedIn" });
     expect(learnKeyFor(field("Were you referred by a current employee?", { kind: "select" }), "x")).toMatchObject({ key: "@referred_by_employee" });
   });
 

@@ -84,3 +84,21 @@ export function payMismatch(expectation, pay, question) {
   if ((p.max && want > p.max) || (p.min && want < p.min)) return { note: `This job pays ${payText(p)}. ${mine}.` };
   return null;
 }
+
+/**
+ * May the profile's yearly pay go in this box (spec 053)? Only when it
+ * surely fits: the box doesn't ask per hour, week or month, AND the job's own
+ * pay is known, by the year, with the expectation inside it. A job whose pay
+ * isn't known here (no saved job linked, or none on its listing) is the
+ * user's: a number typed on its own may be far off the role's pay (0.58.0
+ * put 95,000 into a box for a $170,000 role). No pay saved: nothing to fill.
+ * @returns {{fill: true} | {fill: false, note: string}}
+ */
+export function payDecision(expectation, pay, question) {
+  const want = payAmount(expectation);
+  if (!want) return { fill: false, note: "No pay saved in your profile." };
+  const off = payMismatch(expectation, pay, question);
+  if (off) return { fill: false, note: off.note };
+  if (!jobPay(pay)) return { fill: false, note: `This job's pay isn't known here. Your saved pay is ${money(want)} a year: yours to fill.` };
+  return { fill: true };
+}

@@ -3,6 +3,7 @@
   "site": "icims",
   "step": 2,
   "profile": "alex",
+  "pay": { "min": 55000, "max": 75000, "period": "yearly" },
   "boxes": [
     {
       "label": "Legal First Name",

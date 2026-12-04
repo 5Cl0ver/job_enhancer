@@ -27,6 +27,7 @@ import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js"
 import { addressNamesJob, answerLasts, bestJobMatch } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
+import { foundOn } from "./autofill/classify/precedence.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
 import { SUBMIT_FRESH_MS, namesJob } from "./autofill/applied.js";
@@ -2203,6 +2204,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const company = linked?.company || "";
         // Its pay (spec 052): a pay expectation outside it is left for the user.
         const pay = linked?.pay || null;
+        // Where it was found (spec 053): its listing's job board, for "How
+        // did you hear about us?" — "" when its link is the company's own.
+        const found = foundOn(linked?.url || "");
         if (runResume) {
           // Never the usual résumé in its place: no file, and Claude is told.
           // Its jobs and schools never come from the usual (master) résumé
@@ -2210,7 +2214,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // it by id (getWorkHistory), else left for Claude.
           const got = await autofill.get({ resumeId: runResume, coverLetterId });
           const failed = got.chosenFailed ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {};
-          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay });
+          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
         } else {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
@@ -2232,7 +2236,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
           if (own) learnFromRef(tab, own).catch(() => {});
           if (holdFiles) {
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay });
+            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (picked) {
@@ -2244,7 +2248,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               const what = noResume && noLetter ? "résumé and cover letter" : noResume ? "résumé" : "cover letter";
               await tabJobs.noteProblem(tab.id, `${picked.title}'s ${what} didn't load, so nothing went in ${noResume && noLetter ? "those boxes" : "that box"}. Try again, or use your usual résumé.`);
             }
-            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay });
+            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay, foundOn: found });
             return;
           }
           // Never a silent switch: the panel says the chosen résumé failed.
@@ -2254,7 +2258,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             await chrome.storage.session.set({ [key]: note });
             if (tab?.id != null) changed(tab.id);
           }
-          sendResponse({ ok: true, ...got, company, pay });
+          sendResponse({ ok: true, ...got, company, pay, foundOn: found });
         }
       } else if (msg.type === "listResumes") {
         sendResponse(await listResumes());

@@ -221,8 +221,12 @@ describe("remembered answers", () => {
       <label for="q2">How did you hear about us?</label><input id="q2"></form>`);
     const s = session(doc);
     doc.querySelector("#q2").value = "LinkedIn";
-    // Kept under its meaning, for every site's wording of it (spec 044).
-    expect(s.typedAnswers()).toEqual([{ question_key: "@how_heard", question_text: "How did you hear about us?", answer: "LinkedIn" }]);
+    // Kept under its meaning, for every site's wording of it (spec 044), and
+    // for this site, so it comes back here after a reload (spec 053).
+    expect(s.typedAnswers()).toEqual([
+      { question_key: "@how_heard", question_text: "How did you hear about us?", answer: "LinkedIn" },
+      { question_key: "how did you hear about us", question_text: "How did you hear about us?", answer: "LinkedIn", company: true },
+    ]);
   });
 });
 
@@ -362,11 +366,12 @@ describe("PR #31 re-review", () => {
     expect(guardReason("Are you at least 18 years of age?", "radio")).toBeNull();
   });
 
-  it("'How did you hear… referral, recruiter' uses its remembered answer", () => {
+  it("'How did you hear… referral, recruiter' offers its remembered answer; where the job was found fills it (spec 053)", () => {
     const field = { kind: "text", question: "How did you hear about us (LinkedIn, referral, recruiter)?", hints: {} };
     field.key = normalizeQuestion(field.question);
     const d = resolve(field, copy({ answers: [{ question_key: field.key, answer: "LinkedIn" }] }));
-    expect(d.values).toEqual(["LinkedIn"]);
+    expect(d).toMatchObject({ skip: "unknown", offer: "LinkedIn" });
+    expect(resolve(field, { ...copy({ answers: [{ question_key: field.key, answer: "LinkedIn" }] }), foundOn: "Indeed" }).values).toEqual(["Indeed"]);
   });
 
   it("a reference's details never get the user's own, nor an AI guess", () => {

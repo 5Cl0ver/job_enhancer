@@ -94,6 +94,9 @@ function alexCopy(a = {}) {
     history: alex.history,
     years: alex.years_experience ?? null,
     pay: a.pay || null,
+    // Where the linked saved job was found (spec 053): the bank's applicant
+    // found these jobs on LinkedIn, unless a page's answer key says otherwise.
+    foundOn: a.foundOn ?? "LinkedIn",
     resumeFile: null,
   };
 }

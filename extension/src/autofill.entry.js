@@ -493,6 +493,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     company: res.company || pageJobCompany(document),
     // The linked saved job's pay (spec 052): {min, max, period} or null.
     pay: res.pay || null,
+    // The job board the linked saved job was found on ("Indeed"), or "" (spec 053).
+    foundOn: res.foundOn || "",
     // Years of work from the résumé's dated jobs (the app's one years value, spec 050 C).
     years: Number.isFinite(copy.years_experience) ? copy.years_experience : null,
   };
@@ -600,7 +602,9 @@ async function fill(auto, nonce = null) {
     const work = (await send({ type: "getWorkHistory", resumeId: copy.resumeId || null }))?.entries;
     if (work?.length) copy.history = { ...(copy.history || {}), work };
   }
-  status({ phase: "filling", done: 0, total: 0, note: "Filling your résumé sections…" }, { now: true });
+  // Only a page with résumé sections says so (spec 053: Workday's questions
+  // page said "Filling your résumé sections…").
+  status({ phase: "filling", done: 0, total: 0, note: isWorkdaySections(document) ? "Filling your résumé sections…" : "Filling…" }, { now: true });
   savedEdits = { ...((await send({ type: "getUserEdits" }))?.edits || {}), ...savedEdits };
   // Workday's sections can take a while (rows added one by one, up to ~30 s
   // of skills): each step says what it's on, and the line is kept alive.

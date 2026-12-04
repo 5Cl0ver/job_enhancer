@@ -1,0 +1,231 @@
+// Whose answer goes in a box, and when nothing goes in (spec 053). PURE (no
+// DOM): unit-tested in test/precedence-053.spec.js, and against real
+// application pages in test/real-pages-053.spec.js.
+//
+// The rule, in order:
+//   1. The profile's facts (name, address, work authorization…).
+//   2. This job's own facts (where it was found, its pay).
+//   3. Learned answers (what the user typed before) — only where the profile
+//      has nothing, and never over a profile fact.
+//   4. Nothing: the box is left for the user, with a short reason.
+// Money, legal / work eligibility, self-ID and signatures are never guessed:
+// only a profile fact that clearly fits goes in, otherwise the user answers.
+//
+// Every way a box gets filled ends in `gate()` (resolve.js for the usual
+// fill, session.js for taught boxes), so no path skips these checks.
+import { isPlaceholderOption, yesNo } from "./answers.js";
+import { otherCountry } from "./choiceSafety.js";
+import { payDecision } from "./pay.js";
+import { LEGAL_KEYS, LEGAL_QUESTION } from "./profileKeys.js";
+
+// ---- Money ------------------------------------------------------------------
+
+// A box that asks for an amount of pay ("Desired salary", "Your current
+// Compensation", "What salary range are you seeking?", "Please enter the
+// amount ($)"). A Yes/No list about pay ("Are you aware of the range…?")
+// isn't one: it asks for no amount.
+const MONEY =
+  /\b(salary|salaries|compensation|wages?|pay ?rate|rate of pay|base pay|hourly rate|pay (expectations?|requirements?|range)|(desired|expected|minimum|current|target) (pay|rate)|ote)\b|\bamount\s*\(\s*\$\s*\)|\(\s*\$\s*\)\s*$/i;
+
+/** Is this a box that asks for an amount of pay? */
+export function isMoneyBox(field) {
+  if (!MONEY.test(String(field?.question || ""))) return false;
+  if (field.kind === "checkbox" || field.kind === "checkbox_list" || field.kind === "file") return false;
+  const labels = (field.options || []).map((o) => String(o?.label ?? "")).filter((l) => l.trim() && !isPlaceholderOption(l));
+  // A Yes / No question about pay: every choice says yes or no.
+  if (labels.length && labels.every((l) => yesNo(l))) return false;
+  return true;
+}
+
+const MONEY_NOTE = "About pay: only you can answer it.";
+
+// ---- Work authorization with more than one Yes ------------------------------
+
+// "Yes, without requiring employer sponsorship (U.S. Citizen/Permanent
+// Resident)" vs "Yes, based on a visa or temporary status" (Workday).
+const NO_SPONSOR = /\bwithout\b[^.;]{0,60}\bsponsor|\b(do|does|will) not (require|need)\b[^.;]{0,40}\bsponsor|\bno sponsorship\b|\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b/i;
+const TEMP_STATUS = /\bvisa\b|\btemporary\b|\b(opt|cpt|ead|h-?1b|tn|stem)\b|\bwill (require|need)\b|\b(require|requires|need|needs) (employer )?sponsor/i;
+
+/**
+ * The one choice that says the profile's legal answer, or -1 (spec 053).
+ * A plain list: its single yes or no. Two choices that both mean Yes to "Are
+ * you authorized to work…?": the one that says without sponsorship (a
+ * citizen, a permanent resident) — only when the profile says no sponsorship
+ * is needed, and only when exactly one choice says so. Anything else: -1,
+ * the user's to pick.
+ * @param {string} key "authorized_to_work" | "requires_sponsorship" | "no_sponsorship_needed"
+ * @param {Record<string, string[]>} values the profile's values
+ * @param {Array<{label: string}>} options
+ */
+export function legalPick(key, values, options) {
+  const want = yesNo((values?.[key] || [])[0]);
+  if (!want) return -1;
+  const all = (options || []).map((o, i) => ({ i, label: String(o?.label ?? "") })).filter((o) => o.label.trim() && !isPlaceholderOption(o.label));
+  const same = all.filter((o) => yesNo(o.label) === want);
+  if (same.length === 1) return same[0].i;
+  if (same.length < 2) return -1;
+  // Two Yes answers to "authorized to work?": the one without sponsorship.
+  const noSponsorNeeded = yesNo((values?.requires_sponsorship || [])[0]) === "no";
+  if (key !== "authorized_to_work" || want !== "yes" || !noSponsorNeeded) return -1;
+  const free = same.filter((o) => NO_SPONSOR.test(o.label) && !TEMP_STATUS.test(o.label.replace(/\bwithout\b[^.;]{0,60}\bsponsor\w*/gi, " ")));
+  return free.length === 1 ? free[0].i : -1;
+}
+
+// ---- Sponsorship follow-ups ---------------------------------------------------
+
+// "What is your current immigration status?", "If applicable, when does your
+// current U.S. immigration status max-out?", "What type of visa…?": asked of
+// people on a visa. For someone authorized without sponsorship: Not Applicable.
+const FOLLOW_UP =
+  /\bimmigration status\b|\b(type|kind|category) of (work )?visa\b|\bvisa (type|status|category|expir\w*|end date)\b|\bcurrent (visa|work permit)\b|\bstatus (max(es)?[- ]?out|expir\w*)\b|\bmax[- ]?out\b|\b(opt|cpt|stem opt|h-?1b|ead|tn)\b[^?]{0,40}\b(expir\w*|end|date|status)\b/i;
+const NOT_APPLICABLE = /^\s*(n\s*\/\s*a|not applicable|does not apply|none of the above,? not applicable)\b/i;
+
+/** Is this a follow-up asked only of people who need sponsorship or hold a visa? */
+export function isSponsorshipFollowUp(question) {
+  const q = String(question || "");
+  // Never the authorization or sponsorship question itself ("…require
+  // sponsorship for employment visa status (e.g., H-1B visa status)?").
+  return FOLLOW_UP.test(q) && !LEGAL_QUESTION.test(q);
+}
+
+/** The one "Not Applicable" choice, or -1. */
+export function notApplicablePick(options) {
+  const hits = (options || []).map((o, i) => (NOT_APPLICABLE.test(String(o?.label ?? "")) ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
+}
+
+/** The profile says: authorized to work, no sponsorship needed. */
+export function authorizedNoSponsor(values) {
+  return yesNo((values?.authorized_to_work || [])[0]) === "yes" && yesNo((values?.requires_sponsorship || [])[0]) === "no";
+}
+
+const FOLLOW_UP_BOXES = new Set(["select", "radio", "buttons", "combobox"]);
+
+/**
+ * A sponsorship follow-up (spec 053): "Not Applicable" when the profile says
+ * authorized with no sponsorship and the list has exactly one such choice;
+ * a list drawn only when opened gets a chooser that picks it once shown.
+ * Null: not a follow-up, or not this profile's to answer (left as usual).
+ */
+export function followUpAnswer(field, values) {
+  if (!FOLLOW_UP_BOXES.has(field.kind) || !isSponsorshipFollowUp(field.question) || !authorizedNoSponsor(values)) return null;
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) return { values: ["Not Applicable", "N/A"], source: "profile", key: "sponsorship_follow_up", pick: notApplicablePick };
+  const i = notApplicablePick(options);
+  return i >= 0 ? { values: [options[i].label], source: "profile", key: "sponsorship_follow_up" } : null;
+}
+
+// ---- Where the job was found ("How did you hear about us?") ------------------
+
+const BOARDS = [
+  [/(^|\.)linkedin\.com$/, "LinkedIn"],
+  [/(^|\.)indeed\.com$/, "Indeed"],
+  [/(^|\.)ziprecruiter\.com$/, "ZipRecruiter"],
+  [/(^|\.)glassdoor\.com$/, "Glassdoor"],
+  [/(^|\.)monster\.com$/, "Monster"],
+  [/(^|\.)dice\.com$/, "Dice"],
+  [/(^|\.)simplyhired\.com$/, "SimplyHired"],
+  [/(^|\.)wellfound\.com$/, "Wellfound"],
+  [/(^|\.)builtin\.com$/, "Built In"],
+  [/(^|\.)handshake\.com$|(^|\.)joinhandshake\.com$/, "Handshake"],
+];
+
+/**
+ * The job board a saved job was found on, from its link ("Indeed" for an
+ * indeed.com listing), or "" when its link is the company's own page: then
+ * nobody knows where it was found, and "How did you hear about us?" is the user's.
+ */
+export function foundOn(url) {
+  let host = "";
+  try {
+    host = new URL(String(url || "")).hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+  return BOARDS.find(([re]) => re.test(host))?.[1] || "";
+}
+
+export const HEARD_NOTE = "Where you found this job isn't known here: yours to pick.";
+
+// ---- Names and signatures ------------------------------------------------------
+
+/** The legal name's keys: only ever the profile's own words. */
+export const NAME_KEYS = new Set(["first_name", "last_name", "full_name", "middle_name"]);
+
+const SIGNATURE = /\bsignature\b|\bsign (here|your name|below)\b|\b(type|enter) your (full )?(legal )?name\b[^?]{0,40}\b(sign|signature|agree)|\belectronic(ally)? sign/i;
+
+/** A box where the name is a signature ("Signature", "Type your name to sign"). */
+export function isSignatureBox(field) {
+  return field?.kind === "text" && SIGNATURE.test(String(field.question || ""));
+}
+
+export const SIGNATURE_NOTE = "A signature: only you sign.";
+
+// ---- The gate ---------------------------------------------------------------------
+
+export const NOT_YES_NO = "Its choices aren't a plain Yes or No: yours to pick.";
+export const OTHER_COUNTRY = "It asks about a country other than your profile's.";
+const CHOICE_KINDS = new Set(["radio", "select", "combobox", "buttons"]);
+
+/**
+ * The last look before an answer goes in, for every fill path (spec 052, 053).
+ * `d`: the decision (resolve.js's or a taught box's). Returns `d`, a changed
+ * decision, or a skip with a note.
+ * - Money: only the profile's yearly pay, only where it surely fits this job
+ *   (pay.js). A remembered or taught amount is offered, never filled.
+ * - Work authorization / sponsorship: only the one choice that says the
+ *   profile's answer (legalPick); a list drawn when opened gets a chooser.
+ * - Names: only the profile's own words; a remembered or taught name never.
+ * - A signature: the user's.
+ * @param {object} field
+ * @param {{values?: Record<string, string[]>, pay?: object|null}} copy
+ * @param {object} d
+ */
+export function gate(field, copy, d) {
+  if (!d || d.skip) return d;
+  const values = copy.values || {};
+  const offer = typeof d.values?.[0] === "string" ? { offer: d.values[0] } : {};
+  // A signature: never typed for the user (an agreement in all but name).
+  if (isSignatureBox(field)) return { skip: "consent", key: d.key, note: SIGNATURE_NOTE };
+  // Money.
+  if (d.key === "desired_salary" || d.key === "salary_period" || isMoneyBox(field)) {
+    // The profile's pay, whatever was remembered for this box: a learned
+    // amount never wins over it (precedence 1 over 3).
+    const mine = (values.desired_salary || [])[0];
+    if (d.key === "desired_salary" && (d.source === "profile" || mine)) {
+      const want = d.source === "profile" ? d.values[0] : mine;
+      const p = payDecision(want, copy.pay, field.question);
+      // (Offered: the user's own answer here, else the profile's.)
+      return p.fill ? { values: [String(want)], source: "profile", key: d.key } : { skip: "pay_range", key: d.key, note: p.note, offer: String(d.values[0]) };
+    }
+    if (d.source === "profile" && d.key === "salary_period") {
+      const p = payDecision((values.desired_salary || [])[0], copy.pay, "");
+      return p.fill ? d : { skip: "pay_range", key: d.key, note: p.note };
+    }
+    return { skip: "pay_range", ...(d.key ? { key: d.key } : {}), note: MONEY_NOTE, ...offer };
+  }
+  // Work authorization and sponsorship.
+  if (LEGAL_KEYS.has(d.key)) {
+    if (otherCountry(field.question, (values.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    if (CHOICE_KINDS.has(field.kind)) {
+      const options = field.options || [];
+      // A list drawn only when opened: picked by meaning once it shows.
+      if (!options.length) return field.kind === "combobox" ? { ...d, pick: (opts) => legalPick(d.key, profileLegal(values, d), opts) } : d;
+      const i = legalPick(d.key, profileLegal(values, d), options);
+      if (i < 0) return { skip: "unknown", key: d.key, note: NOT_YES_NO, ...offer };
+      return { ...d, values: [options[i].label] };
+    }
+  }
+  // The legal name: the profile's own words only.
+  if (NAME_KEYS.has(d.key) && d.source !== "profile") {
+    const mine = values[d.key] || [];
+    return mine.length ? { values: mine, source: "profile", key: d.key } : { skip: "no_data", key: d.key };
+  }
+  return d;
+}
+
+/** The legal answer as the decision has it (a remembered one the profile
+ * lacks still counts), keyed for legalPick. */
+function profileLegal(values, d) {
+  return (values[d.key] || []).length ? values : { ...values, [d.key]: [String(d.values?.[0] ?? "")] };
+}

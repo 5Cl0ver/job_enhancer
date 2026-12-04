@@ -2037,6 +2037,9 @@ async def brief(
         "job": {
             **_job(sj),
             "apply_url": _apply_url(sj),
+            # "How did you hear about us?" (spec 053): the board it was
+            # saved from, or "" (then the user answers it).
+            "found_on": found_on(sj.job_listing.apply_url if sj.job_listing else ""),
             "description": description,
             "description_looks_cut": _looks_cut(description or ""),
         },
@@ -2185,6 +2188,34 @@ def _listing_site(apply_url: str) -> str | None:
     if host == GOOGLE_JOBS[0] and path.startswith(GOOGLE_JOBS[1]):
         return "google.com"
     return None
+
+
+BOARD_NAMES = {
+    "linkedin.com": "LinkedIn",
+    "indeed.com": "Indeed",
+    "ziprecruiter.com": "ZipRecruiter",
+    "glassdoor.com": "Glassdoor",
+    "monster.com": "Monster",
+    "dice.com": "Dice",
+    "simplyhired.com": "SimplyHired",
+    "wellfound.com": "Wellfound",
+    "builtin.com": "Built In",
+}
+
+
+def found_on(url: str | None) -> str:
+    """The job board a job was saved from ("Indeed"), or "" when its link is
+    the company's own page (spec 053): "How did you hear about us?" is then
+    the user's to answer, never a guess."""
+    host = _host(url)
+    return next(
+        (
+            name
+            for board, name in BOARD_NAMES.items()
+            if host == board or host.endswith(f".{board}")
+        ),
+        "",
+    )
 
 
 def _open_line(apply_url: str) -> str:

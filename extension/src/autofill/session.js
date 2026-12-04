@@ -10,6 +10,7 @@ import { siteKey } from "./hosts.js";
 import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
+import { gate } from "./classify/precedence.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 
 // A question the profile answers that is also kept by meaning (spec 044): how heard.
@@ -761,8 +762,11 @@ export function createSession(deps) {
       // letter (or anything else) in it (spec 031).
       if (field.kind === "file" && attachedName && [(field.mark || field.el)?.textContent, field.hints?.area].join(" ").includes(attachedName)) return;
       const entry = section === "education" ? copy.history?.education?.[block] : copy.history?.work?.[block];
+      // A taught box passes the same last look as any other (spec 053):
+      // never a taught amount of pay, a taught name, or a legal answer by a
+      // loose match.
       const d = taught.has(field.id)
-        ? taughtDecision(field, taught.get(field.id), fieldCopy)
+        ? gate(field, fieldCopy, taughtDecision(field, taught.get(field.id), fieldCopy))
         : section
           ? sectionDecision(field, section, part, entry, fieldCopy)
           : resolve(field, fieldCopy);
@@ -817,6 +821,9 @@ export function createSession(deps) {
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
       if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
+      // A work-authorization answer or a sponsorship follow-up in such a list:
+      // the one choice that says it, by meaning, once shown (spec 053).
+      else if (d.pick && field.kind === "combobox" && !field.pick) field.pick = d.pick;
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       // A City list's choice must be the user's town in their state (053).
@@ -1475,6 +1482,9 @@ export function createSession(deps) {
         const answer = readField(field).trim();
         if (!answer || answer.length > 300 || isJunk(answer) || isJunk(field.question)) continue;
         out.push({ question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
+        // Also this site's own (spec 053): the user's pick here comes back
+        // after a reload, before where the job was found.
+        out.push({ question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer, company: true });
         continue;
       }
       if (profileKey) {

@@ -209,11 +209,11 @@ describe("3. pay that fits the job, or a note", () => {
     expect(d.note).toBe("This job pays $28–$38 an hour. Your saved pay is $95,000 a year.");
   });
 
-  it("never outside the job's range; inside it, or with no pay known, it goes in", () => {
+  it("never outside the job's range; inside it it goes in; with no pay known it's the user's (spec 053)", () => {
     expect(resolve(SALARY, copyOf({ pay: { min: 60000, max: 80000, period: "yearly" } }))).toMatchObject({ skip: "pay_range" });
     expect(resolve(SALARY, copyOf({ pay: { min: 120000, max: 150000, period: "yearly" } }))).toMatchObject({ skip: "pay_range" });
     expect(resolve(SALARY, copyOf({ pay: { min: 90000, max: 110000, period: "yearly" } })).values).toEqual(["95000"]);
-    expect(resolve(SALARY, copyOf()).values).toEqual(["95000"]);
+    expect(resolve(SALARY, copyOf())).toMatchObject({ skip: "pay_range", offer: "95000", note: expect.stringMatching(/isn't known here/) });
     expect(payMismatch("95000", null, "Desired salary")).toBe(null);
   });
 
@@ -223,14 +223,15 @@ describe("3. pay that fits the job, or a note", () => {
 
   it("the pay period beside it is never 'Yearly' for an hourly job", () => {
     const period = field("Desired Salary Time Frame", "select", opts("Hourly", "Yearly"));
-    expect(resolve(period, copyOf()).values[0]).toBe("Yearly");
+    expect(resolve(period, copyOf({ pay: { min: 90000, max: 110000, period: "yearly" } })).values[0]).toBe("Yearly");
+    expect(resolve(period, copyOf())).toMatchObject({ skip: "pay_range" }); // the job's pay isn't known (spec 053)
     expect(resolve(period, copyOf({ pay: { min: 28, max: 38, period: "hourly" } }))).toMatchObject({ skip: "pay_range" });
   });
 
-  it("this company's own answer, typed by the user here, stays theirs", () => {
+  it("this company's own answer, typed by the user here, is offered, never typed again by itself (spec 053)", () => {
     const site = "brightwater.example.com";
     const copy = copyOf({ site, pay: { min: 28, max: 38, period: "hourly" }, answers: [{ question_key: `${site}|${SALARY.key}`, answer: "34" }] });
-    expect(resolve(SALARY, copy).values).toEqual(["34"]);
+    expect(resolve(SALARY, copy)).toMatchObject({ skip: "pay_range", offer: "34" });
   });
 
   it("the saved-jobs list carries each job's pay", () => {
