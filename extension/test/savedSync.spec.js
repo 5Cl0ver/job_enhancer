@@ -205,9 +205,15 @@ describe("parseSummary", () => {
           cover_letter_id: null,
           company_url: null,
           pay: null,
+          refs: [],
         },
       ],
     });
+  });
+
+  it("carries the posting's own ids (spec 053), strings only", () => {
+    const out = parseSummary({ version: "v1", changed: true, jobs: [{ id: "s1", job_listing_id: "l1", title: "T", refs: ["req:55123", 7, "id:48213"] }] });
+    expect(out.jobs[0].refs).toEqual(["req:55123", "id:48213"]);
   });
 
   it("unchanged carries no list", () => {

@@ -25,6 +25,7 @@ import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, pointRefusal } from "./autofill/session.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
 import { watchForSubmit } from "./autofill/track.js";
+import { pageFacts } from "./pageFacts.js";
 import { watchSubmits } from "./autofill/submitWatch.js";
 import { createStepWatch, sameStep, stepOf } from "./autofill/pageStep.js";
 import { watchApplyPresses } from "./autofill/applyClick.js";
@@ -350,6 +351,28 @@ function controlsHash(els) {
   return h;
 }
 
+// What the page says about its job (spec 053: its title, company and
+// requisition id), for telling which saved job it is. The top frame only, at
+// most every 2 s, and sent only when it changed.
+let factsSent = "";
+let factsAt = 0;
+function reportFacts() {
+  if (!TOP) return;
+  const now = Date.now();
+  if (now - factsAt < 2000 && factsSent.startsWith(`${location.href}|`)) return;
+  factsAt = now;
+  let facts;
+  try {
+    facts = pageFacts(document);
+  } catch {
+    return;
+  }
+  const key = `${location.href}|${JSON.stringify(facts)}`;
+  if (key === factsSent) return;
+  factsSent = key;
+  send({ type: "pageFacts", url: location.href, facts });
+}
+
 /** Tell the background when this frame's form appears, changes or goes. */
 function check() {
   if (!isCurrent()) return;
@@ -363,6 +386,7 @@ function check() {
   }
   // Another step on show: the last one's records go first (spec 053).
   steps.tick();
+  reportFacts();
   const p = presenceNow();
   const key = JSON.stringify([location.href, p.form, p.app, p.fields, p.inModal, !!p.signup]);
   if (key !== lastSent && (p.form || lastSent)) {

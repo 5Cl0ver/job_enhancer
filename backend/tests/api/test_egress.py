@@ -212,6 +212,7 @@ class TestSummaryChangeCheck:
             "salary_min",  # the job's pay: autofill never fills outside it (spec 052)
             "salary_max",
             "salary_period",
+            "refs",  # the posting's own ids, read from its text (spec 053)
         }
         assert job["id"] == str(sj.id) and job["url"] == "https://jobs.example/1"
         assert len(r.content) < 600  # a few hundred bytes per job, no description

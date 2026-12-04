@@ -109,6 +109,16 @@ export function postingKey(url) {
     if (m && UUID.exec(path.slice(m.index + 1))?.index !== 0) return own("smartrecruiters", m[1]);
   }
   if (/(^|\.)workable\.com$/.test(host) && /\/j\/([0-9a-z]+)/i.test(path)) return own("workable", /\/j\/([0-9a-z]+)/i.exec(path)[1]);
+  // Jobvite: /<company>/job/<id>, its Apply …/<id>/apply (spec 053: ids are
+  // letters too, "oLMVAfwM"). JazzHR: /apply/<id>/<title>.
+  if (/(^|\.)jobvite\.com$/.test(host)) {
+    const m = /^\/(?:careers\/)?([^/]+)\/job\/([0-9a-z]{6,})(?=\/|$)/i.exec(path);
+    if (m) return own(`jobvite:${m[1].toLowerCase()}`, m[2]);
+  }
+  if (/(^|\.)applytojob\.com$/.test(host)) {
+    const m = /^\/apply\/([0-9a-z]{6,})(?=\/|$)/i.exec(path);
+    if (m && !/^jobs$/i.test(m[1])) return own(`jazzhr:${host}`, m[1]);
+  }
   if (/(^|\.)linkedin\.com$/.test(host)) {
     const id = /\/jobs\/view\/(?:[^/]*?-)?(\d{6,})/.exec(path)?.[1] || q("currentjobid");
     return id ? own("linkedin", id) : null;

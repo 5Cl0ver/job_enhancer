@@ -19,7 +19,8 @@ import { Point, startPointing } from "@/views/Point";
 export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, ownLetter?: boolean) => void }) {
   const { tab, fill, saved } = usePanel();
   const ctx = tab.ctx;
-  const { match, hidden, notThisJob, linkAgain, savedHere } = usePageJob();
+  const { match, hidden, choices, notThisJob, linkAgain, savedHere, confirmJob } = usePageJob();
+  const { suggestion, loadedFor } = useJobSuggestion();
   // Whether this page is a saved job is known only once My Jobs has loaded
   // (spec 053): until then nothing that depends on it shows above Autofill,
   // so a block appearing then going ("Not saved yet?") never moves the
@@ -55,9 +56,13 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
     if (placed.current?.url !== tab.url) placed.current = { url: tab.url, ...place };
     place = placed.current;
   }
+  // An application no saved job is surely (spec 053): ask which, before any
+  // résumé goes in (the background holds the file boxes until then).
+  const askJob = known && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0;
   return (
     <div className="flex flex-col gap-3">
       {known && !match && <Suggested />}
+      {askJob && <WhichJob key={tab.url} choices={choices} onYes={confirmJob} onNo={notThisJob} />}
       {fill.pick && <Point pick={fill.pick} />}
       {known && workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
       {place.top && apply}
@@ -122,6 +127,117 @@ function Suggested() {
           </Button>
         </div>
       )}
+      {note && <span className="text-xs text-destructive">{note}</span>}
+    </Card>
+  );
+}
+
+/**
+ * "Which job is this?" (spec 053): on an application no saved job is surely,
+ * the likely ones ("Is this <job>?"), any other saved job, or none of them
+ * (the usual résumé, on purpose). Until then no résumé or letter goes in.
+ */
+function WhichJob({
+  choices,
+  onYes,
+  onNo,
+}: {
+  choices: SavedJob[];
+  onYes: (id: string) => Promise<{ ok: boolean }>;
+  onNo: (id: string) => Promise<void>;
+}) {
+  const { tab, saved, reloadSaved } = usePanel();
+  const [busy, setBusy] = React.useState(false);
+  const [note, setNote] = React.useState("");
+  // A résumé already chosen for this page (Change, or "use my usual"): no question.
+  const [chosen, setChosen] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    let live = true;
+    if (tab.id == null) return;
+    const load = () => send({ type: "getResumeChoice", tabId: tab.id }).then((r) => live && setChosen(!!r?.choice));
+    load();
+    // A résumé chosen with Change below counts too.
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "session" && Object.keys(changes).some((k) => k.startsWith("je_resume_choice:"))) load();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      live = false;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [tab.id, tab.url]);
+  if (tab.id == null || chosen !== false) return null;
+  const others = saved.jobs.filter((j) => !choices.some((c) => c.id === j.id));
+  const yes = async (id: string) => {
+    if (!id) return;
+    setBusy(true);
+    setNote("");
+    const r = await onYes(id);
+    setBusy(false);
+    if (r.ok) reloadSaved?.();
+    else setNote("Couldn't save that. Try again.");
+  };
+  const usual = async () => {
+    setBusy(true);
+    setNote("");
+    const r = (await send({ type: "chooseResume", tabId: tab.id, resumeId: null, filename: "" })) as { ok?: boolean } | null;
+    setBusy(false);
+    if (r?.ok) setChosen(true);
+    else setNote("Couldn't save that. Try again.");
+  };
+  const name = (j: SavedJob) => [j.title, j.company].filter(Boolean).join(" · ");
+  const open = (j: SavedJob) => {
+    const base = appUrl();
+    if (base && j.job_listing_id) chrome.tabs.create({ url: `${base}/jobs/${encodeURIComponent(j.job_listing_id)}` }).catch(() => {});
+  };
+  return (
+    <Card className="flex flex-col gap-2" aria-live="polite" data-testid="which-job">
+      <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">Which job is this?</span>
+      <Muted>Your résumé and letter go in once you say. Never another job's.</Muted>
+      {choices.length === 1 ? (
+        <div className="flex flex-col gap-1.5" role="group" aria-labelledby="which-job-one">
+          <span id="which-job-one" className="text-sm">
+            Is this <strong className="break-words">{name(choices[0])}</strong>?
+          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" disabled={busy} onClick={() => yes(choices[0].id)}>
+              Yes
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => onNo(choices[0].id)}>
+              No
+            </Button>
+            <Button variant="link" size="sm" className="ml-auto px-0" onClick={() => open(choices[0])}>
+              <ExternalLink />
+              Open it
+            </Button>
+          </div>
+        </div>
+      ) : (
+        choices.map((j) => (
+          <div key={j.id} className="flex flex-wrap items-center gap-2">
+            <span className="min-w-0 flex-1 break-words text-sm">{name(j)}</span>
+            <Button variant="link" size="sm" className="px-0" aria-label={`Open ${j.title}`} onClick={() => open(j)}>
+              <ExternalLink />
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => yes(j.id)}>
+              This one
+            </Button>
+          </div>
+        ))
+      )}
+      {others.length > 0 && (
+        <Select aria-label="Another saved job" value="" disabled={busy} onChange={(e) => yes(e.target.value)}>
+          <option value="">{choices.length ? "Another saved job…" : "Pick the saved job…"}</option>
+          {others.map((j) => (
+            <option key={j.id} value={j.id}>
+              {name(j)}
+            </option>
+          ))}
+        </Select>
+      )}
+      <Button variant="ghost" size="sm" className="h-auto justify-start whitespace-normal px-0 text-left" disabled={busy} onClick={usual}>
+        Not a saved job: use my usual résumé
+      </Button>
       {note && <span className="text-xs text-destructive">{note}</span>}
     </Card>
   );

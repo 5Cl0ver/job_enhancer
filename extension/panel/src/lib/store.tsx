@@ -2,6 +2,9 @@
 // check, never a full-list poll — src/savedSync.js) and the tab beside us.
 import * as React from "react";
 import { createSavedSync, MIN_INTERVAL_MS } from "../../../src/savedSync.js";
+
+// A tab switch or page load checks the saved jobs at most this often (spec 053).
+const SWITCH_CHECK_MS = 5_000;
 import { detectContext, type PageContext, type SavedJob } from "./context";
 import { appUrl, send, targetTab } from "./chrome";
 import { useClaudeUrlState } from "./claudeUrl";
@@ -336,10 +339,24 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     document.addEventListener("visibilitychange", maybe);
     window.addEventListener("focus", maybe);
     const minute = setInterval(maybe, MIN_INTERVAL_MS);
-    // The tab beside us: switches and page loads (cheap, no API).
-    const onActivated = () => refreshTab();
+    // The tab beside us: switches and page loads (cheap, no API). A switch or
+    // a new page also checks the saved jobs (one small change check, at most
+    // every few seconds): a résumé or letter attached in the app a moment ago
+    // is the one shown here, not the old one (spec 053). The panel beside a
+    // page is shown but rarely focused: being shown is enough for this one.
+    let switchedAt = 0;
+    const switched = () => {
+      if (document.visibilityState !== "visible" || Date.now() - switchedAt < SWITCH_CHECK_MS) return;
+      switchedAt = Date.now();
+      sync.check({ force: true });
+    };
+    const onActivated = () => {
+      refreshTab();
+      switched();
+    };
     const onUpdated = (_id: number, info: chrome.tabs.OnUpdatedInfo) => {
       if (info.status === "complete" || info.title || info.url) refreshTab();
+      if (info.status === "complete") switched();
     };
     chrome.tabs.onActivated.addListener(onActivated);
     chrome.tabs.onUpdated.addListener(onUpdated);

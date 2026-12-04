@@ -216,7 +216,7 @@ export function Apply({
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
         <ShortcutHint />
         {/* The choice above says whose files: no second line about it. */}
-        {!(offered && useJob) && <ResumeChoice match={match} />}
+        {!(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />}
         {!filling && entries.length + needYou.length + already.length > 0 && (
           <p className="text-xs" aria-live="polite">
             <b className="text-emerald-700 dark:text-emerald-300">{entries.length} filled</b>
@@ -535,7 +535,7 @@ interface ResumeRow {
  * uploads AND fills jobs, schools and skills from. A linked job's own résumé
  * is used by itself; a change is kept for this tab and saved to the job.
  */
-export function ResumeChoice({ match }: { match: SavedJob | null }) {
+export function ResumeChoice({ match, asking = false }: { match: SavedJob | null; asking?: boolean }) {
   const { tab, reloadSaved } = usePanel();
   const [resumes, setResumes] = React.useState<ResumeRow[] | null>(null);
   // What the background says this application uses (spec 020): a choice made
@@ -563,6 +563,14 @@ export function ResumeChoice({ match }: { match: SavedJob | null }) {
       live = false;
     };
   }, [load, tab.url, match?.id, match?.resume_id]);
+  // A choice made elsewhere in the panel ("use my usual résumé", spec 053).
+  React.useEffect(() => {
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "session" && Object.keys(changes).some((k) => k.startsWith("je_resume_choice:"))) load();
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => chrome.storage.onChanged.removeListener(onChanged);
+  }, [load]);
 
   async function pick(id: string) {
     if (tab.id == null) return;
@@ -588,10 +596,18 @@ export function ResumeChoice({ match }: { match: SavedJob | null }) {
   const usingName = (resumeId && (resumes?.find((r) => r.id === resumeId)?.filename || choice?.filename)) || "";
   const name = usingName || active?.filename || "";
   if (!name && !resumes?.length) return null;
+  // No job for this page and no résumé chosen (spec 053): none is used yet.
+  const waiting = asking && !choice;
   return (
     <div className="flex flex-col gap-1 text-xs" data-testid="resume-choice">
       <p className="text-muted-foreground">
-        Filling from <b className="break-all text-foreground">{name || "your résumé"}</b>
+        {waiting ? (
+          <>No résumé yet: say which job this is above</>
+        ) : (
+          <>
+            Filling from <b className="break-all text-foreground">{name || "your résumé"}</b>
+          </>
+        )}
         {match && resumeId && resumeId === jobResumeId ? " (this job's résumé)" : ""}
         {!!resumes?.length && (
           <>
@@ -654,8 +670,9 @@ export function JobLinks({ match, onNotThis }: { match: SavedJob; onNotThis: (id
           Open in My Jobs
         </Button>
       )}
+      {/* A way out, not a warning (spec 053): it reads as a question. */}
       <Button variant="link" size="sm" className="ml-auto text-muted-foreground" onClick={() => onNotThis(match.id)}>
-        Wrong job
+        Not this job?
       </Button>
     </div>
   );

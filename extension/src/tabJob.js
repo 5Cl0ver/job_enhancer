@@ -351,6 +351,7 @@ export function postingLevelId(url) {
     [/(^|\.)ashbyhq\.com$/, /^\/[^/]+\/([0-9a-f-]{36})/i],
     [/(^|\.)workable\.com$/, /\/j\/([0-9a-z]{6,})/i],
     [/(^|\.)jobvite\.com$/, /\/job\/([0-9a-z]{6,})/i],
+    [/(^|\.)applytojob\.com$/, /^\/apply\/([0-9a-z]{6,})(?=\/|$)/i],
     [/(^|\.)smartrecruiters\.com$/, /^\/[^/]+\/(\d{6,})/],
     [/(^|\.)icims\.com$/, /\/jobs\/(\d{3,})(?=\/|$)/],
     [/(^|\.)dayforcehcm\.com$/, /\/jobs\/(\d{3,})(?=\/|$)/i],

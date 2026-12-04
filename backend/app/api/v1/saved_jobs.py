@@ -55,6 +55,7 @@ from app.services import (
     resume_parser,
 )
 from app.services import saved_jobs as svc
+from app.services.posting_refs import posting_refs
 from app.utils import uploads
 
 router = APIRouter()
@@ -124,6 +125,7 @@ async def saved_jobs_summary(
                 salary_min=r.salary_min,
                 salary_max=r.salary_max,
                 salary_period=r.salary_period,
+                refs=posting_refs(r.title, r.description),
             )
             for r in rows
         ],

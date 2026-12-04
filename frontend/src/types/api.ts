@@ -82,6 +82,8 @@ export interface SavedJob {
   track_id: string | null;
   /** The résumé for this job (spec 020); null = the usual one. */
   resume_id?: string | null;
+  /** "Your usual résumé" picked on purpose: the résumé type's isn't used. */
+  resume_usual?: boolean;
   /** The cover letter that goes with this job (spec 031); null = none. */
   cover_letter_id?: string | null;
   /** How it got into My Jobs (see lib/origin); null when that isn't known. */

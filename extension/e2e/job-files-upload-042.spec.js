@@ -65,6 +65,11 @@ test("…and never into another posting's", async () => {
   await seed();
   const page = await ext.context.newPage();
   await page.goto(OTHER);
+  // No saved job is this page (spec 053): no résumé until the user says which.
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await page.waitForTimeout(1500);
+  expect(await page.locator("#resume").evaluate((el) => el.files?.length || 0)).toBe(0);
+  await ext.useUsualHere(page);
   expect((await ext.autofill(page)).ok).toBe(true);
   await expect.poll(() => page.locator("#resume").evaluate((el) => el.files?.length || 0), { timeout: 15000 }).toBe(1);
   expect(await letterIn(page)).toBe("");

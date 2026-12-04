@@ -285,7 +285,7 @@ test("Greenhouse: another company's look-alike job is never linked; save this on
   await appTab.close();
 
   // Not this job: the link goes, and stays gone for this page.
-  await panel.getByRole("button", { name: "Wrong job" }).click();
+  await panel.getByRole("button", { name: "Not this job?" }).click();
   await expect(panel.getByRole("heading", { name: "Application in progress" })).toBeVisible();
   await panel.reload();
   await expect(panel.getByRole("heading", { name: "Application in progress" })).toBeVisible();

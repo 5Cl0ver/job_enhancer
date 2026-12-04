@@ -80,9 +80,11 @@ function cleanSavedJobs(rows: SavedJob[]): SavedJob[] {
 
 /** Check if a specific job listing is saved — returns the saved_job.id if so. */
 export function useSavedJobId(jobListingId: string) {
-  const { data, isLoading } = useSavedJobs();
+  const { data } = useSavedJobs();
   const match = data?.find((sj) => sj.job_listing_id === jobListingId);
-  return { savedJobId: match?.id ?? null, savedJob: match ?? null, isLoading };
+  // Not known until the list is read: still loading, or it failed (a server
+  // waking up). Never "not saved" then (spec 053: a saved job showed Save job).
+  return { savedJobId: match?.id ?? null, savedJob: match ?? null, isLoading: data === undefined };
 }
 
 export function useSaveJob() {

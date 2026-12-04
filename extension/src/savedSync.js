@@ -41,6 +41,8 @@ export function parseSummary(data) {
     company_url: j.company_url || null,
     // The job's pay (spec 052): autofill never puts a pay outside it.
     pay: j.salary_min || j.salary_max ? { min: j.salary_min ?? null, max: j.salary_max ?? null, period: j.salary_period || null } : null,
+    // The posting's own ids, read from its text (spec 053): "req:97300".
+    refs: Array.isArray(j.refs) ? j.refs.filter((r) => typeof r === "string").slice(0, 20) : [],
   }));
   return { changed: true, version: data.version, jobs };
 }

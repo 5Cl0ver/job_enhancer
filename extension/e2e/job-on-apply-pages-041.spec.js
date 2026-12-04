@@ -117,6 +117,15 @@ test("another posting on the same Dayforce board is never the saved job: its let
   const panel = await panelBeside(OTHER);
   await expect(panel.getByText("Not saved yet? Save this job")).toBeVisible({ timeout: 10000 });
   await expect(panel.getByRole("button", { name: "Write for this job" })).toHaveCount(0);
+  // No saved job is this page (spec 053): the panel asks which, and no
+  // résumé goes in until it's answered.
+  const which = panel.getByTestId("which-job");
+  await expect(which).toBeVisible({ timeout: 10000 });
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await page.waitForTimeout(1500);
+  expect(await resumeIn(page)).toBe(0);
+  await which.getByRole("button", { name: "Not a saved job: use my usual résumé" }).click();
+  await expect(which).toHaveCount(0, { timeout: 10000 });
   expect((await ext.autofill(page)).ok).toBe(true);
   await expect.poll(() => resumeIn(page), { timeout: 10000 }).toBe(1);
   expect(await fileName(page, "letter")).toBe("");

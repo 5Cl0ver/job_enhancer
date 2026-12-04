@@ -23,7 +23,8 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { bestJobMatch } from "../panel/src/lib/context.ts";
+import { bestJobMatch, sharedRef } from "../panel/src/lib/context.ts";
+import { onJobBoard, pageOf, postingLevelId } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
@@ -860,8 +861,9 @@ const SAVED_CACHE_MS = 2 * 60_000;
 async function linkedJob(tab) {
   if (!tab?.url) return null;
   let { [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE);
-  // A list kept before jobs carried their pay (spec 052) is read again whole, once.
-  const shaped = !!cache?.jobs?.every((j) => "pay" in j);
+  // A list kept before jobs carried their pay (spec 052) and ids (spec 053)
+  // is read again whole, once.
+  const shaped = !!cache?.jobs?.every((j) => "pay" in j && "refs" in j);
   if (!cache || !shaped || Date.now() - (cache.at || 0) > SAVED_CACHE_MS) {
     await listSaved(shaped ? cache?.version || null : null).catch(() => {});
     ({ [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE));
@@ -871,9 +873,74 @@ async function linkedJob(tab) {
 
 async function matchJob(tab, jobs) {
   if (!jobs.length) return null;
-  const { je_not_this: notThis = {}, je_page_job: pinned = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job"]);
+  const { je_not_this: notThis = {}, je_page_job: pinned = {}, [PAGE_CONFIRM]: confirmed = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job", PAGE_CONFIRM]);
   const pid = pageId(tab.url);
-  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid]) || null;
+  const facts = await factsFor(tab);
+  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: confirmed[pageOf(tab.url)] }) || null;
+}
+
+// What each tab's page says about its job (spec 053, src/pageFacts.js), as
+// its top frame last read it: only for the address it was read on.
+const factsKey = (tabId) => `je_facts:${tabId}`;
+async function factsFor(tab) {
+  if (tab?.id == null) return null;
+  const { [factsKey(tab.id)]: held } = await chrome.storage.session.get(factsKey(tab.id)).catch(() => ({}));
+  return held && pageOf(held.url) === pageOf(tab.url) ? held.facts : null;
+}
+
+/** A page's facts as the panel and matcher may hold them: short strings only. */
+function cleanFacts(f) {
+  const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
+  const list = (v, n, len) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).slice(0, n).map((x) => x.slice(0, len)) : []);
+  return { titles: list(f?.titles, 4, 200), company: str(f?.company, 200), refs: list(f?.refs, 20, 40) };
+}
+
+/**
+ * Ask which saved job an application is before using any résumé (spec 053):
+ * an application page (an applicant system, or an address that says apply),
+ * for someone with saved jobs to pick from.
+ */
+async function asksForJob(tab) {
+  if (!tab?.url) return false;
+  let path = "";
+  try {
+    path = new URL(tab.url).pathname;
+  } catch {
+    return false;
+  }
+  if (!applicantHost(tab.url) && !detectAts(tab.url) && !/\b(apply|application)/i.test(path)) return false;
+  const { [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE);
+  return !!cache?.jobs?.length;
+}
+
+/**
+ * A job saved from a board, known here by the posting's own id (its
+ * requisition id, spec 053): this application becomes the job's company
+ * link, so the app's Apply opens it and the next visit is known at once.
+ * Once per page; the server keeps only a link that names one posting.
+ */
+const learnedHere = new Set();
+async function learnFromRef(tab, job) {
+  const page = pageOf(tab.url);
+  if (learnedHere.has(page) || job.company_url || !onJobBoard(job.url) || onJobBoard(tab.url) || !postingLevelId(tab.url)) return;
+  if (!sharedRef({ url: tab.url, title: tab.title || "" }, job, await factsFor(tab))) return;
+  learnedHere.add(page);
+  await learnCompanyLink(job.id, tab.url);
+}
+
+// The saved job the user said a page is (spec 053), by the page (its #/route
+// too): it is that job from then on, whatever its words say.
+const PAGE_CONFIRM = "je_page_confirm";
+const CONFIRM_KEEP = 300;
+async function confirmPageJob(tab, jobId) {
+  const page = pageOf(tab.url);
+  const pid = pageId(tab.url);
+  const { [PAGE_CONFIRM]: held = {}, je_not_this: notThis = {} } = await chrome.storage.local.get([PAGE_CONFIRM, "je_not_this"]);
+  const { [page]: _old, ...rest } = held;
+  const kept = Object.entries(rest).slice(-(CONFIRM_KEEP - 1));
+  const next = { ...Object.fromEntries(kept), ...(jobId ? { [page]: jobId } : {}) };
+  const unhidden = jobId && notThis[pid] ? { ...notThis, [pid]: notThis[pid].filter((x) => x !== jobId) } : notThis;
+  await chrome.storage.local.set({ [PAGE_CONFIRM]: next, je_not_this: unhidden });
 }
 
 /** A message from the extension's own pages (the panel), never a web page. */
@@ -1131,7 +1198,7 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId)]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId)]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
   chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -2048,6 +2115,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // A picked job's own résumé (its tailored one), else the usual.
           const resumeId = picked ? picked.resume_id || null : chosen;
           const got = await autofill.get({ resumeId, coverLetterId });
+          // An application no saved job is surely, with no résumé chosen for
+          // it (spec 053): the résumé and letter boxes, and the jobs and
+          // schools read from a résumé, wait for the user's pick in the panel
+          // ("Which job is this?") — never a default or older résumé.
+          // (A job an Apply press suggests here is the panel's own question,
+          // spec 040: a job with no files of its own fills as it always did.)
+          if (!own && !picked && !holdFiles && !choice && !(await tabJobs.suggestion(tab).catch(() => null)) && (await asksForJob(tab))) {
+            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay });
+            return;
+          }
+          if (own) learnFromRef(tab, own).catch(() => {});
           if (holdFiles) {
             sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay });
             return;
@@ -2319,6 +2397,32 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           on,
           userOff: !!keep?.userOff && same,
         });
+      } else if (msg.type === "pageFacts") {
+        // The top frame's read of its job (spec 053): kept for its address only.
+        if (sender.tab?.id != null && (sender.frameId ?? 0) === 0) {
+          await chrome.storage.session.set({ [factsKey(sender.tab.id)]: { url: String(sender.tab.url || msg.url || ""), facts: cleanFacts(msg.facts), at: Date.now() } });
+        }
+        sendResponse({ ok: true });
+      } else if (msg.type === "confirmPageJob") {
+        // "Is this <job>?" — the panel's answer for this page (spec 053).
+        // `jobId` null: none of them (the usual résumé, picked on purpose,
+        // goes through chooseResume).
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+        if (!tab?.url) {
+          sendResponse({ ok: false });
+          return;
+        }
+        await confirmPageJob(tab, typeof msg.jobId === "string" ? msg.jobId : null);
+        // The job's application, remembered on the job (a page naming its
+        // posting, of a job saved from a board): known at once next time,
+        // and the app's Apply opens it.
+        const linked = typeof msg.jobId === "string" ? await learnCompanyLink(msg.jobId, tab.url).catch(() => false) : false;
+        changed(tab.id);
+        sendResponse({ ok: true, linked });
       } else if (msg.type === "formPresence") {
         if (sender.tab?.id != null) await presence.storePresence(sender.tab.id, sender.frameId ?? 0, msg.presence);
         sendResponse({ ok: true });

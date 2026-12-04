@@ -17,6 +17,9 @@ interface JobDetailProps {
   job: JobListing;
   onSave?: () => void;
   isSaved?: boolean;
+  /** My Jobs isn't read yet: whether it's saved isn't known, so neither
+   * Save nor the posting's source shows (spec 053). */
+  savedLoading?: boolean;
   /** The saved job's stage control: in Status on a computer, in the bar
    * pinned to the bottom on a phone. */
   stage?: React.ReactNode;
@@ -74,6 +77,7 @@ export function JobDetail({
   job,
   onSave,
   isSaved = false,
+  savedLoading = false,
   stage,
   savedJob,
   status,
@@ -92,6 +96,7 @@ export function JobDetail({
 
   const saveButton =
     onSave &&
+    !savedLoading &&
     (isSaved ? (
       <Button
         variant="ghost"
@@ -124,7 +129,7 @@ export function JobDetail({
           <h1 className="min-w-0 break-words text-2xl font-bold leading-tight">{job.title}</h1>
           {savedJob ? (
             <OriginLabel savedJob={savedJob} className="mt-1.5 max-w-[45%] shrink-0" />
-          ) : (
+          ) : savedLoading ? null : (
             <Badge variant="outline" className="shrink-0 capitalize">
               {job.source}
             </Badge>
