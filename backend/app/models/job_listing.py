@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, func
+from sqlalchemy import Boolean, DateTime, Index, Integer, String, Text, event, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import (
     Mapped,
@@ -47,6 +47,12 @@ class JobListing(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_expired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    # Read from the posting before every write (spec 053, ``job_facts.tidy``):
+    # "remote" | "hybrid" | "onsite" | "unknown" (null: written before 053).
+    workplace: Mapped[str | None] = mapped_column(String(10))
+    # Where the pay shown comes from: "posting" (its own words state it) or
+    # "listing" (a job site's number). Null: no pay, or written before 053.
+    salary_source: Mapped[str | None] = mapped_column(String(20))
 
     # Deduplication fields
     content_hash: Mapped[str] = mapped_column(String(64), unique=True, nullable=False)
@@ -81,3 +87,13 @@ class JobListing(Base):
         return (
             f"<JobListing id={self.id} title={self.title!r} company={self.company!r}>"
         )
+
+
+@event.listens_for(JobListing, "before_insert")
+@event.listens_for(JobListing, "before_update")
+def _tidy(_mapper, _connection, listing: JobListing) -> None:
+    """Every write reads the posting the same way (spec 053): its place, its
+    text, its pay and whether it's remote, hybrid or on-site."""
+    from app.services import job_facts
+
+    job_facts.tidy(listing)

@@ -74,6 +74,10 @@ SKIPPED = "skipped"
 # Outside the search's place and radius (and not remote where remote is fine):
 # remembered so it isn't reported again, never counted toward the target.
 TOO_FAR = "too_far"
+# The posting is gone (the page says "Job not found", "no longer accepting
+# applications", or the site answers 404/410): remembered for good, so no
+# later run reports the same dead link again (spec 053).
+CLOSED = "closed"
 # A bot result scored again (spec 050 C) that a run today would leave out
 # (not one of the user's titles, from a source that lists a company's every
 # job): hidden, never deleted.

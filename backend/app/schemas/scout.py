@@ -7,7 +7,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.services import workplace
+from app.services import job_facts, workplace
 
 MAX_TRACKS = 8
 
@@ -535,6 +535,8 @@ class RunHidden(BaseModel):
     too_far: int = 0
     # Bot results scored again that a run today leaves out on title (050 C).
     off_title: int = 0
+    # Postings that were gone when opened (spec 053).
+    closed: int = 0
 
 
 class RunWidened(BaseModel):
@@ -552,6 +554,7 @@ class RunCounts(BaseModel):
     no_copy: int = 0
     too_far: int = 0
     filtered: int = 0
+    closed: int = 0
 
 
 class RunLink(BaseModel):
@@ -698,6 +701,11 @@ class CaptureIn(BaseModel):
     def _period(self) -> "CaptureIn":
         if self.salary_min is None and self.salary_max is None:
             self.salary_period = None
+        # The posting's own place and text, without page-read errors (053).
+        if self.location:
+            place = job_facts.clean_location(self.title, self.location)
+            self.location = None if place == job_facts.NOT_SPECIFIED else place
+        self.description = job_facts.clean_description(self.description) or ""
         # Hybrid wins over remote (spec 052).
         self.is_remote = workplace.is_remote(
             self.title, self.location, self.description, self.is_remote

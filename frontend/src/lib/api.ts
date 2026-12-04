@@ -89,8 +89,34 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
   return res;
 }
 
+/**
+ * How long a read may take before it counts as failed (spec 053). A request
+ * that never answered (a dropped connection, a sign-in check stuck behind
+ * another tab) left its page on a loading skeleton until a reload; now it
+ * fails, so the page shows its error and "Try again". Long enough for the
+ * server waking from sleep.
+ */
+export const READ_TIMEOUT_MS = 60_000;
+
+/** `work`, failed with a plain message when it takes longer than `ms`. */
+export function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+  const ctl = new AbortController();
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      ctl.abort();
+      reject(new ApiError(0, "The server took too long to answer. Try again."));
+    }, ms);
+    work(ctl.signal).then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await authedFetch(path, init);
+  // Reads get a deadline unless the caller brings its own signal; writes
+  // (uploads, a long build) are never cut short.
+  const res =
+    init.method === "GET" && !init.signal
+      ? await withDeadline((signal) => authedFetch(path, { ...init, signal }), READ_TIMEOUT_MS)
+      : await authedFetch(path, init);
 
   // 204 No Content — return null cast to T
   if (res.status === 204) return null as T;

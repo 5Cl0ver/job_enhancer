@@ -25,6 +25,7 @@ const OUTCOME_STYLE: Record<Finding["outcome"], string> = {
   no_copy: "bg-amber-500 text-white hover:bg-amber-500",
   too_far: "",
   filtered: "",
+  closed: "",
 };
 const SOLID: Finding["outcome"][] = ["picked", "saved", "no_copy"];
 

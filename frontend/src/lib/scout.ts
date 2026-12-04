@@ -335,7 +335,8 @@ export type Outcome =
   | "waiting_for_copy"
   | "no_copy"
   | "too_far" // outside the search's area
-  | "filtered"; // a bot result scored again that a run today leaves out on title (050 C)
+  | "filtered" // a bot result scored again that a run today leaves out on title (050 C)
+  | "closed"; // the posting was gone; its link is never reported again (053)
 
 export interface Finding {
   id: string;
@@ -378,6 +379,7 @@ export interface RunCounts {
   waiting_for_copy: number;
   no_copy: number;
   too_far?: number;
+  closed?: number;
 }
 
 export interface Run {
@@ -413,7 +415,7 @@ export interface Run {
   findings: Finding[];
   /** Jobs found per Results group (repeats and too-far ones left out). */
   bands?: Record<Band, number>;
-  hidden?: { repeats: number; too_far: number; off_title?: number };
+  hidden?: { repeats: number; too_far: number; off_title?: number; closed?: number };
   /** Pages the extension never copied. */
   not_copied?: number;
   /** Titles Claude added for this run (the resume type had none of its own). */
@@ -737,6 +739,7 @@ export const OUTCOME_LABEL: Record<Outcome, string> = {
   no_copy: "Not copied",
   too_far: "Too far",
   filtered: "Not one of your titles",
+  closed: "Closed",
 };
 
 /** Good fits a run found: waiting, saved, or passed on by the user. */

@@ -54,8 +54,7 @@ function employmentType(job) {
   return clean(Array.isArray(t) ? t[0] : t);
 }
 
-function addressText(jobLocation) {
-  const loc = Array.isArray(jobLocation) ? jobLocation[0] : jobLocation;
+function oneAddress(loc) {
   const addr = loc?.address;
   if (!addr) return "";
   if (typeof addr === "string") return clean(addr);
@@ -63,6 +62,24 @@ function addressText(jobLocation) {
     .map((p) => (typeof p === "object" ? p?.name : p))
     .filter(Boolean);
   return clean(parts.join(", "));
+}
+
+// The app keeps up to 255 characters of place.
+const MAX_PLACES = 255;
+
+/**
+ * Every place a posting lists, "; "-separated (spec 053): a job open in
+ * three cities names all three, never only the first. Repeats once.
+ */
+export function addressText(jobLocation) {
+  const all = (Array.isArray(jobLocation) ? jobLocation : [jobLocation]).map(oneAddress).filter(Boolean);
+  let out = "";
+  for (const place of [...new Set(all)]) {
+    const next = out ? `${out}; ${place}` : place;
+    if (next.length > MAX_PLACES) break;
+    out = next;
+  }
+  return out;
 }
 
 /**

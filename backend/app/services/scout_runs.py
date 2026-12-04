@@ -44,6 +44,7 @@ from app.models.saved_job import SavedJob
 from app.models.scout import (
     ANY_SITE_SOURCES,
     BELOW_BAR,
+    CLOSED,
     DRIVER_BOT,
     DRIVER_CLAUDE,
     DUPLICATE,
@@ -86,12 +87,14 @@ from app.schemas.scout import (
     place_problem,
 )
 from app.services import collections as col_svc
+from app.services import job_facts
 from app.services import scout_companies as companies
 from app.services import scout_instructions as instr
 from app.services import scout_levels as levels_svc
 from app.services import scout_review as review
 from app.services import scout_titles as titles_svc
 from app.services import skipped_sites as sites_svc
+from app.services import workplace as workplace_svc
 from app.services.effective_settings import TYPE, effective_settings
 from app.services.scout_dedupe import (
     BOARD_HOSTS,
@@ -121,7 +124,7 @@ HOURS_PER_YEAR = 2080
 # Findings that count as "seen": a job the user has decided on or has waiting
 # to decide, or that Claude already judged. A job with no page copy isn't seen;
 # it can be found again.
-_SEEN = (SAVED, PICKED, SKIPPED, BELOW_BAR, DUPLICATE, TOO_FAR)
+_SEEN = (SAVED, PICKED, SKIPPED, BELOW_BAR, DUPLICATE, TOO_FAR, CLOSED)
 # Reports of one job without a page copy before it's listed as not copied.
 COPY_TRIES = 3
 # A search with fewer results than this in its window is widened once, to the
@@ -138,8 +141,11 @@ MORE_DAYS = 14
 US_GEO_ID = "103644278"
 # Outcomes the user decided on. (A duplicate points at a job already in the
 # tracker, which in_tracker covers, or at an earlier finding that carries its
-# own outcome.)
-_DECIDED = (SAVED, PICKED, SKIPPED)
+# own outcome.) A closed posting's dead link is never opened again (053).
+_DECIDED = (SAVED, PICKED, SKIPPED, CLOSED)
+# A page copy from another link that may still be this job's (the link
+# Claude opened redirected): only one this recent, of this run (spec 053).
+REDIRECT_MINUTES = 15
 # What counts toward a run's target: good fits, confirmed yet or not.
 _KEPT = (SAVED, PICKED)
 
@@ -890,7 +896,9 @@ async def _bands(db: AsyncSession, runs: Sequence[ScoutRun]) -> dict:
     for run_id, fit, outcome, saved_job_id in rows.all():
         group = out.setdefault(run_id, {})
         if status_of(outcome, saved_job_id) == "hidden":
-            key = {TOO_FAR: "too_far", FILTERED: "off_title"}.get(outcome, "repeats")
+            key = {TOO_FAR: "too_far", FILTERED: "off_title", CLOSED: "closed"}.get(
+                outcome, "repeats"
+            )
             group[key] = group.get(key, 0) + 1
             continue
         b = band(fit, bars[run_id])
@@ -2153,6 +2161,80 @@ async def _closest_track(
     return None
 
 
+def workplace_note(c: dict, capture: ScoutCapture) -> str | None:
+    """Why a posting doesn't fit the search's remote rule, read from the
+    posting's own words, or None. An unclear posting always fits."""
+    rule = c.get("remote", "any")
+    if rule == "any":
+        return None
+    place = workplace_svc.workplace(
+        capture.title, capture.location, capture.description, capture.is_remote
+    )
+    if rule == "no_remote" and place == "remote":
+        return "Remote: this search is for on-site and hybrid jobs"
+    if rule == "remote_only" and place in ("onsite", "hybrid"):
+        word = "On-site" if place == "onsite" else "Hybrid"
+        return f"{word}: this search is for remote jobs"
+    return None
+
+
+async def _closed(db: AsyncSession, run: ScoutRun, finding: ScoutFinding) -> dict:
+    """The posting is gone: remembered for good, never counted (spec 053)."""
+    finding.outcome = CLOSED
+    finding.app_note = "Closed: the posting is gone"
+    await db.flush()
+    return {
+        "outcome": CLOSED,
+        "note": "Closed: remembered, so it won't come up again. Go on to the "
+        "next new row.",
+        **await _progress(db, run),
+    }
+
+
+async def _redirected_copy(
+    db: AsyncSession, run: ScoutRun, finding: ScoutFinding
+) -> ScoutCapture | None:
+    """A page copy of this run whose link differs from the one Claude sent,
+    but whose job is the same (same company and title): the link Claude
+    opened redirected (a Google "Apply on" link, a job site's tracking
+    link). Only a recent one, and only when exactly one matches."""
+    if not (finding.title and finding.company):
+        return None
+    want = (company_key(finding.company), title_key(finding.title))
+    recent = (
+        await db.scalars(
+            select(ScoutCapture)
+            .where(
+                ScoutCapture.run_id == run.id,
+                ScoutCapture.captured_at
+                >= _now() - timedelta(minutes=REDIRECT_MINUTES),
+            )
+            .order_by(ScoutCapture.captured_at.desc())
+            .limit(30)
+        )
+    ).all()
+    same = [
+        cap
+        for cap in recent
+        if (company_key(cap.company), title_key(cap.title)) == want
+    ]
+    if len(same) != 1:
+        return None
+    # Filed under Claude's link too, so saving it later finds it.
+    src = same[0]
+    fields = CaptureIn.model_fields.keys()
+    copy = ScoutCapture(
+        id=uuid.uuid4(),
+        user_id=src.user_id,
+        run_id=run.id,
+        url_key=finding.url_key,
+        **{f: getattr(src, f) for f in fields},
+    )
+    db.add(copy)
+    await db.flush()
+    return copy
+
+
 async def report_job(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -2227,6 +2309,8 @@ async def report_job(
     finding.gaps = (gaps or "")[:600]
     if c.get("broad"):
         finding.closest_track_id = await _closest_track(db, user_id, resume_type)
+    if facts.get("closed"):
+        return await _closed(db, run, finding)
     if finding.in_area is False and area_rule(c):
         # Outside the search's area: remembered, never counted (spec 012).
         finding.outcome = TOO_FAR
@@ -2249,6 +2333,8 @@ async def report_job(
         )
         .limit(1)
     )
+    if capture is None:
+        capture = await _redirected_copy(db, run, finding)
     if capture is None:
         stats = dict(run.stats or {})
         tries = dict(stats.get("_tries") or {})
@@ -2276,6 +2362,21 @@ async def report_job(
         }
 
     finding.facts_from = "copy"
+    if job_facts.posting_closed(capture.description):
+        return await _closed(db, run, finding)
+    wrong_place = workplace_note(c, capture)
+    if wrong_place:
+        # Remote when the search wants on-site or hybrid, or the other way
+        # round, by the posting's own words (spec 053): like Too far, it's
+        # about this search only.
+        finding.outcome = TOO_FAR
+        finding.app_note = wrong_place
+        await db.flush()
+        return {
+            "outcome": TOO_FAR,
+            "note": f"{wrong_place}: not counted. Go on to the next new row.",
+            **await _progress(db, run),
+        }
     # The page's own words win over Claude's years (spec 050 C): one number
     # per job, the one the rules read, and the level cap uses it too.
     asked = read_years(capture.description).years
@@ -2379,6 +2480,11 @@ def clean_facts(facts: dict | None) -> dict:
         in_area = {"true": True, "false": False}.get(in_area.strip().lower())
     if isinstance(in_area, bool):
         out["in_area"] = in_area
+    closed = facts.get("closed")
+    if isinstance(closed, str):
+        closed = closed.strip().lower() == "true"
+    if closed is True:
+        out["closed"] = True
     return out
 
 

@@ -51,6 +51,30 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
     resumes.find((r) => r.id === chosen) ??
     all.find((r) => r.is_active && !r.document_id) ??
     null;
+  const viewButton = (r: { id: string; filename: string }) => (
+    <Button
+      variant="outline"
+      size="sm"
+      className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11"
+      aria-label={`View ${r.filename}`}
+      onClick={() => view(resumeFile(r.id, r.filename))}
+    >
+      <Eye className="h-3.5 w-3.5" aria-hidden /> View
+    </Button>
+  );
+  const uploadButton = (text: string) => (
+    <UploadFileButton
+      label="Upload a résumé for this job"
+      busy={upload.isPending}
+      onFile={(file) => {
+        setResume.reset();
+        setPicked(file.name);
+        upload.mutate({ savedJobId: job.id, file });
+      }}
+    >
+      {text}
+    </UploadFileButton>
+  );
   return (
     // Text, then its buttons on their own line: with up to four controls the
     // row never squeezes, in the job pop-up or on a phone (spec 042).
@@ -94,17 +118,7 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
             ))}
           </select>
         )}
-        {shown && (
-          <Button
-            variant="outline"
-            size="sm"
-            className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11"
-            aria-label={`View ${shown.filename}`}
-            onClick={() => view(resumeFile(shown.id, shown.filename))}
-          >
-            <Eye className="h-3.5 w-3.5" aria-hidden /> View
-          </Button>
-        )}
+        {shown && !chosen && viewButton(shown)}
         <Button
           variant="outline"
           size="sm"
@@ -113,18 +127,24 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
         >
           <Wand2 className="h-3.5 w-3.5" aria-hidden /> Build my résumé
         </Button>
-        <UploadFileButton
-          label="Upload a résumé for this job"
-          busy={upload.isPending}
-          onFile={(file) => {
-            setResume.reset();
-            setPicked(file.name);
-            upload.mutate({ savedJobId: job.id, file });
-          }}
+        {!chosen && uploadButton("Upload a file")}
+      </div>
+      {/* This job's own file in a box of its own (spec 053): Replace and
+          Remove act on it, apart from picking or building another. */}
+      {chosen && shown && (
+        <div
+          role="group"
+          aria-label="This job's résumé"
+          className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/40 p-2"
         >
-          {chosen ? "Replace" : "Upload a file"}
-        </UploadFileButton>
-        {chosen && (
+          <span className="flex min-w-0 basis-full items-center gap-1.5 text-sm sm:flex-1 sm:basis-auto">
+            <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
+            <span className="truncate" title={shown.filename}>
+              {shown.filename}
+            </span>
+          </span>
+          {viewButton(shown)}
+          {uploadButton("Replace")}
           <Button
             variant="ghost"
             size="sm"
@@ -135,8 +155,8 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
           >
             <X className="h-3.5 w-3.5" aria-hidden /> Remove
           </Button>
-        )}
-      </div>
+        </div>
+      )}
       {/* Spec 047 C: this job's skills your résumé doesn't show, asked once. */}
       <JobSkillCards savedJobId={job.id} />
       {viewer}

@@ -24,6 +24,7 @@ from app.models.bots import ScoutDrop
 from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
+    CLOSED,
     DUPLICATE,
     FILTERED,
     NO_COPY,
@@ -81,7 +82,7 @@ def status_of(outcome: str, saved_job_id: uuid.UUID | None) -> str:
         return "saved"
     if outcome == SKIPPED:
         return "passed"
-    if outcome in (DUPLICATE, TOO_FAR, FILTERED):
+    if outcome in (DUPLICATE, TOO_FAR, FILTERED, CLOSED):
         return "hidden"
     return "new"
 

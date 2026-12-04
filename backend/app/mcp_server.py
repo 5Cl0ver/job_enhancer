@@ -584,16 +584,21 @@ async def report_job(
     years_asked: int | None = None,
     posted: str = "",
     in_area: bool | None = None,
+    closed: bool | None = None,
 ) -> dict:
     """Report one job while its posting page is OPEN in the tab. Send the
     posting's link, your 0-10 fit score (the playbook's rubric), why it fits and
     the gaps, each a sentence or two, plus short facts you read on the page:
     title, company, location, level (entry, mid, senior or lead), years_asked
     (the most years of experience it asks for), posted ("2 days ago") and
-    in_area (false when the job is outside the brief's area). Do NOT send the
+    in_area (false when the job is outside the brief's area). Send closed:
+    true when the page says the job is gone ("Job not found", "no longer
+    accepting applications", an expired notice, a 404/410 error page): the app
+    remembers the dead link so it never comes up again. Do NOT send the
     job text: the app takes the exact posting from the page itself. Answers
     with the outcome (picked = a good fit, kept for the user to confirm; saved;
-    below_bar; duplicate; too_far; waiting_for_copy; no_copy; rejected_link),
+    below_bar; duplicate; too_far; closed; waiting_for_copy; no_copy;
+    rejected_link),
     the progress, and what to do next. On an "Anything I'd be good at" search,
     also pass resume_type: the name of the user's resume type this job is
     closest to ("" for none)."""
@@ -605,6 +610,7 @@ async def report_job(
         "years_asked": years_asked,
         "posted": posted,
         "in_area": in_area,
+        "closed": closed,
     }
     sent = {
         "url": url,

@@ -75,7 +75,8 @@ async def get_bot(db: AsyncSession, user_id: uuid.UUID, bot_id: uuid.UUID) -> Bo
 async def list_bots(db: AsyncSession, user_id: uuid.UUID) -> list[Bot]:
     return list(
         await db.scalars(
-            select(Bot).where(Bot.user_id == user_id).order_by(Bot.created_at)
+            # The id breaks ties, so the cards never swap places (spec 053).
+            select(Bot).where(Bot.user_id == user_id).order_by(Bot.created_at, Bot.id)
         )
     )
 

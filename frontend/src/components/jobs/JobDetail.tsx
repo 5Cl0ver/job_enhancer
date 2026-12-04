@@ -9,8 +9,8 @@ import { MoreSection } from "@/components/common/PageHeader";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { cleanDescription, formatSalary } from "@/lib/utils";
-import { showsRemote } from "@/lib/workplace";
+import { cleanDescription, cn, formatSalary, payFrom } from "@/lib/utils";
+import { WORKPLACE_LABEL, placeLine, workplaceOf } from "@/lib/workplace";
 import type { JobListing, SavedJob } from "@/types/api";
 
 interface JobDetailProps {
@@ -82,6 +82,7 @@ export function JobDetail({
 }: JobDetailProps) {
   const phone = useIsPhone();
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
+  const place = workplaceOf(job);
   const postedAgo = job.posted_at
     ? formatDistanceToNow(new Date(job.posted_at), { addSuffix: true })
     : null;
@@ -135,20 +136,25 @@ export function JobDetail({
             <Building2 className="h-4 w-4" />
             {job.company}
           </span>
-          <span className="flex items-center gap-1">
-            <MapPin className="h-4 w-4" />
-            {job.location}
+          <span className="flex min-w-0 items-center gap-1 break-words">
+            <MapPin className="h-4 w-4 shrink-0" />
+            {placeLine(job)}
           </span>
-          {showsRemote(job) && (
-            <span className="flex items-center gap-1 text-green-600">
-              <Wifi className="h-4 w-4" />
-              Remote
+          {place && (
+            <span className={cn("flex items-center gap-1", place === "remote" && "text-green-600")}>
+              {place === "remote" && <Wifi className="h-4 w-4" aria-hidden />}
+              {WORKPLACE_LABEL[place]}
             </span>
           )}
           {salary && (
             <span className="flex items-center gap-1">
               <DollarSign className="h-4 w-4" />
               {salary}
+              {job.salary_source && (
+                <span title={job.pay_said ? `The posting says: ${job.pay_said}` : undefined}>
+                  · {payFrom(job.salary_source)}
+                </span>
+              )}
             </span>
           )}
           {postedAgo && (

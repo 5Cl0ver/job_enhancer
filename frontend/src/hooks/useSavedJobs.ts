@@ -234,13 +234,21 @@ export function useToggleApplied() {
         ...(stageId !== undefined ? { pipeline_stage_id: stageId } : {}),
       }),
     // Optimistic: flip the badge instantly, roll back if the server disagrees.
-    onMutate: async ({ id, applied }) => {
+    onMutate: async ({ id, applied, stageId }) => {
       await qc.cancelQueries({ queryKey: ["saved-jobs"] });
       const prev = qc.getQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] });
+      const now = new Date().toISOString();
       qc.setQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] }, (old) =>
         old?.map((sj) =>
           sj.id === id
-            ? { ...sj, applied_at: applied ? new Date().toISOString() : null }
+            ? {
+                ...sj,
+                applied_at: applied ? now : null,
+                // Moved with it: its stage and "since" change now too (053).
+                ...(stageId !== undefined && stageId !== sj.pipeline_stage_id
+                  ? { pipeline_stage_id: stageId, last_stage_change: now }
+                  : {}),
+              }
             : sj,
         ),
       );

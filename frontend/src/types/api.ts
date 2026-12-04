@@ -28,6 +28,18 @@ export interface JobListing {
   posted_at: string | null;
   is_expired: boolean;
   created_at: string;
+  /** Read from the posting (spec 053): remote | hybrid | onsite | unknown;
+   *  null on a listing not read since. */
+  workplace?: string | null;
+  /** Where the pay comes from: "posting" (its own words) or "listing" (a
+   *  job site's number). */
+  salary_source?: string | null;
+  /** Detail views: every place a multi-city posting names ([] for one). */
+  places?: string[];
+  /** Detail views: the US states a remote posting is open in. */
+  remote_states?: string[];
+  /** Detail views: the pay as the posting's own words state it. */
+  pay_said?: string | null;
 }
 
 export interface PaginatedMeta {

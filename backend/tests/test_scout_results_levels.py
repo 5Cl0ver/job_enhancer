@@ -453,7 +453,12 @@ class TestResults:
         await db_session.commit()
         body = (await client.get(f"/v1/scout/runs/{run.id}")).json()
         assert body["bands"] == {"best": 2, "possible": 1, "long_shot": 1}
-        assert body["hidden"] == {"repeats": 0, "too_far": 1, "off_title": 0}
+        assert body["hidden"] == {
+            "repeats": 0,
+            "too_far": 1,
+            "off_title": 0,
+            "closed": 0,
+        }
         assert body["not_copied"] == 1
         looking = body["looking_for"]
         assert looking["levels"] == ["entry", "mid"]

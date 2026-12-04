@@ -251,10 +251,11 @@ export function extractJobFromPage() {
   // skipped on LinkedIn — its noisy full-page text produced false hits (a stray
   // "$100"); better to leave pay blank than wrong.
   const bodyText = document.body?.innerText || "";
-  // A LinkedIn list page's text is other jobs' cards: only the open job's
-  // own title and place say remote there.
-  const remoteText = listId ? "" : bodyText.slice(0, 1500);
-  if (/\bremote\b/i.test(out.title + " " + out.location + " " + remoteText)) out.is_remote = true;
+  // Only the job's own title and place say remote here (spec 053): a page's
+  // text holds search filters and other jobs' cards ("Remote" on a results
+  // list tagged an on-site job Remote). The app reads the posting's own
+  // words ("This position is on-site", "Schedule Type: Hybrid") itself.
+  if (/\bremote\b/i.test(out.title + " " + out.location)) out.is_remote = true;
   if (!out.salary_min && !isLinkedIn && !wdApply) {
     const m = bodyText.match(
       /\$\s?([\d,]{3,})(?:\s?(?:-|–|—|to)\s?\$?\s?([\d,]{3,}))?\s*(per hour|an hour|\/\s?hr|hourly|per year|a year|annually)?/i,
