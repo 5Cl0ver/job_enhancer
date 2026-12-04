@@ -2230,7 +2230,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Said even with the panel closed (the toolbar, Alt+Shift+J): the
             // press's result shows "?" and the icon's tip says why.
             if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay });
+            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
