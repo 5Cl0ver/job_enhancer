@@ -297,6 +297,17 @@ export function secretsOf(copy) {
   add("MIDDLE_NAME", p.middle_name);
   add("LAST_NAME", p.last_name);
   add("LAST_NAME", p.preferred_last_name);
+  // Names joined the way file names and user names write them:
+  // "WrenCalloway", "CallowayWren", "wcalloway", "wrenc".
+  const squash = (s) => String(s || "").replace(/[\s'.-]+/g, "");
+  for (const first of [p.first_name, p.preferred_name].map(squash).filter(Boolean)) {
+    for (const last of [p.last_name, p.preferred_last_name].map(squash).filter(Boolean)) {
+      add("FULL_NAME", `${first}${last}`, { min: 4 });
+      add("FULL_NAME", `${last}${first}`, { min: 4 });
+      if (last.length >= 3) add("FULL_NAME", `${first[0]}${last}`, { min: 4 });
+      if (first.length >= 3) add("FULL_NAME", `${first}${last[0]}`, { min: 4 });
+    }
+  }
   add("EMAIL", p.email);
   add("EMAIL", copy?.email);
   for (const ph of [p.phone, p.work_phone]) {
@@ -351,20 +362,90 @@ function decodePercents(text) {
   });
 }
 
-/** One text with every secret replaced; counts added to `counts`. */
-export function scrubText(text, secrets, counts = {}) {
-  let out = decodePercents(String(text ?? ""));
+// Each secret's patterns, built once.
+const PATTERNS = new Map();
+function patternsOf([, value, re]) {
+  let list = PATTERNS.get(value);
+  if (!list) {
+    if (PATTERNS.size > 2000) PATTERNS.clear(); // another account's, or long ago
+    list = re ? [re, patternFor(value)] : [patternFor(value)];
+    PATTERNS.set(value, list);
+  }
+  return list;
+}
+
+/**
+ * Plain text with every secret replaced. Every secret is matched on the SAME
+ * text, and overlapping matches become one placeholder (the longest one's
+ * label), so two saved values that share words never leave a piece behind
+ * ("Referred by Jane" + "Jane Doe" in "Referred by Jane Doe" → one placeholder).
+ */
+function scrubPlain(text, secrets, counts) {
+  const spans = [];
+  for (const secret of secrets) {
+    for (const re of patternsOf(secret)) {
+      re.lastIndex = 0;
+      for (const m of text.matchAll(re)) if (m[0]) spans.push({ start: m.index, end: m.index + m[0].length, label: secret[0] });
+    }
+  }
+  spans.sort((a, b) => a.start - b.start || b.end - a.end);
+  let out = "";
+  let at = 0;
+  for (let i = 0; i < spans.length; ) {
+    let { start, end, label } = spans[i];
+    let longest = end - start;
+    let j = i + 1;
+    for (; j < spans.length && spans[j].start < end; j++) {
+      if (spans[j].end - spans[j].start > longest) {
+        longest = spans[j].end - spans[j].start;
+        label = spans[j].label;
+      }
+      end = Math.max(end, spans[j].end);
+    }
+    counts[label] = (counts[label] || 0) + 1;
+    out += `${text.slice(at, start)}[${label}]`;
+    at = end;
+    i = j;
+  }
+  out += text.slice(at);
   const hit = (label) => {
     counts[label] = (counts[label] || 0) + 1;
     return `[${label}]`;
   };
-  for (const [label, value, re] of secrets) {
-    out = out.replace(re || patternFor(value), () => hit(label));
-    if (re) out = out.replace(patternFor(value), () => hit(label)); // as typed, too
+  return out.replace(EMAIL, (m) => (PLACEHOLDER.test(m) ? m : hit("EMAIL"))).replace(PHONE, () => hit("PHONE"));
+}
+
+// A run of text with percent-escapes in it (a link's query, a data value).
+// Never crosses a quote, a tag or a space, so it never spans two attributes.
+const ENCODED = /[^\s"'<>]*%[0-9A-Fa-f]{2}[^\s"'<>]*/g;
+const reEncode = (s) => s.replace(/[%<>"'&]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase().padStart(2, "0")}`);
+
+/**
+ * A percent-encoded run: secrets are looked for in its decoded reading, but
+ * the decoded text is never written back as it is. A run with nothing
+ * personal stays exactly as it was ("100%25", "%3Cscript%3E"); a run with a
+ * detail is written back scrubbed, with % < > " ' & encoded again, so it
+ * stays inert wherever it sits in the page.
+ */
+function scrubEncoded(run, secrets, counts) {
+  const decoded = decodePercents(run);
+  const found = {};
+  const clean = scrubPlain(decoded, secrets, found);
+  if (clean === decoded) return run;
+  for (const [k, n] of Object.entries(found)) counts[k] = (counts[k] || 0) + n;
+  return reEncode(clean);
+}
+
+/** One text with every secret replaced; counts added to `counts`. */
+export function scrubText(text, secrets, counts = {}) {
+  const src = String(text ?? "");
+  let out = "";
+  let at = 0;
+  for (const m of src.matchAll(ENCODED)) {
+    out += scrubPlain(src.slice(at, m.index), secrets, counts) + scrubEncoded(m[0], secrets, counts);
+    at = m.index + m[0].length;
   }
-  out = out.replace(EMAIL, (m) => (PLACEHOLDER.test(m) ? m : hit("EMAIL")));
-  out = out.replace(PHONE, () => hit("PHONE"));
-  return out;
+  return out + scrubPlain(src.slice(at), secrets, counts);
 }
 
 /** Every string in a value (objects, lists), scrubbed. */

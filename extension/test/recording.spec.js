@@ -309,6 +309,60 @@ describe("leak 4: self-ID, work authorization and sponsorship choices aren't kep
   });
 });
 
+describe("re-check: decoded text is never written back live", () => {
+  it("%3Cscript%3E, %22 and %25 stay inert and unchanged in the payload", async () => {
+    const doc = parse(`<body><p>%3Cimg src=x onerror=alert(1)%3E</p><p>%3Cscript%3Ealert(1)%3C/script%3E</p><p>100%25 remote</p><input id="i"></body>`);
+    doc.getElementById("i").value = "a%22 onfocus=%22alert(1)";
+    const html = snapshotHtml(doc);
+    const { body } = await sentPayload(frameOf(html));
+    const sent = body.frames[0].html;
+    expect(sent).toBe(html); // nothing personal: every byte as it was
+    expect(sent).toContain("<p>%3Cimg src=x onerror=alert(1)%3E</p>");
+    expect(sent).toContain("<p>%3Cscript%3Ealert(1)%3C/script%3E</p>");
+    expect(sent).toContain("100%25 remote");
+    expect(sent).toContain('value="a%22 onfocus=%22alert(1)"');
+    // Read as a page: still only text and one input, no new element or handler.
+    const back = parse(sent);
+    expect(back.querySelectorAll("img, script")).toHaveLength(0);
+    expect(back.querySelector("input").getAttribute("onfocus")).toBeNull();
+    expect(back.querySelector("input").getAttribute("value")).toBe("a%22 onfocus=%22alert(1)");
+  });
+
+  it("an encoded run with a detail is scrubbed and written back encoded, never as markup", async () => {
+    const html = `<a data-x="/n?who=Wren%20Calloway%22%3E%3Cimg%20src=x%20onerror=alert(1)%3E">x</a>`;
+    const { body } = await sentPayload(frameOf(html));
+    const sent = body.frames[0].html;
+    expect(sent).not.toMatch(/Wren|Calloway/i);
+    expect(sent).toContain("[FULL_NAME]");
+    const back = parse(sent);
+    expect(back.querySelectorAll("img")).toHaveLength(0);
+    expect(back.querySelector("a").getAttributeNames()).toEqual(["data-x"]);
+    expect(back.querySelector("a").getAttribute("data-x")).toBe("/n?who=[FULL_NAME]%22%3E%3Cimg src=x onerror=alert(1)%3E");
+  });
+});
+
+describe("re-check: overlapping values and joined names leave nothing behind", () => {
+  it('"Referred by Jane" + "Jane Doe": no "Doe" left', async () => {
+    const copy = {
+      ...COPY,
+      answers: [
+        { question_key: "ref", answer: "Referred by Jane" },
+        { question_key: "who", answer: "Jane Doe" },
+      ],
+    };
+    const { text } = await sentPayload(frameOf(`<input value="Referred by Jane Doe"><p>Jane Doe said hi</p>`), copy);
+    expect(text).not.toMatch(/Jane|Doe|Referred/);
+    expect(text).toContain('value=\\"[ANSWER]\\"');
+  });
+
+  it("joined names in file names and text: WrenCalloway, CallowayWren, wcalloway, wrenc", async () => {
+    const html = `<span>WrenCalloway_Resume.pdf</span><span>calloway-wren.pdf</span><span>CallowayWren.docx</span><span>wcalloway.pdf</span><span>resume_wrenc.pdf</span>`;
+    const { text } = await sentPayload(frameOf(html));
+    expect(text).not.toMatch(/wren|calloway/i);
+    expect(text).toContain("_Resume.pdf");
+  });
+});
+
 describe("hidden inputs: tokens and ids dropped", () => {
   it("by name, or by looking like a token", async () => {
     const doc = parse(`<body><input type="hidden" name="job_id" value="12345"><input type="hidden" name="resumator-sfdc-id" value="a0B5f00000Xyz">

@@ -64,8 +64,11 @@ export function privateRecordings() {
 
 /** The page's HTML ready to serve: hidden marks kept, inner frames pointed at their recordings. */
 function served(html, frames) {
-  let out = html.replace(/<head(\s[^>]*)?>/i, (h) => `${h}${HIDDEN_STYLE}`);
-  if (out === html) out = HIDDEN_STYLE + html;
+  // A recording never holds code (recording.js drops it); a hand-edited or
+  // hostile file still gets none run here: scripts and on… handlers are cut.
+  const inert = html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "").replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "");
+  let out = inert.replace(/<head(\s[^>]*)?>/i, (h) => `${h}${HIDDEN_STYLE}`);
+  if (out === inert) out = HIDDEN_STYLE + inert;
   return out.replace(/<iframe([^>]*?)\sdata-jec-src="([^"]*)"/gi, (all, before, src) => {
     const target = frames.find((f) => bare(f.url) && bare(f.url) === bare(src.replace(/&amp;/g, "&")));
     return target ? `<iframe${before} src="${target.url}" data-jec-src="${src}"` : all;
