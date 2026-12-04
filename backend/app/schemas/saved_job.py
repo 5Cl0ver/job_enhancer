@@ -258,6 +258,9 @@ class SavedJobBase(BaseModel):
     track_id: uuid.UUID | None = None
     # The résumé chosen for this job (spec 020); null = the usual one.
     resume_id: uuid.UUID | None = None
+    # "Your usual résumé" picked on purpose: its résumé type's isn't used
+    # (spec 053: the app names the file Job Catcher really uploads).
+    resume_usual: bool = False
     # The cover letter that goes with this job (spec 031); null = none.
     cover_letter_id: uuid.UUID | None = None
     # scout | email | extension | claude | search | manual; null = not known.
@@ -354,6 +357,9 @@ class SavedJobSummary(BaseModel):
     salary_min: int | None = None
     salary_max: int | None = None
     salary_period: str | None = None
+    # The posting's own ids read from its text (spec 053): "req:12345",
+    # "id:48213". Job Catcher knows the company's application by them.
+    refs: list[str] = Field(default_factory=list)
 
 
 class CompanyLinkIn(BaseModel):

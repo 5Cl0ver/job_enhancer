@@ -518,6 +518,48 @@ export function uploadSwitch(input) {
 }
 
 /**
+ * Jobvite's own "Select ▾" / "Add Cover Letter" button for a file box (053):
+ * Jobvite keeps each button's box in a hidden "Attachment Options" pop-up at
+ * the end of the page, one pop-up per button, in the buttons' order. The
+ * button (`attachment-label="Resume"`) says what the box is for, and shows
+ * where it is. Null anywhere else, or when the pop-ups and buttons don't pair
+ * up one to one (never a guess).
+ */
+export function jobviteButton(input) {
+  const pop = input.closest?.(".jv-add-attachment[role=dialog]");
+  if (!pop) return null;
+  const doc = input.ownerDocument;
+  const pops = [...doc.querySelectorAll(".jv-add-attachment[role=dialog]")].filter((p) => p.querySelectorAll("input[type=file]").length === 1);
+  const buttons = [...doc.querySelectorAll("button[jv-add-attachment]")];
+  const at = pops.indexOf(pop);
+  if (at < 0 || pops.length !== buttons.length) return null;
+  return buttons[at];
+}
+
+const REVEAL_WORDS = /^\s*(attach|upload)\b.*\b(r[ée]sum[ée]|cv|files?)\b/i;
+const NOT_REVEAL = /paste|indeed|linked\s?in|dropbox|google|drive|one\s?drive|import|profile/i;
+
+/**
+ * The page's own "Attach resume" link that shows a hidden upload box (JazzHR
+ * keeps its box in a display:none wrapper until it's pressed, 053): a link
+ * that only switches the page (href "#"), in the box's own part of the page,
+ * named for attaching a file — never a paste, an import from another site or
+ * a button that opens the file picker. Null when the box shows by itself, or
+ * the user already chose to paste the résumé there.
+ */
+export function uploadReveal(input, zone, visible = isVisible) {
+  if (!zone || visible(input)) return null;
+  if ([...zone.querySelectorAll("textarea")].some((t) => visible(t) && t.value.trim())) return null;
+  const links = [...zone.querySelectorAll("a")].filter((a) => {
+    const href = (a.getAttribute("href") || "").trim();
+    if (!(href === "#" || /^javascript:/i.test(href)) || !visible(a) || a.querySelector("input")) return false;
+    const t = textOf(a) || a.getAttribute("aria-label") || "";
+    return REVEAL_WORDS.test(t) && !NOT_REVEAL.test(t);
+  });
+  return links.length === 1 ? links[0] : null;
+}
+
+/**
  * The text around an upload box that says what it's for, from the smallest
  * part of the page (up to 8 levels up) that holds this upload alone and has
  * words in it: Workday puts "Resume/CV" in the section heading above its
@@ -603,8 +645,12 @@ export function collectFields(root, opts = {}) {
       if (type === "file") {
         // Often hidden behind a drop zone or its own "Select files" button
         // (Workday): count it when it or its zone shows.
-        const zone = uploadZone(el, visible);
+        // Jobvite: the box is in a hidden pop-up; its button is the box (053).
+        const jv = jobviteButton(el);
+        const zone = jv || uploadZone(el, visible);
         if (!visible(el) && !(zone && visible(zone))) continue;
+        // A box the page shows only after its "Attach resume" link (JazzHR).
+        const reveal = uploadReveal(el, zone, visible);
         // What the box is for is often only in a heading above its card.
         // `area`: the part of the page around it that names it ("Resume/CV"
         // over Workday's "Upload a file"); `zone`: where a drop goes.
@@ -615,11 +661,12 @@ export function collectFields(root, opts = {}) {
           mark: zone || el,
           zone,
           ...(switches.has(el) ? { switchOn: switches.get(el) } : {}),
-          question: questionFor(el),
+          ...(reveal ? { reveal } : {}),
+          question: jv ? clean(jv.getAttribute("attachment-label") || jv.getAttribute("aria-label") || textOf(jv)) : questionFor(el),
           hints: {
             ...hintsOf(el),
             context: nearbyText(zone || el, 8),
-            area: uploadArea(el),
+            area: jv ? "" : uploadArea(el),
             automation: el.getAttribute("data-automation-id") || "",
           },
         });

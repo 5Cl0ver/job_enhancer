@@ -68,3 +68,46 @@ export function deletePlan(rows: ResumeRecord[], leaving: ResumeRecord): DeleteP
   if (isMain) return { blocked: false, text: `${base} ${next.filename} becomes your main résumé.` };
   return { blocked: false, text: `${base} ${next.filename} is sent with applications instead.` };
 }
+
+/**
+ * The file Job Catcher uploads for one saved job (spec 053), in the server's
+ * own order (services/saved_jobs.effective_resume_id): the job's own résumé,
+ * else its résumé type's (unless "your usual résumé" was picked on purpose),
+ * else the usual one. `from` says which, so the picker and its View agree.
+ */
+export function jobResumeShown(
+  job: { resume_id?: string | null; resume_usual?: boolean; track_id?: string | null },
+  rows: ResumeRecord[],
+  tracks: { id: string; name: string; resume_id: string | null }[] = [],
+): { resume: ResumeRecord | undefined; from: "job" | "type" | "usual"; typeName?: string } {
+  if (job.resume_id) return { resume: rows.find((r) => r.id === job.resume_id), from: "job" };
+  const track = job.track_id ? tracks.find((t) => t.id === job.track_id) : undefined;
+  const typed = !job.resume_usual && track?.resume_id ? rows.find((r) => r.id === track.resume_id) : undefined;
+  if (typed) return { resume: typed, from: "type", typeName: track?.name };
+  return { resume: sentResume(rows), from: "usual" };
+}
+
+/**
+ * A name for each résumé that tells it apart (spec 053): two files with one
+ * name get the day each was added ("Resume.pdf · added Mar 3"), and more on
+ * the same day a number too.
+ */
+export function resumeNames(rows: ResumeRecord[]): Map<string, string> {
+  const byName = new Map<string, ResumeRecord[]>();
+  for (const r of rows) byName.set(r.filename, [...(byName.get(r.filename) ?? []), r]);
+  const out = new Map<string, string>();
+  for (const [name, same] of byName) {
+    if (same.length === 1) {
+      out.set(same[0].id, name);
+      continue;
+    }
+    const seen = new Map<string, number>();
+    for (const r of [...same].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
+      const day = new Date(r.created_at).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const n = (seen.get(day) ?? 0) + 1;
+      seen.set(day, n);
+      out.set(r.id, `${name} · added ${day}${n > 1 ? ` (${n})` : ""}`);
+    }
+  }
+  return out;
+}

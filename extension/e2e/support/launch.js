@@ -175,6 +175,11 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
         page.url(),
       );
     },
+    /** "Not a saved job: use my usual résumé" for this page, as the panel says it (spec 053). */
+    async useUsualHere(page) {
+      const tabId = await ext.tabIdOf(page);
+      return ext.bg({ type: "chooseResume", tabId, resumeId: null, filename: "" });
+    },
     /** What the panel knows about a tab: does it have a form, and the status line's state. */
     async fillState(page) {
       const tabId = await ext.tabIdOf(page);

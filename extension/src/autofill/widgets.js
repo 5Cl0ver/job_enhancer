@@ -1175,6 +1175,16 @@ async function writeFile(field, files) {
     if (!(await waitFor(() => !now().disabled, 2000))) return { ok: false, reason: "rejected" };
     field.el = now();
   }
+  // A box the page keeps hidden until its "Attach resume" link (JazzHR,
+  // 053): that link first, so the page is in its upload mode and the user
+  // sees the file — unless the user chose to paste the résumé there since.
+  if (field.reveal?.isConnected) {
+    const zone = field.zone || field.reveal.parentElement;
+    if ([...(zone?.querySelectorAll?.("textarea") || [])].some((t) => t.value.trim())) return { ok: false, reason: "rejected" };
+    field.reveal.click();
+    field.reveal = null;
+    await sleep(FILE_WAITS.stepMs);
+  }
   // What the card shows BEFORE: a returning applicant's old résumé there is
   // never taken for ours (spec 029).
   const before = cardState(field, file);

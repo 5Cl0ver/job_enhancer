@@ -9,6 +9,8 @@ import { UploadFileButton, UploadNote } from "@/components/jobs/UploadFileButton
 import { useResumes } from "@/hooks/useAI";
 import { useSetJobResume, useUploadJobResume } from "@/hooks/useResumeDetails";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
+import { useTracks } from "@/hooks/useScout";
+import { jobResumeShown, resumeNames } from "@/lib/resumeChoice";
 
 /**
  * "Résumé for this job" (spec 020): the résumé Job Catcher uploads for this
@@ -21,6 +23,7 @@ import { useSavedJobs } from "@/hooks/useSavedJobs";
 export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
   const { data: saved } = useSavedJobs();
   const { data: all = [] } = useResumes({ withMade: true });
+  const { data: tracks = [] } = useTracks();
   const setResume = useSetJobResume();
   const upload = useUploadJobResume();
   const { view, viewer } = useFileViewer();
@@ -45,18 +48,24 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
   const chosen = job?.resume_id ?? "";
   // Your own résumés, plus the one Claude made for THIS job (never another job's).
   const resumes = all.filter((r) => !r.document_id || r.id === chosen);
+  // Two files with one name are told apart (spec 053).
+  const names = resumeNames(resumes);
   if (!job) return null;
-  // What Job Catcher will upload: the one picked, else your usual (active) one.
-  const shown =
-    resumes.find((r) => r.id === chosen) ??
-    all.find((r) => r.is_active && !r.document_id) ??
-    null;
+  // What Job Catcher will upload (spec 053): the one picked, else its résumé
+  // type's, else your usual one. The list's first choice and View name it.
+  const { resume: shown, from } = jobResumeShown(job, all, tracks);
+  // The list shows that same file: its résumé type's when that's the one
+  // used, and the first choice names the usual file it means.
+  const value = chosen || (from === "type" && shown ? shown.id : "");
+  const usual = jobResumeShown({}, all).resume;
+  const usualName = usual ? (names.get(usual.id) ?? usual.filename) : "";
+  const defaultLabel = `Your usual résumé${usualName ? ` (${usualName})` : ""}`;
   const viewButton = (r: { id: string; filename: string }) => (
     <Button
       variant="outline"
       size="sm"
       className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11"
-      aria-label={`View ${r.filename}`}
+      aria-label={`View ${names.get(r.id) ?? r.filename}`}
       onClick={() => view(resumeFile(r.id, r.filename))}
     >
       <Eye className="h-3.5 w-3.5" aria-hidden /> View
@@ -100,7 +109,7 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
             id={selectId}
             aria-label="Résumé for this job"
             className="h-9 min-w-0 basis-full rounded-md border border-input bg-transparent px-3 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base sm:basis-56 sm:flex-none"
-            value={chosen}
+            value={value}
             disabled={setResume.isPending || upload.isPending}
             onChange={(e) => {
               upload.reset();
@@ -110,10 +119,10 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
               });
             }}
           >
-            <option value="">Your usual résumé</option>
+            <option value="">{defaultLabel}</option>
             {resumes.map((r) => (
               <option key={r.id} value={r.id}>
-                {r.filename}
+                {names.get(r.id) ?? r.filename}
               </option>
             ))}
           </select>
@@ -139,8 +148,8 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
         >
           <span className="flex min-w-0 basis-full items-center gap-1.5 text-sm sm:flex-1 sm:basis-auto">
             <FileText className="h-3.5 w-3.5 shrink-0" aria-hidden />
-            <span className="truncate" title={shown.filename}>
-              {shown.filename}
+            <span className="truncate" title={names.get(shown.id) ?? shown.filename}>
+              {names.get(shown.id) ?? shown.filename}
             </span>
           </span>
           {viewButton(shown)}

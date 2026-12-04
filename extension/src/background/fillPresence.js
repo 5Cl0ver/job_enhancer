@@ -25,7 +25,7 @@ const FRAME_TIMEOUT_MS = 90_000; // an AI pass on a long form can take a while
  *   notify: tells the panel to re-read. idleBadge: what the icon shows when
  *   no fill result is showing ("NEW" for an out-of-date Job Catcher, spec 034).
  */
-export function createFillPresence({ notify, idleBadge = async () => ({ text: "" }) }) {
+export function createFillPresence({ notify, idleBadge = async () => ({ text: "" }), heldFiles = async () => false }) {
   // One write at a time: frames reporting together must not overwrite each
   // other's read-modify-write.
   let writes = Promise.resolve();
@@ -321,9 +321,13 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       return { result: { ok: true, filled, need, seen, already, stepMoved: true } };
     }
     if (ok.length) {
-      await setStatus(tabId, { phase: "done", filled, need, seen, already });
-      flash(tabId, String(filled), filled || already ? BADGE.done : BADGE.problem);
-      return { result: { ok: true, filled, need, seen, already } };
+      // The résumé and letter were left for the user's pick (spec 053): "?"
+      // on the icon and its tip, so a press with the panel closed says so too.
+      const held = await heldFiles(tabId).catch(() => false);
+      await setStatus(tabId, { phase: "done", filled, need, seen, already, ...(held ? { held: true } : {}) });
+      flash(tabId, held ? "?" : String(filled), held ? BADGE.problem : filled || already ? BADGE.done : BADGE.problem);
+      chrome.action.setTitle({ tabId, title: held ? "Which job is this? Open Job Catcher to pick it, then fill again for your résumé" : "Open Job Enhancer" }).catch(() => {});
+      return { result: { ok: true, filled, need, seen, already, ...(held ? { held: true } : {}) } };
     }
     const problem = r.signedIn === false ? "signed_out" : r.unreachable ? "asleep" : r.slow ? "slow" : "refresh";
     await setStatus(tabId, { phase: "problem", problem });

@@ -112,7 +112,16 @@ async def saved_jobs_version(db: AsyncSession, user_id: uuid.UUID) -> str:
     is applied — so it changes on a save, delete, archive or applied toggle
     even when timestamps tie (SQLite stores whole seconds): job count, applied
     count, lowest/highest id, and the latest created/updated times. Listing
-    backfills only touch fields the slim list doesn't show."""
+    backfills only touch fields the slim list doesn't show.
+
+    A job's résumé can also come from its résumé type (spec 053): a type given
+    another résumé changes the version too, so Job Catcher never shows the
+    old one (its last change is read in the same one-row query)."""
+    tracks_changed = (
+        select(func.max(ResumeTrack.updated_at))
+        .where(ResumeTrack.user_id == user_id)
+        .scalar_subquery()
+    )
     row = (
         await db.execute(
             select(
@@ -122,6 +131,7 @@ async def saved_jobs_version(db: AsyncSession, user_id: uuid.UUID) -> str:
                 func.max(cast(SavedJob.id, String)),
                 func.max(SavedJob.updated_at),
                 func.max(SavedJob.created_at),
+                tracks_changed,
             ).where(SavedJob.user_id == user_id, SavedJob.is_archived.is_(False))
         )
     ).one()
@@ -148,6 +158,8 @@ async def list_saved_job_summaries(db: AsyncSession, user_id: uuid.UUID) -> list
             JobListing.salary_min,
             JobListing.salary_max,
             JobListing.salary_period,
+            # Read for the posting's own ids (spec 053), never sent.
+            func.substr(JobListing.description, 1, 20_000).label("description"),
         )
         .join(JobListing, SavedJob.job_listing_id == JobListing.id)
         .outerjoin(ResumeTrack, SavedJob.track_id == ResumeTrack.id)
@@ -276,6 +288,7 @@ _OWN_POSTING = (
     (r"(^|\.)ashbyhq\.com$", r"^/[^/]+/([0-9a-f-]{36})"),
     (r"(^|\.)workable\.com$", r"/j/([0-9a-z]{6,})"),
     (r"(^|\.)jobvite\.com$", r"/job/([0-9a-z]{6,})"),
+    (r"(^|\.)applytojob\.com$", r"^/apply/([0-9a-z]{6,})(?=/|$)"),
     (r"(^|\.)smartrecruiters\.com$", r"^/[^/]+/(\d{6,})"),
     (r"(^|\.)icims\.com$", r"/jobs/(\d{3,})/"),
     (r"(^|\.)dayforcehcm\.com$", r"/jobs/(\d{3,})"),
@@ -364,6 +377,17 @@ def on_job_board(url: str | None) -> bool:
     return bool(_JOB_BOARD.search(_site(url)))
 
 
+# Applicant systems: a listing on one is the company's own application.
+_APPLICANT_SYSTEM = re.compile(
+    r"(^|\.)(myworkdayjobs\.com|myworkdaysite\.com|greenhouse\.io|lever\.co|ashbyhq\.com"
+    r"|jobvite\.com|workable\.com|smartrecruiters\.com|icims\.com|dayforcehcm\.com"
+    r"|paylocity\.com|oraclecloud\.com|ultipro\.com|ultipro\.ca|ukg\.net|applytojob\.com"
+    r"|taleo\.net|successfactors\.com|successfactors\.eu|adp\.com|paycomonline\.net"
+    r"|bamboohr\.com|breezy\.hr|rippling\.com)$",
+    re.IGNORECASE,
+)
+
+
 async def learn_company_link(
     db: AsyncSession, user_id: uuid.UUID, saved_job_id: uuid.UUID, url: str
 ) -> bool:
@@ -388,7 +412,13 @@ async def learn_company_link(
     if (
         not public_web_url(url)
         or not names_one_posting(url)
-        or not on_job_board(listing_url)
+        # Saved from a board, an aggregator or a careers page (spec 053: a
+        # job found by a search often links to an aggregator) — never from the
+        # company's own applicant system, which is its application already.
+        or (
+            not on_job_board(listing_url)
+            and _APPLICANT_SYSTEM.search(_site(listing_url))
+        )
         or on_job_board(url)
         or host == _site(listing_url)
         or not looks_like_application(url)
@@ -399,6 +429,36 @@ async def learn_company_link(
         return False
     sj.custom_apply_url = link
     sj.apply_url_learned = True
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return True
+
+
+async def forget_company_link(
+    db: AsyncSession, user_id: uuid.UUID, saved_job_id: uuid.UUID, url: str
+) -> bool:
+    """Undo a link the job learned from this page (spec 053: "Not this
+    job?" in Job Catcher): only a learned one, and only when it is this same
+    page's link (the same cleaned address, or the same posting id on the same
+    site). True when it was removed."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
+    )
+    if sj is None or not sj.custom_apply_url or not sj.apply_url_learned:
+        return False
+    try:
+        link = clean_link(url)
+    except ValueError:
+        return False
+    same = sj.custom_apply_url == link or (
+        _site(sj.custom_apply_url) == _site(url)
+        and posting_level_id(url) is not None
+        and posting_level_id(sj.custom_apply_url) == posting_level_id(url)
+    )
+    if not same:
+        return False
+    sj.custom_apply_url = None
+    sj.apply_url_learned = False
     sj.updated_at = datetime.now(UTC)
     await db.flush()
     return True

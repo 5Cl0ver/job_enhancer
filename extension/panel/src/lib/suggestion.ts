@@ -21,9 +21,12 @@ export interface JobSuggestion {
   problem: string;
 }
 
-export function useJobSuggestion(): { suggestion: JobSuggestion | null; refresh: () => void } {
+export function useJobSuggestion(): { suggestion: JobSuggestion | null; refresh: () => void; loadedFor: string } {
   const { tab } = usePanel();
   const [suggestion, setSuggestion] = React.useState<JobSuggestion | null>(null);
+  // The page the background last answered for (spec 053: "Which job is
+  // this?" waits for it, so it never shows for a page an Apply suggests).
+  const [loadedFor, setLoadedFor] = React.useState("");
   const tabId = tab.id;
   const url = tab.url;
   const [n, setN] = React.useState(0);
@@ -38,6 +41,7 @@ export function useJobSuggestion(): { suggestion: JobSuggestion | null; refresh:
         problem?: string;
       } | null;
       if (!live) return;
+      setLoadedFor(url);
       setSuggestion(
         r?.job
           ? { jobId: r.job.id, title: r.job.title, company: r.job.company, ask: !!r.ask, page: r.page || "", hasResume: !!r.job.hasResume, hasLetter: !!r.job.hasLetter, problem: r.problem || "" }
@@ -54,7 +58,7 @@ export function useJobSuggestion(): { suggestion: JobSuggestion | null; refresh:
       chrome.storage.onChanged.removeListener(onChanged);
     };
   }, [tabId, url, n]);
-  return { suggestion, refresh: () => setN((x) => x + 1) };
+  return { suggestion, refresh: () => setN((x) => x + 1), loadedFor };
 }
 
 /** "IT Analyst at Acme". */
