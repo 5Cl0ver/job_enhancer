@@ -333,7 +333,9 @@ describe("review of spec 040", () => {
     const radio = { question: "Do you have a LinkedIn profile?", key: "do you have a linkedin profile", hints: {}, kind: "radio", options: [{ label: "Yes" }, { label: "No" }] };
     const copy = { values: {}, answers: [{ question_key: "do you have a linkedin profile", answer: "Yes" }] };
     expect(resolve(radio, copy)).toMatchObject({ values: ["Yes"] });
-    expect(resolve({ ...radio, kind: "text", options: undefined }, copy)).toMatchObject({ skip: "no_data" });
+    // A yes/no question in a text box is that question, never the link box (spec 053): its Yes, never a link.
+    expect(resolve({ ...radio, kind: "text", options: undefined }, copy)).toMatchObject({ values: ["Yes"] });
+    expect(resolve({ ...radio, kind: "text", options: undefined }, { ...copy, values: { linkedin_url: ["https://www.linkedin.com/in/x"] } }).values).toEqual(["Yes"]);
   });
 
   it("a list of contact ticks (marketing) is never the preferred contact method", () => {

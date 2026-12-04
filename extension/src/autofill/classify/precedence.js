@@ -185,6 +185,9 @@ export function gate(field, copy, d) {
   if (!d || d.skip) return d;
   const values = copy.values || {};
   const offer = typeof d.values?.[0] === "string" ? { offer: d.values[0] } : {};
+  // A link never goes into a list of choices (a taught box too).
+  const typed = field.kind === "combobox" && field.el?.tagName === "INPUT";
+  if (/_url$/.test(d.key || "") && ((CHOICE_KINDS.has(field.kind) && !typed) || field.kind === "checkbox")) return { skip: "unknown", key: d.key };
   // A signature: never typed for the user (an agreement in all but name).
   if (isSignatureBox(field)) return { skip: "consent", key: d.key, note: SIGNATURE_NOTE };
   // Money.

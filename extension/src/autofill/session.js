@@ -240,6 +240,10 @@ function within(box, el) {
   return false;
 }
 
+// Boxes whose every real change is a trusted input or change event: what
+// they hold is learned only when the user made it so (spec 053).
+const TRUSTED_KINDS = new Set(["text", "textarea", "select", "radio", "checkbox_list", "date", "month"]);
+
 // Nothing to put in these: an optional one is left empty quietly (spec 041).
 const QUIET_OPTIONAL = new Set(["job_history", "not_on_resume", "other_person"]);
 // Boxes the profile has no place for (or rarely uses): an optional one left
@@ -1457,6 +1461,11 @@ export function createSession(deps) {
         continue;
       }
       if (ours && readField(field).trim() === ours.entry.value.trim()) continue; // ours, untouched
+      // A box Job Catcher didn't fill is the user's answer only when the user
+      // really typed or chose it (a trusted input/change, spec 053): never a
+      // page's own default or a value the browser restored on a reload. (A
+      // drawn list's pick is a click the page sees no change for: as before.)
+      if (!ours && TRUSTED_KINDS.has(field.kind) && deps.userEdited && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
       // Ours in a box the site re-drew (new ids, spec 036): still ours.
       const oursBefore = ours ? undefined : wroteByKey.get(byKey(field));
       if (oursBefore !== undefined && loose(readField(field)) === loose(oursBefore)) continue;

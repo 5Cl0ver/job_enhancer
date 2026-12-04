@@ -270,6 +270,48 @@ describe("Workday's My Information (bug 2fd6b7cb)", () => {
   });
 });
 
+describe("real JazzHR page (test/real/jazzhr-a-1.html, saved live by the 053 real-pages builder)", () => {
+  const URL = "https://fernhilldata.applytojob.com/apply/AAAAAAAA01/Software-Engineer";
+  const withGithub = () => copyOf({ values: values({ ...PROFILE, github_url: "https://github.com/wren-example", linkedin_url: "https://www.linkedin.com/in/wren-example" }) });
+
+  it("a Yes/No list that only mentions GitHub never gets the GitHub link", () => {
+    const fields = fieldsOf(real("jazzhr-a-1.html", URL));
+    const cicd = find(fields, /CI\/CD pipelines/);
+    expect(cicd.kind).toBe("select");
+    const d = resolve(cicd, withGithub());
+    expect(d.values?.[0] ?? "").not.toMatch(/github\.com/);
+    expect(d).toMatchObject({ skip: "unknown" });
+    // Even taught as the GitHub link, a list never takes one.
+    expect(gate(cicd, withGithub(), { values: ["https://github.com/wren-example"], source: "profile", key: "github_url" })).toMatchObject({ skip: "unknown" });
+    // A box asking for the link still gets it.
+    expect(resolve(field("GitHub profile URL"), withGithub()).values).toEqual(["https://github.com/wren-example"]);
+    expect(resolve(field("Have you used GitHub Actions? Please describe."), withGithub()).values).toBeUndefined();
+  });
+
+  it("learns only what the user really chose: never the page's untouched lists", async () => {
+    const doc = real("jazzhr-a-1.html", URL);
+    const touched = new Set();
+    const s = createSession({ doc, send: async () => ({}), visible: () => true, userEdited: (el) => touched.has(el) });
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date", "performance"] });
+    try {
+      let done = false;
+      s.fillKnown(withGithub()).finally(() => (done = true));
+      for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
+    } finally {
+      vi.useRealTimers();
+    }
+    const select = (id) => doc.getElementById(`resumator-questionnaire-q${id}`);
+    // The browser restores a value on a reload (no user event): never learned.
+    select("3094620").value = "No"; // security clearance
+    select("3094616").value = "Yes"; // Linux
+    // The user really answers one (a trusted change, as autofill.entry.js sees it).
+    select("3094612").value = "Yes";
+    touched.add(select("3094612"));
+    const learned = s.typedAnswers().map((a) => [a.question_text, a.answer]);
+    expect(learned).toEqual([["Have you built web applications with React and TypeScript, or a similar frontend framework?", "Yes"]]);
+  });
+});
+
 describe("an older saved address never beats the profile's (bug 3f2d1acb)", () => {
   it("on a real saved iCIMS page: the profile's street goes in, the old answer is offered to forget", () => {
     const win = new Window({ url: "https://careers-northwind.icims.com/jobs/1001/job/candidate" });
