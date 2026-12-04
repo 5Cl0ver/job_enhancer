@@ -96,6 +96,35 @@ class TestWorkplaceOnRealPostings:
     def test_plain_statements(self, text, want):
         assert workplace("Field Technician", "Fernwick, QX", text, False) == want
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "You will manage a hybrid environment of on-prem and cloud servers.",
+            "We offer a hybrid work environment and great benefits.",
+            "Our hybrid schedule gives teams flexibility.",
+        ],
+    )
+    def test_remote_title_and_place_beat_vague_hybrid_words(self, text):
+        assert (
+            workplace("Remote Systems Engineer", "Remote - US", text, True) == "remote"
+        )
+
+    def test_explicit_hybrid_still_wins(self):
+        text = "Schedule Type: Hybrid (3 days per week in-office)."
+        assert workplace("Systems Engineer", "Remote - US", text, True) == "hybrid"
+
+    @pytest.mark.parametrize(
+        ("text", "want"),
+        [
+            ("This role is not on-site; it is fully remote.", "remote"),
+            ("This position is never on-site. It is 100% remote.", "remote"),
+            ("While we are not fully remote, we are flexible.", "unknown"),
+            ("We are not 100% remote.", "unknown"),
+        ],
+    )
+    def test_denials_never_count(self, text, want):
+        assert workplace("Field Technician", "Fernwick, QX", text, False) == want
+
 
 # --------------------------------------------------------------------------- #
 # Places
@@ -122,12 +151,25 @@ class TestLocation:
                 "Stillwell HealthDunmore, ZV",
                 "Dunmore, ZV",
             ),
-            # The "place" is the start of the title: no place at all.
+            # A place is never emptied, even one that reads like the title.
             (
                 "Support Engineer, AI Tools & Platform",
                 "Support Engineer, AI",
-                NOT_SPECIFIED,
+                "Support Engineer, AI",
             ),
+            ("Remote Customer Service Representative", "Remote", "Remote"),
+            ("Hybrid Product Manager", "Hybrid", "Hybrid"),
+            ("Chicago Area Sales Manager", "Chicago", "Chicago"),
+            ("Boston Children's Nurse", "Boston", "Boston"),
+            # A city in the title and the place is never cut from the place.
+            (
+                "Sales Rep - New York, NY",
+                "New York, NY, United States",
+                "New York, NY, United States",
+            ),
+            ("Nurse - Dallas", "Dallas, Fort Worth, TX", "Dallas, Fort Worth, TX"),
+            ("Driver - Fernwick", "Fernwick Dunmore, QX", "Fernwick Dunmore, QX"),
+            ("Nurse - Salt Lake", "Salt Lake City, UT", "Salt Lake City, UT"),
             # Read errors in the place itself.
             ("Endpoint Engineer", "Dunmore,, QX", "Dunmore, QX"),
             ("Program Analyst", "LocationsUS-QX-Dunmore", "Dunmore, QX"),
@@ -199,6 +241,33 @@ class TestText:
             text = real(name)["description"]
             assert clean_description(text) == text
 
+    @pytest.mark.parametrize(
+        "text",
+        [
+            # Lettered lists.
+            "Steps:\na.Install the agent\nb.Configure the policy\nc.Report back\nd.Close",
+            "Choose one:\na.\nb.\nc.\nd.",
+            # Product names and acronyms after a break.
+            "Skills\n.NET Core\n.NET Framework\n.NET MAUI\nC#",
+            "Platforms we support\niOS\nmacOS\niPhone and iPad\nwatchOS",
+            # ALL-CAPS headings and plural acronyms.
+            "REQUIREMENTS\nBSc in Computer Science\nQUALIFICATIONS\nMSc preferred",
+            "Experience with AWS\nAPIs and SDKs\nCRMs\nKPIs\nLLMs and RAG",
+        ],
+    )
+    def test_real_text_is_never_mended(self, text):
+        assert mend_breaks(text) == text
+        assert clean_description(text) == text
+
+    def test_a_few_odd_breaks_are_not_the_fault(self):
+        # Three look-alikes among many normal breaks: not the clear majority.
+        # Headings and bullets end without a stop: many breaks after a word.
+        normal = "\n".join(f"Bullet {i} has no stop" for i in range(20))
+        text = (
+            f"{normal}\nchang\nesFeature one\nworkflow\ns.System two\nPROFI\nLEStrong"
+        )
+        assert mend_breaks(text) == text
+
     def test_drops_a_block_given_twice(self):
         block = (
             "Overview We are looking for an engineer who joins delivery teams.\n"
@@ -225,6 +294,16 @@ class TestText:
             ("This job has expired.", True),
             ("About the role\nWe build tools. " + "x " * 300 + "Job not found", False),
             ("About the role\nApplications close on June 1.", False),
+            (
+                "This job is no longer posted on Indeed. Apply on the company site.",
+                False,
+            ),
+            ("This position is closed to agencies. We hire directly.", False),
+            # A whole posting is never read as closed.
+            (
+                "This job has expired?\n" + "We build tools and hire builders. " * 60,
+                False,
+            ),
         ],
     )
     def test_closed_pages(self, text, closed):
@@ -268,24 +347,105 @@ class TestPay:
 # --------------------------------------------------------------------------- #
 # Every write, and what the app sends
 # --------------------------------------------------------------------------- #
-class TestTidy:
-    def test_tidy_reads_a_listing(self):
-        job = real("greenhouse-onsite.json")
-        listing = SimpleNamespace(
-            title=job["title"],
-            location=f"Operations Manager {job['location']}",
-            description=job["description"],
-            is_remote=True,
-            salary_min=None,
-            salary_max=None,
-            salary_period=None,
-            currency=None,
-        )
-        job_facts.tidy(listing)
-        assert listing.location == job["location"]
-        assert listing.workplace == "onsite" and listing.is_remote is False
+def _listing(**kw):
+    job = real("greenhouse-onsite.json")
+    base = {
+        "title": job["title"],
+        "location": job["location"],
+        "description": job["description"],
+        "is_remote": True,
+        "salary_min": None,
+        "salary_max": None,
+        "salary_period": None,
+        "currency": None,
+    }
+    return SimpleNamespace(**{**base, **kw})
+
+
+class TestFill:
+    def test_records_workplace_and_fills_missing_pay(self):
+        listing = _listing()
+        job_facts.fill(listing)
+        assert listing.workplace == "onsite"
+        assert listing.is_remote is True  # the saver's flag is never changed
         assert (listing.salary_min, listing.salary_max) == (88560, 110700)
-        assert listing.salary_source == "posting"
+        assert (listing.salary_source, listing.currency) == ("posting", "USD")
+
+    def test_never_changes_pay_or_place_it_was_given(self):
+        listing = _listing(
+            location="Operations Manager Nashville, TN",
+            salary_min=60000,
+            salary_max=70000,
+            salary_period="yearly",
+            currency="USD",
+        )
+        job_facts.fill(listing)
+        assert listing.location == "Operations Manager Nashville, TN"
+        assert (listing.salary_min, listing.salary_max) == (60000, 70000)
+        assert listing.salary_source == "listing"
+
+    def test_never_puts_dollars_over_a_sites_currency(self):
+        listing = _listing(currency="GBP")
+        job_facts.fill(listing)
+        assert (listing.salary_min, listing.currency) == (None, "GBP")
+        assert listing.salary_source is None
+
+    def test_the_text_is_never_rewritten(self):
+        listing = _listing(description=EARLY)
+        job_facts.fill(listing)
+        assert listing.description == EARLY
+
+    def test_a_typed_in_save_keeps_its_pay(self):
+        text = real("greenhouse-onsite.json")["description"]
+        typed = ManualJobCreate(
+            url="https://jobs.example.com/9",
+            title="Associate Operations Manager",
+            company="Quillon",
+            description=text,
+            salary_min=60000,
+            salary_max=70000,
+        )
+        assert (typed.salary_min, typed.salary_max) == (60000, 70000)
+        caught = ManualJobCreate(
+            url="https://jobs.example.com/9",
+            title="Associate Operations Manager",
+            company="Quillon",
+            description=text,
+            salary_min=60000,
+            salary_max=70000,
+            origin="extension",
+        )
+        assert (caught.salary_min, caught.salary_max) == (88560, 110700)
+
+    @pytest.mark.asyncio
+    async def test_an_update_reads_again_only_when_its_words_change(self, db_session):
+        job = real("greenhouse-hybrid.json")
+        listing = JobListing(
+            id=uuid.uuid4(),
+            external_id=uuid.uuid4().hex,
+            source="manual",
+            title=job["title"],
+            company="Brambleworks",
+            location=job["location"],
+            is_remote=False,
+            description=job["description"],
+            apply_url="https://jobs.example.com/3",
+            content_hash=uuid.uuid4().hex,
+            company_normalized="brambleworks",
+            title_normalized="client account manager ii travel",
+        )
+        db_session.add(listing)
+        await db_session.flush()
+        assert listing.workplace == "hybrid"
+        # Something else changes: the reading stays as it was.
+        listing.workplace = "kept"
+        listing.job_type = "Full-time"
+        await db_session.flush()
+        assert listing.workplace == "kept"
+        # The text changes: read again.
+        listing.description = "This role is fully remote. " * 10
+        await db_session.flush()
+        assert listing.workplace == "remote"
 
     def test_manual_save_cleans_its_place_before_the_repeat_check(self):
         data = ManualJobCreate(
@@ -326,7 +486,7 @@ class TestTidy:
         )
         db_session.add(listing)
         await db_session.flush()
-        assert listing.workplace == "hybrid" and listing.is_remote is False
+        assert listing.workplace == "hybrid"
         assert listing.salary_source == "posting"
         out = JobListingSchema.model_validate(listing).model_dump()
         assert out["workplace"] == "hybrid"
@@ -461,6 +621,40 @@ class TestScout:
             company="Quillon",
         )
         assert out["outcome"] == "waiting_for_copy"
+
+    async def test_a_copy_from_another_city_is_not_borrowed(self, engine, monkeypatch):
+        maker = await _connected_user(engine, monkeypatch, email="city053@test.dev")
+        user_id, run_id = await _run(maker, "city053@test.dev")
+        await mcp_mod.get_scout_brief()
+        assert await _copy(
+            maker,
+            user_id,
+            "https://careers.quillon.example/jobs/79",
+            location="Dunmore, ZV",
+        )
+        out = await mcp_mod.report_job(
+            str(run_id),
+            "https://jobs.example.com/apply?id=80",
+            8,
+            "Fits",
+            "None",
+            title="Field Technician",
+            company="Quillon",
+            location="Fernwick, QX",
+        )
+        assert out["outcome"] == "waiting_for_copy"
+
+    async def test_a_page_that_merely_mentions_closing_is_not_closed(
+        self, engine, monkeypatch
+    ):
+        maker = await _connected_user(engine, monkeypatch, email="weak053@test.dev")
+        user_id, run_id = await _run(maker, "weak053@test.dev")
+        await mcp_mod.get_scout_brief()
+        url = "https://jobs.example.com/quillon/5"
+        text = "This position is closed to agencies.\n" + POSTING
+        assert await _copy(maker, user_id, url, description=text)
+        out = await mcp_mod.report_job(str(run_id), url, 8, "Fits", "None")
+        assert out["outcome"] == "picked"
 
     async def test_the_run_counts_closed(self, engine, monkeypatch):
         maker = await _connected_user(engine, monkeypatch, email="count053@test.dev")

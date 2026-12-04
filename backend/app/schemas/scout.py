@@ -706,6 +706,13 @@ class CaptureIn(BaseModel):
             place = job_facts.clean_location(self.title, self.location)
             self.location = None if place == job_facts.NOT_SPECIFIED else place
         self.description = job_facts.clean_description(self.description) or ""
+        # A page copy: the posting's own stated pay wins over the site's
+        # number (an aggregator's estimate).
+        read = job_facts.pay_read(
+            self.salary_min, self.salary_max, self.salary_period, self.description
+        )
+        self.salary_min, self.salary_max = read.low, read.high
+        self.salary_period = read.period
         # Hybrid wins over remote (spec 052).
         self.is_remote = workplace.is_remote(
             self.title, self.location, self.description, self.is_remote

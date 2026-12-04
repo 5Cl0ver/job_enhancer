@@ -1,8 +1,13 @@
 """A saved posting's facts, read once and the same way everywhere (spec 053).
 
-Pure (no database, no network). Every job listing goes through ``tidy``
-before it's written (see ``app.models.job_listing``), so a job saved by Job
-Catcher, Claude Scout, a bot or a job feed shows:
+Pure (no database, no network). Every job listing gets ``fill`` when it's
+written (see ``app.models.job_listing``): its ``workplace`` (remote, hybrid,
+on-site or unknown; see ``workplace.py``) and ``salary_source`` (whether its
+pay is the posting's own words or a site's number). ``fill`` never changes
+what the saver gave.
+
+A new save read off a page (``CaptureIn``, Job Catcher's ``ManualJobCreate``)
+is also cleaned once, before it's stored:
 
 - ``clean_location``: its own place, never the end of its title run into
   the search city ("Deployed Engineer Fernwick, QX" → "Fernwick, QX").
@@ -10,10 +15,8 @@ Catcher, Claude Scout, a bot or a job feed shows:
   sometimes put each line break one or two letters early ("KEY
   RESPONSIBILITI\\nES…"), and a page that holds the posting twice gave the
   whole "Overview … Job Location" block two times in a row.
-- ``stated_pay``: the pay the posting's own words state. It wins over a job
-  site's number (an aggregator's estimate) and ``salary_source`` says which
-  one is shown.
-- ``workplace``: remote, hybrid, on-site or unknown (see ``workplace.py``).
+- ``pay_read``: the pay the posting's own words state wins over a job
+  site's number (an aggregator's estimate).
 
 Read-only extras for the job's page: ``places`` (every place a multi-city
 posting names) and ``remote_states`` (the states a remote job is open in).
@@ -42,9 +45,21 @@ _LABEL = re.compile(r"^locations?\s*:?\s*(?=[A-Z])", re.IGNORECASE)
 _ICIMS = re.compile(r"^([A-Z]{2})-([A-Z]{2})-([A-Za-z][A-Za-z .'-]+)$")
 
 
+# A piece that is a place itself ("Fernwick, QX", "New York, NY"), or a
+# workplace word: never cut off as "the end of the title".
+_IS_PLACE = re.compile(
+    r",\s*[A-Z]{2}\b|\b(?:remote|hybrid|on[-\s]?site|united states|usa|canada)\b",
+    re.IGNORECASE,
+)
+
+
 def _title_tail_gone(title: str, location: str) -> str:
     """The location with the end of the title cut off its front, when a page
-    read ran the two together ("Junior AI EngineerFernwick, QX")."""
+    read ran the two together ("Deployed Engineer Fernwick, QX", "Junior AI
+    EngineerFernwick, QX"). Only when the title's end runs straight on into
+    the place (a space or no space, never a comma: "New York, NY, United
+    States" is all place), what's left is still a place, and the part cut
+    isn't one itself."""
     t = " ".join(title.split())
     low_t, low_l = t.lower(), location.lower()
     # Longest tail first; a tail starts at a word.
@@ -54,15 +69,27 @@ def _title_tail_gone(title: str, location: str) -> str:
         tail = low_t[at:].strip()
         if len(tail) < 3 or not low_l.startswith(tail):
             continue
-        rest = location[len(tail) :].lstrip(" -–—,|·")
-        if rest and _PLACE_START.match(rest):
+        cut = location[: len(tail)]
+        after = location[len(tail) : len(tail) + 1]
+        glued = after.isupper()  # "EngineerFernwick": no city glues on
+        if not (glued or after == " "):
+            continue
+        # With a space between, only a job's words are cut: at least two,
+        # and never a whole part after the title's dash or comma, which is
+        # often a place itself ("Nurse - Salt Lake" + "Salt Lake City, UT").
+        before = t[:at].rstrip()
+        segment = bool(before) and before[-1] in "-–—,/(|"
+        if not glued and (len(tail.split()) < 2 or segment):
+            continue
+        rest = location[len(tail) :].strip()
+        if rest and _PLACE_START.match(rest) and not _IS_PLACE.search(cut):
             return rest
     return location
 
 
 def clean_location(title: str | None, location: str | None) -> str:
-    """The posting's place, without read errors. Never invents a place:
-    when what's left isn't one, it's "Not specified"."""
+    """The posting's place, without read errors. Never invents a place and
+    never empties one: a place that can't be cleaned stays as it was."""
     loc = " ".join((location or "").split())
     if not loc:
         return NOT_SPECIFIED
@@ -74,9 +101,6 @@ def clean_location(title: str | None, location: str | None) -> str:
     t = " ".join((title or "").split())
     if t:
         loc = _title_tail_gone(t, loc)
-        # The whole "place" is the start of the title ("Support Engineer, AI").
-        if len(loc) >= 6 and t.lower().startswith(loc.lower()) and loc != t:
-            return NOT_SPECIFIED
     return loc or NOT_SPECIFIED
 
 
@@ -86,25 +110,58 @@ def clean_location(title: str | None, location: str | None) -> str:
 # A break put one to three characters early: the word's last letters (or its
 # closing punctuation) start the next line, run straight into its first word.
 #   "RESPONSIBILITI\nESApplication", "chang\nesFeature", "(s\n).Collaboration"
-_EARLY_UPPER = re.compile(r"(?<=[A-Z])(\n+)([A-Z]{1,3})(?=[A-Z][a-z])")
-_EARLY_LOWER = re.compile(r"(?<=[a-z(])(\n+)([a-z]{1,3}[.)]{0,2}|[.)]{1,2})(?=[A-Z])")
-# The same at the very end of a block: "hour\n\ns. … more", "operations\n\n.\n".
-_EARLY_END = re.compile(r"(?<=[a-z])(\n+)([a-z]{1,2}\.|[.)]{1,2})(?=[ \n]|$)")
-# This many early breaks mean the copy has the fault (one alone could be real).
+#
+# Never real text: the glued word after the fragment is a long capitalised
+# word ("Application", "Feature"), so "REQUIREMENTS\nBSc", "AWS\nAPIs",
+# ".NET", "iOS", "macOS" and "iPhone" never match; a lone letter only counts
+# with its punctuation ("y.Data"), never on its own ("i" + "Phone").
+_EARLY_UPPER = re.compile(r"(?<=[A-Z])(\n+)([A-Z]{1,3})(?=[A-Z][a-z]{3,})")
+_EARLY_LOWER = re.compile(
+    r"(?<=[a-z(])(\n+)("
+    r"[a-z]{2,3}(?=[A-Z][a-z]{2,})"  # "chang\nesFeature"
+    r"|[a-z]{1,3}[.)]{1,2}(?=[A-Z])"  # "workflow\ns.System", "user\ns.IDEAL"
+    r"|[.)]{1,2}(?=[A-Z][a-z]{2,})"  # "application(s\n).Collaboration"
+    r")"
+)
+# The same at the very end of a block: a lone "." or ")" on its own line
+# ("operations\n\n.\nKEY"), or a word's last letter before "… more".
+_EARLY_END = re.compile(
+    r"(?<=[a-z])(\n+)([.)]{1,2}(?=\n|$)|[a-z]{1,2}\.(?= …| \.\.\.|$))"
+)
+# Every place a break could have been put early: a line ending in a letter,
+# then more text.
+_BREAK_AFTER_WORD = re.compile(r"[A-Za-z(]\n+\S")
+# The fault shows at least this often, and at most of those places: a copy
+# with it has it at nearly every block's end. Anything less is real text.
 _EARLY_MIN = 3
+_EARLY_SHARE = 0.5
+
+
+def _list_marker(text: str, m: re.Match) -> bool:
+    """A lettered list's next marker ("…agent\\nb.Configure" after a line
+    starting "a."), never a moved word end."""
+    frag = m.group(2)
+    if not re.fullmatch(r"[a-z][.)]", frag):
+        return False
+    start = text.rfind("\n", 0, m.start()) + 1
+    previous = text[start : m.start()].lstrip()
+    return previous[:2] == chr(ord(frag[0]) - 1) + frag[1]
 
 
 def mend_breaks(text: str) -> str:
     """Put line breaks a page-text tool placed early back after the word."""
-    found = (
-        len(_EARLY_UPPER.findall(text))
-        + len(_EARLY_LOWER.findall(text))
-        + len(_EARLY_END.findall(text))
-    )
-    if found < _EARLY_MIN:
+    found = [
+        m
+        for rx in (_EARLY_UPPER, _EARLY_LOWER, _EARLY_END)
+        for m in rx.finditer(text)
+        if not _list_marker(text, m)
+    ]
+    places = len(_BREAK_AFTER_WORD.findall(text))
+    if len(found) < _EARLY_MIN or len(found) < _EARLY_SHARE * places:
         return text
-    for rx in (_EARLY_UPPER, _EARLY_LOWER, _EARLY_END):
-        text = rx.sub(lambda m: m.group(2) + m.group(1), text)
+    # From the end, so earlier positions stay right.
+    for m in sorted(found, key=lambda m: m.start(), reverse=True):
+        text = text[: m.start()] + m.group(2) + m.group(1) + text[m.end() :]
     return re.sub(r"[ \t]+\n", "\n", text)
 
 
@@ -273,42 +330,61 @@ def places(location: str | None, description: str | None) -> list[str]:
 # page's text: a live posting may say "applications are no longer accepted
 # after June 1" further down.
 _CLOSED = re.compile(
-    r"\b(?:job|position|posting|page|role|requisition)\s+(?:was\s+)?not\s+found\b"
-    r"|\bno\s+longer\s+(?:accepting\s+applications|available|open|active|posted)\b"
-    r"|\b(?:this|the)\s+(?:job|position|posting|role|opening)\s+"
-    r"(?:has\s+(?:been\s+)?(?:filled|closed|expired|removed)|is\s+(?:closed|expired|no\s+longer))"
-    r"|\bjob\s+(?:posting\s+)?(?:has\s+)?expired\b"
+    r"\b(?:job|position|posting|page|requisition)\s+(?:was\s+)?not\s+found\b"
+    r"|\bno\s+longer\s+accepting\s+applications\b"
+    r"|\b(?:this|the)\s+(?:job|position|posting|opening)\s+"
+    r"(?:has\s+(?:been\s+)?(?:filled|closed|expired|removed)\b"
+    r"|is\s+(?:now\s+)?(?:closed|expired)\b(?!\s+to\b)"
+    r"|is\s+no\s+longer\s+(?:available|open)\b)"
     r"|\b(?:410|404)\b[^\n]{0,40}\b(?:gone|not\s+found)\b",
     re.IGNORECASE,
 )
 _CLOSED_HEAD = 400
+# A page that says the job is gone is short: a whole posting is never read
+# as closed, whatever it says ("no longer posted on <board>", "closed to
+# agencies").
+_CLOSED_MAX = 1200
 
 
 def posting_closed(text: str | None) -> bool:
-    """True when a page's text opens by saying the job is gone."""
-    return bool(_CLOSED.search((text or "")[:_CLOSED_HEAD]))
+    """True when a short page opens by saying the job is gone."""
+    text = text or ""
+    return len(text) <= _CLOSED_MAX and bool(_CLOSED.search(text[:_CLOSED_HEAD]))
 
 
 # --------------------------------------------------------------------------- #
-# One pass over a listing before it's written
+# What every listing write records
 # --------------------------------------------------------------------------- #
-def tidy(listing) -> None:
-    """Clean a listing in place (any object with the JobListing fields)."""
-    listing.location = clean_location(listing.title, listing.location)[:255]
-    listing.description = clean_description(listing.description)
-    read = pay_read(
-        listing.salary_min,
-        listing.salary_max,
-        listing.salary_period,
-        listing.description,
+def pay_source(
+    salary_min: int | None, salary_max: int | None, description: str | None
+) -> str | None:
+    """Where a listing's pay comes from: "posting" when the posting's own
+    words state these amounts, "listing" when it has pay the words don't
+    state, None when it has none."""
+    if not (salary_min or salary_max):
+        return None
+    said = stated_pay(description)
+    if said and {said.low, said.high} - {None} <= {salary_min, salary_max}:
+        return POSTING
+    return LISTING
+
+
+def fill(listing) -> None:
+    """What a listing write records (any object with the JobListing fields):
+    its workplace and where its pay comes from. Never changes a field the
+    saver gave: pay is only filled in from the posting's own words when the
+    listing has none (and its currency only when it has none either)."""
+    if not (listing.salary_min or listing.salary_max) and (
+        listing.currency in (None, "", "USD")
+    ):
+        said = stated_pay(listing.description)
+        if said is not None:
+            listing.salary_min, listing.salary_max = said.low, said.high
+            listing.salary_period = said.period
+            listing.currency = listing.currency or "USD"
+    listing.salary_source = pay_source(
+        listing.salary_min, listing.salary_max, listing.description
     )
-    if read.source == POSTING:
-        listing.salary_min, listing.salary_max = read.low, read.high
-        listing.salary_period = read.period
-        listing.currency = "USD"
-    listing.salary_source = read.source
-    place = workplace_svc.workplace(
+    listing.workplace = workplace_svc.workplace(
         listing.title, listing.location, listing.description, bool(listing.is_remote)
     )
-    listing.workplace = place
-    listing.is_remote = place == "remote"

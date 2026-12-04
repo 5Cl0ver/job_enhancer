@@ -47,7 +47,7 @@ class JobListing(Base):
     posted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     is_expired: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
-    # Read from the posting before every write (spec 053, ``job_facts.tidy``):
+    # Read from the posting when it's written (spec 053, ``job_facts.fill``):
     # "remote" | "hybrid" | "onsite" | "unknown" (null: written before 053).
     workplace: Mapped[str | None] = mapped_column(String(10))
     # Where the pay shown comes from: "posting" (its own words state it) or
@@ -89,11 +89,34 @@ class JobListing(Base):
         )
 
 
+# What the reading depends on: an update that changes none of these leaves
+# the listing as it is.
+_READ_FROM = (
+    "title",
+    "location",
+    "description",
+    "is_remote",
+    "salary_min",
+    "salary_max",
+)
+
+
 @event.listens_for(JobListing, "before_insert")
-@event.listens_for(JobListing, "before_update")
-def _tidy(_mapper, _connection, listing: JobListing) -> None:
-    """Every write reads the posting the same way (spec 053): its place, its
-    text, its pay and whether it's remote, hybrid or on-site."""
+def _read_new(_mapper, _connection, listing: JobListing) -> None:
+    """A new listing records its workplace and where its pay comes from
+    (spec 053, ``job_facts.fill``). Nothing the saver gave is changed."""
     from app.services import job_facts
 
-    job_facts.tidy(listing)
+    job_facts.fill(listing)
+
+
+@event.listens_for(JobListing, "before_update")
+def _read_again(_mapper, _connection, listing: JobListing) -> None:
+    """Read again only when what the reading depends on changed."""
+    from sqlalchemy import inspect
+
+    from app.services import job_facts
+
+    state = inspect(listing)
+    if any(state.attrs[name].history.has_changes() for name in _READ_FROM):
+        job_facts.fill(listing)

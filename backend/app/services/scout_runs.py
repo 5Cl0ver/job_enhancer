@@ -100,6 +100,7 @@ from app.services.scout_dedupe import (
     BOARD_HOSTS,
     company_key,
     is_job_site,
+    place_key,
     posting_problem,
     title_key,
     url_key,
@@ -2213,10 +2214,16 @@ async def _redirected_copy(
             .limit(30)
         )
     ).all()
+    # The same place too, when both say one: one company may post the same
+    # title in two cities.
+    where = place_key(finding.location)
     same = [
         cap
         for cap in recent
         if (company_key(cap.company), title_key(cap.title)) == want
+        and (
+            not where or not place_key(cap.location) or place_key(cap.location) == where
+        )
     ]
     if len(same) != 1:
         return None
