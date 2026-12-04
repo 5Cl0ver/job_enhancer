@@ -9,6 +9,7 @@
 //   await api.close();
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
+import { gunzipSync } from "node:zlib";
 
 /** The invented person every test fills forms for. */
 export const PERSON = {
@@ -42,7 +43,8 @@ const json = (res, status, body) => {
 async function readBody(req) {
   const chunks = [];
   for await (const c of req) chunks.push(c);
-  const text = Buffer.concat(chunks).toString("utf8");
+  req.rawBody = Buffer.concat(chunks); // a packed body (a saved page) as sent
+  const text = req.rawBody.toString("utf8");
   try {
     return text ? JSON.parse(text) : null;
   } catch {
@@ -94,6 +96,8 @@ export async function startFakeApi() {
     bugs: [],
     bugShots: [], // {id, type, bytes}
     caught: [],
+    // "Save this page for testing" (spec 053): each one as the server unpacks it.
+    recordings: [],
     // Job bots (spec 046 C): the board searches handed to Job Catcher, in
     // order; each {id, run_id, site, search_url, …limits, status}. `botOpen`
     // decides which rows of a page to open (default: all of them).
@@ -499,6 +503,11 @@ export async function startFakeApi() {
     "POST /v1/bugs/report": (b) => {
       state.bugs.push({ id: `bug-${state.bugs.length + 1}`, source: "user", ...b });
       return { status: 201, body: { sent: true } };
+    },
+    "POST /v1/recordings": (_b, req) => {
+      if (req.headers["content-type"] !== "application/gzip") return { status: 415, body: { detail: "Send the page gzip-compressed." } };
+      state.recordings.push({ bytes: req.rawBody.length, body: JSON.parse(gunzipSync(req.rawBody).toString("utf8")) });
+      return { status: 201, body: { id: `rec-${state.recordings.length}` } };
     },
     "POST /v1/bugs/caught": (b) => {
       state.caught.push(b);

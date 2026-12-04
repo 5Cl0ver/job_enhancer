@@ -19,6 +19,7 @@ import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { capture } from "./background/pagePhoto.js";
+import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
@@ -639,6 +640,48 @@ const caught = createCaughtReporter({
       { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) },
       15_000,
     );
+  },
+});
+
+// "Save this page for testing" (spec 053): every frame's page, personal
+// details taken out here, sent only on the user's press.
+const recorder = createRecorder({
+  version: chrome.runtime.getManifest().version,
+  collect: async (tabId) => {
+    const tab = await chrome.tabs.get(tabId).catch(() => null);
+    const results = await Promise.race([
+      chrome.scripting.executeScript({ target: { tabId, allFrames: true }, injectImmediately: true, func: () => globalThis.__jecAutofill?.snapshot?.() ?? null }),
+      new Promise((r) => setTimeout(() => r([]), 8000)), // a frame that never loads
+    ]).catch(() => []);
+    return { url: tab?.url || "", frames: results.filter((r) => r.result).map((r) => ({ frameId: r.frameId, ...r.result })) };
+  },
+  readCopy: async () => {
+    if (!(await getValidToken())) return null;
+    const got = await chrome.storage.local.get(["je_autofill", "je_resume_bytes", "je_chosen_resume"]);
+    const held = got.je_autofill;
+    if (!held) return null;
+    const chosen = got.je_chosen_resume;
+    const both = (k) => [...(held.history?.[k] || []), ...(chosen?.history?.[k] || [])];
+    return {
+      profile: held.profile,
+      email: held.email,
+      answers: held.answers,
+      history: { work: both("work"), education: both("education") },
+      resumeText: [got.je_resume_bytes?.text, chosen?.text].filter(Boolean).join("\n"),
+    };
+  },
+  post: async (bytes) => {
+    const token = await getValidToken();
+    if (!token) return { ok: false, error: "Job Catcher is signed out. Sign in again, then send." };
+    await wakeFetch(`${cfg.API_BASE}/health`, {}).catch(() => null);
+    const res = await fetchWithTimeout(
+      `${cfg.API_BASE}/v1/recordings`,
+      { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/gzip" }, body: bytes },
+      60_000,
+    );
+    if (res.status === 401) return { ok: false, error: "Job Catcher is signed out. Sign in again, then send." };
+    if (!res.ok) return { ok: false, error: friendlyApiError(res.status, await res.text().catch(() => "")) };
+    return { ok: true };
   },
 });
 
@@ -2476,6 +2519,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await presence.readAgain(msg.tabId));
       } else if (msg.type === "scanReport") {
         sendResponse({ ok: true, report: await presence.report(msg.tabId) });
+      } else if (msg.type === "recordPage") {
+        sendResponse(await recorder.prepare(msg.tabId));
+      } else if (msg.type === "sendRecording") {
+        sendResponse(await recorder.send(msg.tabId));
+      } else if (msg.type === "cancelRecording") {
+        sendResponse(recorder.cancel(msg.tabId));
       } else if (msg.type === "probeTab") {
         presence.probe(msg.tabId);
         sendResponse({ ok: true });

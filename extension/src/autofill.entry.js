@@ -19,7 +19,8 @@ import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/pr
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
-import { collectFields, fieldId, hasOwnQuestion, questionFor } from "./autofill/scan.js";
+import { bareUrl, snapshotHtml } from "./autofill/recording.js";
+import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
 import { companyKnown, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, pointRefusal } from "./autofill/session.js";
@@ -776,7 +777,23 @@ function scanReportNow() {
     const d = resolve(f, lastCopy);
     return d.skip ? `would leave: ${d.skip}${d.key ? ` (${d.key})` : ""}` : `would fill: ${d.source}${d.key ? ` (${d.key})` : ""}`;
   };
-  return frameReport(document, { fields, decide, popupOpen: !!modal, inModal: (el) => !!modal && within(modal, el) });
+  return { fields, report: frameReport(document, { fields, decide, popupOpen: !!modal, inModal: (el) => !!modal && within(modal, el) }) };
+}
+
+// "Save this page for testing" (spec 053): this frame's rendered page, each
+// box Job Catcher read numbered as in its report. Scrubbed in the background
+// before it is shown or sent.
+function snapshotNow() {
+  const { fields, report } = scanReportNow();
+  const { fields: read, ...meta } = report;
+  const boxes = new Map(fields.slice(0, read.length).map((f, i) => [f.el, i]));
+  return {
+    ...meta,
+    url: bareUrl(location.href),
+    title: document.title || "",
+    html: snapshotHtml(document, (el) => boxes.get(el), shadowOf),
+    boxes: read.map((f, i) => ({ box: i, ...f })),
+  };
 }
 
 // ---- Point at a box (spec 017) -------------------------------------------------
@@ -888,7 +905,8 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
 
 globalThis.__jecAutofill = {
   alive: () => isCurrent() && !runtimeGone(),
-  report: () => (isCurrent() ? scanReportNow() : null),
+  report: () => (isCurrent() ? scanReportNow().report : null),
+  snapshot: () => (isCurrent() ? snapshotNow() : null),
   // "Read the page again" (spec 034): what this frame sees, even with no form
   // here (a sign-in page's boxes), never a value.
   presence: () => (isCurrent() ? session.presence(taughtHere) : null),
