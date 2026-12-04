@@ -379,7 +379,7 @@ describe("learning: only what the user really typed or chose", () => {
 });
 
 describe.skipIf(!existsSync(JAZZ))("real JazzHR page (test/real/jazzhr-a-1.html, from PR #142)", () => {
-  const URL = "https://fernhilldata.applytojob.com/apply/AAAAAAAA01/Software-Engineer";
+  const URL = "https://northwind.applytojob.com/apply/AAAAAAAA01/Software-Engineer";
   const withGithub = () => copyOf({ values: values({ ...PROFILE, github_url: "https://github.com/wren-example", linkedin_url: "https://www.linkedin.com/in/wren-example" }) });
 
   it("a Yes/No list that only mentions GitHub never gets the GitHub link", () => {
