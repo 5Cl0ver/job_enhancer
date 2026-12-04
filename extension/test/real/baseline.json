@@ -118,7 +118,7 @@
     ]
   },
   "jazzhr-a-1": {
-    "press": "filled 10, left 2",
+    "press": "filled 11, left 1",
     "boxes": [
       "First Name | text | filled (profile)",
       "Last Name | text | filled (profile)",
@@ -131,7 +131,7 @@
       "Resume | file | would fill: profile (resume_file)",
       "LinkedIn Profile URL: | text | filled (profile)",
       "Desired salary | text | filled (profile)",
-      "Please provide your city and state of residence | text | left for you (unknown)",
+      "Please provide your city and state of residence | text | filled (profile)",
       "Do you have professional, internship or project experience building software in… | select (3) | would leave: unknown",
       "0-2 years | checkbox (1) | would leave: unknown",
       "2-5 years | checkbox (1) | would leave: unknown",

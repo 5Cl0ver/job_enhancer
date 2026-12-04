@@ -30,17 +30,20 @@ const bare = (u) => {
   }
 };
 
-/** The public pages, each as {name, ats, url, frames: [{url, html}]}. */
+/**
+ * The public pages that say where they lived ("real-page ats=… url=…" at the
+ * top), each as {name, ats, url, frames: [{url, html}]}. A page without that
+ * line is used by its own tests only (it can't be served at its address).
+ */
 export function publicPages() {
   if (!existsSync(PUBLIC_DIR)) return [];
   return readdirSync(PUBLIC_DIR)
     .filter((f) => f.endsWith(".html"))
     .sort()
-    .map((f) => {
+    .flatMap((f) => {
       const html = readFileSync(join(PUBLIC_DIR, f), "utf8");
-      const m = /<!--\s*real-page ats=(\S+) url=(\S+)/.exec(html);
-      if (!m) throw new Error(`${f}: no "real-page ats=… url=…" comment at the top`);
-      return { name: f.replace(/\.html$/, ""), ats: m[1], url: m[2], frames: [{ url: m[2], html }] };
+      const m = /<!--\s*real-page ats=(\S+) url=(\S+)/.exec(html.slice(0, 2000));
+      return m ? [{ name: f.replace(/\.html$/, ""), ats: m[1], url: m[2], frames: [{ url: m[2], html }] }] : [];
     });
 }
 

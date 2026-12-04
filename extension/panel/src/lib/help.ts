@@ -23,7 +23,7 @@ export const HELP = {
     title: "Save this page for testing",
     what: "Sends a copy of this page's form to Job Enhancer's owner, so fixes are tested on the real page.",
     why: "A fix that works on a made-up page can still fail on the real one.",
-    needs: "Your name, email, phone, address, jobs, schools and saved answers are taken out first. You see how many before you send.",
+    needs: "Your name, email, phone, address, jobs, schools, saved answers and letter are taken out first, and your self-ID and work-permit choices aren't kept. You see it all before you send. The copy is tied to your account and kept until the owner deletes it.",
   },
   writeForJob: {
     title: "Write for this job",

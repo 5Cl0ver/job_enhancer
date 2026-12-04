@@ -93,11 +93,13 @@ test("public real pages: box-by-box, compared with the baseline", async () => {
     now[real.name] = out;
     console.log(`\n${real.name} (${real.ats}) · ${out.press}\n${out.boxes.map((l) => `  - ${l}`).join("\n")}`);
   }
-  if (UPDATE || !existsSync(BASELINE)) {
+  if (UPDATE) {
     writeFileSync(BASELINE, JSON.stringify(now, null, 2) + "\n");
     console.log(`\nBaseline written: ${BASELINE}`);
     return;
   }
+  // No baseline is a failure, never a pass: write one on purpose.
+  expect(existsSync(BASELINE), "test/real/baseline.json is missing: run with REAL_BASELINE=update and commit it").toBe(true);
   const before = JSON.parse(readFileSync(BASELINE, "utf8"));
   // Every page found a form, and filled the same boxes the same way as the baseline.
   for (const real of pages) {

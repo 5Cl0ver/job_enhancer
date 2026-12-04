@@ -666,6 +666,8 @@ const recorder = createRecorder({
       profile: held.profile,
       email: held.email,
       answers: held.answers,
+      // Boxes taught with "Teach a box": their answers are the user's too.
+      taught: held.taught || [],
       history: { work: both("work"), education: both("education") },
       resumeText: [got.je_resume_bytes?.text, chosen?.text].filter(Boolean).join("\n"),
     };

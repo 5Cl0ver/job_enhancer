@@ -79,6 +79,27 @@ describe("Save this page for testing", () => {
     expect(el.querySelector("[role=alert]").textContent).toContain("Sign in");
   });
 
+  it("See what will be sent: the exact pages and boxes, in a frame where nothing runs; the account notice", async () => {
+    replies.recordPage = {
+      ...replies.recordPage,
+      sent: [{ url: "https://jobs.example.com/apply/7", html: "<p>[FIRST_NAME] applied</p>", boxes: ["First name · text · filled (profile)"] }],
+    };
+    const el = render();
+    await act(async () => button(el, "Save this page for testing").click());
+    expect(el.textContent).toContain("tied to your account");
+    expect(el.textContent).toContain("kept until the owner deletes it");
+    expect(el.querySelector("iframe")).toBeNull();
+    await act(async () => button(el, "See what will be sent").click());
+    const frame = el.querySelector("iframe");
+    expect(frame.getAttribute("sandbox")).toBe("");
+    expect(frame.getAttribute("srcdoc")).toBe("<p>[FIRST_NAME] applied</p>");
+    expect(el.textContent).toContain("https://jobs.example.com/apply/7");
+    expect(el.textContent).toContain("First name · text · filled (profile)");
+    await act(async () => button(el, "Hide what will be sent").click());
+    expect(el.querySelector("iframe")).toBeNull();
+    expect(sent).toEqual(["recordPage"]); // looking sends nothing
+  });
+
   it("says it plainly", () => {
     expect(replacedSays(0)).toBe("No personal details found to replace.");
     expect(replacedSays(1)).toBe("1 personal detail replaced.");

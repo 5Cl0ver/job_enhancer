@@ -4,16 +4,21 @@
 // Two halves, both pure apart from what's passed in (unit-tested in
 // test/recording.spec.js):
 //
-// - `snapshotHtml(doc, boxOf)` (in each frame): the page as it is rendered now
+// - `snapshotHtml(doc, opts)` (in each frame): the page as it is rendered now
 //   — what the user typed or picked written into the markup (value, checked,
 //   selected), open shadow roots kept as declarative templates, boxes the page
 //   hides marked `data-jec-hidden`, each box Job Catcher read marked
 //   `data-jec-box`. Never a script, an event handler, a password, a file, an
-//   image or a stylesheet link (a replay must never call the site).
+//   image or a stylesheet link (a replay must never call the site); links keep
+//   no query or fragment; hidden tokens and ids are dropped; and which choice
+//   was picked on a self-identification, work-authorization or sponsorship
+//   question is never kept (the choices are).
 // - `scrub(recording, secrets)` (in the background, before anything leaves the
-//   browser): every value from the user's profile, answers and résumé replaced
-//   by a placeholder (exact matches), then any other email address and phone
-//   number. Returns how many were replaced, by kind, for the user's preview.
+//   browser): percent-encoded text decoded, then every value from the user's
+//   profile, answers, taught boxes, cover letter and résumé replaced by a
+//   placeholder (phones by their digits, addresses with or without
+//   abbreviations, salaries in their usual forms), then any other email
+//   address and phone number. Returns how many were replaced, by kind.
 
 const VOID = new Set(["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"]);
 // Never recorded: code, things that load from the site, and the page's own noise.
@@ -21,10 +26,27 @@ const DROP = new Set(["script", "noscript", "link", "base", "object", "embed", "
 const RAW_TEXT = new Set(["style"]);
 // Attributes that load something or run code.
 const LOADS = new Set(["src", "srcset", "href", "action", "formaction", "poster", "data", "background", "ping", "integrity", "nonce"]);
-const TOKEN_MAX = 64; // a hidden input's value longer than this is a session token, not a page detail
+// A hidden input with one of these names holds a session or a record id, never a page detail.
+const TOKEN_NAME = /csrf|token|session|auth|nonce|key|sfdc|guid|uuid|(^|[\W_])id$|^id[\W_]|id$/i;
+// A long run of letters and digits with no spaces: a token, whatever its name.
+const OPAQUE = /^(?=.*\d)(?=.*[A-Za-z])[A-Za-z0-9+/=_.:~-]{20,}$/;
+
+/**
+ * Self-identification (EEO), work authorization and sponsorship: which choice
+ * the user picked is theirs. Matched on the question's words.
+ */
+export const SENSITIVE_QUESTION =
+  /gender|\bsex\b|pronoun|\brace\b|racial|ethnic|hispanic|latin[oax]|veteran|protected vet|military status|disabilit|self[- ]?identif|sexual orientation|transgender|lgbt|authori[sz]|eligib|right to work|legally (?:able|permitted)|sponsor|\bvisa\b|citizen|immigration|work permit|green card/i;
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 const escAttr = (s) => String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/** A link with no query, fragment or session in its path (where tokens and names live). */
+export function stripUrl(v) {
+  return String(v ?? "")
+    .replace(/[?#][\s\S]*$/, "")
+    .replace(/;jsessionid=[^/]*/gi, "");
+}
 
 /** Is this element hidden by the page right now (display or visibility)? */
 function hiddenBy(el) {
@@ -39,8 +61,16 @@ function hiddenBy(el) {
   return "";
 }
 
+/** The words a control is asked by, when the scan didn't keep it: its names and its group's legend. */
+function ownWords(el) {
+  const bits = [el.getAttribute?.("name"), el.getAttribute?.("id"), el.getAttribute?.("aria-label")];
+  const group = el.closest?.("fieldset, [role=radiogroup], [role=group]");
+  if (group) bits.push(group.querySelector?.("legend")?.textContent, group.getAttribute?.("aria-label"));
+  return bits.filter(Boolean).join(" ");
+}
+
 /** The element's attributes as recorded (live values written in). */
-function attrsOf(el, tag, box) {
+function attrsOf(el, tag, box, secretChoice) {
   const out = [];
   const type = (el.getAttribute("type") || "").toLowerCase();
   const isInput = tag === "input";
@@ -49,27 +79,31 @@ function attrsOf(el, tag, box) {
     if (name.startsWith("on")) continue;
     if (name.startsWith("data-jec-")) continue; // our own marks are written below
     if (LOADS.has(name)) {
-      // Kept as data, so a replay can see where a frame or link pointed.
-      if ((tag === "iframe" || tag === "frame") && name === "src") out.push(["data-jec-src", a.value]);
-      else if (tag === "a" && name === "href") out.push(["data-jec-href", a.value]);
-      else if (tag === "form" && name === "action") out.push(["data-jec-action", a.value]);
+      // Kept as data, so a replay can see where a frame or link pointed (no query).
+      if ((tag === "iframe" || tag === "frame") && name === "src") out.push(["data-jec-src", stripUrl(a.value)]);
+      else if (tag === "a" && name === "href") out.push(["data-jec-href", stripUrl(a.value)]);
+      else if (tag === "form" && name === "action") out.push(["data-jec-action", stripUrl(a.value)]);
       continue;
     }
     if (isInput && (name === "value" || name === "checked")) continue; // the live ones below
     if (tag === "option" && name === "selected") continue;
+    if ((tag === "textarea" || isInput) && secretChoice && /^(aria-checked|aria-selected|data-value)$/.test(name)) continue;
     out.push([name, a.value]);
   }
   if (isInput) {
     if (type === "checkbox" || type === "radio") {
-      if (el.checked) out.push(["checked", ""]);
+      if (el.checked && !secretChoice) out.push(["checked", ""]);
       if (el.getAttribute("value") != null) out.push(["value", el.getAttribute("value")]);
-    } else if (type !== "password" && type !== "file") {
-      let v = String(el.value ?? "");
-      if (type === "hidden" && v.length > TOKEN_MAX) v = "[LONG]";
+    } else if (type === "hidden") {
+      const v = String(el.value ?? "");
+      const id = `${el.getAttribute("name") || ""} ${el.getAttribute("id") || ""}`.trim();
+      if (v) out.push(["value", TOKEN_NAME.test(id) || OPAQUE.test(v) || v.length > 64 ? "[TOKEN]" : v]);
+    } else if (type !== "password" && type !== "file" && !secretChoice) {
+      const v = String(el.value ?? "");
       if (v) out.push(["value", v]);
     }
   }
-  if (tag === "option" && el.selected) out.push(["selected", ""]);
+  if (tag === "option" && el.selected && !secretChoice) out.push(["selected", ""]);
   // The head is never drawn: only the page's body is marked.
   const hidden = tag === "head" || el.closest?.("head") ? "" : hiddenBy(el);
   if (hidden) out.push(["data-jec-hidden", hidden]);
@@ -80,11 +114,23 @@ function attrsOf(el, tag, box) {
 /**
  * The document (or a shadow root) as recorded HTML.
  * @param {Document} doc
- * @param {(el: Element) => number | null | undefined} [boxOf] the box's number in this frame's report
- * @param {(el: Element) => ShadowRoot | null} [getShadow]
+ * @param {{
+ *   boxOf?: (el: Element) => number | null | undefined,
+ *   questionOf?: (el: Element) => string | null | undefined,
+ *   getShadow?: (el: Element) => ShadowRoot | null,
+ * }} [opts]
+ *   boxOf: the box's number in this frame's report; questionOf: the question
+ *   Job Catcher read for a box (or one of its choices).
  */
-export function snapshotHtml(doc, boxOf = () => null, getShadow = (el) => el.shadowRoot || null) {
+export function snapshotHtml(doc, { boxOf = () => null, questionOf = () => null, getShadow = (el) => el.shadowRoot || null } = {}) {
   const parts = [];
+  // Which choice was picked is dropped on these questions (text typed in them too).
+  const secretChoice = (el, tag) => {
+    if (tag !== "input" && tag !== "option" && tag !== "textarea") return false;
+    const owner = tag === "option" ? el.closest?.("select") || el : el;
+    const words = questionOf(owner) || questionOf(el) || ownWords(owner);
+    return SENSITIVE_QUESTION.test(String(words || ""));
+  };
   const walk = (node) => {
     for (const n of Array.from(node.childNodes || [])) one(n);
   };
@@ -98,7 +144,8 @@ export function snapshotHtml(doc, boxOf = () => null, getShadow = (el) => el.sha
     const tag = n.localName || n.nodeName.toLowerCase();
     if (DROP.has(tag)) return;
     if (tag === "meta" && !n.hasAttribute("charset") && n.getAttribute("name") !== "viewport") return;
-    const attrs = attrsOf(n, tag, boxOf(n));
+    const secret = secretChoice(n, tag);
+    const attrs = attrsOf(n, tag, boxOf(n), secret);
     if (tag === "img") {
       // The picture's words only: alt and size keep the layout and its label.
       parts.push(`<img${attrs.map(([k, v]) => ` ${k}="${escAttr(v)}"`).join("")}>`);
@@ -112,7 +159,7 @@ export function snapshotHtml(doc, boxOf = () => null, getShadow = (el) => el.sha
       walk(shadow);
       parts.push("</template>");
     }
-    if (tag === "textarea") parts.push(esc(n.value ?? ""));
+    if (tag === "textarea") parts.push(secret ? "" : esc(n.value ?? ""));
     else if (tag === "template") walk(n.content || n);
     else walk(n);
     parts.push(`</${tag}>`);
@@ -129,20 +176,118 @@ export function snapshotHtml(doc, boxOf = () => null, getShadow = (el) => el.sha
 
 // ---- Personal details out --------------------------------------------------
 
-const CHOICE_WORDS = /^(yes|no|n\/a|none|other|male|female|true|false|mobile|cell|home|email|e-mail)$/i;
+// Answers anyone gives: never treated as the user's own words.
+const GENERIC =
+  /^(yes|no|y|n|n\/a|na|none|other|male|female|man|woman|true|false|mobile|cell|home|work|email|e-mail|phone|text|full[- ]?time|part[- ]?time|contract|remote|hybrid|on[- ]?site|in[- ]?person|i agree|agree|decline|decline to (?:answer|self[- ]?identify)|prefer not to (?:say|answer)|i don'?t wish to answer|not applicable|maybe|ok)$/i;
+const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+// Between two words of a value: spaces, or what a link or file name puts there.
+const GAP = "[\\s+._-]+";
+const edge = (s, re) => `${/^[A-Za-z0-9]/.test(s) ? "(?<![A-Za-z0-9])" : ""}${re}${/[A-Za-z0-9]$/.test(s) ? "(?![A-Za-z0-9])" : ""}`;
 
 /**
- * Every personal value Job Catcher knows, as [placeholder, value] pairs,
- * longest first (a full name before its first name).
- * @param {{profile?: object, email?: string, history?: object, answers?: {answer: string}[], resumeText?: string}} copy
+ * A pattern for one value: case-insensitive (a file name "wren-calloway.pdf"
+ * is still caught), whole words where it starts or ends with a letter or digit
+ * ("Wren_Calloway" too: "_" isn't one), as typed or HTML-escaped. Privacy wins
+ * over the page's text: a name that is also a common word is replaced there too.
+ */
+function patternFor(value) {
+  const forms = new Set([value, escAttr(value), esc(value)]);
+  return new RegExp([...forms].map((f) => edge(f, f.split(/\s+/).map(reEsc).join(GAP))).join("|"), "gi");
+}
+
+/** A phone by its last 10 digits: any separators, with or without +1 / 1 in front. */
+function phonePattern(value) {
+  const digits = String(value).replace(/\D/g, "");
+  const core = digits.length > 10 ? digits.slice(-10) : digits;
+  if (core.length < 7) return null;
+  return new RegExp(`(?<!\\d)(?:\\+?\\s*1[\\s().-]*)?\\(?${core.split("").join("[\\s().-]*")}(?!\\d)`, "g");
+}
+
+const STREET = [
+  ["street", "st"],
+  ["avenue", "ave", "av"],
+  ["road", "rd"],
+  ["drive", "dr"],
+  ["lane", "ln"],
+  ["boulevard", "blvd"],
+  ["court", "ct"],
+  ["place", "pl"],
+  ["terrace", "ter"],
+  ["parkway", "pkwy"],
+  ["highway", "hwy"],
+  ["circle", "cir"],
+  ["square", "sq"],
+  ["trail", "trl"],
+  ["way", "wy"],
+  ["apartment", "apt"],
+  ["suite", "ste"],
+  ["unit", "#"],
+  ["north", "n"],
+  ["south", "s"],
+  ["east", "e"],
+  ["west", "w"],
+  ["northeast", "ne"],
+  ["northwest", "nw"],
+  ["southeast", "se"],
+  ["southwest", "sw"],
+];
+const STREET_FORMS = new Map(STREET.flatMap((forms) => forms.map((f) => [f, forms])));
+
+/** An address line with or without its abbreviations ("12 Larkspur Lane" = "12 Larkspur Ln."). */
+function addressPattern(value) {
+  const words = String(value).trim().split(/[\s,]+/).filter(Boolean);
+  if (!words.length) return null;
+  const re = words
+    .map((w) => {
+      const forms = STREET_FORMS.get(w.toLowerCase().replace(/\.$/, ""));
+      return forms ? `(?:${forms.map(reEsc).join("|")})\\.?` : reEsc(w);
+    })
+    .join("[\\s,.]+");
+  return new RegExp(edge(value, re), "gi");
+}
+
+/** A yearly salary as people write it: 120000, 120,000, $120,000, 120k, $120K. */
+function salaryForms(v) {
+  const n = Number(String(v ?? "").replace(/[$,\s]/g, ""));
+  if (!Number.isFinite(n) || n < 100) return String(v ?? "").trim() ? [String(v).trim()] : [];
+  const plain = String(Math.round(n));
+  const commas = Math.round(n).toLocaleString("en-US");
+  const forms = [plain, commas, `${commas}.00`];
+  if (n >= 1000 && n % 1000 === 0) forms.push(`${n / 1000}k`, `${n / 1000}K`);
+  return forms;
+}
+
+/** Paragraphs and sentences of a long text the user owns (a letter, a résumé), each long enough to be theirs. */
+function piecesOf(text, min = 24) {
+  const out = [];
+  for (const para of String(text || "").split(/\r?\n+/)) {
+    const p = para.trim();
+    if (p.length >= min) out.push(p);
+    for (const s of p.split(/(?<=[.!?])\s+/)) if (s.trim().length >= min && s.trim() !== p) out.push(s.trim());
+  }
+  return out;
+}
+
+/**
+ * Every personal value Job Catcher knows, as [placeholder, value, pattern?]
+ * triples, longest first (a full name before its first name).
+ * @param {{profile?: object, email?: string, history?: object, answers?: {answer: string}[],
+ *          taught?: {answer?: string}[], resumeText?: string, letterText?: string}} copy
  */
 export function secretsOf(copy) {
   const p = copy?.profile || {};
   const h = copy?.history || {};
-  const pairs = [];
-  const add = (label, v, min = 2) => {
+  const out = [];
+  const add = (label, v, { min = 2, re = null } = {}) => {
     const s = String(v ?? "").trim();
-    if (s.length >= min && !CHOICE_WORDS.test(s)) pairs.push([label, s]);
+    if (s.length < min || GENERIC.test(s)) return;
+    out.push(re ? [label, s, re] : [label, s]);
+  };
+  // A saved answer: anything the user wrote, but never a plain choice or a short number.
+  const answer = (v) => {
+    const s = String(v ?? "").trim();
+    if (/^[\d.,\s$%+-]*$/.test(s) && s.replace(/\D/g, "").length < 4) return;
+    add("ANSWER", s);
   };
   add("FULL_NAME", [p.first_name, p.middle_name, p.last_name].filter(Boolean).join(" "));
   add("FULL_NAME", [p.first_name, p.last_name].filter(Boolean).join(" "));
@@ -154,27 +299,33 @@ export function secretsOf(copy) {
   add("LAST_NAME", p.preferred_last_name);
   add("EMAIL", p.email);
   add("EMAIL", copy?.email);
-  add("PHONE", p.phone, 7);
-  add("ADDRESS", p.address_line1, 4);
-  add("ADDRESS", p.address_line2, 3);
-  add("CITY", p.city, 3);
-  add("POSTAL_CODE", p.postal_code, 3);
-  add("LINK", p.linkedin_url, 6);
-  add("LINK", p.github_url, 6);
-  add("LINK", p.portfolio_url, 6);
-  add("SALARY", p.desired_salary, 3);
-  add("DATE", p.date_of_birth, 6);
-  for (const w of h.work || []) {
-    add("EMPLOYER", w.company, 2);
-    for (const d of [w.start, w.end, w.start_date, w.end_date]) add("DATE", d, 6);
+  for (const ph of [p.phone, p.work_phone]) {
+    const re = ph ? phonePattern(ph) : null;
+    if (re) add("PHONE", ph, { min: 7, re });
   }
-  for (const e of h.education || []) add("SCHOOL", e.school, 3);
-  // A saved answer can be anything the user wrote: long ones are theirs.
-  for (const a of copy?.answers || []) add("ANSWER", a?.answer, 12);
-  // The résumé's own lines (their wording of their jobs, their summary).
-  for (const line of String(copy?.resumeText || "").split(/\r?\n/)) add("RESUME", line, 24);
+  for (const line of [p.address_line1, p.address_line2]) {
+    const re = line ? addressPattern(line) : null;
+    if (re) add("ADDRESS", line, { min: 3, re });
+  }
+  add("CITY", p.city, { min: 3 });
+  add("POSTAL_CODE", p.postal_code, { min: 3 });
+  add("LINK", p.linkedin_url, { min: 6 });
+  add("LINK", p.github_url, { min: 6 });
+  add("LINK", p.portfolio_url, { min: 6 });
+  for (const s of salaryForms(p.desired_salary)) add("SALARY", s, { min: 3 });
+  add("DATE", p.date_of_birth, { min: 6 });
+  add("ANSWER", p.how_heard, { min: 3 });
+  for (const w of h.work || []) {
+    add("EMPLOYER", w.company);
+    for (const d of [w.start, w.end, w.start_date, w.end_date]) add("DATE", d, { min: 6 });
+  }
+  for (const e of h.education || []) add("SCHOOL", e.school, { min: 3 });
+  for (const a of copy?.answers || []) answer(a?.answer);
+  for (const t of copy?.taught || []) answer(t?.answer);
+  for (const piece of piecesOf(copy?.letterText)) add("LETTER", piece);
+  for (const piece of piecesOf(copy?.resumeText)) add("RESUME", piece);
   const seen = new Set();
-  return pairs
+  return out
     .filter(([, v]) => {
       const k = v.toLowerCase();
       if (seen.has(k)) return false;
@@ -184,42 +335,32 @@ export function secretsOf(copy) {
     .sort((a, b) => b[1].length - a[1].length);
 }
 
-const reEsc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-
-/**
- * A pattern for one value: case-insensitive (a file name "wren-calloway.pdf"
- * is still caught), whole words where it starts or ends with a letter or digit
- * ("Wren_Calloway" too: "_" isn't one), as typed or HTML-escaped. Privacy wins
- * over the page's text: a name that is also a common word is replaced there too.
- */
-function patternFor(value) {
-  const forms = new Set([value, escAttr(value), esc(value)]);
-  const alts = [...forms].map((f) => {
-    const body = reEsc(f).replace(/\s+/g, "\\s+");
-    return `${/^[A-Za-z0-9]/.test(f) ? "(?<![A-Za-z0-9])" : ""}${body}${/[A-Za-z0-9]$/.test(f) ? "(?![A-Za-z0-9])" : ""}`;
-  });
-  return new RegExp(alts.join("|"), "gi");
-}
-
 const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
-// A phone number written with separators (a run of bare digits is too often an id).
-const PHONE = /(?<![\w])(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]\d{4}(?![\w])/g;
+// A phone number written with separators, or with +1 in front (a run of bare digits is too often an id).
+const PHONE = /(?<![\w])(?:(?:\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]\d{3}[\s.-]?\d{4}|\+1\d{10})(?!\d)/g;
 const PLACEHOLDER = /^\[[A-Z_]+\]$/;
+
+/** Percent-encoded text as it reads ("wren%40example.com" → "wren@example.com"). */
+function decodePercents(text) {
+  return text.replace(/(?:%[0-9A-Fa-f]{2})+/g, (m) => {
+    try {
+      return decodeURIComponent(m);
+    } catch {
+      return m;
+    }
+  });
+}
 
 /** One text with every secret replaced; counts added to `counts`. */
 export function scrubText(text, secrets, counts = {}) {
-  let out = String(text ?? "");
+  let out = decodePercents(String(text ?? ""));
   const hit = (label) => {
     counts[label] = (counts[label] || 0) + 1;
     return `[${label}]`;
   };
-  for (const [label, value] of secrets) {
-    // A phone also as its bare digits ("5551234567").
-    out = out.replace(patternFor(value), () => hit(label));
-    if (label === "PHONE") {
-      const digits = value.replace(/\D/g, "");
-      if (digits.length >= 7) out = out.replace(new RegExp(`(?<!\\d)${digits}(?!\\d)`, "g"), () => hit(label));
-    }
+  for (const [label, value, re] of secrets) {
+    out = out.replace(re || patternFor(value), () => hit(label));
+    if (re) out = out.replace(patternFor(value), () => hit(label)); // as typed, too
   }
   out = out.replace(EMAIL, (m) => (PLACEHOLDER.test(m) ? m : hit("EMAIL")));
   out = out.replace(PHONE, () => hit("PHONE"));
@@ -249,11 +390,11 @@ export function scrub(recording, secrets) {
   return { recording: { ...out, replaced }, replaced, byKind };
 }
 
-/** A web address with no query or fragment (where tokens and names live). */
+/** A web address with no query, fragment or session id (where tokens and names live). */
 export function bareUrl(url) {
   try {
     const u = new URL(String(url || ""));
-    return `${u.origin}${u.pathname}`;
+    return stripUrl(`${u.origin}${u.pathname}`);
   } catch {
     return "";
   }
@@ -277,6 +418,7 @@ export function kindsSaid(byKind) {
     EMPLOYER: "employer",
     SCHOOL: "school",
     ANSWER: "saved answer",
+    LETTER: "cover letter line",
     RESUME: "résumé line",
   };
   return Object.entries(byKind)

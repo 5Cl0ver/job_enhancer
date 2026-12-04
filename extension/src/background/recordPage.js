@@ -37,10 +37,18 @@ export function createRecorder({ collect, readCopy, post, version, now = () => D
     const copy = await readCopy().catch(() => null);
     if (!copy) return { ok: false, error: "Sign in to Job Catcher first, so it knows what to take out." };
     const { url, frames } = await collect(tabId);
-    const usable = (frames || []).filter((f) => f && typeof f.html === "string");
+    // A frame's cover letter is only a list of words to take out: never sent.
+    const letters = [];
+    const usable = (frames || [])
+      .filter((f) => f && typeof f.html === "string")
+      .map(({ letter, ...f }) => {
+        if (letter) letters.push(letter);
+        return f;
+      });
     if (!usable.length) return { ok: false, error: "Job Catcher can't read this page. Refresh it, then try again." };
     const raw = { kind: KIND, version, url: bareUrl(url), saved_at: new Date(now()).toISOString(), frames: usable };
-    const { recording, replaced, byKind } = scrub(raw, secretsOf(copy));
+    const secrets = secretsOf({ ...copy, letterText: [copy.letterText, ...letters].filter(Boolean).join("\n") });
+    const { recording, replaced, byKind } = scrub(raw, secrets);
     const bytes = await gzipJson(recording);
     if (bytes.length > MAX_BYTES) return { ok: false, error: "This page is too big to save (over 3 MB packed)." };
     held.set(tabId, { bytes, at: now() });
@@ -53,6 +61,8 @@ export function createRecorder({ collect, readCopy, post, version, now = () => D
         boxes: usable.reduce((n, f) => n + (f.boxes?.length || 0), 0),
         kb: Math.max(1, Math.round(bytes.length / 1024)),
       },
+      // "See what will be sent": exactly what Send sends, page by page.
+      sent: recording.frames.map((f) => ({ url: f.url || recording.url, html: f.html, boxes: (f.boxes || []).map((b) => `${b.label} · ${b.kind} · ${b.decision}`) })),
     };
   }
 

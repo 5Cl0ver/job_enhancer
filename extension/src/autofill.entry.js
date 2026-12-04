@@ -787,12 +787,22 @@ function snapshotNow() {
   const { fields, report } = scanReportNow();
   const { fields: read, ...meta } = report;
   const boxes = new Map(fields.slice(0, read.length).map((f, i) => [f.el, i]));
+  // The question each box (and each of its choices) is asked by: which choice
+  // was picked on a self-identification or work-authorization one isn't kept.
+  const questions = new Map();
+  for (const f of fields) {
+    questions.set(f.el, f.question || "");
+    for (const o of f.options || []) if (o.el) questions.set(o.el, f.question || "");
+  }
   return {
     ...meta,
     url: bareUrl(location.href),
     title: document.title || "",
-    html: snapshotHtml(document, (el) => boxes.get(el), shadowOf),
+    html: snapshotHtml(document, { boxOf: (el) => boxes.get(el), questionOf: (el) => questions.get(el), getShadow: shadowOf }),
     boxes: read.map((f, i) => ({ box: i, ...f })),
+    // The cover letter this fill used: only so the background can take its
+    // words out of the page; never sent (recordPage.js drops it).
+    letter: lastCopy?.coverLetterText || "",
   };
 }
 
