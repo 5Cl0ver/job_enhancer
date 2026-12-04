@@ -389,6 +389,19 @@ export function createSession(deps) {
     stepKeys = now;
   }
 
+  /** The page moved to another step (spec 053: the site's own step marker
+   * or address changed): the last step's records go, all of them, so the
+   * panel never lists a box from the step before ("Address Line 1" on My
+   * Experience). */
+  function newStep() {
+    filled.clear();
+    needYou.clear();
+    suggestions.clear();
+    already.clear();
+    differs.clear();
+    stepKeys = new Set();
+  }
+
   /**
    * The records whose box is on the page now. A box the site re-drew in place
    * (a new element for the same question, same step) is found again by its
@@ -1541,6 +1554,7 @@ export function createSession(deps) {
     typedProfile,
     useSuggestion,
     stepFingerprint,
+    newStep,
     get filledCount() {
       return filled.size;
     },

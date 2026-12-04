@@ -536,7 +536,10 @@ async def test_an_old_reading_never_edited_is_read_again_once(
     )
     assert d["skills"] == ["SQL"]  # the rest is kept as it was
     await db_session.refresh(r)
-    assert r.parsed_history["reader"] == 2 and "edited" not in r.parsed_history
+    from app.services.resume_history import READER_VERSION
+
+    assert r.parsed_history["reader"] == READER_VERSION
+    assert "edited" not in r.parsed_history
 
 
 async def test_an_old_reading_the_user_edited_is_never_replaced(
@@ -614,5 +617,7 @@ async def test_editing_a_job_resume_rereads_details_nobody_edited(
     await apply_resume.rerender(db_session, doc)
     await db_session.commit()
     await db_session.refresh(r)
+    from app.services.resume_history import READER_VERSION
+
     assert "Halved cloud costs" in r.parsed_history["work"][0]["description"]
-    assert r.parsed_history["reader"] == 2
+    assert r.parsed_history["reader"] == READER_VERSION

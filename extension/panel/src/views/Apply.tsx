@@ -23,6 +23,7 @@ import { cn } from "@/lib/utils";
 import { appUrl, send } from "@/lib/chrome";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
+import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { Trouble } from "@/views/Trouble";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Presence, type SavedAnswer } from "@/lib/store";
@@ -506,26 +507,16 @@ function StatusLine({
 
 /** The keyboard shortcut Chrome really gave Autofill (another extension can take ours). */
 function ShortcutHint() {
-  const [key, setKey] = React.useState<string | null>(null);
-  React.useEffect(() => {
-    chrome.commands
-      ?.getAll?.()
-      .then((all) => setKey(all.find((c) => c.name === "autofill")?.shortcut || ""))
-      .catch(() => setKey(null));
-  }, []);
-  if (key == null) return null;
+  const key = useShortcut();
+  // Its line is kept while Chrome answers (spec 053): nothing below jumps.
   return (
-    <p className="text-[11px] text-muted-foreground">
-      {key ? (
+    <p className="min-h-4 text-[11px] text-muted-foreground">
+      {key == null ? null : key ? (
         <>
           Shortcut: <kbd className="rounded border px-1 font-mono">{key}</kbd>
         </>
       ) : (
-        <button
-          type="button"
-          className="cursor-pointer underline underline-offset-2 hover:text-foreground"
-          onClick={() => chrome.tabs.create({ url: "chrome://extensions/shortcuts" })}
-        >
+        <button type="button" className="cursor-pointer underline underline-offset-2 hover:text-foreground" onClick={openShortcuts}>
           Set a keyboard shortcut for Autofill
         </button>
       )}

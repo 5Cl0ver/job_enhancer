@@ -26,6 +26,7 @@ import { createSession, pointRefusal } from "./autofill/session.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { watchSubmits } from "./autofill/submitWatch.js";
+import { createStepWatch, sameStep, stepOf } from "./autofill/pageStep.js";
 import { watchApplyPresses } from "./autofill/applyClick.js";
 import { extractFromJsonLd } from "./extract/jsonld.js";
 
@@ -255,6 +256,23 @@ const session = createSession({
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
 });
 
+// The panel always matches the page (spec 053): when the step on show
+// changes (another address, or the site's own step marker at the same
+// address: Workday's Save and Continue), the last step's records go here
+// and in the panel, and its "Done" with them.
+const stepNow = () => stepOf(location.href, document);
+const steps = createStepWatch({
+  read: stepNow,
+  onChange: () => {
+    session.newStep();
+    lastReported = "";
+    lastReport = { filled: 0, need: 0, already: 0 };
+    // Only a frame that showed a form or was filled speaks for the tab: an
+    // ad's or a chat widget's frame changing address never clears its line.
+    if (lastSent || usedHere) send({ type: "stepChanged" });
+  },
+});
+
 let state = "idle"; // idle | busy
 let lastReport = { filled: 0, need: 0, already: 0 };
 // Keep filling (spec 015, Story 4): each later step of the same application
@@ -343,6 +361,8 @@ function check() {
     }, 300);
     return;
   }
+  // Another step on show: the last one's records go first (spec 053).
+  steps.tick();
   const p = presenceNow();
   const key = JSON.stringify([location.href, p.form, p.app, p.fields, p.inModal, !!p.signup]);
   if (key !== lastSent && (p.form || lastSent)) {
@@ -513,6 +533,9 @@ async function run({ auto = false, nonce = null } = {}) {
 }
 
 async function fill(auto, nonce = null) {
+  // The step this fill is for (spec 053): its "Done" is only ever said for it.
+  steps.tick();
+  const startStep = stepNow();
   status({ phase: "filling", done: 0, total: 0, note: "Getting your details…" }, { now: true });
   // The first use on a computer may wait for a sleeping server.
   const slow = setTimeout(() => status({ phase: "filling", done: 0, total: 0, note: "Waking up the app…" }, { now: true }), 1500);
@@ -582,6 +605,13 @@ async function fill(auto, nonce = null) {
     // Still working: the panel's "taking too long" only fires on real silence.
     await stillFilling(() => session.fillWithAi(leftovers));
     report();
+  }
+  // The page moved to another step while this fill ran (Save and Continue
+  // pressed mid-fill): no "Done" for a step it didn't fill (spec 053); the
+  // next look clears the last step's records and the panel's line.
+  if (!sameStep(startStep, stepNow())) {
+    setTimeout(check, 0);
+    return { ok: true, ...lastReport, seen, stepMoved: true };
   }
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background

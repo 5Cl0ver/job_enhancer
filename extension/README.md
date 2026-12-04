@@ -51,7 +51,7 @@ select this `extension/` folder → pin the icon. Make sure the backend is runni
    panel's first button is **⚡ Autofill this page**. One press fills the form; one line
    under the button always says what's happening ("Form found", "Filling… 7 of 15",
    "Done", or what went wrong). Check the page, then submit it yourself. Shortcut:
-   **Alt+Shift+J** (the panel shows the key Chrome really gave it). If it ever misses: **Look
+   **Alt+Shift+K** (the panel shows the key Chrome really gave it). If it ever misses: **Look
    again**, **Teach a box** (click the box, choose what goes there: it fills, and fills by
    itself next time, on every computer), or **Copy page report** (the page's questions,
    never your answers) and paste it into **Report a problem** or to Claude.
