@@ -288,6 +288,7 @@ let keepOn = false;
 let keepAt = ""; // the address keep filling was last confirmed for
 let keepUserOff = false; // switched off in the panel: a press doesn't turn it back on
 let usedHere = false; // autofill ran on this page (learning only notices then)
+let filledAt = ""; // the address a press filled an application on (its later steps in place stay one)
 let lastStep = "";
 let lastCopy = null; // the profile's answers, for noticing typed ones
 // The page `lastCopy` was read on: another page reads it again (spec 040).
@@ -338,7 +339,11 @@ function presenceNow() {
   const modal = openModal();
   const p = session.presence(taughtHere);
   // A later step of the application pop-up a press filled is that application.
-  lastPresence = { ...p, ...(samePopup(modal) ? { form: true, app: true } : {}), inModal: !!modal };
+  // So is a later step drawn in place at the address a press filled (Workday's
+  // Save and Continue, spec 053): one essay box there is still the
+  // application, never "No form on this page".
+  const sameStepPage = !!filledAt && filledAt === location.href && p.fields > 0;
+  lastPresence = { ...p, ...(samePopup(modal) || sameStepPage ? { form: true, app: true } : {}), inModal: !!modal };
   return lastPresence;
 }
 
@@ -625,6 +630,7 @@ async function fill(auto, nonce = null) {
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
+  if (lastPresence?.form && !lastPresence.inModal) filledAt = location.href;
   report();
   lastStep = step;
   if (AI_IN_AUTOFILL && leftovers.length) {
