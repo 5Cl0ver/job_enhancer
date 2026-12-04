@@ -91,7 +91,8 @@ test("Save and Continue at the same address: the panel drops the last step's box
   expect(page.url()).toContain("/lab/workday-steps-053.html");
   await expect(panel.getByText("Address Line 1")).toHaveCount(0, { timeout: 10000 });
   await expect(panel.getByText("Check these")).toHaveCount(0);
-  await expect(status(panel)).not.toHaveText(/Done/);
+  // No "Done" line at all (the status line may be gone while the step loads).
+  await expect(status(panel).filter({ hasText: /Done/ })).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Autofill this page" })).toBeVisible();
   expect(errors).toEqual([]);
   await Promise.all([page.close(), panel.close()]);
