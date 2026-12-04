@@ -68,7 +68,9 @@ test("Workday questions: each answer's follow-up is answered too, one list at a 
   const started = Date.now();
   expect((await ext.autofill(page)).ok).toBe(true);
   const data = await page.evaluate(() => window.__formData());
-  expect(data).toMatchObject({ authorized: "Yes", sponsorship: "No", relocate: "Yes", salary: "85000" });
+  expect(data).toMatchObject({ authorized: "Yes", sponsorship: "No", relocate: "Yes" });
+  // No saved job with a known pay here: the salary is the user's (spec 053).
+  expect(data.salary || "").toBe("");
   expect(data.workedHere).toBeUndefined();
   expect(Date.now() - started).toBeLessThan(10_000);
   expect(await page.evaluate(() => window.__maxOpen())).toBe(1);

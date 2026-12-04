@@ -141,11 +141,17 @@ test("Remember what I typed: answers given on the page are kept after a press", 
     expect.objectContaining({ question_key: "@how_heard", answer: "Career fair" }),
   );
 
-  // ...and the next application fills it by itself.
+  // ...and the next application offers it (Use saved answer): how heard is
+  // where THAT job was found, so another job's answer is never typed by itself (spec 053).
   const next = await ext.context.newPage();
   await next.goto(lab.url("/lab/react-form/index.html"));
   await ext.autofill(next);
-  await expect.poll(() => next.evaluate(() => window.__formData().hearAbout), { timeout: 15000 }).toBe("Career fair");
+  const offered = async () => {
+    const s = await ext.bg({ type: "getFillSession", tabId: await ext.tabIdOf(next) });
+    return Object.values(s.frames || {}).flatMap((f) => f.need_you || []).find((n) => /hear about/i.test(n.label))?.saved;
+  };
+  await expect.poll(offered, { timeout: 15000 }).toBe("Career fair");
+  expect(await next.evaluate(() => window.__formData().hearAbout || "")).toBe("");
   expect(PERSON.email).toBeTruthy();
   await Promise.all([page.close(), panel.close(), next.close()]);
 });

@@ -365,8 +365,8 @@ function checked(field, copy, d) {
 }
 
 /**
- * "How did you hear about us?" (spec 053): the user's own answer on this
- * site (this application, after a reload), else where this job was found
+ * "How did you hear about us?" (spec 053): an answer kept for this site
+ * itself, else where this job was found
  * (its saved listing's board). Neither known: the user's, with the
  * profile's or a remembered answer offered — never another job's source.
  */

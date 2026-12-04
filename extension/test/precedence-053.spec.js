@@ -163,7 +163,7 @@ describe("how did you hear about us: where the job was found, else the user's (b
     expect(resolve(q, copyOf({ answers: [{ question_key: "@how_heard", answer: "Indeed" }] }))).toMatchObject({ skip: "unknown", offer: "Indeed" });
   });
 
-  it("the user's own pick on this site comes back after a reload, before the job's board", () => {
+  it("an answer kept for this site itself comes before the job's board", () => {
     const site = "northwind.wd5.myworkdayjobs.com";
     const q = field("How Did You Hear About Us?", "combobox", []);
     const copy = copyOf({ site, foundOn: "Indeed", answers: [{ question_key: `${site}|${q.key}`, answer: "Other" }] });

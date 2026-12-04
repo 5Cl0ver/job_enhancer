@@ -1482,9 +1482,6 @@ export function createSession(deps) {
         const answer = readField(field).trim();
         if (!answer || answer.length > 300 || isJunk(answer) || isJunk(field.question)) continue;
         out.push({ question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
-        // Also this site's own (spec 053): the user's pick here comes back
-        // after a reload, before where the job was found.
-        out.push({ question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer, company: true });
         continue;
       }
       if (profileKey) {

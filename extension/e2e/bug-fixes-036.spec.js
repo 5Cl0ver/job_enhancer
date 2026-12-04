@@ -59,9 +59,14 @@ async function fillReport(page) {
   };
 }
 
-test("How Did You Hear About Us?: a remembered answer becomes a real pill, and the report says so", async () => {
-  api.state.answers = [{ question_key: "how did you hear about us", question_text: "How Did You Hear About Us?", answer: "LinkedIn" }];
-  api.state.bundleVersion++;
+/** A saved job for this posting, found on a job board (spec 053: how heard is where it was found). */
+function foundOnBoard(url) {
+  api.state.jobs = [{ id: "j1", job_listing_id: "l1", title: "Applications Developer", company: "Northwind", location: "Portland, OR", url, company_url: JOB, applied_at: null, resume_id: null, cover_letter_id: null }];
+  api.state.jobsVersion++;
+}
+
+test("How Did You Hear About Us?: where the job was found becomes a real pill, and the report says so", async () => {
+  foundOnBoard("https://www.linkedin.com/jobs/view/4000000001/");
   const page = await ext.context.newPage();
   await page.goto(PAGES.hear[0]);
   expect((await ext.autofill(page)).ok).toBe(true);
@@ -78,8 +83,7 @@ test("How Did You Hear About Us?: a remembered answer becomes a real pill, and t
 });
 
 test("How Did You Hear About Us?: an answer the site doesn't offer is never reported filled", async () => {
-  api.state.answers = [{ question_key: "how did you hear about us", question_text: "How Did You Hear About Us?", answer: "Radio advert" }];
-  api.state.bundleVersion++;
+  foundOnBoard("https://www.dice.com/job-detail/0a1b2c3d");
   const page = await ext.context.newPage();
   await page.goto(PAGES.hear[0]);
   expect((await ext.autofill(page)).ok).toBe(true);

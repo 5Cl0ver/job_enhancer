@@ -77,8 +77,10 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
     preferredContactMethod: "Email",
     countryCode: "USA",
     stateCode: "OR",
-    candidateSource: "LinkedIn",
   });
+  // How heard: no saved job tells where this one was found, so the remembered
+  // answer is offered, never picked by itself (spec 053).
+  expect(p.candidateSource ?? "").toBe("");
   // The City the page emptied when the State changed is back (1e1b1eae).
   expect(p.city).toBe("Harborview");
   // Dayforce read the résumé's address into the Email box: it's left, and
@@ -98,7 +100,10 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
   // Only what's really the user's is listed: the school's start (33679775).
   // (The cover letter's box, with no letter for this job, is the files' part.)
   const { need } = await fillState(page);
-  expect(need.filter((n) => n.kind !== "file").map((n) => [n.label, n.reason])).toEqual([["Start Date", "not_on_resume"]]);
+  expect(need.filter((n) => n.kind !== "file").map((n) => [n.label, n.reason, n.saved])).toEqual([
+    ["How did you hear about this job?", "unknown", "Job Boards > LinkedIn"],
+    ["Start Date", "not_on_resume", undefined],
+  ]);
   // Quick: every dropdown closes right after its pick.
   expect(res.ms).toBeLessThan(20_000);
   await page.close();
@@ -175,6 +180,12 @@ test("a dropdown the user clears with its ✕ stays theirs: never 'the page empt
 test("a section saved with Update keeps its boxes counted as filled (9612f513)", async () => {
   const page = await open();
   expect((await ext.autofill(page)).ok).toBe(true);
+  // The user answers "How did you hear about this job?" (spec 053: theirs).
+  const heard = page.locator(".ant-form-item").filter({ hasText: "How did you hear about this job?" });
+  await heard.locator(".ant-select-selector").click();
+  await page.keyboard.type("LinkedIn");
+  await page.keyboard.press("Enter");
+  await expect.poll(() => page.evaluate(() => window.__formData().personalInfo.candidateSource)).toBe("LinkedIn");
   const before = (await fillState(page)).entries.length;
   await page.getByRole("button", { name: "Update Personal Information" }).click();
   await expect(page.locator(".summary")).toHaveCount(1);
@@ -182,6 +193,6 @@ test("a section saved with Update keeps its boxes counted as filled (9612f513)",
   const after = await fillState(page);
   expect(after.entries.length).toBe(before);
   // Nothing done is left "for you".
-  expect(after.need.filter((n) => n.kind !== "file").map((n) => `${n.label}:${n.reason}`)).toEqual(["Start Date:not_on_resume"]);
+  expect(after.need.filter((n) => n.kind !== "file" && !/hear about/.test(n.label)).map((n) => `${n.label}:${n.reason}`)).toEqual(["Start Date:not_on_resume"]);
   await page.close();
 });
