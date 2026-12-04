@@ -10,6 +10,7 @@ import { HELP } from "@/lib/help";
 import { copyText, send } from "@/lib/chrome";
 import { readAgainSays } from "@/lib/readAgain";
 import { formatReport } from "../../../src/autofill/report.js";
+import { SavePage } from "./SavePage";
 
 export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | null; onPoint?: () => void; quiet?: boolean }) {
   const [reading, setReading] = React.useState(false);
@@ -64,6 +65,7 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
         </Muted>
       )}
       {copied === "failed" && <Textarea readOnly value={text} rows={6} aria-label="What Job Catcher saw" />}
+      <SavePage tabId={tabId} />
     </div>
   );
 }

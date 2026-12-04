@@ -19,6 +19,12 @@ export const HELP = {
     what: "Click any box on the page to see what Job Catcher thinks it is, and fix or teach the answer.",
     why: "Fix a box once and every application after fills it right.",
   },
+  savePage: {
+    title: "Save this page for testing",
+    what: "Sends a copy of this page's form to Job Enhancer's owner, so fixes are tested on the real page.",
+    why: "A fix that works on a made-up page can still fail on the real one.",
+    needs: "Your name, email, phone, address, jobs, schools, saved answers and letter are taken out first, and your self-ID and work-permit choices aren't kept. You see it all before you send. The copy is tied to your account and kept until the owner deletes it.",
+  },
   writeForJob: {
     title: "Write for this job",
     what: "A cover letter or résumé written for this one job.",

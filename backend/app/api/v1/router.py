@@ -23,6 +23,7 @@ from app.api.v1 import (
     looking_for,
     notify,
     onboarding,
+    recordings,
     resume_builder,
     resume_pieces,
     saved_jobs,
@@ -75,6 +76,12 @@ api_router.include_router(
     admin_bugs.router, prefix="/admin/bugs", tags=["Bugs & ideas"]
 )
 api_router.include_router(bugs.router, prefix="/bugs", tags=["Bugs & ideas"])
+api_router.include_router(
+    recordings.router, prefix="/recordings", tags=["Saved test pages"]
+)
+api_router.include_router(
+    recordings.admin_router, prefix="/admin/recordings", tags=["Saved test pages"]
+)
 api_router.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 api_router.include_router(email.router, prefix="/email", tags=["Email"])
 api_router.include_router(attention.router, prefix="/attention", tags=["Attention"])

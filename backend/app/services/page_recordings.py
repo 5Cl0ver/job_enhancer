@@ -1,0 +1,168 @@
+"""Saved test pages (spec 053): Job Catcher's "Save this page for testing".
+
+A recording arrives gzip-compressed, already scrubbed in the browser (every
+value from the sender's profile, answers and résumé replaced by a
+placeholder). Here it is checked before it is kept: it must unpack to at most
+``RAW_MAX_BYTES`` (never unpacked whole first: a small upload that would
+unpack into gigabytes is refused part-way), be a Job Catcher recording, and
+its page address is kept as site and path only. The bytes are stored as they
+came; only the owner reads them back.
+
+Nothing here logs a recording's content: only its size and site.
+"""
+
+import json
+import logging
+import uuid
+import zlib
+from datetime import UTC, datetime
+from typing import Any
+from urllib.parse import urlsplit
+
+from sqlalchemy import delete, func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import undefer
+
+from app.models.page_recording import PageRecording
+
+logger = logging.getLogger(__name__)
+
+KIND = "job_catcher_recording"
+MAX_BYTES = 3_000_000  # compressed, as sent
+RAW_MAX_BYTES = 25_000_000  # unpacked
+PER_USER_MAX = 50  # kept at once from one person; the owner deletes to make room
+
+
+class BadRecording(ValueError):
+    """Not a Job Catcher recording, or not one that unpacks."""
+
+
+class TooBig(ValueError):
+    """Over the size limits."""
+
+
+class TooMany(ValueError):
+    """The sender has the most recordings kept at once."""
+
+
+def place_of(url: Any) -> str:
+    """A page address as its site and path: no query, no fragment."""
+    try:
+        u = urlsplit(str(url or ""))
+    except ValueError:
+        return ""
+    if u.scheme not in ("http", "https") or not u.hostname:
+        return ""
+    host = u.hostname.removeprefix("www.")
+    return f"{host}{u.path}"[:300]
+
+
+def unpack(data: bytes) -> dict[str, Any]:
+    """The recording inside the gzip bytes, checked. Raises ``TooBig`` or
+    ``BadRecording``."""
+    if len(data) > MAX_BYTES:
+        raise TooBig("A saved page must be under 3 MB.")
+    if data[:2] != b"\x1f\x8b":
+        raise BadRecording("Send the saved page gzip-compressed.")
+    unzip = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    try:
+        raw = unzip.decompress(data, RAW_MAX_BYTES + 1)
+    except zlib.error as exc:
+        raise BadRecording("The saved page couldn't be unpacked.") from exc
+    if len(raw) > RAW_MAX_BYTES or unzip.unconsumed_tail:
+        raise TooBig("That page is too big to save.")
+    try:
+        body = json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise BadRecording("The saved page isn't readable.") from exc
+    if not isinstance(body, dict) or body.get("kind") != KIND:
+        raise BadRecording("That isn't a Job Catcher saved page.")
+    frames = body.get("frames")
+    if not isinstance(frames, list) or not frames:
+        raise BadRecording("The saved page has no page in it.")
+    if not all(isinstance(f, dict) and isinstance(f.get("html"), str) for f in frames):
+        raise BadRecording("The saved page has no page in it.")
+    body["_raw_size"] = len(raw)
+    return body
+
+
+def _int(v: Any) -> int:
+    return v if isinstance(v, int) and 0 <= v < 1_000_000 else 0
+
+
+async def add(db: AsyncSession, user_id: uuid.UUID, data: bytes) -> PageRecording:
+    """Keep one recording from ``user_id``."""
+    body = unpack(data)
+    kept = await db.scalar(
+        select(func.count())
+        .select_from(PageRecording)
+        .where(PageRecording.user_id == user_id)
+    )
+    if (kept or 0) >= PER_USER_MAX:
+        raise TooMany("You've saved a lot of pages. Thanks! That's enough for now.")
+    frames = body["frames"]
+    rec = PageRecording(
+        user_id=user_id,
+        place=place_of(body.get("url")),
+        job_catcher=str(body.get("version") or "")[:80],
+        frames=len(frames),
+        boxes=sum(len(f.get("boxes") or []) for f in frames),
+        replaced=_int(body.get("replaced")),
+        size=len(data),
+        raw_size=body["_raw_size"],
+        data=data,
+    )
+    db.add(rec)
+    await db.flush()
+    logger.info("Saved test page kept: %s, %d bytes", rec.place.split("/")[0], rec.size)
+    return rec
+
+
+def _row(r: PageRecording) -> dict[str, Any]:
+    return {
+        "id": str(r.id),
+        "place": r.place,
+        "job_catcher": r.job_catcher,
+        "frames": r.frames,
+        "boxes": r.boxes,
+        "replaced": r.replaced,
+        "size": r.size,
+        "raw_size": r.raw_size,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "file_name": file_name(r),
+    }
+
+
+def file_name(r: PageRecording) -> str:
+    """``<site>-<yyyymmdd>-<id8>.json.gz``: safe on every system."""
+    site = (r.place.split("/")[0] or "page").replace(":", "-")
+    site = "".join(c for c in site if c.isalnum() or c in ".-")[:60] or "page"
+    when = (r.created_at or datetime.now(UTC)).strftime("%Y%m%d")
+    return f"{site}-{when}-{str(r.id)[:8]}.json.gz"
+
+
+async def listing(db: AsyncSession, limit: int = 100) -> dict[str, Any]:
+    rows = (
+        await db.scalars(
+            select(PageRecording).order_by(PageRecording.created_at.desc()).limit(limit)
+        )
+    ).all()
+    total = await db.scalar(select(func.count()).select_from(PageRecording))
+    return {"items": [_row(r) for r in rows], "total": total or 0}
+
+
+async def file(db: AsyncSession, rec_id: uuid.UUID) -> tuple[str, bytes]:
+    rec = await db.scalar(
+        select(PageRecording)
+        .where(PageRecording.id == rec_id)
+        .options(undefer(PageRecording.data))
+    )
+    if rec is None:
+        raise LookupError("That saved page is gone.")
+    return file_name(rec), rec.data
+
+
+async def remove(db: AsyncSession, rec_id: uuid.UUID) -> None:
+    gone = await db.execute(delete(PageRecording).where(PageRecording.id == rec_id))
+    if not gone.rowcount:
+        raise LookupError("That saved page is gone.")

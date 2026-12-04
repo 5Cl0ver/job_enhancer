@@ -9,3 +9,6 @@ playwright-report/
 # The lab's React forms are built by the browser tests (e2e/support/lab-server.js).
 test/lab/react-form/app.js
 test/lab/dayforce-form/app.js
+# Real pages saved by people's "Save this page for testing" (spec 053): private,
+# downloaded by the owner from Admin > Saved test pages. NEVER commit them.
+test/real-private/
