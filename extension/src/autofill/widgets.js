@@ -211,6 +211,21 @@ export function placeMatcher(value) {
   };
 }
 
+/**
+ * Does a dropdown's choice name the user's place (053)? A wording with a
+ * region ("Maplewood, OR") must agree in every part (placeMatcher); a bare
+ * town name only when the choice is just that name — "Maplewood, Maine" is
+ * never Maplewood, OR.
+ */
+export function placeFits(candidates) {
+  const tests = candidates
+    .map((c) => String(c ?? "").trim())
+    .filter(Boolean)
+    .map((c) => (c.includes(",") ? placeMatcher(c) : (text) => norm(text) === norm(c)))
+    .filter(Boolean);
+  return (label) => tests.some((t) => t(label));
+}
+
 async function writeTypeahead(field, [value]) {
   const el = field.el;
   const box = suggestBoxOf(el);
@@ -416,6 +431,32 @@ export function skillWordings(skill) {
   const m = /^(.*\s)([\w.+#]+)\s*\/\s*([\w.+#]+)$/.exec(s);
   const parts = m && m[1].trim() ? [`${m[1]}${m[2]}`, `${m[1]}${m[3]}`] : [];
   return { names, parts };
+}
+
+/**
+ * The skill names to look up one at a time in a skills search (053): a
+ * résumé's skills row ("Project & program delivery, Cross-functional
+ * roadmaps…") is split at its commas, semicolons, bars and bullets into
+ * names; a phrase that is no skill's name (more than three words, two things
+ * joined by "&" / "and", over 30 letters) is never typed — Workday's search
+ * finds nothing for it and the list was left open. "CI/CD", "C++", ".NET"
+ * stay whole; each name once, in the résumé's order.
+ */
+export function skillTerms(items, max = 60) {
+  const out = [];
+  const seen = new Set();
+  for (const item of items || []) {
+    for (const raw of String(item ?? "").split(/[,;|•·\n]+|\s+[-–—]\s+/)) {
+      const t = raw.replace(/(\.{2,}|…|\betc\.?)\s*$/i, "").replace(/^[\s*•·–—-]+/, "").trim();
+      if (!t || t.length > 30 || t.split(/\s+/).length > 3 || /\s(&|and|or)\s/i.test(t)) continue;
+      const k = squash(t);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      out.push(t);
+      if (out.length >= max) return out;
+    }
+  }
+  return out;
 }
 
 /** One skill: "added", "already" (a chip already), or "" (not offered). */
@@ -796,7 +837,11 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   const el = field.el;
   const doc = el.ownerDocument;
   const typed = el.tagName === "INPUT";
-  const pick = field.pick || ((o) => firstMatch(candidates, o));
+  // Where the user lives (053): only a choice that IS their place, its state
+  // too — never "Harborview, Maryland" for Harborview, OR (Greenhouse's
+  // "Location (City)" offered just that one).
+  const place = field.place && !field.pick ? placeFits(candidates) : null;
+  const pick = field.pick || (place ? (o) => o.findIndex((x) => place(x.label)) : (o) => firstMatch(candidates, o));
   // Already showing the answer: leave it closed.
   const current = readField(field);
   if (current && (field.pick ? field.pick([{ label: current }]) === 0 : candidates.some((c) => matchOption(String(c), [{ label: current }], { strict: true }) === 0))) {
@@ -811,19 +856,20 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   // A box you search in shows only a few of its options at first: only an
   // exact match counts there ("+1" is never the first "+1" in view, spec 041).
   const search = typed && !field.pick && !el.readOnly;
-  let i = search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
+  let i = place ? pick(opts) : search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
   // 2) A typeahead: type each candidate until a matching option shows.
   if (i < 0 && search) {
     for (const c of candidates.slice(0, 3)) {
       setNativeValue(el, String(c), { blur: false });
       opts = await waitForOptions(field, wait, before);
-      i = firstMatch([c, ...candidates], opts);
+      i = place ? pick(opts) : firstMatch([c, ...candidates], opts);
       if (i >= 0) break;
     }
     // Nothing found by typing: the whole list again, for a looser match
     // ("Job Boards > LinkedIn" is the list's "LinkedIn") — never a bare
-    // dialing code, which the first rows drawn may share ("AS +1").
-    if (i < 0) {
+    // dialing code, which the first rows drawn may share ("AS +1"), and
+    // never for a place (another town of the same name).
+    if (i < 0 && !place) {
       setNativeValue(el, "", { blur: false });
       opts = await waitForOptions(field, 600, before);
       i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
@@ -834,6 +880,8 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   if (i < 0) {
     // The choices it showed: a "no choice matches" can name them (0.55.1).
     if (opts.length && !search) field.options = opts.map((o) => ({ el: o.el, label: o.label }));
+    // The place typed to search for it is no choice: never left in the box.
+    if (place && typed && el.value) setNativeValue(el, "", { blur: false });
     await closeCombo(field, before);
     return { ok: false, reason: "no_option" };
   }
@@ -1308,7 +1356,10 @@ export function readField(field) {
       // text (it can hold the label or other fields).
       const box = comboBox(el);
       const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"], .ant-select-selection-item, .rc-select-selection-item');
-      const shown = chosen ? textOf(chosen) : "";
+      // A list you may pick several in (Greenhouse's "Race/Ethnicity, check
+      // all that apply", 053): each choice is a chip of its own.
+      const many = !chosen && box !== el ? [...box.querySelectorAll('[class*="multi-value__label"]')].map(textOf).filter(Boolean) : [];
+      const shown = chosen ? textOf(chosen) : many.join(", ");
       return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || "";
     }
     default:

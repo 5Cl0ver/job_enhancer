@@ -140,7 +140,7 @@ const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "wil
 // Keys filled once per page (repeated education blocks: only the first).
 // Where the user lives (0.55.1): the profile wins over what a site read from
 // an old résumé, and a typeahead's suggestion is picked.
-const PLACE_KEYS = new Set(["location", "city"]);
+const PLACE_KEYS = new Set(["location", "location_country", "city"]);
 // Required lists whose choices are read by opening them, per fill (0.55.1).
 const MAX_PEEKS = 4;
 const ONCE_KEYS = new Set(["school", "degree", "field_of_study", "graduation_year", "current_company", "current_title", "resume_file", "cover_letter_file", "cover_letter", "resume_text"]);
@@ -249,6 +249,11 @@ const QUIET_NO_DATA = new Set(["middle_name", "name_prefix", "name_suffix", "add
 const NEVER_LISTED = new Set(["work_phone"]);
 // How long the page gets to show or empty boxes after a fill (spec 041).
 const PASS_MS = 350;
+// A choice just made may show its follow-up question a little later than
+// that (Workday asks its server first, 053: "Identify your current status"
+// after the relocation answer): looked for a while longer, at most this long.
+export const REVEAL_WAITS = { ms: 900, stepMs: 150 };
+const REVEALS = new Set(["select", "combobox", "radio", "buttons", "checkbox", "checkbox_list"]);
 
 /**
  * A box to type the email in (`key`: "email" or "email_confirm", spec 041):
@@ -770,6 +775,9 @@ export function createSession(deps) {
         if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) leftovers.push(field);
         // An optional box with nothing to put in it (Middle Name, a third
         // address line, a past job's supervisor or a school's GPA): left empty.
+        // A phone extension nobody requires (Workday's optional "Phone
+        // Extension", 053): the profile has none, so it stays empty quietly.
+        if (isPhoneExtension(field) && !field.hints?.required) return;
         if (marksRequired && !field.hints?.required && (QUIET_OPTIONAL.has(d.skip) || (d.skip === "no_data" && QUIET_NO_DATA.has(d.key)) || (section && d.skip === "unknown"))) return;
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
@@ -825,17 +833,29 @@ export function createSession(deps) {
     // at most, in the page's order — only while it's still this step (the
     // next one, drawn in place, gets its own fill).
     const sameStep = () => list.filter((f) => f.el.isConnected).length >= list.length * 0.8;
+    // Did this fill just choose something that may show a follow-up question?
+    const choseIn = (boxes) => boxes.some((f) => REVEALS.has(f.kind) && filled.get(f.id)?.fill === fillNo);
+    let chose = choseIn(list);
     for (let pass = 0; pass < 6; pass++) {
       await sleep(PASS_MS);
       if (!sameStep()) break;
-      const all = scan();
-      const fresh = all.filter((f) => !seen.has(f.id));
-      if (!fresh.length) break;
+      let all = scan();
+      let fresh = all.filter((f) => !seen.has(f.id));
+      // Nothing new yet after a choice: a little longer (bounded) before giving up.
+      const end = chose ? Date.now() + REVEAL_WAITS.ms : 0;
+      while (!fresh.length && Date.now() < end) {
+        await sleep(REVEAL_WAITS.stepMs);
+        if (!sameStep()) break;
+        all = scan();
+        fresh = all.filter((f) => !seen.has(f.id));
+      }
+      if (!fresh.length || !sameStep()) break;
       place(all);
       for (const field of fresh) {
         seen.add(field.id);
         await fillBox(field);
       }
+      chose = choseIn(fresh);
     }
     if (sameStep()) await putBack();
     if (sameStep()) await readNeedChoices();

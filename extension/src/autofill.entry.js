@@ -89,12 +89,37 @@ function showing(el) {
 const BLOCKING = 'dialog[open], [aria-modal="true"], mat-dialog-container, sdf-dialog, sdf-modal, sdf-focus-pane[data-sdf-modal]';
 const ANY_BOX = "input:not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, [role=combobox]";
 
+// The application pop-up a press filled (LinkedIn Easy Apply: one pop-up,
+// its steps drawn in it one after another, 053). Its next steps are the same
+// application: they count as one, and keep filling fills them as they come.
+// Known by the element itself, or — drawn again — by its own heading.
+let keptPopup = null;
+
+/** What a pop-up calls itself: its labelling heading, else its first heading. */
+function popupName(el) {
+  const by = el.getAttribute("aria-labelledby");
+  const h = (by && document.getElementById(by.split(/\s+/)[0])) || el.querySelector("h1, h2, h3");
+  return (h?.textContent || el.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+}
+
+function keepPopup(el) {
+  keptPopup = el ? { el, name: popupName(el) } : null;
+}
+
+function samePopup(el) {
+  if (!keptPopup || !el) return false;
+  if (el === keptPopup.el) return true;
+  return !keptPopup.el.isConnected && !!keptPopup.name && popupName(el) === keptPopup.name;
+}
+
 function openModal() {
   const shown = [...document.querySelectorAll(MODALS)].filter((el) => {
     if (!showing(el)) return false;
     // A blocking pop-up (it hides the page) with any box at all; any other
     // dialog only with two boxes to type in (not a cookie banner's switches).
-    if (el.matches(BLOCKING)) return [...el.querySelectorAll(ANY_BOX)].some((c) => c.getClientRects().length);
+    // (The pop-up a press filled counts the same way: its later steps may
+    // ask only Yes/No questions — LinkedIn Easy Apply, 053.)
+    if (el.matches(BLOCKING) || samePopup(el)) return [...el.querySelectorAll(ANY_BOX)].some((c) => c.getClientRects().length);
     return [...el.querySelectorAll(TEXTISH)].filter(showing).length >= 2;
   });
   // The innermost, last-opened one (a pop-up inside a page-wide wrapper).
@@ -290,7 +315,10 @@ function presenceNow() {
   if (sig === lastSig && (n > 0 || now - lastCheck < 10_000)) return lastPresence;
   lastSig = sig;
   lastCheck = now;
-  lastPresence = { ...session.presence(taughtHere), inModal: !!openModal() };
+  const modal = openModal();
+  const p = session.presence(taughtHere);
+  // A later step of the application pop-up a press filled is that application.
+  lastPresence = { ...p, ...(samePopup(modal) ? { form: true, app: true } : {}), inModal: !!modal };
   return lastPresence;
 }
 
@@ -530,6 +558,8 @@ async function fill(auto, nonce = null) {
   // of skills): each step says what it's on, and the line is kept alive.
   await stillFilling(() => fillSections(document, copy, { session, auto, userEdited: isUsers, progress }));
 
+  // A press inside an application pop-up ties its next steps to it (053).
+  if (!auto) keepPopup(openModal());
   // Super autofill: a press starts filling every next step of this application.
   // (Each press ties it to the application on screen now, spec 044.)
   if (!auto && (await superAutofill())) {

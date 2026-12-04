@@ -26,7 +26,7 @@ const NAME_HINT = /employer|\bjob_?\d|work_?hist|prev(ious)?_?(job|employer)|wor
 export const PERSONAL = new Set([
   "first_name", "last_name", "full_name", "preferred_name", "middle_name", "email", "email_confirm",
   "phone", "phone_type", "phone_country", "contact_method", "address_line1", "address_line2", "address_line3", "city", "state", "postal_code",
-  "country", "location", "linkedin_url", "github_url", "portfolio_url",
+  "country", "location", "location_country", "linkedin_url", "github_url", "portfolio_url",
 ]);
 
 /** What a heading alone suggests: "job", "education", "reference" or "". */
