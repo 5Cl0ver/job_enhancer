@@ -202,8 +202,19 @@ def _dates(line: str) -> dict | None:
 # A page break's own lines (spec 044, an owner report): "Northwind Labs
 # (continued)" over the rest of a job, and a footer like "Alex Rivera · page 1
 # of 2" — never a job of their own, never part of a description.
+#
+# Spec 053 (the same report again, from a real two-page PDF): pdfplumber runs
+# a bold company into its italic "(continued)" ("Northwind Labs(continued)"),
+# writes a footer's page number with or without spaces ("page1of2"), and a
+# page's header can repeat the job's dates ("Northwind Labs (continued)
+# Mar 2022 – Present"): the same job going on, never a new one.
+_CONTINUED = re.compile(
+    r"\(\s*cont(?:inued|'d|\.)?\s*\)|[-–—,:|]\s*continued\s*$", re.IGNORECASE
+)
 _PAGE_BREAK = re.compile(
-    r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$|\bpage\s+\d+\s*(?:of|/)\s*\d+\b|^\s*\d+\s*(?:of|/)\s*\d+\s*$|^\s*-?\s*\d{1,2}\s*-?\s*$",
+    r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$|[-–—,:|]\s*continued\s*$|"
+    r"\bpage\s*\d{1,2}\s*(?:of|/)\s*\d{1,2}\b|^\s*\d+\s*(?:of|/)\s*\d+\s*$|"
+    r"^\s*-?\s*\d{1,2}\s*-?\s*$",
     re.IGNORECASE,
 )
 
@@ -211,6 +222,17 @@ _PAGE_BREAK = re.compile(
 def _page_break(line: str) -> bool:
     """Is this line only a page break's header or footer?"""
     return bool(_PAGE_BREAK.search(line))
+
+
+def _goes_on(job: dict, line: str) -> bool:
+    """Does a "(continued)" line name the job before it (its company, else its
+    title)? Then it's that job going on after a page break."""
+    text = " ".join(_CONTINUED.sub(" ", line).lower().split())
+    for name in (job.get("company") or "", job.get("title") or ""):
+        name = " ".join(name.lower().split())
+        if name and name in text:
+            return True
+    return False
 
 
 def _sections(text: str) -> dict[str, list[str]]:
@@ -561,6 +583,13 @@ def _work(lines: list[str]) -> list[dict]:
                 jobs[-1]["lines"].append((_BULLET.sub("", line), True))
             pending.clear()
             continue
+        if _CONTINUED.search(line):
+            # A page's header repeating the job's line: the job before goes on.
+            if jobs and _goes_on(jobs[-1], line):
+                continue
+            line = " ".join(_CONTINUED.sub(" ", line).split())
+            if not line:
+                continue
         dates = _dates(line)
         if dates:
             a, b = dates["span"]
@@ -768,6 +797,16 @@ def is_lone_mark(line: str) -> bool:
 def is_page_break(line: str) -> bool:
     """A page break's header or footer, never part of the résumé."""
     return _page_break(line)
+
+
+_PAGE_WORDS = re.compile(r"\bpage\s*\d{1,2}\s*(?:of|/)\s*\d{1,2}\b", re.IGNORECASE)
+
+
+def has_page_break_words(text: str) -> bool:
+    """Does a short text carry a page break's words ("Northwind Labs
+    (continued)", "Alex Rivera · page 1 of 2")? Never a plain number."""
+    text = text[:MAX_LINE]
+    return bool(_CONTINUED.search(text) or _PAGE_WORDS.search(text))
 
 
 def looks_like_name(line: str) -> bool:

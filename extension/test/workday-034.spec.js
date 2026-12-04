@@ -289,7 +289,9 @@ describe("US5: Workday jobs are seen and tracked", () => {
     const onSubmit = vi.fn();
     watchForSubmit({ doc, loc: new URL("https://shop.example.test/search"), isCurrent: () => true, onSubmit });
     doc.querySelector("form").dispatchEvent(new doc.defaultView.Event("submit", { bubbles: true, cancelable: true }));
-    expect(onSubmit.mock.calls[0]?.[0]?.create).toBeUndefined();
+    // Spec 053: another site's form never marks anything at its submit; the
+    // site's own confirmation after it does (submitWatch.js).
+    expect(onSubmit).not.toHaveBeenCalled();
   });
 });
 

@@ -120,36 +120,38 @@ export function isWorkdayFinalSubmit(button, doc, loc) {
 }
 
 /**
- * Call `onSubmit(job)` once when the application is submitted: a form submit
- * (Greenhouse, Lever…), or on Workday only its own final Submit button (a
- * single-page app whose sign-in and search forms submit too). On Workday the
- * job carries `create`: what to save it as when it isn't saved yet.
+ * Call `onSubmit(job)` once when the application is submitted: on Workday
+ * only, at its own final Submit button (a single-page app whose sign-in and
+ * search forms submit too). The job carries `create`: what to save it as
+ * when it isn't saved yet.
+ *
+ * Every other site (spec 053) is tracked by the site's own confirmation
+ * after the user's Submit (submitWatch.js), never at the press itself: a
+ * form's submit on Greenhouse marked the job before the site said a word —
+ * an error too — and, when no saved job matched, used up the confirmation
+ * that would have offered Mark applied.
  */
 export function watchForSubmit({ doc = document, loc = location, isCurrent, onSubmit }) {
   const ats = detectAts(loc.href);
+  if (ats !== "workday") return;
   let sent = false;
   const fire = () => {
     if (sent || !isCurrent()) return;
     const job = jobInfo(doc, ats, loc);
     if (!job.title) return;
     sent = true;
-    // Only on Workday (spec 034): the job is surely the page's own, read
-    // from its address. Never on any other site's form.
-    if (ats === "workday" && job.url && job.company) {
+    // The job is surely the page's own, read from its address (spec 034).
+    if (job.url && job.company) {
       job.create = { url: job.url, title: job.title, company: job.company, location: job.location || "Not specified" };
     }
     onSubmit(job);
   };
-  if (ats === "workday") {
-    doc.addEventListener(
-      "click",
-      (e) => {
-        const b = e.target?.closest?.('button, [role="button"], input[type="submit"]');
-        if (isWorkdayFinalSubmit(b, doc, loc)) fire();
-      },
-      true,
-    );
-    return;
-  }
-  doc.addEventListener("submit", fire, true);
+  doc.addEventListener(
+    "click",
+    (e) => {
+      const b = e.target?.closest?.('button, [role="button"], input[type="submit"]');
+      if (isWorkdayFinalSubmit(b, doc, loc)) fire();
+    },
+    true,
+  );
 }

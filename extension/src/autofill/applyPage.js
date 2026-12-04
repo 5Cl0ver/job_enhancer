@@ -194,8 +194,13 @@ export function scrollerOf(doc, win) {
 // Tight on purpose: never "thank you for your interest" (on many forms before
 // anything is sent), never a bare "application … sent" (a "Submit application"
 // button next to other words).
+// Spec 053, from real pages: Jobvite's "Application Sent!" (its applyConfirmation
+// page) and LinkedIn's "Application sent" — the two words together only —
+// and Jobvite's "You've already applied!" (its duplicateApplication page,
+// after a Submit the site took as a second one: applied all the same).
+// Never a "Submit application" button's words before a "Sent: 1" counter.
 const CONFIRM =
-  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission)|submitting your application)|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|you(?:['’]ve| have) (?:successfully )?applied/i;
+  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission)|submitting your application)|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|(?<!\b(?:submit|send) )\bapplication sent\b(?!\s*:)|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|you(?:['’]ve| have) (?:successfully |already )?applied/i;
 
 /** The confirmation's own words in a text, or "". */
 export function confirmationIn(text) {

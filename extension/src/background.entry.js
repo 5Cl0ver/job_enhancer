@@ -605,6 +605,19 @@ function storeFillSession(tabId, frameId, session) {
   return fillWrites;
 }
 
+/** A frame moved to another step in place (spec 053): its last step's review goes. */
+function dropFrameSession(tabId, frameId) {
+  fillWrites = fillWrites.catch(() => {}).then(async () => {
+    const key = fillKey(tabId);
+    const { [key]: held } = await chrome.storage.session.get(key);
+    if (!held?.frames?.[frameId]) return;
+    delete held.frames[frameId];
+    await chrome.storage.session.set({ [key]: held });
+    chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
+  });
+  return fillWrites;
+}
+
 // Does each tab have a form, and what is Autofill doing there (spec 016).
 const presence = createFillPresence({
   notify: (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {}),
@@ -1442,9 +1455,29 @@ async function markApplied(job, tab = null) {
     // same posting — no guessing by name. Anywhere else (a search box on a
     // saved job's page) never: the old exact title + company match only.
     if (!id && detectAts(tab.url || "")) id = (await linkedJob(tab).catch(() => null))?.id || null;
+  }
+  const out = await postMarkApplied(token, job, id).catch(() => ({ matched: false }));
+  if (tab?.id != null && !out.matched) {
+    // Nothing was marked (spec 053): the site's own confirmation after it
+    // still counts, and the job an Apply suggested here is still the one.
+    markedOnTab.delete(tab.id);
+    recentSubmits.delete(`${tab.id}|${job.create?.url || job.title}`);
+  }
+  if (out.matched && tab?.id != null) {
     // The application was sent: the job an Apply suggested here is done (spec 040).
     tabJobs.submitted(tab.id).catch(() => {});
+    // Its saved name when it's a saved job (the page's own can differ).
+    const title = (id && (await savedJobById(id))?.title) || job.title || "";
+    await chrome.storage.session.set({ [trackedKey(tab.id)]: { created: !!out.created, title, at: Date.now() } });
+    await chrome.storage.session.remove([submitKey(tab.id), submitStateKey(tab.id)]).catch(() => {});
+    await listSaved(null).catch(() => {});
+    chrome.runtime.sendMessage({ type: "jobSaved" }).catch(() => {});
+    chrome.runtime.sendMessage({ type: "sessionChanged", tabId: tab.id }).catch(() => {});
   }
+  return out;
+}
+
+async function postMarkApplied(token, job, id) {
   const res = await fetch(`${cfg.API_BASE}/v1/saved-jobs/mark-applied`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -1458,17 +1491,7 @@ async function markApplied(job, tab = null) {
     }),
   });
   if (!res.ok) return { matched: false };
-  const out = await res.json();
-  if (out.matched && tab?.id != null) {
-    // Its saved name when it's a saved job (the page's own can differ).
-    const title = (id && (await savedJobById(id))?.title) || job.title || "";
-    await chrome.storage.session.set({ [trackedKey(tab.id)]: { created: !!out.created, title, at: Date.now() } });
-    await chrome.storage.session.remove([submitKey(tab.id), submitStateKey(tab.id)]).catch(() => {});
-    await listSaved(null).catch(() => {});
-    chrome.runtime.sendMessage({ type: "jobSaved" }).catch(() => {});
-    chrome.runtime.sendMessage({ type: "sessionChanged", tabId: tab.id }).catch(() => {});
-  }
-  return out;
+  return res.json();
 }
 
 // Applied tracking on any site (spec 052). The user's own final Submit press
@@ -1501,7 +1524,10 @@ function regDomain(url) {
 function fromPageFrame(sender) {
   if (sender?.tab?.id == null) return false;
   if (sender.frameId === 0 || sender.frameId == null) return true;
-  return regDomain(sender.url || "") === regDomain(sender.tab.url || "") || !!applicantHost(sender.url || "");
+  // A frame the page wrote itself (about:blank, about:srcdoc) has no address
+  // of its own: its origin is the page's (spec 053, LinkedIn's Easy Apply).
+  const where = /^https?:/i.test(sender.url || "") ? sender.url : sender.origin || "";
+  return regDomain(where) === regDomain(sender.tab.url || "") || !!applicantHost(where);
 }
 
 /**
@@ -1583,7 +1609,10 @@ async function appliedConfirmed(tab, { words, sure, after }) {
   let id = rec.via === "page" ? rec.jobId : null;
   if (!id && rec.via === "suggested" && rec.jobId) {
     const offered = await savedJobById(rec.jobId);
-    if (offered && namesJob(`${words} ${tab.title || ""}`, offered.title)) id = offered.id;
+    // Its title, or its company (spec 053: Greenhouse's "Thank you for
+    // applying to <Company>!"): the job the Apply press here was for.
+    const said = `${words} ${tab.title || ""}`;
+    if (offered && (namesJob(said, offered.title) || namesJob(said, offered.company))) id = offered.id;
   }
   if (!id || !sure || !rec.application) {
     await setSubmitState(tab.id, { kind: "sent", words: String(words || "").slice(0, 200) });
@@ -1975,7 +2004,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "getAutofillCopy") {
         // The résumé for this application (spec 020): chosen for this job or
         // page, else the linked job's own — worked out here, so a press with
-        // the panel closed (toolbar, Alt+Shift+J) uses it too.
+        // the panel closed (toolbar, Alt+Shift+K) uses it too.
         const tab = sender.tab;
         // On a page of an Apply with Claude run, that run's résumé (spec 026):
         // the one made for the job or picked for it, never a guess.
@@ -2293,6 +2322,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
       } else if (msg.type === "fillStatus") {
         if (sender.tab?.id != null) await presence.frameStatus(sender.tab.id, msg.status);
+        sendResponse({ ok: true });
+      } else if (msg.type === "stepChanged") {
+        // The page moved to another step in place (spec 053): the panel shows
+        // only what's on it now.
+        if (sender.tab?.id != null) {
+          await dropFrameSession(sender.tab.id, sender.frameId ?? 0);
+          await presence.stepChanged(sender.tab.id);
+        }
         sendResponse({ ok: true });
       } else if (msg.type === "pressAutofill") {
         // The panel's Autofill button (or the page, for a tab id it knows).

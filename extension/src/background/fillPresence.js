@@ -135,6 +135,21 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
     return setStatus(tabId, status);
   }
 
+  /**
+   * A frame's page moved to another step in place (spec 053): the last
+   * step's line ("Done", a problem, a fill that stopped with its step) is
+   * gone with it. A frame says so only while it isn't filling, so a fill of
+   * the new step reports after this. A press under way says its own result.
+   */
+  function stepChanged(tabId) {
+    if (pressing.has(tabId)) return Promise.resolve();
+    return queue(async () => {
+      await chrome.storage.session.remove(statusKey(tabId)).catch(() => {});
+      await badge(tabId);
+      notify(tabId);
+    });
+  }
+
   /** The tab moved to another page: what we knew is gone; ask the new page. */
   function clear(tabId) {
     return queue(async () => {
@@ -289,6 +304,13 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
     const waiting = replies.some((x) => x && (x.signedIn === false || x.unreachable || x.slow));
     const blind = !retry && !waiting && (ok.length ? seen === 0 && !filled : replies.every((x) => !x || !x.ok));
     if (blind) return { blind: true };
+    // The page moved to its next step mid-fill (spec 053): no "Done" for a
+    // step that wasn't filled; the line goes back to what the new step is.
+    if (ok.some((x) => x.stepMoved)) {
+      await queue(() => chrome.storage.session.remove(statusKey(tabId)).catch(() => {}));
+      notify(tabId);
+      return { result: { ok: true, filled, need, seen, already, stepMoved: true } };
+    }
     if (ok.length) {
       await setStatus(tabId, { phase: "done", filled, need, seen, already });
       flash(tabId, String(filled), filled || already ? BADGE.done : BADGE.problem);
@@ -303,5 +325,5 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
   /** Is a press filling this tab right now (spec 037: no photos mid-fill)? */
   const pressingNow = (tabId) => pressing.has(tabId);
 
-  return { get, storePresence, frameStatus, clear, probe, press, readAgain, report, badge, pressingNow };
+  return { get, storePresence, frameStatus, stepChanged, clear, probe, press, readAgain, report, badge, pressingNow };
 }

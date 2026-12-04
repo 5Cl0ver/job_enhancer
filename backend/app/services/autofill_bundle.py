@@ -24,6 +24,14 @@ from app.models.resume import Resume
 from app.models.taught_field import TaughtField
 from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
+from app.services.resume_reader import has_page_break_words
+
+
+def _junk(answer: object) -> bool:
+    """A remembered answer that's a résumé's page-break line ("Northwind
+    Labs (continued)", "page 1 of 2"): saved before Job Catcher knew better,
+    never filled again (spec 053). It stays in Autofill memory to delete."""
+    return isinstance(answer, str) and has_page_break_words(answer)
 
 
 async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> str:
@@ -115,6 +123,7 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 "answer": a.answer,
             }
             for a in answers
+            if not _junk(a.answer)
         ],
         # Boxes the user pointed at and taught (spec 017), per site.
         "taught": [
@@ -129,6 +138,7 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 "updated_at": t.updated_at.isoformat() if t.updated_at else None,
             }
             for t in taught
+            if not _junk(t.answer)
         ],
         # Job Catcher already turned this account's one-site answers into
         # answers for every site (spec 020): never again.

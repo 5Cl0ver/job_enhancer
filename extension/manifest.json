@@ -111,7 +111,7 @@
   "commands": {
     "autofill": {
       "suggested_key": {
-        "default": "Alt+Shift+J"
+        "default": "Alt+Shift+K"
       },
       "description": "Autofill this page"
     }

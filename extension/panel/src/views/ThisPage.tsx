@@ -17,9 +17,14 @@ import { Trouble } from "@/views/Trouble";
 import { Point, startPointing } from "@/views/Point";
 
 export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, ownLetter?: boolean) => void }) {
-  const { tab, fill } = usePanel();
+  const { tab, fill, saved } = usePanel();
   const ctx = tab.ctx;
   const { match, hidden, notThisJob, linkAgain, savedHere } = usePageJob();
+  // Whether this page is a saved job is known only once My Jobs has loaded
+  // (spec 053): until then nothing that depends on it shows above Autofill,
+  // so a block appearing then going ("Not saved yet?") never moves the
+  // button from under the cursor onto "Look again".
+  const known = saved.loaded || !!saved.error;
   // Buttons keep their place (spec 044): once the fill card shows on a page,
   // where it sits and whether Save is folded stay put. A press, or the lists
   // changing under it, never moves Autofill from under the cursor.
@@ -52,9 +57,9 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   }
   return (
     <div className="flex flex-col gap-3">
-      {!match && <Suggested />}
+      {known && !match && <Suggested />}
       {fill.pick && <Point pick={fill.pick} />}
-      {workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
+      {known && workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
       {place.top && apply}
       {workdayJob && workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply onSaved={savedHere} />}
       {/* Linked to a saved job and no form to fill: say which, with its links. */}

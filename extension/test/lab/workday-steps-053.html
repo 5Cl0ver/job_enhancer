@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Tidewell Labs Careers</title>
+    <style>
+      body { font-family: sans-serif; margin: 24px; }
+      label { display: block; margin-top: 8px; }
+    </style>
+  </head>
+  <body>
+    <!-- Spec 053: a one-address application whose steps are drawn in place,
+         like Workday's. Invented company and text. The progress bar is
+         Workday's own markup as public open-source Workday autofill tools
+         read it: an ol marked progressBar whose current step is the li
+         marked progressBarActiveStep (current step 2 of 4 My Information);
+         the others are progressBarCompletedStep and
+         progressBarInactiveStep. Sources: github.com/andrewmillercode/
+         Autofill-Jobs (src/public/contentScripts/workday.js,
+         getCurStageWorkday), github.com/Abhinav-Reddy-k/workday-copilot
+         (utils/progressUtils.ts, getProgressBarStep),
+         github.com/knietoagomez-blip/autoapply (mocks/workday_progress.html).
+         The step's "Address Line 1" already holds an address the site put
+         in, not the profile's: Job Catcher lists it under "Check these".
+         Save and Continue draws My Experience at the SAME address. -->
+    <ol data-automation-id="progressBar">
+      <li data-automation-id="progressBarCompletedStep">step 1 of 4 Create Account</li>
+      <li id="active" data-automation-id="progressBarActiveStep">current step 2 of 4 My Information</li>
+      <li id="next-step" data-automation-id="progressBarInactiveStep">step 3 of 4 My Experience</li>
+    </ol>
+    <main id="step">
+      <h2>My Information</h2>
+      <label for="legalName--firstName">First Name</label>
+      <input id="legalName--firstName" name="legalName--firstName" />
+      <label for="legalName--lastName">Last Name</label>
+      <input id="legalName--lastName" name="legalName--lastName" />
+      <label for="addressSection_addressLine1">Address Line 1</label>
+      <input id="addressSection_addressLine1" name="addressLine1" data-automation-id="addressSection_addressLine1" value="77 Quarry Road" />
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" />
+    </main>
+    <button type="button" id="next" data-automation-id="pageFooterNextButton">Save and Continue</button>
+    <script>
+      document.getElementById("next").addEventListener("click", () => {
+        // Like Workday: the bar empties for a moment while the next step loads.
+        const active = document.getElementById("active");
+        active.textContent = "";
+        document.getElementById("step").innerHTML = "<p>Loading…</p>";
+        setTimeout(() => {
+          active.setAttribute("data-automation-id", "progressBarCompletedStep");
+          active.removeAttribute("id");
+          const next = document.getElementById("next-step");
+          next.setAttribute("data-automation-id", "progressBarActiveStep");
+          next.textContent = "current step 3 of 4 My Experience";
+          document.getElementById("step").innerHTML = `<h2>My Experience</h2>
+            <label for="why">Why do you want to work at Tidewell Labs?</label>
+            <textarea id="why"></textarea>`;
+        }, 400);
+      });
+    </script>
+  </body>
+</html>

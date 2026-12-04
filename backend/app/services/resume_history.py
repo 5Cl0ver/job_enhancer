@@ -55,7 +55,9 @@ async def read_resume(resume: Resume) -> dict:
 # Spec 029: details carry who made them. "reader" = the reader's version that
 # read them; "edited" = the user changed them in the app (never replaced by a
 # reading). Details stored before 029 carry neither.
-READER_VERSION = 2
+# 3 (spec 053): page breaks read right ("<Company> (continued)" is never a
+# job of its own, a page footer never part of a description).
+READER_VERSION = 3
 
 
 def edited(history: object) -> bool:
@@ -63,16 +65,33 @@ def edited(history: object) -> bool:
 
 
 def upgrade(resume: Resume) -> bool:
-    """Details read before spec 029 by the old reader (broken PDF lines,
-    sentences cut) are read again, once: only when the stored jobs are exactly
-    what the old reader made, so jobs the user edited are never replaced.
-    Either way they're marked, so this happens once. True when changed."""
+    """Details read by an older reader are read again, once. Ones the reader
+    made since spec 029 (marked with its version, never edited by the user):
+    read again whole (spec 053: a reading from before the page-break fixes
+    kept its "(continued)" job and footer). Ones from before 029: only when
+    the stored jobs are exactly what the old reader made, so jobs the user
+    edited are never replaced. Either way they're marked, so this happens
+    once. True when changed."""
     stored = resume.parsed_history
     if not isinstance(stored, dict) or resume.parsed_history_at is None:
         return False
-    if stored.get("reader") or edited(stored) or resume.document_id is not None:
+    if edited(stored) or resume.document_id is not None:
         return False
     text = resume.extracted_text or ""
+    version = stored.get("reader")
+    if version:
+        if not isinstance(version, int) or version >= READER_VERSION:
+            return False
+        if text.strip():
+            resume.parsed_history = {
+                **stored,
+                **resume_reader.read(text),
+                "reader": READER_VERSION,
+            }
+        else:
+            resume.parsed_history = {**stored, "reader": READER_VERSION}
+        resume.parsed_history_at = datetime.now(tz=UTC)  # Job Catcher refreshes
+        return True
     if text.strip() and stored.get("work") == resume_reader_v1.work(text):
         work = resume_reader.read(text)["work"]
         resume.parsed_history = {**stored, "work": work, "reader": READER_VERSION}

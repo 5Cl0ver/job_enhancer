@@ -55,14 +55,43 @@ export function submitOutcome({ text, errorText = text, alert = "", before = {} 
 // Where a site puts "your application was sent": a dialog, a live or status
 // region, the page's main headings. Never the whole page (a description's
 // "once your application has been received…").
-const PROMINENT = "[role='dialog'], [role='alertdialog'], dialog[open], [aria-live]:not([aria-live='off']), [role='status'], [role='alert'], h1, h2";
+// Spec 053, from real pages saved for test/real: Lever's thanks page says it
+// in an h3 marked data-qa="msg-submit-success" ("Application submitted!");
+// Jobvite's in its page message's header ("Application Sent!") and, after a
+// second Submit, its page error's ("You've already applied!").
+const SITE_SAID = "[data-qa='msg-submit-success'], .jv-page-message-header, .jv-page-error-header";
+const PROMINENT = `[role='dialog'], [role='alertdialog'], dialog[open], [aria-live]:not([aria-live='off']), [role='status'], [role='alert'], h1, h2, ${SITE_SAID}`;
+const HEADING = /^(?:H[1-3]|P)$/;
+
+/**
+ * Every element matching `sel` in `root` and in the open shadow roots inside
+ * it (spec 053: LinkedIn draws its Easy Apply dialog inside shadow roots).
+ * Bounded: at most `max` matches, shadow roots `depth` deep.
+ */
+export function queryDeep(root, sel, max = 80, depth = 4) {
+  const out = [];
+  const walk = (node, d) => {
+    for (const el of node?.querySelectorAll?.(sel) || []) {
+      out.push(el);
+      if (out.length >= max) return;
+    }
+    if (d >= depth) return;
+    for (const host of node?.querySelectorAll?.("*") || []) {
+      if (!host.shadowRoot) continue;
+      walk(host.shadowRoot, d + 1);
+      if (out.length >= max) return;
+    }
+  };
+  walk(root, 0);
+  return out;
+}
 
 /** The words of a page's prominent parts, as a person sees them. */
 export function prominentText(doc, read) {
   const parts = [];
-  for (const el of doc?.querySelectorAll?.(PROMINENT) || []) {
+  for (const el of queryDeep(doc, PROMINENT)) {
     // A heading inside a dialog is read with its dialog.
-    if (/^H[12]$/.test(el.tagName) && el.parentElement?.closest?.(PROMINENT)) continue;
+    if (HEADING.test(el.tagName) && el.parentElement?.closest?.(PROMINENT)) continue;
     const t = read(el);
     if (t && /\S/.test(t)) parts.push(t);
     if (parts.length >= 40) break;
