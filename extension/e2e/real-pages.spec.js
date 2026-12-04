@@ -35,7 +35,11 @@ test.afterAll(async () => {
  * Catcher did on each box. `then(page, tabId)` runs on the filled page.
  */
 async function replay(real, then = null) {
+  // Every page starts from the same applicant: nothing learned on an earlier one.
   api.reset();
+  api.state.answers = [];
+  api.state.taught = [];
+  await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill", "je_autofill_pending", "je_autofill_saved"]));
   const undo = await servePage(ext.context, real, api.url);
   const page = await ext.context.newPage();
   try {
