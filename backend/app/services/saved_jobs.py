@@ -160,6 +160,7 @@ async def list_saved_job_summaries(db: AsyncSession, user_id: uuid.UUID) -> list
             JobListing.salary_period,
             # Read for the posting's own ids (spec 053), never sent.
             func.substr(JobListing.description, 1, 20_000).label("description"),
+            JobListing.currency,
         )
         .join(JobListing, SavedJob.job_listing_id == JobListing.id)
         .outerjoin(ResumeTrack, SavedJob.track_id == ResumeTrack.id)

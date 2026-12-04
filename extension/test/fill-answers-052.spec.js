@@ -194,7 +194,8 @@ describe("3. pay that fits the job, or a note", () => {
   const SALARY = field("What are your salary expectations?", "text", []);
 
   it("reads the job's pay and unit", () => {
-    expect(jobPay({ min: 28, max: 38, period: "hourly" })).toEqual({ min: 28, max: 38, period: "hourly" });
+    expect(jobPay({ min: 28, max: 38, period: "hourly" })).toEqual({ min: 28, max: 38, period: "hourly", currency: "" });
+    expect(jobPay({ min: 28, max: 38, period: "hourly", currency: "cad" })).toMatchObject({ currency: "CAD" }); // spec 053
     expect(jobPay({ min: 28, max: 38, period: null })).toMatchObject({ period: "hourly" }); // under 1,000: by the hour
     expect(jobPay({ min: 90000, max: 110000 })).toMatchObject({ period: "yearly" });
     expect(jobPay(null)).toBe(null);
@@ -235,8 +236,8 @@ describe("3. pay that fits the job, or a note", () => {
   });
 
   it("the saved-jobs list carries each job's pay", () => {
-    const { jobs } = parseSummary({ version: "v", changed: true, jobs: [{ id: "a", salary_min: 28, salary_max: 38, salary_period: "hourly" }, { id: "b" }] });
-    expect(jobs[0].pay).toEqual({ min: 28, max: 38, period: "hourly" });
+    const { jobs } = parseSummary({ version: "v", changed: true, jobs: [{ id: "a", salary_min: 28, salary_max: 38, salary_period: "hourly", currency: "CAD" }, { id: "b" }] });
+    expect(jobs[0].pay).toEqual({ min: 28, max: 38, period: "hourly", currency: "CAD" }); // its currency too (spec 053)
     expect(jobs[1].pay).toBe(null);
   });
 });

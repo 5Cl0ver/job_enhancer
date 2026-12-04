@@ -1,6 +1,7 @@
 // Whose answer goes in a box, and when nothing goes in (spec 053). PURE (no
-// DOM): unit-tested in test/precedence-053.spec.js, and against real
-// application pages in test/real-pages-053.spec.js.
+// DOM): unit-tested in test/precedence-053.spec.js, against real application
+// pages (test/real/) there too, and in real Chromium in
+// e2e/fill-answers-053.spec.js.
 //
 // The rule, in order:
 //   1. The profile's facts (name, address, work authorization…).
@@ -43,8 +44,13 @@ const MONEY_NOTE = "About pay: only you can answer it.";
 
 // "Yes, without requiring employer sponsorship (U.S. Citizen/Permanent
 // Resident)" vs "Yes, based on a visa or temporary status" (Workday).
-const NO_SPONSOR = /\bwithout\b[^.;]{0,60}\bsponsor|\b(do|does|will) not (require|need)\b[^.;]{0,40}\bsponsor|\bno sponsorship\b|\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b/i;
-const TEMP_STATUS = /\bvisa\b|\btemporary\b|\b(opt|cpt|ead|h-?1b|tn|stem)\b|\bwill (require|need)\b|\b(require|requires|need|needs) (employer )?sponsor/i;
+const NO_SPONSOR = /\bwithout\b[^.;]{0,60}\bsponsor|\b(do|does|will|would)(?: not|n['’]t) (require|need)\b[^.;]{0,40}\bsponsor|\bno sponsorship\b|\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b/i;
+// Phrases that say NO sponsorship is needed: taken out before looking for a
+// temporary status ("will not require sponsorship" is no visa).
+const NO_SPONSOR_PHRASE = /\bwithout\b[^.;]{0,60}\bsponsor\w*|\b(do|does|will|would)(?: not|n['’]t) (require|need)\w*\b[^.;]{0,40}\bsponsor\w*|\bno sponsorship\b/gi;
+const TEMP_STATUS = /\bvisa\b|\btemporary\b|\bwill (require|need)\b|\b(require|requires|need|needs) (employer )?sponsor/i;
+// Visa names: case kept, so "opt in", "TN" the state ("Nashville, TN"), "stem" never count.
+const VISA_NAMES = /\b(OPT|CPT|EAD|H-?1B|STEM OPT|TN visa|TN status)\b/;
 
 /**
  * The one choice that says the profile's legal answer, or -1 (spec 053).
@@ -67,7 +73,11 @@ export function legalPick(key, values, options) {
   // Two Yes answers to "authorized to work?": the one without sponsorship.
   const noSponsorNeeded = yesNo((values?.requires_sponsorship || [])[0]) === "no";
   if (key !== "authorized_to_work" || want !== "yes" || !noSponsorNeeded) return -1;
-  const free = same.filter((o) => NO_SPONSOR.test(o.label) && !TEMP_STATUS.test(o.label.replace(/\bwithout\b[^.;]{0,60}\bsponsor\w*/gi, " ")));
+  const free = same.filter((o) => {
+    if (!NO_SPONSOR.test(o.label)) return false;
+    const rest = o.label.replace(NO_SPONSOR_PHRASE, " ");
+    return !TEMP_STATUS.test(rest) && !VISA_NAMES.test(rest);
+  });
   return free.length === 1 ? free[0].i : -1;
 }
 
@@ -75,22 +85,40 @@ export function legalPick(key, values, options) {
 
 // "What is your current immigration status?", "If applicable, when does your
 // current U.S. immigration status max-out?", "What type of visa…?": asked of
-// people on a visa. For someone authorized without sponsorship: Not Applicable.
+// people on a visa. For someone authorized without sponsorship: Not Applicable
+// — only when the list has no answer that says their status.
 const FOLLOW_UP =
-  /\bimmigration status\b|\b(type|kind|category) of (work )?visa\b|\bvisa (type|status|category|expir\w*|end date)\b|\bcurrent (visa|work permit)\b|\bstatus (max(es)?[- ]?out|expir\w*)\b|\bmax[- ]?out\b|\b(opt|cpt|stem opt|h-?1b|ead|tn)\b[^?]{0,40}\b(expir\w*|end|date|status)\b/i;
+  /\bimmigration status\b|\b(type|kind|category) of (work )?visa\b|\bvisa (type|status|category|expir\w*|end date)\b|\bcurrent (visa|work permit)\b|\bstatus (max(es)?[- ]?out|expir\w*)\b|\bmax[- ]?out\b/i;
+// A visa's name before "ends", "expires", "status": case kept ("Opt in to SMS
+// status updates?" and "Nashville, TN" never count).
+const VISA_FOLLOW_UP = /\b(OPT|CPT|STEM OPT|H-?1B|EAD|TN)\b[^?]{0,40}\b(expir\w*|end|ends|date|status)\b/;
+// Every follow-up names a visa, immigration or work authorization (a visa's
+// own name counts only as written: "OPT", never "opt").
+const IMMIGRATION_WORD = /\bvisas?\b|\bimmigration\b|\bwork (authori[sz]ation|permit)\b/i;
+const VISA_NAME = /\b(OPT|CPT|H-?1B|EAD)\b/;
 const NOT_APPLICABLE = /^\s*(n\s*\/\s*a|not applicable|does not apply|none of the above,? not applicable)\b/i;
+// A choice that IS someone's status (a citizen, a permanent resident…): then
+// "Not Applicable" isn't the user's answer — they pick their status.
+const STATUS_CHOICE = /\bcitizen\b|\bpermanent resident\b|\bgreen card\b|\blawful permanent\b|\bno sponsorship\b|\bwithout\b[^.;]{0,60}\bsponsor|\bnot (require|need)\b[^.;]{0,40}\bsponsor|\bauthori[sz]ed to work\b/i;
 
 /** Is this a follow-up asked only of people who need sponsorship or hold a visa? */
 export function isSponsorshipFollowUp(question) {
   const q = String(question || "");
+  if (!IMMIGRATION_WORD.test(q) && !VISA_NAME.test(q)) return false;
   // Never the authorization or sponsorship question itself ("…require
   // sponsorship for employment visa status (e.g., H-1B visa status)?").
-  return FOLLOW_UP.test(q) && !LEGAL_QUESTION.test(q);
+  return (FOLLOW_UP.test(q) || VISA_FOLLOW_UP.test(q)) && !LEGAL_QUESTION.test(q);
 }
 
-/** The one "Not Applicable" choice, or -1. */
+/**
+ * The one "Not Applicable" choice, or -1. Never when another choice says a
+ * status the user may hold ("U.S. Citizen", "Permanent Resident"): that list
+ * asks for their status, and it's theirs to pick.
+ */
 export function notApplicablePick(options) {
-  const hits = (options || []).map((o, i) => (NOT_APPLICABLE.test(String(o?.label ?? "")) ? i : -1)).filter((i) => i >= 0);
+  const labels = (options || []).map((o) => String(o?.label ?? ""));
+  if (labels.some((l) => !NOT_APPLICABLE.test(l) && STATUS_CHOICE.test(l))) return -1;
+  const hits = labels.map((l, i) => (NOT_APPLICABLE.test(l) ? i : -1)).filter((i) => i >= 0);
   return hits.length === 1 ? hits[0] : -1;
 }
 

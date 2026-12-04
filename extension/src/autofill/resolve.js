@@ -365,15 +365,15 @@ function checked(field, copy, d) {
 }
 
 /**
- * "How did you hear about us?" (spec 053): an answer kept for this site
- * itself, else where this job was found
- * (its saved listing's board). Neither known: the user's, with the
- * profile's or a remembered answer offered — never another job's source.
+ * "How did you hear about us?" (spec 053): where this job was found (its
+ * saved listing's board) — a fact about this job, so it beats any remembered
+ * answer, this site's own too (another job at the same company may have come
+ * from elsewhere). Not known: the user's, with the remembered or profile
+ * answer offered — never another job's source.
  */
 function heardAnswer(field, copy) {
-  const learned = learnedFor(field, copy, "how_heard");
-  if (learned?.tier === "site") return { values: [learned.answer], source: "learned", learnKey: learned.question_key, key: "how_heard" };
   if (copy.foundOn) return { values: [copy.foundOn], source: "profile", key: "how_heard" };
+  const learned = learnedFor(field, copy, "how_heard");
   const saved = learned?.answer || (copy.values?.how_heard || [])[0];
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(saved ? { offer: saved } : {}) };
 }

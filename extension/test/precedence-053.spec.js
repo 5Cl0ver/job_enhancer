@@ -5,7 +5,7 @@
 // learned answers > nothing; money, work eligibility, self-ID and signatures
 // are never guessed. Invented applicant and companies only.
 import { describe, expect, it, vi } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
@@ -68,6 +68,24 @@ describe("money: only the profile's pay, only where it surely fits", () => {
     expect(payDecision("", { min: 90000, max: 110000, period: "yearly" }, "Desired salary").fill).toBe(false);
   });
 
+  it("never in another currency than the profile's dollars, never per day", () => {
+    const yearly = { min: 90000, max: 110000, period: "yearly" };
+    for (const currency of ["CAD", "EUR", "GBP", "cad"])
+      expect([currency, payDecision("95000", { ...yearly, currency }, "Desired salary").fill]).toEqual([currency, false]);
+    expect(payDecision("95000", { ...yearly, currency: "CAD" }, "Desired salary").note).toBe("This job pays in CAD. Your saved pay is $95,000 a year (USD).");
+    expect(payDecision("95000", { ...yearly, currency: "USD" }, "Desired salary")).toEqual({ fill: true });
+    expect(payDecision("95000", { ...yearly, currency: null }, "Desired salary")).toEqual({ fill: true });
+    for (const q of ["Desired salary (CAD)", "Expected salary in €", "Salary expectations (GBP)", "Desired pay in C$", "Expected compensation (EUR)"])
+      expect([q, payDecision("95000", yearly, q).fill]).toEqual([q, false]);
+    expect(payDecision("95000", yearly, "Desired salary (USD)")).toEqual({ fill: true });
+    expect(payDecision("95000", yearly, "Desired salary ($)")).toEqual({ fill: true });
+    for (const q of ["Desired day rate", "Expected pay per day", "Daily rate expectations"])
+      expect([q, payDecision("95000", yearly, q).note]).toEqual([q, expect.stringMatching(/by the day/)]);
+    // Through resolve, a CAD job and a CAD box both stay the user's.
+    expect(resolve(field("Desired salary"), copyOf({ pay: { ...yearly, currency: "CAD" } }))).toMatchObject({ skip: "pay_range", offer: "95000" });
+    expect(resolve(field("Desired salary (CAD)"), copyOf({ pay: yearly }))).toMatchObject({ skip: "pay_range" });
+  });
+
   it("a remembered or taught amount is offered, never typed (the 95000 bug)", () => {
     const box = field("What salary range are you seeking?");
     // Learned on another site: offered only.
@@ -102,6 +120,14 @@ describe("work authorization: the one choice that says the profile's answer", ()
     expect(legalPick("authorized_to_work", values({ ...PROFILE, requires_sponsorship: null }), options)).toBe(-1);
   });
 
+  it("'will not require sponsorship' is no temporary status", () => {
+    const options = opts("Yes, and I will not require sponsorship", "Yes, but I will require sponsorship in the future", "No");
+    expect(legalPick("authorized_to_work", values(), options)).toBe(0);
+    expect(legalPick("authorized_to_work", values(), opts("Yes, I don't need sponsorship", "Yes, on an H-1B visa", "No"))).toBe(0);
+    // A visa named beside the no-sponsorship words: unsure.
+    expect(legalPick("authorized_to_work", values(), opts("Yes, without sponsorship (on OPT)", "Yes, with sponsorship", "No"))).toBe(-1);
+  });
+
   it("two choices that both say without sponsorship, or none: the user's", () => {
     expect(legalPick("authorized_to_work", values(), opts("Yes, I am a U.S. citizen", "Yes, I am a permanent resident", "No"))).toBe(-1);
     expect(legalPick("authorized_to_work", values(), opts("Yes, option A", "Yes, option B", "No"))).toBe(-1);
@@ -130,8 +156,33 @@ describe("sponsorship follow-ups: Not Applicable for someone who needs none (bug
   it("knows them", () => {
     for (const q of ["What is your current immigration status?", "If applicable, when does your current U.S immigration status max-out?", "What type of visa do you currently hold?", "When does your OPT end date fall?"])
       expect([q, isSponsorshipFollowUp(q)]).toEqual([q, true]);
-    for (const q of ["Are you legally authorized to work in the United States?", "Will you now or in the future require sponsorship?", "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?", "What is your current status?"])
+    for (const q of [
+      "Are you legally authorized to work in the United States?",
+      "Will you now or in the future require sponsorship?",
+      "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?",
+      "What is your current status?",
+      // Plain words, never visa names (review): a state, an opt-in, a status update.
+      "Are you located in Nashville, TN or willing to relocate there?",
+      "Opt in to SMS status updates?",
+      "When does your lease end date fall?",
+      "What is your application status?",
+    ])
       expect([q, isSponsorshipFollowUp(q)]).toEqual([q, false]);
+  });
+
+  it("never Not Applicable where the list offers a status the user may hold (a citizen, a permanent resident)", () => {
+    const q = "What is your current immigration status?";
+    const statuses = opts("Select One", "U.S. Citizen", "Permanent Resident", "H-1B", "F-1 OPT", "Not Applicable");
+    expect(notApplicablePick(statuses)).toBe(-1);
+    expect(resolve(field(q, "select", statuses), copyOf()).values).toBeUndefined();
+    expect(resolve(field(q, "combobox", []), copyOf()).pick(statuses)).toBe(-1);
+    expect(notApplicablePick(opts("Green card holder", "Not applicable"))).toBe(-1);
+    expect(notApplicablePick(opts("Authorized to work without sponsorship", "N/A"))).toBe(-1);
+  });
+
+  it("plain-word questions with an N/A choice are never answered by this rule", () => {
+    expect(resolve(field("Are you located in Nashville, TN or willing to relocate there?", "select", opts("Yes", "No", "N/A")), copyOf()).values?.[0]).not.toBe("N/A");
+    expect(resolve(field("Opt in to SMS status updates?", "select", opts("Yes", "No", "Not applicable")), copyOf()).values?.[0]).not.toBe("Not applicable");
   });
 
   it("only its one Not Applicable choice, and only for authorized + no sponsorship", () => {
@@ -163,11 +214,12 @@ describe("how did you hear about us: where the job was found, else the user's (b
     expect(resolve(q, copyOf({ answers: [{ question_key: "@how_heard", answer: "Indeed" }] }))).toMatchObject({ skip: "unknown", offer: "Indeed" });
   });
 
-  it("an answer kept for this site itself comes before the job's board", () => {
+  it("the job's board beats a remembered answer, this site's own too; without a board that one is only offered", () => {
     const site = "northwind.wd5.myworkdayjobs.com";
     const q = field("How Did You Hear About Us?", "combobox", []);
-    const copy = copyOf({ site, foundOn: "Indeed", answers: [{ question_key: `${site}|${q.key}`, answer: "Other" }] });
-    expect(resolve(q, copy)).toMatchObject({ values: ["Other"], source: "learned" });
+    const answers = [{ question_key: `${site}|${q.key}`, answer: "Other" }];
+    expect(resolve(q, copyOf({ site, foundOn: "Indeed", answers }))).toMatchObject({ values: ["Indeed"], key: "how_heard" });
+    expect(resolve(q, copyOf({ site, answers }))).toMatchObject({ skip: "unknown", offer: "Other" });
   });
 });
 
@@ -270,7 +322,63 @@ describe("Workday's My Information (bug 2fd6b7cb)", () => {
   });
 });
 
-describe("real JazzHR page (test/real/jazzhr-a-1.html, saved live by the 053 real-pages builder)", () => {
+// The real JazzHR page belongs to PR #142 (the 053 real-pages builder): these
+// run once it's in the tree, and are skipped until then.
+const JAZZ = join(here, "real", "jazzhr-a-1.html");
+
+describe("links: only into a box that asks for the link", () => {
+  const withLinks = () => copyOf({ values: values({ ...PROFILE, github_url: "https://github.com/wren-example", linkedin_url: "https://www.linkedin.com/in/wren-example", portfolio_url: "https://wren.example" }) });
+
+  it("a Yes/No list that only mentions GitHub never gets the GitHub link", () => {
+    const cicd = field("Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)?", "select", opts("-- No answer --", "Yes", "No"));
+    expect(resolve(cicd, withLinks())).toMatchObject({ skip: "unknown" });
+    expect(gate(cicd, withLinks(), { values: ["https://github.com/wren-example"], source: "profile", key: "github_url" })).toMatchObject({ skip: "unknown" });
+    expect(resolve(field("Do you have a LinkedIn profile?", "radio", opts("Yes", "No")), withLinks()).values?.[0] ?? "").not.toMatch(/linkedin\.com/);
+  });
+
+  it("a text box asking for the link gets it, however it's worded", () => {
+    for (const [q, link] of [
+      ["GitHub profile URL", "https://github.com/wren-example"],
+      ["Can you share your GitHub profile?", "https://github.com/wren-example"],
+      ["Do you have a LinkedIn profile? If so, please share the link", "https://www.linkedin.com/in/wren-example"],
+      ["Portfolio URL", "https://wren.example"],
+      ["LinkedIn Profile", "https://www.linkedin.com/in/wren-example"],
+    ])
+      expect([q, resolve(field(q), withLinks()).values?.[0]]).toEqual([q, link]);
+  });
+
+  it("a text question that only mentions the site gets no link", () => {
+    expect(resolve(field("Have you used GitHub Actions? Please describe."), withLinks()).values).toBeUndefined();
+    expect(resolve(field("Have you built CI/CD pipelines (e.g. GitHub Actions)?"), withLinks()).values).toBeUndefined();
+  });
+});
+
+describe("learning: only what the user really typed or chose", () => {
+  // JazzHR's own Yes/No list markup (as on the real page in PR #142), questions invented.
+  const list = (id, q) =>
+    `<div class="form-group"><label for="q${id}" class="control-label">${q}<i class="asterisk">*</i></label><select id="q${id}" name="resumator-questionnaire[${id}]" class="form-control resumator-select-field"><option value="resumator_no_selection" selected>-- No answer --</option><option value="Yes">Yes</option><option value="No">No</option></select></div>`;
+  const page = () => {
+    const win = new Window({ url: "https://northwind.applytojob.com/apply/AAAAAAAA02/Dispatcher" });
+    win.document.write(`<form>${list(1, "Are you comfortable working weekends?")}${list(2, "Do you have forklift experience?")}${list(3, "Can you lift 50 pounds?")}<div class="form-group"><label for="t1">Which shift do you prefer?</label><input id="t1" type="text"></div></form>`);
+    return win.document;
+  };
+
+  it("a page default or a value the browser restored is never learned; the user's own change is", async () => {
+    const doc = page();
+    const touched = new Set();
+    const s = createSession({ doc, send: async () => ({}), visible: () => true, userEdited: (el) => touched.has(el) });
+    await s.fillKnown(copyOf());
+    doc.getElementById("q1").value = "Yes"; // restored by the browser on a reload: no user event
+    doc.getElementById("q2").value = "No"; // the user's own change
+    touched.add(doc.getElementById("q2"));
+    doc.getElementById("t1").value = "Nights"; // typed without a trusted input (a page script)
+    expect(s.typedAnswers().map((a) => [a.question_text, a.answer])).toEqual([["Do you have forklift experience?", "No"]]);
+    touched.add(doc.getElementById("t1"));
+    expect(s.typedAnswers().map((a) => a.answer)).toEqual(["No", "Nights"]);
+  });
+});
+
+describe.skipIf(!existsSync(JAZZ))("real JazzHR page (test/real/jazzhr-a-1.html, from PR #142)", () => {
   const URL = "https://fernhilldata.applytojob.com/apply/AAAAAAAA01/Software-Engineer";
   const withGithub = () => copyOf({ values: values({ ...PROFILE, github_url: "https://github.com/wren-example", linkedin_url: "https://www.linkedin.com/in/wren-example" }) });
 

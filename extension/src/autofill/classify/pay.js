@@ -9,14 +9,47 @@
 const HOURLY = /\bhour(ly)?\b|\/\s*h(ou)?r\b|\bper hr\b|\bhr\.? rate\b/i;
 const MONTHLY = /\bmonth(ly)?\b|\/\s*mo\b|\bper mo\b/i;
 const WEEKLY = /\bweek(ly)?\b|\/\s*wk\b/i;
+const DAILY = /\bdaily\b|\bper day\b|\ba day\b|\/\s*day\b|\bday rate\b|\bper diem\b/i;
 
-/** The pay unit a question asks in ("hourly" / "monthly" / "weekly"), or "" (yearly or not said). */
+/** The pay unit a question asks in ("hourly" / "daily" / "monthly" / "weekly"), or "" (yearly or not said). */
 export function askedUnit(question) {
   const q = String(question || "");
   if (HOURLY.test(q)) return "hourly";
+  if (DAILY.test(q)) return "daily";
   if (MONTHLY.test(q)) return "monthly";
   if (WEEKLY.test(q)) return "weekly";
   return "";
+}
+
+/** The profile's pay is kept in US dollars (application_profile.desired_salary). */
+export const PROFILE_CURRENCY = "USD";
+
+// Currencies a question or a job names. "$" alone is the profile's dollars;
+// "C$", "A$", "CA$"… are not.
+const CURRENCIES = [
+  ["CAD", /\bCAD\b|\bC\$|\bCA\$|canadian dollars?/i],
+  ["AUD", /\bAUD\b|\bA\$|\bAU\$|australian dollars?/i],
+  ["NZD", /\bNZD\b|\bNZ\$/i],
+  ["EUR", /\bEUR\b|€|\beuros?\b/i],
+  ["GBP", /\bGBP\b|£|\bpounds? sterling\b/i],
+  ["INR", /\bINR\b|₹|\brupees?\b/i],
+  ["JPY", /\bJPY\b|¥|\byen\b/i],
+  ["CHF", /\bCHF\b|swiss francs?/i],
+  ["MXN", /\bMXN\b|mexican pesos?/i],
+  ["SGD", /\bSGD\b|\bS\$/i],
+  ["USD", /\bUSD\b|\bUS\$|\bU\.S\. dollars?\b|\bus dollars?\b/i],
+];
+
+/** The currency a question asks in ("CAD"), or "" when it doesn't say. */
+export function askedCurrency(question) {
+  const q = String(question || "");
+  return CURRENCIES.find(([, re]) => re.test(q))?.[0] || "";
+}
+
+/** A saved job's currency as a code ("cad" → "CAD"), "" when not known. */
+function currencyOf(c) {
+  const t = String(c || "").trim();
+  return /^[a-z]{3}$/i.test(t) ? t.toUpperCase() : askedCurrency(t);
 }
 
 /** A pay amount: 95000, "95,000", "$90k" (90,000), "1.2M"; null when none. */
@@ -50,7 +83,7 @@ export function jobPay(pay) {
   const max = payAmount(pay.max);
   if (!min && !max) return null;
   const period = periodOf(pay.period) || ((max || min) < 1000 ? "hourly" : "yearly");
-  return { min, max, period };
+  return { min, max, period, currency: currencyOf(pay.currency) };
 }
 
 const money = (n) => `$${Math.round(n).toLocaleString("en-US")}`;
@@ -76,9 +109,14 @@ export function payMismatch(expectation, pay, question) {
   if (!want) return null;
   const mine = `Your saved pay is ${money(want)} a year`;
   const unit = askedUnit(question);
-  if (unit) return { note: `It asks for pay ${unit === "hourly" ? "by the hour" : unit === "monthly" ? "by the month" : "by the week"}. ${mine}.` };
+  const by = { hourly: "by the hour", daily: "by the day", monthly: "by the month", weekly: "by the week" };
+  if (unit) return { note: `It asks for pay ${by[unit]}. ${mine}.` };
+  // Another currency than the profile's dollars (spec 053): never converted.
+  const asked = askedCurrency(question);
+  if (asked && asked !== PROFILE_CURRENCY) return { note: `It asks for pay in ${asked}. ${mine} (${PROFILE_CURRENCY}).` };
   const p = jobPay(pay);
   if (!p) return null;
+  if (p.currency && p.currency !== PROFILE_CURRENCY) return { note: `This job pays in ${p.currency}. ${mine} (${PROFILE_CURRENCY}).` };
   // Paid by the hour, week or month: a yearly pay never goes in.
   if (p.period !== "yearly") return { note: `This job pays ${payText(p)}. ${mine}.` };
   if ((p.max && want > p.max) || (p.min && want < p.min)) return { note: `This job pays ${payText(p)}. ${mine}.` };

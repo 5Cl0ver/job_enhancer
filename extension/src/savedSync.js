@@ -40,7 +40,8 @@ export function parseSummary(data) {
     // The company's own application, learned from the board (spec 040).
     company_url: j.company_url || null,
     // The job's pay (spec 052): autofill never puts a pay outside it.
-    pay: j.salary_min || j.salary_max ? { min: j.salary_min ?? null, max: j.salary_max ?? null, period: j.salary_period || null } : null,
+    // Its currency too (spec 053): a pay in another currency is never filled.
+    pay: j.salary_min || j.salary_max ? { min: j.salary_min ?? null, max: j.salary_max ?? null, period: j.salary_period || null, currency: j.currency || null } : null,
     // The posting's own ids, read from its text (spec 053): "req:12345".
     refs: Array.isArray(j.refs) ? j.refs.filter((r) => typeof r === "string").slice(0, 20) : [],
   }));

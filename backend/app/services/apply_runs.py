@@ -2200,6 +2200,8 @@ BOARD_NAMES = {
     "simplyhired.com": "SimplyHired",
     "wellfound.com": "Wellfound",
     "builtin.com": "Built In",
+    "joinhandshake.com": "Handshake",
+    "handshake.com": "Handshake",
 }
 
 
