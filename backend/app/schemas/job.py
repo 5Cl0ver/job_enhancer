@@ -3,7 +3,9 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, computed_field
+
+from app.services import job_facts
 
 
 class JobListingBase(BaseModel):
@@ -25,6 +27,13 @@ class JobListingBase(BaseModel):
     posted_at: datetime | None
     is_expired: bool
     created_at: datetime
+    # Read from the posting (spec 053): "remote" | "hybrid" | "onsite" |
+    # "unknown"; null for a listing not read since (the app falls back to
+    # is_remote).
+    workplace: str | None = None
+    # "posting" (the posting's own words state the pay) or "listing" (a job
+    # site's number); null when there's no pay or it wasn't read.
+    salary_source: str | None = None
 
     model_config = {"from_attributes": True}
 
@@ -33,6 +42,25 @@ class JobListingSchema(JobListingBase):
     """A listing with its full description (detail views, search, exports)."""
 
     description: str | None
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def places(self) -> list[str]:
+        """Every place a multi-city posting names ([] for one place)."""
+        return job_facts.places(self.location, self.description)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def remote_states(self) -> list[str]:
+        """The US states a remote posting says it's open in ([] if none)."""
+        return job_facts.remote_states(self.description)
+
+    @computed_field  # type: ignore[prop-decorator]
+    @property
+    def pay_said(self) -> str | None:
+        """The pay as the posting's own words state it, when they do."""
+        said = job_facts.stated_pay(self.description)
+        return said.text if said else None
 
 
 class JobListingSummarySchema(JobListingBase):

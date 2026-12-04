@@ -37,7 +37,14 @@ import { useOnboarding } from "@/hooks/useOnboarding";
  */
 export function Home() {
   const { data, isLoading } = useOnboarding();
-  if (isLoading) return null;
+  // Still checking: say so, never an empty page beside the menu (spec 053).
+  if (isLoading) {
+    return (
+      <p role="status" className="p-6 text-sm text-muted-foreground">
+        Loading…
+      </p>
+    );
+  }
   if (data && !data.welcome.done) return <Navigate to="/welcome" replace />;
   return <Navigate to="/jobs" replace />;
 }

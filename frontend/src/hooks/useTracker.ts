@@ -32,14 +32,35 @@ export function useMoveJobStage() {
       // Update EVERY saved-jobs cache (the board's key includes filter params),
       // so the card moves the instant you drop it.
       const prev = qc.getQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] });
+      // Moved now: "In Applied since" says today straight away, not the day
+      // the job last moved (spec 053).
+      const now = new Date().toISOString();
       qc.setQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] }, (old) =>
         old
           ? old.map((sj) =>
-              sj.id === savedJobId ? { ...sj, pipeline_stage_id: stageId } : sj,
+              sj.id === savedJobId
+                ? { ...sj, pipeline_stage_id: stageId, last_stage_change: now }
+                : sj,
             )
           : old,
       );
       return { prev };
+    },
+    onSuccess: (moved) => {
+      // The server's own copy of the job (its times, applied_at).
+      if (!moved?.id) return;
+      qc.setQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] }, (old) =>
+        old?.map((sj) =>
+          sj.id === moved.id
+            ? {
+                ...sj,
+                pipeline_stage_id: moved.pipeline_stage_id,
+                last_stage_change: moved.last_stage_change,
+                applied_at: moved.applied_at,
+              }
+            : sj,
+        ),
+      );
     },
     onError: (_err, _vars, ctx) => {
       ctx?.prev?.forEach(([key, data]) => qc.setQueryData(key, data));

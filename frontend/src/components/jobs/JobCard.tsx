@@ -9,8 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { format, formatDistanceToNow } from "date-fns";
 import { emailLabel } from "@/lib/emailUpdates";
-import { cleanDescription, formatSalary, savedWhen } from "@/lib/utils";
-import { showsRemote } from "@/lib/workplace";
+import { cleanDescription, cn, formatSalary, payFrom, savedWhen } from "@/lib/utils";
+import { WORKPLACE_LABEL, workplaceOf } from "@/lib/workplace";
 import type { JobEmailLatest } from "@/hooks/useEmailAccount";
 import { useToggleApplied } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -55,6 +55,7 @@ export function JobCard({
   // Stages arrive sorted by sort_order, so [0] is the pipeline's entry point.
   const firstStage = stages?.[0];
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
+  const place = workplaceOf(job);
   const postedAgo = job.posted_at
     ? formatDistanceToNow(new Date(job.posted_at), { addSuffix: true })
     : null;
@@ -115,11 +116,18 @@ export function JobCard({
         <div className="space-y-1.5 text-sm text-muted-foreground">
           <div className="flex items-center gap-1">
             <MapPin className="h-3.5 w-3.5 shrink-0" />
-            <span className="truncate">{job.location}</span>
-            {showsRemote(job) && (
-              <span className="flex items-center gap-0.5 text-green-600">
-                <Wifi className="h-3 w-3" />
-                Remote
+            <span className="truncate" title={job.location}>
+              {job.location}
+            </span>
+            {place && (
+              <span
+                className={cn(
+                  "flex shrink-0 items-center gap-0.5",
+                  place === "remote" && "text-green-600",
+                )}
+              >
+                {place === "remote" && <Wifi className="h-3 w-3" aria-hidden />}
+                {WORKPLACE_LABEL[place]}
               </span>
             )}
           </div>
@@ -128,6 +136,9 @@ export function JobCard({
             <div className="flex items-center gap-1">
               <DollarSign className="h-3.5 w-3.5 shrink-0" />
               <span>{salary}</span>
+              {job.salary_source && (
+                <span className="text-xs">· {payFrom(job.salary_source)}</span>
+              )}
             </div>
           )}
 
@@ -175,17 +186,20 @@ export function JobCard({
             {postedAgo}
           </span>
         )}
-        <div className="ml-auto flex flex-wrap justify-end gap-2">
-          {/* Applied toggle — mark it yourself, or undo a mis-tap. Also moves
-              the pipeline stage so the board agrees with the list. Undo returns
-              the job to the FIRST stage (never null: the board groups strictly
-              by stage id, so a stageless job would vanish from every column). */}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
+          {/* One state and one action (spec 053): the "✓ Applied" badge up
+              top is the state; down here, before you apply, the action is
+              Apply, with "I applied" as a plain text action beside it; after,
+              only a quiet "Undo applied". Either also moves the stage so the
+              board agrees with the list. Undo returns the job to the FIRST
+              stage (never null: the board groups strictly by stage id, so a
+              stageless job would vanish from every column). */}
           {savedJobId && (
             <Button
-              variant={applied ? "ghost" : "outline"}
+              variant="ghost"
               size="sm"
               disabled={toggleApplied.isPending}
-              title={applied ? "Undo — I haven't applied" : "I've applied to this"}
+              aria-label={applied ? "Undo: I haven't applied" : "Mark as applied: I applied already"}
               onClick={() =>
                 toggleApplied.mutate({
                   id: savedJobId,
@@ -195,21 +209,17 @@ export function JobCard({
                     : (appliedStage?.id ?? undefined),
                 })
               }
-              className={
-                applied
-                  ? "h-7 text-xs text-muted-foreground"
-                  : "h-7 text-xs text-green-700 dark:text-green-400"
-              }
+              className="h-7 text-xs text-muted-foreground max-md:min-h-11"
             >
               {applied ? (
                 <>
                   <Undo2 className="mr-1 h-3.5 w-3.5" aria-hidden />
-                  Undo
+                  Undo applied
                 </>
               ) : (
                 <>
                   <Check className="mr-1 h-3.5 w-3.5" aria-hidden />
-                  Applied
+                  I applied
                 </>
               )}
             </Button>
@@ -235,14 +245,17 @@ export function JobCard({
               )}
             </Button>
           )}
-          {/* The one Apply, the same chooser as the job's page (spec 050). */}
-          <ApplyChooser
-            job={job}
-            savedJob={savedJob}
-            className="h-7 text-xs max-md:min-h-11"
-            showApplied={false}
-            lazy
-          />
+          {/* The one Apply, the same chooser as the job's page (spec 050);
+              gone once you applied (the job's page still opens the posting). */}
+          {!applied && (
+            <ApplyChooser
+              job={job}
+              savedJob={savedJob}
+              className="h-7 text-xs max-md:min-h-11"
+              showApplied={false}
+              lazy
+            />
+          )}
         </div>
       </CardFooter>
     </Card>

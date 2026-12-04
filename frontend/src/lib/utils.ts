@@ -26,6 +26,16 @@ export function cleanDescription(text?: string | null): string {
 }
 
 /**
+ * Where a job's pay comes from, in words (spec 053): the posting's own
+ * words, or the job site's number (often an estimate). "" when unknown.
+ */
+export function payFrom(source?: string | null): string {
+  if (source === "posting") return "from the posting";
+  if (source === "listing") return "the job site's number";
+  return "";
+}
+
+/**
  * "$80,299 – $104,389" (yearly) or "$50 – $100 /hr" (hourly).
  * Hourly listings must be labeled — a bare "$50" reads as an annual salary.
  */

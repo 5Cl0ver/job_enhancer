@@ -47,7 +47,8 @@ async def list_saved_searches(
     stmt = (
         select(SavedSearch)
         .where(SavedSearch.user_id == user_id, SavedSearch.is_active.is_(True))
-        .order_by(SavedSearch.created_at.desc())
+        # The id breaks ties, so the cards never swap places (spec 053).
+        .order_by(SavedSearch.created_at.desc(), SavedSearch.id.desc())
     )
     return (await db.execute(stmt)).scalars().all()
 

@@ -151,15 +151,40 @@ export function extractLinkedIn(doc, url) {
   const company = docCompany || clean(org?.textContent || "");
   const h1 = doc.querySelector("h1");
   const location = placeNear(org, [org, h1].filter(Boolean), [title, company]) || docPlace;
-  const body = doc.body?.textContent || "";
+  // The top card's own workplace pill ("On-site", "Hybrid", "Remote"), else
+  // the title and place (spec 053). Never the whole page: its "Remote" search
+  // filters and other jobs' cards tagged on-site jobs Remote.
+  const pill = pillNear(org);
+  const description = descriptionFrom(doc);
   return {
     title,
     company,
     location,
-    description: descriptionFrom(doc),
-    is_remote: looksRemote(location, title, body),
+    description,
+    is_remote: pill ? pill === "remote" : looksRemote(location, title) || SAYS_REMOTE.test(description),
     url,
   };
+}
+
+const PILL = /^(remote|on-site|onsite|hybrid)$/i;
+// The posting saying plainly that the role is remote ("This role is remote
+// within the United States"); a passing mention never counts.
+const SAYS_REMOTE =
+  /\b(?:this|the)\s+(?:role|position|job)\s+is\s+(?:a\s+)?(?:fully\s+|100%\s+)?remote\b|\bfully\s+remote\b|#LI-Remote\b/i;
+
+/**
+ * The workplace pill in the top card around the company link: a piece of
+ * text that is exactly "Remote", "On-site" or "Hybrid". "" when none. Widens
+ * a step at a time, never as far as the "About the job" text.
+ */
+export function pillNear(org) {
+  let box = org?.parentElement;
+  for (let i = 0; i < 8 && box; i++, box = box.parentElement) {
+    if (ABOUT(box)) return "";
+    const hit = textPieces(box).find((t) => PILL.test(t));
+    if (hit) return hit.toLowerCase() === "onsite" ? "on-site" : hit.toLowerCase();
+  }
+  return "";
 }
 
 /**

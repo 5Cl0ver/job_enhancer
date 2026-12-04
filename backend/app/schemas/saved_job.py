@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.job import JobListingSchema, JobListingSummarySchema
-from app.services import workplace
+from app.services import job_facts, workplace
 from app.utils.web_address import public_web_url
 
 
@@ -39,6 +39,19 @@ class ManualJobCreate(BaseModel):
 
     @model_validator(mode="after")
     def _workplace(self) -> "ManualJobCreate":
+        # The posting's own place and text, without page-read errors (053):
+        # cleaned here too so the job's repeat check reads the clean place.
+        self.location = job_facts.clean_location(self.title, self.location)[:255]
+        self.description = job_facts.clean_description(self.description)
+        if self.origin == "extension":
+            # Read off a page: the posting's own stated pay wins over the
+            # site's number (an aggregator's estimate). Pay a person typed
+            # in the app's form is kept as they typed it.
+            read = job_facts.pay_read(
+                self.salary_min, self.salary_max, self.salary_period, self.description
+            )
+            self.salary_min, self.salary_max = read.low, read.high
+            self.salary_period = read.period
         # Hybrid wins over remote (spec 052): a page's own "remote" flag on a
         # posting marked "(Hybrid)" isn't a remote job.
         self.is_remote = workplace.is_remote(

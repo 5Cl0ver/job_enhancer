@@ -1,17 +1,25 @@
-"""Remote, hybrid or on-site: one pure reading of a posting (spec 052).
+"""Remote, hybrid or on-site: one pure reading of a posting (spec 052, 053).
 
 A page's own "remote" flag (or a word scan) once tagged a posting marked
-"(Hybrid)" as Remote. Hybrid always wins over remote when both appear: a
-hybrid job still asks you into an office.
+"(Hybrid)" as Remote. Hybrid wins over remote when the posting says so
+plainly: a hybrid job still asks you into an office.
 
 Signals, strongest first:
 1. The title or location says hybrid ("Analyst (Hybrid)", "Hybrid - Denver, CO").
-2. The description says the role itself is hybrid ("This is a hybrid role",
-   "Workplace type: Hybrid"). Only such clear phrases count: a page that merely
-   mentions hybrid work somewhere doesn't.
-3. The title or location says remote (not "non-remote", "no remote").
+2. The text says the ROLE is hybrid in so many words (spec 053): "This role
+   is hybrid", a labeled line ("Schedule Type: Hybrid (4 days per week
+   in-office …)", "Workplace type: Hybrid"), LinkedIn's "#LI-Hybrid" tag,
+   "N days per week in-office", "Hybrid Work Environment in <Place>".
+3. The title or location says remote (not "non-remote", "no remote"). It
+   beats vague hybrid wording in the text ("a hybrid environment of on-prem
+   and cloud servers", "we offer a hybrid work environment").
 4. The title or location says on-site / in office.
-5. The page's own flag (``claimed_remote``).
+5. Vaguer hybrid wording ("(Hybrid)", "hybrid schedule") in the text.
+6. The text plainly says the role is on-site ("This position is located
+   on-site at …", "#LI-Onsite"), then plainly remote ("Fully remote …").
+   A denial never counts ("This role is not on-site", "we are not fully
+   remote").
+7. The page's own flag (``claimed_remote``).
 """
 
 from __future__ import annotations
@@ -33,16 +41,55 @@ _HYBRID_TITLE = re.compile(
     r"|\bhybrid\s+(?:role|position|schedule|remote|work|working|onsite|on-site|in-office|opportunity)\b",
     re.I,
 )
-_HYBRID_DESCRIPTION = re.compile(
-    r"[(\[]\s*hybrid\s*[)\]]"
-    r"|\b(?:this|the)\s+(?:is\s+a\s+)?(?:role|position|job)\s+is\s+hybrid\b"
-    r"|\bthis\s+is\s+a\s+hybrid\b"
-    r"|\bhybrid\s+(?:role|position|schedule|work\s+(?:arrangement|model|schedule)|working\s+(?:model|arrangement)|workplace)\b"
-    r"|\b(?:workplace|work|location|employment|remote)\s+(?:type|model|status|arrangement)\s*:\s*hybrid\b",
-    re.I,
-)
 _REMOTE = re.compile(r"(?<![-\w])(?<!not )(?<!no )(?<!non )remote\b", re.I)
 _ONSITE = re.compile(r"\bon[-\s]?site\b|\bin[-\s]office\b", re.I)
+
+# A labeled line: "Schedule Type: …", "Workplace type: …", "Work model: …".
+_LABEL = (
+    r"\b(?:workplace|work|location|employment|remote|schedule|work\s+schedule)"
+    r"\s+(?:type|model|status|arrangement|setting)\s*:\s*"
+)
+# A denial right before: "not", "never", "isn't" (fixed-width look-behinds).
+_NOT = r"(?<!not\s)(?<!never\s)(?<!n't\s)"
+_ROLE_IS = r"\b(?:this|the)\s+(?:role|position|job)\s+is\s+"
+# Words between "is" and the workplace, never a denial.
+_SOFT = r"(?:(?!not\b|never\b)\w+\s+){0,2}"
+
+# The role is hybrid, in so many words.
+_HYBRID_STRONG = re.compile(
+    r"#LI-Hybrid\b"
+    rf"|{_LABEL}hybrid\b"
+    rf"|{_ROLE_IS}(?:a\s+)?hybrid\b"
+    r"|\bthis\s+is\s+a\s+hybrid\s+(?:role|position|job)\b"
+    r"|\bhybrid\s*\(\s*\d"
+    r"|\b\d\s*(?:days?|x)\s*(?:a|per|/)\s*week\s+(?:in[-\s]office|in\s+the\s+office|on[-\s]?site)\b"
+    # "Hybrid Work Environment in Fernwick, QX": a place follows.
+    r"|\bhybrid\s+work\s+environment\s+(?:in|at)\s+(?-i:[A-Z])",
+    re.I,
+)
+# Vaguer: true for most postings that say it, but a remote title or place
+# wins over it.
+_HYBRID_WEAK = re.compile(
+    r"[(\[]\s*hybrid\s*[)\]]"
+    r"|\bhybrid\s+(?:role|position|schedule|work\s+(?:arrangement|model|schedule)|working\s+(?:model|arrangement)|workplace)\b",
+    re.I,
+)
+_ONSITE_TEXT = re.compile(
+    r"#LI-Onsite\b"
+    rf"|{_LABEL}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b"
+    rf"|{_ROLE_IS}{_SOFT}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b"
+    r"|\bthis\s+is\s+an?\s+(?:fully\s+|100%\s+)?(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+(?:role|position|job)\b"
+    rf"|{_NOT}\b(?:fully|100%)\s+(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b",
+    re.I,
+)
+_REMOTE_TEXT = re.compile(
+    r"#LI-Remote\b"
+    rf"|{_LABEL}(?:fully\s+)?remote\b"
+    rf"|{_ROLE_IS}{_SOFT}remote\b"
+    r"|\bthis\s+is\s+an?\s+(?:fully\s+|100%\s+)?remote\s+(?:role|position|job)\b"
+    rf"|{_NOT}\b(?:fully|100%)\s+remote\b",
+    re.I,
+)
 
 
 def workplace(
@@ -51,17 +98,23 @@ def workplace(
     description: str | None = None,
     claimed_remote: bool = False,
 ) -> Workplace:
-    """Where the job is worked, from the posting's own words."""
+    """Where the job is worked, from the posting's own words (order above)."""
     title, location, description = title or "", location or "", description or ""
     if _HYBRID_TITLE.search(title) or _HYBRID_LOCATION.search(location):
         return "hybrid"
-    if _HYBRID_DESCRIPTION.search(description):
+    if _HYBRID_STRONG.search(description):
         return "hybrid"
     head = f"{title} \n {location}"
     if _REMOTE.search(head):
         return "remote"
     if _ONSITE.search(head):
         return "onsite"
+    if _HYBRID_WEAK.search(description):
+        return "hybrid"
+    if _ONSITE_TEXT.search(description):
+        return "onsite"
+    if _REMOTE_TEXT.search(description):
+        return "remote"
     return "remote" if claimed_remote else "unknown"
 
 

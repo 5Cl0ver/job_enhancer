@@ -18,8 +18,19 @@ import type { SavedJob } from "@/types/api";
  * page, on a phone).
  */
 export function StagePicker({ savedJob, className }: { savedJob: SavedJob; className?: string }) {
-  const { data: stages = [] } = usePipelineStages();
+  const { data: stages = [], isPending } = usePipelineStages();
   const moveJob = useMoveJobStage();
+  // The stages still loading: a quiet pill, never "No stage yet" for a job
+  // that has one (spec 053).
+  if (isPending) {
+    return (
+      <span
+        role="status"
+        aria-label="Loading the stage"
+        className={cn("inline-block h-9 w-28 animate-pulse rounded-full bg-muted", className)}
+      />
+    );
+  }
   // No stage yet: the one the board files it under, so both say the same.
   const current = shownStage(stages, savedJob.pipeline_stage_id);
   const tone = stageTone(current?.name);
