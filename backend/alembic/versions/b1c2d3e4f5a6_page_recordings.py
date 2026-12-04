@@ -1,7 +1,7 @@
 """Saved test pages (spec 053)
 
 Revision ID: b1c2d3e4f5a6
-Revises: f8a9b0c1d2e4
+Revises: a0e1f2a3b4c5
 Create Date: 2026-12-04
 
 - page_recordings: real application pages recorded by Job Catcher's "Save
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "b1c2d3e4f5a6"
-down_revision = "f8a9b0c1d2e4"
+down_revision = "a0e1f2a3b4c5"
 branch_labels = None
 depends_on = None
 
