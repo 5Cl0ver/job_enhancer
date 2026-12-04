@@ -294,11 +294,31 @@ function profileKeyOf(field) {
   // question isn't about it (work authorization goes on below).
   const sponsor = q ? sponsorshipKey(q) : undefined;
   if (sponsor !== undefined) return sponsor;
+  const lives = residenceKey(q);
+  if (lives) return lives;
   for (const { key, re, nameOnly } of RULES) {
     if (!((!nameOnly && re.test(q)) || (!q && re.test(text)))) continue;
     if (SHORT_ONLY.has(key) && q.length > 45) continue;
     return inPreferredBlock(field, key);
   }
+  return null;
+}
+
+// "Where do you live?" asked as a whole sentence (053, real Greenhouse
+// questions): "Which state or province do you currently live in?", "Please
+// indicate your current city, state, and country." — longer than the short
+// address labels allow, so said here. Never a yes/no question ("Are you
+// currently located within 50 mi of…?") or one about moving or commuting.
+const YES_NO_START = /^\W*(are|do|does|will|would|have|has|can|could|is|did)\b/i;
+// Nor where someone or something else is (an employer, the job, a school).
+const NOT_RESIDENCE = /relocat|commut|\bwithin\b|\bmiles?\b|\bmi\b|willing|hub|office|travel|work (from|in)|authori[sz]|licen[cs]|employer|company|position|role|\bjob\b|school|universit|college|organi[sz]ation/i;
+const RESIDE = /\b(live|living|reside|residing|residence|located|based)\b/i;
+const RESIDE_STATE = /\b(which|what)\s+(u\.?\s?s\.?\s+)?(state|province|state\s*(or|\/)\s*province)\b/i;
+const RESIDE_PLACE = /\bcurrent\s+(city|location)\b|\bcity,?\s*(and\s+|&\s*|\/\s*)?state\b|\b(which|what)\s+city\b/i;
+function residenceKey(q) {
+  if (!q || YES_NO_START.test(q) || NOT_RESIDENCE.test(q)) return null;
+  if (RESIDE_STATE.test(q) && RESIDE.test(q)) return "state";
+  if (RESIDE_PLACE.test(q) && (RESIDE.test(q) || /\b(indicate|provide|enter|share|list|tell us)\b/i.test(q))) return /\bcountry\b/i.test(q) ? "location_country" : "location";
   return null;
 }
 
@@ -601,6 +621,8 @@ export function profileValues(profile, email, today = new Date(), history = null
       [city, stateFull].filter(Boolean).join(", "),
       city,
     ),
+    // "Your current city, state, and country" (053): the place with its country.
+    location_country: list([city, p.state, p.country].filter(Boolean).join(", ")),
     linkedin_url: list(linkedinUrl(p.linkedin_url)).filter((v) => fitsKey("linkedin_url", v)),
     github_url: list(p.github_url).filter((v) => fitsKey("github_url", v)),
     portfolio_url: list(p.portfolio_url).filter((v) => fitsKey("portfolio_url", v)),

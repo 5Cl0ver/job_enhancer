@@ -17,7 +17,7 @@ import { degreePick } from "../classify/degree.js";
 import { degreeForms } from "../classify/profileKeys.js";
 import { abilityOf, levelFor, levelOption } from "../classify/languages.js";
 import { PROMPT_BOX, fieldId, textOf } from "../scan.js";
-import { asWriter, pointerClick, readField, setNativeValue, writeField } from "../widgets.js";
+import { asWriter, pointerClick, readField, setNativeValue, skillTerms, writeField } from "../widgets.js";
 
 const FF = (id) => `[data-automation-id="formField-${id}"]`;
 const ROW =
@@ -393,12 +393,14 @@ export async function fillWorkday(doc, data, ctx) {
   // as a plain "Workday didn't have these" (spec 050). Each one is said as
   // it's looked up ("Adding skills 12 of 40…"), so the panel never thinks
   // the fill went silent.
+  // Short skill names only, one at a time (053): never a résumé phrase.
   const skills = doc.querySelector(`${FF("skills")} input:not([type=checkbox])`);
-  if (skills && data.skills?.length) {
+  const names = skillTerms(data.skills);
+  if (skills && names.length) {
     const f = box(skills, "chips", "Skills");
     f.site = "Workday";
     f.progress = (n, of) => ctx.progress?.(`Adding skills ${n} of ${of}…`);
-    if (wrote(await ctx.put(f, data.skills.slice(0, 60)))) filled++;
+    if (wrote(await ctx.put(f, names))) filled++;
   }
   // What Workday itself still calls required and empty (its red "required"
   // under a box, a Degree no choice fitted): listed for the user (spec 050).
@@ -434,6 +436,15 @@ export function requiredErrors(doc) {
   for (const el of doc.querySelectorAll('[aria-invalid="true"]')) {
     const ff = el.closest('[data-automation-id^="formField-"]');
     if (inForm(ff) && requiredBox(ff, el)) fields.add(ff);
+  }
+  // …or a required box of a row (an Education row's School, Degree) that
+  // nothing went into, before Workday says so (053: Education was left
+  // completely empty, nothing said).
+  for (const { row } of workdayRows(doc)) {
+    for (const ff of row.querySelectorAll('[data-automation-id^="formField-"]')) {
+      const el = [...ff.querySelectorAll(CONTROL)].find(shownBox);
+      if (el && requiredBox(ff, el)) fields.add(ff);
+    }
   }
   for (const ff of fields) {
     const el = [...ff.querySelectorAll(CONTROL)].find(shownBox);
