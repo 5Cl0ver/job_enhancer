@@ -205,7 +205,8 @@ describe("a page's old value is never 'already filled'", () => {
     const doc = parse(`<form><label for="sal">Desired Salary</label><input id="sal" value="100,000"></form>`);
     const learned = [{ question_key: `site|careers.example|${normalizeQuestion("Desired Salary")}`, answer: "100,000" }];
     const s = session(doc);
-    await s.fillKnown({ ...copy(PROFILE, learned), site: "careers.example" });
+    // (The job's pay is known and the profile's fits it, spec 053.)
+    await s.fillKnown({ ...copy(PROFILE, learned), site: "careers.example", pay: { min: 60000, max: 90000, period: "yearly" } });
     expect(val(doc, "sal")).toBe("100,000");
     expect(s.report().already).toEqual([]);
     expect(s.report().check).toEqual([expect.objectContaining({ value: "100,000", want: "72000" })]);
@@ -214,7 +215,7 @@ describe("a page's old value is never 'already filled'", () => {
   it("the profile's own value there is already filled", async () => {
     const doc = parse(`<form><label for="sal">Desired Salary</label><input id="sal" value="72000"></form>`);
     const s = session(doc);
-    await s.fillKnown(copy());
+    await s.fillKnown({ ...copy(), pay: { min: 60000, max: 90000, period: "yearly" } });
     expect(s.report().already).toHaveLength(1);
   });
 });

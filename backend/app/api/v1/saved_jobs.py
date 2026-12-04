@@ -126,6 +126,7 @@ async def saved_jobs_summary(
                 salary_max=r.salary_max,
                 salary_period=r.salary_period,
                 refs=posting_refs(r.title, r.description),
+                currency=r.currency,
             )
             for r in rows
         ],

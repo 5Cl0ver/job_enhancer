@@ -100,8 +100,10 @@ test("typing over what Job Catcher filled teaches it too; a question about one c
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill"]));
   expect((await ext.autofill(b)).ok).toBe(true);
   await expect(b.locator("#nick")).toHaveValue("Ren");
-  await expect(b.locator("#heard")).toHaveValue("A friend");
   await expect(b.locator("#first")).toHaveValue(PERSON.profile.first_name);
+  // How heard is where THAT job was found: another job's answer is kept but
+  // only offered there, never typed by itself (spec 053).
+  await expect(b.locator("#heard")).toHaveValue("");
   await Promise.all([a.close(), b.close()]);
 });
 

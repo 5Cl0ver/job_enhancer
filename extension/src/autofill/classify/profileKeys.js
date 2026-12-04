@@ -263,8 +263,26 @@ export function isPhoneExtension(field) {
 // preferences": marketing opt-ins) is never it (spec 040 review).
 const CONTACT_KINDS = new Set(["radio", "select", "buttons", "combobox", "text"]);
 
+// A link's box (spec 053): one you type the link in — never a list of
+// choices — and, when worded as a question, one that asks for the link
+// ("Can you share your GitHub profile?", "Do you have a LinkedIn profile? If
+// so, please share the link"), never one that only mentions the site
+// ("Have you built CI/CD pipelines (e.g. GitHub Actions)?").
+const LINK_KEYS_ALL = new Set(["linkedin_url", "github_url", "portfolio_url"]);
+const NOT_LINK_BOX = new Set(["radio", "select", "buttons", "checkbox", "checkbox_list"]);
+const ASKS_YES_NO = /^\W*(have|has|do|does|did|are|is|was|were|can|could|will|would|should)\b/i;
+const ASKS_LINK = /\b(link|url|profile|share|website|site|page|handle|user ?name|address)\b/i;
+
+/** Is this box no place for a link, whatever site its words name? */
+function notLinkBox(field) {
+  if (NOT_LINK_BOX.has(field.kind) || (field.kind === "combobox" && field.el?.tagName !== "INPUT")) return true;
+  const q = String(field.question || "");
+  return ASKS_YES_NO.test(q) && !ASKS_LINK.test(q);
+}
+
 export function profileKeyFor(field) {
   const key = profileKeyOf(field);
+  if (LINK_KEYS_ALL.has(key) && notLinkBox(field)) return null;
   if (key === "contact_method" && field.kind && !CONTACT_KINDS.has(field.kind)) return null;
   // A list beside the number ("Phone Number" over Oracle's code picker):
   // its country code, never the number itself (spec 044).

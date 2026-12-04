@@ -118,7 +118,7 @@
     ]
   },
   "jazzhr-a-1": {
-    "press": "filled 11, left 1",
+    "press": "filled 10, left 2",
     "boxes": [
       "First Name | text | filled (profile)",
       "Last Name | text | filled (profile)",
@@ -130,7 +130,7 @@
       "Postal | text | filled (profile)",
       "Resume | file | would fill: profile (resume_file)",
       "LinkedIn Profile URL: | text | filled (profile)",
-      "Desired salary | text | filled (profile)",
+      "Desired salary | text | left for you (pay_range)",
       "Please provide your city and state of residence | text | filled (profile)",
       "Do you have professional, internship or project experience building software in… | select (3) | would leave: unknown",
       "0-2 years | checkbox (1) | would leave: unknown",
@@ -138,7 +138,7 @@
       "5+ years | checkbox (1) | would leave: unknown",
       "Have you built web applications with React and TypeScript, or a similar fronten… | select (3) | would leave: unknown",
       "Have you deployed or run applications using Docker and Kubernetes? | select (3) | would leave: unknown",
-      "Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)? | select (3) | would fill: profile (github_url)",
+      "Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)? | select (3) | would leave: unknown",
       "Are you comfortable working day to day in a Linux environment? | select (3) | would leave: unknown",
       "Briefly describe a service or feature you personally built and shipped, and wha… | textarea | left for you (essay)",
       "Do you hold an active U.S. government Public Trust or security clearance? | select (3) | would leave: unknown",
@@ -190,7 +190,7 @@
       "What is your preferred first name and last name? If your legal first and last n… | textarea | filled (profile)",
       "Export Control and Compliance: For the sole purpose of determining export licen… | textarea | left for you (unknown)",
       "Sponsorship: Do you require sponsorship, or will you require sponsorship in the… | select (3) | left for you (unknown)",
-      "How did you hear about us? | checkbox_list (8) | left for you (no_data)",
+      "How did you hear about us? | checkbox_list (8) | left for you (unknown)",
       "If you attended an on-campus or virtual event, which did you attend? | text | left for you (unknown)",
       "Gender | select (4) | left for you (sensitive)",
       "Race | select (9) | left for you (sensitive)",

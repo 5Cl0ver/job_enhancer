@@ -360,8 +360,6 @@ function hearAbout(doc, { topOnly = false } = {}) {
   return { input, pills: () => [...pills.children].map((c) => c.textContent) };
 }
 
-const HEARD = "how did you hear about us";
-
 describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
   it("the real markup is a search prompt, never a text box", () => {
     const doc = page("");
@@ -371,11 +369,11 @@ describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
     expect(f.single).toBe(true);
   });
 
-  it("a remembered 'LinkedIn' becomes a LinkedIn pill and an entry", async () => {
+  it("where the job was found (LinkedIn) becomes a LinkedIn pill and an entry", async () => {
     const doc = page("");
     const m = hearAbout(doc);
     const s = createSession({ doc, send: async () => ({}), visible: () => true });
-    await s.fillKnown({ values: {}, answers: [{ question_key: HEARD, answer: "LinkedIn" }], taught: [] });
+    await s.fillKnown({ values: {}, answers: [], taught: [], foundOn: "LinkedIn" });
     expect(m.pills()).toEqual(["LinkedIn"]);
     const r = s.report();
     expect(r.entries.map((e) => [e.label, e.value])).toEqual([["How Did You Hear About Us?", "LinkedIn"]]);
@@ -386,7 +384,7 @@ describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
     const doc = page("");
     const m = hearAbout(doc);
     const s = createSession({ doc, send: async () => ({}), visible: () => true });
-    await s.fillKnown({ values: {}, answers: [{ question_key: HEARD, answer: "Radio advert" }], taught: [] });
+    await s.fillKnown({ values: {}, answers: [], taught: [], foundOn: "Radio advert" });
     expect(m.pills()).toEqual([]);
     expect(m.input.value).toBe("");
     const r = s.report();
@@ -398,7 +396,7 @@ describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
     const doc = page("");
     const m = hearAbout(doc, { topOnly: true });
     const s = createSession({ doc, send: async () => ({}), visible: () => true });
-    await s.fillKnown({ values: {}, answers: [{ question_key: HEARD, answer: "Social Media > LinkedIn" }], taught: [] });
+    await s.fillKnown({ values: {}, answers: [], taught: [], foundOn: "Social Media > LinkedIn" });
     expect(m.pills()).toEqual(["LinkedIn"]);
     expect(s.report().entries.map((e) => e.value)).toEqual(["LinkedIn"]);
   }, 10_000);
@@ -417,7 +415,7 @@ describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
       list.innerHTML = "";
     });
     const s = createSession({ doc, send: async () => ({}), visible: () => true });
-    await s.fillKnown({ values: {}, answers: [{ question_key: "referral source", answer: "LinkedIn" }], taught: [] });
+    await s.fillKnown({ values: {}, answers: [], taught: [], foundOn: "LinkedIn" });
     const r = s.report();
     expect(r.entries).toEqual([]);
     expect(r.need_you.map((n) => [n.label, n.reason])).toEqual([["Referral source", "rejected"]]);

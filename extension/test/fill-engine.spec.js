@@ -362,11 +362,12 @@ describe("PR #31 re-review", () => {
     expect(guardReason("Are you at least 18 years of age?", "radio")).toBeNull();
   });
 
-  it("'How did you hear… referral, recruiter' uses its remembered answer", () => {
+  it("'How did you hear… referral, recruiter' offers its remembered answer; where the job was found fills it (spec 053)", () => {
     const field = { kind: "text", question: "How did you hear about us (LinkedIn, referral, recruiter)?", hints: {} };
     field.key = normalizeQuestion(field.question);
     const d = resolve(field, copy({ answers: [{ question_key: field.key, answer: "LinkedIn" }] }));
-    expect(d.values).toEqual(["LinkedIn"]);
+    expect(d).toMatchObject({ skip: "unknown", offer: "LinkedIn" });
+    expect(resolve(field, { ...copy({ answers: [{ question_key: field.key, answer: "LinkedIn" }] }), foundOn: "Indeed" }).values).toEqual(["Indeed"]);
   });
 
   it("a reference's details never get the user's own, nor an AI guess", () => {

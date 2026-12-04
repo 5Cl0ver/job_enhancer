@@ -127,14 +127,16 @@ describe("spec 020 correctness review", () => {
     expect(profileKeyFor(field("First Name", { hints: { group: "Preferred Name" } }))).toBe("preferred_name");
   });
 
-  it("a salary question about this job stays with this site and fills back there", () => {
+  it("a salary question about this job stays with this site, where it's offered (the profile's pay wins, spec 053)", () => {
     const q = field("What is your desired salary for this role?");
     const learn = learnKeyFor(q, "x.example");
     expect(learn).toEqual({ scope: "site", key: "x.example|what is your desired salary for this role" });
     const answers = [{ question_key: learn.key, answer: "95000" }];
     const values = { desired_salary: ["80000"] };
-    expect(resolve(q, { answers, values, site: "x.example" }).values[0]).toBe("95000");
-    expect(resolve(q, { answers, values, site: "y.example" }).values[0]).toBe("80000");
+    const pay = { min: 70000, max: 90000, period: "yearly" };
+    expect(resolve(q, { answers, values, site: "x.example", pay }).values[0]).toBe("80000");
+    expect(resolve(q, { answers, values, site: "x.example" })).toMatchObject({ skip: "pay_range", offer: "95000" });
+    expect(resolve(q, { answers, values, site: "y.example", pay }).values[0]).toBe("80000");
   });
 
   it("alumni / former employee / worked at X before are about one company; EY is not GE", () => {
@@ -179,8 +181,9 @@ describe("spec 020 correctness re-review", () => {
     expect(learnKeyFor(q, "x.example")).toEqual({ scope: "site", key: "x.example|desired salary" });
     const answers = [{ question_key: "x.example|desired salary", answer: "95000" }];
     const values = { desired_salary: ["80000"] };
-    expect(resolve(q, { answers, values, site: "x.example" }).values[0]).toBe("95000");
-    expect(resolve(q, { answers: [...answers, { question_key: "@desired_salary", answer: "120000" }], values, site: "y.example" }).values[0]).toBe("80000");
+    const pay = { min: 70000, max: 90000, period: "yearly" };
+    expect(resolve(q, { answers, values, site: "x.example" })).toMatchObject({ skip: "pay_range", offer: "95000" });
+    expect(resolve(q, { answers: [...answers, { question_key: "@desired_salary", answer: "120000" }], values, site: "y.example", pay }).values[0]).toBe("80000");
   });
 });
 

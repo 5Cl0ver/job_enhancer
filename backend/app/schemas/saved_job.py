@@ -360,6 +360,8 @@ class SavedJobSummary(BaseModel):
     # The posting's own ids read from its text (spec 053): "req:12345",
     # "id:48213". Job Catcher knows the company's application by them.
     refs: list[str] = Field(default_factory=list)
+    # Its currency (spec 053): a pay in another one is never filled.
+    currency: str | None = None
 
 
 class CompanyLinkIn(BaseModel):

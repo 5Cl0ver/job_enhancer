@@ -288,6 +288,7 @@ let keepOn = false;
 let keepAt = ""; // the address keep filling was last confirmed for
 let keepUserOff = false; // switched off in the panel: a press doesn't turn it back on
 let usedHere = false; // autofill ran on this page (learning only notices then)
+let filledAt = ""; // the address a press filled an application on (its later steps in place stay one)
 let lastStep = "";
 let lastCopy = null; // the profile's answers, for noticing typed ones
 // The page `lastCopy` was read on: another page reads it again (spec 040).
@@ -338,7 +339,11 @@ function presenceNow() {
   const modal = openModal();
   const p = session.presence(taughtHere);
   // A later step of the application pop-up a press filled is that application.
-  lastPresence = { ...p, ...(samePopup(modal) ? { form: true, app: true } : {}), inModal: !!modal };
+  // So is a later step drawn in place at the address a press filled (Workday's
+  // Save and Continue, spec 053): one essay box there is still the
+  // application, never "No form on this page".
+  const sameStepPage = !!filledAt && filledAt === location.href && p.fields > 0;
+  lastPresence = { ...p, ...(samePopup(modal) || sameStepPage ? { form: true, app: true } : {}), inModal: !!modal };
   return lastPresence;
 }
 
@@ -493,6 +498,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     company: res.company || pageJobCompany(document),
     // The linked saved job's pay (spec 052): {min, max, period} or null.
     pay: res.pay || null,
+    // The job board the linked saved job was found on ("Indeed"), or "" (spec 053).
+    foundOn: res.foundOn || "",
     // Years of work from the résumé's dated jobs (the app's one years value, spec 050 C).
     years: Number.isFinite(copy.years_experience) ? copy.years_experience : null,
   };
@@ -600,7 +607,9 @@ async function fill(auto, nonce = null) {
     const work = (await send({ type: "getWorkHistory", resumeId: copy.resumeId || null }))?.entries;
     if (work?.length) copy.history = { ...(copy.history || {}), work };
   }
-  status({ phase: "filling", done: 0, total: 0, note: "Filling your résumé sections…" }, { now: true });
+  // Only a page with résumé sections says so (spec 053: Workday's questions
+  // page said "Filling your résumé sections…").
+  status({ phase: "filling", done: 0, total: 0, note: isWorkdaySections(document) ? "Filling your résumé sections…" : "Filling…" }, { now: true });
   savedEdits = { ...((await send({ type: "getUserEdits" }))?.edits || {}), ...savedEdits };
   // Workday's sections can take a while (rows added one by one, up to ~30 s
   // of skills): each step says what it's on, and the line is kept alive.
@@ -621,6 +630,7 @@ async function fill(auto, nonce = null) {
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
+  if (lastPresence?.form && !lastPresence.inModal) filledAt = location.href;
   report();
   lastStep = step;
   if (AI_IN_AUTOFILL && leftovers.length) {

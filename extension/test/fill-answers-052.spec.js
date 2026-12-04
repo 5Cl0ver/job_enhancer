@@ -194,7 +194,8 @@ describe("3. pay that fits the job, or a note", () => {
   const SALARY = field("What are your salary expectations?", "text", []);
 
   it("reads the job's pay and unit", () => {
-    expect(jobPay({ min: 28, max: 38, period: "hourly" })).toEqual({ min: 28, max: 38, period: "hourly" });
+    expect(jobPay({ min: 28, max: 38, period: "hourly" })).toEqual({ min: 28, max: 38, period: "hourly", currency: "" });
+    expect(jobPay({ min: 28, max: 38, period: "hourly", currency: "cad" })).toMatchObject({ currency: "CAD" }); // spec 053
     expect(jobPay({ min: 28, max: 38, period: null })).toMatchObject({ period: "hourly" }); // under 1,000: by the hour
     expect(jobPay({ min: 90000, max: 110000 })).toMatchObject({ period: "yearly" });
     expect(jobPay(null)).toBe(null);
@@ -209,11 +210,11 @@ describe("3. pay that fits the job, or a note", () => {
     expect(d.note).toBe("This job pays $28–$38 an hour. Your saved pay is $95,000 a year.");
   });
 
-  it("never outside the job's range; inside it, or with no pay known, it goes in", () => {
+  it("never outside the job's range; inside it it goes in; with no pay known it's the user's (spec 053)", () => {
     expect(resolve(SALARY, copyOf({ pay: { min: 60000, max: 80000, period: "yearly" } }))).toMatchObject({ skip: "pay_range" });
     expect(resolve(SALARY, copyOf({ pay: { min: 120000, max: 150000, period: "yearly" } }))).toMatchObject({ skip: "pay_range" });
     expect(resolve(SALARY, copyOf({ pay: { min: 90000, max: 110000, period: "yearly" } })).values).toEqual(["95000"]);
-    expect(resolve(SALARY, copyOf()).values).toEqual(["95000"]);
+    expect(resolve(SALARY, copyOf())).toMatchObject({ skip: "pay_range", offer: "95000", note: expect.stringMatching(/isn't known here/) });
     expect(payMismatch("95000", null, "Desired salary")).toBe(null);
   });
 
@@ -223,19 +224,20 @@ describe("3. pay that fits the job, or a note", () => {
 
   it("the pay period beside it is never 'Yearly' for an hourly job", () => {
     const period = field("Desired Salary Time Frame", "select", opts("Hourly", "Yearly"));
-    expect(resolve(period, copyOf()).values[0]).toBe("Yearly");
+    expect(resolve(period, copyOf({ pay: { min: 90000, max: 110000, period: "yearly" } })).values[0]).toBe("Yearly");
+    expect(resolve(period, copyOf())).toMatchObject({ skip: "pay_range" }); // the job's pay isn't known (spec 053)
     expect(resolve(period, copyOf({ pay: { min: 28, max: 38, period: "hourly" } }))).toMatchObject({ skip: "pay_range" });
   });
 
-  it("this company's own answer, typed by the user here, stays theirs", () => {
+  it("this company's own answer, typed by the user here, is offered, never typed again by itself (spec 053)", () => {
     const site = "brightwater.example.com";
     const copy = copyOf({ site, pay: { min: 28, max: 38, period: "hourly" }, answers: [{ question_key: `${site}|${SALARY.key}`, answer: "34" }] });
-    expect(resolve(SALARY, copy).values).toEqual(["34"]);
+    expect(resolve(SALARY, copy)).toMatchObject({ skip: "pay_range", offer: "34" });
   });
 
   it("the saved-jobs list carries each job's pay", () => {
-    const { jobs } = parseSummary({ version: "v", changed: true, jobs: [{ id: "a", salary_min: 28, salary_max: 38, salary_period: "hourly" }, { id: "b" }] });
-    expect(jobs[0].pay).toEqual({ min: 28, max: 38, period: "hourly" });
+    const { jobs } = parseSummary({ version: "v", changed: true, jobs: [{ id: "a", salary_min: 28, salary_max: 38, salary_period: "hourly", currency: "CAD" }, { id: "b" }] });
+    expect(jobs[0].pay).toEqual({ min: 28, max: 38, period: "hourly", currency: "CAD" }); // its currency too (spec 053)
     expect(jobs[1].pay).toBe(null);
   });
 });

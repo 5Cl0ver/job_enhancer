@@ -10,6 +10,7 @@ import { siteKey } from "./hosts.js";
 import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
+import { gate } from "./classify/precedence.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 
 // A question the profile answers that is also kept by meaning (spec 044): how heard.
@@ -238,6 +239,10 @@ function within(box, el) {
   for (let n = el; n; n = n.parentNode || n.host) if (n === box) return true;
   return false;
 }
+
+// Boxes whose every real change is a trusted input or change event: what
+// they hold is learned only when the user made it so (spec 053).
+const TRUSTED_KINDS = new Set(["text", "textarea", "select", "radio", "checkbox_list", "date", "month"]);
 
 // Nothing to put in these: an optional one is left empty quietly (spec 041).
 const QUIET_OPTIONAL = new Set(["job_history", "not_on_resume", "other_person"]);
@@ -761,8 +766,11 @@ export function createSession(deps) {
       // letter (or anything else) in it (spec 031).
       if (field.kind === "file" && attachedName && [(field.mark || field.el)?.textContent, field.hints?.area].join(" ").includes(attachedName)) return;
       const entry = section === "education" ? copy.history?.education?.[block] : copy.history?.work?.[block];
+      // A taught box passes the same last look as any other (spec 053):
+      // never a taught amount of pay, a taught name, or a legal answer by a
+      // loose match.
       const d = taught.has(field.id)
-        ? taughtDecision(field, taught.get(field.id), fieldCopy)
+        ? gate(field, fieldCopy, taughtDecision(field, taught.get(field.id), fieldCopy))
         : section
           ? sectionDecision(field, section, part, entry, fieldCopy)
           : resolve(field, fieldCopy);
@@ -817,6 +825,9 @@ export function createSession(deps) {
       // the user's sensitive choices are picked by meaning there (spec 052).
       const ownPick = d.sensitive && d.choices && field.kind === "combobox" && !field.pick;
       if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
+      // A work-authorization answer or a sponsorship follow-up in such a list:
+      // the one choice that says it, by meaning, once shown (spec 053).
+      else if (d.pick && field.kind === "combobox" && !field.pick) field.pick = d.pick;
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       // A City list's choice must be the user's town in their state (053).
@@ -1450,6 +1461,11 @@ export function createSession(deps) {
         continue;
       }
       if (ours && readField(field).trim() === ours.entry.value.trim()) continue; // ours, untouched
+      // A box Job Catcher didn't fill is the user's answer only when the user
+      // really typed or chose it (a trusted input/change, spec 053): never a
+      // page's own default or a value the browser restored on a reload. (A
+      // drawn list's pick is a click the page sees no change for: as before.)
+      if (!ours && TRUSTED_KINDS.has(field.kind) && deps.userEdited && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
       // Ours in a box the site re-drew (new ids, spec 036): still ours.
       const oursBefore = ours ? undefined : wroteByKey.get(byKey(field));
       if (oursBefore !== undefined && loose(readField(field)) === loose(oursBefore)) continue;

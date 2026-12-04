@@ -120,11 +120,12 @@ describe("Dayforce's dropdowns are seen (c39287c7, 28e9ada6, c3aa40e6)", () => {
     expect(clicks).toBe(0);
   });
 
-  it("'How did you hear about this job?' takes the saved 'how did you hear about us' answer, as one of its choices", () => {
+  it("'How did you hear about this job?' offers the saved 'how did you hear about us' answer, as one of its choices", () => {
     const doc = parse(`<form>${antSelect("hear", "How did you hear about this job?", { required: true })}</form>`);
     const [field] = collectFields(doc, { visible: () => true });
+    // Another job's answer: offered, never picked by itself (spec 053).
     const d = resolve(field, copy({ answers: [{ question_key: "how did you hear about us", answer: "Job Boards > LinkedIn" }] }));
-    expect(d).toMatchObject({ values: ["Job Boards > LinkedIn"], source: "learned" });
+    expect(d).toMatchObject({ skip: "unknown", offer: "Job Boards > LinkedIn" });
     const options = ["Northwind's Website", "Other", "Employee Referral", "LinkedIn", "Indeed"].map((label) => ({ label }));
     expect(matchOption("Job Boards > LinkedIn", options)).toBe(3);
     // Two choices named in the answer: neither is a sure pick.

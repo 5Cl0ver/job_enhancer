@@ -1,0 +1,57 @@
+<!doctype html>
+<!--
+  ATS: Workday (myworkdayjobs.com) "Application Questions" step. Built 2026-12-04.
+  The application steps sit behind a sign-in, so this page could not be saved
+  live. Structure real, text replaced: each question uses the markup of
+  Workday's questionnaire as recorded in this repo's sanitized real capture
+  (test/fixtures/workday-questions.html: formField-<id> > fieldset > legend >
+  richText, a "Select One" button[aria-haspopup=listbox]) and, for the list a
+  click draws, Workday's option markup as documented by the open-source
+  github.com/Sambhav101/workday-autofill (docs/widget-patterns.md: role=option
+  holding data-automation-id promptOption > promptLeafNode, the leaf being the
+  click target; "Select One" when empty). The choices' words for the two-Yes
+  work-authorization question are Workday's own standard wording. No scripts:
+  the tests draw the option list on a click. Company invented.
+-->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Application Questions - Northwind Freight Careers</title>
+  </head>
+  <body>
+    <div data-automation-id="applyFlowPrimaryQuestionsPage">
+      <div data-automation-id="formField-q1">
+        <fieldset>
+          <legend><div data-automation-id="richText"><p><b>Are you legally authorized to work in the United States?*</b></p></div></legend>
+          <button aria-haspopup="listbox" type="button" name="q1" id="primaryQuestionnaire--q1">Select One</button>
+          <input type="text" class="hidden-value" value="" />
+        </fieldset>
+      </div>
+      <div data-automation-id="formField-q2">
+        <fieldset>
+          <legend><div data-automation-id="richText"><p><b>Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?*</b></p></div></legend>
+          <button aria-haspopup="listbox" type="button" name="q2" id="primaryQuestionnaire--q2">Select One</button>
+          <input type="text" class="hidden-value" value="" />
+        </fieldset>
+      </div>
+      <div data-automation-id="formField-q3">
+        <fieldset>
+          <legend><div data-automation-id="richText"><p><b>What is your current immigration status?*</b></p></div></legend>
+          <button aria-haspopup="listbox" type="button" name="q3" id="primaryQuestionnaire--q3">Select One</button>
+          <input type="text" class="hidden-value" value="" />
+        </fieldset>
+      </div>
+      <div data-automation-id="formField-q4">
+        <fieldset>
+          <legend><div data-automation-id="richText"><p><b>If applicable, when does your current U.S immigration status max-out?*</b></p></div></legend>
+          <button aria-haspopup="listbox" type="button" name="q4" id="primaryQuestionnaire--q4">Select One</button>
+          <input type="text" class="hidden-value" value="" />
+        </fieldset>
+      </div>
+      <div data-automation-id="formField-q5">
+        <label for="primaryQuestionnaire--q5">What are your salary expectations?*</label>
+        <input type="text" id="primaryQuestionnaire--q5" data-automation-id="textInputBox" aria-required="true" value="" />
+      </div>
+    </div>
+  </body>
+</html>

@@ -5,8 +5,8 @@ import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from 
 import { formerEmployerAnswer } from "./classify/formerEmployer.js";
 import { DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
-import { isTiesQuestion, otherCountry, plainYesNo } from "./classify/choiceSafety.js";
-import { jobPay, payMismatch } from "./classify/pay.js";
+import { isTiesQuestion } from "./classify/choiceSafety.js";
+import { HEARD_NOTE, followUpAnswer, gate } from "./classify/precedence.js";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -313,11 +313,31 @@ const PREFERRED_TICK = /^(i\s+)?(have|use|go by)\s+(a\s+)?(preferred|different|a
  */
 function preferredNameBox(field, copy) {
   if (!PREFERRED_TICK.test(String(field.question || "").trim())) return null;
-  const v = copy.values || {};
-  const preferred = v.fallback?.has?.("preferred_name") ? "" : String(v.preferred_name?.[0] || "").trim();
-  const legal = String(v.first_name?.[0] || "").trim();
-  if (preferred && preferred.toLowerCase() !== legal.toLowerCase()) return { values: ["Yes"], source: "profile", key: "has_preferred_name" };
+  const preferred = preferredName(copy);
+  if (preferred) return { values: ["Yes"], source: preferred.source, key: "has_preferred_name" };
   return { skip: "unknown", quiet: true };
+}
+
+// A saved answer to the preferred name's own box ("Preferred First Name").
+const PREFERRED_KEY = /^(preferred|chosen)( first)? name$/;
+
+/**
+ * The name the user goes by, when it isn't the legal first name (spec 053):
+ * the profile's; with none there, the one they typed into a preferred-name
+ * box before (a learned answer, used only where the profile has nothing).
+ * Null when there's none.
+ * @returns {{name: string, source: "profile"|"learned"} | null}
+ */
+function preferredName(copy) {
+  const v = copy.values || {};
+  const legal = String(v.first_name?.[0] || "").trim().toLowerCase();
+  const fits = (n) => !!n && n.toLowerCase() !== legal && !yesNo(n);
+  const own = v.fallback?.has?.("preferred_name") ? "" : String(v.preferred_name?.[0] || "").trim();
+  if (own) return fits(own) ? { name: own, source: "profile" } : null;
+  const answers = copy.answers || [];
+  const saved = answers.find((a) => a.question_key === "@preferred_name") || answers.find((a) => PREFERRED_KEY.test(String(a.question_key || "")) && fits(String(a.answer || "").trim()));
+  const name = String(saved?.answer || "").trim();
+  return fits(name) ? { name, source: "learned" } : null;
 }
 
 /**
@@ -327,37 +347,35 @@ function preferredNameBox(field, copy) {
  */
 export function resolve(field, copy) {
   const d = decide(field, copy);
-  return d.skip || !d.key ? d : checked(field, copy, d);
+  return d.skip ? d : checked(field, copy, d);
 }
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
 const TIES_NOTE = "About your ties to this company: only you can answer it.";
-const NOT_YES_NO = "Its choices aren't a plain Yes or No: yours to pick.";
-const OTHER_COUNTRY = "It asks about a country other than your profile's.";
 const SENSITIVE_OFF = "To have it filled, turn it on in the app: Profile & answers › Sensitive answers.";
 const SENSITIVE_NO_MATCH = "None of its choices match your saved answers.";
 
 /**
- * The last look before an answer goes in (spec 052): a wrong answer is worse
- * than a blank one. A work-authorization or sponsorship answer only into a
- * plain Yes / No list and never for another country; the profile's yearly pay
- * never into a box that asks per hour, for a job paid by the hour, or outside
- * the job's own range.
+ * The last look before an answer goes in (spec 052, 053): precedence.js's
+ * gate — money, work eligibility and names only from a profile fact that
+ * surely fits. Taught boxes go through the same gate (session.js).
  */
 function checked(field, copy, d) {
-  if (LEGAL_KEYS.has(d.key)) {
-    if (CHOICE_KINDS.has(field.kind) && !plainYesNo(field.options)) return { skip: "unknown", key: d.key, note: NOT_YES_NO };
-    if (otherCountry(field.question, (copy.values?.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
-  }
-  // (This company's own answer, typed by the user on its site, stays theirs.)
-  if (d.key === "desired_salary" && d.source === "profile") {
-    const off = payMismatch(d.values[0], copy.pay, field.question);
-    if (off) return { skip: "pay_range", key: d.key, note: off.note };
-  }
-  if (d.key === "salary_period" && d.source === "profile" && ["hourly", "weekly", "monthly"].includes(jobPay(copy.pay)?.period)) {
-    return { skip: "pay_range", key: d.key, note: payMismatch((copy.values?.desired_salary || [])[0], copy.pay, "")?.note || "This job isn't paid by the year." };
-  }
-  return d;
+  return gate(field, copy, d);
+}
+
+/**
+ * "How did you hear about us?" (spec 053): where this job was found (its
+ * saved listing's board) — a fact about this job, so it beats any remembered
+ * answer, this site's own too (another job at the same company may have come
+ * from elsewhere). Not known: the user's, with the remembered or profile
+ * answer offered — never another job's source.
+ */
+function heardAnswer(field, copy) {
+  if (copy.foundOn) return { values: [copy.foundOn], source: "profile", key: "how_heard" };
+  const learned = learnedFor(field, copy, "how_heard");
+  const saved = learned?.answer || (copy.values?.how_heard || [])[0];
+  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(saved ? { offer: saved } : {}) };
 }
 
 /**
@@ -469,6 +487,11 @@ function decide(field, copy) {
   const years = yearsAnswer(field, copy);
   if (years) return years;
   const key = profileKeyFor(field); // never the user's own details for someone else
+  if (key === "how_heard") return heardAnswer(field, copy);
+  // "What is your current immigration status?" for someone who needs no
+  // sponsorship: Not Applicable, when the list says so (spec 053).
+  const followUp = followUpAnswer(field, copy.values);
+  if (followUp) return followUp;
   // One ordered source per key (spec 044, research R2): the profile first; a
   // learned answer only where the profile has no value (or only a stand-in,
   // like the legal first name for a preferred one) — never over it.
@@ -499,6 +522,12 @@ function decide(field, copy) {
     const standing = (copy.answers || []).find((a) => a.question_key === "@education_level");
     if (standing) return use(standing);
   }
+  // The preferred name's box, with none in the profile: the one typed into
+  // such a box before, as the tick above it says (spec 053).
+  if (key === "preferred_name" && !profileHas && !(learned && learned.tier !== "offer")) {
+    const saved = preferredName(copy);
+    if (saved?.source === "learned") return { values: [saved.name], source: "learned", key };
+  }
   if (learned && learned.tier !== "close" && learned.tier !== "offer") return use(learned);
   if (key) {
     let values = key === "address_line1" ? streetLine(copy) : copy.values[key] || [];
@@ -528,6 +557,9 @@ function decide(field, copy) {
   if (kind === "education_level" && (copy.values?.degree || []).length) return { values: copy.values.degree, source: "profile", key: "degree" };
   const offer = learned?.tier === "offer" ? { offer: learned.answer } : {};
   if (key) return { skip: "no_data", key, ...offer };
+  // A phone extension the profile has no place for: an optional one is left
+  // empty quietly, never "Needs you" (spec 053).
+  if (isPhoneExtension(field) && !field.hints?.required) return { skip: "unknown", quiet: true, ...offer };
   // A question about someone else: a remembered answer is fine, a guess from
   // the user's own data is not.
   if (OTHER_PERSON.test(field.question || "")) return { skip: "other_person" };
