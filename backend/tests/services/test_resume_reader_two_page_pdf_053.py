@@ -111,5 +111,32 @@ def test_a_sentence_that_mentions_a_page_is_kept():
         "EXPERIENCE\n"
         "Web Producer | Copperleaf Group | Jun 2019 - Feb 2022\n"
         "- Rebuilt the landing page for the spring sale\n"
+        "- Rebuilt the pricing page 2/3 faster\n"
+        "Made checkout page 1 of 2 in the redesign\n"
     )
-    assert "landing page" in read(text)["work"][0]["description"]
+    description = read(text)["work"][0]["description"]
+    assert "landing page" in description
+    assert "pricing page 2/3 faster" in description
+    assert "checkout page 1 of 2" in description
+
+
+def test_only_footer_shaped_lines_are_page_breaks():
+    from app.services.resume_reader import has_page_break_words, is_page_break
+
+    for line in [
+        "Jordan Vale \xb7 page 1 of 2",
+        "Page 2 of 2",
+        "page1of2",
+        "Jordan Vale | Page 1/2",
+        "Page 1 of 2 - Jordan Vale",
+        "Brightfield Media (continued)",
+    ]:
+        assert is_page_break(line), line
+        assert has_page_break_words(line), line
+    for line in [
+        "Rebuilt the pricing page 2/3 faster",
+        "Yes, continued",
+        "Seasonal role, continued through 2024",
+    ]:
+        assert not is_page_break(line), line
+        assert not has_page_break_words(line), line

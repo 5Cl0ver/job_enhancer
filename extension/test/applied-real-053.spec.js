@@ -101,6 +101,14 @@ describe("the words: tight on purpose", () => {
     expect(confirmationIn("Send application")).toBe("");
     expect(confirmationIn("Submit application Sent: 1")).toBe("");
     expect(confirmationIn("Send application sent")).toBe("");
+    expect(confirmationIn("Resend application sent")).toBe("");
+  });
+
+  it("'already applied' only when the site says you did, never 'if you have'", () => {
+    expect(confirmationIn("You've already applied!")).not.toBe("");
+    expect(confirmationIn("If you have already applied, sign in to check your status")).toBe("");
+    expect(confirmationIn("If you've already applied, we'll be in touch")).toBe("");
+    expect(confirmationIn("Once you have applied, you'll get an email")).toBe("");
     expect(confirmationIn("Application form sent to your email for review")).toBe("");
   });
 });

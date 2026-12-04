@@ -198,9 +198,10 @@ export function scrollerOf(doc, win) {
 // page) and LinkedIn's "Application sent" — the two words together only —
 // and Jobvite's "You've already applied!" (its duplicateApplication page,
 // after a Submit the site took as a second one: applied all the same).
-// Never a "Submit application" button's words before a "Sent: 1" counter.
+// Never a "Submit application" / "Resend application" button's words before a
+// "Sent: 1" counter, never a sign-in page's "If you have already applied…".
 const CONFIRM =
-  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission)|submitting your application)|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|(?<!\b(?:submit|send) )\bapplication sent\b(?!\s*:)|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|you(?:['’]ve| have) (?:successfully |already )?applied/i;
+  /thank(?:s| you)(?: so much)? for (?:applying|your (?:application|submission)|submitting your application)|(?:your )?application (?:has been|was) (?:successfully )?(?:submitted|received|sent|completed?)|\bapplication (?:successfully )?(?:submitted|received)\b|(?<!\b(?:submit|send|resend) )\bapplication sent\b(?!\s*:)|we(?:['’]ve| have) received your application|successfully (?:submitted|applied)|(?<!\b(?:if|whether|when|once) )you(?:['’]ve| have) (?:successfully )?applied|(?<!\b(?:if|whether|when|once) )you(?:['’]ve| have) already applied/i;
 
 /** The confirmation's own words in a text, or "". */
 export function confirmationIn(text) {

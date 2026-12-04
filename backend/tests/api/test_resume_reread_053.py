@@ -126,8 +126,13 @@ async def test_a_remembered_page_break_line_is_never_filled_again(
                     "question_text": "Years of SQL?",
                     "answer": "2",
                 },
+                {
+                    "question_key": "still studying",
+                    "question_text": "Are you still studying?",
+                    "answer": "Yes, continued",
+                },
             ]
         },
     )
     b = (await client.get("/v1/autofill/bundle")).json()
-    assert [a["answer"] for a in b["answers"]] == ["2"]
+    assert sorted(a["answer"] for a in b["answers"]) == ["2", "Yes, continued"]

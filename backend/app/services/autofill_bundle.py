@@ -26,6 +26,8 @@ from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
 
+BUNDLE_SHAPE = "053"
+
 
 def _junk(answer: object) -> bool:
     """A remembered answer that's a résumé's page-break line ("Northwind
@@ -64,6 +66,9 @@ async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> st
         )
     ).first()
     parts = [
+        # What the bundle leaves out changed (spec 053: page-break answers):
+        # a copy kept before then is fetched again.
+        BUNDLE_SHAPE,
         email,
         profile_at,
         count,

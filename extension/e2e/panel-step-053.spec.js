@@ -15,6 +15,11 @@ import { ROOT, launchExtension } from "./support/launch.js";
 
 const GH = "https://job-boards.greenhouse.io/northwind/jobs/4001234567";
 const GH_DONE = `${GH}/confirmation`;
+// A saved job's LinkedIn page whose Apply opens the company's board on another posting.
+const LI_FE = "https://www.linkedin.com/jobs/view/4100000053/";
+const LI_FE_PAGE = `<!doctype html><html><head><title>Frontend Engineer | Northwind | LinkedIn</title></head><body>
+<h1>Frontend Engineer</h1><p>Northwind</p>
+<button id="apply" aria-label="Apply to Frontend Engineer on company website" onclick="window.open('${"https://job-boards.greenhouse.io/northwind/jobs/4001234567"}')">Apply</button></body></html>`;
 const real = (name) => readFileSync(join(ROOT, "test", "real", name), "utf8");
 // The real form page, plus what Greenhouse's own script does on a submit it
 // accepts: on to the confirmation page a moment later.
@@ -35,6 +40,7 @@ test.beforeAll(async () => {
   lab = await startLabServer();
   ext = await launchExtension({ apiUrl: api.url });
   await ext.context.route((u) => u.href === GH, (r) => r.fulfill({ status: 200, contentType: "text/html", body: GH_FORM }));
+  await ext.context.route((u) => u.href === LI_FE, (r) => r.fulfill({ status: 200, contentType: "text/html", body: LI_FE_PAGE }));
   await ext.context.route((u) => u.href === GH_DONE, (r) => r.fulfill({ status: 200, contentType: "text/html", body: real("greenhouse-d-2.html") }));
 });
 
@@ -112,6 +118,40 @@ test("Greenhouse: the form's submit marks nothing; its confirmation page marks t
   expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(1);
   expect(errors).toEqual([]);
   await Promise.all([page.close(), panel.close()]);
+});
+
+test("a sibling posting at the same company: its confirmation never marks the job the Apply press was for", async () => {
+  // Saved: Frontend Engineer at Northwind (from a LinkedIn page). Its Apply
+  // opens Northwind's board on ANOTHER posting (Backend Engineer, unsaved);
+  // the user applies there. "Thank you for applying to Northwind!" names the
+  // company, not the job: nothing is marked, the panel asks instead.
+  const front = { id: "fe1", job_listing_id: "fl1", title: "Frontend Engineer", company: "Northwind", location: "Remote", url: LI_FE, applied_at: null, company_url: null };
+  api.state.jobs = [front];
+  api.state.jobsVersion++;
+  await ext.worker.evaluate(async (jobs) => {
+    await chrome.storage.session.set({ je_tab_press: {}, je_tab_pick: {}, je_new_tabs: {} });
+    await chrome.storage.local.set({ je_saved_cache: { version: "seed", jobs, at: Date.now() } });
+  }, [front]);
+  const board = await ext.context.newPage();
+  await board.goto(LI_FE);
+  await board.waitForTimeout(800); // Job Catcher's page script is in
+  const [page] = await Promise.all([ext.context.waitForEvent("page"), board.click("#apply")]);
+  await page.waitForURL(GH);
+  const panel = await ext.context.newPage();
+  const errors = [];
+  panel.on("pageerror", (e) => errors.push(e.message));
+  await panel.setViewportSize({ width: 380, height: 900 });
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(page)}`);
+  await expect(panel.getByText("You pressed Apply on")).toBeVisible({ timeout: 10000 }); // the suggestion is armed
+  await clearRequired(page);
+  await page.bringToFront();
+  await page.getByRole("button", { name: "Submit application" }).click();
+  await page.waitForURL(GH_DONE);
+  await expect(panel.getByTestId("submit-sent")).toContainText("Press Mark applied", { timeout: 15000 });
+  await page.waitForTimeout(1500);
+  expect(api.calls("/v1/saved-jobs/mark-applied")).toHaveLength(0);
+  expect(errors).toEqual([]);
+  await Promise.all([board.close(), page.close(), panel.close()]);
 });
 
 test("Greenhouse with no saved job: after its confirmation the panel offers Mark applied", async () => {

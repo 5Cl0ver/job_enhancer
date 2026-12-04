@@ -208,12 +208,18 @@ def _dates(line: str) -> dict | None:
 # writes a footer's page number with or without spaces ("page1of2"), and a
 # page's header can repeat the job's dates ("Northwind Labs (continued)
 # Mar 2022 – Present"): the same job going on, never a new one.
-_CONTINUED = re.compile(
-    r"\(\s*cont(?:inued|'d|\.)?\s*\)|[-–—,:|]\s*continued\s*$", re.IGNORECASE
+# Footer-shaped lines only: the WHOLE line is "page N of M", alone or next to
+# a name after a mark ("Alex Rivera · page 1 of 2"). A sentence that mentions
+# a page ("Rebuilt the pricing page 2/3 faster") is never one.
+_CONTINUED = re.compile(r"\(\s*cont(?:inued|'d|\.)?\s*\)", re.IGNORECASE)
+_PAGE_N = r"page\s*\d{1,2}\s*(?:of|/)\s*\d{1,2}"
+_MARK = r"\s*[·|•\-–—]\s*"
+_FOOTER = re.compile(
+    rf"^\s*(?:[^·|•\-–—\d]{{1,60}}?{_MARK})?{_PAGE_N}(?:{_MARK}[^·|•\-–—\d]{{1,60}})?\s*$",
+    re.IGNORECASE,
 )
 _PAGE_BREAK = re.compile(
-    r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$|[-–—,:|]\s*continued\s*$|"
-    r"\bpage\s*\d{1,2}\s*(?:of|/)\s*\d{1,2}\b|^\s*\d+\s*(?:of|/)\s*\d+\s*$|"
+    r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$|^\s*\d+\s*(?:of|/)\s*\d+\s*$|"
     r"^\s*-?\s*\d{1,2}\s*-?\s*$",
     re.IGNORECASE,
 )
@@ -221,7 +227,7 @@ _PAGE_BREAK = re.compile(
 
 def _page_break(line: str) -> bool:
     """Is this line only a page break's header or footer?"""
-    return bool(_PAGE_BREAK.search(line))
+    return bool(_PAGE_BREAK.search(line) or _FOOTER.match(line))
 
 
 def _goes_on(job: dict, line: str) -> bool:
@@ -799,14 +805,14 @@ def is_page_break(line: str) -> bool:
     return _page_break(line)
 
 
-_PAGE_WORDS = re.compile(r"\bpage\s*\d{1,2}\s*(?:of|/)\s*\d{1,2}\b", re.IGNORECASE)
+_CONTINUED_END = re.compile(r"\(\s*cont(?:inued|'d|\.)?\s*\)\s*$", re.IGNORECASE)
 
 
 def has_page_break_words(text: str) -> bool:
-    """Does a short text carry a page break's words ("Northwind Labs
-    (continued)", "Alex Rivera · page 1 of 2")? Never a plain number."""
+    """Is a short text a page break's own line ("Northwind Labs (continued)",
+    "Alex Rivera · page 1 of 2")? Never a plain number, never a sentence."""
     text = text[:MAX_LINE]
-    return bool(_CONTINUED.search(text) or _PAGE_WORDS.search(text))
+    return bool(_CONTINUED_END.search(text) or _FOOTER.match(text))
 
 
 def looks_like_name(line: str) -> bool:

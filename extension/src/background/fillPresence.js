@@ -143,6 +143,15 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
    */
   function stepChanged(tabId) {
     if (pressing.has(tabId)) return Promise.resolve();
+    return clearLine(tabId);
+  }
+
+  /** Did this frame report a form? (Only such a frame speaks for the tab's line.) */
+  async function hasForm(tabId, frameId) {
+    return !!(await readForms(tabId))[frameId]?.form;
+  }
+
+  function clearLine(tabId) {
     return queue(async () => {
       await chrome.storage.session.remove(statusKey(tabId)).catch(() => {});
       await badge(tabId);
@@ -325,5 +334,5 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
   /** Is a press filling this tab right now (spec 037: no photos mid-fill)? */
   const pressingNow = (tabId) => pressing.has(tabId);
 
-  return { get, storePresence, frameStatus, stepChanged, clear, probe, press, readAgain, report, badge, pressingNow };
+  return { get, storePresence, frameStatus, stepChanged, hasForm, clear, probe, press, readAgain, report, badge, pressingNow };
 }

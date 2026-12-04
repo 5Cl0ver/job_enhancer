@@ -267,7 +267,9 @@ const steps = createStepWatch({
     session.newStep();
     lastReported = "";
     lastReport = { filled: 0, need: 0, already: 0 };
-    send({ type: "stepChanged" });
+    // Only a frame that showed a form or was filled speaks for the tab: an
+    // ad's or a chat widget's frame changing address never clears its line.
+    if (lastSent || usedHere) send({ type: "stepChanged" });
   },
 });
 

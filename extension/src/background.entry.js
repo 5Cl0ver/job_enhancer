@@ -1609,10 +1609,10 @@ async function appliedConfirmed(tab, { words, sure, after }) {
   let id = rec.via === "page" ? rec.jobId : null;
   if (!id && rec.via === "suggested" && rec.jobId) {
     const offered = await savedJobById(rec.jobId);
-    // Its title, or its company (spec 053: Greenhouse's "Thank you for
-    // applying to <Company>!"): the job the Apply press here was for.
-    const said = `${words} ${tab.title || ""}`;
-    if (offered && (namesJob(said, offered.title) || namesJob(said, offered.company))) id = offered.id;
+    // Its title only. Never its company (spec 053 review): a sibling posting
+    // at the same company ("Thank you for applying to <Company>!") would
+    // mark the wrong job; that case asks with Mark applied instead.
+    if (offered && namesJob(`${words} ${tab.title || ""}`, offered.title)) id = offered.id;
   }
   if (!id || !sure || !rec.application) {
     await setSubmitState(tab.id, { kind: "sent", words: String(words || "").slice(0, 200) });
@@ -1620,8 +1620,10 @@ async function appliedConfirmed(tab, { words, sure, after }) {
   }
   const job = await savedJobById(id);
   const out = await markApplied({ id, title: job?.title || "", company: job?.company || "" }, tab);
-  tabJobs.submitted(tab.id).catch(() => {});
-  await chrome.storage.session.remove(submitKey(tab.id)).catch(() => {});
+  // Marked: markApplied ended the suggestion and the Submit's record. Not
+  // marked (the app couldn't be reached, no such job): both stay, and the
+  // panel offers Mark applied.
+  if (!out.matched) await setSubmitState(tab.id, { kind: "sent", words: String(words || "").slice(0, 200) });
   return { ok: true, ...out };
 }
 
@@ -2326,9 +2328,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "stepChanged") {
         // The page moved to another step in place (spec 053): the panel shows
         // only what's on it now.
-        if (sender.tab?.id != null) {
-          await dropFrameSession(sender.tab.id, sender.frameId ?? 0);
-          await presence.stepChanged(sender.tab.id);
+        // Only from a frame that holds a form or a fill's review: another
+        // frame (an ad, a chat widget) changing address never clears the line.
+        const tabId = sender.tab?.id;
+        const frameId = sender.frameId ?? 0;
+        if (tabId != null) {
+          const { [fillKey(tabId)]: held } = await chrome.storage.session.get(fillKey(tabId));
+          const mine = !!held?.frames?.[frameId] || (await presence.hasForm(tabId, frameId));
+          if (mine) {
+            await dropFrameSession(tabId, frameId);
+            await presence.stepChanged(tabId);
+          }
         }
         sendResponse({ ok: true });
       } else if (msg.type === "pressAutofill") {
