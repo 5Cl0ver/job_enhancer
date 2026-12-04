@@ -23,8 +23,8 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { bestJobMatch, sharedRef } from "../panel/src/lib/context.ts";
-import { onJobBoard, pageOf, postingLevelId } from "./tabJob.js";
+import { addressNamesJob, answerLasts, bestJobMatch } from "../panel/src/lib/context.ts";
+import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { valueForms } from "./autofill/classify/profileKeys.js";
 import { detectAts } from "./autofill/track.js";
@@ -620,8 +620,16 @@ function dropFrameSession(tabId, frameId) {
 }
 
 // Does each tab have a form, and what is Autofill doing there (spec 016).
+// The last fill on a tab left its files for the user's pick (spec 053: no
+// saved job is this page): the press's result says so on the icon.
+const heldKey = (tabId) => `je_held:${tabId}`;
 const presence = createFillPresence({
   notify: (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {}),
+  heldFiles: async (tabId) => {
+    const { [heldKey(tabId)]: held } = await chrome.storage.session.get(heldKey(tabId)).catch(() => ({}));
+    const tab = held ? await chrome.tabs.get(tabId).catch(() => null) : null;
+    return !!held && !!tab?.url && held.page === pageOf(tab.url) && Date.now() - held.at < 5 * 60_000;
+  },
   // An out-of-date Job Catcher's "NEW" shows on every tab (spec 034).
   idleBadge: () => updateBadge(),
 });
@@ -873,10 +881,10 @@ async function linkedJob(tab) {
 
 async function matchJob(tab, jobs) {
   if (!jobs.length) return null;
-  const { je_not_this: notThis = {}, je_page_job: pinned = {}, [PAGE_CONFIRM]: confirmed = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job", PAGE_CONFIRM]);
+  const { je_not_this: notThis = {}, je_page_job: pinned = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job"]);
   const pid = pageId(tab.url);
   const facts = await factsFor(tab);
-  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: confirmed[pageOf(tab.url)] }) || null;
+  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) }) || null;
 }
 
 // What each tab's page says about its job (spec 053, src/pageFacts.js), as
@@ -892,7 +900,7 @@ async function factsFor(tab) {
 function cleanFacts(f) {
   const str = (v, n) => (typeof v === "string" ? v.slice(0, n) : "");
   const list = (v, n, len) => (Array.isArray(v) ? v.filter((x) => typeof x === "string" && x).slice(0, n).map((x) => x.slice(0, len)) : []);
-  return { titles: list(f?.titles, 4, 200), company: str(f?.company, 200), refs: list(f?.refs, 20, 40) };
+  return { titles: list(f?.titles, 4, 200), company: str(f?.company, 200), location: str(f?.location, 200), refs: list(f?.refs, 10, 40) };
 }
 
 /**
@@ -923,24 +931,72 @@ const learnedHere = new Set();
 async function learnFromRef(tab, job) {
   const page = pageOf(tab.url);
   if (learnedHere.has(page) || job.company_url || !onJobBoard(job.url) || onJobBoard(tab.url) || !postingLevelId(tab.url)) return;
-  if (!sharedRef({ url: tab.url, title: tab.title || "" }, job, await factsFor(tab))) return;
+  // Only the page's ADDRESS naming the job's posting id: words on a page
+  // (another job's id in a list) never teach a link by themselves.
+  if (!addressNamesJob(tab.url, job)) return;
   learnedHere.add(page);
   await learnCompanyLink(job.id, tab.url);
 }
 
-// The saved job the user said a page is (spec 053), by the page (its #/route
-// too): it is that job from then on, whatever its words say.
+// The saved job the user said a page is (spec 053). Kept by the page (its
+// #/route too) only when its address names one posting; any other page (a
+// careers home, a step with no id) keeps it for this tab's visit only.
 const PAGE_CONFIRM = "je_page_confirm";
 const CONFIRM_KEEP = 300;
+const confirmTabKey = (tabId) => `je_confirm_tab:${tabId}`;
+
+/** The job the user said this tab's page is, else undefined. */
+async function confirmedFor(tab) {
+  if (tab?.id == null || !tab.url) return undefined;
+  const page = pageOf(tab.url);
+  const { [PAGE_CONFIRM]: held = {} } = await chrome.storage.local.get(PAGE_CONFIRM);
+  if (held[page]) return held[page];
+  const { [confirmTabKey(tab.id)]: visit } = await chrome.storage.session.get(confirmTabKey(tab.id)).catch(() => ({}));
+  return visit?.page === page ? visit.jobId : undefined;
+}
+
 async function confirmPageJob(tab, jobId) {
   const page = pageOf(tab.url);
   const pid = pageId(tab.url);
   const { [PAGE_CONFIRM]: held = {}, je_not_this: notThis = {} } = await chrome.storage.local.get([PAGE_CONFIRM, "je_not_this"]);
   const { [page]: _old, ...rest } = held;
   const kept = Object.entries(rest).slice(-(CONFIRM_KEEP - 1));
-  const next = { ...Object.fromEntries(kept), ...(jobId ? { [page]: jobId } : {}) };
+  const lasting = jobId && answerLasts(tab.url);
+  const next = { ...Object.fromEntries(kept), ...(lasting ? { [page]: jobId } : {}) };
   const unhidden = jobId && notThis[pid] ? { ...notThis, [pid]: notThis[pid].filter((x) => x !== jobId) } : notThis;
   await chrome.storage.local.set({ [PAGE_CONFIRM]: next, je_not_this: unhidden });
+  if (jobId && !lasting) await chrome.storage.session.set({ [confirmTabKey(tab.id)]: { page, jobId } });
+  else await chrome.storage.session.remove(confirmTabKey(tab.id));
+}
+
+/**
+ * "Not this job?" on a page the user (or its posting id) linked to `jobId`
+ * (spec 053): the answer goes, and a link the job learned from this very
+ * page goes from the account too. False when the app couldn't be reached.
+ */
+async function forgetPageJob(tab, jobId) {
+  const page = pageOf(tab.url);
+  const { [PAGE_CONFIRM]: held = {} } = await chrome.storage.local.get(PAGE_CONFIRM);
+  if (held[page] === jobId) {
+    const { [page]: _gone, ...rest } = held;
+    await chrome.storage.local.set({ [PAGE_CONFIRM]: rest });
+  }
+  const { [confirmTabKey(tab.id)]: visit } = await chrome.storage.session.get(confirmTabKey(tab.id)).catch(() => ({}));
+  if (visit?.jobId === jobId) await chrome.storage.session.remove(confirmTabKey(tab.id));
+  learnedHere.delete(page);
+  const job = await savedJobById(jobId);
+  const hereKey = postingKey(tab.url)?.key;
+  if (!job?.company_url || !(samePosting(job.company_url, tab.url) || (!!hereKey && postingKey(job.company_url)?.key === hereKey))) return true;
+  const token = await getValidToken();
+  if (!token) return false;
+  const res = await wakeFetch(`${cfg.API_BASE}/v1/saved-jobs/${encodeURIComponent(jobId)}/company-link/forget`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ url: String(tab.url).slice(0, 2000) }),
+  }).catch(() => null);
+  if (!res?.ok) return false;
+  if ((await res.json().catch(() => null))?.forgot) await listSaved(null).catch(() => {});
+  return true;
 }
 
 /** A message from the extension's own pages (the panel), never a web page. */
@@ -1198,7 +1254,7 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId)]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId)]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
   chrome.tabs.onUpdated.addListener((tabId, info) => {
@@ -2122,9 +2178,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // (A job an Apply press suggests here is the panel's own question,
           // spec 040: a job with no files of its own fills as it always did.)
           if (!own && !picked && !holdFiles && !choice && !(await tabJobs.suggestion(tab).catch(() => null)) && (await asksForJob(tab))) {
+            // Said even with the panel closed (the toolbar, Alt+Shift+J): the
+            // press's result shows "?" and the icon's tip says why.
+            if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
             sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay });
             return;
           }
+          if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
           if (own) learnFromRef(tab, own).catch(() => {});
           if (holdFiles) {
             sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay });
@@ -2423,6 +2483,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const linked = typeof msg.jobId === "string" ? await learnCompanyLink(msg.jobId, tab.url).catch(() => false) : false;
         changed(tab.id);
         sendResponse({ ok: true, linked });
+      } else if (msg.type === "forgetPageJob") {
+        // "Not this job?" (spec 053): the answer and a link learned from this page go.
+        if (!fromExtension(sender) || typeof msg.jobId !== "string") {
+          sendResponse({ ok: false });
+          return;
+        }
+        const tab = await chrome.tabs.get(msg.tabId).catch(() => null);
+        if (!tab?.url) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const ok = await forgetPageJob(tab, msg.jobId).catch(() => false);
+        changed(tab.id);
+        sendResponse({ ok });
       } else if (msg.type === "formPresence") {
         if (sender.tab?.id != null) await presence.storePresence(sender.tab.id, sender.frameId ?? 0, msg.presence);
         sendResponse({ ok: true });

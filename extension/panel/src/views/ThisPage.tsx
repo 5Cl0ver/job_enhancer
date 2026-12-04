@@ -62,7 +62,8 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   return (
     <div className="flex flex-col gap-3">
       {known && !match && <Suggested />}
-      {askJob && <WhichJob key={tab.url} choices={choices} onYes={confirmJob} onNo={notThisJob} />}
+      {/* Its own key: two siblings with one key (SaveJob's is the address) leave a stale card. */}
+      {askJob && <WhichJob key={`which:${tab.url}`} choices={choices} onYes={confirmJob} onNo={notThisJob} />}
       {fill.pick && <Point pick={fill.pick} />}
       {known && workdayJob && !workday?.apply && <WorkdayJob key={`workday:${tab.url}`} apply={false} onSaved={savedHere} />}
       {place.top && apply}
@@ -149,6 +150,7 @@ function WhichJob({
   const { tab, saved, reloadSaved } = usePanel();
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
+  const [other, setOther] = React.useState("");
   // A résumé already chosen for this page (Change, or "use my usual"): no question.
   const [chosen, setChosen] = React.useState<boolean | null>(null);
   React.useEffect(() => {
@@ -226,14 +228,21 @@ function WhichJob({
         ))
       )}
       {others.length > 0 && (
-        <Select aria-label="Another saved job" value="" disabled={busy} onChange={(e) => yes(e.target.value)}>
-          <option value="">{choices.length ? "Another saved job…" : "Pick the saved job…"}</option>
-          {others.map((j) => (
-            <option key={j.id} value={j.id}>
-              {name(j)}
-            </option>
-          ))}
-        </Select>
+        // Picking in the list only selects (arrow keys change it on Windows);
+        // "It's this one" says so.
+        <div className="flex flex-wrap items-center gap-2">
+          <Select aria-label="Another saved job" className="min-w-0 flex-1" value={other} disabled={busy} onChange={(e) => setOther(e.target.value)}>
+            <option value="">{choices.length ? "Another saved job…" : "Pick the saved job…"}</option>
+            {others.map((j) => (
+              <option key={j.id} value={j.id}>
+                {name(j)}
+              </option>
+            ))}
+          </Select>
+          <Button size="sm" variant="outline" disabled={busy || !other} onClick={() => yes(other)}>
+            It&apos;s this one
+          </Button>
+        </div>
       )}
       <Button variant="ghost" size="sm" className="h-auto justify-start whitespace-normal px-0 text-left" disabled={busy} onClick={usual}>
         Not a saved job: use my usual résumé

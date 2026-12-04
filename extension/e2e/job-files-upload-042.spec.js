@@ -65,8 +65,13 @@ test("…and never into another posting's", async () => {
   await seed();
   const page = await ext.context.newPage();
   await page.goto(OTHER);
-  // No saved job is this page (spec 053): no résumé until the user says which.
-  expect((await ext.autofill(page)).ok).toBe(true);
+  // No saved job is this page (spec 053): no résumé until the user says which,
+  // and a press with the panel closed says so on the icon ("?" and its tip).
+  const held = await ext.autofill(page);
+  expect(held).toMatchObject({ ok: true, held: true });
+  const tabId = await ext.tabIdOf(page);
+  expect(await ext.worker.evaluate((id) => chrome.action.getBadgeText({ tabId: id }), tabId)).toBe("?");
+  expect(await ext.worker.evaluate((id) => chrome.action.getTitle({ tabId: id }), tabId)).toMatch(/^Which job is this\?/);
   await page.waitForTimeout(1500);
   expect(await page.locator("#resume").evaluate((el) => el.files?.length || 0)).toBe(0);
   await ext.useUsualHere(page);

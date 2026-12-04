@@ -434,6 +434,36 @@ async def learn_company_link(
     return True
 
 
+async def forget_company_link(
+    db: AsyncSession, user_id: uuid.UUID, saved_job_id: uuid.UUID, url: str
+) -> bool:
+    """Undo a link the job learned from this page (spec 053: "Not this
+    job?" in Job Catcher): only a learned one, and only when it is this same
+    page's link (the same cleaned address, or the same posting id on the same
+    site). True when it was removed."""
+    sj = await db.scalar(
+        select(SavedJob).where(SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
+    )
+    if sj is None or not sj.custom_apply_url or not sj.apply_url_learned:
+        return False
+    try:
+        link = clean_link(url)
+    except ValueError:
+        return False
+    same = sj.custom_apply_url == link or (
+        _site(sj.custom_apply_url) == _site(url)
+        and posting_level_id(url) is not None
+        and posting_level_id(sj.custom_apply_url) == posting_level_id(url)
+    )
+    if not same:
+        return False
+    sj.custom_apply_url = None
+    sj.apply_url_learned = False
+    sj.updated_at = datetime.now(UTC)
+    await db.flush()
+    return True
+
+
 async def set_job_resume(
     db: AsyncSession,
     user_id: uuid.UUID,

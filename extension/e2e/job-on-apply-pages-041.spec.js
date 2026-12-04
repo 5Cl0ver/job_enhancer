@@ -110,6 +110,30 @@ test("on Dayforce's apply page the panel knows the saved job, and Autofill attac
   await Promise.all([page.close(), panel.close()]);
 });
 
+test("Which job is this? (053): the list only selects, 'It's this one' links it, 'Not this job?' undoes it", async () => {
+  await seed([{ ...JOB }, { ...OTHER_JOB }]);
+  const url = "https://jobs.dayforcehcm.com/en-US/acme/acmecareers/jobs/12401/apply/manualApplication";
+  const page = await ext.context.newPage();
+  await page.goto(url);
+  const panel = await panelBeside(url);
+  const which = panel.getByTestId("which-job");
+  await expect(which).toBeVisible({ timeout: 10000 });
+  // The saved job that is another posting on this same board is never offered as this one.
+  await expect(which.getByText("Is this IT Support Technician")).toHaveCount(0);
+  // Choosing in the list (as arrow keys do) links nothing by itself.
+  await which.getByRole("combobox", { name: "Another saved job" }).selectOption({ label: "Field Technician · Globex" });
+  await panel.waitForTimeout(800);
+  await expect(which).toBeVisible();
+  expect(api.calls("/v1/saved-jobs/B/company-link")).toEqual([]);
+  await which.getByRole("button", { name: "It's this one" }).click();
+  await expect(which).toHaveCount(0, { timeout: 10000 });
+  await expect(panel.getByText("Field Technician").first()).toBeVisible();
+  // Not this job: the question is back.
+  await panel.getByRole("button", { name: "Not this job?" }).click();
+  await expect(panel.getByTestId("which-job")).toBeVisible({ timeout: 10000 });
+  await Promise.all([page.close(), panel.close()]);
+});
+
 test("another posting on the same Dayforce board is never the saved job: its letter stays out", async () => {
   await seed([{ ...JOB }]);
   const page = await ext.context.newPage();

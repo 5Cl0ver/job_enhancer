@@ -28,8 +28,8 @@ from app.services.posting_refs import posting_refs
 
 DESCRIPTION = (
     "Full job description\nPosition Type\nFull Time\nLocation\n"
-    "1 Example Way, Beaverton, Oregon 97005, United States\nJob ID\nR-55123\n\n"
-    "Become part of the Tidewell Athletics team. Since 2019 we pay $85,000."
+    "12 Example Way, Lakemont, Zedland 00000\nJob ID\nR-55123\n\n"
+    "Become part of the Quillfeather Gear team. Since 2019 we pay $85,000."
 )
 
 
@@ -43,14 +43,14 @@ async def _saved(
         id=uuid.uuid4(),
         external_id=uuid.uuid4().hex,
         source="extension",
-        title="Software Engineer I",
-        company="Tidewell Athletics",
-        location="1 Example Way, Beaverton, OR 97005",
+        title="Platform Engineer I",
+        company="Quillfeather Gear",
+        location="12 Example Way, Lakemont, ZZ 00000",
         description=description,
         apply_url=url,
         content_hash=uuid.uuid4().hex,
-        company_normalized="tidewell athletics",
-        title_normalized="software engineer i",
+        company_normalized="quillfeather gear",
+        title_normalized="platform engineer i",
     )
     db.add(listing)
     await db.flush()
@@ -62,13 +62,13 @@ async def _saved(
 
 def test_posting_refs_read_like_the_extension():
     # The same cases as extension/test/job-match-053.spec.js.
-    assert posting_refs("Location\nBeaverton\nJob ID\nR-55123\n\nBecome part") == [
+    assert posting_refs("Location\nLakemont\nJob ID\nR-55123\n\nBecome part") == [
         "req:55123"
     ]
     assert posting_refs("Requisition ID: JR-1001-2") == ["req:1001-2"]
     assert posting_refs("Job ID: 48213 · posted today") == ["id:48213"]
     assert posting_refs("Position #: AB-9921") == ["id:ab9921"]
-    assert posting_refs("Since 2019, $85,000 a year, Beaverton OR 97005, R2 unit") == []
+    assert posting_refs("Since 2019, $85,000 a year, Lakemont ZZ 00000, R2 unit") == []
     assert posting_refs("Senior Analyst (REQ-0042123)", None) == ["req:42123"]
 
 
@@ -131,15 +131,15 @@ async def test_a_resume_type_given_another_resume_changes_the_version(
     "listing",
     [
         "https://www.indeed.com/viewjob?jk=aa11bb22cc33dd44",  # a board
-        "https://www.jobs-aggregator.example/us/job/software-engineer-i--e4631",  # an aggregator
-        "https://tidewell.example/careers/software-engineer-i",  # a careers page
+        "https://www.jobs-aggregator.example/us/job/platform-engineer-i--e4631",  # an aggregator
+        "https://quillfeather.example/careers/platform-engineer-i",  # a careers page
     ],
 )
 async def test_yes_teaches_the_job_its_application(
     db_session: AsyncSession, test_user: User, listing: str
 ):
     sj = await _saved(db_session, test_user, url=listing)
-    page = "https://tidewell.wd1.myworkdayjobs.com/en-US/careers/job/Beaverton-Oregon/Software-Engineer-I_R-55123/apply/applyManually"
+    page = "https://quillfeather.wd1.myworkdayjobs.com/en-US/careers/job/Lakemont-Zedland/Platform-Engineer-I_R-55123/apply/applyManually"
     assert await sj_svc.learn_company_link(db_session, test_user.id, sj.id, page)
     await db_session.refresh(sj)
     assert sj.custom_apply_url == page and sj.apply_url_learned is True
@@ -156,6 +156,45 @@ async def test_a_listing_on_an_applicant_system_learns_nothing(
     )
     page = "https://jobs.jobvite.com/quillmere/job/oQwErTy1/apply"
     assert not await sj_svc.learn_company_link(db_session, test_user.id, sj.id, page)
+
+
+PAGE = "https://quillfeather.wd1.myworkdayjobs.com/en-US/careers/job/Lakemont-Zedland/Platform-Engineer-I_R-55123/apply/applyManually"
+
+
+@pytest.mark.asyncio
+async def test_not_this_job_undoes_the_link_learned_from_that_page(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    sj = await _saved(db_session, test_user)
+    assert await sj_svc.learn_company_link(db_session, test_user.id, sj.id, PAGE)
+    await db_session.commit()
+    # Another page (another posting) never undoes it.
+    other = PAGE.replace("R-55123", "R-55999")
+    r = await client.post(
+        f"/v1/saved-jobs/{sj.id}/company-link/forget", json={"url": other}
+    )
+    assert r.status_code == 200 and r.json() == {"forgot": False}
+    # The same posting (another step of it) does.
+    step = PAGE.replace("/applyManually", "/myInformation")
+    r = await client.post(
+        f"/v1/saved-jobs/{sj.id}/company-link/forget", json={"url": step}
+    )
+    assert r.json() == {"forgot": True}
+    await db_session.refresh(sj)
+    assert sj.custom_apply_url is None and sj.apply_url_learned is False
+
+
+@pytest.mark.asyncio
+async def test_not_this_job_never_touches_a_link_the_user_set(
+    db_session: AsyncSession, test_user: User
+):
+    sj = await _saved(db_session, test_user)
+    sj.custom_apply_url = PAGE
+    sj.apply_url_learned = False
+    await db_session.commit()
+    assert not await sj_svc.forget_company_link(db_session, test_user.id, sj.id, PAGE)
+    await db_session.refresh(sj)
+    assert sj.custom_apply_url == PAGE
 
 
 def test_jazzhr_names_its_posting():

@@ -110,7 +110,7 @@ export function postingKey(url) {
   }
   if (/(^|\.)workable\.com$/.test(host) && /\/j\/([0-9a-z]+)/i.test(path)) return own("workable", /\/j\/([0-9a-z]+)/i.exec(path)[1]);
   // Jobvite: /<company>/job/<id>, its Apply …/<id>/apply (spec 053: ids are
-  // letters too, "oLMVAfwM"). JazzHR: /apply/<id>/<title>.
+  // letters too, "oAbCd123"). JazzHR: /apply/<id>/<title>.
   if (/(^|\.)jobvite\.com$/.test(host)) {
     const m = /^\/(?:careers\/)?([^/]+)\/job\/([0-9a-z]{6,})(?=\/|$)/i.exec(path);
     if (m) return own(`jobvite:${m[1].toLowerCase()}`, m[2]);

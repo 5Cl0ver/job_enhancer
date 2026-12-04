@@ -58,6 +58,29 @@ function usePageFacts(tabId: number | null, url: string): PageFacts | null {
   return held && pageOf(held.url) === pageOf(url) ? held.facts : null;
 }
 
+/** The job the user said this tab's page is, for this visit only (a page naming no one posting). */
+function useVisitAnswer(tabId: number | null): { page: string; jobId: string } | undefined {
+  const [visit, setVisit] = React.useState<{ page: string; jobId: string } | undefined>(undefined);
+  React.useEffect(() => {
+    if (tabId == null) return;
+    const key = `je_confirm_tab:${tabId}`;
+    let live = true;
+    chrome.storage.session
+      .get(key)
+      .then((v) => live && setVisit(v[key] as { page: string; jobId: string } | undefined))
+      .catch(() => {});
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "session" && changes[key]) setVisit(changes[key].newValue as { page: string; jobId: string } | undefined);
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      live = false;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [tabId]);
+  return visit;
+}
+
 export interface PageJob {
   match: SavedJob | null;
   /** Saved jobs the user unlinked from this page, to link again. */
@@ -95,11 +118,13 @@ export function usePageJob(): PageJob {
     };
   }, []);
   const facts = usePageFacts(tab.id, tab.url);
+  const visit = useVisitAnswer(tab.id);
 
   const here = pageId(tab.url);
   const page = pageOf(tab.url);
   const unlinked = notThis[here] || [];
-  const told = confirmed[page];
+  // Kept by the page when its address names one posting, else for this visit (the background's confirmPageJob).
+  const told = confirmed[page] || (visit?.page === page ? visit.jobId : undefined);
   const match = bestJobMatch(tab, saved.jobs, unlinked, pinned[here], { facts, confirmed: told });
   const hidden = saved.jobs.filter((j) => unlinked.includes(j.id) && j.id !== match?.id);
   const choices = match ? [] : jobChoices(tab, saved.jobs, unlinked, facts);
@@ -130,13 +155,16 @@ export function usePageJob(): PageJob {
     await chrome.storage.local.set({ [CONFIRMED]: next }).catch(() => {});
   }, [page]);
 
+  const tabId = tab.id;
   const notThisJob = React.useCallback(
     async (id: string) => {
       await setHidden((ids) => [...new Set([...ids, id])]);
       if (pinned[here] === id) await setPin(undefined);
       if (told === id) await unconfirm();
+      // The answer for this page, and a link the job learned from it, go (spec 053).
+      if (tabId != null) await send({ type: "forgetPageJob", tabId, jobId: id });
     },
-    [setHidden, setPin, unconfirm, pinned, here, told],
+    [setHidden, setPin, unconfirm, pinned, here, told, tabId],
   );
   const linkAgain = React.useCallback(async (id: string) => setHidden((ids) => ids.filter((x) => x !== id)), [setHidden]);
   const sure = !!postingKey(tab.url)?.sure;
@@ -148,16 +176,14 @@ export function usePageJob(): PageJob {
     },
     [setHidden, setPin, sure],
   );
-  const tabId = tab.id;
   const confirmJob = React.useCallback(
     async (id: string) => {
       if (tabId == null) return { ok: false };
       const r = (await send({ type: "confirmPageJob", tabId, jobId: id })) as { ok?: boolean } | null;
-      // Shown at once; the stored answer (and the job's new link) follows.
-      if (r?.ok) setConfirmed((c) => ({ ...c, [page]: id }));
+      // The stored answer (and the job's new link) arrives through storage.
       return { ok: !!r?.ok };
     },
-    [tabId, page],
+    [tabId],
   );
   return { match, hidden, choices, notThisJob, linkAgain, savedHere, confirmJob };
 }

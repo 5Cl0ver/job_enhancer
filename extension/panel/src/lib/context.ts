@@ -1,9 +1,9 @@
 // What the user is doing in the tab the panel is beside. Pure (URL + title in,
 // a context out) so it's unit-tested: test/panel-context.spec.js.
 import { applicantHost, postingKey } from "../../../src/autofill/hosts.js";
-import { sameApplication } from "../../../src/tabJob.js";
+import { postingLevelId, sameApplication } from "../../../src/tabJob.js";
 import { workdayAddress } from "../../../src/autofill/track.js";
-import { refIds, shareRef, urlRefIds } from "../../../src/jobRefs.js";
+import { refIds, reqIdsOf, shareRef, urlRefIds } from "../../../src/jobRefs.js";
 
 export type PageContext =
   | { kind: "none" }
@@ -25,7 +25,7 @@ export interface SavedJob {
   company_url?: string | null;
   /** The cover letter that goes with this job (spec 031); null = none. */
   cover_letter_id?: string | null;
-  /** The posting's own ids the server read from its text (spec 053): "req:97300", "id:48213". */
+  /** The posting's own ids the server read from its text (spec 053): "req:12345", "id:48213". */
   refs?: string[];
 }
 
@@ -171,7 +171,7 @@ export function bestJobMatch(
   const mine = pinned && here?.sure ? pool.find((j) => j.id === pinned) : undefined;
   if (mine) return mine;
   // The saved job's own address with an application step on its end
-  // (…/job/oLMVAfwM → …/job/oLMVAfwM/apply, spec 053): that job.
+  // (…/job/oAbCd123 → …/job/oAbCd123/apply, spec 053): that job.
   const under = pool.filter((j) => underAddress(j.url, page.url) || underAddress(j.company_url, page.url));
   if (under.length === 1) return under[0];
   let sameSure: SavedJob[] = [];
@@ -200,10 +200,14 @@ export function bestJobMatch(
   // surely names another posting at the same company is never this page.
   const another = (k: ReturnType<typeof postingKey>) => !!here?.sure && !!k?.sure && k.scope === here.scope && k.key !== here.key;
   const fair = pool.filter((j) => j.title && j.company && !another(postingKey(j.url)) && !another(j.company_url ? postingKey(j.company_url) : null));
-  const fits = fair.filter((j) => hasWords(page.title, j.title) && companyOnPage(page, j.company));
-  // The most specific title wins ("Software Engineer II" over "Software Engineer").
-  // One posting saved more than once: any of them is this page.
-  const best = fits.sort((a, b) => norm(b.title).length - norm(a.title).length)[0] || sameSure[0];
+  // The saved title as the tab's own title (never "Senior …" or "… Manager"),
+  // the company on the page, and no requisition of the page's own that isn't the job's.
+  const own = pageRefs(page, more.facts);
+  const where = workdayAddress(page.url)?.location || more.facts?.location || "";
+  const fits = fair.filter((j) => titleInTab(page.title, j.title) && companyOnPage(page, j.company) && !otherReq(own, j) && (!where || placeFits(j.location, where)));
+  // One posting saved more than once: any of them is this page. Two
+  // postings (one title in two places): asked about, never a guess.
+  const best = new Set(fits.map(postingOf)).size === 1 ? fits[0] : sameSure[0];
   if (best) return best;
   // A Workday page whose tab title doesn't name the job (spec 052): its
   // address does (…/job/Portland-OR/Applications-Developer-II_JR-1001/apply).
@@ -214,7 +218,7 @@ export function bestJobMatch(
   const wd = workdayAddress(page.url);
   if (wd?.title && wd.tenant) {
     const want = titleCore(wd.title);
-    const same = fair.filter((j) => titleCore(j.title) === want && siteCouldBe(wd.tenant, j.company) && placeFits(j.location, wd.location));
+    const same = fair.filter((j) => titleCore(j.title) === want && siteCouldBe(wd.tenant, j.company) && placeFits(j.location, wd.location) && !otherReq(own, j));
     const postings = new Set(same.map((j) => `${companyCore(j.company)}|${norm(j.location)}`));
     if (same.length && postings.size === 1) return same[0];
   }
@@ -229,6 +233,7 @@ export function bestJobMatch(
 export interface PageFacts {
   titles?: string[];
   company?: string;
+  location?: string;
   refs?: string[];
 }
 
@@ -242,7 +247,7 @@ export interface Ranked {
 }
 
 // Words a company's name ends with that say nothing about which company
-// ("TIDEWELL, Inc." is Tidewell; "Acme Holdings LLC" is Acme).
+// ("LARKFIELD, Inc." is Larkfield; "Acme Holdings LLC" is Acme).
 const LEGAL = new Set(["inc", "incorporated", "llc", "llp", "pllc", "ltd", "limited", "corp", "corporation", "co", "company", "plc", "gmbh", "lp", "pc", "sa", "ag", "bv", "nv", "pty", "the"]);
 // Words a company often adds or drops ("Brightfen Health" / "Brightfen
 // Health Solutions", "Harbor Freightways" / "Harbor Freightways North America").
@@ -250,7 +255,7 @@ const NAME_EXTRA = new Set(["corp", "corporation", "inc", "incorporated", "llc",
 
 /**
  * A company's name with what doesn't tell companies apart taken off (spec
- * 053): "TIDEWELL, Inc. – XYZ" → "tidewell", "The Acme Company, LLC" → "acme",
+ * 053): "LARKFIELD, Inc. – XYZ" → "larkfield", "The Acme Company, LLC" → "acme",
  * "Juniper & Jasper" → "juniper and jasper". A unit or region after a dash
  * and anything in brackets go too.
  */
@@ -305,19 +310,54 @@ export function titleFit(a: string, b: string): "same" | "close" | "no" {
   return short.length >= 2 && short.every((w) => rest.has(w)) ? "close" : "no";
 }
 
-/** The ids a saved job carries: the server's (its text) and its addresses' own. */
+/** The ids a saved job carries: the server's (its own text) and its addresses' own. */
 function jobRefs(j: SavedJob): string[] {
   return [...(j.refs || []), ...refIds(j.title), ...urlRefIds(j.url), ...(j.company_url ? urlRefIds(j.company_url) : [])];
 }
 
-/** The ids the page shows: in its address, its tab title, and its words. */
+/** The page's OWN ids: its address's posting id, its tab title's, and the labelled ids in its header. */
 function pageRefs(page: { url: string; title: string }, facts?: PageFacts | null): string[] {
   return [...urlRefIds(page.url), ...refIds(page.title), ...(facts?.refs || [])];
 }
 
+/**
+ * The page names its own requisition and it isn't the job's (spec 053): a
+ * different posting, whatever else fits. Only requisition ids count both
+ * ways ("req:…"); a job with none of its own says nothing either way.
+ */
+function otherReq(here: string[], job: SavedJob): boolean {
+  const mine = reqIdsOf(here);
+  const theirs = reqIdsOf(jobRefs(job));
+  return mine.length > 0 && theirs.length > 0 && !shareRef(mine, theirs);
+}
+
 /** The saved job and this page share a posting id (a requisition id), at a company that fits. */
 export function sharedRef(page: { url: string; title: string }, job: SavedJob, facts?: PageFacts | null): boolean {
-  return shareRef(jobRefs(job), pageRefs(page, facts)) && companyFits(page, job, facts) !== "no";
+  const here = pageRefs(page, facts);
+  return shareRef(jobRefs(job), here) && !otherReq(here, job) && companyFits(page, job, facts) !== "no";
+}
+
+/**
+ * The page's ADDRESS names this saved job's posting (spec 053): its posting
+ * id there is one the job carries. Enough to teach the job its application
+ * link by itself; words on the page never are.
+ */
+export function addressNamesJob(url: string, job: SavedJob): boolean {
+  const here = urlRefIds(url);
+  return here.length > 0 && shareRef(jobRefs(job), here) && !otherReq(here, job);
+}
+
+/**
+ * The saved job's whole title is the title a tab title gives (spec 053):
+ * "Software Engineer" in "Software Engineer at Acme" or "Acme - Apply for
+ * Software Engineer", never in "Senior Software Engineer | Acme" or
+ * "Software Engineer Manager - Acme" (each part read as a title of its own).
+ */
+export function titleInTab(tabTitle: string, title: string): boolean {
+  return (tabTitle || "")
+    .split(/\s[|\-–—:@]\s|\s+at\s+/i)
+    .map((part) => part.replace(/^\s*(job application for|application for|apply for|apply|careers?|jobs?)\b[\s:-]*/i, ""))
+    .some((part) => titleFit(part, title) === "same");
 }
 
 /** Does the page's company fit the saved job's? "yes", "no" (it names another), or "unknown". */
@@ -349,18 +389,21 @@ export function rankJobs(page: { url: string; title: string }, jobs: SavedJob[],
   const here = pageRefs(page, facts);
   const wd = workdayAddress(page.url);
   const titles = [...(facts?.titles || []), wd?.title || ""].filter(Boolean);
+  // Where the page says the job is, when it says (its address on Workday, its JSON-LD).
+  const where = wd?.location || facts?.location || "";
   const out: Ranked[] = [];
   for (const job of jobs) {
     if (!job.title) continue;
     const company = companyFits(page, job, facts);
-    if (company === "no") continue;
-    if (here.length && shareRef(jobRefs(job), here) && company === "yes") {
+    // Another company, or the page's own requisition isn't this job's: never it.
+    if (company === "no" || otherReq(here, job)) continue;
+    const place = !where || placeFits(job.location, where);
+    if (here.length && shareRef(jobRefs(job), here) && company === "yes" && place) {
       out.push({ job, score: 100, sure: true, why: "ref" });
       continue;
     }
     const fits = titles.map((t) => titleFit(t, job.title));
-    const title = fits.includes("same") || hasWords(page.title, job.title) ? "same" : fits.includes("close") ? "close" : "no";
-    const place = !wd?.location || placeFits(job.location, wd.location);
+    const title = fits.includes("same") || titleInTab(page.title, job.title) ? "same" : fits.includes("close") ? "close" : "no";
     if (title === "same" && company === "yes") out.push({ job, score: place ? 90 : 60, sure: place, why: "title+company" });
     else if (title === "same") out.push({ job, score: 55, sure: false, why: "title" });
     else if (title === "close" && company === "yes") out.push({ job, score: 50, sure: false, why: "title+company" });
@@ -378,8 +421,7 @@ const ASK_MAX = 3;
  */
 export function decideJob(ranked: Ranked[]): { job: SavedJob | null; ask: SavedJob[] } {
   const sure = ranked.filter((r) => r.sure);
-  const posting = (j: SavedJob) => `${companyKey(j.company)}|${titleCore(j.title)}`;
-  if (sure.length && new Set(sure.map((r) => posting(r.job))).size === 1) return { job: sure[0].job, ask: [] };
+  if (sure.length && new Set(sure.map((r) => postingOf(r.job))).size === 1) return { job: sure[0].job, ask: [] };
   if (sure.length) return { job: null, ask: sure.slice(0, ASK_MAX).map((r) => r.job) };
   const likely = ranked.filter((r) => r.score >= 50);
   const pool = likely.length ? likely : ranked.filter((r) => r.score >= 20);
@@ -387,17 +429,49 @@ export function decideJob(ranked: Ranked[]): { job: SavedJob | null; ask: SavedJ
   return { job: null, ask: pool.length <= ASK_MAX * 2 ? pool.slice(0, ASK_MAX).map((r) => r.job) : [] };
 }
 
+/** One posting: one company, one title and one place (two cities are two jobs). */
+function postingOf(j: SavedJob): string {
+  return `${companyKey(j.company)}|${titleCore(j.title)}|${placeKey(j.location)}`;
+}
+
+/** A saved place for telling postings apart: its first place word group, "" when unknown. */
+function placeKey(s: string): string {
+  if (!s || /^not specified$/i.test(s.trim())) return "";
+  const first = s
+    .split(/,|\/|\s-\s/)
+    .map(norm)
+    .find((p) => p && !/^\d/.test(p) && !/^[a-z]{2}( \d{5})?$/.test(p) && !COUNTRY.test(p));
+  return first || "";
+}
+
+/**
+ * Is "this page is <job>" kept for the page from now on (spec 053)? Only when
+ * its address names one posting; a careers home or a step with no id keeps
+ * the answer for that tab's visit only.
+ */
+export function answerLasts(url: string): boolean {
+  return !!postingKey(url)?.sure || !!postingLevelId(url);
+}
+
 /** Saved jobs to ask about on a page no saved job is surely (spec 053). */
 export function jobChoices(page: { url: string; title: string }, jobs: SavedJob[], notThis: string[] = [], facts?: PageFacts | null): SavedJob[] {
-  return decideJob(rankJobs(page, jobs.filter((j) => !notThis.includes(j.id)), facts)).ask;
+  // Never one that surely names another posting on this same system.
+  const here = postingKey(page.url);
+  const another = (u: string | null | undefined) => {
+    const k = u ? postingKey(u) : null;
+    return !!here?.sure && !!k?.sure && k.scope === here.scope && k.key !== here.key;
+  };
+  const pool = jobs.filter((j) => !notThis.includes(j.id) && !another(j.url) && !another(j.company_url));
+  return decideJob(rankJobs(page, pool, facts)).ask;
 }
 
 // Steps an application adds to its posting's own address.
-const STEP = /^(apply|application|applications|form|start|candidate|questions|resume|login|register|signin|sign-in|step\d*)$/i;
+// Never a sign-in, a sign-up or a search: those are no one job's.
+const STEP = /^(apply|application|applications|form|questions|step\d*)$/i;
 
 /**
  * This page is the saved job's own address with an application step on its
- * end (spec 053): Jobvite's …/job/oLMVAfwM/apply, Lever's …/<id>/apply. The
+ * end (spec 053): Jobvite's …/job/oAbCd123/apply, Lever's …/<id>/apply. The
  * saved address must name something below a site's root (2+ parts).
  */
 export function underAddress(saved: string | null | undefined, url: string): boolean {
@@ -449,7 +523,7 @@ export function placeFits(saved: string, address: string): boolean {
   if (!known(saved) || !known(address)) return true;
   const remote = (s: string) => /\bremote\b/i.test(s);
   if (remote(saved) && remote(address)) return true;
-  // Each side's places ("1 Bowerman Drive, Beaverton, OR 97005" → "beaverton"):
+  // Each side's places ("12 Example Way, Lakemont, ZZ 00000" → "lakemont"):
   // a street, a lone state code or a country tells no city apart (spec 053).
   const places = (s: string) =>
     s

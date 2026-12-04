@@ -62,7 +62,13 @@ export function JobDetailPage() {
   const { data: job, isLoading, isError } = useJob(id);
   // `savedLoading`: My Jobs not read yet (a slow wake-up): the page never says
   // "Save job" or the posting's source for a job that's saved (spec 053).
-  const { savedJobId, savedJob, isLoading: savedLoading } = useSavedJobId(id);
+  const {
+    savedJobId,
+    savedJob,
+    isLoading: savedLoading,
+    isError: savedFailed,
+    retry: retrySaved,
+  } = useSavedJobId(id);
   const saveJob = useSaveJob();
   const unsaveJob = useUnsaveJob();
   const aiOn = useAiWritingOn();
@@ -101,7 +107,8 @@ export function JobDetailPage() {
         <JobDetail
           job={job}
           isSaved={isSaved}
-          savedLoading={savedLoading}
+          savedLoading={savedLoading || savedFailed}
+          onSavedRetry={savedFailed ? retrySaved : undefined}
           onSave={toggleSave}
           stage={savedJob ? <StagePicker savedJob={savedJob} /> : null}
           savedJob={savedJob}

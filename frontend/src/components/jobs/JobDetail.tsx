@@ -20,6 +20,8 @@ interface JobDetailProps {
   /** My Jobs isn't read yet: whether it's saved isn't known, so neither
    * Save nor the posting's source shows (spec 053). */
   savedLoading?: boolean;
+  /** My Jobs couldn't be read: say so, with Retry, in Save's place. */
+  onSavedRetry?: () => void;
   /** The saved job's stage control: in Status on a computer, in the bar
    * pinned to the bottom on a phone. */
   stage?: React.ReactNode;
@@ -78,6 +80,7 @@ export function JobDetail({
   onSave,
   isSaved = false,
   savedLoading = false,
+  onSavedRetry,
   stage,
   savedJob,
   status,
@@ -187,6 +190,14 @@ export function JobDetail({
           />
         )}
         {saveButton}
+        {onSavedRetry && (
+          <p role="alert" className="flex items-center gap-1 text-sm text-destructive">
+            Couldn't check My Jobs.
+            <Button variant="link" className="h-11 px-1 md:h-9" onClick={onSavedRetry}>
+              Retry
+            </Button>
+          </p>
+        )}
       </div>
 
       {isSaved && status && (

@@ -417,6 +417,21 @@ async def learn_company_link(
     return {"saved": saved}
 
 
+@router.post("/{saved_job_id}/company-link/forget")
+async def forget_company_link(
+    saved_job_id: uuid.UUID,
+    data: CompanyLinkIn,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Job Catcher's "Not this job?" on a page the job learned its link from
+    (spec 053): that learned link goes. A link the user set is never touched,
+    nor one learned from another page."""
+    forgot = await svc.forget_company_link(db, user.id, saved_job_id, data.url)
+    await db.commit()
+    return {"forgot": forgot}
+
+
 @router.put("/{saved_job_id}/cover-letter", status_code=204)
 async def choose_job_cover_letter(
     saved_job_id: uuid.UUID,

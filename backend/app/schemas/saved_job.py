@@ -357,7 +357,7 @@ class SavedJobSummary(BaseModel):
     salary_min: int | None = None
     salary_max: int | None = None
     salary_period: str | None = None
-    # The posting's own ids read from its text (spec 053): "req:97300",
+    # The posting's own ids read from its text (spec 053): "req:12345",
     # "id:48213". Job Catcher knows the company's application by them.
     refs: list[str] = Field(default_factory=list)
 

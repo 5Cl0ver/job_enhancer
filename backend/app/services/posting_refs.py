@@ -1,4 +1,4 @@
-"""A posting's own ids (spec 053): requisition ids ("R-97300", "JR-1001",
+"""A posting's own ids (spec 053): requisition ids ("R-12345", "JR-1001",
 "REQ-2231") and labelled ids ("Job ID: 48213", "Requisition #A1234"), read
 from a saved job's title and description.
 
