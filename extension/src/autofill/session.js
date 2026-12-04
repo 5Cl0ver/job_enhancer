@@ -806,6 +806,8 @@ export function createSession(deps) {
       if (ownPick) field.pick = (opts) => sensitivePick(d.choices, opts, d.sensitiveKind);
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
+      // A City list's choice must be the user's town in their state (053).
+      field.placeAs = d.key === "city" && d.source === "profile" ? fieldCopy.values?.location || null : null;
       let res;
       try {
         res = await fillOne(field, d.values, d.source);

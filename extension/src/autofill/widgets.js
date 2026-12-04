@@ -212,18 +212,41 @@ export function placeMatcher(value) {
 }
 
 /**
- * Does a dropdown's choice name the user's place (053)? A wording with a
- * region ("Maplewood, OR") must agree in every part (placeMatcher); a bare
- * town name only when the choice is just that name — "Maplewood, Maine" is
- * never Maplewood, OR.
+ * Does a dropdown's choice name the user's place (053)? `candidates`: the
+ * place's wordings ("Maplewood, OR", "Maplewood, Oregon", "Maplewood"). The
+ * choice's own town name must be the town ("Maplewood Heights" isn't), its
+ * wording aside ("Maplewood, OR", "Maplewood (OR)", "Maplewood OR").
+ * When the place has a state, the choice must name that state too —
+ * "Maplewood, Maine" is never Maplewood, OR — or be just the town's name.
+ * With no state known, the town alone decides ("London, England, United
+ * Kingdom" for London).
  */
 export function placeFits(candidates) {
-  const tests = candidates
-    .map((c) => String(c ?? "").trim())
-    .filter(Boolean)
-    .map((c) => (c.includes(",") ? placeMatcher(c) : (text) => norm(text) === norm(c)))
-    .filter(Boolean);
-  return (label) => tests.some((t) => t(label));
+  const list = candidates.map((c) => String(c ?? "").trim()).filter(Boolean);
+  const split = (c) => c.split(/[,()]/).map((s) => s.trim()).filter(Boolean);
+  const withRegion = list.filter((c) => split(c).length > 1);
+  const towns = [...new Set(list.map((c) => norm(split(c)[0] || "")).filter(Boolean))];
+  // The choice's town part: before its first comma or bracket, a trailing
+  // region word taken off ("Maplewood OR" → "maplewood").
+  const regionWords = new Set(withRegion.flatMap((c) => split(c).slice(1).flatMap((p) => [p, ...stateForms(p), ...countryForms(p)])).map(norm));
+  const townOf = (label) => {
+    const first = norm(split(String(label ?? ""))[0] || "");
+    if (towns.includes(first)) return first;
+    const words = first.split(" ");
+    for (let n = words.length - 1; n > 0; n--) {
+      if (regionWords.has(words.slice(n).join(" ")) && towns.includes(words.slice(0, n).join(" "))) return words.slice(0, n).join(" ");
+    }
+    return "";
+  };
+  if (!withRegion.length) return (label) => !!townOf(label);
+  const regions = withRegion.map((c) => split(c).slice(1).map((p) => [...new Set([p, ...stateForms(p), ...countryForms(p)])].map(norm).filter(Boolean)));
+  return (label) => {
+    const town = townOf(label);
+    if (!town) return false;
+    if (norm(label) === town) return true; // just the town's name
+    const words = ` ${norm(label)} `;
+    return regions.some((rs) => rs.every((forms) => forms.some((f) => words.includes(` ${f} `))));
+  };
 }
 
 async function writeTypeahead(field, [value]) {
@@ -446,18 +469,27 @@ export function skillTerms(items, max = 60) {
   const out = [];
   const seen = new Set();
   for (const item of items || []) {
-    for (const raw of String(item ?? "").split(/[,;|•·\n]+|\s+[-–—]\s+/)) {
-      const t = raw.replace(/(\.{2,}|…|\betc\.?)\s*$/i, "").replace(/^[\s*•·–—-]+/, "").trim();
-      if (!t || t.length > 30 || t.split(/\s+/).length > 3 || /\s(&|and|or)\s/i.test(t)) continue;
-      const k = squash(t);
-      if (!k || seen.has(k)) continue;
-      seen.add(k);
-      out.push(t);
-      if (out.length >= max) return out;
+    // A bracket's words go with the name before it ("React (Hooks, Redux)" is React).
+    const line = String(item ?? "").replace(/\s*[([][^)\]]*[)\]]/g, "");
+    for (const part of line.split(/[;|•·\n]+/)) {
+      // A row's label ("Languages: Python, SQL") is no skill.
+      const named = part.replace(/^\s*[^,:]{1,30}:\s*/, "");
+      for (const raw of named.split(/,|\s+[-–—]\s+/)) {
+        const t = raw.replace(/(\.{2,}|…|\betc\.?)\s*$/i, "").replace(/^[\s*•·–—-]+/, "").trim();
+        if (!t || t.length > 30 || t.split(/\s+/).length > 3 || /\s(&|and|or)\s/i.test(t) || LEVEL_WORD.test(t)) continue;
+        const k = squash(t);
+        if (!k || seen.has(k)) continue;
+        seen.add(k);
+        out.push(t);
+        if (out.length >= max) return out;
+      }
     }
   }
   return out;
 }
+
+// A level said on its own ("Python - advanced"): no skill's name.
+const LEVEL_WORD = /^(advanced|intermediate|beginner|basic|expert|proficient|fluent|native|familiar|working knowledge|strong|excellent)$/i;
 
 /** One skill: "added", "already" (a chip already), or "" (not offered). */
 async function pickSkill(input, skill, end, pace = { slowestMs: 0 }) {
@@ -840,7 +872,8 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   // Where the user lives (053): only a choice that IS their place, its state
   // too — never "Harborview, Maryland" for Harborview, OR (Greenhouse's
   // "Location (City)" offered just that one).
-  const place = field.place && !field.pick ? placeFits(candidates) : null;
+  // (A City list is judged by the whole place, its state too: `placeAs`.)
+  const place = field.place && !field.pick ? placeFits(field.placeAs?.length ? field.placeAs : candidates) : null;
   const pick = field.pick || (place ? (o) => o.findIndex((x) => place(x.label)) : (o) => firstMatch(candidates, o));
   // Already showing the answer: leave it closed.
   const current = readField(field);

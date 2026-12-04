@@ -310,7 +310,8 @@ function profileKeyOf(field) {
 // address labels allow, so said here. Never a yes/no question ("Are you
 // currently located within 50 mi of…?") or one about moving or commuting.
 const YES_NO_START = /^\W*(are|do|does|will|would|have|has|can|could|is|did)\b/i;
-const NOT_RESIDENCE = /relocat|commut|\bwithin\b|\bmiles?\b|\bmi\b|willing|hub|office|travel|work (from|in)|authori[sz]|licen[cs]/i;
+// Nor where someone or something else is (an employer, the job, a school).
+const NOT_RESIDENCE = /relocat|commut|\bwithin\b|\bmiles?\b|\bmi\b|willing|hub|office|travel|work (from|in)|authori[sz]|licen[cs]|employer|company|position|role|\bjob\b|school|universit|college|organi[sz]ation/i;
 const RESIDE = /\b(live|living|reside|residing|residence|located|based)\b/i;
 const RESIDE_STATE = /\b(which|what)\s+(u\.?\s?s\.?\s+)?(state|province|state\s*(or|\/)\s*province)\b/i;
 const RESIDE_PLACE = /\bcurrent\s+(city|location)\b|\bcity,?\s*(and\s+|&\s*|\/\s*)?state\b|\b(which|what)\s+city\b/i;

@@ -52,10 +52,22 @@ describe("where the user lives, asked as a sentence (real Greenhouse questions)"
   });
 
   it("a yes/no about living near an office is never the user's place", () => {
-    const f = boxOf(real(1), "This role requires that you live in one of the following hubs");
+    const f = boxOf(real(1), "This role requires that you live near one of our hubs");
     expect(["location", "location_country", "state", "city"]).not.toContain(profileKeyFor(f));
     for (const q of ["Are you currently located within 50 mi of the Harborview area?", "Do you currently live in Oregon?", "Which state would you be willing to relocate to?"]) {
       expect(["location", "location_country", "state"]).not.toContain(profileKeyFor({ question: q, kind: "text", hints: {} }));
+    }
+  });
+
+  it("where an employer, the job or a school is, is never the user's home", () => {
+    for (const q of [
+      "Which city is your current employer located in?",
+      "Which city and state is your most recent employer located in?",
+      "What city is the position you are applying for located in?",
+      "Which state or province is your employer based in?",
+      "Which state is the company you currently work for based in?",
+    ]) {
+      expect(profileKeyFor({ question: q, kind: "text", hints: {} })).toBeNull();
     }
   });
 
@@ -75,6 +87,17 @@ describe("a place list's choice is the user's place (Greenhouse 'Location (City)
     expect(fits("Maplewood, Maryland, United States")).toBe(false);
     expect(fits("Maplewood Heights, Oregon, United States")).toBe(false);
     expect(fits("Maplewood, Ontario, Canada")).toBe(false);
+  });
+  it("a City list is judged by the whole place (the session passes the profile's place wordings)", () => {
+    const placeOf = (profile) => profileValues(profile, "a@example.com").location;
+    const oregon = placeFits(placeOf({ city: "Maplewood", state: "OR" }));
+    for (const ok of ["Maplewood", "Maplewood, OR", "Maplewood, Oregon, United States", "Maplewood (OR)", "Maplewood OR"]) expect(oregon(ok)).toBe(true);
+    for (const no of ["Maplewood, Maryland", "Maplewood (MD)", "Maplewood MD", "Maplewood Heights, OR"]) expect(oregon(no)).toBe(false);
+    // No state on the profile: the town alone decides.
+    const london = placeFits(placeOf({ city: "London" }));
+    expect(london("London, England, United Kingdom")).toBe(true);
+    expect(london("London")).toBe(true);
+    expect(london("Londonderry, Northern Ireland")).toBe(false);
   });
 });
 
@@ -159,6 +182,9 @@ describe("Workday skills: short names, one at a time", () => {
       "C++",
       ".NET",
     ]);
+  });
+  it("brackets stay with their name, a row's label and a lone level are no skills", () => {
+    expect(skillTerms(["React (Hooks, Redux), TypeScript", "Languages: Go, Rust", "Python - advanced", "Spanish (fluent)", "Expert"])).toEqual(["React", "TypeScript", "Go", "Rust", "Python", "Spanish"]);
   });
   it("at most the cap", () => {
     expect(skillTerms(Array.from({ length: 80 }, (_, i) => `Skill${i}`)).length).toBe(60);
