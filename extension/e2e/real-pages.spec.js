@@ -111,7 +111,13 @@ test("public real pages: box-by-box, compared with the baseline", async () => {
 test("the owner's private recordings: box-by-box", async () => {
   const recs = privateRecordings();
   test.skip(recs.length === 0, "No private recordings in test/real-private/ (download them from Admin > Saved test pages).");
+  // A saved page with no box at all (ADP's Review step) has nothing to fill: skipped, said.
+  const hasBoxes = (real) => real.frames.some((f) => /<(input|select|textarea)\b/i.test(f.html || ""));
   for (const real of recs) {
+    if (!hasBoxes(real)) {
+      console.log(`\n${real.name} · no boxes on the saved page: skipped`);
+      continue;
+    }
     const out = await replay(real);
     console.log(`\n${real.name} · ${real.url} · ${out.press}\n${out.boxes.map((l) => `  - ${l}`).join("\n")}`);
     // What Job Catcher did when the page was recorded, beside it.

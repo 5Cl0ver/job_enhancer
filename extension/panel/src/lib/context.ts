@@ -1,6 +1,6 @@
 // What the user is doing in the tab the panel is beside. Pure (URL + title in,
 // a context out) so it's unit-tested: test/panel-context.spec.js.
-import { applicantHost, postingKey } from "../../../src/autofill/hosts.js";
+import { applicantHost, postingKey, siteKey } from "../../../src/autofill/hosts.js";
 import { postingLevelId, sameApplication } from "../../../src/tabJob.js";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { refIds, reqIdsOf, shareRef, urlRefIds } from "../../../src/jobRefs.js";
@@ -606,10 +606,13 @@ export const CARRY_MS = 30 * 60_000;
 /**
  * The job this tab knew a moment ago, still known after a hop on the SAME
  * site (ADP's code check landing on postLogin.html, Workday's sign-in
- * redirect): the same host, an application step that names no other posting
- * than the one before it, not long after, and never a job the user said
- * this page isn't.
- * Only when nothing else matched (bestJobMatch first). Null otherwise.
+ * redirect): the same host and, on a host many companies share (ADP's cid,
+ * Paycom's client key), never another company; an application step that
+ * names no posting of its own other than the one before (a shared host's
+ * address is never "sure" of one, so any other posting key is another job);
+ * not long after the job was last matched directly; never a job the user
+ * said this page isn't. Only when nothing else matched (bestJobMatch first).
+ * Null otherwise.
  */
 export function carriedJob(memo: TabJobMemory | null | undefined, url: string, jobs: SavedJob[], notThis: string[] = [], now = Date.now()): SavedJob | null {
   if (!memo?.jobId || !memo.url || now - (memo.at || 0) > CARRY_MS || now < (memo.at || 0)) return null;
@@ -624,9 +627,26 @@ export function carriedJob(memo: TabJobMemory | null | undefined, url: string, j
   if (!/^https?:$/.test(here.protocol) || before.hostname.toLowerCase() !== here.hostname.toLowerCase()) return null;
   // Only onto an application's steps: never a listing of other jobs.
   if (detectContext(url).kind !== "application") return null;
-  // A page that surely names a posting other than the one before is another job.
+  // Another company on a shared host (both addresses name theirs).
+  const host = here.hostname.toLowerCase();
+  const was = siteKey(memo.url).toLowerCase();
+  const is = siteKey(url).toLowerCase();
+  if (was !== host && is !== host && was !== is) return null;
+  // A page naming another posting is another job, sure or not (postLogin.html names none).
+  const a = postingKey(memo.url);
   const b = postingKey(url);
-  if (b?.sure && b.key !== postingKey(memo.url)?.key) return null;
+  if (b && (b.sure || a) && b.key !== a?.key) return null;
   if (notThis.includes(memo.jobId)) return null;
   return jobs.find((j) => j.id === memo.jobId) || null;
+}
+
+/**
+ * What the tab remembers after this page (spec 054): only a DIRECT match
+ * (bestJobMatch) is written; a carried one never refreshes the memory, so
+ * the carry window ends CARRY_MS after the job was last surely seen. Null:
+ * nothing to write.
+ */
+export function memoAfter(memo: TabJobMemory | null | undefined, url: string, direct: SavedJob | null, now = Date.now()): TabJobMemory | null {
+  if (!direct || (memo?.jobId === direct.id && memo.url === url)) return null;
+  return { url, jobId: direct.id, at: now };
 }

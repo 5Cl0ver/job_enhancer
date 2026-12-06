@@ -926,13 +926,13 @@ async function linkedJob(tab) {
   return matchJob(tab, cache?.jobs || []);
 }
 
-async function matchJob(tab, jobs) {
+async function matchJob(tab, jobs, { carry = true } = {}) {
   if (!jobs.length) return null;
   const { je_not_this: notThis = {}, je_page_job: pinned = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job"]);
   const pid = pageId(tab.url);
   const facts = await factsFor(tab);
   const direct = bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) });
-  if (direct || tab.id == null) return direct || null;
+  if (direct || tab.id == null || !carry) return direct || null;
   // After a sign-in on the same site, the job the panel knew for this tab a
   // moment ago (spec 054; the panel keeps it, context.ts carriedJob).
   const key = `je_tab_job:${tab.id}`;
@@ -1063,11 +1063,12 @@ async function savedJobById(id) {
   return (cache?.jobs || []).find((j) => j.id === id) || null;
 }
 
-/** The saved job a page is by itself (no carrying, never a fetch). */
+/** The saved job a page is by itself: a direct match only (never one carried
+ * over a sign-in, spec 054), never a fetch. */
 async function ownJob(tab) {
   if (!tab?.url) return null;
   const { [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE);
-  return matchJob(tab, cache?.jobs || []);
+  return matchJob(tab, cache?.jobs || [], { carry: false });
 }
 
 /** Save the job's company link (the user's Yes, spec 040). False when the app couldn't be reached or refused. */

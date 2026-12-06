@@ -222,9 +222,11 @@ export function gate(field, copy, d) {
   // keeps none, so a remembered or taught one ("1234") never goes in.
   if (isPhoneExtension(field) && d.source !== "profile") return { skip: "unknown", quiet: !field.hints?.required };
   // "How did you hear about us?" (spec 054): only where this job was found
-  // (resolve.js's foundOn, a fact about this job). A saved or taught answer
-  // is another job's source: never filled, never offered.
-  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && d.source !== "profile") return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  // (resolve.js's foundOn, a fact about this job), whatever the source says.
+  // A saved, taught or profile answer is another job's: never filled or offered.
+  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && !(copy.foundOn && d.values?.[0] === copy.foundOn)) {
+    return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  }
   // Money.
   if (d.key === "desired_salary" || d.key === "salary_period" || isMoneyBox(field)) {
     // The profile's pay, whatever was remembered for this box: a learned

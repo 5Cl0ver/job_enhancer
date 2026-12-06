@@ -15,7 +15,7 @@ import { failureIn, submitOutcome, withoutTimeoutWarnings } from "../src/autofil
 import { errorOnPage } from "../src/autofill/applyPage.js";
 import { phoneTypePick, resolve } from "../src/autofill/resolve.js";
 import { legalInPreferredBox, taughtDecision } from "../src/autofill/session.js";
-import { CARRY_MS, carriedJob } from "../panel/src/lib/context.ts";
+import { CARRY_MS, carriedJob, memoAfter } from "../panel/src/lib/context.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PRIVATE = join(here, "real-private");
@@ -169,10 +169,39 @@ describe("C11: after a sign-in on the same site, the tab keeps the job it knew",
     expect(carriedJob(wd, "https://brightfold.wd1.myworkdayjobs.com/en-US/External/job/Harborview-OR/Help-Desk-Technician_JR0001234/apply/applyManually", [job], [], at + 60_000)?.id).toBe("j1");
   });
 
+  it("a shared host's other company, or another posting there, is never the job (review)", () => {
+    const adp = (q) => `https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?${q}`;
+    // ADP: another company's cid; the same company's other jobId.
+    expect(carriedJob(before, adp("cid=0000-bbbb&jobId=12345"), [job], [], at + 60_000)).toBeNull();
+    expect(carriedJob(before, adp("cid=0000-aaaa&jobId=777"), [job], [], at + 60_000)).toBeNull();
+    // Paycom: another company's client key.
+    const paycom = (k) => `https://www.paycomonline.net/v4/ats/web.php/jobs/ViewJobDetails?job=111&clientkey=${k}`;
+    expect(carriedJob({ url: paycom("ABC"), jobId: "j1", at }, paycom("XYZ"), [job], [], at + 60_000)).toBeNull();
+    // A page naming the same posting still carries.
+    expect(carriedJob(before, adp("cid=0000-aaaa&jobId=12345"), [job], [], at + 60_000)?.id).toBe("j1");
+  });
+
+  it("only a direct match is remembered: a carried one never extends the window", () => {
+    expect(memoAfter(null, before.url, job, at)).toEqual({ url: before.url, jobId: "j1", at });
+    // On postLogin the job is carried (no direct match): nothing new written.
+    expect(memoAfter(before, after, null, at + 60_000)).toBeNull();
+    expect(carriedJob(before, after, [job], [], at + CARRY_MS + 1)).toBeNull();
+    // The same direct match on the same page: nothing to write.
+    expect(memoAfter(before, before.url, job, at + 60_000)).toBeNull();
+  });
+
   it("the tester's ADP pages: from the pre-login form to Personal Information", () => {
     const a = recording("1204-212703");
     const b = recording("1204-213223");
     if (!a || !b) return; // private recordings not here (CI)
     expect(carriedJob({ url: a.url, jobId: "j1", at }, b.url, [job], [], at + 60_000)?.id).toBe("j1");
+  });
+});
+
+describe("C8 (review): how-heard is filled only with where the job was found", () => {
+  it("a profile-sourced value that isn't the job's board is stopped too", () => {
+    const heard = field("How did you hear about us?", "select", { options: opts("LinkedIn", "Indeed") });
+    expect(gate(heard, copyOf(), { values: ["LinkedIn"], source: "profile", key: "how_heard" })).toMatchObject({ skip: "unknown", key: "how_heard" });
+    expect(gate(heard, copyOf({ foundOn: "Indeed" }), { values: ["Indeed"], source: "profile", key: "how_heard" })).toMatchObject({ values: ["Indeed"] });
   });
 });

@@ -7,7 +7,7 @@
 import * as React from "react";
 import { pageId as pageIdOf, postingKey } from "../../../src/autofill/hosts.js";
 import { pageOf } from "../../../src/tabJob.js";
-import { bestJobMatch, carriedJob, jobChoices, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
+import { bestJobMatch, carriedJob, jobChoices, memoAfter, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -153,12 +153,13 @@ export function usePageJob(): PageJob {
   const memo = useTabJob(tab.id);
   // After a sign-in on the same site (ADP's postLogin, Workday's redirect),
   // the job this tab knew a moment ago (spec 054).
-  const match = bestJobMatch(tab, saved.jobs, unlinked, pinned[here], { facts, confirmed: told }) || carriedJob(memo, tab.url, saved.jobs, unlinked);
+  const direct = bestJobMatch(tab, saved.jobs, unlinked, pinned[here], { facts, confirmed: told });
+  const match = direct || carriedJob(memo, tab.url, saved.jobs, unlinked);
+  // Only a direct match is remembered: a carried one never extends the carry.
   React.useEffect(() => {
-    if (tab.id == null || !match || (memo?.jobId === match.id && memo.url === tab.url)) return;
-    const next: TabJobMemory = { url: tab.url, jobId: match.id, at: Date.now() };
-    chrome.storage.session.set({ [tabJobKey(tab.id)]: next }).catch(() => {});
-  }, [tab.id, tab.url, match?.id, memo?.jobId, memo?.url]);
+    const next = tab.id == null ? null : memoAfter(memo, tab.url, direct);
+    if (next && tab.id != null) chrome.storage.session.set({ [tabJobKey(tab.id)]: next }).catch(() => {});
+  }, [tab.id, tab.url, direct?.id, memo?.jobId, memo?.url]);
   const hidden = saved.jobs.filter((j) => unlinked.includes(j.id) && j.id !== match?.id);
   const choices = match ? [] : jobChoices(tab, saved.jobs, unlinked, facts);
 
