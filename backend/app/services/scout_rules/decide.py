@@ -102,19 +102,37 @@ def _too_senior(row: RowFacts, criteria: Criteria) -> Drop | None:
     return Drop("too_senior", why, {"word": read.word, "tier": read.tier})
 
 
-def _place(where: str, criteria: Criteria, text: str = "") -> Drop | None:
+_CHOICE = re.compile(r"\bor\b", re.IGNORECASE)
+
+
+def _place(
+    where: str, criteria: Criteria, text: str = "", is_remote: bool = False
+) -> Drop | None:
     read = place.read_place(where, criteria.search_country)
-    if read.mode == place.UNKNOWN and text:
-        # The row didn't say remote or on-site: the posting's text may.
-        mode = place.read_place(mode_lines(text)).mode
+    lines = mode_lines(text) if read.mode == place.UNKNOWN else ""
+    # The row didn't say remote or on-site: the posting's text may, unless
+    # it offers a choice ("Location: Remote or Austin office").
+    if lines and not _CHOICE.search(lines):
+        mode = place.read_place(lines).mode
         if mode != place.UNKNOWN:
             read = place.PlaceRead(mode, read.spots, read.regions, read.worldwide)
+    if read.mode == place.UNKNOWN and is_remote:
+        # Still unclear, but the source itself marks it remote (spec 054).
+        read = place.PlaceRead(place.REMOTE, read.spots, read.regions, read.worldwide)
     fit = place.fits(read, criteria)
     if fit.ok is False:
         return Drop(
             fit.reason or "too_far", fit.why, {"place": where, "mode": read.mode}
         )
     return None
+
+
+def place_drop(
+    posting: Posting | RowFacts | Mapping, criteria: Criteria
+) -> Drop | None:
+    """The place and remote rule alone, on an opened posting."""
+    p = as_posting(posting)
+    return _place(p.place, criteria, p.text, p.is_remote)
 
 
 def mode_lines(text: str) -> str:
@@ -155,7 +173,7 @@ def decide_row(row: RowFacts | Mapping, criteria: Criteria) -> Keep | Drop:
         drop = rule(r, criteria)
         if drop is not None:
             return drop
-    drop = _place(r.place, criteria)
+    drop = _place(r.place, criteria, is_remote=r.is_remote)
     if drop is None and r.pay:
         drop = _pay(r.pay, criteria, field=True)
     return drop or Keep()
@@ -170,7 +188,7 @@ def decide_posting(
         drop = rule(p, criteria)
         if drop is not None:
             return drop
-    drop = _place(p.place, criteria, p.text)
+    drop = _place(p.place, criteria, p.text, p.is_remote)
     if drop is None:
         # The row's pay, else the posting's labeled pay lines; never pay
         # mentioned elsewhere in the text.

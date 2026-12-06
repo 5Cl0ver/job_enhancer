@@ -71,13 +71,26 @@ export interface HereJobCatcher {
 
 /**
  * Ask the Job Catcher in this very browser which version it is (spec 040).
- * Null when there's none here, or it's too old to say (before 0.50.0).
+ * Null when there's none here, or it's too old to say (before 0.50.0). A
+ * Job Catcher loaded a moment ago may still be starting: no answer in time
+ * is asked once more (spec 054), so the page never falls back to an old
+ * copy's version from the server just because this one was slow.
  */
-export function askHere(timeoutMs = 1500): Promise<HereJobCatcher | null> {
+export async function askHere(timeoutMs = 1500, tries = 2): Promise<HereJobCatcher | null> {
+  for (let i = 1; i <= tries; i++) {
+    const reply = await askHereOnce(timeoutMs);
+    if (reply !== TIMED_OUT) return reply;
+  }
+  return null;
+}
+
+const TIMED_OUT = Symbol("timed out");
+
+function askHereOnce(timeoutMs: number): Promise<HereJobCatcher | null | typeof TIMED_OUT> {
   const rt = runtime();
   if (!rt) return Promise.resolve(null);
   return new Promise((resolve) => {
-    const timer = setTimeout(() => resolve(null), timeoutMs);
+    const timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
     try {
       rt.sendMessage(JOB_CATCHER_ID, { type: "version" }, (reply) => {
         clearTimeout(timer);
@@ -196,6 +209,44 @@ export function outdatedJobCatcher(
   // computer counted once, by its newest copy.
   const computers = recent.filter((i) => !recent.some((o) => o !== i && sameComputer(o, i) && seen(o) > seen(i)));
   return { version: one.version, latest, where: computers.length > 1 ? browserLabel(one.browser) : "" };
+}
+
+/** What the Job Catcher page says about versions (spec 054). */
+export interface JobCatcherStatus {
+  /** The version to show as yours: this browser's own when it said, else the newest seen. */
+  version: string | null;
+  /** Yours is behind the latest release. */
+  behind: boolean;
+  /** Another copy (another computer or browser) that's behind, while yours is current. */
+  elsewhere: OutdatedJobCatcher | null;
+}
+
+/**
+ * The version the page names is the one actually running in this browser
+ * whenever it said (spec 054: never an old copy's, right after a newer
+ * install). Only when this browser can't say (another browser, a copy too
+ * old to answer) does the server's newest-seen copy stand in. An older copy
+ * somewhere else is named as that, never as "you have".
+ */
+export function jobCatcherStatus(
+  installs: Install[] | undefined,
+  latest: string | null | undefined,
+  here: HereJobCatcher | null | undefined,
+  now = Date.now(),
+): JobCatcherStatus {
+  const outdated = outdatedJobCatcher(installs, latest, now, here);
+  if (here) {
+    const behind = isOlder(here.version, latest);
+    return { version: here.version, behind, elsewhere: behind ? null : outdated };
+  }
+  const seen = [...(installs ?? [])]
+    .filter((i) => now - new Date(i.last_seen_at).getTime() < RECENT_MS)
+    .sort((a, b) => b.last_seen_at.localeCompare(a.last_seen_at));
+  return {
+    version: outdated?.version ?? seen[0]?.version ?? null,
+    behind: !!outdated,
+    elsewhere: null,
+  };
 }
 
 /** "0.34.1" is older than "0.35.0". */

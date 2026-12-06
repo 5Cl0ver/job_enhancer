@@ -43,10 +43,12 @@ export function shortMessage(text) {
 }
 
 /**
- * The owner's report from the panel, for POST /v1/admin/bugs.
- * @param {{what: string, url: string, version: string, browser?: string}} r
+ * The owner's report from the panel, for POST /v1/admin/bugs. `place` is the
+ * page it's about when the person picked another one they saw lately (spec
+ * 054), already as its site and path; else the page's own.
+ * @param {{what: string, url: string, version: string, browser?: string, place?: string}} r
  */
-export function ownerReport({ what, url, version, browser = "" }) {
+export function ownerReport({ what, url, version, browser = "", place = "" }) {
   const text = withoutQueries(what).trim().slice(0, ACTUAL_MAX);
   const first = text.split(/\r?\n/).map((l) => l.trim()).find(Boolean) || "";
   return {
@@ -54,7 +56,7 @@ export function ownerReport({ what, url, version, browser = "" }) {
     section: "job_catcher",
     title: first.slice(0, TITLE_MAX),
     actual: text,
-    place: placeOf(url),
+    place: placeOf(place ? `https://${place}` : url),
     context: {
       job_catcher: String(version || "").slice(0, 80),
       ...(browser ? { browser: String(browser).slice(0, 80) } : {}),
@@ -66,15 +68,16 @@ export function ownerReport({ what, url, version, browser = "" }) {
 
 /**
  * Anyone's "Report a problem" (spec 044), for POST /v1/bugs/report: their
- * words (web addresses without their queries) and the page's site and path.
- * No picture: that's the owner's only.
- * @param {{what: string, url: string, version: string, browser?: string}} r
+ * words (web addresses without their queries) and the page's site and path
+ * (or the one they picked, as for the owner's). No picture: that's the
+ * owner's only.
+ * @param {{what: string, url: string, version: string, browser?: string, place?: string}} r
  */
-export function userReport({ what, url, version, browser = "" }) {
+export function userReport({ what, url, version, browser = "", place = "" }) {
   return {
     what: withoutQueries(what).trim().slice(0, ACTUAL_MAX),
     section: "job_catcher",
-    place: placeOf(url),
+    place: placeOf(place ? `https://${place}` : url),
     context: {
       job_catcher: String(version || "").slice(0, 80),
       ...(browser ? { browser: String(browser).slice(0, 80) } : {}),

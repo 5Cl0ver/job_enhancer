@@ -114,6 +114,7 @@ class Item:
             level=self.level,
             url=self.url,
             site=self.site,
+            is_remote=self.is_remote,
         )
 
     def posting(self) -> Posting:

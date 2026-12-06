@@ -357,19 +357,16 @@ def _label(read: PlaceRead) -> str:
     return " / ".join(n for n in names if n)
 
 
-def _office_named(read: PlaceRead) -> bool:
-    """A remote row that also names a town or state ("Remote / Austin, TX",
-    "Austin, TX (Remote eligible)") may well have an office to work from."""
-    return any(s.city or s.state for s in read.spots)
-
-
 def fits(read: PlaceRead, criteria) -> PlaceFit:
     """Does a read place fit the search's place, radius and remote rule?"""
     rule = criteria.remote
     if rule == REMOTE_ONLY and read.mode in (ONSITE, HYBRID):
         word = "hybrid" if read.mode == HYBRID else "on-site"
         return PlaceFit(False, "not_remote", f"It's {word}; you want remote only")
-    if rule == NO_REMOTE and read.mode == REMOTE and not _office_named(read):
+    # A row that reads remote is a remote job, even with a town named
+    # ("Remote - Austin, TX"): an on-site-only search keeps none (spec 054).
+    # One that names two modes ("Remote or Hybrid") can't be told: kept.
+    if rule == NO_REMOTE and read.mode == REMOTE:
         return PlaceFit(False, "remote", "It's remote; you want on-site or hybrid")
     country = criteria.search_country
     if not country or not read.named or read.worldwide:

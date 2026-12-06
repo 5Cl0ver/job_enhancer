@@ -295,6 +295,36 @@ describe("Scout Results", () => {
     );
   });
 
+  it("Hidden lists every job its count says, long shots too, each with why (spec 054)", async () => {
+    const hidden = [
+      item("h1", { title: "Desk Clerk", fit: 1, band: "long_shot", status: "hidden", outcome: "duplicate" }),
+      item("h2", { title: "Night Auditor", fit: 2, band: "long_shot", status: "hidden", outcome: "too_far" }),
+      item("h3", {
+        title: "Field Tech",
+        fit: 3,
+        band: "long_shot",
+        status: "hidden",
+        outcome: "filtered",
+        app_note: "It's remote; you want on-site or hybrid",
+      }),
+    ];
+    get.mockImplementation((path: string) =>
+      Promise.resolve(
+        path.startsWith("/v1/scout/findings")
+          ? { items: hidden, counts: { ...PAGE.counts, hidden: 3, long_shot: 3, best: 0, possible: 0 }, next: null }
+          : [],
+      ),
+    );
+    show("/?view=results&status=hidden");
+    expect(await screen.findByRole("button", { name: "Hidden 3" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getAllByTestId("finding-card")).toHaveLength(3);
+    expect(screen.getByText("Hidden: Already had it")).toBeInTheDocument();
+    expect(screen.getByText("Hidden: Too far")).toBeInTheDocument();
+    expect(screen.getByText("It's remote; you want on-site or hybrid")).toBeInTheDocument();
+    // Nothing to fold away here.
+    expect(screen.getByRole("heading", { name: /Long shots 3/ }).closest("button")).toBeDisabled();
+  });
+
   it("opens on one run from See results, or all runs", async () => {
     show("/?view=results&run=all&status=new");
     await screen.findByText("Systems Administrator");

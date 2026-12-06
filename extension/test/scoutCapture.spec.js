@@ -239,3 +239,36 @@ describe("hiring-system pages (spec 012)", () => {
     expect(pageTitle(window.document)).toBe("Field Technician");
   });
 });
+
+// Spec 054 D3: a job site's own name is never the company. The signed-out
+// LinkedIn page's tab reads "<title> at <company> — <place> | LinkedIn Jobs";
+// the page copy once named "LinkedIn Jobs" as the company.
+describe("a job site's name is never the company (spec 054)", () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const bank = (name) => {
+    const window = new Window();
+    window.document.write(readFileSync(join(here, "bank", "pages", name), "utf8"));
+    return window.document;
+  };
+  const docOf = (html) => {
+    const window = new Window();
+    window.document.write(html);
+    return window.document;
+  };
+
+  it("never takes LinkedIn's tab tail or its address for the company", () => {
+    const doc = bank("linkedin-1.html");
+    const url = "https://www.linkedin.com/jobs/view/4400000001/";
+    expect(siteName(doc, url, "Desktop Support Technician I")).not.toMatch(/linked\s?in/i);
+    const doc2 = docOf("<html><head><title>Help Desk Technician | LinkedIn Jobs</title></head></html>");
+    expect(siteName(doc2, url, "Help Desk Technician")).toBe("");
+    const named = docOf('<html><head><meta property="og:site_name" content="Indeed"></head></html>');
+    expect(siteName(named, "https://www.indeed.com/viewjob?jk=1")).toBe("");
+    expect(siteName(docOf("<html><head><title>Jobs</title></head></html>"), url)).toBe("");
+  });
+
+  it("still names a real company", () => {
+    const doc = docOf("<html><head><title>Help Desk Technician – Quillstone</title></head></html>");
+    expect(siteName(doc, "https://www.linkedin.com/jobs/view/1/", "Help Desk Technician")).toBe("Quillstone");
+  });
+});

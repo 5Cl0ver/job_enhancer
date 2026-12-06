@@ -42,6 +42,7 @@ import {
   type FindingItem,
   type FindingStatus,
   findingFacts,
+  OUTCOME_LABEL,
   STATUS_LABEL,
   STATUSES,
 } from "@/lib/scout";
@@ -250,21 +251,24 @@ export function ScoutResults() {
           BANDS.map((band) => {
             const items = data.items.filter((i) => i.band === band);
             if (!items.length) return null;
-            const folded = band === "long_shot" && !showLong;
+            // Long shots fold under New only, and only below other jobs: a
+            // tab of nothing but long shots (Hidden, Skipped) shows them, so
+            // its count and its list always agree (spec 054).
+            const foldable =
+              band === "long_shot" &&
+              filters.status === "new" &&
+              data.items.some((i) => i.band !== "long_shot");
+            const folded = foldable && !showLong;
             return (
               <section key={band} className="space-y-2">
                 <button
                   type="button"
                   className="flex w-full items-baseline gap-2 text-left pointer-coarse:min-h-11"
-                  aria-expanded={!folded}
-                  onClick={
-                    band === "long_shot"
-                      ? () => setShowLong(!showLong)
-                      : undefined
-                  }
-                  disabled={band !== "long_shot"}
+                  aria-expanded={foldable ? !folded : undefined}
+                  onClick={foldable ? () => setShowLong(!showLong) : undefined}
+                  disabled={!foldable}
                 >
-                  {band === "long_shot" &&
+                  {foldable &&
                     (folded ? (
                       <ChevronRight
                         className="h-4 w-4 self-center"
@@ -472,8 +476,13 @@ export function FindingCard({
           )}
         </div>
       </div>
-      {f.app_note && (
+      {f.app_note ? (
         <p className="text-xs text-muted-foreground">{f.app_note}</p>
+      ) : (
+        // Hidden: say why, so every hidden job can be told apart (spec 054).
+        f.status === "hidden" && (
+          <p className="text-xs text-muted-foreground">Hidden: {OUTCOME_LABEL[f.outcome]}</p>
+        )
       )}
       <AiNote note={f.ai_note} />
       {(f.why_fit || f.gaps) && (

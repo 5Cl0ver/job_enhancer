@@ -233,28 +233,27 @@ def test_remote_only_still_drops_a_clear_on_site_row():
     ).reason == ("not_remote")
 
 
-# B8: no-remote keeps remote rows that name an office; prose never decides.
+# B8: no-remote keeps rows that can't be told; prose never decides. Spec 054:
+# a row that reads remote is dropped even when it names a town.
 NO_REMOTE = Criteria(location="Austin, TX", country="US", remote="no_remote")
+
+
+@pytest.mark.parametrize("where", ["Remote or Hybrid", "Remote or On-site"])
+def test_no_remote_keeps_rows_that_name_two_modes(where):
+    assert isinstance(decide_row({"title": "Clerk", "place": where}, NO_REMOTE), Keep)
 
 
 @pytest.mark.parametrize(
     "where",
     [
-        "Remote or Hybrid",
-        "Remote or On-site",
+        "Remote (US)",
         "Remote / Austin, TX",
-        "Austin, TX (Remote eligible)",
-        "Remote-first, Austin office",
+        "Austin, TX (Remote)",
+        "Remote - Austin, TX",
     ],
 )
-def test_no_remote_keeps_rows_with_an_office(where):
-    assert isinstance(decide_row({"title": "Clerk", "place": where}, NO_REMOTE), Keep)
-
-
-def test_no_remote_still_drops_a_plain_remote_row():
-    assert decide_row({"title": "Clerk", "place": "Remote (US)"}, NO_REMOTE).reason == (
-        "remote"
-    )
+def test_no_remote_drops_every_remote_row(where):
+    assert decide_row({"title": "Clerk", "place": where}, NO_REMOTE).reason == "remote"
 
 
 @pytest.mark.parametrize("rule", ["no_remote", "remote_only"])

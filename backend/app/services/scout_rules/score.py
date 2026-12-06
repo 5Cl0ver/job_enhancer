@@ -57,8 +57,9 @@ DEFAULT_BAR = 6
 # high bar, "one under the bar" still read as a near miss.
 OFF_TITLE_CAP = 4
 # Bump when the score's rules change: stored bot results scored under an
-# older version are scored again (``bots.rescore``).
-SCORE_VERSION = 2
+# older version are scored again (``bots.rescore``). 3 (spec 054): a remote
+# job in an on-site-only bot's results is hidden.
+SCORE_VERSION = 3
 # Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
 # A posting's skill words come from its title's best occupations, at most.
