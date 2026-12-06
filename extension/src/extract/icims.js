@@ -24,17 +24,29 @@ export function icimsUrl(url) {
 export function extractIcims(doc, url) {
   const title = textFrom(doc, ["h1.iCIMS_Header", ".iCIMS_Header h1", ".iCIMS_JobHeaderGroup h1"]);
   if (!title) return null;
-  const desc = doc.querySelector(".iCIMS_JobContent .iCIMS_InfoMsg_Job")?.parentElement || doc.querySelector(".iCIMS_JobContent");
   return {
     title,
     company: "",
     // The job data has it; else the header's "Location(s)" field, its label
     // read apart (glued, it saved as "LocationsUS-OR-Maplewood").
     location: headerField(doc, /^(job )?locations?$/i),
-    description: desc ? blockText(desc) : "",
+    description: postingText(doc),
     is_remote: /\bremote\b/i.test(title),
     url: icimsUrl(url),
   };
+}
+
+/**
+ * The posting's own text (spec 054): each section's heading and its text
+ * ("About Us", "Job Summary", …), never the header block above them (Job
+ * Locations, ID, Company, Category, Posted Date) nor the Apply buttons below.
+ */
+function postingText(doc) {
+  const content = doc.querySelector(".iCIMS_JobContent");
+  if (!content) return "";
+  const parts = [...content.querySelectorAll(".iCIMS_InfoField_Job, .iCIMS_InfoMsg_Job")].filter((el) => !el.parentElement?.closest(".iCIMS_InfoMsg_Job"));
+  if (!parts.length) return blockText(content);
+  return parts.map(blockText).filter(Boolean).join("\n\n");
 }
 
 /** A posting header field's value by its label ("Locations" → "US-OR-Maplewood" → "Maplewood, OR, US"). */

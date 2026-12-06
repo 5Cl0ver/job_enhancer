@@ -41,9 +41,12 @@ export function clean(s) {
  * <style> block inside its description HTML, and naive tag-stripping leaks the
  * CSS text into the saved description ("@layer htmlContent { … }" bug).
  * Block-level closers become newlines so paragraphs survive.
+ * Markup written escaped ("&lt;br&gt;&lt;strong&gt;…", LinkedIn's job data,
+ * spec 054) is markup too: it's unescaped first, so its tags go like any
+ * other and never show as text.
  */
 export function stripHtml(s) {
-  const text = asText(s)
+  const text = unescapeTags(asText(s))
     .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<br\s*\/?>/gi, "\n")
@@ -56,6 +59,22 @@ export function stripHtml(s) {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&quot;/gi, '"');
   return cleanMultiline(text);
+}
+
+// An escaped FORMATTING tag ("&lt;br&gt;", "&lt;/strong&gt;", "&lt;p style=…&gt;",
+// also escaped twice: "&amp;lt;br&amp;gt;"). Any other escaped tag is text
+// the page shows ("Experience with <canvas>", "Use <Company Name> here").
+const ESCAPED_FORMAT_TAG = /&(?:amp;)?lt;(\/?)(br|p|div|span|strong|b|em|i|u|ul|ol|li|h[1-6])\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?&(?:amp;)?gt;/gi;
+const REAL_TAG = /<\/?[a-z][a-z0-9]*\b[^<>]*>/i;
+
+/**
+ * Markup a site's data wrote fully escaped (LinkedIn's job data, spec 054):
+ * only text with no real tag at all, and only its formatting tags, made real
+ * (bare: "<p>", never an attribute), so stripHtml turns them into breaks.
+ */
+export function unescapeTags(s) {
+  if (REAL_TAG.test(s)) return s;
+  return s.replace(ESCAPED_FORMAT_TAG, (_, slash, name) => `<${slash}${name.toLowerCase()}>`);
 }
 
 /**
@@ -281,6 +300,14 @@ const JOB_TYPE_WORDS = [
   "Freelance",
 ];
 
+/** The text is only job-type words ("Full-time", "Part-time, Contract"): no place in it. */
+export function isJobTypeOnly(text) {
+  const t = clean(text);
+  if (!t) return false;
+  const rest = JOB_TYPE_WORDS.reduce((left, w) => left.replace(new RegExp(`\\b${w.replace("-", "[-\\s]?")}\\b`, "gi"), " "), t);
+  return !/[a-z0-9]/i.test(rest.replace(/\b(and|or|job|type)\b/gi, " "));
+}
+
 /** Known job-type words present in a text block ("Permanent, Full-time"). */
 export function parseJobTypes(text) {
   const t = clean(text);
@@ -347,6 +374,8 @@ function siteless(company) {
  */
 export function cleanLocation(s) {
   let t = clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, "");
+  // A job type is never a place ("Full-time" read off a details line, spec 054).
+  if (isJobTypeOnly(t)) return "";
   const code = /^([A-Z]{2,3})-([A-Z]{2,3})-([A-Za-z][\w .'-]*)$/.exec(t);
   if (code) t = `${code[3].replace(/-/g, " ").trim()}, ${code[2]}, ${code[1]}`;
   return t;

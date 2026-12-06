@@ -43,6 +43,15 @@ _PLACE_START = re.compile(
 _LABEL = re.compile(r"^locations?\s*:?\s*(?=[A-Z])", re.IGNORECASE)
 # iCIMS writes "US-OR-Fernwick".
 _ICIMS = re.compile(r"^([A-Z]{2})-([A-Z]{2})-([A-Za-z][A-Za-z .'-]+)$")
+# A job type read where the place should be ("Full-time", "Part-time,
+# Contract"): never a place (spec 054).
+_JOB_TYPE_ONLY = re.compile(
+    r"^(?:(?:full|part)[-\s]?time|contract(?:or)?|permanent|temporary|temp|internship"
+    r"|apprenticeship|seasonal|freelance|per[-\s]?diem)"
+    r"(?:\s*(?:,|/|&|\band\b|\bor\b)\s*(?:(?:full|part)[-\s]?time|contract(?:or)?|permanent"
+    r"|temporary|temp|internship|apprenticeship|seasonal|freelance|per[-\s]?diem))*$",
+    re.IGNORECASE,
+)
 
 
 # A piece that is a place itself ("Fernwick, QX", "New York, NY"), or a
@@ -89,9 +98,12 @@ def _title_tail_gone(title: str, location: str) -> str:
 
 def clean_location(title: str | None, location: str | None) -> str:
     """The posting's place, without read errors. Never invents a place and
-    never empties one: a place that can't be cleaned stays as it was."""
+    never empties one: a place that can't be cleaned stays as it was. A job
+    type where the place should be ("Full-time") is no place at all."""
     loc = " ".join((location or "").split())
     if not loc:
+        return NOT_SPECIFIED
+    if _JOB_TYPE_ONLY.match(loc):
         return NOT_SPECIFIED
     loc = re.sub(r"\s*,(?:\s*,)+", ",", loc)
     loc = _LABEL.sub("", loc)

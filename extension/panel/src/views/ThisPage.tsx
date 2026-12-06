@@ -10,7 +10,9 @@ import { jobName, useJobSuggestion } from "@/lib/suggestion";
 import { usePanel } from "@/lib/store";
 import { extractJobFromPage } from "@/lib/extractPage.js";
 import { expandMore } from "../../../src/extract/expand.js";
-import { tidyJob } from "../../../src/extract/util.js";
+import { tidyPageJob } from "../../../src/extract/index.js";
+import { isGoogleSearch } from "../../../src/extract/google.js";
+import { payLine } from "@/lib/pay";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { Apply, JobLinks } from "@/views/Apply";
 import { Trouble } from "@/views/Trouble";
@@ -335,7 +337,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
     // Workday draws the job after the page loads: read again until it's there.
     (async () => {
       for (let i = 0; i < 6 && live; i++) {
-        const got = await readPage(tab.id!);
+        const got = await readPage(tab.id!, tab.url);
         if (got?.title && (got.company || i >= 2)) {
           if (live) {
             setJob(got);
@@ -421,7 +423,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
   );
 }
 
-async function readPage(tabId: number): Promise<ReadJob | null> {
+async function readPage(tabId: number, url: string): Promise<ReadJob | null> {
   // Every site: a content script answers with the tested extractJob() (spec 044).
   try {
     const viaContent = await chrome.tabs.sendMessage(tabId, { type: "extractJob" });
@@ -435,7 +437,7 @@ async function readPage(tabId: number): Promise<ReadJob | null> {
     if (opened?.result) await new Promise((r) => setTimeout(r, 500));
     const [result] = await chrome.scripting.executeScript({ target: { tabId }, func: extractJobFromPage });
     const job = (result?.result as ReadJob) ?? null;
-    return job ? (tidyJob(job) as ReadJob) : null;
+    return job ? (tidyPageJob(job, job.url || url) as ReadJob) : null;
   } catch {
     return null;
   }
@@ -478,9 +480,15 @@ function SaveJob({
 
   async function read() {
     if (!tab.id) return;
-    setReading(true);
     setNote(null);
-    const job = await readPage(tab.id);
+    // Google's job search is never read as one job (spec 054): no made-up
+    // title like "Search Results". The job's own page reads properly.
+    if (isGoogleSearch(tab.url)) {
+      setNote({ tone: "info", text: "Google's job list can't be saved from here. Open the job on its own site (its Apply link), then save it there." });
+      return;
+    }
+    setReading(true);
+    const job = await readPage(tab.id, tab.url);
     setReading(false);
     if (!job) {
       setNote({ tone: "error", text: "Can't read this page. Open the job posting as a normal page and try again." });
@@ -552,13 +560,16 @@ function SaveJob({
       // handed back one saved before from another address.
       if (res?.ok && res.saved?.id) {
         // Check the details AFTER the save (spec 044): each one a tap to fix.
-        const pay = [num(draft.salary_min), num(draft.salary_max)].filter(Boolean).map((n) => `$${Number(n).toLocaleString("en-US")}`).join(" – ");
+        // What was SAVED, as My Jobs shows it (spec 054): the app reads a
+        // pay the posting's text states when the page gave none.
+        const listing = (res.saved.job_listing || {}) as { location?: string; salary_min?: number | null; salary_max?: number | null; salary_period?: string | null };
+        const pay = listing.salary_min || listing.salary_max ? listing : { salary_min: num(draft.salary_min), salary_max: num(draft.salary_max), salary_period: draft.salary_period };
         setSavedCard({
           id: String(res.saved.id),
           title: draft.title.trim(),
           company: draft.company.trim(),
-          location: draft.location.trim(),
-          pay: pay ? `${pay}${draft.salary_period === "hourly" ? " an hour" : draft.salary_period === "yearly" ? " a year" : ""}` : "",
+          location: listing.location && listing.location !== "Not specified" ? listing.location : draft.location.trim(),
+          pay: payLine(pay.salary_min, pay.salary_max, pay.salary_period),
         });
         await onSaved(String(res.saved.id));
       }

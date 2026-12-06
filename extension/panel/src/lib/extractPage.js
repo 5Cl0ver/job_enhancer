@@ -10,10 +10,19 @@
 export function extractJobFromPage() {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const stripHtml = (html) => {
-    const div = document.createElement("div");
-    div.innerHTML = html || "";
-    div.querySelectorAll("style,script,noscript").forEach((e) => e.remove());
-    return (div.innerText || div.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
+    // Markup written fully escaped ("&lt;br&gt;", LinkedIn's job data): only
+    // its formatting tags, bare, and only when there's no real tag (MIRRORS
+    // src/extract/util.js unescapeTags). "Use <Company Name> here" stays text.
+    const ESCAPED = /&(?:amp;)?lt;(\/?)(br|p|div|span|strong|b|em|i|u|ul|ol|li|h[1-6])\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?&(?:amp;)?gt;/gi;
+    let src = String(html || "");
+    if (!/<\/?[a-z][a-z0-9]*\b[^<>]*>/i.test(src)) src = src.replace(ESCAPED, (_, slash, name) => `<${slash}${name.toLowerCase()}>`);
+    // An inert document: nothing in the text runs or loads in the page.
+    const body = new window.DOMParser().parseFromString(src, "text/html").body;
+    body.querySelectorAll("style,script,noscript,template").forEach((e) => e.remove());
+    // Not drawn, so no innerText: breaks and blocks become line breaks by hand.
+    body.querySelectorAll("br").forEach((e) => e.replaceWith("\n"));
+    body.querySelectorAll("p,div,li,ul,ol,h1,h2,h3,h4,h5,h6,tr,section").forEach((e) => e.append("\n"));
+    return (body.textContent || "").replace(/[ \t]+\n/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
   };
   const meta = (sel) => document.querySelector(sel)?.getAttribute("content") || "";
   const isLinkedIn = /(^|\.)linkedin\.com$/i.test(location.hostname);
@@ -219,6 +228,10 @@ export function extractJobFromPage() {
 
   // A results heading ("312 Platform Engineer Jobs in Fernwick") is never a job title.
   const resultsHeading = (t) => /^\d[\d,]*\+?\s.*\bjobs\b/i.test(t.replace(/^\(\d+\)\s*/, ""));
+  // Nor is a heading that is the page's own chrome ("Search Jobs", "Job
+  // details"): MIRRORS src/extract/generic.js CHROME (spec 054: a Google
+  // Careers results page saved as "Search Jobs").
+  const CHROME = /^(jobs?|careers?|search|sign in|log ?in|home|welcome|indeed|linkedin|glassdoor|ziprecruiter|job details?|job search|search jobs|job description)\b/i;
   if (resultsHeading(out.title)) out.title = "";
 
   // 3) Headings / site name fallbacks (never on a LinkedIn list page, whose
@@ -227,7 +240,7 @@ export function extractJobFromPage() {
   // the job), never the tab title (spec 044).
   const seenHeading = [...document.querySelectorAll("h1, .posting-headline h2")].find((h) => h.getClientRects().length && clean(h.innerText));
   if (!out.title && !listId)
-    out.title = [clean(seenHeading?.innerText), ogTitle].find((t) => t && !resultsHeading(t)) || "";
+    out.title = [clean(seenHeading?.innerText), ogTitle].find((t) => t && !resultsHeading(t) && !CHROME.test(t)) || "";
   // The careers site's own name ("Acme.jobs", "Acme Careers"), never the web
   // address or its first folder.
   if (!out.company && !listId) {
