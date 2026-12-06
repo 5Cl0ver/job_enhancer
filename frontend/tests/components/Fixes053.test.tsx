@@ -179,10 +179,11 @@ describe("a job's own résumé", () => {
     const box = await screen.findByRole("group", { name: "This job's résumé" });
     expect(within(box).getByText("For Quillon.pdf")).toBeInTheDocument();
     expect(within(box).getByRole("button", { name: "View For Quillon.pdf" })).toBeInTheDocument();
-    expect(within(box).getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    // Replace is the file box's own label (spec 054).
+    expect(within(box).getByText("Replace")).toBeInTheDocument();
     expect(within(box).getByRole("button", { name: "Remove it from this job" })).toBeInTheDocument();
     // Outside the box: pick another or build one; no second upload button.
-    expect(screen.queryByRole("button", { name: "Upload a file" })).not.toBeInTheDocument();
+    expect(screen.queryByText("Upload a file")).not.toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole("button", { name: /Build my résumé/ })).toBeInTheDocument());
   });
 });

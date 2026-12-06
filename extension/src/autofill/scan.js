@@ -566,10 +566,14 @@ export function uploadReveal(input, zone, visible = isVisible) {
  * "Upload a file (5MB max)" label (spec 029).
  */
 const DOC_WORDS = /r[ée]sum[ée]|\bcv\b|curriculum|cover[\s_-]*letter|transcript|portfolio|writing[\s_-]*sample|certific/i;
-export function uploadArea(el) {
-  let node = el.parentElement;
-  for (let depth = 0; node && depth < 8; depth++, node = node.parentElement) {
-    if (node.querySelectorAll("input[type=file]").length > 1) break;
+export function uploadArea(el, getShadow = shadowOf) {
+  // Out of a component's shadow root to the part of the page that holds it
+  // (SmartRecruiters draws each box inside its own drop-zone component, under
+  // a "Resume" title outside it, spec 054).
+  const up = (n) => n.parentElement || n.parentNode?.host || null;
+  let node = up(el);
+  for (let depth = 0; node && depth < 8; depth++, node = up(node)) {
+    if (allElements(node, getShadow).filter((x) => x.matches("input[type=file]")).length > 1) break;
     const t = textOf(node, 600);
     if (DOC_WORDS.test(t)) return t.slice(0, 600);
   }

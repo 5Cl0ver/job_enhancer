@@ -13,7 +13,43 @@ async def test_upload_rejects_unsupported_type(client: AsyncClient):
         files={"file": ("resume.txt", b"plain text", "text/plain")},
     )
     assert response.status_code == 400
-    assert "Unsupported file type" in response.json()["detail"]
+    assert response.json()["detail"] == "Upload a PDF or a Word (.docx) file."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "declared", ["application/octet-stream", "application/x-pdf", ""]
+)
+async def test_upload_reads_what_the_file_is_not_its_declared_type(
+    client: AsyncClient, declared: str
+):
+    """Spec 054: a PDF the browser sent under another type (or none) is still
+    a PDF: the bytes decide, never the label."""
+    with patch(
+        "app.api.v1.ai.resume_parser.parse_resume",
+        new=AsyncMock(return_value="Pat Example — support"),
+    ):
+        response = await client.post(
+            "/v1/ai/resumes",
+            files={"file": ("Pat_Example.pdf", b"%PDF-1.4 two pages", declared)},
+        )
+    assert response.status_code == 201
+    assert response.json()["mime_type"] == "application/pdf"
+
+
+@pytest.mark.asyncio
+async def test_upload_of_a_file_that_wont_open_says_so(client: AsyncClient):
+    """Spec 054: a broken PDF is a plain 400, never a server error."""
+    with patch(
+        "app.api.v1.ai.resume_parser.parse_resume",
+        new=AsyncMock(side_effect=ValueError("broken")),
+    ):
+        response = await client.post(
+            "/v1/ai/resumes",
+            files={"file": ("broken.pdf", b"%PDF-1.4 broken", "application/pdf")},
+        )
+    assert response.status_code == 400
+    assert response.json()["detail"] == "Couldn't open that file. Try another copy."
 
 
 @pytest.mark.asyncio

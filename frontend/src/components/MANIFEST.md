@@ -136,6 +136,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `AllowanceNote.tsx` | "4 of 5 live searches left today ⓘ" (spec 019 part C); nothing for the owner or a kind not in use |
 | `InfoBubble.tsx` | The ⓘ (spec 019): what it is, why it helps, what it needs (text in `lib/help.ts`); hover or click on a computer, tap on a phone, Esc closes (Base UI Popover) |
 | `PdfViewer.tsx` | A PDF drawn in the app (spec 025): every page on a canvas (PDF.js, lazy), as wide as the viewer and sharp on phone screens, zoom, Download; a .docx says it can't be shown, with Download |
+| `FileButton.tsx` | A button that picks a file (spec 054): the file box's own label, so a click or tap opens the browser's chooser itself, Tab + Enter work, and the same file can be picked again; used by every upload button |
 | `FileViewer.tsx` | `FileViewerDialog` / `useFileViewer`: one of the user's own files (résumé, document PDF) fetched with the sign-in token and shown in `PdfViewer` (a box on a computer, a tall sheet on a phone); `resumeFile` / `documentFile` paths; `pdfName` (a readable file name, never an id) |
 
 ## `onboarding/` — the Welcome and Getting started (spec 019)
@@ -144,7 +145,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 ## `ai/` (final phase)
 | File | Purpose |
 |---|---|
-| `ResumeUpload.tsx` | Drag-drop PDF/DOCX upload (≤10 MB); spec 050 B: `useResumeUploader` (one upload per pick, toasts: added / already have it / make it main too?), keyboard-openable drop zone, `showMain` |
+| `ResumeUpload.tsx` | Drag-drop PDF/DOCX upload (≤10 MB); spec 050 B: `useResumeUploader` (one upload per pick, toasts: added / already have it / make it main too?), the drop zone is the file box's own label (spec 054), every refusal says why (toast + under the box), a PDF the browser gives no type for still goes, `showMain` |
 | `GeneratedDocViewer.tsx` | Tabbed resume/cover editor + AI-transparency footer |
 | `DocumentControls.tsx` | Regenerate / copy / View PDF (in the app viewer, Download there) |
 | `JobDocuments.tsx` | Per-job résumés/cover letters (incl. Claude connector drafts): read, edit, copy, View PDF (in the app viewer) |

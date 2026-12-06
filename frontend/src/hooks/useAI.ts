@@ -49,7 +49,11 @@ export function useUploadResume() {
       form.append("file", file);
       return api.post<ResumeRecord>("/v1/ai/resumes", form);
     },
-    onSuccess: () => {
+    onSuccess: (resume) => {
+      // In the list at once (spec 054), before (or without) the refetch.
+      qc.setQueryData<ResumeRecord[]>(["resumes"], (list) =>
+        list ? [resume, ...list.filter((r) => r.id !== resume.id)] : list,
+      );
       qc.invalidateQueries({ queryKey: ["resumes"] });
       // A new resume changes every job's match score, and a new main one
       // its pieces (spec 050 B).

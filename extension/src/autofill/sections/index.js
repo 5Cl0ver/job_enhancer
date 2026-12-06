@@ -3,7 +3,7 @@
 // job and school blocks are added here (sections/generic.js) and filled by
 // the general engine. Data: the CHOSEN résumé's details and the profile's
 // languages. No AI anywhere.
-import { addRows, fillLinks, linksOf } from "./generic.js";
+import { addRows, fillLinks, linksOf, listAddOnly } from "./generic.js";
 import { checkOracleTiles, isOracleTiles } from "./oracle.js";
 import { normalizeQuestion } from "../classify/answers.js";
 import { questionFor, sectionHeading } from "../scan.js";
@@ -66,7 +66,7 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     // A step filled by itself only fills empty boxes and adds rows; a wrong
     // value is corrected only on a press, with the user there to see and Undo.
     put: (field, values) => session.putSection(field, values, { correct: !auto }),
-    leave: (field, reason) => session.leaveField(field, reason),
+    leave: (field, reason, note) => session.leaveField(field, reason, undefined, undefined, note),
     flagRequired: session.flagRequired ? (field) => session.flagRequired(field) : null,
     progress: progress || null,
     undo: (id) => session.undo(id),
@@ -83,5 +83,6 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     checkOracleTiles(doc, data, ctx);
   }
   await addRows(data, ctx);
+  listAddOnly(doc, data, ctx);
   return fillLinks(ctx.scan(), linksOf(copy), ctx);
 }

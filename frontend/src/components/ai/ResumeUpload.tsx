@@ -16,10 +16,19 @@ export const RESUME_ACCEPT =
   ".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
 /**
- * Upload one résumé file, once (spec 050 B): a second pick or drop while one
- * is on its way is ignored, the same file again is the one already there, and
- * every outcome says so in a toast. When the main résumé is a different one
- * the person picked, the toast asks before moving it.
+ * A PDF or Word file, by its type or, when the browser gives none or another
+ * name for it, by its name (spec 054): the server reads what the file really
+ * is either way.
+ */
+export function looksLikeResume(file: File): boolean {
+  return ALLOWED_TYPES.includes(file.type) || /\.(pdf|docx)$/i.test(file.name);
+}
+
+/**
+ * Upload one résumé file, once (spec 050 B): the same file again is the one
+ * already there, and every outcome says so (spec 054: never nothing). A pick
+ * while one is on its way says to wait. When the main résumé is a different
+ * one the person picked, the toast asks before moving it.
  */
 export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
   const upload = useUploadResume();
@@ -27,17 +36,20 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
   const busy = useRef(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refuse = (text: string) => {
+    setError(text);
+    toast.error(text);
+  };
+
   const handleFile = (file: File) => {
-    if (busy.current) return;
+    if (busy.current) {
+      toast("Still uploading your last file", { description: "Pick this one again once it's in." });
+      return;
+    }
     setError(null);
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setError("Only PDF and DOCX files are supported.");
-      return;
-    }
-    if (file.size > MAX_SIZE_MB * 1024 * 1024) {
-      setError(`File must be under ${MAX_SIZE_MB} MB.`);
-      return;
-    }
+    if (!looksLikeResume(file)) return refuse(`${file.name} isn't a PDF or Word (.docx) file.`);
+    if (file.size === 0) return refuse(`${file.name} is empty.`);
+    if (file.size > MAX_SIZE_MB * 1024 * 1024) return refuse(`${file.name} is over ${MAX_SIZE_MB} MB.`);
     busy.current = true;
     upload.mutate(file, {
       onSuccess: (resume) => {
@@ -58,14 +70,14 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
         }
         onUploaded?.(resume);
       },
-      onError: (e) => toast.error(errorText(e, "Upload failed. Try again.")),
+      onError: (e) => refuse(errorText(e, "Upload failed. Try again.")),
       onSettled: () => {
         busy.current = false;
       },
     });
   };
 
-  return { handleFile, pending: upload.isPending, error, failed: upload.isError };
+  return { handleFile, pending: upload.isPending, error };
 }
 
 /** `onUploaded`: told about the new résumé once it's saved (the Welcome reads it next).
@@ -74,15 +86,10 @@ export function ResumeUpload({
   onUploaded,
   showMain = false,
 }: { onUploaded?: (resume: ResumeRecord) => void; showMain?: boolean } = {}) {
-  const inputRef = useRef<HTMLInputElement>(null);
   const [dragOver, setDragOver] = useState(false);
-  const { handleFile, pending, error, failed } = useResumeUploader(onUploaded);
+  const { handleFile, pending, error } = useResumeUploader(onUploaded);
   const { data: resumes = [] } = useResumes();
   const main = showMain ? mainResume(resumes) : undefined;
-
-  const pick = () => {
-    if (!pending) inputRef.current?.click();
-  };
 
   const handleDrop = (e: React.DragEvent) => {
     e.preventDefault();
@@ -103,55 +110,53 @@ export function ResumeUpload({
         </p>
       )}
 
-      <div
+      {/* The drop zone is the file box's own label (spec 054): a click or a
+          tap opens the browser's file chooser itself, no script in between,
+          and the box is a real one inside it (Tab, then Enter or Space). */}
+      <label
         className={cn(
-          "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+          "flex cursor-pointer flex-col items-center justify-center gap-3 rounded-lg border-2 border-dashed p-8 text-center transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring",
           dragOver ? "border-primary bg-primary/5" : "border-muted-foreground/25 hover:border-primary/50",
           pending && "pointer-events-none opacity-50",
         )}
-        onClick={pick}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            pick();
-          }
+        onDragOver={(e) => {
+          e.preventDefault();
+          setDragOver(true);
         }}
-        onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
         onDragLeave={() => setDragOver(false)}
         onDrop={handleDrop}
-        role="button"
-        tabIndex={0}
-        aria-disabled={pending}
-        aria-label="Upload résumé"
       >
+        <input
+          type="file"
+          accept={RESUME_ACCEPT}
+          className="sr-only"
+          aria-label="Upload résumé"
+          data-testid="resume-file"
+          disabled={pending}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = ""; // the same file can be picked again later
+            if (f) handleFile(f);
+          }}
+        />
         {pending ? (
-          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+          <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" aria-hidden />
         ) : (
-          <Upload className="h-8 w-8 text-muted-foreground" />
+          <Upload className="h-8 w-8 text-muted-foreground" aria-hidden />
         )}
-        <div>
-          <p className="text-sm font-medium">
+        <span>
+          <span className="block text-sm font-medium">
             {pending ? "Uploading…" : "Drop your résumé here or click to browse"}
-          </p>
-          <p className="text-xs text-muted-foreground">PDF or DOCX, up to 10 MB</p>
-        </div>
-      </div>
-      {/* Outside the drop zone: its own click never bubbles into a second pick. */}
-      <input
-        ref={inputRef}
-        type="file"
-        accept={RESUME_ACCEPT}
-        className="hidden"
-        data-testid="resume-file"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = ""; // the same file can be picked again later
-          if (f) handleFile(f);
-        }}
-      />
+          </span>
+          <span className="block text-xs text-muted-foreground">PDF or DOCX, up to 10 MB</span>
+        </span>
+      </label>
 
-      {error && <p className="text-xs text-destructive">{error}</p>}
-      {failed && <p className="text-xs text-destructive">Upload failed. Please try again.</p>}
+      {error && (
+        <p role="alert" className="break-words text-xs text-destructive">
+          {error}
+        </p>
+      )}
     </div>
   );
 }
