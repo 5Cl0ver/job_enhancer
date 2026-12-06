@@ -272,6 +272,7 @@ export function Apply({
 
       {checkCount > 0 && (
         <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
+          {check.length > 1 && <UseAllRow items={check} />}
           {check.map((c) => (
             <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
           ))}
@@ -977,6 +978,43 @@ const LAST_REASONS = new Set(["sensitive"]);
 function needsFirst<T extends { reason: string; required?: boolean }>(list: T[]): T[] {
   const rank = (n: T) => (LAST_REASONS.has(n.reason) ? 2 : n.required ? 0 : 1);
   return list.map((n, i) => ({ n, i })).sort((a, b) => rank(a.n) - rank(b.n) || a.i - b.i).map((x) => x.n);
+}
+
+/**
+ * Several boxes the page filled with something else than your profile
+ * (iCIMS' own prefill, spec 054): one press puts your profile's value in
+ * each (each has Undo). What a box didn't take is said, by name.
+ */
+function UseAllRow({ items }: { items: FillCheck[] }) {
+  const act = useAction();
+  const [busy, setBusy] = React.useState(false);
+  const [missed, setMissed] = React.useState<string[]>([]);
+  return (
+    <li className="px-4 py-2.5">
+      <div className="flex items-center gap-2">
+        <p className="min-w-0 flex-1 break-words text-xs text-muted-foreground">The page filled {items.length} boxes its own way.</p>
+        <Button
+          variant="outline"
+          size="sm"
+          busy={busy}
+          className="min-h-11"
+          onClick={async () => {
+            setBusy(true);
+            const failed: string[] = [];
+            for (const item of items) {
+              const r = await act(item.frameId, "useWanted", item.id);
+              if (!r?.ok) failed.push(item.label);
+            }
+            setBusy(false);
+            setMissed(failed);
+          }}
+        >
+          Use my profile for all
+        </Button>
+      </div>
+      {missed.length > 0 && <p className="break-words text-xs text-destructive">The page didn't take: {missed.join(", ")}. Change them on the page.</p>}
+    </li>
+  );
 }
 
 /**

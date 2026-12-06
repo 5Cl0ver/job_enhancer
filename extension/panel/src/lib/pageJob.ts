@@ -7,7 +7,7 @@
 import * as React from "react";
 import { pageId as pageIdOf, postingKey } from "../../../src/autofill/hosts.js";
 import { pageOf } from "../../../src/tabJob.js";
-import { bestJobMatch, jobChoices, type PageFacts, type SavedJob } from "@/lib/context";
+import { bestJobMatch, carriedJob, jobChoices, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -81,6 +81,31 @@ function useVisitAnswer(tabId: number | null): { page: string; jobId: string } |
   return visit;
 }
 
+/** The job this tab's page was last surely about (spec 054), kept for this browser session. */
+export const tabJobKey = (tabId: number) => `je_tab_job:${tabId}`;
+
+function useTabJob(tabId: number | null): TabJobMemory | undefined {
+  const [memo, setMemo] = React.useState<TabJobMemory | undefined>(undefined);
+  React.useEffect(() => {
+    if (tabId == null) return;
+    const key = tabJobKey(tabId);
+    let live = true;
+    chrome.storage.session
+      .get(key)
+      .then((v) => live && setMemo(v[key] as TabJobMemory | undefined))
+      .catch(() => {});
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      if (area === "session" && changes[key]) setMemo(changes[key].newValue as TabJobMemory | undefined);
+    };
+    chrome.storage.onChanged.addListener(onChanged);
+    return () => {
+      live = false;
+      chrome.storage.onChanged.removeListener(onChanged);
+    };
+  }, [tabId]);
+  return memo;
+}
+
 export interface PageJob {
   match: SavedJob | null;
   /** Saved jobs the user unlinked from this page, to link again. */
@@ -125,7 +150,15 @@ export function usePageJob(): PageJob {
   const unlinked = notThis[here] || [];
   // Kept by the page when its address names one posting, else for this visit (the background's confirmPageJob).
   const told = confirmed[page] || (visit?.page === page ? visit.jobId : undefined);
-  const match = bestJobMatch(tab, saved.jobs, unlinked, pinned[here], { facts, confirmed: told });
+  const memo = useTabJob(tab.id);
+  // After a sign-in on the same site (ADP's postLogin, Workday's redirect),
+  // the job this tab knew a moment ago (spec 054).
+  const match = bestJobMatch(tab, saved.jobs, unlinked, pinned[here], { facts, confirmed: told }) || carriedJob(memo, tab.url, saved.jobs, unlinked);
+  React.useEffect(() => {
+    if (tab.id == null || !match || (memo?.jobId === match.id && memo.url === tab.url)) return;
+    const next: TabJobMemory = { url: tab.url, jobId: match.id, at: Date.now() };
+    chrome.storage.session.set({ [tabJobKey(tab.id)]: next }).catch(() => {});
+  }, [tab.id, tab.url, match?.id, memo?.jobId, memo?.url]);
   const hidden = saved.jobs.filter((j) => unlinked.includes(j.id) && j.id !== match?.id);
   const choices = match ? [] : jobChoices(tab, saved.jobs, unlinked, facts);
 

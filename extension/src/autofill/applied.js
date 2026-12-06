@@ -16,6 +16,21 @@ export const SUBMIT_FRESH_MS = 10 * 60_000;
 const FAILED =
   /unable to (?:authenticate|process|submit|complete|send)(?: (?:your|the|this))?(?: request| application| submission)?|something went wrong|an (?:unexpected |unknown |internal )?error (?:has )?occurred|we (?:couldn['’]t|could not|were unable to|are unable to) (?:submit|process|send|complete|save) (?:your|the|this)|(?:submission|application) (?:failed|could not be (?:submitted|sent|completed))|your session (?:has )?(?:expired|timed out)|request (?:failed|could not be completed)|please try again later/i;
 
+// A site's "you'll be signed out soon" warning (iCIMS' "You will be logged out
+// in 60 seconds due to inactivity.", spec 054): it says nothing about a
+// Submit, so it never counts as a failed one. That sentence alone is taken out.
+const TIMEOUT_WARNING = /[^.!?]*\b(?:inactiv(?:e|ity)|(?:will|are about to) be (?:logged|signed) out|(?:log|sign)(?:ging)? you out|session (?:will|is about to) (?:expire|end|time ?out)|are you still (?:there|working)|keep me (?:logged|signed) in)\b[^.!?]*[.!?]?/gi;
+
+/** A page's text without its inactivity / sign-out warnings. */
+export function withoutTimeoutWarnings(text) {
+  return String(text || "").replace(TIMEOUT_WARNING, " ").replace(/\s+/g, " ").trim();
+}
+
+/** The failure the page shows (its alert, else failure words in its text), never a sign-out warning; "" if none. */
+export function failureIn({ alert = "", errorText = "" }) {
+  return tidy(withoutTimeoutWarnings(alert)) || submitErrorIn(withoutTimeoutWarnings(errorText));
+}
+
 /** The failure's own words in a text, or "": short, no emails or long numbers. */
 export function submitErrorIn(text) {
   const m = String(text || "")
@@ -47,7 +62,7 @@ const tidy = (s) =>
 export function submitOutcome({ text, errorText = text, alert = "", before = {} }) {
   const words = confirmationIn(text);
   if (words && words !== (before.words || "")) return { kind: "sent", words, sure: /\bappl(?:y|ied|ying|ication)/i.test(words) };
-  const error = tidy(alert) || submitErrorIn(errorText);
+  const error = failureIn({ alert, errorText });
   if (error && error !== (before.error || "")) return { kind: "error", error };
   return null;
 }

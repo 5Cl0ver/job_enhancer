@@ -104,7 +104,7 @@ test("a place the page already holds is never written over by the run's press: '
   await page.close();
 });
 
-test("a Workday-like list whose choices show only when opened: Needs you gets its choices; an answer none matches comes back fast", async () => {
+test("a Workday-like list whose choices show only when opened: the mobile choice is picked by meaning (spec 054); an answer none matches comes back fast", async () => {
   test.setTimeout(90_000);
   api.state.applyRun = appRun("r52", "saved-w");
   api.state.badFillResults = 0;
@@ -114,10 +114,9 @@ test("a Workday-like list whose choices show only when opened: Needs you gets it
   await expect.poll(() => page.inputValue("#email2"), { timeout: 30_000 }).toBe("wren@example.com");
   await expect.poll(() => reports("r52").some((r) => box(r, "Phone Device Type")), { timeout: 15_000 }).toBe(true);
   const one = reports("r52").filter((r) => box(r, "Phone Device Type")).at(-1);
-  // Required, empty, with the site's own choices (the app shows tap buttons).
-  expect(box(one, "Phone Device Type")).toMatchObject({ a: "", required: true, options: ["Home", "Home Cellular"] });
-  // Nothing was picked by itself.
-  expect(await page.textContent("#phone-type")).toBe("Select One");
+  // The one personal mobile choice, read once the list showed (spec 054).
+  expect(box(one, "Phone Device Type")).toMatchObject({ a: "Home Cellular", required: true, options: ["Home", "Home Cellular"] });
+  expect(await page.textContent("#phone-type")).toBe("Home Cellular");
 
   // The user typed "Mobile" in the app: no choice matches it.
   const started = Date.now();
@@ -128,11 +127,12 @@ test("a Workday-like list whose choices show only when opened: Needs you gets it
     options: ["Home", "Home Cellular"],
   });
   expect(Date.now() - started).toBeLessThan(20_000);
-  expect(await page.textContent("#phone-type")).toBe("Select One");
+  // The choice already there stays.
+  expect(await page.textContent("#phone-type")).toBe("Home Cellular");
 
-  // Then a choice it has: it goes in.
-  api.state.applyRun = appRun("r52", "saved-w", { drive: { fixes: [{ id: "fx-home", step: "s1", q: "Phone Device Type", k: 1, to: "Home Cellular" }] } });
-  await expect.poll(() => page.textContent("#phone-type"), { timeout: 20_000 }).toBe("Home Cellular");
+  // Then another choice it has: it goes in.
+  api.state.applyRun = appRun("r52", "saved-w", { drive: { fixes: [{ id: "fx-home", step: "s1", q: "Phone Device Type", k: 1, to: "Home" }] } });
+  await expect.poll(() => page.textContent("#phone-type"), { timeout: 20_000 }).toBe("Home");
   await expect.poll(() => results("r52").flatMap((r) => r.fixes || []).find((f) => f.id === "fx-home"), { timeout: 15_000 }).toMatchObject({ ok: true });
   // Every report was one the app takes (never a 422 that leaves a fix "sent").
   expect(api.state.badFillResults).toBe(0);

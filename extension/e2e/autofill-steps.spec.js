@@ -127,7 +127,7 @@ test("what you type is saved as you move on — answers and the profile's missin
   await expect(saved.getByLabel("Saved answer to How did you hear about this opportunity?")).toHaveValue("Employee Referral");
 
   // The next application: the street fills by itself; how heard is another
-  // job's answer, so it's offered (Use saved answer), never picked (spec 053).
+  // job's answer, so it's never picked (spec 053) or offered (spec 054).
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill"]));
   const again = await ext.context.newPage();
   await again.goto(URL);
@@ -138,9 +138,10 @@ test("what you type is saved as you move on — answers and the profile's missin
   await ext.autofill(again); // each step fills when pressed
   const heard = async () => {
     const s = await ext.bg({ type: "getFillSession", tabId: await ext.tabIdOf(again) });
-    return Object.values(s.frames || {}).flatMap((f) => f.need_you || []).find((n) => /hear about/i.test(n.label))?.saved;
+    const n = Object.values(s.frames || {}).flatMap((f) => f.need_you || []).find((x) => /hear about/i.test(x.label));
+    return n ? n.saved ?? "none offered" : undefined;
   };
-  await expect.poll(heard, { timeout: 15000 }).toBe("Employee Referral");
+  await expect.poll(heard, { timeout: 15000 }).toBe("none offered");
   expect((await form(again))["q-heard"] || "").not.toBe("Employee Referral");
   await Promise.all([page.close(), panel.close(), again.close()]);
 });

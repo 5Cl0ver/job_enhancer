@@ -368,14 +368,13 @@ function checked(field, copy, d) {
  * "How did you hear about us?" (spec 053): where this job was found (its
  * saved listing's board) — a fact about this job, so it beats any remembered
  * answer, this site's own too (another job at the same company may have come
- * from elsewhere). Not known: the user's, with the remembered or profile
- * answer offered — never another job's source.
+ * from elsewhere). Not known: the user's — a remembered or profile answer is
+ * another job's source, so it is neither filled nor offered (spec 054: "Use
+ * saved answer" put another job's board on a job found on the company's own site).
  */
 function heardAnswer(field, copy) {
   if (copy.foundOn) return { values: [copy.foundOn], source: "profile", key: "how_heard" };
-  const learned = learnedFor(field, copy, "how_heard");
-  const saved = learned?.answer || (copy.values?.how_heard || [])[0];
-  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(saved ? { offer: saved } : {}) };
+  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
 }
 
 /**
@@ -532,6 +531,14 @@ function decide(field, copy) {
   if (key) {
     let values = key === "address_line1" ? streetLine(copy) : copy.values[key] || [];
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
+    // The phone's kind (spec 054): the one mobile choice ("Home Cellular",
+    // never "Work Cellular"), picked by meaning; none or several: the user's.
+    if (key === "phone_type" && values.length && CHOICE_KINDS.has(field.kind)) {
+      const opts = (field.options || []).filter((o) => o?.label);
+      if (!opts.length) return field.kind === "combobox" ? { values, source: "profile", key, pick: phoneTypePick } : { values, source: "profile", key };
+      const i = phoneTypePick(opts);
+      return i >= 0 ? { values: [opts[i].label], source: "profile", key } : { skip: "unknown", key, note: PHONE_TYPE_NOTE };
+    }
     if (values.length) {
       // An old remembered answer that says otherwise ("Fernwick, OR" where
       // the profile now says Maplewood, 0.55.1): never used; offered to forget.
@@ -564,6 +571,17 @@ function decide(field, copy) {
   // the user's own data is not.
   if (OTHER_PERSON.test(field.question || "")) return { skip: "other_person" };
   return { skip: "unknown", ...offer };
+}
+
+// A mobile phone's choice in a "Phone Device Type" list, never a work line.
+const MOBILE = /\b(mobile|cell|cellular|cellphone)\b/i;
+const WORK_LINE = /\b(work|business|office|company)\b/i;
+const PHONE_TYPE_NOTE = "None of its choices is clearly a personal mobile: yours to pick.";
+
+/** The one choice that is a personal mobile phone ("Mobile", "Home Cellular"), or -1. */
+export function phoneTypePick(options) {
+  const hits = (options || []).map((o, i) => (MOBILE.test(String(o?.label ?? "")) && !WORK_LINE.test(String(o?.label ?? "")) ? i : -1)).filter((i) => i >= 0);
+  return hits.length === 1 ? hits[0] : -1;
 }
 
 const fold = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

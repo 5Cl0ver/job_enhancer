@@ -266,7 +266,7 @@ describe("a long fill says what it's on (spec 050)", () => {
   const waits = { ...CHIP_WAITS };
   afterEach(() => Object.assign(CHIP_WAITS, waits));
 
-  it("each Education row and each skill: 'Adding skills 2 of 3…'", async () => {
+  it("each Education row and each skill: 'Looking up skill 2 of 3 · 1 added…' (the added count is the page's, spec 054)", async () => {
     const { doc, chips } = experiencePage({ degrees: ["Bachelor's Degree"] });
     const s = session(doc);
     const said = [];
@@ -277,7 +277,7 @@ describe("a long fill says what it's on (spec 050)", () => {
       wait: NOW,
       progress: (note) => said.push(note),
     });
-    expect(said).toEqual(["Filling Education 1 of 1…", "Adding skills 1 of 3…", "Adding skills 2 of 3…", "Adding skills 3 of 3…"]);
+    expect(said).toEqual(["Filling Education 1 of 1…", "Looking up skill 1 of 3 · 0 added…", "Looking up skill 2 of 3 · 1 added…", "Looking up skill 3 of 3 · 1 added…"]);
     expect(chips()).toEqual(["Python", "SQL"]);
     // What Workday doesn't have is a plain note, named as Workday's.
     expect(s.report().need_you).toContainEqual(expect.objectContaining({ reason: "not_added", label: "Workday didn't have these: Cobol", names: ["Cobol"] }));

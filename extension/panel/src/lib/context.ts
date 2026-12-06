@@ -590,3 +590,43 @@ export function filesLabel(s: { title: string; hasResume: boolean; hasLetter: bo
   if (s.hasLetter) return `Use ${s.title}'s cover letter`;
   return null;
 }
+
+// --- The job a tab knew, across a site's sign-in (spec 054) ------------------
+
+/** The last saved job a tab's page was surely about (kept per tab, for this browser session). */
+export interface TabJobMemory {
+  url: string;
+  jobId: string;
+  at: number;
+}
+
+/** How long a tab keeps the job it knew while the site signs the user in. */
+export const CARRY_MS = 30 * 60_000;
+
+/**
+ * The job this tab knew a moment ago, still known after a hop on the SAME
+ * site (ADP's code check landing on postLogin.html, Workday's sign-in
+ * redirect): the same host, an application step that names no other posting
+ * than the one before it, not long after, and never a job the user said
+ * this page isn't.
+ * Only when nothing else matched (bestJobMatch first). Null otherwise.
+ */
+export function carriedJob(memo: TabJobMemory | null | undefined, url: string, jobs: SavedJob[], notThis: string[] = [], now = Date.now()): SavedJob | null {
+  if (!memo?.jobId || !memo.url || now - (memo.at || 0) > CARRY_MS || now < (memo.at || 0)) return null;
+  let before: URL;
+  let here: URL;
+  try {
+    before = new URL(memo.url);
+    here = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(here.protocol) || before.hostname.toLowerCase() !== here.hostname.toLowerCase()) return null;
+  // Only onto an application's steps: never a listing of other jobs.
+  if (detectContext(url).kind !== "application") return null;
+  // A page that surely names a posting other than the one before is another job.
+  const b = postingKey(url);
+  if (b?.sure && b.key !== postingKey(memo.url)?.key) return null;
+  if (notThis.includes(memo.jobId)) return null;
+  return jobs.find((j) => j.id === memo.jobId) || null;
+}

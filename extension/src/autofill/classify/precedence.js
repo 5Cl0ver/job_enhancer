@@ -17,7 +17,7 @@
 import { isPlaceholderOption, yesNo } from "./answers.js";
 import { otherCountry } from "./choiceSafety.js";
 import { payDecision } from "./pay.js";
-import { LEGAL_KEYS, LEGAL_QUESTION } from "./profileKeys.js";
+import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension } from "./profileKeys.js";
 
 // ---- Money ------------------------------------------------------------------
 
@@ -218,6 +218,13 @@ export function gate(field, copy, d) {
   if (/_url$/.test(d.key || "") && ((CHOICE_KINDS.has(field.kind) && !typed) || field.kind === "checkbox")) return { skip: "unknown", key: d.key };
   // A signature: never typed for the user (an agreement in all but name).
   if (isSignatureBox(field)) return { skip: "consent", key: d.key, note: SIGNATURE_NOTE };
+  // A phone extension (spec 054): only the profile's own, and the profile
+  // keeps none, so a remembered or taught one ("1234") never goes in.
+  if (isPhoneExtension(field) && d.source !== "profile") return { skip: "unknown", quiet: !field.hints?.required };
+  // "How did you hear about us?" (spec 054): only where this job was found
+  // (resolve.js's foundOn, a fact about this job). A saved or taught answer
+  // is another job's source: never filled, never offered.
+  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && d.source !== "profile") return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
   // Money.
   if (d.key === "desired_salary" || d.key === "salary_period" || isMoneyBox(field)) {
     // The profile's pay, whatever was remembered for this box: a learned

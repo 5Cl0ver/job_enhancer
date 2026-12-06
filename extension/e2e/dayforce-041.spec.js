@@ -101,7 +101,8 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
   // (The cover letter's box, with no letter for this job, is the files' part.)
   const { need } = await fillState(page);
   expect(need.filter((n) => n.kind !== "file").map((n) => [n.label, n.reason, n.saved])).toEqual([
-    ["How did you hear about this job?", "unknown", "Job Boards > LinkedIn"],
+    // A saved how-heard answer is another job's: never offered (spec 054).
+    ["How did you hear about this job?", "unknown", undefined],
     ["Start Date", "not_on_resume", undefined],
   ]);
   // Quick: every dropdown closes right after its pick.

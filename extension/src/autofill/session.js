@@ -78,6 +78,21 @@ export function goByName(now, copy) {
   return !!go && go !== loose(v.first_name?.[0]) && loose(now) === go;
 }
 
+/**
+ * The legal first name in the preferred name's box (spec 054): Workday copies
+ * the legal name there when "I have a preferred name" is ticked. With a
+ * preferred name in the profile, that is never the user's choice: the
+ * preferred name goes in. Only the profile's own preferred name (never the
+ * legal name standing in for one).
+ */
+export function legalInPreferredBox(now, copy) {
+  const v = copy.values || {};
+  if (v.fallback?.has?.("preferred_name")) return false;
+  const go = loose(v.preferred_name?.[0]);
+  const legal = loose(v.first_name?.[0]);
+  return !!go && !!legal && go !== legal && loose(now) === legal;
+}
+
 /** The profile's own answer for a key (never a stand-in), for a typed box; else null. */
 function profileSays(field, key, copy) {
   if (field.kind !== "text" && field.kind !== "textarea") return null;
@@ -207,6 +222,9 @@ function sectionDecision(field, section, part, entry, copy) {
     if (part === "current" && entry && !entry.current) return field.el.checked ? { values: ["No"], source: "profile", key: "job_current" } : { skip: "fine" };
     const values = section === "education" ? eduValues(part, entry, field) : jobValues(part, entry, field);
     if (values.length) return { values, source: "profile", key: `${section === "education" ? "edu" : "job"}_${part}` };
+    // The current job's end on a site with no "Present" (iCIMS, spec 054):
+    // a required one is the user's, with why; an optional one stays empty.
+    if (section !== "education" && part === "end" && entry?.current) return field.hints?.required ? { skip: "not_on_resume", key: "job_end", note: CURRENT_END_NOTE } : { skip: "fine", key: "job_end" };
     // A past job that isn't current: its "I work here" box stays unticked,
     // quietly. Anything else the résumé doesn't say (a school's start year,
     // spec 041) is the user's, and says so.
@@ -216,6 +234,8 @@ function sectionDecision(field, section, part, entry, copy) {
   if (d.key && (PERSONAL.has(d.key) || NOT_PAST.has(d.key))) return { skip: section === "reference" ? "other_person" : "job_history", key: d.key };
   return d;
 }
+
+const CURRENT_END_NOTE = "Your current job: this site has no \"Present\", so its end date is yours to fill.";
 
 // About the job applied for, never a past one: a past job's Salary box is
 // not the salary the user wants now (Dayforce, spec 041).
@@ -740,7 +760,9 @@ export function createSession(deps) {
             // user's own choice: "check this", the legal name one tap away.
             const exact =
               d.source === "profile" && field.kind === "text" && RETYPE_KEYS.has(d.key)
-                ? d.values.find((v) => reformatOf(d.key, now, v)) || (d.key === "first_name" && legalNameBox(field) && goByName(now, fieldCopy) ? d.values[0] : null)
+                ? d.values.find((v) => reformatOf(d.key, now, v)) ||
+                  (d.key === "first_name" && legalNameBox(field) && goByName(now, fieldCopy) ? d.values[0] : null) ||
+                  (d.key === "preferred_name" && legalInPreferredBox(now, fieldCopy) ? d.values[0] : null)
                 : null;
             if (exact && auto) differsFrom(field, now, [exact]);
             else if (exact) {
@@ -779,6 +801,15 @@ export function createSession(deps) {
         return;
       }
       if (prefilled) {
+        // The page's own end date on the current job (iCIMS' reading of the
+        // résumé, spec 054): the user's, with why — never kept as right.
+        if (d.skip && d.key === "job_end") {
+          leave(field, "not_on_resume", undefined, d.key, CURRENT_END_NOTE);
+          // Listed although the box holds something: what it holds is the page's guess.
+          const left = needYou.get(field.id);
+          if (left) left.item.page_value = true;
+          return;
+        }
         if (d.skip) return; // nothing better to put there: the page's stays
         const now = readField(field);
         if (d.values.some((v) => agrees(field, now, v))) return;
@@ -1172,7 +1203,8 @@ export function createSession(deps) {
       entries: [...here.map((x) => x.entry), ...saved],
       need_you: current(needYou)
         // "Skills not added: …" stays listed beside the skills that were (spec 037).
-        .filter((x) => (x.item.reason === "not_added" || !hasValue(x.field)) && !suggestions.has(x.field.id))
+        // So does a box the page filled with its own guess (a current job's end, spec 054).
+        .filter((x) => (x.item.reason === "not_added" || x.item.page_value || !hasValue(x.field)) && !suggestions.has(x.field.id))
         .map((x) => x.item),
       suggestions: current(suggestions)
         .filter((x) => !hasValue(x.field))

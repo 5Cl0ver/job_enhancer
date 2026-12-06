@@ -42,6 +42,8 @@ export function sectionData(copy) {
     skills: h.skills || [],
     certifications: h.certifications || [],
     websites: h.websites || [],
+    // The profile's LinkedIn link: the one link Workday's Websites gets (spec 054).
+    linkedin: copy?.values?.linkedin_url?.[0] || "",
     languages: copy?.languages || [],
   };
 }

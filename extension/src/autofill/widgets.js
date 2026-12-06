@@ -117,9 +117,16 @@ export function pointerClick(el) {
   fire(el, "MouseEvent", "click", opts);
 }
 
+// The legacy key numbers pages still read (spec 054: Workday's search
+// prompts and month/year boxes answered only to Enter / ArrowUp WITH its
+// keyCode, so a skill or school was never searched and dates never took).
+const KEY_CODES = { Enter: 13, Escape: 27, Tab: 9, ArrowUp: 38, ArrowDown: 40, ArrowLeft: 37, ArrowRight: 39, Backspace: 8 };
+
 function key(el, k) {
-  fire(el, "KeyboardEvent", "keydown", { key: k, code: k });
-  fire(el, "KeyboardEvent", "keyup", { key: k, code: k });
+  const code = KEY_CODES[k] || 0;
+  const opts = { key: k, code: k, ...(code ? { keyCode: code, which: code } : {}) };
+  fire(el, "KeyboardEvent", "keydown", opts);
+  fire(el, "KeyboardEvent", "keyup", opts);
 }
 
 const digits = (s) => String(s ?? "").replace(/\D/g, "");
@@ -151,7 +158,12 @@ function writeText(field, [value]) {
     const max = field.hints?.maxLength || 0;
     let v = String(value);
     if (max && v.length > max && /^[\d\s()+.-]+$/.test(v)) v = v.replace(/\D/g, "").slice(-max);
-    setNativeValue(el, max ? v.slice(0, max) : v);
+    v = max ? v.slice(0, max) : v;
+    setNativeValue(el, v);
+    // A page that drops a value set by script and keeps only typing (ADP's
+    // sign-up and Personal Information boxes, spec 054: "The page didn't
+    // take it"): typed in the way the browser types, then left.
+    if (!same(readField(field), v)) typeInto(el, v);
   }
   const actual = readField(field);
   // A rich-text box drops paragraph breaks from its text: compare without
@@ -159,6 +171,27 @@ function writeText(field, [value]) {
   const squash = (s) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
   const kept = field.kind === "editable" && squash(value).length > 0 && squash(actual) === squash(value);
   return { ok: kept || same(actual, value) || (field.hints?.maxLength && !!actual), actual };
+}
+
+/**
+ * Put text in a box the way the browser's own typing does (one insertText
+ * edit: the page gets its usual beforeinput / input), then change and leave.
+ * Only for a box that dropped a value set by script; never in a password box.
+ */
+export function typeInto(el, text) {
+  if (el.type === "password" || el.readOnly || el.disabled) return false;
+  const doc = el.ownerDocument;
+  try {
+    el.focus?.({ preventScroll: true });
+    el.select?.();
+    if (!doc.execCommand("insertText", false, text)) return false;
+  } catch {
+    return false;
+  }
+  fire(el, "Event", "change");
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  return true;
 }
 
 // ---- Place boxes that suggest as you type (0.55.1) -------------------------
@@ -314,12 +347,18 @@ function writeDate(field, [value]) {
  * didn't take that, set it like typing. Read back: the number must be there.
  * (job_app_filler's commit trick, research R4.)
  */
-function writeSpin(field, [value]) {
+async function writeSpin(field, [value]) {
   const el = field.el;
   const want = String(value ?? "").trim();
   const n = Number.parseInt(want, 10);
   if (!Number.isFinite(n)) return { ok: false, reason: "no_data" };
   const num = () => Number.parseInt(el.value || "", 10);
+  // What the page SHOWS for this part (Workday draws it in a
+  // dateSection…-display beside the box): it must say the number too.
+  const shownNum = () => {
+    const d = spinDisplay(el);
+    return d ? Number.parseInt(d.textContent || "", 10) : num();
+  };
   try {
     el.focus?.({ preventScroll: true });
   } catch {
@@ -333,7 +372,17 @@ function writeSpin(field, [value]) {
   if (num() !== n) setNativeValue(el, want, { blur: false });
   fire(el, "FocusEvent", "blur", { bubbles: false });
   fire(el, "FocusEvent", "focusout");
-  return { ok: num() === n, actual: el.value || "" };
+  // Read once the page has drawn it, after leaving the box (spec 054: dates
+  // looked filled, then were gone).
+  await sleep(40);
+  return { ok: num() === n && shownNum() === n, actual: el.value || "" };
+}
+
+/** Workday's drawn copy of a month/year box ("dateSectionMonth-display"), or null. */
+function spinDisplay(el) {
+  const id = el.getAttribute?.("data-automation-id") || "";
+  const m = /^(dateSection\w+)-input$/.exec(id);
+  return m ? el.parentElement?.querySelector?.(`[data-automation-id="${m[1]}-display"]`) || null : null;
 }
 
 /**
@@ -346,7 +395,10 @@ async function writeChips(field, items) {
   try {
     return await writeChipsNow(field, items);
   } finally {
+    const old = field.el;
     field.el = liveBox(field.el);
+    // Its mark (what the panel points at and checks is on the page) moves too.
+    if (field.mark === old) field.mark = field.el;
   }
 }
 
@@ -381,7 +433,8 @@ async function writeChipsNow(field, items) {
       untried.push(name);
       continue;
     }
-    field.progress?.(n + 1, names.length);
+    // (The count is what the page holds: a chip the site shows.)
+    field.progress?.(n + 1, names.length, added);
     const got = await pickSkill(field.el, name, end, pace);
     if (got === "added") added++;
     else if (got === "already") had++;

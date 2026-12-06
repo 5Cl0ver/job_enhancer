@@ -343,11 +343,13 @@ async function waitFor(test, ctx, ms = 2000) {
 export async function fillWorkday(doc, data, ctx) {
   let filled = 0;
   const details = [];
-  // Websites are never added (spec 052): a "Websites" row doesn't ask for any
-  // one link, and a GitHub row the user didn't ask for is a wrong answer.
-  // LinkedIn has its own box on Workday, filled from the profile.
-  for (const kind of ["work", "education", "languages", "certifications"]) {
-    const entries = (data[kind] || []).filter((e) => hasData(kind, e)).slice(0, 10);
+  // Websites (spec 054): the profile's LinkedIn link only, and only where the
+  // page has no LinkedIn box of its own; never a GitHub or other row the user
+  // didn't ask for (spec 052).
+  const websites = doc.querySelector(LINKEDIN_BOX) ? [] : [data.linkedin].filter(Boolean);
+  for (const kind of ["work", "education", "languages", "certifications", "websites"]) {
+    if (kind === "websites" && websites.some((url) => workdaySections(doc).get("websites")?.rows.some((r) => rowHolds(r, url)))) continue;
+    const entries = (kind === "websites" ? websites : data[kind] || []).filter((e) => hasData(kind, e)).slice(0, 10);
     let sec = workdaySections(doc).get(kind);
     if (!sec || !entries.length) continue;
     // One row per entry, added with the section's own Add button only when
@@ -391,7 +393,7 @@ export async function fillWorkday(doc, data, ctx) {
   // Skills: a search prompt, one skill at a time, each the site's own entry
   // only, ~30 s for the box; the ones it doesn't offer are listed (spec 037),
   // as a plain "Workday didn't have these" (spec 050). Each one is said as
-  // it's looked up ("Adding skills 12 of 40…"), so the panel never thinks
+  // it's looked up ("Looking up skill 12 of 40 · 9 added…"), so the panel never thinks
   // the fill went silent.
   // Short skill names only, one at a time (053): never a résumé phrase.
   const skills = doc.querySelector(`${FF("skills")} input:not([type=checkbox])`);
@@ -399,13 +401,24 @@ export async function fillWorkday(doc, data, ctx) {
   if (skills && names.length) {
     const f = box(skills, "chips", "Skills");
     f.site = "Workday";
-    f.progress = (n, of) => ctx.progress?.(`Adding skills ${n} of ${of}…`);
+    // Looked up vs added said apart (spec 054: "Adding skills 5 of 12" with
+    // none on the page): the added count is what the page shows.
+    f.progress = (n, of, added = 0) => ctx.progress?.(`Looking up skill ${n} of ${of} · ${added} added…`);
     if (wrote(await ctx.put(f, names))) filled++;
   }
   // What Workday itself still calls required and empty (its red "required"
   // under a box, a Degree no choice fitted): listed for the user (spec 050).
   if (ctx.flagRequired) for (const f of requiredErrors(doc)) ctx.flagRequired(f);
   return { filled, details };
+}
+
+// Workday's own LinkedIn box ("formField-linkedInAccount"): the profile fills it.
+const LINKEDIN_BOX = `${FF("linkedInAccount")}, ${FF("linkedinQuestion")}`;
+const bareUrl = (u) => String(u || "").trim().toLowerCase().replace(/^https?:\/\/(www\.)?/, "").replace(/\/+$/, "");
+
+/** A Websites row that already holds this link (the page's or the user's). */
+function rowHolds(row, url) {
+  return [...row.querySelectorAll("input")].some((i) => bareUrl(i.value) === bareUrl(url));
 }
 
 const SECTION_NAME = { work: "Work Experience", education: "Education", languages: "Languages", websites: "Websites", certifications: "Certifications" };

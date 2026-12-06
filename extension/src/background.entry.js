@@ -25,7 +25,7 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { addressNamesJob, answerLasts, bestJobMatch } from "../panel/src/lib/context.ts";
+import { addressNamesJob, answerLasts, bestJobMatch, carriedJob } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { foundOn } from "./autofill/classify/precedence.js";
@@ -931,7 +931,13 @@ async function matchJob(tab, jobs) {
   const { je_not_this: notThis = {}, je_page_job: pinned = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job"]);
   const pid = pageId(tab.url);
   const facts = await factsFor(tab);
-  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) }) || null;
+  const direct = bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) });
+  if (direct || tab.id == null) return direct || null;
+  // After a sign-in on the same site, the job the panel knew for this tab a
+  // moment ago (spec 054; the panel keeps it, context.ts carriedJob).
+  const key = `je_tab_job:${tab.id}`;
+  const { [key]: memo } = await chrome.storage.session.get(key).catch(() => ({}));
+  return carriedJob(memo, tab.url, jobs, notThis[pid] || []);
 }
 
 // What each tab's page says about its job (spec 053, src/pageFacts.js), as
@@ -1306,7 +1312,7 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId)]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
   chrome.tabs.onUpdated.addListener((tabId, info) => {
