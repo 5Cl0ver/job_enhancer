@@ -650,3 +650,16 @@ export function memoAfter(memo: TabJobMemory | null | undefined, url: string, di
   if (!direct || (memo?.jobId === direct.id && memo.url === url)) return null;
   return { url, jobId: direct.id, at: now };
 }
+
+/**
+ * Does the tab still remember its job on this page (spec 054 review)? A
+ * page the carry refuses (another company, another posting, not an
+ * application step, too late) ends it, so a later sign-in page (Company Y's
+ * postLogin after Y's own posting) never inherits Company X's job. A direct
+ * match keeps the memory (memoAfter then writes it).
+ */
+export function memoLasts(memo: TabJobMemory | null | undefined, url: string, direct: SavedJob | null, now = Date.now()): boolean {
+  if (!memo?.jobId) return false;
+  if (direct) return true;
+  return !!carriedJob(memo, url, [{ id: memo.jobId } as SavedJob], [], now);
+}

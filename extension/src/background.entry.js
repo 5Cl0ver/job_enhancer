@@ -25,7 +25,7 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { addressNamesJob, answerLasts, bestJobMatch, carriedJob } from "../panel/src/lib/context.ts";
+import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { foundOn } from "./autofill/classify/precedence.js";
@@ -940,6 +940,14 @@ async function matchJob(tab, jobs, { carry = true } = {}) {
   return carriedJob(memo, tab.url, jobs, notThis[pid] || []);
 }
 
+/** End the tab's remembered job (spec 054) on a page it can't be carried to. */
+async function dropTabJob(tabId, tab) {
+  const key = `je_tab_job:${tabId}`;
+  const { [key]: memo } = await chrome.storage.session.get(key).catch(() => ({}));
+  if (!memo) return;
+  if (!memoLasts(memo, tab.url, await ownJob(tab))) await chrome.storage.session.remove(key);
+}
+
 // What each tab's page says about its job (spec 053, src/pageFacts.js), as
 // its top frame last read it: only for the address it was read on.
 const factsKey = (tabId) => `je_facts:${tabId}`;
@@ -1316,10 +1324,12 @@ try {
     chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
-  chrome.tabs.onUpdated.addListener((tabId, info) => {
+  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     if (!info.url) return;
     // Any change of address, the #part too: a choice of files was for that page.
     tabJobs.moved(tabId).catch(() => {});
+    // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
+    dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);
     // Pointing ends with the page (an in-page step change keeps the old copy).
     chrome.storage.session.get(pickKey(tabId)).then((held) => {

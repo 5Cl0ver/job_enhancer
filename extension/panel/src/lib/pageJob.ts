@@ -7,7 +7,7 @@
 import * as React from "react";
 import { pageId as pageIdOf, postingKey } from "../../../src/autofill/hosts.js";
 import { pageOf } from "../../../src/tabJob.js";
-import { bestJobMatch, carriedJob, jobChoices, memoAfter, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
+import { bestJobMatch, carriedJob, jobChoices, memoAfter, memoLasts, type PageFacts, type SavedJob, type TabJobMemory } from "@/lib/context";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -157,8 +157,11 @@ export function usePageJob(): PageJob {
   const match = direct || carriedJob(memo, tab.url, saved.jobs, unlinked);
   // Only a direct match is remembered: a carried one never extends the carry.
   React.useEffect(() => {
-    const next = tab.id == null ? null : memoAfter(memo, tab.url, direct);
-    if (next && tab.id != null) chrome.storage.session.set({ [tabJobKey(tab.id)]: next }).catch(() => {});
+    if (tab.id == null) return;
+    const next = memoAfter(memo, tab.url, direct);
+    if (next) chrome.storage.session.set({ [tabJobKey(tab.id)]: next }).catch(() => {});
+    // A page the carry refuses ends the memory (never carried past another company's posting).
+    else if (memo && !memoLasts(memo, tab.url, direct)) chrome.storage.session.remove(tabJobKey(tab.id)).catch(() => {});
   }, [tab.id, tab.url, direct?.id, memo?.jobId, memo?.url]);
   const hidden = saved.jobs.filter((j) => unlinked.includes(j.id) && j.id !== match?.id);
   const choices = match ? [] : jobChoices(tab, saved.jobs, unlinked, facts);

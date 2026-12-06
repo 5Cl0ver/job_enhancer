@@ -15,7 +15,7 @@ import { failureIn, submitOutcome, withoutTimeoutWarnings } from "../src/autofil
 import { errorOnPage } from "../src/autofill/applyPage.js";
 import { phoneTypePick, resolve } from "../src/autofill/resolve.js";
 import { legalInPreferredBox, taughtDecision } from "../src/autofill/session.js";
-import { CARRY_MS, carriedJob, memoAfter } from "../panel/src/lib/context.ts";
+import { CARRY_MS, carriedJob, memoAfter, memoLasts } from "../panel/src/lib/context.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PRIVATE = join(here, "real-private");
@@ -188,6 +188,38 @@ describe("C11: after a sign-in on the same site, the tab keeps the job it knew",
     expect(carriedJob(before, after, [job], [], at + CARRY_MS + 1)).toBeNull();
     // The same direct match on the same page: nothing to write.
     expect(memoAfter(before, before.url, job, at + 60_000)).toBeNull();
+  });
+
+  // One tab moving page to page: what it remembers, then what it carries.
+  const walk = (pages) => {
+    let memo = null;
+    let carried = null;
+    for (const [i, { url, direct }] of pages.entries()) {
+      const t = at + i * 60_000;
+      carried = direct ? null : carriedJob(memo, url, [job], [], t);
+      const next = memoAfter(memo, url, direct, t);
+      if (next) memo = next;
+      else if (memo && !memoLasts(memo, url, direct, t)) memo = null;
+    }
+    return carried;
+  };
+
+  it("X's job, then Y's posting, then Y's sign-in landing: never X's job (review)", () => {
+    const yPosting = "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=0000-bbbb&jobId=555";
+    expect(walk([{ url: before.url, direct: job }, { url: yPosting, direct: null }, { url: after, direct: null }])).toBeNull();
+    // Workday: another posting of the same company, then a step with no posting of its own.
+    const wd = (p) => `https://brightfold.wd1.myworkdayjobs.com/en-US/External/${p}`;
+    expect(
+      walk([
+        { url: wd("job/Harborview-OR/Help-Desk-Technician_JR0001234/apply"), direct: job },
+        { url: wd("job/Harborview-OR/Field-Technician_JR0009999/apply"), direct: null },
+        { url: wd("apply/userHome"), direct: null },
+      ]),
+    ).toBeNull();
+  });
+
+  it("X's job, then X's own sign-in landing: still X's job", () => {
+    expect(walk([{ url: before.url, direct: job }, { url: after, direct: null }])?.id).toBe("j1");
   });
 
   it("the tester's ADP pages: from the pre-login form to Personal Information", () => {
