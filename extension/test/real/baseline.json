@@ -196,5 +196,12 @@
       "Race | select (9) | left for you (sensitive)",
       "Veteran status | select (4) | left for you (sensitive)"
     ]
+  },
+  "smartrecruiters-054a-1": {
+    "press": "filled 0, left 0",
+    "boxes": [
+      "Choose a file or drop it here | file | would leave: other_file",
+      "Choose a file or drop it here | file | would fill: profile (resume_file)"
+    ]
   }
 }

@@ -79,7 +79,7 @@ describe("Upload a file", () => {
     const input = (await screen.findByLabelText("Upload a résumé for this job")) as HTMLInputElement;
     const opened = vi.fn((e: Event) => e.preventDefault()); // jsdom has no picker
     input.addEventListener("click", opened);
-    await userEvent.click(screen.getByRole("button", { name: "Upload a file" }));
+    await userEvent.click(screen.getByText("Upload a file"));
     expect(opened).toHaveBeenCalledTimes(1);
     // The person picks a file in the picker the button opened.
     input.removeEventListener("click", opened);
@@ -95,7 +95,8 @@ describe("Résumé for this job", () => {
     renderIt(<JobResumePicker jobListingId="l1" />);
     await userEvent.upload(await screen.findByLabelText("Upload a résumé for this job"), pdf("Riverton CV.pdf"));
     expect(await screen.findByText("Uploading Riverton CV.pdf…")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Uploading…" })).toBeDisabled();
+    expect(screen.getByText("Uploading…")).toBeInTheDocument();
+    expect(screen.getByLabelText("Upload a résumé for this job")).toBeDisabled();
     answer.resolve({ resume_id: "r2", filename: "Riverton CV.pdf" });
     expect(await screen.findByText(/Uploaded Riverton CV.pdf\. It's this job's résumé now\./)).toBeInTheDocument();
     const select = screen.getByLabelText("Résumé for this job") as HTMLSelectElement;

@@ -1,6 +1,5 @@
-import { useRef } from "react";
 import { Check, Loader2, Upload } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { FileButton } from "@/components/common/FileButton";
 
 /** What a job's own file may be (spec 042): a PDF or a Word file. */
 const ACCEPT =
@@ -46,7 +45,8 @@ export function UploadNote({
 
 /**
  * "Upload a file" (spec 042): pick a PDF or Word file from the phone or
- * computer. `label` names it for screen readers ("Upload a résumé for this job").
+ * computer. `label` names it for screen readers ("Upload a résumé for this
+ * job"). The file box is the button's own (spec 054, FileButton).
  */
 export function UploadFileButton({
   label,
@@ -59,36 +59,10 @@ export function UploadFileButton({
   onFile: (file: File) => void;
   children?: string;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   return (
-    <>
-      <input
-        ref={input}
-        type="file"
-        accept={ACCEPT}
-        className="hidden"
-        aria-label={label}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          // Cleared, so picking the same file again still uploads it.
-          e.target.value = "";
-          if (file) onFile(file);
-        }}
-      />
-      <Button
-        variant="outline"
-        size="sm"
-        className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11"
-        disabled={busy}
-        onClick={() => input.current?.click()}
-      >
-        {busy ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-        ) : (
-          <Upload className="h-3.5 w-3.5" aria-hidden />
-        )}
-        {busy ? "Uploading…" : children}
-      </Button>
-    </>
+    <FileButton label={label} accept={ACCEPT} disabled={busy} onFile={onFile} className="h-9 shrink-0 gap-1.5 pointer-coarse:h-11">
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Upload className="h-3.5 w-3.5" aria-hidden />}
+      {busy ? "Uploading…" : children}
+    </FileButton>
   );
 }

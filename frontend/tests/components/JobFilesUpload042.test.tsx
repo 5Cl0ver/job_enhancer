@@ -80,7 +80,7 @@ describe("Résumé for this job (spec 042)", () => {
     expect((body as FormData).get("file")).toBeInstanceOf(File);
     // Now it's the job's: shown, viewable, replaceable, removable.
     expect(await screen.findByRole("button", { name: "View Northwind CV.pdf" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
+    expect(screen.getByText("Replace")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Remove it from this job" }));
     expect(put).toHaveBeenCalledWith("/v1/saved-jobs/s1/resume", { resume_id: null, usual: true });
   });

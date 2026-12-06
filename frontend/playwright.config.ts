@@ -10,6 +10,8 @@ import { defineConfig, devices } from "@playwright/test";
  */
 export default defineConfig({
   testDir: "./tests/e2e",
+  // Those run against a made-up API: playwright.mock.config.ts.
+  testIgnore: ["mocked/**"],
   timeout: 30_000,
   retries: 0,
   use: {

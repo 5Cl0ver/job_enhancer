@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { Crown, FileText, Loader2, Pencil, Replace, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
+import { FileButton } from "@/components/common/FileButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { RESUME_ACCEPT, ResumeUpload, useResumeUploader } from "@/components/ai/ResumeUpload";
@@ -111,7 +112,6 @@ function ResumeRow({
 
 /** The only résumé can't just go: pick a new file, then the old one is deleted. */
 function ReplaceButton({ r }: { r: ResumeRecord }) {
-  const input = useRef<HTMLInputElement>(null);
   const del = useDeleteResume();
   const { handleFile, pending } = useResumeUploader((added) => {
     if (added.id === r.id) return; // the same file: nothing to replace
@@ -120,37 +120,21 @@ function ReplaceButton({ r }: { r: ResumeRecord }) {
       onError: (e) => toast.error(errorText(e, `Couldn't delete ${r.filename}`)),
     });
   });
+  const busy = pending || del.isPending;
   return (
-    <>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-11 gap-1 md:h-8"
-        disabled={pending || del.isPending}
-        aria-label={`Replace ${r.filename}`}
-        title="Your only résumé: upload a new one to replace it"
-        onClick={() => input.current?.click()}
-      >
-        {pending || del.isPending ? (
-          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
-        ) : (
-          <Replace className="h-3.5 w-3.5" aria-hidden />
-        )}
-        Replace
-      </Button>
-      <input
-        ref={input}
-        type="file"
-        accept={RESUME_ACCEPT}
-        className="hidden"
-        data-testid={`replace-${r.id}`}
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = "";
-          if (f) handleFile(f);
-        }}
-      />
-    </>
+    <FileButton
+      label={`Replace ${r.filename}`}
+      accept={RESUME_ACCEPT}
+      variant="ghost"
+      className="h-11 gap-1 md:h-8"
+      disabled={busy}
+      title="Your only résumé: upload a new one to replace it"
+      testId={`replace-${r.id}`}
+      onFile={handleFile}
+    >
+      {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Replace className="h-3.5 w-3.5" aria-hidden />}
+      Replace
+    </FileButton>
   );
 }
 
@@ -161,7 +145,7 @@ function ReplaceButton({ r }: { r: ResumeRecord }) {
  * opens to look at; any can be deleted (the next one takes over).
  */
 export function ResumesCard() {
-  const { data: resumes = [] } = useResumes({ withMade: true });
+  const { data: resumes = [], isError, isFetching, refetch } = useResumes({ withMade: true });
   const own = resumes.filter((r) => !r.document_id);
   const made = resumes.filter((r) => r.document_id);
   const { view, viewer } = useFileViewer();
@@ -179,6 +163,17 @@ export function ResumesCard() {
           <p className="text-xs text-muted-foreground">
             Job Catcher attaches the one marked “Sent with applications”, not your main résumé.
           </p>
+        )}
+        {/* A list that didn't load says so (spec 054): never an empty card
+            that looks like no résumés, or like an upload that went nowhere. */}
+        {isError && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+            <span>Couldn't load your résumés.</span>
+            <Button size="sm" variant="outline" className="h-11 md:h-8" disabled={isFetching} onClick={() => void refetch()}>
+              {isFetching && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+              Try again
+            </Button>
+          </div>
         )}
         {own.length > 0 && (
           <ul className="divide-y">

@@ -9,6 +9,7 @@ import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { addControlFor, countBlocks } from "../src/autofill/sections/generic.js";
+import { isResumeUpload } from "../src/autofill/resolve.js";
 import { workdaySections } from "../src/autofill/sections/workday.js";
 import { createSession } from "../src/autofill/session.js";
 import { openPopupCount } from "../src/autofill/widgets.js";
@@ -429,5 +430,56 @@ describe("correctness review: the user's edits survive a redraw; a pre-ticked 'I
       <label><input type="checkbox" id="cur" checked> I currently work here</label></form>`);
     await session(auto).fillKnown(copyOf({ work: [WORK[1]] }), { auto: true });
     expect(auto.getElementById("cur").checked).toBe(true);
+  });
+});
+
+// ---- SmartRecruiters-shaped page (spec 054): each box inside a component's
+// shadow root; Experience and Education offer only an Add button. ----------
+
+function shadowUploads(doc) {
+  for (const host of doc.querySelectorAll("spl-dropzone")) {
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `<div><label for="${host.dataset.input}">Choose a file or drop it here</label><input type="file" id="${host.dataset.input}" accept=".pdf, .docx"></div>`;
+  }
+  return doc;
+}
+
+const SMARTRECRUITERS = `
+  <div data-test="easy-apply-container"><h3>Easy Apply</h3><p>Choose an option to autocomplete your application.</p>
+    <spl-dropzone data-test="apply-with-resume-container" data-input="drop-2"></spl-dropzone></div>
+  <div data-test="experience"><h3>Experience</h3><spl-button aria-label="Add experience entry"><button type="button">Add</button></spl-button></div>
+  <div data-test="education"><h3>Education</h3><spl-button aria-label="Add education entry"><button type="button">Add</button></spl-button></div>
+  <div data-test="resume-upload-container"><h3>Resume <span>*</span></h3>
+    <spl-dropzone data-test="resume-upload" data-input="drop-1"></spl-dropzone></div>`;
+
+describe("SmartRecruiters: boxes inside components, Add-only sections (spec 054)", () => {
+  it("the Resume box is the résumé's, read across the component's shadow root; the Easy Apply box isn't", () => {
+    const doc = shadowUploads(parse(SMARTRECRUITERS));
+    const files = collectFields(doc, { visible: () => true }).filter((f) => f.kind === "file");
+    const byId = Object.fromEntries(files.map((f) => [f.hints.id, f]));
+    expect(isResumeUpload(byId["drop-1"])).toBe(true);
+    expect(isResumeUpload(byId["drop-2"])).toBe(false);
+  });
+
+  it("Experience and Education with only an Add button are listed with a reason, never pressed", async () => {
+    const doc = shadowUploads(parse(SMARTRECRUITERS));
+    const presses = vi.fn();
+    for (const b of doc.querySelectorAll("spl-button")) b.addEventListener("click", presses);
+    const s = session(doc);
+    const copy = copyOf({ work: WORK.slice(0, 2), education: [{ school: "Harborview Community College", degree: "Associate" }] });
+    await fillSections(doc, copy, { session: s, auto: false, userEdited: () => false, wait: NOW });
+    const listed = s.report().need_you.filter((n) => n.reason === "add_entries");
+    expect(listed.map((n) => [n.label, n.note])).toEqual([
+      ["Experience", "Your résumé has 2 jobs. Add them with the site's Add button."],
+      ["Education", "Your résumé has 1 school. Add them with the site's Add button."],
+    ]);
+    expect(presses).not.toHaveBeenCalled();
+  });
+
+  it("nothing is listed for a section the résumé has nothing for", async () => {
+    const doc = shadowUploads(parse(SMARTRECRUITERS));
+    const s = session(doc);
+    await fillSections(doc, copyOf({ work: WORK.slice(0, 1), education: [] }), { session: s, auto: false, userEdited: () => false, wait: NOW });
+    expect(s.report().need_you.filter((n) => n.reason === "add_entries").map((n) => n.label)).toEqual(["Experience"]);
   });
 });

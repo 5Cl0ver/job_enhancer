@@ -66,10 +66,6 @@ router = APIRouter()
 # A resume type holds up to 30 skills; suggest a list worth reading.
 MAX_SUGGESTED_SKILLS = 20
 
-_ALLOWED_MIME_TYPES = {
-    "application/pdf",
-    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-}
 _MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
 
 #: An unfinished application is using the résumé (spec 050 B).
@@ -79,6 +75,16 @@ RESUME_IN_USE = "An application is using this résumé. Finish or stop it first.
 # ---------------------------------------------------------------------------
 # Resumes
 # ---------------------------------------------------------------------------
+
+
+async def _read_text(content: bytes, mime: str) -> str:
+    """The résumé's text; a broken or locked file is a 400 in plain words."""
+    try:
+        return await resume_parser.parse_resume(content, mime)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400, detail="Couldn't open that file. Try another copy."
+        ) from e
 
 
 @router.post("/resumes", response_model=ResumeSchema, status_code=201)
@@ -91,17 +97,12 @@ async def upload_resume(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ResumeSchema:
-    if file.content_type not in _ALLOWED_MIME_TYPES:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Unsupported file type. Allowed: {', '.join(_ALLOWED_MIME_TYPES)}",
-        )
-
     content = await file.read(_MAX_FILE_SIZE + 1)
     if len(content) > _MAX_FILE_SIZE:
         raise HTTPException(status_code=400, detail="File exceeds 10 MB limit")
-    # What the file IS, not what it's called; a Word file that would unpack
-    # too big is refused before it's read (spec 042).
+    # What the file IS, not what the browser called it (spec 054: some send a
+    # PDF as application/octet-stream or with no type at all); a Word file
+    # that would unpack too big is refused before it's read (spec 042).
     try:
         mime, filename = uploads.check_upload(content, file.filename, "Résumé")
     except ValueError as e:
@@ -118,7 +119,7 @@ async def upload_resume(
             filename=filename,
             mime_type=mime,
             file_size_bytes=len(content),
-            extracted_text=await resume_parser.parse_resume(content, mime),
+            extracted_text=await _read_text(content, mime),
             file_data=content,  # original bytes — ATS autofill re-attaches the file
             is_active=False,
         )

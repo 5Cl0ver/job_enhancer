@@ -53,6 +53,7 @@ const WHY: Record<string, string> = {
   too_long: "Too long for this box",
   not_added: "Not on the site's list",
   required: "The page says this is required",
+  add_entries: "Add these on the page: Job Catcher can't add them here",
   choose_files: "Pick whose résumé to use, above, then fill again",
 };
 
@@ -1043,7 +1044,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // "Not in your profile yet" (spec 034): type it once here, it's saved to
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
-  const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.kind !== "file";
+  const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;

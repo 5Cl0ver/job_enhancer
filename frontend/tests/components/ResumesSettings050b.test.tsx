@@ -142,7 +142,7 @@ describe("Me › Résumés", () => {
   it("the only résumé offers Replace instead of Delete", async () => {
     resumes = [r("a", "only.pdf", { is_active: true })];
     wrap(<ResumesCard />);
-    expect(await screen.findByRole("button", { name: "Replace only.pdf" })).toBeInTheDocument();
+    expect(await screen.findByLabelText("Replace only.pdf")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete only.pdf" })).toBeNull();
     post.mockResolvedValue(r("n", "new.pdf", { is_active: true }));
     const file = new File(["%PDF-1.4"], "new.pdf", { type: "application/pdf" });
@@ -205,15 +205,53 @@ describe("Résumé upload", () => {
     await waitFor(() => expect(toast).toHaveBeenCalledWith("Make it your main résumé too?", expect.anything()));
   });
 
-  it("the drop zone opens the picker from the keyboard", async () => {
+  it("the drop zone is the file box's own label: a click reaches the box, and Tab does too (spec 054)", async () => {
     wrap(<ResumeUpload />);
-    const zone = screen.getByRole("button", { name: "Upload résumé" });
-    expect(zone).toHaveAttribute("tabindex", "0");
-    const click = vi.spyOn(screen.getByTestId("resume-file"), "click");
-    zone.focus();
-    await userEvent.keyboard("{Enter}");
-    await userEvent.keyboard(" ");
-    expect(click).toHaveBeenCalledTimes(2);
+    const box = screen.getByLabelText("Upload résumé");
+    expect(box).toHaveAttribute("type", "file");
+    expect(box.closest("label")).toHaveTextContent("Drop your résumé here or click to browse");
+    const opened = vi.fn((e: Event) => e.preventDefault()); // jsdom has no picker
+    box.addEventListener("click", opened);
+    await userEvent.click(screen.getByText("Drop your résumé here or click to browse"));
+    expect(opened).toHaveBeenCalledTimes(1);
+    box.blur();
+    await userEvent.tab();
+    expect(box).toHaveFocus();
+  });
+
+  it("a file it can't take says why, in a toast and under the box (spec 054)", async () => {
+    wrap(<ResumeUpload />);
+    const file = new File(["hello"], "notes.txt", { type: "text/plain" });
+    fireEvent.change(screen.getByTestId("resume-file"), { target: { files: [file] } });
+    expect(toast.error).toHaveBeenCalledWith("notes.txt isn't a PDF or Word (.docx) file.");
+    expect(screen.getByRole("alert")).toHaveTextContent("notes.txt isn't a PDF or Word (.docx) file.");
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("a PDF the browser gives no type for still uploads (spec 054)", async () => {
+    post.mockResolvedValue(r("a", "cv.pdf", { is_active: true }));
+    wrap(<ResumeUpload />);
+    const file = new File(["%PDF-1.4"], "cv.pdf", { type: "" });
+    fireEvent.change(screen.getByTestId("resume-file"), { target: { files: [file] } });
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it("a second file while one is uploading says to wait (spec 054)", async () => {
+    post.mockReturnValue(new Promise(() => {}));
+    wrap(<ResumeUpload />);
+    const input = screen.getByTestId("resume-file");
+    fireEvent.change(input, { target: { files: [new File(["%PDF-1.4"], "a.pdf", { type: "application/pdf" })] } });
+    fireEvent.change(input, { target: { files: [new File(["%PDF-1.5"], "b.pdf", { type: "application/pdf" })] } });
+    expect(toast).toHaveBeenCalledWith("Still uploading your last file", expect.anything());
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  });
+
+  it("an upload the server turns down says why (spec 054)", async () => {
+    post.mockRejectedValue(new Error("boom"));
+    wrap(<ResumeUpload />);
+    fireEvent.change(screen.getByTestId("resume-file"), { target: { files: [new File(["%PDF-1.4"], "cv.pdf", { type: "application/pdf" })] } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Upload failed. Try again."));
+    expect(screen.getByRole("alert")).toHaveTextContent("Upload failed. Try again.");
   });
 
   it("no '(active)' banner; the main one is named only where asked", async () => {

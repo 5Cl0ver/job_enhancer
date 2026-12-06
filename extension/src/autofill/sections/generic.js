@@ -6,7 +6,7 @@
 // as the chosen résumé has entries (at most 10) — never Submit / Save / Next.
 // DOM only: test/sections.spec.js; the lab covers Greenhouse and SuccessFactors.
 import { classifySections, createJobBlocks, eduPart, jobPart } from "../classify/jobHistory.js";
-import { textOf } from "../scan.js";
+import { allElements, fieldId, textOf } from "../scan.js";
 import { pointerClick } from "../widgets.js";
 
 const ADD = /^\s*(\+\s*)?add( another| more| new)?\b/i;
@@ -81,6 +81,52 @@ export async function fillLinks(list, links, ctx) {
     if (!url) continue;
     const res = await ctx.put(f, [url]);
     if (res?.ok && !res.already) n++;
+  }
+  return n;
+}
+
+// A section with nothing but its Add button (SmartRecruiters' "Add
+// experience entry", spec 054): named by the button, or by the title right
+// before it.
+const SECTION_WORDS = {
+  job: /\b(experience|employment|work history|positions?)\b/i,
+  education: /\b(education|schools?|degrees?)\b/i,
+};
+const SECTION_TITLE = { job: "Experience", education: "Education" };
+const ADD_ANY = `${CONTROLS}, [aria-label]`;
+
+/** The page's Add button for a section that has no blocks yet, or null. */
+export function addOnlyControl(doc, kind) {
+  for (const el of allElements(doc)) {
+    if (!el.matches(ADD_ANY) || !shown(el)) continue;
+    const label = el.getAttribute("aria-label") || textOf(el);
+    if (!ADD.test(label) || NOT_ADD.test(label)) continue;
+    if (SECTION_WORDS[kind].test(label)) return el;
+    const before = el.previousElementSibling || el.parentElement?.previousElementSibling;
+    const title = before ? textOf(before) : "";
+    if (/^\s*\+?\s*add\s*$/i.test(label) && title.length <= 40 && SECTION_WORDS[kind].test(title)) return el;
+  }
+  return null;
+}
+
+/**
+ * Past jobs and schools the page only takes through its own Add button, with
+ * no blocks on it yet: listed for the user with a reason (spec 054), never
+ * guessed at. A page that shows blocks is filled by addRows and the engine.
+ * @returns {number} sections listed
+ */
+export function listAddOnly(doc, data, ctx) {
+  const list = ctx.scan();
+  let n = 0;
+  for (const [kind, entries] of [["job", data.work], ["education", data.education]]) {
+    const count = entries?.length || 0;
+    if (!count || countBlocks(list, kind) > 0) continue;
+    const btn = addOnlyControl(doc, kind);
+    if (!btn) continue;
+    const what = kind === "job" ? (count === 1 ? "1 job" : `${count} jobs`) : count === 1 ? "1 school" : `${count} schools`;
+    const field = { id: fieldId(btn), kind: "section", el: btn, mark: btn, question: SECTION_TITLE[kind], hints: {} };
+    ctx.leave(field, "add_entries", `Your résumé has ${what}. Add them with the site's Add button.`);
+    n++;
   }
   return n;
 }
