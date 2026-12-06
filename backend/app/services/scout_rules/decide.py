@@ -23,7 +23,15 @@ import re
 from collections.abc import Mapping
 
 from app.services.scout_rules import levels, pay, place, years
-from app.services.scout_rules.facts import Criteria, Drop, Flag, Keep, Posting, RowFacts
+from app.services.scout_rules.facts import (
+    NO_REMOTE,
+    Criteria,
+    Drop,
+    Flag,
+    Keep,
+    Posting,
+    RowFacts,
+)
 from app.services.scout_rules.text import fold, padded
 from app.services.skipped_sites import host_of
 
@@ -103,12 +111,33 @@ def _too_senior(row: RowFacts, criteria: Criteria) -> Drop | None:
 
 
 _CHOICE = re.compile(r"\bor\b", re.IGNORECASE)
+# Remote as an option on an office job ("Austin, TX (Remote eligible)").
+_REMOTE_MAYBE = re.compile(
+    r"\b(eligible|optional|possible|flexible|available|allowed|considered"
+    r"|negotiable|friendly|ok)\b",
+    re.IGNORECASE,
+)
+REMOTE_WHY = "It's remote; you want on-site or hybrid"
+
+
+def _remote_only(where: str, read) -> bool:
+    """The row's own words say remote and nothing else: no choice ("Austin,
+    TX or Remote") and no "remote eligible" (spec 054)."""
+    return (
+        read.mode == place.REMOTE
+        and not _CHOICE.search(where or "")
+        and not _REMOTE_MAYBE.search(where or "")
+    )
 
 
 def _place(
     where: str, criteria: Criteria, text: str = "", is_remote: bool = False
 ) -> Drop | None:
     read = place.read_place(where, criteria.search_country)
+    # An on-site-only search keeps no remote-only row, even one naming a town
+    # ("Remote - Austin, TX"); remote as an option on an office job is kept.
+    if criteria.remote == NO_REMOTE and _remote_only(where, read):
+        return Drop("remote", REMOTE_WHY, {"place": where, "mode": read.mode})
     lines = mode_lines(text) if read.mode == place.UNKNOWN else ""
     # The row didn't say remote or on-site: the posting's text may, unless
     # it offers a choice ("Location: Remote or Austin office").
@@ -116,8 +145,9 @@ def _place(
         mode = place.read_place(lines).mode
         if mode != place.UNKNOWN:
             read = place.PlaceRead(mode, read.spots, read.regions, read.worldwide)
-    if read.mode == place.UNKNOWN and is_remote:
-        # Still unclear, but the source itself marks it remote (spec 054).
+    if read.mode == place.UNKNOWN and is_remote and not place.names_a_mode(where):
+        # The row names no mode at all, but the source itself marks it remote
+        # (spec 054). Two modes that conflict ("Remote or Hybrid") stay unclear.
         read = place.PlaceRead(place.REMOTE, read.spots, read.regions, read.worldwide)
     fit = place.fits(read, criteria)
     if fit.ok is False:

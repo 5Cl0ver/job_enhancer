@@ -51,9 +51,16 @@ def test_employers_are_not_site_names(name):
             ("Desk Technician I", "Brightline Electric"),
         ),
         (
-            "IT Tech - Level 2 at Orbitly - Lakemont, ZZ",
+            "IT Tech - Level 2 at Orbitly - Lakemont, ZZ | LinkedIn",
             "LinkedIn",
             ("IT Tech - Level 2", "Orbitly"),
+        ),
+        # A bare site name may be the employer: split only on the site's tab.
+        ("Product Manager at Scale", "Indeed", ("Product Manager at Scale", "Indeed")),
+        (
+            "Product Manager at Scale - Lakemont, ZZ",
+            "LinkedIn",
+            ("Product Manager at Scale - Lakemont, ZZ", "LinkedIn"),
         ),
         # Nothing to read it from: as it was (the save then refuses it).
         ("Desk Technician I", "LinkedIn Jobs", ("Desk Technician I", "LinkedIn Jobs")),
@@ -227,3 +234,14 @@ async def test_repeats_still_merge_past_the_cap(
     [report] = await _user_reports(db_session)
     await db_session.refresh(report)
     assert report.count == 2
+
+
+@pytest.mark.asyncio
+async def test_a_report_with_new_details_is_its_own(client, db_session, _fresh_limits):
+    first = {"what": "The phone box stayed empty", "place": "jobs.example.com/a"}
+    # Same first line, a new detail: never merged away (spec 054 review).
+    more = {**first, "what": "The phone box stayed empty\nAlso the extension box"}
+    assert (await client.post("/v1/bugs/report", json=first)).status_code == 201
+    assert (await client.post("/v1/bugs/report", json=more)).status_code == 201
+    reports = await _user_reports(db_session)
+    assert sorted(r.actual for r in reports) == sorted([first["what"], more["what"]])

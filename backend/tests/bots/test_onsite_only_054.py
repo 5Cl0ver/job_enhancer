@@ -1,5 +1,7 @@
-"""Spec 054 D2: an on-site-only bot keeps no remote results: a row that
-reads remote (even naming a town), or one the source itself marks remote;
+"""Spec 054 D2: an on-site-only bot keeps no remote-only results: a row
+whose own words are remote (even naming a town), or one the source marks
+remote that names no mode or town. Remote as an option on an office job
+("Austin, TX (Remote eligible)", "Austin, TX or Remote") is kept;
 and its older open remote results are hidden when listed. Invented
 companies and places; no network, no AI."""
 
@@ -33,8 +35,8 @@ def test_a_remote_row_that_names_a_town_is_dropped(where):
     ).reason == ("remote")
 
 
-def test_the_sources_own_remote_mark_counts_when_the_row_is_unclear():
-    row = {"title": "Help Desk Analyst", "place": "Maplecrest, TX", "is_remote": True}
+def test_the_sources_own_remote_mark_counts_only_when_the_row_names_no_mode():
+    row = {"title": "Help Desk Analyst", "place": "United States", "is_remote": True}
     assert decide_row(row, ONSITE).reason == "remote"
     # An on-site row the source marks remote: the row's own words win.
     onsite = {**row, "place": "Maplecrest, TX (On-site)"}
@@ -42,6 +44,26 @@ def test_the_sources_own_remote_mark_counts_when_the_row_is_unclear():
     # Any-place searches never drop it.
     anywhere = Criteria(location="Maplecrest, TX", country="US")
     assert isinstance(decide_row(row, anywhere), Keep)
+
+
+@pytest.mark.parametrize(
+    "where",
+    [
+        # Two modes, or remote as one choice: the flag never settles it.
+        "Remote or Hybrid",
+        "Maplecrest, TX or Remote",
+        "On-site or Remote",
+        # Remote as an option on an office job.
+        "Maplecrest, TX (Remote eligible)",
+        # A telecommute posting (the source's flag) that names an office.
+        "Maplecrest, TX",
+    ],
+)
+def test_jobs_that_can_be_worked_on_site_are_kept(where):
+    row = {"title": "Help Desk Analyst", "place": where, "is_remote": True}
+    assert isinstance(decide_row(row, ONSITE), Keep)
+    posting = {**row, "text": "Help desk support for our office."}
+    assert isinstance(decide_posting(posting, ONSITE), Keep)
 
 
 def test_a_posting_that_offers_a_choice_is_kept():
@@ -79,7 +101,13 @@ async def test_an_onsite_bot_keeps_no_remote_result(
                         company="Kestrel Byte",
                         place="Remote - Maplecrest, TX",
                     ),
-                    item("remotive", 3, company="Larkspur Data", is_remote=True),
+                    item(
+                        "remotive",
+                        3,
+                        company="Larkspur Data",
+                        place="United States",
+                        is_remote=True,
+                    ),
                 ],
             )
         ],

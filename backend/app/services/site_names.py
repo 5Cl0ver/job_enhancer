@@ -49,6 +49,12 @@ def is_site_name(company: str | None) -> bool:
     return bool(c) and (bool(_BARE.match(c)) or site_listing_name(c))
 
 
+def _site_tab(title: str) -> bool:
+    """The title is a job site's tab: it ends "| LinkedIn" (or "| LinkedIn Jobs")."""
+    parts = [p.strip() for p in _clean(title).split("|")]
+    return len(parts) > 1 and is_site_name(parts[-1])
+
+
 def _role_at(title: str) -> tuple[str, str] | None:
     head = _TAIL.sub("", _clean(title))
     parts = _AT.split(head)
@@ -63,10 +69,13 @@ def _role_at(title: str) -> tuple[str, str] | None:
 
 
 def fix_site_company(title: str, company: str) -> tuple[str, str]:
-    """The title and company to keep. A job site's name as the company,
-    with the title naming the real one ("Desk Tech at Acme — Lakemont, ZZ"),
-    becomes ("Desk Tech", "Acme"). Anything else is returned as it was."""
-    if not is_site_name(company):
+    """The title and company to keep. A job site's listing name as the
+    company ("LinkedIn Jobs"), with the title naming the real one ("Desk Tech
+    at Acme — Lakemont, ZZ"), becomes ("Desk Tech", "Acme"). A bare site name
+    ("Indeed") may be the real employer, so it's split only when the title is
+    that site's tab ("… | LinkedIn"): "Product Manager at Scale" saved at
+    Indeed stays as it is. Anything else is returned as it was."""
+    if not (site_listing_name(company) or (is_site_name(company) and _site_tab(title))):
         return title, company
     split = _role_at(title)
     return split if split else (title, company)

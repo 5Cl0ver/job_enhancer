@@ -698,10 +698,12 @@ def user_can_report(user_id: str) -> bool:
     return True
 
 
-def user_fingerprint(reporter: str, section: str, place: str | None, title: str) -> str:
-    """The same person, the same page and the same first line: one report."""
-    words = " ".join(title.lower().split())[:120]
-    return fingerprint(section, "user", f"{reporter}|{place or ''}|{words}")
+def user_fingerprint(reporter: str, section: str, place: str | None, text: str) -> str:
+    """Only an exact repeat is one report: the same person, the same page and
+    the same words, all of them (a later detail is never lost to a merge)."""
+    words = " ".join(text.lower().split())
+    said = hashlib.sha256(words.encode()).hexdigest()
+    return fingerprint(section, "user", f"{reporter}|{place or ''}|{said}")
 
 
 async def user_report(
@@ -718,8 +720,8 @@ async def user_report(
     page (no query) and the reporter's id, so the owner can follow up. The
     inbox stays the owner's: the user never reads it back.
 
-    The same report again from the same person (same page, same first line)
-    counts up the first one instead of adding another, and never counts
+    The same report again from the same person (same page, the very same
+    words) counts up the first one instead of adding another, and never counts
     toward the hourly cap; a new one past the cap raises
     :class:`TooManyReports`."""
     text = scrub(what, ACTUAL_MAX, lines=True)
@@ -729,7 +731,7 @@ async def user_report(
     if section not in SECTIONS:
         raise ValueError("Unknown section.")
     clean = clean_place(place)
-    fp = user_fingerprint(str(reporter), section, clean, scrub(first, TITLE_MAX))
+    fp = user_fingerprint(str(reporter), section, clean, text)
     seen = {"place": clean, "context": clean_context(context)}
     found = await _by_fingerprint(db, fp)
     if found is not None:
