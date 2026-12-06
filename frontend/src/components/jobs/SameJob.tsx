@@ -28,6 +28,7 @@ import {
   type LinkResult,
   type LinkSource,
 } from "@/hooks/useJobLinks";
+import { isSiteName } from "@/lib/siteNames";
 import type { SavedJob } from "@/types/api";
 
 /** How many jobs show before "Show all" (likely ones always show). */
@@ -187,18 +188,20 @@ function PickerBody({
   );
 }
 
-/** "Same job as…" on a job made from an email. */
+/** "Same job as…" on a copy: a job made from an email, or one saved with a
+ * job site's name for its company ("LinkedIn Jobs", spec 054). */
 export function SameJobButton({
   savedJob,
   onLinked,
 }: {
-  savedJob: Pick<SavedJob, "id" | "origin">;
+  savedJob: Pick<SavedJob, "id" | "origin"> & { job_listing?: { company?: string | null } };
   onLinked?: (result: LinkResult) => void;
 }) {
   const [open, setOpen] = useState(false);
   const link = useLinkJob();
   const unlink = useUnlinkJob();
-  if (savedJob.origin !== "email") return null;
+  const fromEmail = savedJob.origin === "email";
+  if (!fromEmail && !isSiteName(savedJob.job_listing?.company)) return null;
 
   const pick = (o: JobOption) =>
     link.mutate(
@@ -245,7 +248,11 @@ export function SameJobButton({
         open={open}
         onOpenChange={setOpen}
         title="Which job is this?"
-        description="Pick the job this email is about. Its emails move there, the card moves forward if the email got further, and this copy is removed."
+        description={
+          fromEmail
+            ? "Pick the job this email is about. Its emails move there, the card moves forward if the email got further, and this copy is removed."
+            : `This copy was saved with "${savedJob.job_listing?.company}" as its company, which is the job site. Pick the real job: the card moves forward if this copy got further, and this copy is removed.`
+        }
         onPick={pick}
         busy={link.isPending}
         error={

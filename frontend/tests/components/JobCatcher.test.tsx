@@ -353,6 +353,37 @@ describe("Get Job Catcher page after a reinstall", () => {
     expect(screen.getByText(/Connected \(0.51.0\)/)).toBeInTheDocument();
   });
 
+  it("right after a newer install, names the version running here, never an old copy's as yours (spec 054)", async () => {
+    // An old copy on another computer, seen an hour ago, is behind.
+    const elsewhere = { ...OLD_INSTALL, install_id: "mac", browser: "Chrome 150 (Mac)" };
+    api([{ ...OLD_TOKEN, install_id: "mac", browser: "Chrome 150 (Mac)", last_used_at: ago(1) }], [elsewhere]);
+    versionHere("0.51.0");
+    wrap(<JobCatcherPage />);
+    expect(await screen.findByText(/Connected \(0.51.0\)/)).toBeInTheDocument();
+    expect(screen.queryByText(/you have 0.42.0/i)).not.toBeInTheDocument();
+    expect(screen.getByTestId("jc-update-ready")).toHaveTextContent(
+      "Job Catcher on Chrome (Mac) has 0.42.0; this browser's is up to date.",
+    );
+  });
+
+  it("a Job Catcher still starting up is asked again, not replaced by an old copy's version (spec 054)", async () => {
+    api();
+    let asked = 0;
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: (_id: string, _m: unknown, cb: (r: unknown) => void) => {
+          asked += 1;
+          // The first question gets no answer in time (the worker was waking).
+          if (asked > 1) cb({ version: "0.51.0", browser: "Chrome 157 (Windows)", install_id: "here" });
+        },
+      },
+    };
+    wrap(<JobCatcherPage />);
+    expect(await screen.findByText(/Connected \(0.51.0\)/, undefined, { timeout: 4000 })).toBeInTheDocument();
+    expect(asked).toBe(2);
+    expect(screen.queryByText(/you have 0.42.0/)).not.toBeInTheDocument();
+  });
+
   it("a connection not tied to a copy yet, or a Job Catcher too old to say its id: no old-copy hint", async () => {
     api([{ ...OLD_TOKEN, install_id: null }]);
     versionHere("0.51.0");

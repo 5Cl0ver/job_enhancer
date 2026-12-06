@@ -18,6 +18,7 @@ import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
 import { createTabJobs } from "./background/tabJobs.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
+import { RECENT_PAGES_KEY, addRecentPage, isRecentPlace } from "./background/recentPages.js";
 import { capture } from "./background/pagePhoto.js";
 import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
@@ -1295,6 +1296,11 @@ try {
   });
   chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
     if (info.status === "complete") tabJobs.loaded(tab).catch(() => {});
+    // Pages seen lately, for "Report a problem" (spec 054).
+    if (info.status === "complete" || info.title) noteRecentPage(tab).catch(() => {});
+  });
+  chrome.tabs.onActivated.addListener(({ tabId }) => {
+    chrome.tabs.get(tabId).then(noteRecentPage, () => {});
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabJobs.closed(tabId).catch(() => {});
@@ -1974,7 +1980,20 @@ async function pagePicture(tab) {
 
 const NOT_OWNER = "Only the app's owner can send reports from here.";
 
-async function reportProblem({ tabId, what, picture, page }) {
+// The pages seen lately (spec 054): a report can be about one of them.
+async function recentPages() {
+  const { [RECENT_PAGES_KEY]: list = [] } = await chrome.storage.session.get(RECENT_PAGES_KEY).catch(() => ({}));
+  return Array.isArray(list) ? list : [];
+}
+
+async function noteRecentPage(tab) {
+  const place = placeOf(tab?.url);
+  if (!place || tab.incognito) return;
+  const list = addRecentPage(await recentPages(), { place, title: tab.title });
+  await chrome.storage.session.set({ [RECENT_PAGES_KEY]: list }).catch(() => {});
+}
+
+async function reportProblem({ tabId, what, picture, page, about }) {
   if (!String(what || "").trim()) return { ok: false, error: "Say what happened." };
   const token = await getValidToken();
   if (!token) return { ok: false, error: "Sign in to Job Catcher first." };
@@ -1984,16 +2003,29 @@ async function reportProblem({ tabId, what, picture, page }) {
   if (page != null && placeOf(tab.url) !== page) {
     return { ok: false, error: "The page changed. Open the report again on this page." };
   }
+  // About another page seen lately (spec 054): only one of those, and with
+  // no picture (a picture is of the page showing now).
+  const other = about && about !== placeOf(tab.url) ? String(about) : "";
+  if (other && !isRecentPlace(await recentPages(), other)) {
+    return { ok: false, error: "Pick the page from the list, then send." };
+  }
+  if (other && picture) return { ok: false, error: "A picture is only of the page showing now." };
   // Anyone signed in can report (spec 044); a picture is the owner's only,
   // checked before anything is captured (the server checks again).
   const { je_is_owner } = await chrome.storage.local.get("je_is_owner");
   if (je_is_owner !== true) {
     if (picture) return { ok: false, error: NOT_OWNER };
-    return userProblem({ token, what, url: tab.url });
+    return userProblem({ token, what, url: tab.url, place: other });
   }
   // The picture first: the page as the owner sees it now.
   const photo = picture ? await pagePicture(tab) : { reason: "none" };
-  const body = ownerReport({ what, url: tab.url, version: chrome.runtime.getManifest().version, browser: browserName() });
+  const body = ownerReport({
+    what,
+    url: tab.url,
+    place: other,
+    version: chrome.runtime.getManifest().version,
+    browser: browserName(),
+  });
   const auth = { Authorization: `Bearer ${token}` };
   // Wake a sleeping server with a harmless GET first; the report itself is
   // sent once (a create is never retried: no duplicate reports).
@@ -2025,8 +2057,8 @@ async function reportProblem({ tabId, what, picture, page }) {
 }
 
 /** Anyone's report (spec 044): sent once to the user route, no picture. */
-async function userProblem({ token, what, url }) {
-  const body = userReport({ what, url, version: chrome.runtime.getManifest().version, browser: browserName() });
+async function userProblem({ token, what, url, place = "" }) {
+  const body = userReport({ what, url, place, version: chrome.runtime.getManifest().version, browser: browserName() });
   await wakeFetch(`${cfg.API_BASE}/health`, {}).catch(() => null);
   let res;
   try {
@@ -2811,6 +2843,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, ...(await listSaved(msg.version || null)) });
       } else if (msg.type === "reportProblem") {
         sendResponse(await reportProblem(msg));
+      } else if (msg.type === "recentPages") {
+        // Other tabs' pages: the side panel's only, never a page's script.
+        const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
+        sendResponse(fromPanel ? { ok: true, pages: await recentPages() } : { ok: false, error: "unknown message" });
       } else if (/^bot[A-Z]/.test(msg.type || "") && !String(sender.url || "").startsWith(chrome.runtime.getURL(""))) {
         // The bot's buttons are the side panel's only, never a page's.
         sendResponse({ ok: false, error: "unknown message" });

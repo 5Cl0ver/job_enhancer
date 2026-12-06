@@ -3,11 +3,13 @@
 // Job Catcher's version. The owner's go to their Bugs & ideas and can carry a
 // picture of the page; anyone else's go to the same inbox, with no picture.
 // It sits under This page (Settings opens it there) and never blocks the
-// rest of the panel. A note is always about the page it was written on:
-// moving to another page closes the form (the note is kept to send again here).
+// rest of the panel. A note is about the page it was written on, unless the
+// person picks another page they saw lately (spec 054: a write-up of an
+// earlier page once went in with whatever tab was open). Moving to another
+// page closes the form (the note is kept to send again here).
 import * as React from "react";
 import { Bug, Send } from "lucide-react";
-import { Alert, Button, Field, Textarea } from "@/ui";
+import { Alert, Button, Field, Select, Textarea } from "@/ui";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 import { placeOf } from "../../../src/background/bugReports.js";
@@ -21,6 +23,7 @@ const PICTURE_SAYS: Record<string, string> = {
 };
 
 type Said = { tone: "success" | "error" | "info"; text: string };
+type RecentPage = { place: string; title: string };
 
 /** `ask`: counts up when Settings' "Report a problem" is pressed: open the form. */
 export function ReportProblem({ ask = 0 }: { ask?: number }) {
@@ -33,6 +36,22 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
   const [picture, setPicture] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [said, setSaid] = React.useState<Said | null>(null);
+  // Which page it's about: this one (the default) or one seen lately.
+  const [about, setAbout] = React.useState("");
+  const [recent, setRecent] = React.useState<RecentPage[]>([]);
+  React.useEffect(() => {
+    if (openOn == null) return;
+    setAbout(openOn);
+    let live = true;
+    send({ type: "recentPages" }).then((res) => {
+      if (live && res?.ok && Array.isArray(res.pages)) setRecent(res.pages as RecentPage[]);
+    });
+    return () => {
+      live = false;
+    };
+  }, [openOn]);
+  const others = recent.filter((p) => p.place && p.place !== openOn);
+  const elsewhere = about !== "" && openOn != null && about !== openOn;
 
   // Another page: what was said was about the last one, and an open form
   // closes rather than send its note with the wrong page.
@@ -68,7 +87,14 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
     if (!what.trim() || busy || openOn == null) return;
     setBusy(true);
     setSaid(null);
-    const res = await send({ type: "reportProblem", tabId: tab.id, page: openOn, what: what.trim(), picture: owner && picture });
+    const res = await send({
+      type: "reportProblem",
+      tabId: tab.id,
+      page: openOn,
+      about: elsewhere ? about : undefined,
+      what: what.trim(),
+      picture: owner && picture && !elsewhere,
+    });
     setBusy(false);
     if (res?.ok) {
       setSaid({
@@ -100,9 +126,22 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
       )}
       {openOn != null && (
         <form className="flex flex-col gap-2" onSubmit={submit} aria-label="Report a problem">
-          <p className="truncate text-[11px] text-muted-foreground" title={openOn}>
-            About {openOn}
-          </p>
+          {others.length > 0 && (
+            <Field label="Which page is it about?">
+              {(id) => (
+                <Select id={id} value={about || openOn} onChange={(e) => setAbout(e.target.value)}>
+                  <option value={openOn}>This page</option>
+                  {others.map((p) => (
+                    <option key={p.place} value={p.place}>
+                      {p.title || p.place}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          )}
+          {/* The exact page sent, in full. */}
+          <p className="break-all text-[11px] text-muted-foreground">About {about || openOn}</p>
           <Field label="What happened?">
             {(id) => (
               <Textarea
@@ -117,8 +156,8 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
               />
             )}
           </Field>
-          {owner ? (
-            <label className="flex cursor-pointer items-center gap-2 text-xs">
+          {owner && !elsewhere ? (
+            <label className="flex min-h-11 cursor-pointer items-center gap-2 text-xs">
               <input
                 type="checkbox"
                 className="size-4 accent-[var(--primary)]"
@@ -128,7 +167,9 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
               Add a picture of this page
             </label>
           ) : (
-            <p className="text-[11px] text-muted-foreground">Sent with this page's address and Job Catcher's version. Never your answers.</p>
+            <p className="text-[11px] text-muted-foreground">
+              Sent with {elsewhere ? "that" : "this"} page's address and Job Catcher's version. Never your answers.
+            </p>
           )}
           <div className="flex gap-2">
             <Button type="submit" size="sm" busy={busy} disabled={!what.trim()}>

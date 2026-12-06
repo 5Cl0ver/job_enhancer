@@ -63,6 +63,7 @@ from app.services.email_match import (
     company_initials,
 )
 from app.services.email_scan import _stage_orders, card_action
+from app.services.site_names import is_site_name
 from app.services.tracker import move_job_to_stage
 
 LIKELY = 3  # the score at which a job is shown as a likely match
@@ -206,6 +207,23 @@ async def _own_job(db: AsyncSession, user_id: uuid.UUID, job_id: uuid.UUID) -> S
     return sj
 
 
+NOT_A_COPY = (
+    "Only a job made from an email or saved with a job site's name can be linked"
+)
+
+
+async def can_link(db: AsyncSession, sj: SavedJob) -> bool:
+    """A copy that "Same job as…" can fold into the real job: one made from
+    an email, or one saved with a job site's name for its company ("LinkedIn
+    Jobs", spec 054)."""
+    if sj.origin == ORIGIN_EMAIL:
+        return True
+    company = sj.custom_company or await db.scalar(
+        select(JobListing.company).where(JobListing.id == sj.job_listing_id)
+    )
+    return is_site_name(company)
+
+
 async def _events_of(
     db: AsyncSession, user_id: uuid.UUID, job_id: uuid.UUID
 ) -> list[DetectedEvent]:
@@ -248,10 +266,8 @@ async def link_job(
         raise HTTPException(status_code=422, detail="Pick a different job")
     dup = await _own_job(db, user_id, job_id)
     target = await _own_job(db, user_id, target_id)
-    if dup.origin != ORIGIN_EMAIL:
-        raise HTTPException(
-            status_code=409, detail="Only a job made from an email can be linked"
-        )
+    if not await can_link(db, dup):
+        raise HTTPException(status_code=409, detail=NOT_A_COPY)
     if dup.is_archived or target.is_archived:
         raise HTTPException(status_code=409, detail="That job was already removed")
 
@@ -311,7 +327,7 @@ async def unlink_job(
         raise HTTPException(status_code=422, detail="Nothing to undo")
     dup = await _own_job(db, user_id, job_id)
     target = await _own_job(db, user_id, undo.target_id)
-    if dup.origin != ORIGIN_EMAIL or not dup.is_archived:
+    if not dup.is_archived or not await can_link(db, dup):
         raise HTTPException(status_code=409, detail="Nothing to undo")
     _, order = await _stage_orders(db, user_id)
     for item in undo.events:

@@ -7,7 +7,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.schemas.job import JobListingSchema, JobListingSummarySchema
-from app.services import job_facts, workplace
+from app.services import job_facts, site_names, workplace
 from app.utils.web_address import public_web_url
 
 
@@ -39,6 +39,9 @@ class ManualJobCreate(BaseModel):
 
     @model_validator(mode="after")
     def _workplace(self) -> "ManualJobCreate":
+        # A job site's name is never the employer (054): "Desk Tech at Acme"
+        # saved with "LinkedIn Jobs" as its company is Desk Tech at Acme.
+        self.title, self.company = site_names.fix_site_company(self.title, self.company)
         # The posting's own place and text, without page-read errors (053):
         # cleaned here too so the job's repeat check reads the clean place.
         self.location = job_facts.clean_location(self.title, self.location)[:255]

@@ -142,7 +142,19 @@ def region_countries(region: str) -> frozenset[str]:
     return _tables()["region_countries"].get(region, frozenset())
 
 
+def names_a_mode(text: str | None) -> bool:
+    """Does the text name any work mode at all (one, or two that conflict)?"""
+    return bool(text) and bool(_modes_found(text))
+
+
 def _mode(text: str) -> str:
+    found = _modes_found(text)
+    # One clear mode decides; "Remote or Hybrid", "Remote (hybrid optional)",
+    # "Remote, occasional on-site" name two and can't be told.
+    return found.pop() if len(found) == 1 else UNKNOWN
+
+
+def _modes_found(text: str) -> set[str]:
     t = _tables()["modes"]
     p = padded(text)
     found: set[str] = set()
@@ -154,9 +166,7 @@ def _mode(text: str) -> str:
         if f" {word} " in p:
             found.add(mode)
             p = p.replace(f" {word} ", " _ ")
-    # One clear mode decides; "Remote or Hybrid", "Remote (hybrid optional)",
-    # "Remote, occasional on-site" name two and can't be told.
-    return found.pop() if len(found) == 1 else UNKNOWN
+    return found
 
 
 def _strip(words: str, phrases: list[str]) -> str:
@@ -358,8 +368,7 @@ def _label(read: PlaceRead) -> str:
 
 
 def _office_named(read: PlaceRead) -> bool:
-    """A remote row that also names a town or state ("Remote / Austin, TX",
-    "Austin, TX (Remote eligible)") may well have an office to work from."""
+    """A remote place that also names a town or state."""
     return any(s.city or s.state for s in read.spots)
 
 
@@ -369,6 +378,10 @@ def fits(read: PlaceRead, criteria) -> PlaceFit:
     if rule == REMOTE_ONLY and read.mode in (ONSITE, HYBRID):
         word = "hybrid" if read.mode == HYBRID else "on-site"
         return PlaceFit(False, "not_remote", f"It's {word}; you want remote only")
+    # Remote that also names a town ("Austin, TX (Remote eligible)", a
+    # telecommute posting with an office) may be worked on-site there: kept.
+    # A row whose own words are remote-only is dropped before this
+    # (``decide._place``, spec 054).
     if rule == NO_REMOTE and read.mode == REMOTE and not _office_named(read):
         return PlaceFit(False, "remote", "It's remote; you want on-site or hybrid")
     country = criteria.search_country

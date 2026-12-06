@@ -85,6 +85,20 @@ describe("Same job as…", () => {
     expect(screen.queryByRole("button", { name: /Same job as/ })).toBeNull();
   });
 
+  it("shows on a copy saved with a job site's name for its company (spec 054)", async () => {
+    get.mockResolvedValue(OPTIONS);
+    const user = userEvent.setup();
+    const { unmount } = show(
+      <SameJobButton savedJob={{ id: "c1", origin: "extension", job_listing: { company: "LinkedIn Jobs" } }} />,
+    );
+    await user.click(screen.getByRole("button", { name: /Same job as/ }));
+    expect(await screen.findByRole("dialog")).toHaveTextContent('saved with "LinkedIn Jobs" as its company');
+    unmount();
+    // A real company: not a copy.
+    show(<SameJobButton savedJob={{ id: "c2", origin: "extension", job_listing: { company: "Orbitly" } }} />);
+    expect(screen.queryByRole("button", { name: /Same job as/ })).toBeNull();
+  });
+
   it("lists likely jobs first, searches, links, and undoes", async () => {
     get.mockResolvedValue(OPTIONS);
     post.mockImplementation((path: string) =>

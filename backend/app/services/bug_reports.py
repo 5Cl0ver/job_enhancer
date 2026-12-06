@@ -673,9 +673,15 @@ async def create(
 
 
 # "Report a problem" from anyone signed in (spec 044, FR-020): at most this
-# many new reports an hour from one person (kept in memory, as a hash).
-USER_PER_HOUR = 10
+# many new reports an hour from one person (kept in memory, as a hash). A
+# real test session files a few dozen over an afternoon, in bursts (spec 054);
+# the same report again only counts up and never uses one of these.
+USER_PER_HOUR = 30
 _user_sent: dict[str, list[float]] = {}
+
+
+class TooManyReports(Exception):
+    """This person sent their hour's new reports already."""
 
 
 def user_can_report(user_id: str) -> bool:
@@ -692,6 +698,14 @@ def user_can_report(user_id: str) -> bool:
     return True
 
 
+def user_fingerprint(reporter: str, section: str, place: str | None, text: str) -> str:
+    """Only an exact repeat is one report: the same person, the same page and
+    the same words, all of them (a later detail is never lost to a merge)."""
+    words = " ".join(text.lower().split())
+    said = hashlib.sha256(words.encode()).hexdigest()
+    return fingerprint(section, "user", f"{reporter}|{place or ''}|{said}")
+
+
 async def user_report(
     db: AsyncSession,
     *,
@@ -704,27 +718,57 @@ async def user_report(
     """A problem a user reported from the app or Job Catcher: what they
     wrote (scrubbed like every report; its first line is the title), the
     page (no query) and the reporter's id, so the owner can follow up. The
-    inbox stays the owner's: the user never reads it back."""
+    inbox stays the owner's: the user never reads it back.
+
+    The same report again from the same person (same page, the very same
+    words) counts up the first one instead of adding another, and never counts
+    toward the hourly cap; a new one past the cap raises
+    :class:`TooManyReports`."""
     text = scrub(what, ACTUAL_MAX, lines=True)
     first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     if not first:
         raise ValueError("Say what happened.")
-    report = await create(
-        db,
-        {
-            "type": BUG,
-            "title": first,
-            "section": section,
-            "place": place,
-            "actual": text,
-            "severity": "minor",
-            "context": context,
-        },
-        source="user",
-    )
-    # Set after cleaning: an id, never typed by the user.
-    report.context = {**(report.context or {}), "reporter": str(reporter)[:CONTEXT_MAX]}
-    await db.flush()
+    if section not in SECTIONS:
+        raise ValueError("Unknown section.")
+    clean = clean_place(place)
+    fp = user_fingerprint(str(reporter), section, clean, text)
+    seen = {"place": clean, "context": clean_context(context)}
+    found = await _by_fingerprint(db, fp)
+    if found is not None:
+        await _seen_again(db, found, seen, "user")
+        return found
+    if not user_can_report(str(reporter)):
+        raise TooManyReports
+    try:
+        # The fingerprint is unique: the same report sent twice at once
+        # counts the first one up instead.
+        async with db.begin_nested():
+            report = await create(
+                db,
+                {
+                    "type": BUG,
+                    "title": first,
+                    "section": section,
+                    "place": place,
+                    "actual": text,
+                    "severity": "minor",
+                    "context": context,
+                },
+                source="user",
+            )
+            report.fingerprint = fp
+            # Set after cleaning: an id, never typed by the user.
+            report.context = {
+                **(report.context or {}),
+                "reporter": str(reporter)[:CONTEXT_MAX],
+            }
+            await db.flush()
+    except IntegrityError:
+        found = await _by_fingerprint(db, fp)
+        if found is None:
+            raise
+        await _seen_again(db, found, seen, "user")
+        return found
     return report
 
 

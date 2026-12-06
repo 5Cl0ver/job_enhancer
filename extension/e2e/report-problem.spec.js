@@ -211,3 +211,37 @@ test("Job Catcher sends its own save failure once, never an 'already saved'", as
   });
   expect(JSON.stringify(api.state.caught)).not.toContain("wren");
 });
+
+test("a report is about the page picked: one seen lately, not whatever tab is open (spec 054)", async () => {
+  api.state.isOwner = true;
+  await ext.worker.evaluate(() => chrome.storage.session.remove("je_recent_pages"));
+  // The page the problem was on, seen first; the report is written later on another.
+  const earlier = await ext.context.newPage();
+  await earlier.goto(lab.url("/lab/classic.html?step=2"));
+  await expect
+    .poll(() => ext.worker.evaluate(async () => (await chrome.storage.session.get("je_recent_pages")).je_recent_pages?.length || 0))
+    .toBeGreaterThan(0);
+  const { tab, tabId, panel } = await pageAndPanel("/lab/posting.html");
+  await panel.getByRole("button", { name: "Report a problem" }).click();
+  const form = panel.getByRole("form", { name: "Report a problem" });
+  const which = form.getByLabel("Which page is it about?");
+  await expect(which).toHaveValue("localhost/lab/posting.html");
+  await expect(form.getByLabel("Add a picture of this page")).toBeVisible();
+  await which.selectOption("localhost/lab/classic.html");
+  await expect(panel.getByText("About localhost/lab/classic.html")).toBeVisible();
+  // A picture is of the page showing now: not offered for another page.
+  await expect(form.getByLabel("Add a picture of this page")).toHaveCount(0);
+  await form.getByLabel("What happened?").fill("Phone box stayed empty");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Sent to Bugs & ideas.", { exact: true })).toBeVisible({ timeout: 15000 });
+  expect(api.state.bugs.map((b) => b.place)).toEqual(["localhost/lab/classic.html"]);
+  expect(api.state.bugShots).toEqual([]);
+
+  // Only a page seen lately can be named; never with a picture.
+  const unseen = await ext.bg({ type: "reportProblem", tabId, about: "other.example.com/apply", what: "x", picture: false });
+  expect(unseen).toEqual({ ok: false, error: "Pick the page from the list, then send." });
+  const shot = await ext.bg({ type: "reportProblem", tabId, about: "localhost/lab/classic.html", what: "x", picture: true });
+  expect(shot).toEqual({ ok: false, error: "A picture is only of the page showing now." });
+  expect(api.state.bugs).toHaveLength(1);
+  await Promise.all([earlier.close(), tab.close(), panel.close()]);
+});

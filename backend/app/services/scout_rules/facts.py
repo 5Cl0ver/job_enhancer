@@ -194,6 +194,8 @@ class RowFacts:
     level: str | None = None
     url: str = ""
     site: str = ""
+    # The source's own "remote" mark (a feed's flag), when it gives one.
+    is_remote: bool = False
 
     @classmethod
     def from_dict(cls, data: Mapping) -> RowFacts:

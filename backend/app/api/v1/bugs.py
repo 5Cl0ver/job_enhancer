@@ -92,15 +92,12 @@ async def report(
 ) -> ReportOut:
     """Report a problem, from anyone signed in (the app, or Job Catcher with
     its pass), into the owner's Bugs & ideas with the reporter's id. Scrubbed
-    like every report; 10 an hour per person. Nothing is sent back: the inbox
-    is the owner's to read."""
+    like every report; 30 new ones an hour per person (the same one again
+    counts up instead). Nothing is sent back: the inbox is the owner's to
+    read."""
     # Nothing said is refused before it counts toward the hour's reports.
     if not data.what.strip():
         raise HTTPException(status_code=422, detail="Say what happened.")
-    if not svc.user_can_report(str(user.id)):
-        raise HTTPException(
-            status_code=429, detail="That's a lot of reports. Try again in an hour."
-        )
     try:
         await svc.user_report(
             db,
@@ -110,6 +107,10 @@ async def report(
             context=data.context.model_dump(exclude_none=True),
             reporter=str(user.id),
         )
+    except svc.TooManyReports:
+        raise HTTPException(
+            status_code=429, detail="That's a lot of reports. Try again in an hour."
+        ) from None
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()

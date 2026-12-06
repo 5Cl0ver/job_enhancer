@@ -8,7 +8,7 @@ import {
   useJobCatcherRelease,
   type JobCatcherConnection,
 } from "@/hooks/useJobCatcher";
-import { RECENT_MS, downloadUrlFor, isOlder, olderCopy, outdatedJobCatcher, type HereJobCatcher } from "@/lib/jobCatcher";
+import { RECENT_MS, downloadUrlFor, isOlder, jobCatcherStatus, olderCopy, type HereJobCatcher } from "@/lib/jobCatcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -48,10 +48,11 @@ export default function JobCatcherPage() {
     (i) => Date.now() - new Date(i.last_seen_at).getTime() < RECENT_MS,
   );
   const connected = seen.length > 0 || live.length > 0 || !!here.data;
-  // The one in this browser first, when it says (spec 040).
-  const newestVersion = here.data?.version ?? seen[0]?.version ?? live.find((c) => c.version)?.version ?? null;
-  // The same rule as the banner on every page: a reinstall replaces its old copy.
-  const behind = outdatedJobCatcher(installs.data, latest, Date.now(), here.data)?.version ?? null;
+  // The one running in this browser whenever it says (spec 040, 054); an
+  // older copy elsewhere is named as that, never as yours.
+  const status = jobCatcherStatus(installs.data, latest, here.data);
+  const newestVersion = status.version ?? live.find((c) => c.version)?.version ?? null;
+  const behind = status.behind ? status.version : null;
 
   return (
     <div className="container mx-auto flex max-w-2xl flex-col gap-3 md:gap-6 md:px-4 md:py-6">
@@ -66,6 +67,15 @@ export default function JobCatcherPage() {
       </div>
 
       {behind && latest && <UpdateSteps have={behind} latest={latest} href={release.data?.download_url || downloadUrlFor(latest)} phone={phone} />}
+      {status.elsewhere && latest && (
+        <UpdateSteps
+          have={status.elsewhere.version}
+          where={status.elsewhere.where || "another browser"}
+          latest={latest}
+          href={release.data?.download_url || downloadUrlFor(latest)}
+          phone={phone}
+        />
+      )}
 
       {latest && release.data?.notes && (
         <div role="note" data-testid="jc-whats-new" className="rounded-lg border bg-muted/40 p-3 text-sm">
@@ -224,7 +234,20 @@ function Connections({
  * this account is behind. Job Catcher is loaded from a folder, so Chrome
  * can't update it: two steps, and that version's own zip.
  */
-function UpdateSteps({ have, latest, href, phone }: { have: string; latest: string; href: string; phone: boolean }) {
+function UpdateSteps({
+  have,
+  where,
+  latest,
+  href,
+  phone,
+}: {
+  have: string;
+  /** Another copy's place ("Chrome (Windows)"): this browser's is current. */
+  where?: string;
+  latest: string;
+  href: string;
+  phone: boolean;
+}) {
   return (
     <Card id="update-ready" data-testid="jc-update-ready" className="border-amber-500/50 bg-amber-500/10">
       <CardHeader className="pb-3">
@@ -232,7 +255,8 @@ function UpdateSteps({ have, latest, href, phone }: { have: string; latest: stri
           <Download className="h-5 w-5 text-amber-700 dark:text-amber-300" aria-hidden /> Update ready: {latest}
         </CardTitle>
         <CardDescription>
-          You have {have}. Takes about a minute{phone ? " on your computer" : ""}, and you stay signed in.
+          {where ? `Job Catcher on ${where} has ${have}; this browser's is up to date.` : `You have ${have}.`} Takes
+          about a minute{phone ? " on your computer" : ""}, and you stay signed in.
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">

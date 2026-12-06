@@ -49,6 +49,7 @@ from app.services.dedup import job_content_hash, normalize
 from app.services.email_job_names import is_sender_person, role_doubtful
 from app.services.scout_dedupe import posting_link
 from app.services.scout_tracks import get_track
+from app.services.site_names import site_listing_name
 from app.utils.web_address import public_web_url
 
 # Same thresholds the dedup service uses, so "is this the job I saved?" is judged
@@ -797,6 +798,11 @@ async def save_job(
     return await get_saved_job(db, sj.id, user_id)
 
 
+SITE_NOT_COMPANY = (
+    "That's the job site's name, not the company. Type the company that's hiring."
+)
+
+
 async def save_manual_job(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -813,7 +819,12 @@ async def save_manual_job(
     ``origin`` is how it got here (Scout, an email, Claude…); callers inside
     the app pass it, otherwise it is what the request said (the app's form or
     Job Catcher). A job the user already has keeps the origin it first had.
+
+    A job site's listing name ("LinkedIn Jobs") is never kept as the company
+    (spec 054): the save is refused with what to do instead.
     """
+    if site_listing_name(data.company):
+        raise HTTPException(status_code=422, detail=SITE_NOT_COMPANY)
     title_norm = normalize(data.title)
     company_norm = normalize(data.company)
     location_norm = normalize(data.location)

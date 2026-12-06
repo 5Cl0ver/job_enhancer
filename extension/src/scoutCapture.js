@@ -60,6 +60,10 @@ const JOBBY_PATH =
 const HIRING_SYSTEMS =
   /(^|\.)(applytojob\.com|lever\.co|workable\.com|greenhouse\.io|myworkdayjobs\.com|myworkdaysite\.com|icims\.com|paylocity\.com|bamboohr\.com|ultipro\.com|ukg\.net|breezy\.hr|recruitee\.com|smartrecruiters\.com|jobvite\.com|adp\.com|paycomonline\.net|dayforcehcm\.com|taleo\.net|tal\.net|oleeo\.com|oraclecloud\.com|successfactors\.(com|eu)|applicantpro\.com|hrmdirect\.com|rippling-ats\.com|ashbyhq\.com|teamtailor\.com|pinpointhq\.com|jazzhr\.com|governmentjobs\.com|schoolspring\.com)$/i;
 const JOBBY_HOST = /^(careers?|jobs?|apply|hire|recruiting)\./i;
+// A job site's own name ("LinkedIn Jobs", "Indeed"): its branding, never the
+// employer (spec 054: an old copy saved "LinkedIn Jobs" as the company).
+const JOB_SITE =
+  /^(linked\s?in|indeed|glassdoor|zip\s?recruiter|monster|dice|careerbuilder|simply\s?hired)(\.[a-z]{2,3})?(\s*([-–—|:·]\s*)?(jobs?|careers?|job search))?$/i;
 // A hiring system's subdomain that isn't the company ("jobs.lever.co").
 const NOT_A_COMPANY = /^(www|jobs?|careers?|boards?|apply|recruiting|hire|wd\d+)$/i;
 const APPLY_WORD = /\bapply\b/i;
@@ -122,17 +126,21 @@ const COMPANY_SUBDOMAIN =
  * is kept in the app). */
 export function siteName(doc, url, title = "") {
   const named = meta(doc, 'meta[property="og:site_name"]') || meta(doc, 'meta[name="application-name"]');
-  if (named) return named;
+  if (named) return JOB_SITE.test(named) ? "" : named;
   // "IT Systems Administrator | Brambleworks": the part that isn't the job.
   const parts = (doc.title || "").split(/\s+[|–—-]\s+/).map((p) => p.trim()).filter(Boolean);
   const other = parts.filter((p) => p.toLowerCase() !== title.toLowerCase());
-  if (parts.length > 1 && other.length) return other[other.length - 1];
+  if (parts.length > 1 && other.length) {
+    const last = other[other.length - 1];
+    return JOB_SITE.test(last) ? "" : last;
+  }
   let host = "";
   try {
     host = new URL(url).hostname.replace(/^www\./, "");
   } catch {
     return "";
   }
+  if (JOB_SITE.test(host.split(".").slice(-2, -1)[0] || "")) return "";
   if (COMPANY_SUBDOMAIN.test(host)) {
     const first = host.split(".")[0].replace(/^(careers?|jobs?|external)-/i, "").replace(/\d+$/, "");
     return first && !NOT_A_COMPANY.test(first) ? capital(first.replace(/[-_]+/g, " ")) : "";
