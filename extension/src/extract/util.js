@@ -41,9 +41,12 @@ export function clean(s) {
  * <style> block inside its description HTML, and naive tag-stripping leaks the
  * CSS text into the saved description ("@layer htmlContent { … }" bug).
  * Block-level closers become newlines so paragraphs survive.
+ * Markup written escaped ("&lt;br&gt;&lt;strong&gt;…", LinkedIn's job data,
+ * spec 054) is markup too: it's unescaped first, so its tags go like any
+ * other and never show as text.
  */
 export function stripHtml(s) {
-  const text = asText(s)
+  const text = unescapeTags(asText(s))
     .replace(/<(style|script)\b[^>]*>[\s\S]*?<\/\1>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<br\s*\/?>/gi, "\n")
@@ -56,6 +59,15 @@ export function stripHtml(s) {
     .replace(/&#39;|&apos;/gi, "'")
     .replace(/&quot;/gi, '"');
   return cleanMultiline(text);
+}
+
+// An escaped tag: "&lt;br&gt;", "&lt;/strong&gt;", "&lt;p style=&quot;…&quot;&gt;"
+// (also escaped twice, "&amp;lt;br&amp;gt;"). Only a real tag's shape: "a &lt; b" stays.
+const ESCAPED_TAG = /&(?:amp;)?lt;(\/?[a-z][a-z0-9]*\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?)&(?:amp;)?gt;/gi;
+
+/** Escaped tags made real, so stripHtml removes them. */
+function unescapeTags(s) {
+  return s.replace(ESCAPED_TAG, (_, tag) => `<${tag.replace(/&(?:amp;)?quot;/gi, '"')}>`);
 }
 
 /**
@@ -281,6 +293,14 @@ const JOB_TYPE_WORDS = [
   "Freelance",
 ];
 
+/** The text is only job-type words ("Full-time", "Part-time, Contract"): no place in it. */
+export function isJobTypeOnly(text) {
+  const t = clean(text);
+  if (!t) return false;
+  const rest = JOB_TYPE_WORDS.reduce((left, w) => left.replace(new RegExp(`\\b${w.replace("-", "[-\\s]?")}\\b`, "gi"), " "), t);
+  return !/[a-z0-9]/i.test(rest.replace(/\b(and|or|job|type)\b/gi, " "));
+}
+
 /** Known job-type words present in a text block ("Permanent, Full-time"). */
 export function parseJobTypes(text) {
   const t = clean(text);
@@ -347,6 +367,8 @@ function siteless(company) {
  */
 export function cleanLocation(s) {
   let t = clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, "");
+  // A job type is never a place ("Full-time" read off a details line, spec 054).
+  if (isJobTypeOnly(t)) return "";
   const code = /^([A-Z]{2,3})-([A-Z]{2,3})-([A-Za-z][\w .'-]*)$/.exec(t);
   if (code) t = `${code[3].replace(/-/g, " ").trim()}, ${code[2]}, ${code[1]}`;
   return t;

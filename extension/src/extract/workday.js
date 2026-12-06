@@ -20,17 +20,27 @@ export function isWorkday(url) {
  * a payroll code, never what the person knows the employer as. A name
  * starting with such a code gives way to the site's own name: the word the
  * code's name shares with the site's address ("Acme", as written there), else
- * the site's name itself. A plain name ("Acme University") is kept.
+ * the site's name itself. A plain name ("Acme University") is kept, and so
+ * is the employer's legal name once its code is gone ("100 Acme Corporation"
+ * → "Acme Corporation", spec 054).
  */
 export function workdayCompany(name, url) {
   const where = workdayAddress(url);
   const site = tenantCompany(where?.tenant || "");
   const n = clean(name);
   if (!n) return site;
-  if (!/^\S*\d\S*\s/.test(n)) return n;
+  if (!ENTITY_CODE.test(n)) return n;
   const tenant = (where?.tenant || "").replace(/\d+$/, "").toLowerCase();
-  return n.split(/[\s.,]+/).find((w) => tenant && w.toLowerCase() === tenant) || site;
+  const rest = n.replace(ENTITY_CODE, "");
+  const words = rest.split(/[\s.,]+/).filter(Boolean);
+  // "Acme Corporation", "Acme, Inc.": the employer and only a legal ending.
+  if (tenant && words[0]?.toLowerCase() === tenant && words.slice(1).every((w) => LEGAL_ENDING.test(w))) return rest.replace(/[\s,]+$/, "");
+  return words.find((w) => tenant && w.toLowerCase() === tenant) || site;
 }
+
+// A payroll entity's code before the name: "2100 ", "100 ", "KR02 ".
+const ENTITY_CODE = /^\S*\d\S*\s+/;
+const LEGAL_ENDING = /^(corporation|corp|incorporated|inc|llc|ltd|limited|company|co|plc)$/i;
 
 /**
  * The job on a Workday page, from its own markup and address (JSON-LD is

@@ -11,7 +11,10 @@ export function extractJobFromPage() {
   const clean = (s) => (s || "").replace(/\s+/g, " ").trim();
   const stripHtml = (html) => {
     const div = document.createElement("div");
-    div.innerHTML = html || "";
+    // Markup written escaped ("&lt;br&gt;", LinkedIn's job data) is markup
+    // too (MIRRORS src/extract/util.js unescapeTags): never shown as text.
+    const ESCAPED_TAG = /&(?:amp;)?lt;(\/?[a-z][a-z0-9]*\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?)&(?:amp;)?gt;/gi;
+    div.innerHTML = String(html || "").replace(ESCAPED_TAG, (_, tag) => `<${tag.replace(/&(?:amp;)?quot;/gi, '"')}>`);
     div.querySelectorAll("style,script,noscript").forEach((e) => e.remove());
     return (div.innerText || div.textContent || "").replace(/\n{3,}/g, "\n\n").trim();
   };
@@ -219,6 +222,10 @@ export function extractJobFromPage() {
 
   // A results heading ("312 Platform Engineer Jobs in Fernwick") is never a job title.
   const resultsHeading = (t) => /^\d[\d,]*\+?\s.*\bjobs\b/i.test(t.replace(/^\(\d+\)\s*/, ""));
+  // Nor is a heading that is the page's own chrome ("Search Jobs", "Job
+  // details"): MIRRORS src/extract/generic.js CHROME (spec 054: a Google
+  // Careers results page saved as "Search Jobs").
+  const CHROME = /^(jobs?|careers?|search|sign in|log ?in|home|welcome|indeed|linkedin|glassdoor|ziprecruiter|job details?|job search|search jobs|job description)\b/i;
   if (resultsHeading(out.title)) out.title = "";
 
   // 3) Headings / site name fallbacks (never on a LinkedIn list page, whose
@@ -227,7 +234,7 @@ export function extractJobFromPage() {
   // the job), never the tab title (spec 044).
   const seenHeading = [...document.querySelectorAll("h1, .posting-headline h2")].find((h) => h.getClientRects().length && clean(h.innerText));
   if (!out.title && !listId)
-    out.title = [clean(seenHeading?.innerText), ogTitle].find((t) => t && !resultsHeading(t)) || "";
+    out.title = [clean(seenHeading?.innerText), ogTitle].find((t) => t && !resultsHeading(t) && !CHROME.test(t)) || "";
   // The careers site's own name ("Acme.jobs", "Acme Careers"), never the web
   // address or its first folder.
   if (!out.company && !listId) {

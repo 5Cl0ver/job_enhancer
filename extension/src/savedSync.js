@@ -10,8 +10,11 @@
 //   • Scheduled/focus checks run at most once per `minIntervalMs` (60 s), and
 //     only while the panel is visible AND focused.
 //   • A forced check (after a save, or the user pressing Retry) skips the
-//     interval but still shares an in-flight request, so a save plus the
-//     background's "jobSaved" ping cost one request, not two.
+//     interval. A request that left at that same moment is shared (a save
+//     plus the background's "jobSaved" ping cost one request), but one that
+//     left EARLIER may not see the save (spec 054: the panel said "Not saved
+//     yet" until the list was opened again): the forced check runs once more
+//     after it, and forced checks made meanwhile share that follow-up.
 //   • Errors are reported to `onError`; the last good list stays on screen.
 //
 // Pure (clock, activity and fetch are injected) so it's unit-tested without a
@@ -71,6 +74,8 @@ export function createSavedSync({
   let version = null;
   let lastCheck = -Infinity;
   let inFlight = null;
+  let again = null; // the forced check queued behind the one on the wire
+  let startedAt = -Infinity;
 
   async function run() {
     lastCheck = now();
@@ -99,11 +104,20 @@ export function createSavedSync({
 
   /** Check for changes. Returns "skipped" | "changed" | "unchanged" | "error" | "signed_out". */
   function check({ force = false } = {}) {
-    if (inFlight) return inFlight; // share the request already on the wire
+    if (inFlight) {
+      // Share the request already on the wire, unless it left before a forced check.
+      if (!force || now() <= startedAt) return inFlight;
+      again ??= inFlight.then(() => {
+        again = null;
+        return check({ force: true });
+      });
+      return again;
+    }
     if (!force) {
       if (!isActive()) return Promise.resolve("skipped");
       if (now() - lastCheck < minIntervalMs) return Promise.resolve("skipped");
     }
+    startedAt = now();
     inFlight = run().finally(() => {
       inFlight = null;
     });

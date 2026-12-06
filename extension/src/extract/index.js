@@ -2,7 +2,8 @@
 //
 // Strategy — try the most reliable source first, then fill gaps:
 //   1. the site's own posting data (a reader per site: Greenhouse, Lever,
-//      Ashby, iCIMS, Dayforce, LinkedIn, Indeed, ZipRecruiter, Workday)
+//      Ashby, iCIMS, Dayforce, ADP, Google Careers, LinkedIn, Indeed,
+//      ZipRecruiter, Workday)
 //   2. JSON-LD JobPosting  (standardized; also inside a same-site frame)
 //   3. schema.org microdata (SmartRecruiters, many company sites)
 //   4. generic visible heading + the careers site's name (any other site)
@@ -26,7 +27,9 @@ import { extractAshby, isAshby } from "./ashby.js";
 import { extractIcims, icimsUrl, isIcims } from "./icims.js";
 import { extractDayforce, isDayforce } from "./dayforce.js";
 import { extractMicrodata } from "./microdata.js";
-import { mergeJob } from "./util.js";
+import { extractAdp, isAdp } from "./adp.js";
+import { extractGoogleCareers, googleCareersJobId } from "./google.js";
+import { mergeJob, tidyJob } from "./util.js";
 
 /** @typedef {{title:string,company:string,location:string,is_remote:boolean,url:string,description?:string,_via:string}} CapturedJob */
 
@@ -45,6 +48,8 @@ function ownReader(host, url) {
   if (isAshby(host)) return { via: "ashby", fn: extractAshby };
   if (isIcims(host)) return { via: "icims", fn: extractIcims };
   if (isDayforce(host)) return { via: "dayforce", fn: extractDayforce };
+  if (isAdp(host)) return { via: "adp", fn: extractAdp };
+  if (googleCareersJobId(url)) return { via: "google-careers", fn: extractGoogleCareers };
   return null;
 }
 
@@ -138,7 +143,10 @@ export function extractJob(doc, url, depth = 0) {
   // page without its posting frame has only the careers shell.
   const linkedInList = host.includes("linkedin.") && selectedJobId(url);
   const icimsShell = isIcims(host) && !ownData;
-  if (!linkedInList && !icimsShell) candidates.push({ via: "generic", data: extractGeneric(doc, url) });
+  // A Google Careers or ADP page keeps its results' headings ("Search Jobs",
+  // a heading inside the posting's text): only its own reader names the job.
+  const appShell = !!own && (own.via === "google-careers" || own.via === "adp");
+  if (!linkedInList && !icimsShell && !appShell) candidates.push({ via: "generic", data: extractGeneric(doc, url) });
 
   const result = mergeJob(candidates, url);
 
@@ -149,4 +157,15 @@ export function extractJob(doc, url, depth = 0) {
   }
 
   return result;
+}
+
+/**
+ * A job read by the panel's own page reader (no content script there): the
+ * same tidy-up extractJob gives, and a Workday payroll entity's code never
+ * left in the company ("100 Acme Corporation" → "Acme Corporation", spec 054).
+ */
+export function tidyPageJob(job, url) {
+  const out = tidyJob(job);
+  if (out && isWorkday(url)) out.company = workdayCompany(out.company, url);
+  return out;
 }
