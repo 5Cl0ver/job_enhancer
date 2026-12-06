@@ -114,19 +114,29 @@ _CHOICE = re.compile(r"\bor\b", re.IGNORECASE)
 # Remote as an option on an office job ("Austin, TX (Remote eligible)").
 _REMOTE_MAYBE = re.compile(
     r"\b(eligible|optional|possible|flexible|available|allowed|considered"
-    r"|negotiable|friendly|ok)\b",
+    r"|negotiable|friendly)\b",
     re.IGNORECASE,
 )
+# A state or province code after a comma ("Portland, OR", "Tulsa, OK)"):
+# never the word "or" or "ok". Case-sensitive on purpose.
+_STATE_CODE = re.compile(r",\s*[A-Z]{2}(?=\s*[()\[\]\-–—|/;,]|\s*$|\s+\d)")
 REMOTE_WHY = "It's remote; you want on-site or hybrid"
+
+
+def _words(text: str) -> str:
+    """The text with ", OR"-style state codes taken out, for the or/eligible
+    checks."""
+    return _STATE_CODE.sub(",", text or "")
 
 
 def _remote_only(where: str, read) -> bool:
     """The row's own words say remote and nothing else: no choice ("Austin,
     TX or Remote") and no "remote eligible" (spec 054)."""
+    words = _words(where)
     return (
         read.mode == place.REMOTE
-        and not _CHOICE.search(where or "")
-        and not _REMOTE_MAYBE.search(where or "")
+        and not _CHOICE.search(words)
+        and not _REMOTE_MAYBE.search(words)
     )
 
 
@@ -141,7 +151,7 @@ def _place(
     lines = mode_lines(text) if read.mode == place.UNKNOWN else ""
     # The row didn't say remote or on-site: the posting's text may, unless
     # it offers a choice ("Location: Remote or Austin office").
-    if lines and not _CHOICE.search(lines):
+    if lines and not _CHOICE.search(_words(lines)):
         mode = place.read_place(lines).mode
         if mode != place.UNKNOWN:
             read = place.PlaceRead(mode, read.spots, read.regions, read.worldwide)

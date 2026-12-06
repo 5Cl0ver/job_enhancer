@@ -171,3 +171,32 @@ async def test_older_remote_results_of_an_onsite_bot_are_hidden(
     assert old.app_note == "It's remote; you want on-site or hybrid"
     assert [i["title"] for i in page["items"]] == ["IT Support Specialist"]
     assert page["counts"]["hidden"] == len(page["items"])
+
+
+# State codes OR and OK are never the words "or" / "ok" (spec 054 review).
+@pytest.mark.parametrize(
+    "where",
+    ["Remote - Portland, OR", "Portland, OR (Remote)", "Remote - Tulsa, OK"],
+)
+def test_a_state_code_is_never_a_choice(where):
+    row = {"title": "Help Desk Analyst", "place": where}
+    assert decide_row(row, ONSITE).reason == "remote"
+    posting = {**row, "text": "Help desk support."}
+    assert decide_posting(posting, ONSITE).reason == "remote"
+
+
+@pytest.mark.parametrize(
+    "where", ["Portland, OR or Remote", "Portland, OR (Remote eligible)"]
+)
+def test_an_oregon_job_workable_on_site_is_kept(where):
+    row = {"title": "Help Desk Analyst", "place": where}
+    assert isinstance(decide_row(row, ONSITE), Keep)
+
+
+def test_a_posting_line_with_a_state_code_still_reads_remote():
+    posting = {
+        "title": "Help Desk Analyst",
+        "place": "",
+        "text": "Location: Remote - Portland, OR",
+    }
+    assert decide_posting(posting, ONSITE).reason == "remote"
