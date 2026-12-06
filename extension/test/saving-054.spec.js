@@ -13,6 +13,8 @@ import { workdayCompany } from "../src/extract/workday.js";
 import { cleanLocation, stripHtml } from "../src/extract/util.js";
 import { createSavedSync } from "../src/savedSync.js";
 import { payLine } from "../panel/src/lib/pay.ts";
+import { extractJobFromPage } from "../panel/src/lib/extractPage.js";
+import { Window } from "happy-dom";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
@@ -144,6 +146,36 @@ describe("B6 LinkedIn: descriptions are plain text, never raw tags", () => {
     expect(stripHtml('&lt;p style=&quot;margin:0&quot;&gt;Hi&lt;/p&gt;')).toBe("Hi");
     expect(stripHtml("Budget &lt; 10 and 5 &gt; 3")).toBe("Budget < 10 and 5 > 3");
     expect(stripHtml("One&amp;lt;br&amp;gt;Two")).toBe("One\nTwo");
+  });
+
+  it("text a page shows as <…> is kept: only formatting tags, only in fully escaped data", () => {
+    // A page's own HTML (real tags) writing "<canvas>" as text: never deleted.
+    expect(stripHtml("<p>Experience with &lt;canvas&gt;, &lt;svg&gt; and WebGL</p>")).toBe("Experience with <canvas>, <svg> and WebGL");
+    expect(stripHtml("<p>Use &lt;Company Name&gt; here</p>")).toBe("Use <Company Name> here");
+    expect(stripHtml("<p>Wrap it in &lt;b&gt; tags</p>")).toBe("Wrap it in <b> tags");
+    // Fully escaped data: its formatting tags go, any other escaped tag stays text.
+    expect(stripHtml("Use &lt;Company Name&gt; here&lt;br&gt;Next")).toBe("Use <Company Name> here\nNext");
+    expect(stripHtml("Know &lt;canvas&gt;&lt;br&gt;well")).toBe("Know <canvas>\nwell");
+  });
+
+  it("an escaped <img onerror> is never turned into a tag", () => {
+    const evil = "Hi &lt;img src=x onerror=alert(1)&gt;&lt;br&gt;there";
+    expect(stripHtml(evil)).toBe("Hi <img src=x onerror=alert(1)>\nthere");
+    // The panel's own reader (no content script): parsed inert, kept as text.
+    const w = new Window({ url: "https://careers.quillon.example/jobs/7" });
+    // "&" written as \u0026 in the script's JSON: happy-dom decodes entities in a script's text (browsers don't).
+    const data = { "@type": "JobPosting", title: "Field Technician", hiringOrganization: { name: "Quillon" }, description: evil };
+    w.document.write(`<title>x</title><script type="application/ld+json">${JSON.stringify(data).replace(/&/g, "\\u0026")}</script><p>Field Technician</p>`);
+    const keep = { document: globalThis.document, location: globalThis.location, window: globalThis.window };
+    Object.assign(globalThis, { document: w.document, location: w.location, window: w });
+    let job;
+    try {
+      job = extractJobFromPage();
+    } finally {
+      Object.assign(globalThis, keep);
+    }
+    expect(job.description).toBe("Hi <img src=x onerror=alert(1)>\nthere");
+    expect(w.document.querySelector("img")).toBeNull();
   });
 });
 

@@ -61,13 +61,20 @@ export function stripHtml(s) {
   return cleanMultiline(text);
 }
 
-// An escaped tag: "&lt;br&gt;", "&lt;/strong&gt;", "&lt;p style=&quot;…&quot;&gt;"
-// (also escaped twice, "&amp;lt;br&amp;gt;"). Only a real tag's shape: "a &lt; b" stays.
-const ESCAPED_TAG = /&(?:amp;)?lt;(\/?[a-z][a-z0-9]*\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?)&(?:amp;)?gt;/gi;
+// An escaped FORMATTING tag ("&lt;br&gt;", "&lt;/strong&gt;", "&lt;p style=…&gt;",
+// also escaped twice: "&amp;lt;br&amp;gt;"). Any other escaped tag is text
+// the page shows ("Experience with <canvas>", "Use <Company Name> here").
+const ESCAPED_FORMAT_TAG = /&(?:amp;)?lt;(\/?)(br|p|div|span|strong|b|em|i|u|ul|ol|li|h[1-6])\b(?:(?!&(?:amp;)?[lg]t;)[^<>])*?\/?&(?:amp;)?gt;/gi;
+const REAL_TAG = /<\/?[a-z][a-z0-9]*\b[^<>]*>/i;
 
-/** Escaped tags made real, so stripHtml removes them. */
-function unescapeTags(s) {
-  return s.replace(ESCAPED_TAG, (_, tag) => `<${tag.replace(/&(?:amp;)?quot;/gi, '"')}>`);
+/**
+ * Markup a site's data wrote fully escaped (LinkedIn's job data, spec 054):
+ * only text with no real tag at all, and only its formatting tags, made real
+ * (bare: "<p>", never an attribute), so stripHtml turns them into breaks.
+ */
+export function unescapeTags(s) {
+  if (REAL_TAG.test(s)) return s;
+  return s.replace(ESCAPED_FORMAT_TAG, (_, slash, name) => `<${slash}${name.toLowerCase()}>`);
 }
 
 /**
