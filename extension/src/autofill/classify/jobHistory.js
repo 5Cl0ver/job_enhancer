@@ -140,6 +140,9 @@ export function jobValues(part, job, field) {
   const q = field.question || "";
   if (field.kind === "date") return [`${y}-${pad(m || 1)}-01`];
   if (field.kind === "month") return [`${y}-${pad(m || 1)}`];
+  // A day box beside the month and year (iCIMS' Day list, spec 054): the
+  // résumé names a month, so its first day — never the month and year typed in.
+  if (/\bday\b/i.test(q) && !/\b(month|year)\b/i.test(q)) return m ? ["1", "01"] : [];
   if (/\byear\b/i.test(q) && !/\bmonth\b/i.test(q)) return [String(y)];
   if (/\bmonth\b/i.test(q) && !/\byear\b/i.test(q)) return m ? [MONTHS[m - 1], pad(m), String(m)] : [];
   return m ? [`${pad(m)}/${y}`] : [String(y)];

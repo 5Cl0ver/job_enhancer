@@ -60,7 +60,7 @@ const rowVal = (page, kind, n, ff, sel = "input") =>
   page.locator(`[aria-labelledby="${kind}-${n}-panel"] [data-automation-id="formField-${ff}"] ${sel}`).first();
 const listText = (page, id) => page.locator(`#${id}`).innerText();
 
-test("Workday: rows per job, school and language, never a website row; Workday's wrong values corrected; skills chips; never two lists open", async () => {
+test("Workday: rows per job, school and language, one Websites row for LinkedIn; Workday's wrong values corrected; skills chips; never two lists open", async () => {
   const page = await ext.context.newPage();
   await page.goto(lab.url("/lab/workday-sections.html"));
   const res = await ext.autofill(page);
@@ -95,8 +95,10 @@ test("Workday: rows per job, school and language, never a website row; Workday's
   expect(await listText(page, "l2-w")).toBe("3 - Intermediate");
   await expect(page.locator("#l2-native")).not.toBeChecked();
 
-  // Websites: no row the page didn't ask for (spec 052). Skills: chips, Cobol isn't offered.
-  await expect(page.locator("#u1-url")).toHaveCount(0);
+  // Websites: the profile's LinkedIn link only (spec 054), never the résumé's
+  // other links (spec 052). Skills: chips, Cobol isn't offered.
+  await expect(page.locator("#u1-url")).toHaveValue("https://www.linkedin.example/in/wren-calloway");
+  await expect(page.locator("#u2-url")).toHaveCount(0);
   await expect(page.locator('[data-automation-id="formField-skills"] [data-automation-id="selectedItem"]')).toHaveText(["Python", "SQL", "Azure"]);
 
   // One list at a time, none left open.

@@ -25,7 +25,7 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
-import { addressNamesJob, answerLasts, bestJobMatch } from "../panel/src/lib/context.ts";
+import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
 import { LEARNABLE_PROFILE, profileValue } from "./autofill/session.js";
 import { foundOn } from "./autofill/classify/precedence.js";
@@ -926,12 +926,26 @@ async function linkedJob(tab) {
   return matchJob(tab, cache?.jobs || []);
 }
 
-async function matchJob(tab, jobs) {
+async function matchJob(tab, jobs, { carry = true } = {}) {
   if (!jobs.length) return null;
   const { je_not_this: notThis = {}, je_page_job: pinned = {} } = await chrome.storage.local.get(["je_not_this", "je_page_job"]);
   const pid = pageId(tab.url);
   const facts = await factsFor(tab);
-  return bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) }) || null;
+  const direct = bestJobMatch({ url: tab.url, title: tab.title || "" }, jobs, notThis[pid] || [], pinned[pid], { facts, confirmed: await confirmedFor(tab) });
+  if (direct || tab.id == null || !carry) return direct || null;
+  // After a sign-in on the same site, the job the panel knew for this tab a
+  // moment ago (spec 054; the panel keeps it, context.ts carriedJob).
+  const key = `je_tab_job:${tab.id}`;
+  const { [key]: memo } = await chrome.storage.session.get(key).catch(() => ({}));
+  return carriedJob(memo, tab.url, jobs, notThis[pid] || []);
+}
+
+/** End the tab's remembered job (spec 054) on a page it can't be carried to. */
+async function dropTabJob(tabId, tab) {
+  const key = `je_tab_job:${tabId}`;
+  const { [key]: memo } = await chrome.storage.session.get(key).catch(() => ({}));
+  if (!memo) return;
+  if (!memoLasts(memo, tab.url, await ownJob(tab))) await chrome.storage.session.remove(key);
 }
 
 // What each tab's page says about its job (spec 053, src/pageFacts.js), as
@@ -1057,11 +1071,12 @@ async function savedJobById(id) {
   return (cache?.jobs || []).find((j) => j.id === id) || null;
 }
 
-/** The saved job a page is by itself (no carrying, never a fetch). */
+/** The saved job a page is by itself: a direct match only (never one carried
+ * over a sign-in, spec 054), never a fetch. */
 async function ownJob(tab) {
   if (!tab?.url) return null;
   const { [SAVED_CACHE]: cache } = await chrome.storage.local.get(SAVED_CACHE);
-  return matchJob(tab, cache?.jobs || []);
+  return matchJob(tab, cache?.jobs || [], { carry: false });
 }
 
 /** Save the job's company link (the user's Yes, spec 040). False when the app couldn't be reached or refused. */
@@ -1306,13 +1321,15 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId)]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
-  chrome.tabs.onUpdated.addListener((tabId, info) => {
+  chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
     if (!info.url) return;
     // Any change of address, the #part too: a choice of files was for that page.
     tabJobs.moved(tabId).catch(() => {});
+    // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
+    dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);
     // Pointing ends with the page (an in-page step change keeps the old copy).
     chrome.storage.session.get(pickKey(tabId)).then((held) => {

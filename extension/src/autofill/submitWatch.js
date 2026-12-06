@@ -9,7 +9,7 @@
 // background decides). Nothing is ever pressed or submitted here. Page text
 // is data only.
 import { confirmationIn, errorOnPage, finalSubmitButton, finalSubmitOfForm, readableText } from "./applyPage.js";
-import { prominentText, submitErrorIn, submitOutcome } from "./applied.js";
+import { failureIn, prominentText, submitOutcome } from "./applied.js";
 
 const LOOK_MS = 1000; // how often the page is read after a press
 const WATCH_MS = 45_000; // how long, after a press or on the page after one
@@ -72,7 +72,7 @@ export function watchSubmits({ send, isCurrent, doc = document, win = window, lo
     if (!isCurrent()) return;
     // What the page said before the press never counts.
     const now = read();
-    const before = { words: confirmationIn(now.text), error: now.alert || submitErrorIn(now.errorText) };
+    const before = { words: confirmationIn(now.text), error: failureIn({ alert: now.alert, errorText: now.errorText }) };
     sent = false;
     send({ type: "submitPressed", url: win.location.href, application: looksLikeApplication(button) });
     follow(before);

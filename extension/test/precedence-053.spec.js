@@ -206,20 +206,24 @@ describe("how did you hear about us: where the job was found, else the user's (b
     expect(foundOn("not a link")).toBe("");
   });
 
-  it("the job's board fills it; no board: the user's, with the saved one offered — never the profile's LinkedIn by itself", () => {
+  it("the job's board fills it; no board: the user's — no saved or profile answer filled or offered (spec 054)", () => {
     const q = field("How Did You Hear About Us?", "combobox", []);
     expect(resolve(q, copyOf({ foundOn: "Indeed" }))).toMatchObject({ values: ["Indeed"], key: "how_heard" });
-    expect(resolve(q, copyOf())).toMatchObject({ skip: "unknown", offer: "LinkedIn", note: expect.stringMatching(/isn't known/) });
-    // Another job's remembered "Indeed": offered, never re-applied.
-    expect(resolve(q, copyOf({ answers: [{ question_key: "@how_heard", answer: "Indeed" }] }))).toMatchObject({ skip: "unknown", offer: "Indeed" });
+    expect(resolve(q, copyOf())).toMatchObject({ skip: "unknown", note: expect.stringMatching(/isn't known/) });
+    expect(resolve(q, copyOf()).offer).toBeUndefined();
+    // Another job's remembered "Indeed": never re-applied, never offered.
+    const saved = resolve(q, copyOf({ answers: [{ question_key: "@how_heard", answer: "Indeed" }] }));
+    expect(saved).toMatchObject({ skip: "unknown" });
+    expect(saved.offer).toBeUndefined();
   });
 
-  it("the job's board beats a remembered answer, this site's own too; without a board that one is only offered", () => {
+  it("the job's board beats a remembered answer, this site's own too; without a board that one isn't offered either (spec 054)", () => {
     const site = "northwind.wd5.myworkdayjobs.com";
     const q = field("How Did You Hear About Us?", "combobox", []);
     const answers = [{ question_key: `${site}|${q.key}`, answer: "Other" }];
     expect(resolve(q, copyOf({ site, foundOn: "Indeed", answers }))).toMatchObject({ values: ["Indeed"], key: "how_heard" });
-    expect(resolve(q, copyOf({ site, answers }))).toMatchObject({ skip: "unknown", offer: "Other" });
+    expect(resolve(q, copyOf({ site, answers }))).toMatchObject({ skip: "unknown" });
+    expect(resolve(q, copyOf({ site, answers })).offer).toBeUndefined();
   });
 });
 

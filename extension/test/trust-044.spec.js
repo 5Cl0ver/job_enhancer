@@ -155,10 +155,11 @@ describe("question kinds (FR-012)", () => {
     expect(matchOption("Other", opts("Internet - Other", "Job Board - Other"))).toBe(-1);
   });
 
-  it("a learned answer for a kind is offered for every wording of it (filled only from where the job was found, spec 053)", () => {
+  it("a learned how-heard answer is never filled or offered, whatever the wording (spec 054)", () => {
     const answers = [{ question_key: "@how_heard", answer: "LinkedIn" }];
     const d = resolve(field("How did you learn of this job?", { kind: "select", options: opts("Internet - LinkedIn") }), copy({ ...PROFILE, how_heard: "" }, answers));
-    expect(d).toMatchObject({ skip: "unknown", offer: "LinkedIn" });
+    expect(d).toMatchObject({ skip: "unknown" });
+    expect(d.offer).toBeUndefined();
     expect(learnKeyFor(field("Were you referred by a current employee?", { kind: "select" }), "x")).toMatchObject({ key: "@referred_by_employee" });
   });
 

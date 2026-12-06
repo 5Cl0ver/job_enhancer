@@ -1,6 +1,6 @@
 // What the user is doing in the tab the panel is beside. Pure (URL + title in,
 // a context out) so it's unit-tested: test/panel-context.spec.js.
-import { applicantHost, postingKey } from "../../../src/autofill/hosts.js";
+import { applicantHost, postingKey, siteKey } from "../../../src/autofill/hosts.js";
 import { postingLevelId, sameApplication } from "../../../src/tabJob.js";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { refIds, reqIdsOf, shareRef, urlRefIds } from "../../../src/jobRefs.js";
@@ -589,4 +589,77 @@ export function filesLabel(s: { title: string; hasResume: boolean; hasLetter: bo
   if (s.hasResume) return `Use ${s.title}'s résumé`;
   if (s.hasLetter) return `Use ${s.title}'s cover letter`;
   return null;
+}
+
+// --- The job a tab knew, across a site's sign-in (spec 054) ------------------
+
+/** The last saved job a tab's page was surely about (kept per tab, for this browser session). */
+export interface TabJobMemory {
+  url: string;
+  jobId: string;
+  at: number;
+}
+
+/** How long a tab keeps the job it knew while the site signs the user in. */
+export const CARRY_MS = 30 * 60_000;
+
+/**
+ * The job this tab knew a moment ago, still known after a hop on the SAME
+ * site (ADP's code check landing on postLogin.html, Workday's sign-in
+ * redirect): the same host and, on a host many companies share (ADP's cid,
+ * Paycom's client key), never another company; an application step that
+ * names no posting of its own other than the one before (a shared host's
+ * address is never "sure" of one, so any other posting key is another job);
+ * not long after the job was last matched directly; never a job the user
+ * said this page isn't. Only when nothing else matched (bestJobMatch first).
+ * Null otherwise.
+ */
+export function carriedJob(memo: TabJobMemory | null | undefined, url: string, jobs: SavedJob[], notThis: string[] = [], now = Date.now()): SavedJob | null {
+  if (!memo?.jobId || !memo.url || now - (memo.at || 0) > CARRY_MS || now < (memo.at || 0)) return null;
+  let before: URL;
+  let here: URL;
+  try {
+    before = new URL(memo.url);
+    here = new URL(url);
+  } catch {
+    return null;
+  }
+  if (!/^https?:$/.test(here.protocol) || before.hostname.toLowerCase() !== here.hostname.toLowerCase()) return null;
+  // Only onto an application's steps: never a listing of other jobs.
+  if (detectContext(url).kind !== "application") return null;
+  // Another company on a shared host (both addresses name theirs).
+  const host = here.hostname.toLowerCase();
+  const was = siteKey(memo.url).toLowerCase();
+  const is = siteKey(url).toLowerCase();
+  if (was !== host && is !== host && was !== is) return null;
+  // A page naming another posting is another job, sure or not (postLogin.html names none).
+  const a = postingKey(memo.url);
+  const b = postingKey(url);
+  if (b && (b.sure || a) && b.key !== a?.key) return null;
+  if (notThis.includes(memo.jobId)) return null;
+  return jobs.find((j) => j.id === memo.jobId) || null;
+}
+
+/**
+ * What the tab remembers after this page (spec 054): only a DIRECT match
+ * (bestJobMatch) is written; a carried one never refreshes the memory, so
+ * the carry window ends CARRY_MS after the job was last surely seen. Null:
+ * nothing to write.
+ */
+export function memoAfter(memo: TabJobMemory | null | undefined, url: string, direct: SavedJob | null, now = Date.now()): TabJobMemory | null {
+  if (!direct || (memo?.jobId === direct.id && memo.url === url)) return null;
+  return { url, jobId: direct.id, at: now };
+}
+
+/**
+ * Does the tab still remember its job on this page (spec 054 review)? A
+ * page the carry refuses (another company, another posting, not an
+ * application step, too late) ends it, so a later sign-in page (Company Y's
+ * postLogin after Y's own posting) never inherits Company X's job. A direct
+ * match keeps the memory (memoAfter then writes it).
+ */
+export function memoLasts(memo: TabJobMemory | null | undefined, url: string, direct: SavedJob | null, now = Date.now()): boolean {
+  if (!memo?.jobId) return false;
+  if (direct) return true;
+  return !!carriedJob(memo, url, [{ id: memo.jobId } as SavedJob], [], now);
 }

@@ -37,11 +37,12 @@ function page(html) {
 describe("B: the phone number never goes in Phone Extension", () => {
   const ext = field("Phone Extension", { hints: { id: "phoneNumber--extension", type: "tel" } });
 
-  it("a remembered 'phone extension' that is the whole number is never filled; a real extension is", () => {
+  it("a remembered 'phone extension' is never filled: the whole number, and (spec 054: '1234') any other", () => {
     const whole = resolve(ext, { values: VALUES, answers: [{ question_key: "phone extension", answer: "555-010-4477" }] });
     expect(whole).toEqual({ skip: "no_data" });
     const real = resolve(ext, { values: VALUES, answers: [{ question_key: "phone extension", answer: "204" }] });
-    expect(real.values).toEqual(["204"]);
+    expect(real).toMatchObject({ skip: "unknown" });
+    expect(real.values).toBeUndefined();
   });
 
   it("a box taught as the phone that is the extension: never the number", () => {

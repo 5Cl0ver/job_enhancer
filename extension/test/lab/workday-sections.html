@@ -20,7 +20,12 @@
      server-side search); ?autopick Workday picks a lone result by itself,
      whatever it is; no result shows "No Items". ?redraw (spec 040): like real
      Workday, the Skills box is drawn again at once after each chip (a new input, the
-     old one gone from the page). -->
+     old one gone from the page). ?keyCodes (spec 054): like the real Workday
+     the 0.59.0 tester met, a search runs only on an Enter WITH its keyCode (13)
+     and a month/year box steps only on ArrowUp/ArrowDown WITH theirs (38/40);
+     each month/year part then sits in its own box beside the part Workday
+     draws ("dateSectionMonth-display", its real markup), which shows only what
+     the page took. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -78,6 +83,8 @@
       const slowSkills = Number(params.get("slowSkills") || 0);
       const autopick = params.has("autopick");
       const redraw = params.has("redraw");
+      const keyCodes = params.has("keyCodes");
+      const isKey = (e, name, code) => e.key === name && (!keyCodes || e.keyCode === code);
       const SCHOOLS = ["Harborview Community College","Harborview State University","Salem Technical Institute"];
       // ?degrees=BA|BS|MS: a tenant whose Degree list words them its own way (spec 050).
       const DEGREES = params.get("degrees")?.split("|") || ["High School Diploma","Associate's Degree","Bachelor's Degree","Master's Degree"];
@@ -85,9 +92,13 @@
       const text = (ff, label, id, value = "") => `<div class="field" data-automation-id="formField-${ff}"><label for="${id}">${label}</label><input id="${id}" value="${value}"></div>`;
       const list = (ff, label, id, options) => `<div class="field" data-automation-id="formField-${ff}"><label>${label}</label>
           <button type="button" aria-haspopup="listbox" aria-expanded="false" id="${id}" data-options="${options.join("|")}">Select One</button></div>`;
+      const part = (name, label, id, hint) =>
+        keyCodes
+          ? `<div><div aria-hidden="true" data-automation-id="dateSection${name}-display">${hint}</div><input role="spinbutton" aria-label="${label}" data-automation-id="dateSection${name}-input" id="${id}" placeholder="${hint}"></div>`
+          : `<input role="spinbutton" aria-label="${label}" data-automation-id="dateSection${name}-input" id="${id}" placeholder="${hint}">`;
       const date = (ff, label, id, yearOnly = false) => `<div class="field" data-automation-id="formField-${ff}"><label>${label}</label>
-          <div data-automation-id="dateInputWrapper">${yearOnly ? "" : `<input role="spinbutton" aria-label="Month" data-automation-id="dateSectionMonth-input" id="${id}-m" placeholder="MM">`}
-          <input role="spinbutton" aria-label="Year" data-automation-id="dateSectionYear-input" id="${id}-y" placeholder="YYYY"></div></div>`;
+          <div data-automation-id="dateInputWrapper">${yearOnly ? "" : part("Month", "Month", `${id}-m`, "MM")}
+          ${part("Year", "Year", `${id}-y`, "YYYY")}</div></div>`;
       const prompt = (ff, label, id) => `<div class="field" data-automation-id="formField-${ff}"><label for="${id}">${label}</label>
           <div data-automation-id="multiSelectContainer"><ul class="chips" data-automation-id="selectedItemList"></ul><input id="${id}" placeholder="Search"></div></div>`;
 
@@ -202,7 +213,7 @@
         input.addEventListener("keydown", (e) => {
           if (!input.isConnected) return; // a box drawn over is dead
           if (e.key === "Escape") return popped?.close();
-          if (e.key !== "Enter") return;
+          if (!isKey(e, "Enter", 13)) return;
           e.preventDefault();
           popped?.close();
           const q = input.value.trim().toLowerCase();
@@ -240,18 +251,22 @@
         let kept = input.value || "";
         const max = input.dataset.automationId === "dateSectionMonth-input" ? 12 : 2100;
         const pad = (v) => (max === 12 ? String(v).padStart(2, "0") : String(v));
+        const display = input.parentElement.querySelector('[data-automation-id$="-display"]');
+        const show = () => display && (display.textContent = kept || (max === 12 ? "MM" : "YYYY"));
         input.addEventListener("keydown", (e) => {
-          if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+          if (!isKey(e, "ArrowUp", 38) && !isKey(e, "ArrowDown", 40)) return;
           const n = Number.parseInt(input.value || "0", 10) + (e.key === "ArrowUp" ? 1 : -1);
           if (n < 1 || n > max) return;
           input.value = pad(n);
           kept = input.value;
           data[input.id] = kept;
+          show();
         });
         input.addEventListener("input", (e) => {
           if (!e.isTrusted) return;
           kept = input.value;
           data[input.id] = kept;
+          show();
         });
         input.addEventListener("blur", () => {
           if (input.value !== kept) input.value = kept;
