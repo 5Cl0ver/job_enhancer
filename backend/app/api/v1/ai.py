@@ -1,5 +1,7 @@
 """AI document generation + resume management endpoints (US4 — AI Quick Apply)."""
 
+import hashlib
+import logging
 import uuid
 
 from fastapi import (
@@ -61,6 +63,16 @@ from app.utils.rate_limit import rate_limit_key
 
 _limiter = Limiter(key_func=rate_limit_key)
 
+# One line per résumé upload (spec 055), always written to the server's output:
+# the app sets up no logging of its own, so a plain INFO line would be dropped.
+upload_log = logging.getLogger("app.resume_uploads")
+if not upload_log.handlers:
+    _out = logging.StreamHandler()
+    _out.setFormatter(logging.Formatter("%(levelname)s:     %(message)s"))
+    upload_log.addHandler(_out)
+    upload_log.setLevel(logging.INFO)
+    upload_log.propagate = False
+
 router = APIRouter()
 
 # A resume type holds up to 30 skills; suggest a list worth reading.
@@ -98,51 +110,77 @@ async def upload_resume(
     db: AsyncSession = Depends(get_db),
 ) -> ResumeSchema:
     content = await file.read(_MAX_FILE_SIZE + 1)
-    if len(content) > _MAX_FILE_SIZE:
-        raise HTTPException(status_code=400, detail="File exceeds 10 MB limit")
-    # What the file IS, not what the browser called it (spec 054: some send a
-    # PDF as application/octet-stream or with no type at all); a Word file
-    # that would unpack too big is refused before it's read (spec 042).
+    # One line per upload, whatever happens (spec 055): traceable in the
+    # server's logs, with no file name or text in it.
+    said_type = file.content_type or ""
+    outcome = "failed"
     try:
-        mime, filename = uploads.check_upload(content, file.filename, "Résumé")
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
+        if len(content) > _MAX_FILE_SIZE:
+            outcome = "too_big"
+            raise HTTPException(status_code=400, detail="File exceeds 10 MB limit")
+        # What the file IS, not what the browser called it (spec 054: some send
+        # a PDF as application/octet-stream or with no type at all); a Word file
+        # that would unpack too big is refused before it's read (spec 042).
+        try:
+            mime, filename = uploads.check_upload(content, file.filename, "Résumé")
+        except ValueError as e:
+            outcome = "refused"
+            raise HTTPException(status_code=400, detail=str(e)) from e
 
-    main_before = await resume_choice.main_id(db, user.id)
-    # The very same file again (spec 050 B): no copy; the one already there.
-    resume = await resume_choice.find_same_file(db, user.id, content)
-    already_had = resume is not None
-    if resume is None:
-        resume = Resume(
-            id=uuid.uuid4(),
-            user_id=user.id,
-            filename=filename,
-            mime_type=mime,
-            file_size_bytes=len(content),
-            extracted_text=await _read_text(content, mime),
-            file_data=content,  # original bytes — ATS autofill re-attaches the file
-            is_active=False,
-        )
-        db.add(resume)
-        await db.flush()
+        main_before = await resume_choice.main_id(db, user.id)
+        # The very same file again (spec 050 B): no copy; the one already there.
+        resume = await resume_choice.find_same_file(db, user.id, content)
+        already_had = resume is not None
+        if resume is None:
+            outcome = "unreadable"
+            text = await _read_text(content, mime)
+            outcome = "failed"
+            resume = Resume(
+                id=uuid.uuid4(),
+                user_id=user.id,
+                filename=filename,
+                mime_type=mime,
+                file_size_bytes=len(content),
+                extracted_text=text,
+                file_data=content,  # original bytes — ATS autofill re-attaches the file
+                is_active=False,
+            )
+            db.add(resume)
+            await db.flush()
 
-    rows = await resume_choice.own_rows(db, user.id)
-    change = resume_choice.UsualChange()
-    # The first résumé is always the one sent; a Settings upload replaces it
-    # (the main one follows when they were the same résumé).
-    if not resume.is_active and (
-        make_active or not any(r.is_active for r in rows if r.id != resume.id)
-    ):
-        change = resume_choice.make_usual(rows, resume)
-    await db.commit()
-    if not already_had:
-        # Read it into its details for autofill, after responding (every
-        # résumé: any of them can be the one chosen for a job — spec 020).
-        background.add_task(resume_history.read_in_background, resume.id)
-    await _after_choice(db, background, user, main_before)
-    out = ResumeSchema.model_validate(resume)
-    out.already_had, out.ask_master = already_had, change.ask_master
-    return out
+        rows = await resume_choice.own_rows(db, user.id)
+        change = resume_choice.UsualChange()
+        # The first résumé is always the one sent; a Settings upload replaces it
+        # (the main one follows when they were the same résumé).
+        if not resume.is_active and (
+            make_active or not any(r.is_active for r in rows if r.id != resume.id)
+        ):
+            change = resume_choice.make_usual(rows, resume)
+        await db.commit()
+        if not already_had:
+            # Read it into its details for autofill, after responding (every
+            # résumé: any of them can be the one chosen for a job — spec 020).
+            background.add_task(resume_history.read_in_background, resume.id)
+        await _after_choice(db, background, user, main_before)
+        out = ResumeSchema.model_validate(resume)
+        out.already_had, out.ask_master = already_had, change.ask_master
+        outcome = "already_had" if already_had else "added"
+        return out
+    finally:
+        _log_upload(user.id, len(content), said_type, outcome)
+
+
+def _log_upload(user_id: uuid.UUID, size: int, said_type: str, outcome: str) -> None:
+    """``resume upload user=<hash> size=… type=… outcome=…``: who only as a
+    short hash of the account id, never a name, file name or the file."""
+    who = hashlib.sha256(str(user_id).encode()).hexdigest()[:10]
+    upload_log.info(
+        "resume upload user=%s size=%d type=%s outcome=%s",
+        who,
+        size,
+        said_type[:80] or "-",
+        outcome,
+    )
 
 
 async def _after_choice(

@@ -26,6 +26,9 @@ vi.mock("@/lib/api", () => ({
     getBlob: vi.fn(),
   },
   ApiError: class extends Error {},
+  // The upload's deadline (spec 055) is ResumeUpload055.test.tsx's.
+  withDeadline: (work: (signal: AbortSignal) => Promise<unknown>) => work(new AbortController().signal),
+  UPLOAD_TIMEOUT_MS: 60_000,
   getAccessToken: vi.fn().mockResolvedValue("token"),
   API_BASE: "http://localhost:8000",
 }));

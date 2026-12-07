@@ -98,13 +98,24 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
  */
 export const READ_TIMEOUT_MS = 60_000;
 
+/**
+ * How long a résumé upload may take (spec 055): one that never answered left
+ * the box spinning; now it ends in a plain error. Long enough for a sleeping
+ * server to wake.
+ */
+export const UPLOAD_TIMEOUT_MS = 60_000;
+
 /** `work`, failed with a plain message when it takes longer than `ms`. */
-export function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number): Promise<T> {
+export function withDeadline<T>(
+  work: (signal: AbortSignal) => Promise<T>,
+  ms: number,
+  message = "The server took too long to answer. Try again.",
+): Promise<T> {
   const ctl = new AbortController();
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(() => {
       ctl.abort();
-      reject(new ApiError(0, "The server took too long to answer. Try again."));
+      reject(new ApiError(0, message));
     }, ms);
     work(ctl.signal).then(resolve, reject).finally(() => clearTimeout(timer));
   });

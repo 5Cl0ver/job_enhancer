@@ -3,7 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { api, UPLOAD_TIMEOUT_MS, withDeadline } from "@/lib/api";
 import type { GeneratedDocument } from "@/types/api";
 
 export interface ResumeRecord {
@@ -44,11 +44,20 @@ export function useUploadResume() {
     // token (the endpoint requires auth) and the correct API base URL. The client
     // passes FormData through untouched and omits the JSON Content-Type so the
     // browser sets the multipart boundary itself.
+    // One that never answers ends in a plain error (spec 055), never a
+    // spinner forever.
     mutationFn: (file: File) => {
       const form = new FormData();
       form.append("file", file);
-      return api.post<ResumeRecord>("/v1/ai/resumes", form);
+      return withDeadline(
+        (signal) => api.post<ResumeRecord>("/v1/ai/resumes", form, { signal }),
+        UPLOAD_TIMEOUT_MS,
+        "The upload took too long. Try again.",
+      );
     },
+    // A failed or cut-short upload may still have reached the server: the
+    // list shows what's really there.
+    onError: () => qc.invalidateQueries({ queryKey: ["resumes"] }),
     onSuccess: (resume) => {
       // In the list at once (spec 054), before (or without) the refetch.
       qc.setQueryData<ResumeRecord[]>(["resumes"], (list) =>
