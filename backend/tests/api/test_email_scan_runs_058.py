@@ -223,6 +223,91 @@ async def test_a_dropped_connection_reconnects_within_the_run(
 
 
 @pytest.mark.asyncio
+async def test_no_database_session_is_open_while_the_mail_server_answers(
+    client, mailbox, email_runs, monkeypatch
+):
+    await _connect(client)
+    maker = email_runs.sessions()
+    open_now = {"n": 0}
+
+    class Counting:
+        def __call__(self):
+            session = maker()
+
+            class _Ctx:
+                async def __aenter__(self_):
+                    open_now["n"] += 1
+                    return await session.__aenter__()
+
+                async def __aexit__(self_, *exc):
+                    open_now["n"] -= 1
+                    return await session.__aexit__(*exc)
+
+            return _Ctx()
+
+    monkeypatch.setattr(email_runs, "sessions", lambda: Counting())
+    seen = []
+    _wrap_sync(monkeypatch, lambda n: seen.append(open_now["n"]))
+    assert (await client.post("/v1/email/scan")).status_code == 202
+    await email_runs.wait_all()
+    assert seen and set(seen) == {0}
+    assert (await _run(email_runs)).state == "done"
+
+
+@pytest.mark.asyncio
+async def test_a_server_whose_claim_was_taken_stops_and_saves_nothing(
+    client, mailbox, email_runs, monkeypatch
+):
+    await _connect(client)
+    sessions = email_runs.sessions()
+
+    calls = []
+    real = email_sync.sync_mailbox
+
+    async def taken_during_second_read(*args, **kwargs):
+        calls.append(1)
+        result = await real(*args, **kwargs)
+        if len(calls) == 2:  # a new server claims the run meanwhile
+            async with sessions() as db:
+                await db.execute(update(EmailScanRun).values(claim_token="b" * 32))
+                await db.commit()
+        return result
+
+    monkeypatch.setattr(email_sync, "sync_mailbox", taken_during_second_read)
+    assert (await client.post("/v1/email/scan")).status_code == 202
+    await email_runs.wait_all()
+
+    run = await _run(email_runs)
+    # The old server stopped: its second read was not saved, no third read.
+    assert len(calls) == 2
+    assert (run.state, run.passes, run.claim_token) == ("running", 1, "b" * 32)
+    assert (await _rows(email_runs))[0] == 3
+
+
+@pytest.mark.asyncio
+async def test_a_look_back_that_keeps_dropping_leaves_the_inbox_alone(
+    client, mailbox, email_runs, monkeypatch
+):
+    await _connect(client)
+    real = email_sync.sync_mailbox
+
+    async def drops(*args, **kwargs):
+        raise email_sync.SyncInterrupted(email_sync.CONNECTION_LOST, "connect")
+
+    monkeypatch.setattr(email_sync, "sync_mailbox", drops)
+    run = await scan_now(client, kind="look_back", days=30)
+    assert (run["state"], run["stop_reason"]) == ("stopped", "connection_lost")
+    async with email_runs.sessions()() as db:
+        account = await db.scalar(select(EmailAccount))
+        assert account.status == "connected" and account.last_error is None
+        assert account.sync_backoff_level == 0 and account.sync_backoff_until is None
+
+    # "Check email" still works.
+    monkeypatch.setattr(email_sync, "sync_mailbox", real)
+    assert (await scan_now(client))["state"] == "done"
+
+
+@pytest.mark.asyncio
 async def test_the_database_allows_one_active_run_per_account(
     client, db_session, test_user, mailbox
 ):

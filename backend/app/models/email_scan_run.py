@@ -87,6 +87,9 @@ class EmailScanRun(Base):
     window_days: Mapped[int | None] = mapped_column(Integer)
     # look_back only: its own folder cursors (the account's are left alone).
     cursor: Mapped[dict | None] = mapped_column(JSON)
+    # Which server works it: written when created or picked up. A server whose
+    # claim was replaced (an old one during a deploy) stops at its next save.
+    claim_token: Mapped[str | None] = mapped_column(String(32))
 
     def __repr__(self) -> str:
         return f"<EmailScanRun {self.kind} {self.state}>"

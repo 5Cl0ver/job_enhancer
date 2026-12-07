@@ -36,7 +36,7 @@ import math
 import threading
 import time
 import uuid
-from dataclasses import asdict, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import and_, or_, select, update
@@ -176,6 +176,7 @@ async def create_run(
         state=STATE_RUNNING,
         started_at=now,
         heartbeat_at=now,
+        claim_token=uuid.uuid4().hex,
         window_days=(
             min(days or LOOK_BACK_DAYS, MAX_LOOK_BACK_DAYS)
             if kind == KIND_LOOK_BACK
@@ -197,12 +198,14 @@ async def create_run(
 # --------------------------------------------------------------------------- #
 # Running
 # --------------------------------------------------------------------------- #
-def start(run_id: uuid.UUID) -> None:
-    """Work through the run in the background (once per process)."""
+def start(run_id: uuid.UUID, token: str) -> None:
+    """Work through the run in the background (once per process), as the
+    holder of ``token`` — the claim written on the run when it was created
+    or picked up. A server whose claim was replaced stops at its next save."""
     task = _TASKS.get(run_id)
     if task is not None and not task.done():
         return
-    task = asyncio.create_task(execute(run_id), name=f"email-scan-{run_id}")
+    task = asyncio.create_task(execute(run_id, token), name=f"email-scan-{run_id}")
     _TASKS[run_id] = task
     task.add_done_callback(
         lambda t: _TASKS.pop(run_id, None) if _TASKS.get(run_id) is t else None
@@ -225,53 +228,83 @@ def _cursors_to_json(cursors: dict[str, email_sync.FolderCursor]) -> dict:
     return {name: asdict(c) for name, c in cursors.items()}
 
 
-async def _step(
+@dataclass
+class _Plan:
+    """What one step needs, read before the IMAP read so no database
+    connection is held while the mail server answers."""
+
+    host: str
+    port: int
+    address: str
+    password: str
+    cursors: dict[str, email_sync.FolderCursor]
+    before: dict[str, email_sync.FolderCursor]
+    opts: email_sync.SyncOptions
+
+
+async def _plan(
     db: AsyncSession, run: EmailScanRun, account: EmailAccount, recheck: bool
-) -> str:
-    """Read up to ``STEP_SECONDS`` of mail, record it, save cursors and
-    counts in the session (the caller commits). ``recheck``: also read the
-    last couple of days again (once per check, in its last step — every step
-    would spend the spam folder's turn on it). Raises ImapAuthError on a bad
-    login."""
-    now = _now()
+) -> _Plan:
+    """``recheck``: also read the last couple of days again (once per check,
+    in its last step — every step would spend the spam folder's turn)."""
     look_back = run.kind == KIND_LOOK_BACK
     jobs = await _candidate_jobs(db, account.user_id)
     # Read again every step: what the last step stored is skipped, never doubled.
     locations, email_ids = await email_sync_state.known_keys(db, account.id)
-    opts = email_sync.SyncOptions(
-        backfill_days=run.window_days or email_sync.BACKFILL_DAYS,
-        recheck_days=email_sync.RECHECK_DAYS if recheck and not look_back else 0,
-        body_cap=STEP_BODIES,
-        junk_share=STEP_JUNK_SHARE,
-        time_budget_s=STEP_SECONDS,
-        saved_companies=company_tokens([j["company"] for j in jobs]),
-        known_locations=locations,
-        known_email_ids=email_ids,
-        clock=_clock,
-    )
     cursors = (
         _cursors_from_json(run.cursor)
         if look_back
         else await email_sync_state.load_cursors(db, account.id)
     )
-    before = {name: replace(c) for name, c in cursors.items()}  # sync moves them
+    return _Plan(
+        host=account.imap_host,
+        port=account.imap_port,
+        address=account.email_address,
+        password=crypto.decrypt(account.secret_encrypted),
+        cursors=cursors,
+        before={name: replace(c) for name, c in cursors.items()},  # sync moves them
+        opts=email_sync.SyncOptions(
+            backfill_days=run.window_days or email_sync.BACKFILL_DAYS,
+            recheck_days=email_sync.RECHECK_DAYS if recheck and not look_back else 0,
+            body_cap=STEP_BODIES,
+            junk_share=STEP_JUNK_SHARE,
+            time_budget_s=STEP_SECONDS,
+            saved_companies=company_tokens([j["company"] for j in jobs]),
+            known_locations=locations,
+            known_email_ids=email_ids,
+            clock=_clock,
+        ),
+    )
+
+
+async def _read(plan: _Plan) -> tuple[email_sync.SyncResult | None, str]:
+    """The IMAP read, in a worker thread, with no database session open.
+    Returns (result, outcome-if-no-result). Raises ImapAuthError."""
     try:
         result = await email_sync.sync_mailbox(
-            account.imap_host,
-            account.imap_port,
-            account.email_address,
-            crypto.decrypt(account.secret_encrypted),
-            cursors,
-            opts,
+            plan.host, plan.port, plan.address, plan.password, plan.cursors, plan.opts
         )
     except ImapAuthError:
         raise
     except email_sync.SyncInterrupted as exc:  # couldn't connect or log in
-        return _RATE_LIMITED if exc.reason == email_sync.RATE_LIMITED else _DROPPED
+        return None, (
+            _RATE_LIMITED if exc.reason == email_sync.RATE_LIMITED else _DROPPED
+        )
     except Exception:  # noqa: BLE001 - network trouble: try again in the run
         logger.warning("email check step could not reach the server", exc_info=True)
-        return _DROPPED
+        return None, _DROPPED
+    return result, ""
 
+
+async def _record(
+    db: AsyncSession,
+    run: EmailScanRun,
+    account: EmailAccount,
+    plan: _Plan,
+    result: email_sync.SyncResult,
+) -> str:
+    """Store what the step read, its cursors and counts (the caller commits)."""
+    look_back = run.kind == KIND_LOOK_BACK
     detected = await detect_events(db, account, result.messages)
     for row in (
         *detected.created,
@@ -294,7 +327,7 @@ async def _step(
             moved = await email_review.auto_apply(
                 db, account.user_id, [*detected.created, *placed]
             )
-        await email_sync_state.save_cursors(db, account.id, result, now)
+        await email_sync_state.save_cursors(db, account.id, result, _now())
 
     run.passes += 1
     run.read_count += sum(r.headers_read for r in result.reports)
@@ -306,7 +339,6 @@ async def _step(
         + len(detected.noted)
     )
     run.moved += len(moved)
-    run.heartbeat_at = _now()
 
     if result.interrupted == email_sync.RATE_LIMITED:
         return _RATE_LIMITED
@@ -314,7 +346,7 @@ async def _step(
         return _DROPPED  # connection lost / a command failed: what was read is kept
     if result.carried_over == 0 and not _STOP.is_set():
         return _DONE
-    return _MORE if _progressed(before, result) else _IDLE
+    return _MORE if _progressed(plan.before, result) else _IDLE
 
 
 def _progressed(
@@ -325,6 +357,36 @@ def _progressed(
     if any(r.headers_read for r in result.reports):
         return True
     return any(before.get(name) != cur for name, cur in result.cursors.items())
+
+
+async def _own(db: AsyncSession, run_id: uuid.UUID, token: str) -> bool:
+    """Beat the heart, only while this server still holds the run's claim.
+    False: the run ended, or another server took it (during a deploy, an old
+    server may still be finishing a step) — this server must stop."""
+    beat = await db.execute(
+        update(EmailScanRun)
+        .where(
+            EmailScanRun.id == run_id,
+            EmailScanRun.claim_token == token,
+            EmailScanRun.state.in_(ACTIVE_STATES),
+        )
+        .values(heartbeat_at=_now())
+        .execution_options(synchronize_session=False)
+    )
+    if beat.rowcount == 1:
+        return True
+    await db.rollback()
+    logger.info("email check: claim lost, this server stops")
+    return False
+
+
+async def _load(
+    db: AsyncSession, run_id: uuid.UUID
+) -> tuple[EmailScanRun | None, EmailAccount | None]:
+    run = await db.get(EmailScanRun, run_id, populate_existing=True)
+    if run is None:
+        return None, None
+    return run, await db.get(EmailAccount, run.account_id, populate_existing=True)
 
 
 async def _finish(
@@ -353,9 +415,15 @@ async def _finish(
 async def _give_up(
     db: AsyncSession, run: EmailScanRun, account: EmailAccount, reason: str
 ) -> None:
-    """Rate-limited, or dropped again and again: the account waits (backoff)
-    and the run stops. A repeat failure is kept in Bugs & ideas (spec 032):
-    the provider and why only, never the address or any mail."""
+    """Rate-limited, or dropped again and again: the run stops. A rate limit
+    makes the account wait (backoff). Repeated drops in a check do too and
+    flag the inbox; in a look back they only stop that run — "Check email"
+    keeps working. A repeat failure is kept in Bugs & ideas (spec 032): the
+    provider and why only, never the address or any mail."""
+    stop_reason = "rate_limited" if reason == _RATE_LIMITED else "connection_lost"
+    if reason != _RATE_LIMITED and run.kind == KIND_LOOK_BACK:
+        await _finish(db, run, STATE_STOPPED, stop_reason)
+        return
     failing = account.status == STATUS_ERROR or (account.sync_backoff_level or 0) >= 1
     email_sync_state.apply_backoff(account, _now())
     if reason != _RATE_LIMITED:
@@ -370,12 +438,7 @@ async def _give_up(
             place=f"{account.provider} {label}",
             message=f"Could not reach the mail server ({label})",
         )
-    await _finish(
-        db,
-        run,
-        STATE_STOPPED,
-        "rate_limited" if reason == _RATE_LIMITED else "connection_lost",
-    )
+    await _finish(db, run, STATE_STOPPED, stop_reason)
 
 
 async def _done(db: AsyncSession, run: EmailScanRun, account: EmailAccount) -> None:
@@ -393,7 +456,7 @@ async def _done(db: AsyncSession, run: EmailScanRun, account: EmailAccount) -> N
         # last weeks again once, by itself (never moves a card).
         look, created = await create_run(db, account, KIND_LOOK_BACK, LOOK_BACK_DAYS)
         if created:
-            start(look.id)
+            start(look.id, look.claim_token)
 
 
 async def _pause_for_restart(db: AsyncSession, run: EmailScanRun) -> None:
@@ -403,20 +466,19 @@ async def _pause_for_restart(db: AsyncSession, run: EmailScanRun) -> None:
     logger.info("email check paused for a restart after %d passes", run.passes)
 
 
-async def execute(run_id: uuid.UUID) -> None:
-    """Work through one run until it is done, stopped, or the server stops."""
+async def execute(run_id: uuid.UUID, token: str) -> None:
+    """Work through one run until it is done, stopped, the server stops, or
+    another server takes it over. Each step: a short session to plan, the
+    IMAP read with no session open, a short session to save."""
+    drops = idle = 0
+    finishing = False  # the last step, which also re-reads recent days
     try:
-        async with sessions()() as db:
-            drops = idle = 0
-            finishing = False  # the last step, which also re-reads recent days
-            while True:
-                run = await db.get(EmailScanRun, run_id, populate_existing=True)
-                if run is None or run.state not in ACTIVE_STATES:
-                    return  # gone (inbox disconnected) or already ended
-                account = await db.get(
-                    EmailAccount, run.account_id, populate_existing=True
-                )
-                if account is None:
+        while True:
+            async with sessions()() as db:
+                if not await _own(db, run_id, token):
+                    return  # ended, disconnected, or taken over
+                run, account = await _load(db, run_id)
+                if run is None or account is None:
                     return
                 if _STOP.is_set():
                     await _pause_for_restart(db, run)
@@ -424,20 +486,30 @@ async def execute(run_id: uuid.UUID) -> None:
                 if run.passes >= MAX_PASSES or idle >= IDLE_PASSES:
                     await _finish(db, run, STATE_STOPPED, "too_long")
                     return
-                try:
-                    outcome = await _step(db, run, account, finishing)
-                except ImapAuthError:
-                    await db.rollback()
-                    run = await db.get(EmailScanRun, run_id, populate_existing=True)
-                    account = await db.get(
-                        EmailAccount, run.account_id, populate_existing=True
-                    )
+                plan = await _plan(db, run, account, finishing)
+                await db.commit()  # the heartbeat; no transaction stays open
+
+            try:
+                result, outcome = await _read(plan)
+                auth_failed = False
+            except ImapAuthError:
+                result, outcome, auth_failed = None, "", True
+
+            async with sessions()() as db:
+                if not await _own(db, run_id, token):
+                    return  # taken over while reading: its reader saves instead
+                run, account = await _load(db, run_id)
+                if run is None or account is None:
+                    return
+                if auth_failed:
                     # Not a bug report: a wrong app password is the user's to
                     # fix, and the app tells them.
                     account.status = STATUS_ERROR
                     account.last_error = LOGIN_FAILED_TEXT
                     await _finish(db, run, STATE_FAILED, "login_failed")
                     return
+                if result is not None:
+                    outcome = await _record(db, run, account, plan, result)
                 if outcome == _DONE and run.kind == KIND_SCAN and not finishing:
                     finishing = True  # all read: one more step re-reads 2 days
                     await db.commit()
@@ -453,22 +525,22 @@ async def execute(run_id: uuid.UUID) -> None:
                     if drops > RECONNECTS:
                         await _give_up(db, run, account, _DROPPED)
                         return
-                    run.heartbeat_at = _now()
                     await db.commit()  # what was read before the drop is kept
-                    logger.info("email check: connection dropped, retry %d", drops)
-                    await _sleep(RECONNECT_WAIT_S * drops)
-                    continue
-                drops = 0
-                idle = idle + 1 if outcome == _IDLE else 0
-                await db.commit()
+                else:
+                    drops = 0
+                    idle = idle + 1 if outcome == _IDLE else 0
+                    await db.commit()
+            if outcome == _DROPPED:
+                logger.info("email check: connection dropped, retry %d", drops)
+                await _sleep(RECONNECT_WAIT_S * drops)
     except asyncio.CancelledError:
         raise
     except Exception:  # noqa: BLE001 - the run says it failed; the page shows it
         logger.exception("email check failed")
         with contextlib.suppress(Exception):
             async with sessions()() as db:
-                run = await db.get(EmailScanRun, run_id)
-                if run is not None and run.state in ACTIVE_STATES:
+                if await _own(db, run_id, token):
+                    run = await db.get(EmailScanRun, run_id)
                     await _finish(
                         db, run, STATE_FAILED, "error", "Something went wrong."
                     )
@@ -507,16 +579,22 @@ async def resume_stale() -> int:
             task = _TASKS.get(run_id)
             if task is not None and not task.done():
                 continue  # this server is on it (a long step)
+            token = uuid.uuid4().hex
             claimed = await db.execute(
                 update(EmailScanRun)
                 .where(EmailScanRun.id == run_id, left)
-                .values(state=STATE_RUNNING, heartbeat_at=now, stop_reason=None)
+                .values(
+                    state=STATE_RUNNING,
+                    heartbeat_at=now,
+                    stop_reason=None,
+                    claim_token=token,
+                )
                 .execution_options(synchronize_session=False)
             )
             await db.commit()
             if claimed.rowcount == 1:
                 logger.info("email check picked up after a restart")
-                start(run_id)
+                start(run_id, token)
                 taken += 1
     return taken
 

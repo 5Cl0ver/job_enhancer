@@ -5,7 +5,8 @@ Revises: f7a1c3e5b9d2
 Create Date: 2026-12-07
 
 - email_scan_runs: one "Check email" / "Look further back" run, its state,
-  heartbeat, counts and (look-back only) its own cursors. A partial unique
+  heartbeat, claim token (which server works it), counts and (look-back
+  only) its own cursors. A partial unique
   index allows one queued/running run per account.
 - detected_events.scan_run_id: the run that found the email (nullable,
   ON DELETE SET NULL).
@@ -61,6 +62,7 @@ def upgrade() -> None:
         sa.Column("error_text", sa.Text(), nullable=True),
         sa.Column("window_days", sa.Integer(), nullable=True),
         sa.Column("cursor", sa.JSON(), nullable=True),
+        sa.Column("claim_token", sa.String(32), nullable=True),
     )
     op.create_index(
         "uq_email_scan_runs_one_active",

@@ -262,7 +262,7 @@ async def scan_inbox(
         db, account, data.kind, data.days if data.kind == KIND_LOOK_BACK else None
     )
     if created:
-        email_scan_runs.start(run.id)
+        email_scan_runs.start(run.id, run.claim_token)
     return _run_out(run, account, now)
 
 
