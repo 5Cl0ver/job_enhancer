@@ -324,6 +324,8 @@ async def email_updates(
     state: Literal["new", "done"] = "new",
     group: Literal["scan", "job"] = "scan",
     offset: int = Query(0, ge=0),
+    sort: Literal["newest", "oldest"] = "newest",
+    by: Literal["email", "found"] = "email",
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> EmailUpdatesOut:
@@ -335,7 +337,7 @@ async def email_updates(
     if await email_inbox.clear_old_other(db, user.id):
         await db.commit()
     groups, more = await email_inbox.list_updates(
-        db, user.id, state, group, offset=offset
+        db, user.id, state, group, offset=offset, sort=sort, by=by
     )
     account = await svc.get_account(db, user.id)
     provider = account.provider if account else ""
@@ -371,6 +373,7 @@ async def email_updates(
         new_count=await email_inbox.count_new(db, user.id),
         groups=out,
         has_more=more,
+        months=await email_inbox.months(db, user.id, state, by) if not offset else [],
         next_offset=offset + email_inbox.PAGE_SIZE if more else None,
     )
 

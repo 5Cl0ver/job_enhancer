@@ -1,4 +1,4 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
 import tsconfigPaths from "vite-tsconfig-paths";
 
@@ -11,10 +11,30 @@ import tsconfigPaths from "vite-tsconfig-paths";
 const appVersion =
   (process.env.VERCEL_GIT_COMMIT_SHA ?? "").trim().slice(0, 7) || "dev";
 
+// - __BUILD_ID__: different for every build. The build also writes
+//   /version.json with it, so an open tab can see the app was updated
+//   (components/layout/AppUpdateBar).
+const buildId = `${appVersion}-${Date.now().toString(36)}`;
+
+function versionFile(): Plugin {
+  return {
+    name: "version-file",
+    apply: "build",
+    generateBundle() {
+      this.emitFile({
+        type: "asset",
+        fileName: "version.json",
+        source: JSON.stringify({ id: buildId }),
+      });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tsconfigPaths()],
+  plugins: [react(), tsconfigPaths(), versionFile()],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),
+    __BUILD_ID__: JSON.stringify(buildId),
   },
   server: {
     port: 5173,

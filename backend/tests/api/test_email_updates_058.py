@@ -431,3 +431,76 @@ async def test_move_back_by_group_only_within_done(
     assert r.json()["changed"] == 0
     await db_session.refresh(rows["long_done"])
     assert rows["long_done"].cleared_at is not None
+
+
+@pytest.mark.asyncio
+async def test_sort_and_date_choice_and_months(client, db_session, test_user, enc_key):
+    _, _, _, rows = await _setup(client, db_session, test_user)
+
+    async def flat(**params):
+        body = (await client.get("/v1/email/updates", params=params)).json()
+        return body, [e for g in body["groups"] for e in g["events"]]
+
+    newest, a = await flat(group="job")
+    _, b = await flat(group="job", sort="oldest")
+    assert {e["id"] for e in a} == {e["id"] for e in b}
+    assert newest["months"] == sorted(newest["months"], reverse=True)
+    assert newest["months"]
+    # Oldest first, one page of 2: the 200-hour-old email comes first.
+    from app.services import email_inbox
+
+    email_inbox.PAGE_SIZE, keep = 2, email_inbox.PAGE_SIZE
+    try:
+        _, page = await flat(sort="oldest")
+        assert str(rows["earlier"].id) in [e["id"] for e in page]
+    finally:
+        email_inbox.PAGE_SIZE = keep
+    assert (
+        await client.get("/v1/email/updates", params={"by": "found"})
+    ).status_code == 200
+    bad = await client.get("/v1/email/updates", params={"sort": "x"})
+    assert bad.status_code == 422
+
+
+WAIT_PREV, WAIT_HEAD = "a9c2e4f6b8d1", "e058c3d4e5f6"
+
+
+def test_waiting_confirmations_go_back_to_new(tmp_path):
+    """Only pending "applied" updates whose card isn't at Applied or later
+    leave Done; everything else stays where it is."""
+    db = tmp_path / "local.db"
+    con = sqlite3.connect(db)
+    con.executescript(
+        "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);"
+        f"INSERT INTO alembic_version VALUES ('{WAIT_PREV}');"
+        "CREATE TABLE pipeline_stages (id VARCHAR(32) PRIMARY KEY, user_id"
+        " VARCHAR(32), name VARCHAR(50), sort_order INTEGER);"
+        "INSERT INTO pipeline_stages VALUES ('s1', 'u', 'Interested', 1),"
+        " ('s3', 'u', 'Applied', 3), ('s5', 'u', 'Interview', 5);"
+        "CREATE TABLE saved_jobs (id VARCHAR(32) PRIMARY KEY,"
+        " pipeline_stage_id VARCHAR(32));"
+        "INSERT INTO saved_jobs VALUES ('j_int', 's1'), ('j_app', 's3'),"
+        " ('j_iv', 's5'), ('j_none', NULL);"
+        "CREATE TABLE detected_events (id VARCHAR(32) PRIMARY KEY, user_id"
+        " VARCHAR(32), saved_job_id VARCHAR(32), status VARCHAR(20), event_type"
+        " VARCHAR(20), target_stage VARCHAR(50), cleared_at DATETIME);"
+        "INSERT INTO detected_events VALUES"
+        " ('back1', 'u', 'j_int', 'pending', 'applied', 'Applied', '2026-12-07'),"
+        " ('back2', 'u', 'j_none', 'pending', 'applied', 'Applied', '2026-12-07'),"
+        " ('there', 'u', 'j_app', 'pending', 'applied', 'Applied', '2026-12-07'),"
+        " ('past', 'u', 'j_iv', 'pending', 'applied', 'Applied', '2026-12-07'),"
+        " ('done', 'u', 'j_int', 'applied', 'applied', 'Applied', '2026-12-07'),"
+        " ('rej', 'u', 'j_int', 'pending', 'rejected', 'Rejected', '2026-12-07'),"
+        " ('nojob', 'u', NULL, 'pending', 'applied', 'Applied', '2026-12-07');"
+    )
+    con.commit()
+    con.close()
+    _ok(_alembic(db, "upgrade", WAIT_HEAD))
+    con = sqlite3.connect(db)
+    new = {
+        r[0]
+        for r in con.execute("SELECT id FROM detected_events WHERE cleared_at IS NULL")
+    }
+    assert new == {"back1", "back2"}
+    con.close()
+    _ok(_alembic(db, "downgrade", WAIT_PREV))

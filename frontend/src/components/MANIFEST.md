@@ -82,6 +82,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 |---|---|
 | `Navbar.tsx`, `Sidebar.tsx` | ⚠️ Legacy shell — the live app frame is `routes/DashboardLayout.tsx`; these are pending consolidation |
 | `OfflineBanner.tsx` | Offline indicator when the browser goes offline |
+| `AppUpdateBar.tsx` | Spec 058: the build writes `/version.json`; an open tab checks it every 5 minutes and on focus, shows "The app was updated. Refresh", and reloads on the next page change unless you are typing |
 | `UpdateBanner.tsx` | Spec 034: on every app page, "Job Catcher on your computer is out of date (0.42.0 → 0.45.0)" with How to update and Hide for a day (localStorage, per release); hidden on /job-catcher |
 | `nav.ts` | The page list: the desktop sidebar (`SIDEBAR`), Me's parts (`ME_PAGES`, each with `up` = where Back goes), the phone's tabs (`TABS`: Today · Find · Inbox · Me; Ask sits between), admin-only filtering, `pageFor(path)`, `areaFor`, `isTopLevel`, `subPageTitle(path)`, `upFor(path)`, `signOut` |
 | `PhoneNav.tsx` | The phone frame (under 768px): `TopBar` (page title, back arrow on inner pages and Me's parts, a slot for the page's buttons via `TopBarActions`), `TabBar` (spec 049 F: Today · Find · Ask · Inbox · Me, 44px+ targets; badges: new finds on Find, email updates on Inbox, waiting OKs on Ask, the owner's new bugs on Me), `CountBadge`; `TopBar extra` holds the owner's Add a bug or idea |

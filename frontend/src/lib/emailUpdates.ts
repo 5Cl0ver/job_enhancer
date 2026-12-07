@@ -410,6 +410,26 @@ export function rowStatus(ev: DetectedEvent): string {
   }
 }
 
+/** What happened to an update under Done (never "Waiting…"). */
+export function doneStatus(ev: DetectedEvent): string {
+  switch (ev.status) {
+    case "applied":
+      return ev.target_stage ? `Moved to ${ev.target_stage}` : "You put it on a job";
+    case "auto_applied":
+      return ev.target_stage ? `Moved to ${ev.target_stage} by the app` : "Moved by the app";
+    case "dismissed":
+      return "You set it aside";
+    case "noted":
+      return ev.seen_at ? "Seen on its job" : "Put away by the update";
+    case "contact":
+    case "hidden":
+    case "skipped":
+      return "Put away by the app";
+    default:
+      return "You cleared it";
+  }
+}
+
 /** "6 updates". */
 export const updatesText = (n: number) => count(n, "update");
 
