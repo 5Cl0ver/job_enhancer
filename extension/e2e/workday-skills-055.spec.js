@@ -134,7 +134,12 @@ test("Workday résumé: the same file already listed (a draft: same name, same s
 
 test("Workday résumé: the same name with another size (another job's tailored résumé) is never sent over, never called attached: the user is asked to check it", async () => {
   // Tailored résumés share a name ("<Name> - Résumé.pdf"): job A's sits in the draft.
+  const usual = api.state.resume;
   api.state.resume = { filename: "Wren Calloway - Résumé.pdf", bytes: Buffer.from("%PDF-1.4\n% invented résumé for job B\n") };
+  api.state.bundleVersion++;
+  // The résumé file Job Catcher holds is fetched again (another file now).
+  const forget = () => ext.worker.evaluate(() => chrome.storage.local.remove("je_resume_bytes"));
+  await forget();
   const page = await ext.context.newPage();
   await page.goto(lab.url(`/lab/workday-skills-055.html?draftResume=${encodeURIComponent("Wren Calloway - Résumé.pdf")}&draftSize=23.34%20KB`));
   const res = await ext.autofill(page);
@@ -148,6 +153,9 @@ test("Workday résumé: the same name with another size (another job's tailored 
   expect(check?.note).toContain("A file named Wren Calloway - Résumé.pdf is already there");
   expect(check?.note).toContain("Delete it and press Fill");
   await page.close();
+  api.state.resume = usual;
+  api.state.bundleVersion++;
+  await forget();
 });
 
 /** Open a saved page at its real address with the live Workday behavior on it. */

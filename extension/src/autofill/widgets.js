@@ -1388,12 +1388,17 @@ export function listedFileSizes(field, name) {
   const want = fileName(name);
   if (!list || !want) return [];
   const items = uploadedItems(list);
-  const entries = items.length ? items.filter((it) => !items.some((o) => o !== it && it.contains(o))) : [list];
+  const entries = items.length ? items.filter((it) => !items.some((o) => o !== it && o.contains(it))) : [list];
   const out = [];
   for (const item of entries) {
     if (![item, ...item.querySelectorAll("*")].some((el) => fileName(el.textContent) === want)) continue;
     const sizes = [];
-    for (const m of String(item.textContent || "").matchAll(SIZE)) {
+    // Each part's own words, apart ("…pdf" "23.34 KB" "Successfully Uploaded!").
+    const words = [item, ...item.querySelectorAll("*")]
+      .filter((el) => !el.children?.length)
+      .map((el) => el.textContent || "")
+      .join(" ");
+    for (const m of words.matchAll(SIZE)) {
       const n = Number.parseFloat(m[1].replace(",", "."));
       const p = UNIT[m[2].toLowerCase()];
       if (Number.isFinite(n) && p !== undefined) sizes.push(n * 1000 ** p, n * 1024 ** p);

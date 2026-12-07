@@ -106,7 +106,12 @@ describe("the résumé on Workday (bug 1)", () => {
       const page = likeWorkday(doc);
       doc
         .querySelector("[data-automation-id=attachments-FileUpload]")
-        .insertAdjacentHTML("afterbegin", `<div data-automation-id="file-upload-item"><div>Sam_Rivera_Northwind.pdf</div><div>${size}</div></div>`);
+        .insertAdjacentHTML(
+          "afterbegin",
+          // Workday's own item: the name, the size, "Successfully Uploaded!" and Delete, each marked.
+          `<div data-automation-id="file-upload-item"><div><div data-automation-id="file-upload-item-name">Sam_Rivera_Northwind.pdf</div><div>${size}</div>` +
+            `<div data-automation-id="file-upload-successful">Successfully Uploaded!</div></div><button data-automation-id="delete-file">x</button></div>`,
+        );
       const s = session(doc);
       const copy = { values: {}, answers: [], resumeFile: resumeFile() };
       expect(await s.uploadResume(copy)).toBe(false);
