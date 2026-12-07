@@ -105,8 +105,8 @@ Save jobs from any site to your Job Enhancer tracker, and fill job applications 
 > - Everything lives in the side panel. The only button on a page is Save, on Indeed, LinkedIn and
 >   ZipRecruiter job pages.
 >
-> You need a free Job Enhancer account. Job Catcher sends your data only to your own account; it is
-> never sold or used for ads. Privacy: https://job-enhancer-xxj1.vercel.app/privacy/job-catcher
+> You need a free Job Enhancer account. Job Catcher sends your data to your own account (and to an AI
+> service only if you turn one on or connect it); it is never sold or used for ads. Privacy: https://job-enhancer-xxj1.vercel.app/privacy/job-catcher
 
 ## Single purpose
 
@@ -162,12 +162,23 @@ Tick what Job Catcher collects (all sent only to the user's own account, over ht
   the answers they choose to remember.
 - **Authentication information**: the Job Enhancer sign-in pass (not site passwords; Job Catcher never
   reads, stores or sends passwords typed on other sites).
-- **Website content**: job postings the user saves; the questions on application forms; pictures of
-  the tab during an Apply for me run; page layouts when the user presses "Save this page for testing".
-- **User activity**: which jobs the user applied to (after they press Submit themselves).
+- **Website content**: job postings the user saves; the full text of any open tab that looks like a
+  job posting while a Scout (Google Jobs / Local companies) run the user started is going; the job
+  listings their job bots find; page layouts when the user presses "Save this page for testing";
+  during an Apply for me / Apply with Claude run: the tab's full address (with query), title, each
+  box's question, current value and choices (including what the user typed), attached file names,
+  new-tab addresses, each step's outcome, and photos of the tab.
+- **User activity**: which jobs the user applied to (after they press Submit themselves), and the
+  automatic failure notes (kind, the page's site and path, version).
 
 Not collected: health, financial and payment information, personal communications, location (beyond
 the address the user typed into their own profile), web history.
+
+**Third parties.** Besides the hosting providers (Supabase, Render, Vercel), data goes to an AI
+service only when the user turns AI on or connects their own AI (for example Claude through the Job
+Enhancer connector). Then the job, résumé and questions, and for Apply with Claude everything an apply
+run sends (photos included), are passed to that AI so it can do the task the user asked for. This
+is a transfer the user starts, needed for the single purpose, and is stated on the privacy page.
 
 Certify all three: not sold to third parties; not used or transferred for purposes unrelated to the
 single purpose; not used to determine creditworthiness or for lending.

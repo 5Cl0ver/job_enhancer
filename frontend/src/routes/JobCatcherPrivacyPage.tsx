@@ -36,10 +36,16 @@ export default function JobCatcherPrivacyPage() {
         <div role="note" className="rounded-lg border bg-muted/40 p-4 text-sm">
           <p className="font-medium">The short version</p>
           <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
-            <li>Your data goes only to your own Job Enhancer account.</li>
+            <li>
+              Your data goes to your own Job Enhancer account, and to an AI service only if you connect or turn one
+              on yourself.
+            </li>
             <li>It is never sold, never used for ads, and never shared to track you.</li>
             <li>Job Catcher never reads, sends or keeps the passwords you type on other sites.</li>
-            <li>It doesn't record your browsing. It reads a page only to save a job, fill a form, or run something you started.</li>
+            <li>
+              It doesn't record your browsing. It reads a page to save a job, fill a form, or for a run you started.
+              While a Scout search you started is going, any open tab that looks like a job posting is sent whole.
+            </li>
           </ul>
         </div>
 
@@ -65,9 +71,9 @@ export default function JobCatcherPrivacyPage() {
               offer to remember an answer for next time. Password boxes and one-time codes are always skipped.
             </li>
             <li>
-              <span className="font-medium text-foreground">Things you start</span>: a job bot reads the job board
-              searches you set up; Scout reads company career pages during a run you started; Apply for me takes
-              photos of the application tab while it works so you can follow along.
+              <span className="font-medium text-foreground">Things you start</span>: a job bot opens and reads the
+              job board searches you set up; during a Scout (Find) run, every open tab is checked for a job posting;
+              Apply for me and Apply with Claude read the application tab and take photos of it while they work.
             </li>
           </ul>
         </Section>
@@ -75,11 +81,28 @@ export default function JobCatcherPrivacyPage() {
         <Section title="What it sends, and where">
           <p>Everything goes over an encrypted (https) connection to your Job Enhancer account:</p>
           <ul className="list-disc space-y-1.5 pl-5">
-            <li>Jobs you save, and which ones you applied to.</li>
+            <li>Jobs you save, and which ones you applied to (the job's details when you submit an application).</li>
             <li>Answers you chose to remember, with the question's words and the site's name.</li>
+            <li>Cover letters you write in the panel, and text you bring back from your own AI.</li>
+            <li>A job's company apply-page link, when you say Yes to keeping it.</li>
             <li>
-              When you press Report a problem: what you wrote, the page's address (without anything after a "?")
-              and Job Catcher's version.
+              <span className="font-medium text-foreground">Scout (Find) runs</span>: while a Google Jobs or Local
+              companies run you started is going, the full text of any page that looks like a job posting, in any
+              open tab.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Job bots</span>: the job listings they find in the
+              searches you set up.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Apply for me and Apply with Claude</span>, during a run
+              you started: the tab's full address (including anything after a "?"), the page's title, each box's
+              question with its current value and choices (including what you typed), the names of attached files,
+              the addresses of new tabs the application opens, what happened at each step, and photos of the tab.
+            </li>
+            <li>
+              When you press Report a problem: what you wrote, the page's address (without anything after a "?"),
+              Job Catcher's version and the browser's name.
             </li>
             <li>
               When you press "Save this page for testing": the page's layout, with your own details replaced by
@@ -90,7 +113,6 @@ export default function JobCatcherPrivacyPage() {
               When saving, filling or attaching a résumé fails: a short note with the kind of failure, the page's
               site and path, and the version. Never what's in the page's boxes or your details.
             </li>
-            <li>Photos of the application tab during an Apply for me run you started.</li>
             <li>
               Its version, the browser's name (like "Chrome (Windows)") and a random id for this copy, so the app
               can tell you when it's out of date.
@@ -101,8 +123,10 @@ export default function JobCatcherPrivacyPage() {
             and keeps a copy in Chrome on this computer. Signing out or removing Job Catcher deletes that copy.
           </p>
           <p>
-            AI is off unless you turn it on. If you do, the question or job text that needs writing goes to the AI
-            service you picked in the app.
+            AI is off unless you turn it on. If you do, the job, your résumé and the questions that need writing go
+            to the AI service you picked in the app. If you connect Claude (or another AI) to Job Enhancer and use
+            Apply with Claude, everything an apply run sends, photos included, is passed to that AI so it can
+            work on the application.
           </p>
         </Section>
 
@@ -117,9 +141,10 @@ export default function JobCatcherPrivacyPage() {
 
         <Section title="Who else sees it">
           <p>
-            No one buys or receives your data. Job Enhancer runs on hosting services that store it for us and can't
-            use it for anything else: Supabase (database, files and sign-in), Render (the server) and Vercel (the
-            website). There are no ads, trackers or analytics in Job Catcher.
+            No one buys your data. Job Enhancer runs on hosting services that store it for us and can't use it for
+            anything else: Supabase (database, files and sign-in), Render (the server) and Vercel (the website).
+            The only other place it goes is an AI service you chose to turn on or connect yourself (see above),
+            under that service's own terms. There are no ads, trackers or analytics in Job Catcher.
           </p>
           <p>
             Job Enhancer's use of information received from Chrome follows the Chrome Web Store User Data Policy,
