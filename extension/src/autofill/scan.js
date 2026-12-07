@@ -360,6 +360,32 @@ function choiceBox(el) {
   return named ? box : null;
 }
 
+// A help line's class or id ("help-text", "field-hint", "description", "instructions").
+const HELP_NAME = /help|hint|descri|instruction|note|assist/i;
+const TYPED_CONTROL = 'input:not([type=hidden]):not([type=radio]):not([type=checkbox]), select, textarea, [role=combobox]';
+
+/**
+ * The instructions tied to a box (spec 057 review: "If you are on OPT or will
+ * need H-1B sponsorship, select No."): what aria-describedby names, else a
+ * help line in the part of the page that holds this box (or this list) alone.
+ */
+export function helpText(el) {
+  const root = el.getRootNode?.() || el.ownerDocument;
+  const ids = el.getAttribute?.("aria-describedby");
+  const described = ids ? byIds(root, ids) : "";
+  if (described) return described.slice(0, 500);
+  const name = el.getAttribute?.("name") || "";
+  let box = el.parentElement;
+  for (let depth = 0; box && depth < 4; depth++, box = box.parentElement) {
+    // Never past the box's own part of the page: another box or another list.
+    if ([...box.querySelectorAll(TYPED_CONTROL)].some((x) => x !== el)) break;
+    if ([...box.querySelectorAll('input[type="radio"], input[type="checkbox"]')].some((x) => x !== el && (x.getAttribute("name") || "") !== name)) break;
+    const lines = [...box.querySelectorAll("*")].filter((n) => HELP_NAME.test(`${n.getAttribute("class") || ""} ${n.id || ""}`) && !n.querySelector(CHOICE_INPUT) && !n.matches(CHOICE_INPUT)).map((n) => textOf(n)).filter(Boolean);
+    if (lines.length) return clean(lines.join(" ")).slice(0, 500);
+  }
+  return "";
+}
+
 /** Does the page say the box must be answered (required, aria-required, a "*" by its label)? */
 export function isRequired(el) {
   if (el.required || el.getAttribute?.("aria-required") === "true") return true;
@@ -634,6 +660,7 @@ export function collectFields(root, opts = {}) {
     inputMode: el.getAttribute?.("inputmode") || "",
     section: sectionHeading(el),
     group: groupTitle(el),
+    help: helpText(el),
     required: isRequired(el),
   });
 

@@ -61,7 +61,9 @@ export const LIBRARY = [
     flip: [/\b(under|younger than|less than|below) (the age of )?(18|eighteen)\b/i, /\bnot (yet )?(18|eighteen)\b/i, /\b(are|is) (you |the applicant )?a minor\b/i],
     // Never 21+, an age range, "18 or younger", alcohol or tobacco, or a
     // question only for minors ("If you are under 18, do you have a work permit?").
-    unless: /\b(21|twenty[\s-]?one|65|sixty[\s-]?five)\b|\bor younger\b|\band under\b|\balcohol|\bliquor|\btobacco|\bbartend|\bgambl|\bwork permit\b|\bif you are\b|\bif under\b/i,
+    // (Any other age in the question — "or over the age of 70", "between 18
+    // and 25" — makes it a range: the user's.)
+    unless: /\b(?!18\b)(1[0-79]|[2-9]\d)\b(?!\s*(%|lbs?|pounds|kg|miles|hours|days|months|years? (of|in) (experience|work)))|\btwenty|\bsixty|\bseventy|\bor younger\b|\band (do|are|have|can|will|willing)\b|\band under\b|\balcohol|\bliquor|\btobacco|\bbartend|\bgambl|\bwork permit\b|\bif you are\b|\bif under\b/i,
   },
   // 21 or older never follows from 18 or older.
   { id: "over_21", user: true, stop: true, ask: [/\b(21|twenty[\s-]?one)\s*(years)?\s*(of age|old)?\s*(or|and)\s*(older|over|above)|at least (21|twenty[\s-]?one)\b|over (the age of )?(21|twenty[\s-]?one)\b|age of (21|twenty[\s-]?one)\b/i] },
@@ -116,7 +118,7 @@ export const LIBRARY = [
     // ("ever held", "renounced", "intend to become", "by your start date"),
     // "only (no other citizenship)", or a conviction asked in the same breath.
     unless:
-      /\b(permanent resident|green card|refugee|asylee|national\b|dual|other|another|additional|besides|apart from|in addition|which country|what country|country of|status|(a|any) country|sanction\w*|embargo\w*|renounc\w*|lost|los[et]|give up|given up|gave up|ever|held|applied|apply|birth|born|native|naturali[sz]\w*|intend\w*|plan\w*|become|will you be|by your|only|no other|convict\w*|felon\w*|crimes?|criminal|arrest\w*|veteran)\b/i,
+      /\b(permanent resident|green card|refugee|asylee|national\b|dual|other|another|additional|besides|apart from|in addition|which country|what country|country of|status|(a|any) country|sanction\w*|embargo\w*|renounc\w*|lost|los[et]|give up|given up|gave up|ever|held|applied|apply|birth|born|native|naturali[sz]\w*|intend\w*|plan\w*|become|will you be|by your|only|no other|proof|provide|document\w*|revok\w*|convict\w*|felon\w*|crimes?|criminal|arrest\w*|veteran)\b/i,
   },
   {
     id: "based_in_country",

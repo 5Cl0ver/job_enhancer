@@ -250,11 +250,23 @@ export function gate(field, copy, d) {
   if (LEGAL_KEYS.has(d.key)) {
     if (otherCountry(field.question, (values.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
     if (!countrySure(field, values, d)) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    // The page's own rule for this answer ("If you are on OPT or will need
+    // H-1B sponsorship in the future, select No.", in the question, a note,
+    // brackets or the box's help line): for someone who needs sponsorship,
+    // No; for someone who doesn't, the profile's answer; not known: the user's.
+    let legal = profileLegal(values, d);
+    if (AUTH_KEYS.has(d.key) && noIfSponsorship(field)) {
+      const needs = yesNo((values.requires_sponsorship || [])[0]);
+      if (needs === "yes") {
+        d = { ...d, values: ["No"] };
+        legal = { ...values, [d.key]: ["No"] };
+      } else if (needs !== "no") return { skip: "unknown", key: d.key, note: RULE_NOTE };
+    }
     if (CHOICE_KINDS.has(field.kind)) {
       const options = field.options || [];
       // A list drawn only when opened: picked by meaning once it shows.
-      if (!options.length) return field.kind === "combobox" ? { ...d, pick: (opts) => legalPick(d.key, profileLegal(values, d), opts) } : d;
-      const i = legalPick(d.key, profileLegal(values, d), options);
+      if (!options.length) return field.kind === "combobox" ? { ...d, pick: (opts) => legalPick(d.key, legal, opts) } : d;
+      const i = legalPick(d.key, legal, options);
       if (i < 0) return { skip: "unknown", key: d.key, note: NOT_YES_NO, ...offer };
       return { ...d, values: [options[i].label] };
     }
@@ -265,6 +277,17 @@ export function gate(field, copy, d) {
     return mine.length ? { values: mine, source: "profile", key: d.key } : { skip: "no_data", key: d.key };
   }
   return d;
+}
+
+const AUTH_KEYS = new Set(["authorized_to_work", "work_unrestricted"]);
+const RULE_NOTE = "The page says to answer No if you need sponsorship; your profile doesn't say whether you do.";
+// "Select No if you will need sponsorship", "If you are on OPT … answer No".
+const NO_IF_SPONSOR =
+  /\b(answer|select|choose|respond|mark|pick|check|click|say)\s+["“'‘]?no\b["”'’]?[^.?!]{0,80}\bif\b[^.?!]{0,120}\b(sponsor\w*|h-?1b|visas?|OPT|CPT|EAD|work permit)\b|\bif\b[^.?!]{0,140}\b(sponsor\w*|h-?1b|visas?|OPT|CPT|EAD)\b[^.?!]{0,80}\b(answer|select|choose|respond|mark|pick|check|click|say)\s+["“'‘]?no\b/i;
+
+/** Does the box's own text (its note, brackets, help line too) tell those needing sponsorship to answer No? */
+export function noIfSponsorship(field) {
+  return NO_IF_SPONSOR.test([field?.question, field?.hints?.help].filter(Boolean).join(" "));
 }
 
 /**

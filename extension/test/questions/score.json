@@ -1,5 +1,5 @@
 {
- "questions": 390,
+ "questions": 490,
  "answerable": 175,
  "right": 175,
  "left": 0,
@@ -7,7 +7,7 @@
  "wrong_answers": 0,
  "filled_left_boxes": 0,
  "leave": 40,
- "skipped": 175,
+ "skipped": 275,
  "unjudged": 0,
  "pct_right": 100,
  "pct_wrong": 0,
@@ -322,32 +322,32 @@
  },
  "tricks": {
   "A": {
-   "questions": 174,
+   "questions": 270,
    "answerable": 9,
    "right": 9,
    "left": 0,
-   "either": 72,
-   "leave": 93,
+   "either": 138,
+   "leave": 123,
    "missing": 0,
    "wrong": 0
   },
   "B": {
-   "questions": 110,
+   "questions": 171,
    "answerable": 1,
    "right": 1,
    "left": 0,
-   "either": 24,
-   "leave": 85,
+   "either": 65,
+   "leave": 105,
    "missing": 0,
    "wrong": 0
   },
   "C": {
-   "questions": 48,
+   "questions": 65,
    "answerable": 0,
    "right": 0,
    "left": 0,
    "either": 2,
-   "leave": 46,
+   "leave": 63,
    "missing": 0,
    "wrong": 0
   }

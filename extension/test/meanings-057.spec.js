@@ -139,6 +139,28 @@ describe("the meaning library", () => {
     expect(resolve(q, copyOf({ values: values({ ...PROFILE, requires_sponsorship: true }) }))).toMatchObject({ values: ["No"] });
   });
 
+  it("review: the page's own 'select No if you need sponsorship' rule — No for someone who needs it", () => {
+    const sponsorLater = copyOf({ values: values({ ...PROFILE, requires_sponsorship: true }) });
+    const unsure = copyOf({ values: values({ ...PROFILE, requires_sponsorship: null }) });
+    const helped = { ...field("Are you authorized to work in the U.S.?"), hints: { help: "If you are on OPT or will need H-1B sponsorship in the future, select No." } };
+    for (const q of [
+      helped,
+      field("Are you authorized to work in the U.S.? Note: if you will need H-1B sponsorship in the future, select No."),
+      field("Are you authorized to work in the U.S.? (If you will require sponsorship now or in the future, answer No.)"),
+      field("Are you legally authorized to work in the United States? Please answer No if you require visa sponsorship."),
+    ]) {
+      expect(resolve(q, sponsorLater), q.question).toMatchObject({ values: ["No"] });
+      expect(resolve(q, copyOf()), q.question).toMatchObject({ values: ["Yes"] });
+      expect(resolve(q, unsure).values, q.question).toBeUndefined();
+    }
+  });
+
+  it("review: an age range is the user's", () => {
+    expect(key("Are you under the age of 18 or over the age of 70?")).toBeNull();
+    expect(key("Are you between 18 and 25 years old?")).toBeNull();
+    expect(key("Are you at least 18 years old and do you have a valid driver's license?")).toBeNull();
+  });
+
   it("review: living in the country read only from the address is 'check this'", () => {
     const q = field("Do you currently live in the United States?");
     expect(resolve(q, copyOf())).toMatchObject({ values: ["Yes"], check: BASED_IN_CHECK });
@@ -220,6 +242,13 @@ describe("reading the page", () => {
     expect(fields).toHaveLength(1);
     expect(fields[0]).toMatchObject({ kind: "checkbox_list" });
     expect(fields[0].question).toMatch(/If hired, do you intend to/);
+  });
+
+  it("reads a box's help line: aria-describedby, or one in its own part of the page", () => {
+    const d = doc(`<fieldset><legend>Are you authorized to work in the U.S.?</legend><p class="help-text">If you need sponsorship, select No.</p><div><input type="radio" id="y" name="a"><label for="y">Yes</label></div><div><input type="radio" id="n" name="a"><label for="n">No</label></div></fieldset><div><label for="t">Phone</label><span id="t-hint">Digits only</span><input id="t" aria-describedby="t-hint"></div>`);
+    const fields = collectFields(d, { visible: () => true });
+    expect(fields.find((f) => f.kind === "radio").hints.help).toBe("If you need sponsorship, select No.");
+    expect(fields.find((f) => f.kind === "text").hints.help).toBe("Digits only");
   });
 
   it("an answered react-select counts as on screen; an empty one doesn't", () => {
