@@ -122,7 +122,8 @@ export async function fillOf(field, copy) {
   } catch (e) {
     return { got: null, why: `error: ${e.message}` };
   }
-  if (d.skip) return { got: null, why: d.skip };
+  // (An answer offered, never filled: "Use saved answer", spec 020.)
+  if (d.skip) return { got: null, why: d.skip, ...(d.offer ? { offer: String(d.offer) } : {}) };
   const values = (d.values || []).filter((v) => v != null && String(v).trim() !== "");
   if (!values.length) return { got: null, why: "no_data" };
   const source = `${d.source}${d.key ? `:${d.key}` : ""}`;

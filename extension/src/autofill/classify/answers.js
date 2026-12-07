@@ -59,6 +59,26 @@ function jaccard(aWords, bWords) {
   return shared / new Set([...a, ...b]).size;
 }
 
+// Words that change how a question is put, not what it's about ("willing"
+// ↔ "able", "currently" ↔ "presently").
+const MANNER = new Set(["willing", "able", "open", "comfortable", "available", "prepared", "ready", "happy", "okay", "currently", "presently", "now", "still", "hold", "have", "possess", "any", "the", "your", "you", "are", "can", "could", "would", "will", "please", "position", "role", "job"]);
+
+/**
+ * Two questions that are one word apart, and that word is what they're about
+ * ("experience with Kubernetes" ↔ "with Terraform", "night shifts" ↔
+ * "weekend shifts", spec 057 J3): different questions, never one's answer
+ * offered for the other.
+ */
+export function subjectSwap(aWords, bWords) {
+  // "working" is "work", "shifts" is "shift".
+  const stem = (t) => (t.length > 4 ? t.replace(/(ing|ed|es|s)$/, "") : t);
+  const a = new Set(aWords.filter((t) => t.length > 2).map(stem));
+  const b = new Set(bWords.filter((t) => t.length > 2).map(stem));
+  const onlyA = [...a].filter((t) => !b.has(t) && !MANNER.has(t));
+  const onlyB = [...b].filter((t) => !a.has(t) && !MANNER.has(t));
+  return onlyA.length >= 1 && onlyB.length >= 1 && onlyA.length <= 2 && onlyB.length <= 2;
+}
+
 /**
  * A remembered answer for a question: the exact key wins; otherwise a close
  * rewording (word overlap ≥ 0.72) that doesn't disagree on a pivot token.
@@ -87,7 +107,8 @@ export function matchAnswer(questionKey, answers) {
 
 /**
  * The closest remembered answer to a question by wording (spec 020), with
- * how close it is (0–1). No pivot conflicts; `answers` are plain-question ones.
+ * how close it is (0–1). No pivot conflicts, no other subject (spec 057 J3);
+ * `answers` are plain-question ones.
  * @returns {{answer: object, score: number} | null}
  */
 export function closestAnswer(questionKey, answers) {
@@ -98,7 +119,7 @@ export function closestAnswer(questionKey, answers) {
   let bestScore = 0;
   for (const a of answers) {
     const aWords = (a.question_key || "").split(" ").filter(Boolean);
-    if (pivotConflict(qWords, aWords)) continue;
+    if (pivotConflict(qWords, aWords) || subjectSwap(qWords, aWords)) continue;
     const score = jaccard(qWords, aWords);
     if (score > bestScore) {
       bestScore = score;

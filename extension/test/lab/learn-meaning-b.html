@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 057 J3: site B asks site A's questions
+     in other words, and one that only looks alike (another weight: never).
+     Its "Daytime contact number" is a box site A's phone box isn't. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Screening - Quillmont</title></head>
+  <body>
+    <h1>Screening</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <!-- The site's own copy of an old address: one to check. -->
+      <p><label for="email">Email</label><input id="email" type="email" value="wren.old@example.com"></p>
+      <fieldset id="lift"><legend>Can you lift up to 50 pounds on a regular basis?</legend>
+        <label><input type="radio" name="lift" value="Yes">Yes</label>
+        <label><input type="radio" name="lift" value="No">No</label>
+      </fieldset>
+      <fieldset id="lift75"><legend>Can you lift up to 75 pounds?</legend>
+        <label><input type="radio" name="lift75" value="Yes">Yes</label>
+        <label><input type="radio" name="lift75" value="No">No</label>
+      </fieldset>
+      <p><label for="travel">This role requires travel of about 25%. Are you able to travel?</label>
+        <select id="travel"><option value="">Select…</option><option>Yes, I can travel</option><option>No, I cannot travel</option></select></p>
+      <fieldset id="ada"><legend>Can you perform the essential functions of this role with or without accommodation?</legend>
+        <label><input type="radio" name="ada" value="Yes">Yes</label>
+        <label><input type="radio" name="ada" value="No">No</label>
+      </fieldset>
+      <p><label for="reach">Daytime contact number</label><input id="reach"></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

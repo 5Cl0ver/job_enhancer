@@ -1,0 +1,25 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 057 J3: site A. The user answers the
+     questions by hand and presses Next; site B (learn-meaning-b.html) asks
+     the same things in other words. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Application questions - Brightfold</title></head>
+  <body>
+    <h1>Application questions</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <fieldset id="lift"><legend>4) Are you comfortable lifting 50 lbs?</legend>
+        <label><input type="radio" name="lift" value="Yes">Yes</label>
+        <label><input type="radio" name="lift" value="No">No</label>
+      </fieldset>
+      <p><label for="travel">Are you willing to travel up to 25% of the time?</label>
+        <select id="travel"><option value="">Select…</option><option>Yes</option><option>No</option></select></p>
+      <fieldset id="ada"><legend>Are you able to perform the essential functions of this job, with or without reasonable accommodation?</legend>
+        <label><input type="radio" name="ada" value="Yes">Yes</label>
+        <label><input type="radio" name="ada" value="No">No</label>
+      </fieldset>
+      <p><label for="reach">Best number to reach you during the day</label><input id="reach"></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

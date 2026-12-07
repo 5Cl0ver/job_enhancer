@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasPrivate, itemHtml, privateBank, privateDocFor, publicBank, publicDocFor } from "./banks.js";
 import { MEANINGS, TRICK_PROFILES } from "./meanings.js";
+import { scoreLearning, summarizeLearning } from "./learning.js";
 import { judge, judgeExpect, polarity, report, sameAnswer, scoreBank, scoreTricks, summarize, summarizeTricks } from "./score-lib.js";
 
 const baseline = JSON.parse(readFileSync(new URL("./baseline.json", import.meta.url), "utf8"));
@@ -46,6 +47,17 @@ describe("question bank (spec 057)", () => {
       if (baseline.tricks?.[name]) expect(s.right).toBeGreaterThanOrEqual(baseline.tricks[name].right);
     }, 120_000);
   }
+
+  // Learning (spec 057 J3): answered by hand on site A, asked in other words
+  // on site B; look-alikes (another number, turned around, another subject,
+  // a legal fact) left alone, never even offered.
+  it("learning: what's answered on one site fills its rewordings on another, nothing wrong, never below the baseline", async () => {
+    const { results } = await scoreLearning();
+    const s = summarizeLearning(results);
+    const bad = results.filter((r) => r.verdict === "wrong" || r.verdict === "missing").map((r) => `${r.id} [${r.verdict}] ${JSON.stringify(r.question)} → ${JSON.stringify(r.got ?? r.offer)} (wants ${r.wants.join(" / ")})`);
+    expect(s.wrong + s.missing, bad.join("\n")).toBe(0);
+    if (baseline.learning) expect(s.filled_right).toBeGreaterThanOrEqual(baseline.learning.filled_right);
+  }, 60_000);
 
   it("judges a trick by its accepted answers", () => {
     expect(judgeExpect(["leave"], null)).toBe("right");

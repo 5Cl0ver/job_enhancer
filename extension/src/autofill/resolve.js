@@ -10,6 +10,7 @@ import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
 import { heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
+import { meaningKeyFor } from "./classify/learnMeaning.js";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -194,6 +195,10 @@ export function learnKeyFor(field, site) {
   // one key for its meaning, on every site (spec 044).
   const kind = questionKind(field.question, field.kind);
   if (kind) return { scope: "all", key: `@${kind}`, kind };
+  // A question the meaning library reads (spec 057 J3): one key for what it
+  // asks, however a site words it ("lifting 50 lbs" = "lift 50 pounds").
+  const meaning = meaningKeyFor(field.question, field.kind);
+  if (meaning) return { scope: "all", key: meaning, meaning: true };
   if (!field.key || field.key.length < 3) return null;
   return { scope: "all", key: answerKey("all", site, field.key) };
 }
@@ -225,6 +230,10 @@ export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
     const byKey = find(`@${profileKey || kind}`);
     if (byKey) return { ...byKey, tier: "key" };
   }
+  // The same question by meaning, answered on any site (spec 057 J3).
+  const meaning = profileKey || kind ? null : meaningKeyFor(field.question, field.kind);
+  const byMeaning = meaning ? find(meaning) : null;
+  if (byMeaning) return { ...byMeaning, tier: "key" };
   const plain = answers.filter((a) => !String(a.question_key).includes("|") && !String(a.question_key).startsWith("@"));
   const exact = field.key ? plain.find((a) => a.question_key === field.key) : null;
   if (exact) return { ...exact, tier: "exact" };

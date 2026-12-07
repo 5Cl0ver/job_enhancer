@@ -15,7 +15,7 @@ import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
 import { removeUi } from "./ui/onpage.js";
 import { hasValue, readField, shownValue, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
-import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
+import { LEGAL_QUESTION, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { withoutSecrets } from "./autofill/classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
@@ -685,7 +685,7 @@ function notice() {
   // Only on an application the user is filling with Job Catcher — never a
   // checkout or any other form that merely looks similar.
   if (!usedHere || !presenceNow().app) return;
-  const answers = session.typedAnswers();
+  const answers = session.typedAnswers(lastCopy?.values || null);
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
@@ -949,6 +949,82 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
   return { ok: !!res.ok, reason: res.reason, actual: res.ok ? String(res.actual ?? "") : "" };
 }
 
+// ---- The box the user is in (spec 057 J3) -------------------------------------
+// Clicking or tabbing into a box on an application tells the side panel what
+// Job Catcher would answer there ("This box: … → I'd answer …"). Nothing is
+// drawn on the page: the panel shows it, and only a press there fills or
+// remembers. Never a password's or a code's value.
+let focusTimer = 0;
+let focusedId = "";
+function watchFocus() {
+  document.addEventListener(
+    "focusin",
+    (e) => {
+      const path = e.composedPath?.() || [];
+      if (path.some((n) => /^JEC-UI-/i.test(n?.tagName || ""))) return; // our own on-page UI
+      const control = path.find((n) => n?.matches?.(CONTROLS));
+      if (!control) return;
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => reportFocus(control).catch(() => {}), 120);
+    },
+    true,
+  );
+}
+
+async function reportFocus(control) {
+  if (!isCurrent() || runtimeGone() || picker.on || writingNow()) return;
+  // Only on an application (or a page the user is filling with Job Catcher).
+  if (!usedHere && !presenceNow().app) return;
+  const { field, fields } = fieldFor(control);
+  if (field.id === focusedId) return; // still the same box
+  focusedId = field.id;
+  picked.set(field.id, field);
+  const type = (control.getAttribute?.("type") || "").toLowerCase();
+  const refused = type === "password" ? "password" : pointRefusal(field);
+  const site = siteKey(location.href);
+  let answer = "";
+  let source = "none";
+  let unsure = false;
+  if (!refused) {
+    const copy = (lastCopyAt === location.href && lastCopy) || (await loadCopy());
+    if (!copy.signedOut && !copy.unreachable) {
+      const t = matchTaught((copy.taught || []).filter((x) => x.site === site || x.site === location.hostname), fields).get(field.id);
+      if (t) {
+        answer = t.profile_key ? copy.values[t.profile_key]?.[0] : t.answer;
+        source = "taught";
+      } else {
+        const d = resolve(field, { ...copy, site });
+        const first = d.values?.[0];
+        if (!d.skip && first != null) [answer, source] = [typeof first === "object" ? first.name || "" : first, d.source];
+        else if (d.offer) [answer, source, unsure] = [d.offer, "learned", true];
+      }
+    }
+  }
+  const raw = refused ? "" : readField(field).trim();
+  const value = raw && hasValue(field) && !isPlaceholderOption(raw) ? raw.slice(0, 2000) : "";
+  // Remembered for every site only as a question of its own (never a profile
+  // box, a legal fact — the profile's — or a box inside a past job's block).
+  const inBlock = /\b(employ|experience|work history|education|reference)/i.test(field.hints?.section || "");
+  const learn = refused || inBlock || !hasOwnQuestion(control) || field.kind === "file" ? null : learnKeyFor(field, site);
+  const everywhere = learn && learn.scope === "all" && !learn.profileKey && !LEGAL_QUESTION.test(field.question || "") ? learn : null;
+  send({
+    type: "boxFocused",
+    site,
+    field: {
+      id: field.id,
+      label: (field.question || "").slice(0, 200),
+      kind: field.kind,
+      options: field.kind === "checkbox" ? ["Yes", "No"] : (field.options || []).map((o) => o.label).filter(Boolean).slice(0, 60),
+    },
+    refused: refused || "",
+    value,
+    answer: String(answer ?? "").slice(0, 2000),
+    source,
+    unsure,
+    learn: everywhere ? { scope: "all", key: everywhere.key, question_text: (field.question || "").slice(0, 500) } : null,
+  });
+}
+
 globalThis.__jecAutofill = {
   alive: () => isCurrent() && !runtimeGone(),
   report: () => (isCurrent() ? scanReportNow().report : null),
@@ -1012,6 +1088,7 @@ function start() {
     if (keepOn) check();
   });
   watchForAdvance();
+  watchFocus();
   check();
   // A frame holding a box the user taught here counts as a form, however small.
   send({ type: "taughtHere", site: siteKey(location.href), host: location.hostname }).then((r) => {

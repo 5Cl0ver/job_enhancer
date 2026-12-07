@@ -50,7 +50,7 @@ async function filledWithPanel() {
 test("the panel lists every field it filled and what's left for you", async () => {
   const { page, panel } = await filledWithPanel();
   await expect(panel.getByText(/filled/).first()).toBeVisible();
-  await expect(panel.getByText("Needs you")).toBeVisible();
+  await expect(panel.getByText("Need you")).toBeVisible();
   await expect(panel.getByRole("listitem").filter({ hasText: "How did you hear about this job?" })).toBeVisible();
   await expect(panel.getByRole("listitem").filter({ hasText: "Gender" })).toContainText("Only you answer this");
   await panel.getByRole("button", { name: /filled from your profile/ }).click();
@@ -69,7 +69,7 @@ test("the panel lists every field it filled and what's left for you", async () =
 
 test("buttons keep their place (spec 044): above the lists, voluntary questions last, whole questions", async () => {
   const { page, panel } = await filledWithPanel();
-  const needs = panel.getByRole("heading", { name: /Needs you/ });
+  const needs = panel.getByRole("heading", { name: /Need you/ });
   await expect(needs).toBeVisible();
   // Remember and Undo all sit above the lists, so answering never moves them.
   const remember = panel.getByRole("button", { name: "Remember what I typed" });

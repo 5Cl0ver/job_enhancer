@@ -156,6 +156,26 @@ export interface Pick {
   /** The box already holds what Job Catcher would put there. */
   alreadySaved?: boolean;
 }
+/** The box the user clicked or tabbed into (spec 057 J3): the panel's "This box" card. */
+export interface Focus {
+  at: number;
+  frameId: number;
+  site: string;
+  field: { id: string; label: string; kind: string; options: string[] };
+  /** Why Job Catcher never fills it (a password, self-ID, an agreement…); its value is never sent. */
+  refused: string;
+  /** What the box holds now (the user's own panel only). */
+  value: string;
+  /** What Job Catcher would put there ("" = nothing yet), and from where. */
+  answer: string;
+  source: "profile" | "learned" | "taught" | "history" | "ai" | "none";
+  /** A similar question's answer: offered, never filled by itself. */
+  unsure: boolean;
+  /** Where "Remember everywhere" keeps it; null = not a question kept for every site. */
+  learn: { scope: "all"; key: string; question_text: string } | null;
+  /** A press on the card went in ("filled") and was kept ("remembered"). */
+  done?: "filled" | "remembered";
+}
 export type Fill = {
   entries: FillEntry[];
   needYou: FillNeed[];
@@ -165,13 +185,15 @@ export type Fill = {
   keep: boolean;
   presence: Presence | null;
   pick: Pick | null;
+  /** The box the user is in on the page (spec 057 J3). */
+  focus: Focus | null;
   saved: SavedAnswer[];
   already: FillAlready[];
   check: FillCheck[];
   tracked: Tracked | null;
   submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, saved: [], already: [], check: [], tracked: null, submitState: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
 
@@ -246,6 +268,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       keep: !!res?.keep,
       presence: (res?.presence as Presence) || { form: false, app: false, fields: 0, status: null },
       pick: (res?.pick as Pick) || null,
+      focus: (res?.focus as Focus) || null,
       saved: (res?.saved as SavedAnswer[]) || [],
       already,
       check,

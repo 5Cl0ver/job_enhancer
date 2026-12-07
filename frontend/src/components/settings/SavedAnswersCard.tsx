@@ -101,6 +101,8 @@ function categorize(text: string): CategoryId {
  */
 /** What a saved answer's key says about where it's used (spec 018). */
 function scopeOf(key: string): { label: string; tone: string } | null {
+  // Spec 057: kept by what the question means, however a site words it.
+  if (key.startsWith("@m:")) return { label: "Every site: this question, however it's worded", tone: "text-emerald-600" };
   // Spec 020: what you corrected for a kind of box, used on every site.
   if (key.startsWith("@"))
     return { label: `Every site: every ${key.slice(1).replace(/_/g, " ")} box`, tone: "text-emerald-600" };

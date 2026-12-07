@@ -1,0 +1,120 @@
+{
+ "_note": "The learning bank (spec 057 J3): invented wordings. Each group's teach question is answered by hand on site A; its asks come on site B. expect: yes / no / a value's words, or leave (a look-alike: never filled); offer: an answer offered, never filled, is fine.",
+ "groups": [
+  {
+   "id": "lift-50",
+   "teach": { "kind": "radio", "question": "4) Are you comfortable lifting 50 lbs?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Can you lift up to 50 pounds on a regular basis?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "select", "question": "Are you able to lift fifty pounds?", "options": ["Yes, I can", "No, I cannot"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Can you lift up to 75 pounds?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "travel-25",
+   "teach": { "kind": "select", "question": "Are you willing to travel up to 25% of the time?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "select", "question": "This role requires travel of about 25%. Are you able to travel?", "options": ["Yes, I can travel", "No, I cannot travel"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Q2. Are you open to travel up to 25%?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Are you willing to travel up to 75% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you unable to travel 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "essential-functions",
+   "teach": { "kind": "radio", "question": "Are you able to perform the essential functions of this job, with or without reasonable accommodation?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Can you perform the essential functions of this role with or without accommodation?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "select", "question": "With or without reasonable accommodation, can you perform the essential functions of the position?", "options": ["Yes", "No"], "expect": ["yes"] }
+   ]
+  },
+  {
+   "id": "background-check",
+   "teach": { "kind": "radio", "question": "Are you willing to undergo a background check?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Will you consent to a pre-employment background check?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Have you ever failed a background check?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "drug-test",
+   "teach": { "kind": "select", "question": "Are you willing to submit to a drug test?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "select", "question": "Would you be willing to take a pre-employment drug screen?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Have you ever tested positive on a drug test?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "license",
+   "teach": { "kind": "radio", "question": "Do you have a valid driver's license?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Do you currently hold a valid driver's licence?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Do you have a commercial driver's license (CDL)?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Has your driver's license ever been suspended?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "kubernetes",
+   "teach": { "kind": "radio", "question": "3) Do you have hands-on experience with Kubernetes?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Do you have hands-on experience with Kubernetes?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "select", "question": "Do you have experience with Kubernetes?", "options": ["Yes", "No"], "expect": ["yes", "offer"] },
+    { "kind": "radio", "question": "Do you have hands-on experience with Terraform?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "languages-text",
+   "teach": { "kind": "text", "question": "Which programming languages do you use most?", "answer": "Python, SQL" },
+   "ask": [
+    { "kind": "text", "question": "1. Which programming languages do you use most?", "expect": ["Python, SQL"] },
+    { "kind": "text", "question": "Which programming languages do you use most often?", "expect": ["Python, SQL", "offer"] }
+   ]
+  },
+  {
+   "id": "weekends",
+   "teach": { "kind": "radio", "question": "Are you willing to work weekends?", "options": ["Yes", "No"], "answer": "No" },
+   "ask": [
+    { "kind": "select", "question": "Are you willing to work weekends? NOTE: Our store is open Saturday and Sunday.", "options": ["Yes", "No"], "expect": ["no"] },
+    { "kind": "radio", "question": "Are you not willing to work weekends?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "applied-here",
+   "teach": { "kind": "radio", "question": "Have you applied to Brightfold before?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Have you applied to Quillmont before?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Have you applied to Brightfold before?", "options": ["Yes", "No"], "expect": ["yes", "offer", "leave"] }
+   ]
+  },
+  {
+   "id": "canada-auth",
+   "teach": { "kind": "radio", "question": "Are you legally authorized to work in Canada?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Are you legally authorized to work in Canada?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you eligible to work in Canada without restriction?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "clearance",
+   "teach": { "kind": "radio", "question": "Do you hold an active security clearance?", "options": ["Yes", "No"], "answer": "No" },
+   "ask": [
+    { "kind": "radio", "question": "Do you hold an active security clearance?", "options": ["Yes", "No"], "expect": ["no"] },
+    { "kind": "radio", "question": "Are you willing to obtain a security clearance?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "shift",
+   "teach": { "kind": "radio", "question": "Are you available to work night shifts?", "options": ["Yes", "No"], "answer": "Yes" },
+   "ask": [
+    { "kind": "radio", "question": "Are you available to work weekend shifts?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "years-python",
+   "teach": { "kind": "text", "question": "How many years of experience do you have with Python?", "answer": "4" },
+   "ask": [
+    { "kind": "text", "question": "How many years of experience do you have with Java?", "expect": ["leave"] }
+   ]
+  }
+ ]
+}

@@ -198,7 +198,7 @@ export const LIBRARY = [
   { id: "shift_work", user: true, ask: [/\b(night|evening|overnight|rotating|weekend|graveyard|on-?call|split) (shifts?|work|hours)\b|\bwork (weekends|nights|holidays|overtime|on-?call)\b|\bovertime\b|\b(shifts?|schedule) (available|availability|preference)\b/i] },
   { id: "on_site", user: true, ask: [/\b(on-?site|in[- ]office|in[- ]person|hybrid|commut(e|able|ing))\b/i] },
   { id: "remote_preference", user: true, ask: [/\bremote\b|\bwork from home\b|\bwfh\b/i] },
-  { id: "lift_weight", user: true, ask: [/\blift\b[^?]{0,30}\b(\d+|fifty|twenty|thirty|forty)\s*(lbs?|pounds|kg)\b|\b(\d+)\s*(lbs?|pounds|kg)\b[^?]{0,20}\blift/i] },
+  { id: "lift_weight", user: true, ask: [/\blift(s|ing|ed)?\b[^?]{0,30}\b(\d+|fifty|twenty|thirty|forty|seventy-five)\s*(lbs?|pounds|kg)\b|\b(\d+)\s*(lbs?|pounds|kg)\b[^?]{0,20}\blift/i] },
   { id: "physical_requirements", user: true, ask: [/\bessential functions\b|\bphysical (requirements|demands)\b|\bwith or without (reasonable )?accommodation\b/i] },
   { id: "years_experience", user: true, ask: [/\byears of (relevant |professional |total |work |industry )?experience\b|\bhow many years\b/i] },
   { id: "education_level", user: true, ask: [/highest (level of )?(education|schooling)|education(al)? level|level of education|highest degree/i] },

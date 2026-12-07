@@ -351,5 +351,16 @@
    "missing": 0,
    "wrong": 0
   }
+ },
+ "learning": {
+  "rewordings": 16,
+  "filled_right": 14,
+  "offered": 2,
+  "left": 0,
+  "look_alikes": 15,
+  "look_alikes_left": 15,
+  "missing": 0,
+  "wrong": 0,
+  "pct_filled": 87.5
  }
 }
