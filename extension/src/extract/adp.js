@@ -26,10 +26,13 @@ export function adpPay(text) {
  * The employer, from the career center's header logo ("Acme, Inc. Logo"),
  * or "" when the logo names nobody (no alt, a bare "Logo", ADP's own).
  */
+// A logo that names nobody: ADP's own, or the site's ("Careers", "Career Center").
+const GENERIC_LOGO = /^(adp\b.*|company|employer|careers?|career (center|centre|site|page|portal)|jobs?|job (board|site)|recruiting|recruitment|\W*)$/i;
+
 export function adpCompany(doc) {
   for (const img of doc.querySelectorAll(".header-logo-container img.header-logo, img#imgLogo")) {
     const name = clean(img.getAttribute("alt")).replace(/\s*\blogo$/i, "").trim();
-    if (name && !/^(adp\b.*|company|employer|\W*)$/i.test(name)) return name;
+    if (name && !GENERIC_LOGO.test(name)) return name;
   }
   return "";
 }

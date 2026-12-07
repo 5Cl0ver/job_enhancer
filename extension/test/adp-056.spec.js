@@ -11,7 +11,7 @@ import { extractJob } from "../src/extract/index.js";
 import { adpCompany } from "../src/extract/adp.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { readReview, reviewChecks } from "../src/autofill/review.js";
-import { typeKeys, writeField } from "../src/autofill/widgets.js";
+import { typeInto, typeKeys, writeField } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
@@ -52,6 +52,10 @@ describe("B3 ADP job view: the employer from the career center's header logo", (
     expect(adpCompany(logo(""))).toBe("");
     expect(adpCompany(logo("ADP Logo"))).toBe("");
     expect(adpCompany(logo("Ostrel Catalogo Logo"))).toBe("Ostrel Catalogo");
+    // The site's own words are never an employer.
+    for (const alt of ["Careers", "Careers Logo", "Career Center", "Career Center Logo", "Career Site", "Jobs", "Jobs Logo", "Recruiting", "Recruiting Logo"]) {
+      expect(adpCompany(logo(alt)), alt).toBe("");
+    }
   });
 });
 
@@ -121,5 +125,19 @@ describe("B1 a box that keeps only what is typed key by key", () => {
     typeKeys(d, "a1b2");
     expect(d.value).toBe("12");
     expect(typeKeys(doc.getElementById("p"), "x")).toBe(false);
+  });
+
+  it("only a short one-line value in an input box; never a one-time-code box", async () => {
+    const doc = parse(`<textarea id="t"></textarea><input id="c" type="text" autocomplete="one-time-code"><input id="s" type="text">`);
+    expect(typeKeys(doc.getElementById("t"), "Hello")).toBe(false);
+    expect(typeKeys(doc.getElementById("c"), "123456")).toBe(false);
+    expect(typeInto(doc.getElementById("c"), "123456")).toBe(false);
+    expect(typeKeys(doc.getElementById("s"), "x".repeat(101))).toBe(false);
+    expect(doc.getElementById("s").value).toBe("");
+    // A long answer in a box that keeps only keys: left "rejected", never typed key by key.
+    const { el } = keyBox();
+    const res = await writeField({ id: "f", el, kind: "text", question: "First Name", hints: {} }, ["y".repeat(120)]);
+    expect(res.ok).toBeFalsy();
+    expect(el.value).toBe("");
   });
 });
