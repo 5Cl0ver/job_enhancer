@@ -300,3 +300,63 @@ describe("whenText / emailWhen", () => {
     expect(emailWhen({ email_date: null, created_at: found }, now)).toMatch(/^Found Today 11:29/);
   });
 });
+
+describe("Email updates as New / Done (spec 058 E2)", () => {
+  const base = {
+    id: "e1",
+    event_type: "rejected",
+    status: "pending",
+    target_stage: "Rejected",
+    current_stage: "Applied",
+    company: "Vellacor",
+    title: "Platform Engineer",
+    subject: "Your application",
+    created_at: "2026-12-07T09:15:00Z",
+  } as unknown as DetectedEvent;
+
+  it("names each row's kind, job, and what it waits for", async () => {
+    const { rowTitle, rowStatus, rowState, splitOther } = await import("@/lib/emailUpdates");
+    expect(rowTitle(base)).toBe("Rejection · Platform Engineer at Vellacor");
+    expect(rowTitle({ ...base, company: null, title: null })).toBe("Rejection · Your application");
+    expect(rowStatus(base)).toBe("Waiting: move to Rejected?");
+    expect(rowStatus({ ...base, current_stage: "Rejected" })).toBe("Card already in Rejected");
+    expect(rowStatus({ ...base, status: "auto_applied" })).toBe("Moved to Rejected");
+    expect(rowState({ status: "contact" })).toBe("other");
+    const { main, other } = splitOther([
+      base,
+      { ...base, status: "skipped" },
+      { ...base, status: "hidden" },
+    ]);
+    expect([main.length, other.length]).toEqual([1, 2]);
+  });
+
+  it("titles groups and the job card line", async () => {
+    const { groupTitle, cardEmailLine, updatesText } = await import("@/lib/emailUpdates");
+    const none = { scan: null, job: null, count: 0, events: [] };
+    expect(groupTitle({ key: "earlier", kind: "earlier", ...none })).toBe("Earlier");
+    expect(
+      groupTitle({
+        ...none,
+        key: "r",
+        kind: "scan",
+        scan: { id: "r", kind: "look_back", started_at: "2026-12-07T09:14:00" },
+      }),
+    ).toMatch(/^Look back · Dec 7, 9:14/);
+    expect(updatesText(1)).toBe("1 update");
+    const day = (iso: string) => iso.slice(5, 10);
+    expect(
+      cardEmailLine(
+        {
+          event_type: "rejected",
+          email_date: "2026-12-06T10:00:00Z",
+          created_at: "x",
+          scan_started_at: "2026-12-07T09:00:00Z",
+        },
+        day,
+      ),
+    ).toBe("Rejection · 12-06 · Scan 12-07");
+    expect(cardEmailLine({ event_type: "offer", created_at: "2026-12-05T00:00:00Z" }, day)).toBe(
+      "Offer · 12-05",
+    );
+  });
+});

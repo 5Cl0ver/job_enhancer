@@ -5,7 +5,7 @@
  * resolve the items it couldn't decide (pick the job, or dismiss).
  */
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export interface ProviderInfo {
@@ -86,6 +86,10 @@ export interface DetectedEvent {
   mail_search_link?: string | null;
   /** When the email was sent; null for emails recorded before this was kept. */
   email_date?: string | null;
+  /** The email check that found it (spec 058); null for older rows. */
+  scan_run_id?: string | null;
+  /** When it was cleared from New (null = New). */
+  cleared_at?: string | null;
   /** When a scan found the email. */
   created_at: string;
 }
@@ -203,6 +207,108 @@ export function useDetectedEvents() {
     queryKey: ["email-events"],
     queryFn: () => api.get<DetectedEvent[]>("/v1/email/events"),
     staleTime: 15_000,
+  });
+}
+
+/** One group on the Email updates page (spec 058 E2): what one check found,
+ * what's about one job, what came before checks were kept, or what's on no
+ * saved job. `count` leaves out the folded "Other emails". */
+export interface UpdatesGroup {
+  key: string;
+  kind: "scan" | "job" | "earlier" | "no_job";
+  scan: { id: string; kind: "scan" | "look_back"; started_at: string } | null;
+  job: {
+    saved_job_id: string;
+    job_listing_id: string | null;
+    company: string | null;
+    title: string | null;
+  } | null;
+  count: number;
+  events: DetectedEvent[];
+}
+
+export type UpdatesState = "new" | "done";
+export type UpdatesGrouping = "scan" | "job";
+
+export interface EmailUpdates {
+  state: UpdatesState;
+  group: UpdatesGrouping;
+  /** The one New count: the New tab and the badges. */
+  new_count: number;
+  groups: UpdatesGroup[];
+  /** More emails past this page: "Show more" asks with next_offset. */
+  has_more?: boolean;
+  next_offset?: number | null;
+}
+
+/** Pages loaded so far, as one list: a group split across pages is one
+ * group (its rows and counts added up), in the order first seen. */
+export function mergePages(pages: EmailUpdates[]): UpdatesGroup[] {
+  const out: UpdatesGroup[] = [];
+  const at = new Map<string, UpdatesGroup>();
+  for (const page of pages) {
+    for (const g of page.groups) {
+      const have = at.get(g.key);
+      if (have) {
+        have.events = [...have.events, ...g.events];
+        have.count += g.count;
+      } else {
+        const copy = { ...g, events: [...g.events] };
+        at.set(g.key, copy);
+        out.push(copy);
+      }
+    }
+  }
+  return out;
+}
+
+/** New or Done email updates, grouped by check or by job, 200 emails a page
+ * ("Show more" loads the next). Under "email-events", so every email action
+ * refreshes it. */
+export function useEmailUpdates(state: UpdatesState, group: UpdatesGrouping) {
+  return useInfiniteQuery({
+    queryKey: ["email-events", "updates", state, group],
+    queryFn: ({ pageParam }) =>
+      api.get<EmailUpdates>(
+        `/v1/email/updates?state=${state}&group=${group}${pageParam ? `&offset=${pageParam}` : ""}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.has_more ? (last.next_offset ?? undefined) : undefined),
+    staleTime: 15_000,
+  });
+}
+
+/** Which updates to clear (or move back): ids, one check, the ones from
+ * before checks were kept, or one job's. */
+export type UpdatesPick =
+  | { ids: string[] }
+  | { scan_run_id: string }
+  | { earlier: true }
+  | { saved_job_id: string };
+
+/** Clear updates from New (they move to Done), or move them back. Nothing is
+ * deleted, no card moves. */
+export function useClearUpdates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ pick, back }: { pick: UpdatesPick; back?: boolean }) => {
+      const path = `/v1/email/updates/${back ? "unclear" : "clear"}`;
+      if (!("ids" in pick)) return api.post<{ changed: number; new_count: number }>(path, pick);
+      // A long list goes in parts of 1000 (the server's limit per call).
+      let result = { changed: 0, new_count: 0 };
+      for (let i = 0; i < pick.ids.length || i === 0; i += 1000) {
+        const r = await api.post<{ changed: number; new_count: number }>(path, {
+          ids: pick.ids.slice(i, i + 1000),
+        });
+        result = { changed: result.changed + r.changed, new_count: r.new_count };
+      }
+      return result;
+    },
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["email-events"] });
+      qc.invalidateQueries({ queryKey: ["email-new"] });
+      qc.invalidateQueries({ queryKey: ["email-unseen"] });
+    },
   });
 }
 
@@ -336,6 +442,8 @@ export interface JobEmailLatest {
   mail_search_link?: string | null;
   /** How many emails explain the job's stage. */
   count: number;
+  /** When the check that found it started (null for older emails). */
+  scan_started_at?: string | null;
 }
 
 /** For every saved job with emails, the one behind its stage, by saved-job id.
@@ -361,6 +469,8 @@ export function useMarkJobEmailsSeen() {
     mutationFn: (jobListingId: string) =>
       api.post("/v1/email/job-emails/seen", { job_listing_id: jobListingId }),
     onSuccess: (_r, jobListingId) => {
+      // Seen = cleared from New: the page and the badges change too.
+      qc.invalidateQueries({ queryKey: ["email-events"] });
       qc.invalidateQueries({ queryKey: ["email-new"] });
       qc.invalidateQueries({ queryKey: ["email-unseen"] });
       qc.invalidateQueries({ queryKey: ["job-emails", jobListingId] });

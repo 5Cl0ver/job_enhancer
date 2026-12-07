@@ -2,7 +2,7 @@ import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
-import { Toaster } from "sonner";
+import { Toaster, toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
@@ -77,6 +77,7 @@ function show(ui: React.ReactNode) {
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
+  toast.dismiss(); // sonner keeps its notes between tests
 });
 
 describe("Same job as…", () => {
@@ -158,7 +159,13 @@ const UNSAVED: DetectedEvent = {
 
 function emailPage(events: DetectedEvent[]) {
   get.mockImplementation((path: string) => {
-    if (path === "/v1/email/events") return Promise.resolve(events);
+    if (path.startsWith("/v1/email/updates"))
+      return Promise.resolve({
+        state: "new",
+        group: "scan",
+        new_count: events.length,
+        groups: [{ key: "earlier", kind: "earlier", scan: null, job: null, count: events.length, events }],
+      });
     if (path === "/v1/email/account")
       return Promise.resolve({
         id: "acc",
@@ -188,22 +195,20 @@ describe("an update about a job the app couldn't place", () => {
   it("has one main choice: pick the job", async () => {
     const user = userEvent.setup();
     emailPage([UNSAVED]);
-    expect(await screen.findByText("Not sure which job")).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /Pick the job/ }));
+    expect(await screen.findByText(/Not sure which job/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: /Pick job/ }));
     const dialog = await screen.findByRole("dialog");
     expect(get).toHaveBeenCalledWith("/v1/email/events/ev1/link-options");
     await user.click(
       await within(dialog).findByRole("button", { name: /Workflow Platform Engineer/ }),
     );
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/link", { saved_job_id: "real" });
-    const row = (
-      await screen.findByText("Put on Workflow Platform Engineer, now in Interview.")
-    ).closest("li")!;
+    const note = (await screen.findByText("Put on Workflow Platform Engineer.")).closest("li")!;
 
     // Undo lists the update again, to link elsewhere or add as a new job.
-    await user.click(within(row).getByRole("button", { name: "Undo" }));
+    await user.click(within(note).getByRole("button", { name: "Undo" }));
     expect(post).toHaveBeenLastCalledWith("/v1/email/events/ev1/unlink", {});
-    expect(await screen.findByRole("button", { name: /Pick the job/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Pick job/ })).toBeInTheDocument();
   });
 
   it("can be added as a new job instead", async () => {
@@ -219,7 +224,7 @@ describe("an update about a job the app couldn't place", () => {
   it("asks for the names when the email didn't say them", async () => {
     const user = userEvent.setup();
     emailPage([UNSAVED]);
-    await user.click(await screen.findByRole("button", { name: /Pick the job/ }));
+    await user.click(await screen.findByRole("button", { name: /Pick job/ }));
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("button", { name: /not saved: add it as a new job/ }),

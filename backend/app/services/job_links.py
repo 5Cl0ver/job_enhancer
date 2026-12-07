@@ -302,6 +302,7 @@ async def link_job(
             )
             if why == "already_at_or_past_stage":
                 ev.status = STATUS_DISMISSED
+                ev.cleared_at = ev.cleared_at or datetime.now(tz=UTC)  # to Done
     dup.is_archived = True
     await db.flush()
     return LinkResult(
@@ -346,6 +347,7 @@ async def unlink_job(
         ev.previous_stage_id = back if back in order else None
         if item.status == STATUS_PENDING and ev.status == STATUS_DISMISSED:
             ev.status = STATUS_PENDING  # set aside by the link: waiting again
+            ev.cleared_at = None  # so it's back in New
     if undo.stage_moved and target.pipeline_stage_id == dup.pipeline_stage_id:
         back = undo.previous_stage_id
         await move_job_to_stage(db, target.id, back if back in order else None, user_id)
@@ -588,6 +590,7 @@ async def link_event(
     ev.saved_job_id = job.id
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
+    ev.cleared_at = ev.applied_at  # handled: under Done (spec 058)
     ev.match_evidence = LINKED  # so Undo can make it an unsaved update again
     await db.flush()
     return ev
@@ -661,6 +664,7 @@ async def unlink_event(
         one.previous_stage_id = None
         one.status = STATUS_UNSAVED
         one.applied_at = None
+        one.cleared_at = None  # waiting on the user again: back in New
         # A placement the user rejected is never guessed again; their own
         # pick, undone, may still be placed elsewhere later.
         one.match_evidence = NOT_THIS_JOB if one.match_evidence == LIKELY_JOB else None

@@ -57,7 +57,14 @@ async def _saved_job(db, user):
 
 
 async def _event(
-    db, user, acct, event_type, status, saved_job_id=None, email_date=None
+    db,
+    user,
+    acct,
+    event_type,
+    status,
+    saved_job_id=None,
+    email_date=None,
+    cleared_at=None,
 ):
     db.add(
         DetectedEvent(
@@ -72,6 +79,7 @@ async def _event(
             subject="About your application",
             message_uid=uuid.uuid4().hex,
             status=status,
+            cleared_at=cleared_at,
         )
     )
     await db.flush()
@@ -90,35 +98,38 @@ class TestAttention:
             "bugs_new": 0,
         }
 
-    async def test_counts_only_updates_that_need_the_user(
+    async def test_counts_what_is_new_on_the_email_page(
         self, client: AsyncClient, db_session, test_user
     ):
+        """Spec 058 E2: the badge is the New tab's count — every update not
+        cleared yet, the app's own moves included, but not the low-value
+        emails folded under "Other emails"."""
         acct = await _account(db_session, test_user)
-        # Waiting: an important update to click, and one whose job is unclear.
         await _event(db_session, test_user, acct, "interview", STATUS_PENDING)
         await _event(db_session, test_user, acct, "rejected", STATUS_REVIEW)
-        # Not waiting: a plain confirmation, and anything already dealt with.
         await _event(db_session, test_user, acct, "applied", STATUS_PENDING)
         await _event(db_session, test_user, acct, "offer", STATUS_AUTO_APPLIED)
-        await _event(db_session, test_user, acct, "rejected", STATUS_DISMISSED)
+        # Not counted: cleared (handled), or folded under "Other emails".
+        done = datetime.now(tz=UTC)
+        await _event(
+            db_session, test_user, acct, "rejected", STATUS_DISMISSED, cleared_at=done
+        )
         await _event(db_session, test_user, acct, "interview", STATUS_HIDDEN)
 
-        assert (await client.get("/v1/attention")).json()["email_review"] == 2
+        assert (await client.get("/v1/attention")).json()["email_review"] == 4
+        page = (await client.get("/v1/email/updates")).json()
+        assert page["new_count"] == 4 == sum(g["count"] for g in page["groups"])
 
-    async def test_repeats_about_one_job_count_once_like_the_page(
+    async def test_every_email_is_one_row_like_the_page(
         self, client: AsyncClient, db_session, test_user
     ):
         acct = await _account(db_session, test_user)
         job = await _saved_job(db_session, test_user)
-        # Three rejections for one job are one line on the page...
+        # The page shows one row per email (no folding), so the count does too.
         for _ in range(3):
             await _event(
                 db_session, test_user, acct, "rejected", STATUS_PENDING, job.id
             )
-        # ...a different kind of update for it is another...
-        await _event(db_session, test_user, acct, "interview", STATUS_PENDING, job.id)
-        # ...and each question about an unclear job stands alone.
-        await _event(db_session, test_user, acct, "rejected", STATUS_REVIEW)
         await _event(db_session, test_user, acct, "rejected", STATUS_REVIEW)
 
         assert (await client.get("/v1/attention")).json()["email_review"] == 4

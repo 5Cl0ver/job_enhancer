@@ -17,7 +17,7 @@ import { JobDetailDialog } from "@/components/tracker/JobDetailDialog";
 import { useUnseenByJob, type JobEmailLatest } from "@/hooks/useEmailAccount";
 import { useToggleResearchFlag } from "@/hooks/useTracker";
 import { highlightParts } from "@/lib/boardFilter";
-import { emailLabel } from "@/lib/emailUpdates";
+import { cardEmailLine } from "@/lib/emailUpdates";
 import { getNextAction, TONE_DOT } from "@/lib/nextAction";
 import { localDay, serverDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
@@ -146,8 +146,8 @@ export function CardFace({
         >
           <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden />
           <span className="truncate">
-            {emailLabel(email.event_type)} ·{" "}
-            {localDay(email.email_date ?? email.created_at)}
+            {/* "Rejection · Dec 6 · Scan Dec 7": which check found it (spec 058). */}
+            {cardEmailLine(email, (iso) => localDay(iso))}
           </span>
         </button>
       )}

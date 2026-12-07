@@ -9,6 +9,7 @@ connecting.
 
 import uuid
 from datetime import UTC, datetime
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
@@ -32,11 +33,14 @@ from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.schemas.email_account import (
+    ClearUpdatesIn,
+    ClearUpdatesOut,
     DetectedEventOut,
     EmailAccountOut,
     EmailConnectRequest,
     EmailMessageOut,
     EmailSettingsRequest,
+    EmailUpdatesOut,
     JobEmailLatestOut,
     JobEmailsSeenIn,
     KeepEventRequest,
@@ -47,10 +51,14 @@ from app.schemas.email_account import (
     ScanStartIn,
     TrackEventRequest,
     UnseenOut,
+    UpdateGroupJob,
+    UpdateGroupOut,
+    UpdateGroupScan,
 )
 from app.schemas.job_link import JobOption, LinkEventRequest
 from app.services import email_accounts as svc
 from app.services import (
+    email_inbox,
     email_review,
     email_scan_runs,
     email_sync,
@@ -311,6 +319,91 @@ async def list_events(
     return await _events_out(db, account.provider if account else "", rows)
 
 
+@router.get("/updates", response_model=EmailUpdatesOut)
+async def email_updates(
+    state: Literal["new", "done"] = "new",
+    group: Literal["scan", "job"] = "scan",
+    offset: int = Query(0, ge=0),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> EmailUpdatesOut:
+    """The Email updates page (spec 058 E2): New (not cleared yet) or Done
+    (cleared in the last 30 days), grouped by the check that found them or by
+    job, the newest 200 emails at a time (``offset`` + ``has_more`` for the
+    rest). ``new_count`` is the badge count. Other emails still New after two
+    weeks move to Done first, so New can't grow forever."""
+    if await email_inbox.clear_old_other(db, user.id):
+        await db.commit()
+    groups, more = await email_inbox.list_updates(
+        db, user.id, state, group, offset=offset
+    )
+    account = await svc.get_account(db, user.id)
+    provider = account.provider if account else ""
+    rows = await _events_out(db, provider, [e for g in groups for e in g.events])
+    out_of = {r.id: r for r in rows}
+    out: list[UpdateGroupOut] = []
+    for g in groups:
+        events = [out_of[e.id] for e in g.events]
+        job = None
+        if g.saved_job_id is not None:
+            first = events[0]
+            job = UpdateGroupJob(
+                saved_job_id=g.saved_job_id,
+                job_listing_id=first.job_listing_id,
+                company=first.company,
+                title=first.title,
+            )
+        out.append(
+            UpdateGroupOut(
+                key=g.key,
+                kind=g.kind,
+                scan=UpdateGroupScan.model_validate(g.run, from_attributes=True)
+                if g.run
+                else None,
+                job=job,
+                count=g.count,
+                events=events,
+            )
+        )
+    return EmailUpdatesOut(
+        state=state,
+        group=group,
+        new_count=await email_inbox.count_new(db, user.id),
+        groups=out,
+        has_more=more,
+        next_offset=offset + email_inbox.PAGE_SIZE if more else None,
+    )
+
+
+@router.post("/updates/clear", response_model=ClearUpdatesOut)
+async def clear_updates(
+    data: ClearUpdatesIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ClearUpdatesOut:
+    """Clear updates from New: they move to Done. Nothing is deleted and no
+    card moves."""
+    n = await email_inbox.clear(db, user.id, **data.model_dump())
+    await db.commit()
+    return ClearUpdatesOut(
+        changed=n, new_count=await email_inbox.count_new(db, user.id)
+    )
+
+
+@router.post("/updates/unclear", response_model=ClearUpdatesOut)
+async def unclear_updates(
+    data: ClearUpdatesIn,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ClearUpdatesOut:
+    """Move updates from Done back to New."""
+    n = await email_inbox.move_back(db, user.id, **data.model_dump())
+    await db.commit()
+    return ClearUpdatesOut(
+        changed=n, new_count=await email_inbox.count_new(db, user.id)
+    )
+
+
 @router.post("/events/{event_id}/apply", response_model=DetectedEventOut)
 async def apply_event(
     event_id: uuid.UUID,
@@ -476,6 +569,7 @@ async def job_emails_latest(
             ),
             mail_search_link=mail_search_link(provider, ev.subject, ev.from_addr),
             count=count,
+            scan_started_at=ev.scan_started_at,
         )
         for ev, count in await email_review.latest_by_job(db, user.id)
     ]
