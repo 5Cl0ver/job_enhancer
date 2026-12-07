@@ -19,6 +19,7 @@ Shared utilities and external-service clients.
 | `dates.ts` | Server dates on the user's own day (spec 052): `serverDate` (a zone-less time is UTC, a plain date is that day here), `serverTime`, `localDay` ("Nov 30"). |
 | `jobFiles.ts` | A job's own files (spec 052): `patchSavedJob` / `addResume` / `addLetter` make an upload this job's at once in the cache; `groupLetters` (this job's letters, the newest 8 others, the rest behind Show all). |
 | `workplace.ts` | `showsRemote(job)`: the Remote tag, never on a job marked hybrid in its title or place (spec 052). |
+| `monthYear.ts` | Pure: a month or year box read the way it was meant ("Feb" = 2) or why it can't be saved; never quietly emptied (spec 056). |
 | `safeRedirect.ts` | `safeRedirect()`: where to go after sign-in, only ever a page inside the app; keeps the target across a GitHub sign-in. |
 | `recovery.ts` | `watchPasswordRecovery()`: a reset link opens /reset-password wherever it lands. |
 | `session.ts` | Staying signed in (spec 052): `recoverSession()` (one at a time) re-reads the session or puts back the newest one this tab saw after a sign-out the user didn't ask for (two refreshes racing); `freshToken()` one refresh for every request a 401 hit; `signOutOnPurpose()` for the Sign out buttons; `watchSession()`. |

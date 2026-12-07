@@ -1312,8 +1312,9 @@ try {
   });
   chrome.tabs.onUpdated.addListener((_tabId, info, tab) => {
     if (info.status === "complete") tabJobs.loaded(tab).catch(() => {});
-    // Pages seen lately, for "Report a problem" (spec 054).
-    if (info.status === "complete" || info.title) noteRecentPage(tab).catch(() => {});
+    // Pages seen lately, for "Report a problem" (spec 054), and a one-page
+    // app's moves that load no page (spec 056 D3).
+    if (info.status === "complete" || info.title || info.url) noteRecentPage(tab).catch(() => {});
   });
   chrome.tabs.onActivated.addListener(({ tabId }) => {
     chrome.tabs.get(tabId).then(noteRecentPage, () => {});

@@ -245,3 +245,34 @@ test("a report is about the page picked: one seen lately, not whatever tab is op
   expect(api.state.bugs).toHaveLength(1);
   await Promise.all([earlier.close(), tab.close(), panel.close()]);
 });
+
+test("a one-page app's pages can be picked: moves without a page load are seen, and named by their path (spec 056 D3)", async () => {
+  await ext.worker.evaluate(() => chrome.storage.session.remove("je_recent_pages"));
+  // Like the tester: the problem was on Profile; the report is written back on My Jobs.
+  const { tab, panel } = await pageAndPanel("/lab/one-page-app.html");
+  await tab.getByRole("link", { name: "Profile" }).click();
+  await expect(tab).toHaveURL(/\/lab\/app\/me\/profile$/);
+  await expect(panel.getByText("localhost/lab/app/me/profile")).toHaveCount(0); // (no form yet)
+  await tab.getByRole("link", { name: "My Jobs" }).click();
+  await expect(tab).toHaveURL(/\/lab\/one-page-app\.html$/);
+  await expect
+    .poll(() =>
+      ext.worker.evaluate(async () =>
+        ((await chrome.storage.session.get("je_recent_pages")).je_recent_pages || []).map((p) => p.place),
+      ),
+    )
+    .toContain("localhost/lab/app/me/profile");
+  await panel.getByRole("button", { name: "Report a problem" }).click();
+  const form = panel.getByRole("form", { name: "Report a problem" });
+  const which = form.getByLabel("Which page is it about?");
+  await expect(which).toHaveValue("localhost/lab/one-page-app.html");
+  // Every page has the same tab title: each choice says which page it is.
+  await expect(which.locator("option", { hasText: "/lab/app/me/profile" })).toHaveCount(1);
+  await which.selectOption("localhost/lab/app/me/profile");
+  await expect(panel.getByText("About localhost/lab/app/me/profile")).toBeVisible();
+  await form.getByLabel("What happened?").fill("Months lost after Save");
+  await form.getByRole("button", { name: "Send" }).click();
+  await expect(panel.getByText("Sent. Thank you: we'll look into it.")).toBeVisible({ timeout: 15000 });
+  expect(api.state.bugs.map((b) => b.place)).toEqual(["localhost/lab/app/me/profile"]);
+  await Promise.all([tab.close(), panel.close()]);
+});

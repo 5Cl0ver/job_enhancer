@@ -138,3 +138,19 @@ test("a Workday-like list whose choices show only when opened: the mobile choice
   expect(api.state.badFillResults).toBe(0);
   await page.close();
 });
+
+test("the profile says a home phone (spec 056 D2): the Workday-like list gets Home, not the cell", async () => {
+  test.setTimeout(90_000);
+  api.state.profile = { ...api.state.profile, phone_type: "home" };
+  api.state.bundleVersion++;
+  await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill"]));
+  api.state.applyRun = appRun("r54", "saved-w");
+  const page = await ext.context.newPage();
+  await page.goto(stepUrl(62, 2));
+  await page.bringToFront();
+  await expect.poll(() => reports("r54").some((r) => box(r, "Phone Device Type")), { timeout: 30_000 }).toBe(true);
+  const one = reports("r54").filter((r) => box(r, "Phone Device Type")).at(-1);
+  expect(box(one, "Phone Device Type")).toMatchObject({ a: "Home", from: "profile" });
+  expect(await page.textContent("#phone-type")).toBe("Home");
+  await page.close();
+});

@@ -1,7 +1,7 @@
 // "Report a problem" is about the page the person picks (spec 054 D4): the
 // pages seen lately, newest first, as their site and path only.
 import { describe, expect, it } from "vitest";
-import { RECENT_PAGES_MAX, addRecentPage, isRecentPlace } from "../src/background/recentPages.js";
+import { RECENT_PAGES_MAX, addRecentPage, isRecentPlace, pageChoiceLabel } from "../src/background/recentPages.js";
 import { ownerReport, placeOf, userReport } from "../src/background/bugReports.js";
 
 describe("pages seen lately", () => {
@@ -43,5 +43,17 @@ describe("a report about a page picked from the list", () => {
   it("names the page showing when nothing else was picked", () => {
     expect(userReport({ what: "Box empty", url, version: "0.60.0" }).place).toBe(placeOf(url));
     expect(ownerReport({ what: "Box empty", url, version: "0.60.0", place: "" }).place).toBe("career5.example.eu/portalcareer");
+  });
+});
+
+describe("a page's choice in the list (spec 056 D3)", () => {
+  it("says its path beside its title, so one-title pages can be told apart", () => {
+    expect(pageChoiceLabel({ place: "tracker.example.com/me/profile", title: "Example Tracker" })).toBe("Example Tracker (/me/profile)");
+    expect(pageChoiceLabel({ place: "tracker.example.com/jobs", title: "Example Tracker" })).toBe("Example Tracker (/jobs)");
+  });
+
+  it("names a site's home page by its site, and a page with no title by its place", () => {
+    expect(pageChoiceLabel({ place: "careers.example.org/", title: "Careers" })).toBe("Careers (careers.example.org/)");
+    expect(pageChoiceLabel({ place: "careers.example.org/job/7", title: "" })).toBe("careers.example.org/job/7");
   });
 });
