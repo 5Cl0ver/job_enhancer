@@ -165,8 +165,6 @@ describe("'have you worked for X before?' only for a company, never a tool or a 
       "Have you previously worked with Salesforce?",
       "Have you ever worked with AWS before?",
       "Have you ever worked with Kubernetes in production?",
-      "Have you previously been employed by Cascadia or any of its subsidiaries?",
-      "Have you ever been employed by Smith & Jones or any of its affiliates?",
       "Have you ever worked at Northwind, Cascadia, or Tidewell?",
       "Are you currently employed or have you previously been employed by a competitor of Northwind?",
       "Have you ever worked for a Fortune 500 company?",
@@ -176,7 +174,20 @@ describe("'have you worked for X before?' only for a company, never a tool or a 
     ]) {
       expect(formerEmployerQuestion(q)).toBeNull();
     }
-    expect(formerEmployerQuestion("Have you previously worked as an intern at Acme?")).toEqual({ company: "Acme" });
+    // Only as an intern or a contractor (spec 057 review): the résumé can't
+    // tell, so it's the user's; "employee or contractor" still is the question.
+    expect(formerEmployerQuestion("Have you previously worked as an intern at Acme?")).toBeNull();
+    expect(formerEmployerQuestion("Have you ever been employed by Acme or a subsidiary as a contractor?")).toBeNull();
+    expect(formerEmployerQuestion("Have you ever worked at Acme, including as a contractor?")).toEqual({ company: "Acme" });
+  });
+
+  it("a company and its family (spec 057): the company, marked as its group", () => {
+    expect(formerEmployerQuestion("Have you previously been employed by Cascadia or any of its subsidiaries?")).toEqual({ company: "Cascadia", family: true });
+    expect(formerEmployerQuestion("Have you ever been employed by Smith & Jones or any of its affiliates?")).toEqual({ company: "Smith & Jones", family: true });
+    expect(formerEmployerQuestion("Have you ever contracted with Tidewell or a Tidewell subsidiary?")).toEqual({ company: "Tidewell", family: true });
+    expect(formerEmployerQuestion("Have you ever worked for a Northwind company before?")).toEqual({ company: "Northwind", family: true });
+    expect(formerEmployerQuestion("Have you previously worked at or consulted for Cascadia?")).toEqual({ company: "Cascadia" });
+    expect(formerEmployerQuestion("Have you worked at Cascadia before, as an employee or contractor?")).toEqual({ company: "Cascadia" });
   });
 
   it("'us' is answered only from the linked job's or the page's company, never the Workday site's name", async () => {

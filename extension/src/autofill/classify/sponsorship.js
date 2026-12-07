@@ -7,11 +7,16 @@
 // a work-authorization question a sponsorship one. When the wording isn't
 // clearly one way round, the question is left for the user — never a guess.
 
+import { cleanQuestion } from "./question.js";
+
 /** Words that make it about sponsorship (a visa for work counts). */
 // "…without a visa", "a work permit" (spec 052): about a visa too, so an
 // eligibility question that says "without a visa" is never answered from the
 // work authorization alone.
-const SPONSOR = /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b|\bwithout\b[^?.,;]{0,25}\bvisa\b|\bwork permit\b/i;
+// "…employer support to obtain or maintain authorization to work…", "…file a
+// visa petition on your behalf…" (spec 057): sponsorship in other words.
+const SPONSOR =
+  /sponsor|\bvisa\b[^?.]{0,30}\b(work|employ|support)|\b(work|employment|immigration) visa\b|\bwithout\b[^?.,;]{0,25}\bvisa\b|\bwork permit\b|\b(employer|company|our|their) (support|assistance|help)\b[^?]{0,40}\b(authori[sz]ation|permit|permission|visa|status)\b|\b(visa|immigration|work) (petition|application)\b|\bpetition\b[^?]{0,30}\b(on your behalf|for you)\b/i;
 const AUTH_WORDS = /authori[sz]|legally|eligib|right to work|lawfully/i;
 
 // "…without sponsorship", "…not require sponsorship", "sponsorship not required".
@@ -43,14 +48,15 @@ const HELP_CLAUSE = /\s*(?:[-–—:,]\s*)?\b(please (answer|select|choose|note|
 /** Sentences, never split inside "U.S." or "e.g.". */
 function sentences(text) {
   return text
-    .split(/(?<=[.!?:])\s+(?=[A-Z][a-z])/)
+    // (Never after "U.S." or "e.g.": "…by the U.S. Government?" is one sentence, spec 057.)
+    .split(/(?<=[.!?:])(?<!\b(?:[A-Za-z]\.){2,3})\s+(?=[A-Z][a-z])/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
 /** The asking part of a question: brackets and help text gone. */
 export function askingPart(question) {
-  const plain = String(question || "")
+  const plain = cleanQuestion(question)
     .replace(/\([^)]*\)?|\[[^\]]*\]?/g, " ")
     .replace(/\*+/g, " ")
     .replace(/\s+/g, " ")
@@ -76,6 +82,8 @@ const ANOTHER_ASK =
 export function sponsorshipKey(question) {
   const ask = askingPart(question);
   if (!SPONSOR.test(ask)) return undefined;
+  // "Is it not true that you will need sponsorship?": asked inside out — the user's (spec 057 review).
+  if (/\b(is|isn['’]t) it (not )?(true|the case|correct)\b/i.test(ask)) return null;
   const parts = ask.split(/(?<=\?)\s*/).flatMap((s) => s.split(ANOTHER_ASK)).filter((s) => s.trim());
   const sponsorParts = parts.filter((p) => SPONSOR.test(p));
   if (sponsorParts.length && parts.some((p) => AUTH_WORDS.test(p) && !SPONSOR.test(p))) return null; // two in one

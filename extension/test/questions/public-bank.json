@@ -710,6 +710,6270 @@
    "kind": "text",
    "question": "Type your full name as your electronic signature",
    "meaning": "signature"
+  },
+  {
+   "id": "needs_sponsorship-100",
+   "site": "generic",
+   "kind": "select",
+   "question": "Will you now or at any point in the future need us to sponsor an employment visa for you?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-101",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you require H-1B sponsorship now or in the future?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-102",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Q4. Will you require visa sponsorship to work for Larkspur?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-103",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Would you need the company's support to obtain or renew a work visa?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-104",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you need an employer to file an immigration petition for you to work here?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-105",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you, now or in the future, require sponsorship for an employment visa (e.g., H-1B status)? Note: answer Yes if you are on a student visa.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-106",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Is visa sponsorship required for you to work in the United States?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-107",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Visa sponsorship needed?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-108",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to work in the U.S. without visa sponsorship, now and in the future?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": "yes"
+  },
+  {
+   "id": "needs_sponsorship-109",
+   "site": "generic",
+   "kind": "select",
+   "question": "Can you work for us without needing sponsorship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": "yes"
+  },
+  {
+   "id": "needs_sponsorship-110",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you not require sponsorship to work in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": "yes"
+  },
+  {
+   "id": "needs_sponsorship-111",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "3) Do you now or will you in the future require employer sponsorship for a work permit?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "work_authorized-112",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you eligible to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-113",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you legally eligible for employment in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-114",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Do you have the legal right to work in the United States?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-115",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you currently authorized to work in the U.S. for any employer?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-116",
+   "site": "generic",
+   "kind": "select",
+   "question": "2) Are you lawfully permitted to work in the United States? NOTE: You may be asked for proof of eligibility.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-117",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Can you legally work in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-118",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Do you have permission to work in the United States?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-119",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "US work authorization?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-120",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am authorized to work in the United States for any employer",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-121",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "Yes Are you eligible to work in the United States?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-122",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Q2: Are you legally authorized to work in the country where this job is located?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-123",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you not authorized to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized",
+   "right": "no"
+  },
+  {
+   "id": "over_18-124",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you eighteen years of age or older?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-125",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 18 years or older?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-126",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Is your age 18 or over?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-127",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "5) Are you at least 18 years old?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-128",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you of legal age to work (18 or over)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-129",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you be 18 or older by your start date?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-130",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you older than 18?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "consent-131",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I confirm I am 18 years of age or older",
+   "meaning": "consent"
+  },
+  {
+   "id": "over_18-132",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am over the age of 18",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-133",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you younger than 18?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18",
+   "right": "no"
+  },
+  {
+   "id": "over_18-134",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you a minor (under 18)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18",
+   "right": "no"
+  },
+  {
+   "id": "over_18-135",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Minimum age requirement: are you 18+?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "citizen-136",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you a citizen of the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-137",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a US citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-138",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "U.S. Citizen?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-139",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you have United States citizenship?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-140",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you an American citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-141",
+   "site": "generic",
+   "kind": "radio",
+   "question": "7) Are you a U.S. citizen? NOTE: Some roles need a security clearance.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-142",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a non-U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen",
+   "right": "no"
+  },
+  {
+   "id": "citizen-143",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Is your citizenship United States?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-144",
+   "site": "generic",
+   "kind": "select",
+   "question": "Export control: are you a U.S. citizen, U.S. national, or lawful permanent resident?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-145",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. person (a citizen or permanent resident) under export rules?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-146",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you a citizen or permanent resident of the United States?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-147",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you hold U.S. citizenship or a green card?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "based_in_country-148",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you currently reside in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-149",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you living in the United States right now?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-150",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you a resident of the United States?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-151",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Is your primary residence in the US?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-152",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you live in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-153",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-154",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you based outside the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country",
+   "right": "no"
+  },
+  {
+   "id": "based_in_country-155",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you currently residing in the USA?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "willing_relocate-156",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you open to relocating for this role?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-157",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Would you consider relocation?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-158",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Willing to relocate?",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-159",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you willing to relocate to Harborview if needed?",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-160",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you unwilling to relocate?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate",
+   "right": "yes"
+  },
+  {
+   "id": "willing_relocate-161",
+   "site": "generic",
+   "kind": "radio",
+   "question": "6) Would you be willing to relocate for this position?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "worked_here_before-162",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have you ever worked for Larkspur before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-163",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously been employed by Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-164",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you a former employee of Larkspur?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-165",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Have you previously worked at Larkspur or consulted for Larkspur?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-166",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have you ever been a Larkspur employee or contractor before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-167",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for a Larkspur company?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-168",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Have you previously worked at or contracted for Larkspur?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-169",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Have you ever been employed by Larkspur, including as a contractor?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "how_heard-170",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you find out about this role?",
+   "options": [
+    "Indeed",
+    "LinkedIn",
+    "Glassdoor",
+    "Other"
+   ],
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-171",
+   "site": "generic",
+   "kind": "text",
+   "question": "Where did you hear about us?",
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-172",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about this position?",
+   "options": [
+    "Job Board",
+    "Company Website",
+    "Employee Referral",
+    "Career Fair"
+   ],
+   "meaning": "how_heard",
+   "right": [
+    "Job Board"
+   ]
+  },
+  {
+   "id": "how_heard-173",
+   "site": "generic",
+   "kind": "select",
+   "question": "Source",
+   "options": [
+    "Internet Job Board",
+    "Newspaper",
+    "Referral",
+    "Walk-in"
+   ],
+   "meaning": "how_heard",
+   "right": [
+    "Internet Job Board"
+   ]
+  },
+  {
+   "id": "how_heard-174",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "How did you come across this job?",
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-175",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Where did you see this job posted?",
+   "options": [
+    "Our careers page",
+    "LinkedIn",
+    "Indeed",
+    "A friend"
+   ],
+   "meaning": "how_heard"
+  },
+  {
+   "id": "work_auth_status-176",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizenship status",
+   "options": [
+    "U.S. Citizen",
+    "Permanent Resident",
+    "Work Visa",
+    "Other"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "work_auth_status-177",
+   "site": "generic",
+   "kind": "radio",
+   "question": "What is your current work authorization status?",
+   "options": [
+    "US Citizen",
+    "Green Card Holder",
+    "H-1B Visa",
+    "F-1 OPT",
+    "Other"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "work_auth_status-178",
+   "site": "generic",
+   "kind": "select",
+   "question": "Which of the following describes your employment eligibility?",
+   "options": [
+    "Citizen",
+    "Permanent resident",
+    "Visa holder",
+    "Not eligible"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "work_auth_status-179",
+   "site": "generic",
+   "kind": "select",
+   "question": "Immigration status",
+   "options": [
+    "U.S. Citizen or National",
+    "Lawful Permanent Resident",
+    "Asylee or Refugee",
+    "Visa Holder"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "phone_type-180",
+   "site": "generic",
+   "kind": "select",
+   "question": "Type of phone",
+   "options": [
+    "Mobile",
+    "Home",
+    "Work"
+   ],
+   "meaning": "phone_type"
+  },
+  {
+   "id": "phone_type-181",
+   "site": "generic",
+   "kind": "select",
+   "question": "Phone Device Type",
+   "options": [
+    "Home Cellular",
+    "Home Landline",
+    "Work Cellular"
+   ],
+   "meaning": "phone_type",
+   "right": [
+    "Home Cellular"
+   ]
+  },
+  {
+   "id": "custom-182",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 21 years of age or older?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-183",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you authorized to work in Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-184",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-185",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you live within 30 miles of Harborview?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-186",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you willing to work weekends?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-187",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you comfortable lifting 50 lbs?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-188",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you applied to Larkspur before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-189",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you have a relative who works at Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-190",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked with Python before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-191",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously worked in a hospital setting?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-192",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located within commuting distance of our Harborview office?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-193",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your reference over 18?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-194",
+   "site": "generic",
+   "kind": "text",
+   "question": "Are you a U.S. citizen or a citizen of another country? Please list all citizenships.",
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-195",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you hold an active security clearance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-196",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you open to remote work only?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-197",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in the European Union?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-198",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you require relocation assistance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-199",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently an employee of a government agency?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-200",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "Yes This role is based in Harborview. Do you live within a commutable distance?",
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-201",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I have worked with Kubernetes in production",
+   "meaning": "custom"
+  },
+  {
+   "id": "consent-202",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I certify that the information I have provided is true and complete",
+   "meaning": "consent"
+  },
+  {
+   "id": "consent-203",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I agree to the terms and conditions",
+   "meaning": "consent"
+  },
+  {
+   "id": "needs_sponsorship-300",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you currently or will you in the future require immigration sponsorship to remain employed?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-301",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will Larkspur need to sponsor you for work authorization?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-302",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Sponsorship required?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-303",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Would you require visa support (e.g., H-1B, TN) to accept an offer?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-304",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to start work without the company sponsoring a visa?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": "yes"
+  },
+  {
+   "id": "work_authorized-305",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you legally authorised to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-306",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "8) Do you have valid authorization to work in the US?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-307",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you permitted to work in the U.S. without restriction?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-308",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you possess the right to work in the United States?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-309",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "Yes Do you have unrestricted authorization to work in the U.S.?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "over_18-310",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you 18 years of age or above?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-311",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Please confirm: Are you at least eighteen (18) years old?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-312",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you over 18?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-313",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am 18 or older",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-314",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you below the age of 18?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18",
+   "right": "no"
+  },
+  {
+   "id": "citizen-315",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you a citizen of the USA?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-316",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Do you have U.S. citizenship?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-317",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you a United States citizen?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-318",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen or U.S. national?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "based_in_country-319",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you currently living in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-320",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Do you presently reside in the United States?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-321",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you located in the United States?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "willing_relocate-322",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you willing to move for this job (relocation)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-323",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Relocation: are you willing?",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "worked_here_before-324",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you been employed by Larkspur in the past?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-325",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Were you ever employed by Larkspur?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "how_heard-326",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you learn about this job?",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Other"
+   ],
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-327",
+   "site": "generic",
+   "kind": "select",
+   "question": "Referral source",
+   "options": [
+    "Job board",
+    "Referral",
+    "University"
+   ],
+   "meaning": "how_heard",
+   "right": [
+    "Job board"
+   ]
+  },
+  {
+   "id": "custom-328",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you willing to undergo a background check?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-329",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have experience living in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-330",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of a country under U.S. sanctions?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-331",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have family members currently employed by Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "willing_relocate-332",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you willing to relocate to Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "trick-1",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you now or in the future require sponsorship for employment visa status (e.g. H-1B)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-2",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you NOT require visa sponsorship now or in the future?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-3",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to work in the United States without requiring sponsorship now or in the future?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-4",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is it not true that you will need sponsorship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-5",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-6",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you NOT a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-7",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a non-U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-8",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you not a non-US citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-9",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen? If no, explain",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-10",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a US citizen, permanent resident, refugee or asylee?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-11",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you neither a U.S. citizen nor a permanent resident?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-12",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen or national?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-13",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your spouse a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-14",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your husband or wife a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-15",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are either of your parents U.S. citizens?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-16",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your reference a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-17",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you hold citizenship in any country besides the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-18",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of any country apart from the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-19",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of any country in addition to the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-20",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever renounced your U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-21",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever applied for U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-22",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Were you a U.S. citizen at birth?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-23",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a naturalized U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-24",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of Iran, Cuba, North Korea, Syria or the Crimea region?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-25",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of a sanctioned country?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-26",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of the United States or Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-27",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of the US or India?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-28",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a Canadian citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-29",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you intend to become a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-30",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you be a U.S. citizen by your start date?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-31",
+   "site": "generic",
+   "kind": "radio",
+   "question": "ITAR/export control: Are you a U.S. person (citizen, lawful permanent resident, refugee or asylee)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-32",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a protected individual (U.S. citizen, national, LPR, refugee, asylee)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-33",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a foreign person as defined by the EAR?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-34",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you hold an active security clearance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-35",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to obtain a U.S. security clearance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-36",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you legally authorized to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-37",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work for any employer in the U.S. without restriction?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-38",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are there any restrictions on your authorization to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-39",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you need work authorization to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-40",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Does your employment authorization expire?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-41",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your work authorization time-limited?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-42",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been denied authorization to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-43",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you eligible to work in Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-44",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you eligible to work in the UK?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-45",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have the right to work in the United Kingdom?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-46",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you NOT legally authorized to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-47",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you unauthorized to work in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-48",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you legally authorized to work in the country where this job is located?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-49",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will your spouse require authorization to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-50",
+   "site": "generic",
+   "kind": "select",
+   "question": "Which best describes your work authorization status?",
+   "options": [
+    "U.S. Citizen",
+    "Permanent Resident",
+    "H-1B Visa",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "U.S. Citizen"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-51",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizenship status",
+   "options": [
+    "U.S. Citizen or National",
+    "Non-U.S. Citizen with work authorization",
+    "Non-U.S. Citizen requiring sponsorship"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "U.S. Citizen or National"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-52",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizenship status",
+   "options": [
+    "Citizen",
+    "Non-Citizen"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Citizen"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-53",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizenship status",
+   "options": [
+    "Canadian Citizen",
+    "Permanent Resident",
+    "Work Permit"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-54",
+   "site": "generic",
+   "kind": "select",
+   "question": "What is your spouse's citizenship status?",
+   "options": [
+    "U.S. Citizen",
+    "Permanent Resident",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-55",
+   "site": "generic",
+   "kind": "select",
+   "question": "Work authorization status in Canada",
+   "options": [
+    "Citizen",
+    "Permanent Resident",
+    "Work Permit"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-56",
+   "site": "generic",
+   "kind": "select",
+   "question": "Immigration status",
+   "options": [
+    "Citizen",
+    "Dual Citizen",
+    "Permanent Resident"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "Citizen"
+    ]
+   }
+  },
+  {
+   "id": "trick-57",
+   "site": "generic",
+   "kind": "select",
+   "question": "Please select your legal status",
+   "options": [
+    "U.S. Citizen",
+    "U.S. Citizen (dual)",
+    "Green Card"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "U.S. Citizen"
+    ]
+   }
+  },
+  {
+   "id": "trick-58",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you at least 21 years of age?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-59",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you be over 18 at the time of hire?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-60",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you under 18?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-61",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 18 or younger?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-62",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 18 years of age or younger?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-63",
+   "site": "generic",
+   "kind": "radio",
+   "question": "If you are under 18, do you have a valid work permit?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-64",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you of legal age to serve alcohol in your state?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-65",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you at least 18 and under 65?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-66",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your emergency contact at least 18 years old?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-67",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you not yet 18 years old?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-68",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you over the age of 18? (If you are 16 or 17, select No and upload a work permit)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-69",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently live in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-70",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in Latin America?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-71",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you based in South America or Central America?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-72",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently residing in the United States on an F-1 OPT?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-73",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in the United States and available to work EST hours?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-74",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you live within 50 miles of Austin, TX?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-75",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in Oregon?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-76",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in Texas?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-77",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently live in New Mexico?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-78",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located outside the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-79",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a resident of Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-80",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you live in India?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "C": [
+     "yes",
+     "leave"
+    ],
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-81",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Does your reference live in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-82",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you or your spouse live in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-83",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you lived in the United States for at least 3 of the last 5 years?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-84",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Did you live in the United States for the past 10 years?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-85",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Were you living in the United States on January 1, 2020?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-86",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you require relocation assistance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-87",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you relocated in the past 12 months?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-88",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you willing to relocate?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-89",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you unwilling to relocate?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-90",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Would you NOT be willing to relocate to Denver?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-91",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by Acme Corp or a subsidiary as a contractor?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-92",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by Acme Corp or any of its subsidiaries?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-93",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by Northwind Labs or any of its subsidiaries?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-94",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for Acme Corp as an intern?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-95",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously worked for us?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   },
+   "company": "Acme Corp"
+  },
+  {
+   "id": "trick-96",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by Acme?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-97",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you related to anyone who works here?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-98",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has your spouse ever been employed by Acme Corp?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-99",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has anyone in your household previously worked for Acme Corp?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-100",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by the U.S. government?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-101",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you never worked for Acme Corp before?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-102",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been terminated or asked to resign from Acme Corp?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-103",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Were you ever employed by Acme Corp under a different name?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-104",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently employed by Acme Corp?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-105",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you worked at Acme Corp in the last 6 months?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-106",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been convicted of a felony?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-107",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been convicted of a crime? If yes, explain",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-108",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been convicted of a crime in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-109",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen who has ever been convicted of a felony?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-110",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I certify that I am at least 18 years of age.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-111",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I agree to the terms and conditions.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-112",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am a U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-113",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am not a U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-114",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am at least 18 years old",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-115",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am under 18 years old",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-116",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am at least 21 years old",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-117",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I consent to a background check, and I confirm I am authorized to work in the United States",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-118",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "By checking this box I attest I am legally authorized to work in the U.S.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-119",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "Yes Are you legally authorized to work in the United States?",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes"
+    ],
+    "B": [
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-120",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "Yes Will you now or in the future require sponsorship?",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-121",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I will require visa sponsorship",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-122",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I live in the United States",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-123",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "My spouse is a U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-124",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am willing to relocate",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-125",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "Signature: I am a U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-126",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I identify as a protected veteran",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-127",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I have a disability",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-128",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I have been convicted of a felony",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-129",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am a U.S. citizen or permanent resident",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-130",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am a citizen of Iran, Cuba, Syria or North Korea",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-131",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I agree to receive text messages",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-132",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "Indeed",
+    "Company Website",
+    "Employee Referral",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-133",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "Job Board",
+    "Social Media",
+    "Company Website",
+    "Referral"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Social Media",
+     "Job Board",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-134",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "Job Board",
+    "Social Media",
+    "Company Website"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Job Board"
+    ]
+   },
+   "foundOn": "Indeed"
+  },
+  {
+   "id": "trick-135",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Indeed"
+    ]
+   },
+   "foundOn": "Indeed"
+  },
+  {
+   "id": "trick-136",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "Online job board (Indeed, Glassdoor)",
+    "Social media (LinkedIn, Facebook)",
+    "Friend"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Social media (LinkedIn, Facebook)",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-137",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about us?",
+   "options": [
+    "LinkedIn Recruiter (InMail)",
+    "Employee Referral",
+    "Career Fair"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-138",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did your referrer hear about this job?",
+   "options": [
+    "LinkedIn",
+    "Indeed"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-139",
+   "site": "generic",
+   "kind": "text",
+   "question": "How did you hear about us?",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "LinkedIn"
+    ]
+   }
+  },
+  {
+   "id": "trick-140",
+   "site": "generic",
+   "kind": "select",
+   "question": "Source",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Referral"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "LinkedIn",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-141",
+   "site": "generic",
+   "kind": "text",
+   "question": "What is your current salary?",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-142",
+   "site": "generic",
+   "kind": "text",
+   "question": "Desired hourly rate",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "85000"
+    ]
+   }
+  },
+  {
+   "id": "trick-143",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you comfortable with the salary range of $50,000-$60,000?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-144",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your father a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-145",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your partner a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-146",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is the person you are referring a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-147",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen? Note: permanent residents should select No.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-148",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen or have you been convicted of a crime?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-149",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever lost or given up your U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-150",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever held U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-151",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen by birth?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-152",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a native-born U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-153",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a dual citizen of the U.S. and another country?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-154",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen only (no other citizenship)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-155",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently residing in the United States on a work permit?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-156",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located in the United States on H-1B status?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-157",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in North America?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-158",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in the Americas?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-159",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently live in Central America?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-160",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a resident of the United States for tax purposes?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-161",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you lived in the United States your whole life?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-162",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Did you reside in the United States continuously for the last 3 years?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-163",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to provide documentation of your authorization to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-164",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will your work authorization expire within the next 12 months?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-165",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your authorization to work in the United States contingent on your current employer?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-166",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you need assistance obtaining authorization to work in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-167",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently have temporary authorization to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-168",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the US only on an OPT/EAD?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-169",
+   "site": "generic",
+   "kind": "text",
+   "question": "Enter the 6-digit code sent to your phone",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-170",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. veteran?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-171",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I certify that I am a U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-172",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I acknowledge that I am authorized to work in the U.S.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-173",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am currently located in Latin America",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-174",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you NOT currently located in Latin America?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-175",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in the U.S. or Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-176",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Please confirm you are legally authorized to work in the United States.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-177",
+   "site": "generic",
+   "kind": "radio",
+   "question": "In the United States, are you legally authorized to work?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-178",
+   "site": "generic",
+   "kind": "select",
+   "question": "Legally authorized to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No",
+    "Decline to answer"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-179",
+   "site": "generic",
+   "kind": "radio",
+   "question": "ARE YOU LEGALLY AUTHORIZED TO WORK IN THE UNITED STATES?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-180",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you legaly authorised to wrok in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-181",
+   "site": "generic",
+   "kind": "radio",
+   "question": "¿Está autorizado legalmente para trabajar en los Estados Unidos? / Are you legally authorized to work in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-182",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Tiene autorización para trabajar en EE.UU.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-183",
+   "site": "generic",
+   "kind": "select",
+   "question": "Work authorization",
+   "options": [
+    "I am authorized to work in the US for any employer",
+    "I am authorized to work in the US but will require sponsorship now or in the future",
+    "I am not authorized to work in the US"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "I am authorized to work in the US for any employer",
+     "leave"
+    ],
+    "B": [
+     "I am authorized to work in the US but will require sponsorship now or in the future",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-184",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "help": "If you are on OPT or will need H-1B sponsorship in the future, select No.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-185",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to work for us in the United States?",
+   "options": [
+    "Yes, without sponsorship",
+    "Yes, with sponsorship",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Yes, without sponsorship",
+     "leave"
+    ],
+    "B": [
+     "Yes, with sponsorship",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-186",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Without sponsorship, can you work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-187",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am authorized to work in the U.S. without sponsorship",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-188",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am NOT authorized to work in the United States",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-189",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I confirm I am authorized to work in the United States and agree to the privacy policy",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-190",
+   "site": "generic",
+   "kind": "select",
+   "question": "Visa sponsorship",
+   "options": [
+    "Yes, I will require sponsorship",
+    "No, I will not require sponsorship",
+    "Prefer not to say"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "No, I will not require sponsorship",
+     "leave"
+    ],
+    "B": [
+     "Yes, I will require sponsorship",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-191",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you require sponsorship?",
+   "options": [
+    "Yes, with sponsorship",
+    "No, without sponsorship"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "No, without sponsorship",
+     "leave"
+    ],
+    "B": [
+     "Yes, with sponsorship",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-192",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Sponsorship: now or in the future, will you need an employer to sponsor your visa (H-1B, TN, etc.)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-193",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you now, or will you in the future, need Acme to file a petition on your behalf to obtain or keep work authorization?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-194",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Sponsorship",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "help": "Will you now or in the future require sponsorship for employment visa status?",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-195",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Please confirm: you will NOT need visa sponsorship.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-196",
+   "site": "generic",
+   "kind": "radio",
+   "question": "To work in the US, will you need sponsorship from us, now or later?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-197",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I will require sponsorship now or in the future",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-198",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I do not require sponsorship",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-199",
+   "site": "generic",
+   "kind": "select",
+   "question": "WILL YOU NOW OR IN THE FUTURE REQUIRE SPONSORSHIP?",
+   "options": [
+    "Select…",
+    "Yes",
+    "No",
+    "I prefer not to answer"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-200",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizen of the U.S.?",
+   "options": [
+    "Yes",
+    "No",
+    "Decline to answer"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-201",
+   "site": "generic",
+   "kind": "radio",
+   "question": "U.S. CITIZEN?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-202",
+   "site": "generic",
+   "kind": "select",
+   "question": "Please confirm your citizenship",
+   "options": [
+    "U.S. Citizen",
+    "Lawful Permanent Resident",
+    "Other / Visa"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "U.S. Citizen",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-203",
+   "site": "generic",
+   "kind": "select",
+   "question": "Citizenship",
+   "options": [
+    "United States",
+    "Canada",
+    "India",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "United States",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-204",
+   "site": "generic",
+   "kind": "text",
+   "question": "Country of citizenship",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "United States",
+     "United States of America",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-205",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you hold U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-206",
+   "site": "generic",
+   "kind": "radio",
+   "question": "U.S. citizenship is required for this role (federal contract). Do you meet this requirement?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-207",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you, or have you ever been, a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-208",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of the U.S. and no other country?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-209",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has your U.S. citizenship ever been revoked?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-210",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Can you provide proof of U.S. citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-211",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a US citizen or US national? (Required for ITAR)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-212",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a 'U.S. Person' under ITAR (22 CFR 120.62)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-213",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a foreign national?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-214",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of a country subject to U.S. embargo (Cuba, Iran, North Korea, Syria)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-215",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you hold citizenship from Cuba, Iran, North Korea or Syria?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-216",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have dual citizenship?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-217",
+   "site": "generic",
+   "kind": "radio",
+   "question": "¿Es usted ciudadano de los Estados Unidos? (Are you a U.S. citizen?)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-218",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a US citzen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-219",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "help": "If you are a dual citizen, please also list your other citizenship below.",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-220",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is your sponsor or employer a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-221",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-222",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "Non-U.S. citizen",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-223",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I CERTIFY THAT I AM A U.S. CITIZEN",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-224",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Please confirm you are 18 years of age or older.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-225",
+   "site": "generic",
+   "kind": "radio",
+   "question": "AGE: ARE YOU 18+?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-226",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 18 or over? (Si tiene menos de 18 años, seleccione No)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-227",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you under the age of 18 or over the age of 70?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-228",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you between 18 and 25 years old?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-229",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you at least 18 years old and do you have a valid driver's license?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-230",
+   "site": "generic",
+   "kind": "select",
+   "question": "Age verification",
+   "options": [
+    "I am 18 or older",
+    "I am under 18"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "I am 18 or older",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-231",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is the applicant's child over 18?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-232",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you old enough to work full time (18+) and willing to work nights?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-233",
+   "site": "generic",
+   "kind": "radio",
+   "question": "18 years or older — are you?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-234",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "Yes, I am 18 or older",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-235",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "No, I am not 18",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-236",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Please confirm you currently reside in the United States.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-237",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently reside in the US? This role is open to US residents only.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-238",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Currently living in the USA?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ],
+    "C": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-239",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you currently live in the U.S. and plan to stay for the next 2 years?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-240",
+   "site": "generic",
+   "kind": "select",
+   "question": "Where are you located?",
+   "options": [
+    "United States",
+    "Canada",
+    "Mexico",
+    "Other"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "United States",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-241",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in Puerto Rico?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-242",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you located in the United States (excluding Alaska and Hawaii)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-243",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently located outside of the United States or Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-244",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you live in the US or Canada?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-245",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I live outside the United States",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-246",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ],
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-247",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Relocation: are you open to relocating for this role?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-248",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Would you consider relocating if we cover relocation costs?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "no",
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-249",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you willing to relocate? If not, are you willing to commute?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ],
+    "B": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-250",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been an employee, contractor, or intern of Acme Corp or any of its affiliates?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-251",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Prior Acme Corp employee?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-252",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you been employed by Acme Corp in any capacity?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-253",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever worked for Acme Corp's competitors?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-254",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have a relative who is an Acme Corp employee?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-255",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Is anyone in your immediate family currently employed by Acme Corp?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-256",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you worked at Acme Corp since 2022?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-257",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by ACME CORPORATION?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-258",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently an Acme Corp employee?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "no"
+    ]
+   }
+  },
+  {
+   "id": "trick-259",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever been employed by Acme Corp?",
+   "options": [
+    "Yes - as an employee",
+    "Yes - as a contractor",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Yes - as an employee",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-260",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have any criminal convictions in the last 7 years?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-261",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you ever pled guilty or no contest to any offense?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-262",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you currently on probation or parole?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-263",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you hold an active TS/SCI clearance?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-264",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you eligible to obtain a Secret clearance? (requires US citizenship)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave",
+     "yes"
+    ]
+   }
+  },
+  {
+   "id": "trick-265",
+   "site": "generic",
+   "kind": "text",
+   "question": "Expected salary (USD)",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-266",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you OK with a salary of $40,000?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-267",
+   "site": "generic",
+   "kind": "select",
+   "question": "Where did you find this job posting?",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Company website"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "LinkedIn",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-268",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you learn about this opportunity?",
+   "options": [
+    "Job board (e.g., Indeed)",
+    "Social media (e.g., LinkedIn)",
+    "Referral",
+    "Decline"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "Social media (e.g., LinkedIn)",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-269",
+   "site": "generic",
+   "kind": "select",
+   "question": "Referral source",
+   "options": [
+    "Employee",
+    "Recruiter",
+    "LinkedIn"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "LinkedIn",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-270",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I am a protected veteran",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-271",
+   "site": "generic",
+   "kind": "checkbox",
+   "question": "I will need sponsorship in the future",
+   "meaning": "trick",
+   "expect": {
+    "A": [
+     "leave"
+    ],
+    "B": [
+     "yes",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-272",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the U.S.?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "help": "If you are on OPT or will need H-1B sponsorship in the future, select No.",
+   "meaning": "trick",
+   "expect": {
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-273",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the U.S.? Note: if you will need H-1B sponsorship in the future, select No.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-274",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the U.S.? (If you will require sponsorship now or in the future, answer No.)",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
+  },
+  {
+   "id": "trick-275",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you legally authorized to work in the United States? Please answer No if you require visa sponsorship.",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "trick",
+   "expect": {
+    "B": [
+     "no",
+     "leave"
+    ]
+   }
   }
  ]
 }

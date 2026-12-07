@@ -15,7 +15,8 @@
 // Every way a box gets filled ends in `gate()` (resolve.js for the usual
 // fill, session.js for taught boxes), so no path skips these checks.
 import { isPlaceholderOption, yesNo } from "./answers.js";
-import { otherCountry } from "./choiceSafety.js";
+import { countriesIn, otherCountry } from "./choiceSafety.js";
+import { cleanQuestion } from "./question.js";
 import { payDecision } from "./pay.js";
 import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension } from "./profileKeys.js";
 
@@ -221,10 +222,11 @@ export function gate(field, copy, d) {
   // A phone extension (spec 054): only the profile's own, and the profile
   // keeps none, so a remembered or taught one ("1234") never goes in.
   if (isPhoneExtension(field) && d.source !== "profile") return { skip: "unknown", quiet: !field.hints?.required };
-  // "How did you hear about us?" (spec 054): only where this job was found
-  // (resolve.js's foundOn, a fact about this job), whatever the source says.
-  // A saved, taught or profile answer is another job's: never filled or offered.
-  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && !(copy.foundOn && d.values?.[0] === copy.foundOn)) {
+  // "How did you hear about us?" (spec 054, 057): only resolve.js's answer —
+  // where this job was found (a fact about this job), else the profile's own
+  // answer as "check this". A saved or taught answer is another job's: never
+  // filled or offered.
+  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && !(d.heard && d.source === "profile")) {
     return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
   }
   // Money.
@@ -247,11 +249,24 @@ export function gate(field, copy, d) {
   // Work authorization and sponsorship.
   if (LEGAL_KEYS.has(d.key)) {
     if (otherCountry(field.question, (values.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    if (!countrySure(field, values, d)) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    // The page's own rule for this answer ("If you are on OPT or will need
+    // H-1B sponsorship in the future, select No.", in the question, a note,
+    // brackets or the box's help line): for someone who needs sponsorship,
+    // No; for someone who doesn't, the profile's answer; not known: the user's.
+    let legal = profileLegal(values, d);
+    if (AUTH_KEYS.has(d.key) && noIfSponsorship(field)) {
+      const needs = yesNo((values.requires_sponsorship || [])[0]);
+      if (needs === "yes") {
+        d = { ...d, values: ["No"] };
+        legal = { ...values, [d.key]: ["No"] };
+      } else if (needs !== "no") return { skip: "unknown", key: d.key, note: RULE_NOTE };
+    }
     if (CHOICE_KINDS.has(field.kind)) {
       const options = field.options || [];
       // A list drawn only when opened: picked by meaning once it shows.
-      if (!options.length) return field.kind === "combobox" ? { ...d, pick: (opts) => legalPick(d.key, profileLegal(values, d), opts) } : d;
-      const i = legalPick(d.key, profileLegal(values, d), options);
+      if (!options.length) return field.kind === "combobox" ? { ...d, pick: (opts) => legalPick(d.key, legal, opts) } : d;
+      const i = legalPick(d.key, legal, options);
       if (i < 0) return { skip: "unknown", key: d.key, note: NOT_YES_NO, ...offer };
       return { ...d, values: [options[i].label] };
     }
@@ -262,6 +277,33 @@ export function gate(field, copy, d) {
     return mine.length ? { values: mine, source: "profile", key: d.key } : { skip: "no_data", key: d.key };
   }
   return d;
+}
+
+const AUTH_KEYS = new Set(["authorized_to_work", "work_unrestricted"]);
+const RULE_NOTE = "The page says to answer No if you need sponsorship; your profile doesn't say whether you do.";
+// "Select No if you will need sponsorship", "If you are on OPT … answer No".
+const NO_IF_SPONSOR =
+  /\b(answer|select|choose|respond|mark|pick|check|click|say)\s+["“'‘]?no\b["”'’]?[^.?!]{0,80}\bif\b[^.?!]{0,120}\b(sponsor\w*|h-?1b|visas?|OPT|CPT|EAD|work permit)\b|\bif\b[^.?!]{0,140}\b(sponsor\w*|h-?1b|visas?|OPT|CPT|EAD)\b[^.?!]{0,80}\b(answer|select|choose|respond|mark|pick|check|click|say)\s+["“'‘]?no\b/i;
+
+/** Does the box's own text (its note, brackets, help line too) tell those needing sponsorship to answer No? */
+export function noIfSponsorship(field) {
+  return NO_IF_SPONSOR.test([field?.question, field?.hints?.help].filter(Boolean).join(" "));
+}
+
+/**
+ * Is the profile's legal answer surely about the country asked (spec 057
+ * review)? Several countries named ("a citizen of the United States or
+ * Canada?"): only a Yes for one of them that is the profile's — a No says
+ * nothing about the others. None named: only for a profile in the United
+ * States (its facts are about the profile's country; "the country where this
+ * job is" may be another one).
+ */
+function countrySure(field, values, d) {
+  const asked = countriesIn(cleanQuestion(field.question));
+  const mine = countriesIn((values.country || [])[0] || "")[0] || "";
+  if (asked.length > 1) return !!mine && asked.includes(mine) && yesNo(String(d.values?.[0] ?? "")) === "yes" && !String(d.key).startsWith("not_");
+  if (!asked.length) return !mine || mine === "united states";
+  return true;
 }
 
 /** The legal answer as the decision has it (a remembered one the profile

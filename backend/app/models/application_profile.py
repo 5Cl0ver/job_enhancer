@@ -57,6 +57,11 @@ class ApplicationProfile(Base):
     authorized_to_work: Mapped[bool | None] = mapped_column(Boolean)
     requires_sponsorship: Mapped[bool | None] = mapped_column(Boolean)
     willing_to_relocate: Mapped[bool | None] = mapped_column(Boolean)
+    # Spec 057: a citizen of the profile's country; living in it (null: the
+    # address's country says so). Job Catcher answers "Are you a U.S.
+    # citizen?" / "Are you based in the U.S.?" from these.
+    citizen: Mapped[bool | None] = mapped_column(Boolean)
+    based_in_country: Mapped[bool | None] = mapped_column(Boolean)
 
     # Preferences
     desired_salary: Mapped[int | None] = mapped_column(Integer)  # yearly USD

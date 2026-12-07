@@ -1,9 +1,15 @@
 // Matching questions to remembered answers, and answers to a field's options.
 // PURE (no DOM, no chrome.*): unit-tested in test/fill-engine.spec.js.
 
-/** Normalize a question into a stable match key (case/punctuation-insensitive). */
+import { cleanQuestion } from "./question.js";
+
+/**
+ * Normalize a question into a stable match key (case/punctuation-insensitive).
+ * Its number ("4)") and a "Note: …" after it aren't part of it (spec 057):
+ * "4) Can you lift 50 lbs?" is "Can you lift 50 lbs?" on any site.
+ */
 export function normalizeQuestion(text) {
-  return String(text || "")
+  return cleanQuestion(text)
     .toLowerCase()
     .replace(/\(required\)|\(optional\)|required|optional/g, " ")
     .replace(/[^a-z0-9 ]+/g, " ")

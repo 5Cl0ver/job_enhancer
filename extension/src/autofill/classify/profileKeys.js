@@ -7,6 +7,8 @@
 import { sponsorshipKey } from "./sponsorship.js";
 import { HEARD_ABOUT, questionKind } from "./kinds.js";
 import { secretField } from "./secrets.js";
+import { readMeaning } from "./meaningLibrary.js";
+import { cleanQuestion } from "./question.js";
 
 export { HEARD_ABOUT };
 
@@ -25,7 +27,7 @@ export const PRIVATE =
 
 /** Questions about someone else (a reference, an emergency contact). */
 export const OTHER_PERSON =
-  /\breferences?\b(?! (number|code|id)\b)|emergency contact|\breferr(er|ed by)\b|who referred|\bsupervisor'?s?\b|\bmanager'?s (name|email|phone)|\bspouse\b|\bguardian\b|next of kin/i;
+  /\breferences?\b(?! (number|code|id)\b)|emergency contact|\breferr(er|ed by|ing|al)\b|who referred|\bsupervisor'?s?\b|\bmanager'?s (name|email|phone)|\bspouse'?s?\b|\bguardian\b|next of kin|\b(husband|wife|father|mother|parents?|partner|son|daughter|child|children|siblings?|brother|sister|relatives?|family members?|household|dependents?|cousin|uncle|aunt)'?s?\b|\bthe person\b|\banyone\b|\bsomeone\b/i;
 
 /**
  * Agreeing to terms or attesting to something: only the user can. A lone
@@ -191,7 +193,8 @@ const RULES = [
     key: "authorized_to_work",
     re: /authori[sz]ed[\s\S]*(work|employ)|work[\s_-]*authori[sz]ation|legally[\s\S]*(work|employ)|eligib[\s\S]*(work|employ)|right to work/i,
   },
-  { key: "willing_to_relocate", re: /relocat/i },
+  // Never relocation help ("Will you require relocation assistance?", spec 057).
+  { key: "willing_to_relocate", re: /relocat(?![^?]*\b(assistance|package|benefits?|reimburse\w*|expenses?|bonus|allowance|support)\b)/i },
   // From the résumé (education, the most recent job) — spec 015 R2.
   { key: "graduation_year", re: /graduat(ion|ed)?[\s_-]*(year|date)|year of graduation|completion[\s_-]*(year|date)|year (completed|graduated)/i },
   { key: "field_of_study", re: /field[\s_-]*of[\s_-]*study|^\W*(major|academic discipline|area of study|concentration|course of study)\b/i },
@@ -230,10 +233,22 @@ const RULES = [
 ];
 
 /** Profile keys answered Yes/No. */
-export const BOOL_KEYS = new Set(["authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "willing_to_relocate", "over_18"]);
+// Yes/No facts a question may ask the other way round ("Are you UNDER 18?",
+// spec 057): `not_<fact>` is the opposite answer (profileValues).
+export const FLIPPABLE = ["over_18", "authorized_to_work", "citizen", "based_in_country", "willing_to_relocate"];
+export const BOOL_KEYS = new Set([
+  "authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "willing_to_relocate", "over_18",
+  "citizen", "citizen_or_resident", "based_in_country", "work_unrestricted", ...FLIPPABLE.map((k) => `not_${k}`),
+]);
 
-/** Legal facts: they belong in the profile, never learned from a box (spec 036). */
-export const LEGAL_KEYS = new Set(["authorized_to_work", "requires_sponsorship", "no_sponsorship_needed"]);
+/** Legal facts: they belong in the profile, never learned from a box (spec
+ * 036), and answered only by a choice that surely says them, about the
+ * profile's own country (precedence.js gate). Citizenship and where the user
+ * lives too (spec 057). */
+export const LEGAL_KEYS = new Set([
+  "authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "not_authorized_to_work",
+  "citizen", "not_citizen", "citizen_or_resident", "based_in_country", "not_based_in_country", "work_unrestricted",
+]);
 
 /** A question about work authorization or sponsorship, however it's worded
  * (two in one too): never remembered from what was typed (spec 036). */
@@ -302,23 +317,34 @@ export function profileKeyFor(field) {
 }
 
 function profileKeyOf(field) {
+  // The question as asked: no "4)" in front, no "Note: …" after (spec 057).
+  const q = cleanQuestion(field.question || "");
   // Someone else's details (a reference, an emergency contact) aren't yours,
   // and "How did you hear about us (LinkedIn, …)?" isn't your LinkedIn link.
   // (Its own key: the profile's answer, else the one learned for it, spec 044.)
-  if (HEARD_ABOUT.test(field.question || "")) return "how_heard";
+  if (HEARD_ABOUT.test(q)) return "how_heard";
+  if (OTHER_PERSON.test(q)) return null;
+  // A common question, by its meaning (spec 057: the meaning library, its
+  // wordings and their negations): the profile fact that answers it.
+  const meaning = q ? readMeaning(q, field.kind, field.options) : null;
+  if (meaning?.key) return meaning.key;
+  // A look-alike the library knows isn't that fact ("Have you ever renounced
+  // your citizenship?", "Any restrictions on your authorization?"): no older
+  // word rule may answer it either.
+  if (meaning?.stop) return null;
   // 18 or older is the profile's; 21 or older never follows from it.
-  const age = questionKind(field.question, field.kind);
+  const age = questionKind(q, field.kind);
   if (age === "over_18") return "over_18";
-  if (age === "over_21") return null;
-  if (OTHER_PERSON.test(field.question || "")) return null;
+  if (age === "over_21" || meaning?.id === "over_21") return null;
+  // A bare "Type" under the phone's heading (iCIMS' "Phones"): its kind.
+  if (/^\W*(phone\s+)?(type|kind)\W*$/i.test(q) && /\b(phones?|telephones?|mobile)\b/i.test(field.hints?.group || "")) return "phone_type";
   const ac = String(field.hints?.autocomplete || "").toLowerCase();
   for (const token of ac.split(/\s+/)) if (AUTOCOMPLETE[token]) return AUTOCOMPLETE[token];
   if (field.hints?.type === "email") {
     return /(confirm|re-?enter|verify|repeat)/i.test(field.question) ? "email_confirm" : "email";
   }
   if (field.hints?.type === "tel") return "phone";
-  const text = [field.question, field.hints?.name, field.hints?.id].filter(Boolean).join(" ");
-  const q = field.question || "";
+  const text = [q, field.hints?.name, field.hints?.id].filter(Boolean).join(" ");
   // Sponsorship, from the asking part only (spec 036): undefined when the
   // question isn't about it (work authorization goes on below).
   const sponsor = q ? sponsorshipKey(q) : undefined;
@@ -487,6 +513,12 @@ export function valueForms(key, value) {
   return [v, ...forms.filter((f) => f !== v)];
 }
 
+/** Based in the profile's country: the user's answer, else their address's country says so. */
+function basedIn(p) {
+  if (p.based_in_country === true || p.based_in_country === false) return p.based_in_country;
+  return String(p.country || "").trim() ? true : null;
+}
+
 /** A US phone: the profile's country is the United States, or none is set
  * and the number doesn't start with another country's code ("+44 …"). */
 function usPhone(p) {
@@ -529,6 +561,8 @@ export const DECLINE_FORMS = ["Decline to answer", "Decline to self-identify", "
  * preferred one): a learned answer for it is better (spec 044). */
 function fallbackKeys(p) {
   const soft = new Set(["phone_type", "contact_method"]);
+  // Where they live, read from the address only: an answer they gave is better.
+  if (p.based_in_country == null) soft.add("based_in_country").add("not_based_in_country");
   if (!p.preferred_name) soft.add("preferred_name");
   if (!p.preferred_last_name) soft.add("preferred_last_name");
   if (!p.phone_country) soft.add("phone_country");
@@ -657,6 +691,16 @@ export function profileValues(profile, email, today = new Date(), history = null
     github_url: list(p.github_url).filter((v) => fitsKey("github_url", v)),
     portfolio_url: list(p.portfolio_url).filter((v) => fitsKey("portfolio_url", v)),
     authorized_to_work: list(yn(p.authorized_to_work)),
+    // A citizen of the profile's country; where the user lives (spec 057).
+    // With no answer saved, the profile's own address says where they live.
+    citizen: list(yn(p.citizen)),
+    based_in_country: list(yn(basedIn(p))),
+    // "A citizen OR a permanent resident…?": Yes for a citizen; anyone else's to answer.
+    citizen_or_resident: list(p.citizen === true ? "Yes" : null),
+    // "…for any employer without restriction?" (spec 057 review): authorized
+    // and needing no sponsorship is Yes; not authorized, or needing it, is No.
+    work_unrestricted: list(yn(p.authorized_to_work === false || p.requires_sponsorship === true ? false : p.authorized_to_work === true && p.requires_sponsorship === false ? true : null)),
+    citizenship_country: p.citizen === true ? countryForms(p.country) : [],
     requires_sponsorship: list(yn(p.requires_sponsorship)),
     // "Able to work without sponsorship?": the other way round (spec 036).
     no_sponsorship_needed: list(yn(p.requires_sponsorship == null ? null : !p.requires_sponsorship)),
@@ -674,6 +718,11 @@ export function profileValues(profile, email, today = new Date(), history = null
     current_company: list(job.current ? job.company : null),
     current_title: list(job.current ? job.title : null),
   };
+  // Each yes/no fact asked the other way round: the opposite answer.
+  for (const k of FLIPPABLE) {
+    const v = (out[k] || [])[0];
+    out[`not_${k}`] = v === "Yes" ? ["No"] : v === "No" ? ["Yes"] : [];
+  }
   Object.defineProperty(out, "fallback", { value: fallbackKeys(p), enumerable: false });
   return out;
 }

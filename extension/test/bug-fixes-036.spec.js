@@ -420,6 +420,7 @@ describe("D: Workday's 'How Did You Hear About Us?' counts only a pill", () => {
     const r = s.report();
     expect(r.entries).toEqual([]);
     expect(r.need_you.map((n) => [n.label, n.reason])).toEqual([["Referral source", "rejected"]]);
+    expect(input.value).toBe("");
   }, 10_000);
 
   it("a box the page empties after the fill is reported as still needing an answer", async () => {

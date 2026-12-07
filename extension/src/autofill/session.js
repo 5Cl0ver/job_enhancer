@@ -197,8 +197,9 @@ export const LEARNABLE_PROFILE = new Set([
   "first_name", "last_name", "middle_name", "preferred_name", "phone", "address_line1", "address_line2", "city", "state",
   "postal_code", "country", "linkedin_url", "github_url", "portfolio_url",
   "authorized_to_work", "requires_sponsorship", "willing_to_relocate", "desired_salary", "notice_period", "over_18",
+  "citizen", "based_in_country",
 ]);
-const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18"]);
+const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18", "citizen", "based_in_country"]);
 // Keys filled once per page (repeated education blocks: only the first).
 // Where the user lives (0.55.1): the profile wins over what a site read from
 // an old résumé, and a typeahead's suggestion is picked.
@@ -960,6 +961,9 @@ export function createSession(deps) {
       }
       // An old remembered answer the profile overrode: offered to forget (0.55.1).
       if (res.ok && d.stale && filled.has(field.id)) filled.get(field.id).entry.stale = d.stale;
+      // An answer that may not fit this job (the profile's usual "How did you
+      // hear", a company's family, spec 057): filled, and "check this" with why.
+      if (res.ok && d.check && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: d.check });
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
       if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }

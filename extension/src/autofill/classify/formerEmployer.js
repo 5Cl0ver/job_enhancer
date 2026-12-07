@@ -6,6 +6,7 @@
 // page, the Workday job's company, the Workday site's own name). Not in the
 // job history → No; in it → Yes; no company or no job history → left for
 // the user, as before.
+import { cleanQuestion } from "./question.js";
 
 // Words a company's name ends with that don't tell two companies apart.
 const SUFFIXES = new Set([
@@ -60,7 +61,10 @@ export function inHistory(company, history) {
 const FORMER =
   /\b(previously|formerly|ever|before|in the past|prior)\b[^?]*\b(employed|worked|work|contractor|contracted|intern(?:ed)?)\b|\b(employed|worked|contractor|intern(?:ed)?)\b[^?]*\b(previously|formerly|before|in the past|prior)\b|\bformer (employee|contractor|intern|worker|team member|staff)\b|\b(former|previous|past) [A-Z][\w&.'’-]*(\s+[A-Z][\w&.'’-]*){0,3} (employee|contractor|intern|team member)\b|\bcurrent or former\b/i;
 // About someone else, or about applying (not working) there.
-const NOT_WORK = /\brelatives?\b|\bfamily\b|\bfriends?\b|\bspouse\b|\bpartner\b|\bknow anyone\b|\breferr|\bapplied\b|\binterviewed\b|\bdifferent name\b|\bother name\b|\bgovernment\b|\bmilitary\b/i;
+// (Spec 057 review: someone in the household, a firing, a time window, a
+// "never", a stint only as a contractor or intern: never from the résumé.)
+const NOT_WORK =
+  /\brelatives?\b|\bfamily\b|\bfriends?\b|\bspouse\b|\bhusband\b|\bwife\b|\bpartner\b|\bhousehold\b|\banyone\b|\bsomeone\b|\bknow anyone\b|\breferr|\bapplied\b|\binterviewed\b|\bdifferent name\b|\bother name\b|\bgovernment\b|\bmilitary\b|\bterminat\w*|\bfired\b|\bresign\w*|\bdismiss\w*|\blast \d+|\bpast \d+|\bwithin\b|\bnever\b|\bnot\b|n['’]t\b|(?<!\bincluding\s|\bor\s)\bas an? (contractor|consultant|intern|temp\w*|freelancer|vendor)\b/i;
 // "us", "this company", "here": the company the application is for.
 const THIS_COMPANY = /^(us|this (company|organi[sz]ation|employer|firm|business)|our (company|organi[sz]ation|firm|business)|the company)\b/i;
 // A company's name as written: capitalized words, "of"/"and"/"&" between them.
@@ -83,7 +87,7 @@ const NOT_ONE = /,|\bor\b|\band\b|subsidiar|affiliat|\bparent\b|\bany of its\b|\
  * "any of its subsidiaries", a kind of place ("a government agency").
  */
 export function formerEmployerQuestion(question) {
-  const q = String(question || "").replace(/\s+/g, " ").trim();
+  const q = cleanQuestion(question);
   if (!q || !FORMER.test(q) || NOT_WORK.test(q)) return null;
   // "…for us, including as a contractor?" is still one company; "…here, or
   // at any of our affiliates?" isn't.
@@ -91,10 +95,22 @@ export function formerEmployerQuestion(question) {
   // "Are you a former Northwind employee?"
   const named = /\b(?:former|previous|past) ([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,3}) (?:employee|contractor|intern|team member)\b/.exec(q);
   if (named && !STOP_FIRST.has(named[1].split(/\s+/)[0].toLowerCase())) return { company: named[1] };
+  // "Have you ever been a Northwind employee or contractor?" (spec 057).
+  const been = /\b(?:been|are you|were you) (?:an? )?([A-Z][\w&.'’-]*(?:\s+[A-Z][\w&.'’-]*){0,3}) (?:employee|contractor|intern|team member)s?\b/.exec(q);
+  if (been && !STOP_FIRST.has(been[1].split(/\s+/)[0].toLowerCase())) return { company: been[1] };
   const m = EMPLOYED_BY.exec(q);
   if (!m) return null;
-  const target = m[1].replace(/\?.*$/, "").replace(/\s+(before|previously|in the past|as an? .*|at any time.*)$/i, "").trim();
+  let { target, family } = companyPart(m[1]);
   if (THIS_COMPANY.test(target)) return { ours: true };
+  // "…an Acme company": one of that company's group (spec 057).
+  if (ARTICLE_NAME.test(target)) {
+    target = target.replace(ARTICLE_NAME, "");
+    const kind = GROUP_WORD.exec(target);
+    if (kind) {
+      target = target.slice(0, kind.index).trim();
+      family = true;
+    }
+  }
   if (NOT_ONE.test(target)) return null;
   // A kind of place or role, not a company: "Level 3 support", "Tier 1 Help
   // Desk", "Big 4 accounting firms", "Remote companies" (spec 034 review).
@@ -102,7 +118,37 @@ export function formerEmployerQuestion(question) {
   if (KIND_OF_PLACE.test(target)) return null;
   const name = NAME.exec(target)?.[1]?.replace(/[.,'’]+$/, "").trim();
   if (!name || STOP_FIRST.has(name.split(/\s+/)[0].toLowerCase())) return null;
-  return { company: name };
+  return { company: name, ...(family ? { family: true } : {}) };
+}
+
+// "…or any of its subsidiaries", "…or an Acme subsidiary", "…and its affiliates".
+const FAMILY =
+  /\s*,?\s*\b(?:or|and|including)\s+(?:any\s+(?:of\s+)?(?:its|their)\s+|its\s+|their\s+|one of its\s+|an?\s+(?:[A-Z][\w&.'’-]*\s+){0,3})?(?:subsidiar(?:y|ies)|affiliat(?:e|es|ed (?:companies|entities))|related (?:companies|entities)|parent(?: company)?|sister compan(?:y|ies))\b.*$/i;
+const ARTICLE_NAME = /^(?:an?|the)\s+(?=[A-Z])/;
+const GROUP_WORD = /\s+(?:company|subsidiary|affiliate|business|entity|group company)\b.*$/i;
+
+/**
+ * The company part of "…employed by <this>" (spec 057): the second verb's
+ * company ("worked at or consulted for Northwind"), without "before", ", as an
+ * employee or contractor" or a family clause ("or any of its subsidiaries",
+ * which makes `family`: the company and its group).
+ * @returns {{target: string, family: boolean}}
+ */
+function companyPart(text) {
+  let t = String(text || "").replace(/\?.*$/, "");
+  t = t.replace(/^or\s+(?:have\s+you\s+)?(?:consulted|contracted|worked|interned|been employed)\s+(?:for|at|with|by)\s+/i, "");
+  // "Northwind or consulted for Northwind": one company, asked twice.
+  const twice = /^(.+?)\s+or\s+(?:consulted|contracted|worked|interned|been employed)\s+(?:for|at|with|by)\s+(.+)$/i.exec(t);
+  if (twice && twice[1].trim().toLowerCase() === twice[2].trim().toLowerCase()) t = twice[1];
+  t = t.replace(/[,;]\s*(?:as|including|either|whether|directly|in any capacity)\b.*$/i, "");
+  t = t.replace(/\s+(?:as an? |in any capacity|at any time).*$/i, "");
+  let family = false;
+  if (FAMILY.test(t)) {
+    t = t.replace(FAMILY, "");
+    family = true;
+  }
+  t = t.replace(/[,\s]+(?:before|previously|in the past)\s*$/i, "").trim();
+  return { target: t, family };
 }
 
 // Words after a name that make it a kind of place or job, not a company.

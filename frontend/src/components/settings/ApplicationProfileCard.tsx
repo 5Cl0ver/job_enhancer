@@ -455,6 +455,18 @@ export function ApplicationProfileCard() {
             value={form.willing_to_relocate}
             onChange={(v) => set("willing_to_relocate", v)}
           />
+          <TriState
+            id="ap-citizen"
+            label="Citizen of your country?"
+            value={form.citizen ?? null}
+            onChange={(v) => set("citizen", v)}
+          />
+          <TriState
+            id="ap-based-in"
+            label="Live in your country now?"
+            value={form.based_in_country ?? null}
+            onChange={(v) => set("based_in_country", v)}
+          />
         </div>
 
         <div className="grid gap-3 sm:grid-cols-2">

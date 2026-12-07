@@ -90,6 +90,8 @@ async def profile_text(db: AsyncSession, user: User) -> str:
         ("Authorized to work", tri(p and p.authorized_to_work)),
         ("Needs visa sponsorship", tri(p and p.requires_sponsorship)),
         ("Willing to relocate", tri(p and p.willing_to_relocate)),
+        ("Citizen of their country", tri(p and p.citizen)),
+        ("Lives in their country", tri(p and p.based_in_country)),
         (
             f"Desired salary ({currency} a year)",
             f"{p.desired_salary:,}" if p and p.desired_salary else None,

@@ -59,6 +59,10 @@ export interface ApplicationProfile {
   authorized_to_work: boolean | null;
   requires_sponsorship: boolean | null;
   willing_to_relocate: boolean | null;
+  /** A citizen of the profile's country (spec 057). */
+  citizen?: boolean | null;
+  /** Lives in the profile's country; unanswered = the address's country says so. */
+  based_in_country?: boolean | null;
   desired_salary: number | null;
   notice_period: string | null;
   languages?: LanguageEntry[] | null;

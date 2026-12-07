@@ -206,13 +206,17 @@ describe("how did you hear about us: where the job was found, else the user's (b
     expect(foundOn("not a link")).toBe("");
   });
 
-  it("the job's board fills it; no board: the user's — no saved or profile answer filled or offered (spec 054)", () => {
+  it("the job's board fills it; no board: the profile's answer as 'check this', else the user's — a saved answer never (spec 054, 057)", () => {
     const q = field("How Did You Hear About Us?", "combobox", []);
-    expect(resolve(q, copyOf({ foundOn: "Indeed" }))).toMatchObject({ values: ["Indeed"], key: "how_heard" });
-    expect(resolve(q, copyOf())).toMatchObject({ skip: "unknown", note: expect.stringMatching(/isn't known/) });
-    expect(resolve(q, copyOf()).offer).toBeUndefined();
+    const board = resolve(q, copyOf({ foundOn: "Indeed" }));
+    expect(board).toMatchObject({ values: ["Indeed"], key: "how_heard" });
+    expect(board.check).toBeUndefined();
+    expect(resolve(q, copyOf())).toMatchObject({ values: ["LinkedIn"], key: "how_heard", check: expect.stringMatching(/isn't known/) });
+    const none = copyOf({ values: values({ ...PROFILE, how_heard: "" }) });
+    expect(resolve(q, none)).toMatchObject({ skip: "unknown", note: expect.stringMatching(/isn't known/) });
+    expect(resolve(q, none).offer).toBeUndefined();
     // Another job's remembered "Indeed": never re-applied, never offered.
-    const saved = resolve(q, copyOf({ answers: [{ question_key: "@how_heard", answer: "Indeed" }] }));
+    const saved = resolve(q, { ...none, answers: [{ question_key: "@how_heard", answer: "Indeed" }] });
     expect(saved).toMatchObject({ skip: "unknown" });
     expect(saved.offer).toBeUndefined();
   });
@@ -222,8 +226,11 @@ describe("how did you hear about us: where the job was found, else the user's (b
     const q = field("How Did You Hear About Us?", "combobox", []);
     const answers = [{ question_key: `${site}|${q.key}`, answer: "Other" }];
     expect(resolve(q, copyOf({ site, foundOn: "Indeed", answers }))).toMatchObject({ values: ["Indeed"], key: "how_heard" });
-    expect(resolve(q, copyOf({ site, answers }))).toMatchObject({ skip: "unknown" });
-    expect(resolve(q, copyOf({ site, answers })).offer).toBeUndefined();
+    const none = copyOf({ site, answers, values: values({ ...PROFILE, how_heard: "" }) });
+    expect(resolve(q, none)).toMatchObject({ skip: "unknown" });
+    expect(resolve(q, none).offer).toBeUndefined();
+    // The profile's own answer, never the site's remembered "Other".
+    expect(resolve(q, copyOf({ site, answers })).values).toEqual(["LinkedIn"]);
   });
 });
 
@@ -291,14 +298,15 @@ describe("real Greenhouse pages (saved live 2026-12-04)", () => {
     const doc = real("greenhouse-c1-3.html", "https://job-boards.greenhouse.io/kestrelmedia/jobs/8163450");
     const fields = fieldsOf(doc);
     expect(resolve(find(fields, /desired salary/i), copyOf())).toMatchObject({ skip: "pay_range" });
+    // "…for any employer … without any restrictions?": authorized AND needing no sponsorship (spec 057).
     const auth = find(fields, /legally authorized to work/i);
     const d = resolve(auth, copyOf());
-    expect(d).toMatchObject({ key: "authorized_to_work", values: ["Yes"] });
+    expect(d).toMatchObject({ key: "work_unrestricted", values: ["Yes"] });
     const sponsor = find(fields, /require sponsorship/i);
     expect(resolve(sponsor, copyOf())).toMatchObject({ key: "requires_sponsorship", values: ["No"] });
-    // "How did you hear about this job?": the job's board, else the user's.
+    // "How did you hear about this job?": the job's board, else the profile's answer to check (spec 057).
     const heard = find(fields, /hear about this job/i);
-    expect(resolve(heard, copyOf())).toMatchObject({ skip: "unknown", note: expect.stringMatching(/isn't known/) });
+    expect(resolve(heard, copyOf())).toMatchObject({ values: ["LinkedIn"], check: expect.stringMatching(/isn't known/) });
     expect(resolve(heard, copyOf({ foundOn: "Indeed" })).values).toEqual(["Indeed"]);
   });
 });

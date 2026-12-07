@@ -908,7 +908,11 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           {undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.
         </p>
       )}
-      {entry.unsure && !entry.fixed && <p className="mt-1 text-[11px] text-muted-foreground">No suggestion matched it on the site: check this one.</p>}
+      {entry.unsure && !entry.fixed && (
+        <p className="mt-1 text-[11px] text-muted-foreground" data-testid="check-note">
+          {entry.check_note || "No suggestion matched it on the site: check this one."}
+        </p>
+      )}
       {entry.stale && <StaleAnswer stale={entry.stale} />}
       {editing && entry.source !== "ai" && (
         <button
@@ -1083,7 +1087,7 @@ function CheckRow({ item }: { item: FillCheck }) {
 const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 
 // Profile answers "Add to profile" can save (the profile's own fields).
-const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18"]);
+const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18", "citizen", "based_in_country"]);
 
 /**
  * `letterJob`: the saved job this fill used (the page's own, or the one the
@@ -1364,6 +1368,8 @@ const PROFILE_LABELS: Record<string, string> = {
   desired_salary: "Desired salary",
   notice_period: "Notice / start",
   over_18: "18 or older",
+  citizen: "Citizen of your country",
+  based_in_country: "Live in your country",
 };
 const show = (v: string | number | boolean) => (v === true ? "Yes" : v === false ? "No" : String(v));
 

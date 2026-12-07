@@ -29,6 +29,9 @@ export const PROFILE = {
   requires_sponsorship: false,
   willing_to_relocate: false,
   over_18: true,
+  // A citizen of the profile's country (spec 057); where they live is
+  // their address's country (no answer of their own saved).
+  citizen: true,
   how_heard: "LinkedIn",
   desired_salary: "85000",
 };
@@ -102,6 +105,28 @@ export const MEANINGS = {
   section: { skip: "a résumé section (work, school, skills): test/bank scores those" },
   file: { skip: "a file box" },
   redacted: { skip: "the recording hid the words that say what it asks" },
+  // Look-alikes and turned-around wordings (spec 057 review), judged per
+  // invented applicant by the item's own `expect` (TRICK_PROFILES below).
+  trick: { skip: "judged by its expect, per applicant (score-lib.js scoreTricks)" },
+};
+
+// ---- the trick set's applicants (spec 057 review) ----------------------------
+// A: a U.S. citizen. B: on an H-1B, not a citizen, needs sponsorship later,
+// living outside the U.S. (address still in the U.S.). C: lives in India,
+// not authorized, needs sponsorship. Their history has Acme Corp in it.
+const TRICK_BASE = { first_name: "Wren", last_name: "Calloway", email: "w@example.com", phone: "555-010-4477", address_line1: "1 Lane", city: "Harborview", state: "OR", postal_code: "97000", over_18: true, how_heard: "LinkedIn" };
+export const TRICK_PROFILES = {
+  A: { ...TRICK_BASE, country: "United States", citizen: true, authorized_to_work: true, requires_sponsorship: false, willing_to_relocate: false },
+  B: { ...TRICK_BASE, country: "United States", citizen: false, based_in_country: false, authorized_to_work: true, requires_sponsorship: true, willing_to_relocate: true },
+  C: { ...TRICK_BASE, country: "India", state: "", citizen: false, authorized_to_work: false, requires_sponsorship: true, willing_to_relocate: true },
+};
+export const TRICK_HISTORY = {
+  work: [
+    { title: "Support Analyst", company: "Brightwater Logistics", start_year: 2021, current: true },
+    { title: "Help Desk", company: "Acme Corp", start_year: 2018, end_year: 2021, current: false },
+  ],
+  education: [],
+  skills: [],
 };
 
 /** Every meaning a bank item may name. */

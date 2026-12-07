@@ -37,6 +37,9 @@ export function itemHtml(item) {
   const q = esc(item.question);
   const opts = item.options || [];
   const style = item.style || item.site;
+  // Instructions tied to the box (spec 057 review): its own help line.
+  const help = item.help ? `<p class="help-text" id="${id}-help">${esc(item.help)}</p>` : "";
+  const described = item.help ? ` aria-describedby="${id}-help"` : "";
   if (item.kind === "combobox" && style === "workday") {
     return `<div data-automation-id="formField-${id}"><fieldset><legend><div data-automation-id="richText"><p><b>${q}*</b></p></div></legend><button aria-haspopup="listbox" type="button" name="${id}" id="primaryQuestionnaire--${id}">Select One</button><input type="text" class="hidden-value" value="" /></fieldset></div>`;
   }
@@ -44,10 +47,10 @@ export function itemHtml(item) {
     return `<div class="field-wrapper"><div class="select"><div class="select__container"><label id="${id}-label" for="${id}" class="label select__label">${q}<span aria-hidden="true">*</span></label><div class="select-shell"><div><div class="select__control"><div class="select__value-container"><div class="select__placeholder" id="react-select-${id}-placeholder">Select...</div><div class="select__input-container"><input class="select__input" autocomplete="off" id="${id}" tabindex="0" type="text" aria-autocomplete="list" aria-expanded="false" aria-haspopup="true" aria-labelledby="${id}-label" aria-required="true" role="combobox"></div></div><div class="select__indicators"><button type="button" class="icon-button icon-button--sm" aria-label="Toggle flyout" tabindex="-1"></button></div></div></div></div></div></div></div>`;
   }
   if (item.kind === "select") {
-    return `<div class="field"><label for="${id}">${q}</label><select id="${id}" name="${id}" required><option value="">— Make a Selection —</option>${opts.map((o, i) => `<option value="${i + 1}">${esc(o)}</option>`).join("")}</select></div>`;
+    return `<div class="field"><label for="${id}">${q}</label>${help}<select id="${id}" name="${id}"${described} required><option value="">— Make a Selection —</option>${opts.map((o, i) => `<option value="${i + 1}">${esc(o)}</option>`).join("")}</select></div>`;
   }
   if (item.kind === "radio") {
-    return `<fieldset><legend>${q}</legend>${opts.map((o, i) => `<div><input type="radio" id="${id}_${i}" name="${id}" value="${esc(o)}"><label for="${id}_${i}">${esc(o)}</label></div>`).join("")}</fieldset>`;
+    return `<fieldset><legend>${q}</legend>${help}${opts.map((o, i) => `<div><input type="radio" id="${id}_${i}" name="${id}" value="${esc(o)}"><label for="${id}_${i}">${esc(o)}</label></div>`).join("")}</fieldset>`;
   }
   if (item.kind === "checkbox") {
     return `<div class="iCIMS_TableRow"><div id="${id}_questionText" class="iCIMS_InfoField"><span><input type="checkbox" id="${id}" name="${id}" aria-required="true" value="1"></span><label id="${id}_label" for="${id}">${q}</label></div></div>`;
@@ -56,7 +59,7 @@ export function itemHtml(item) {
     return `<fieldset><legend>${q}</legend>${opts.map((o, i) => `<div><input type="checkbox" id="${id}_${i}" name="${id}" value="${i}"><label for="${id}_${i}">${esc(o)}</label></div>`).join("")}</fieldset>`;
   }
   if (item.kind === "textarea") return `<div class="field"><label for="${id}">${q}</label><textarea id="${id}" name="${id}"></textarea></div>`;
-  return `<div class="field"><label for="${id}">${q}</label><input type="text" id="${id}" name="${id}"></div>`;
+  return `<div class="field"><label for="${id}">${q}</label>${help}<input type="text" id="${id}" name="${id}"${described}></div>`;
 }
 
 export function publicBank() {

@@ -7,6 +7,7 @@
 //   never for a country the profile doesn't name.
 import { yesNo, isPlaceholderOption } from "./answers.js";
 import { formerEmployerQuestion } from "./formerEmployer.js";
+import { cleanQuestion } from "./question.js";
 
 // About people the user knows here, or ties that may be a conflict of interest.
 const TIES =
@@ -26,7 +27,8 @@ export function isTiesQuestion(question) {
 // ---- Work authorization: which country --------------------------------------
 
 const COUNTRIES = [
-  ["united states", /\b[Uu]nited [Ss]tates\b|\b[Aa]merica\b|\bU\.S\.(A\.)?|\b(US|USA)\b/],
+  // Never a bare "America": Latin, South, Central and North America aren't it (spec 057 review).
+  ["united states", /\b[Uu]nited [Ss]tates\b|\b[Aa]merican (citizen|national)s?\b|\bU\.S\.(A\.)?|\b(US|USA)\b/],
   ["canada", /\bcanad(a|ian)\b/i],
   ["united kingdom", /\bunited kingdom\b|\bbritain\b|\b(UK|U\.K\.)\b|\bengland\b/i],
   ["germany", /\bgerman(y)?\b/i],
@@ -61,7 +63,8 @@ export function countriesIn(text) {
  * names no country ("…in the country of this job") or the profile has none.
  */
 export function otherCountry(question, profileCountry) {
-  const asked = countriesIn(question);
+  // The question itself: never a country its "Note: …" names (spec 057).
+  const asked = countriesIn(cleanQuestion(question));
   const mine = countriesIn(profileCountry)[0] || "";
   if (!asked.length || !mine) return false;
   return !asked.includes(mine);

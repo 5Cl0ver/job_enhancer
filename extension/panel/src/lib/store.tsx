@@ -32,6 +32,8 @@ export interface FillEntry {
   stale?: { key: string; answer: string };
   /** A place typed where no suggestion matched it (0.55.1): check it. */
   unsure?: boolean;
+  /** Why to check it, when it isn't an unmatched place (spec 057: the profile's usual "How did you hear"). */
+  check_note?: string;
 }
 /** A field left for the user, and why. */
 export interface FillNeed {

@@ -2,12 +2,14 @@
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
 import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from "./classify/answers.js";
-import { formerEmployerAnswer } from "./classify/formerEmployer.js";
-import { DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
+import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
+import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
-import { isTiesQuestion } from "./classify/choiceSafety.js";
-import { HEARD_NOTE, followUpAnswer, gate } from "./classify/precedence.js";
+import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
+import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
+import { heardPick, statusPick } from "./classify/meaningLibrary.js";
+import { yesTick } from "./classify/question.js";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -357,6 +359,8 @@ export function resolve(field, copy) {
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
 const TIES_NOTE = "About your ties to this company: only you can answer it.";
+export const BASED_IN_CHECK = "Your profile doesn't say where you live now; this comes from your address. Check it.";
+export const FAMILY_CHECK = "None of your résumé's jobs is this company. Check none was one of its other companies.";
 const SELF_ID_NAME_KEYS = new Set(["full_name", "first_name", "last_name"]);
 export const SELF_ID_SIGNATURE_NOTE = "Your name here signs this self-identification form: only you sign it. Type your full name.";
 const SENSITIVE_OFF = "To have it filled, turn it on in the app: Profile & answers › Sensitive answers.";
@@ -380,8 +384,66 @@ function checked(field, copy, d) {
  * saved answer" put another job's board on a job found on the company's own site).
  */
 function heardAnswer(field, copy) {
-  if (copy.foundOn) return { values: [copy.foundOn], source: "profile", key: "how_heard" };
+  if (copy.foundOn) return heardFill(field, copy.foundOn);
+  // Not known (spec 057): the profile's own "How did you hear" answer, as
+  // "check this" — it may be another job's source.
+  const mine = String((copy.values?.how_heard || [])[0] || "").trim();
+  if (mine) return heardFill(field, mine, { check: HEARD_CHECK });
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+}
+
+export const HEARD_CHECK = "Where you found this job isn't known here: this is your profile's usual answer. Check it fits.";
+
+/**
+ * A source in a "How did you hear" box, by meaning (spec 057): the list's
+ * own choice for it, or its one "Job Board" / "Social Media" choice
+ * (meaningLibrary.js heardPick); a drawn list picks it once shown. None
+ * fits: the user's. `heard` marks the only answer the gate lets through.
+ */
+function heardFill(field, source, extra = {}) {
+  const base = { source: "profile", key: "how_heard", heard: true, ...extra };
+  if (!CHOICE_KINDS.has(field.kind)) return { values: [source], ...base };
+  const options = (field.options || []).filter((o) => o?.label);
+  // (A box you type in searches for the source itself: a chooser would stop the typing.)
+  if (!options.length) return field.kind === "combobox" ? { values: [source], ...base, ...(typedBox(field) ? {} : { pick: (opts) => heardPick(source, opts, matchOption) }) } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  const i = heardPick(source, options, matchOption);
+  return i >= 0 ? { values: [options[i].label], ...base } : { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+}
+
+const STATUS_NOTE = "None of its choices clearly says your status: yours to pick.";
+
+/**
+ * "Which describes your right to work?" — a list of statuses (spec 057): a
+ * citizen's one "Citizen" choice (meaningLibrary.js statusPick); never for
+ * another country's question; anyone else's to pick.
+ */
+function statusAnswer(field, copy) {
+  const v = copy.values || {};
+  if (otherCountry(field.question, (v.country || [])[0])) return { skip: "unknown", key: "work_auth_status", note: OTHER_COUNTRY };
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) {
+    const citizen = yesNo((v.citizen || [])[0]) === "yes";
+    // A list drawn when opened: its one citizen's choice, once shown (never by typing).
+    return citizen && field.kind === "combobox" && !typedBox(field) ? { values: ["Citizen"], source: "profile", key: "work_auth_status", pick: (opts) => statusPick(v, opts) } : { skip: "unknown", key: "work_auth_status", note: STATUS_NOTE };
+  }
+  const i = statusPick(v, options);
+  return i >= 0 ? { values: [options[i].label], source: "profile", key: "work_auth_status" } : { skip: "unknown", key: "work_auth_status", note: STATUS_NOTE };
+}
+
+/**
+ * A lone tick box that states a yes/no profile fact (spec 057): "I am at
+ * least 18 years old", iCIMS' "Yes  Are you legally authorized to work…?".
+ * Ticked when the profile says Yes; left unticked (which says No) when it
+ * says No; null when it isn't such a box or the profile doesn't say.
+ */
+function factBox(field, copy) {
+  const tick = yesTick(field.question);
+  const key = profileKeyFor(tick ? { ...field, question: tick.question } : field);
+  if (!BOOL_KEYS.has(key)) return null;
+  const v = yesNo((copy.values?.[key] || [])[0]);
+  if (v === "yes") return { values: ["Yes"], source: "profile", key, ...(copy.values?.fallback?.has(key) ? { check: BASED_IN_CHECK } : {}) };
+  if (v === "no") return { skip: "unknown", quiet: true, key };
+  return null;
 }
 
 /**
@@ -398,7 +460,10 @@ function tiesAnswer(field, copy) {
     : null;
   if (own) return { values: [own.answer], source: "learned", learnKey: own.question_key };
   const former = formerEmployerAnswer(field.question, copy);
-  if (former) return { values: [former], source: "history", key: "former_employer" };
+  // "…or any of its subsidiaries" (spec 057): a No from the résumé can't see a
+  // sister company under another name — "check this".
+  const family = former === "No" && formerEmployerQuestion(field.question)?.family ? { check: FAMILY_CHECK } : {};
+  if (former) return { values: [former], source: "history", key: "former_employer", ...family };
   const same = field.key ? find(field.key) : null;
   if (same && yesNo(same.answer) === "no") return { values: [same.answer], source: "learned", learnKey: same.question_key };
   return { skip: "unknown", note: TIES_NOTE, ...(same ? { offer: same.answer } : {}) };
@@ -492,7 +557,8 @@ function decide(field, copy) {
   // A lone checkbox that reads like an agreement was stopped by the guard
   // above (only the user ticks those). Any other is a yes/no question
   // ("I currently have secondary employment", spec 034).
-  if (field.kind === "checkbox") return preferredNameBox(field, copy) || yesNoBox(field, copy);
+  // One that states a profile fact ("I am at least 18") is the profile's (spec 057).
+  if (field.kind === "checkbox") return preferredNameBox(field, copy) || factBox(field, copy) || yesNoBox(field, copy);
   // Relatives, a board seat, past work or applications here (spec 052).
   if (CHOICE_KINDS.has(field.kind) && isTiesQuestion(field.question)) return tiesAnswer(field, copy);
   const years = yearsAnswer(field, copy);
@@ -503,6 +569,7 @@ function decide(field, copy) {
   // sponsorship: Not Applicable, when the list says so (spec 053).
   const followUp = followUpAnswer(field, copy.values);
   if (followUp) return followUp;
+  if (key === "work_auth_status") return statusAnswer(field, copy);
   // One ordered source per key (spec 044, research R2): the profile first; a
   // learned answer only where the profile has no value (or only a stand-in,
   // like the legal first name for a preferred one) — never over it.
@@ -558,7 +625,9 @@ function decide(field, copy) {
       // An old remembered answer that says otherwise ("Fernwick, OR" where
       // the profile now says Maplewood, 0.55.1): never used; offered to forget.
       const old = profileHas && !COMPANY_KEYS.has(key) && !COMPUTED_KEYS.has(key) ? staleAnswer(field, copy, key, values) : null;
-      return { values, source: "profile", key, ...(old ? { stale: old } : {}) };
+      // Where they live, read only from their address (spec 057 review): "check this".
+      const guessed = /based_in_country$/.test(key) && copy.values?.fallback?.has(key) ? { check: BASED_IN_CHECK } : {};
+      return { values, source: "profile", key, ...(old ? { stale: old } : {}), ...guessed };
     }
   }
   if (learned?.tier === "close") return use(learned);
