@@ -7,7 +7,7 @@
 //
 // Never a password, a one-time code or a card number (the same cleaning as
 // the live view); a file box says only the file's NAME.
-import { CHOICE_CHARS, PRIVATE, choicesOf, finalSubmitButton } from "./applyPage.js";
+import { CHOICE_CHARS, choicesOf, finalSubmitButton, privateBox } from "./applyPage.js";
 
 // Where a value came from, in the app's words (apply_sheet.SOURCES):
 // profile | saved | taught | you | resume. Anything else (the AI's) says none.
@@ -143,7 +143,7 @@ export function finalSubmitShown(doc) {
 /** A box that goes on the sheet: it has a question, and it isn't private. */
 export function sheetable(f) {
   const q = tidy(f?.question, 300);
-  return !!q && !PRIVATE.test(q) && f.hints?.type !== "password" && f.hints?.autocomplete !== "one-time-code";
+  return !!q && !privateBox(f, q);
 }
 
 /**

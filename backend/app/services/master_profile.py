@@ -24,6 +24,7 @@ from app.services.effective_settings import (
     where_words,
     years_from_history,
 )
+from app.services.secret_answers import without_secrets
 
 MAX_FACTS = 200
 
@@ -60,7 +61,8 @@ async def profile_text(db: AsyncSession, user: User) -> str:
     p = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
-    answers = list(
+    # Never a one-time code, password… an older Job Catcher stored (spec 055).
+    answers = without_secrets(
         await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
     )
     resume = await master_resume(db, user.id)

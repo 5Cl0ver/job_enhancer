@@ -5,6 +5,7 @@ import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from 
 import { formerEmployerAnswer } from "./classify/formerEmployer.js";
 import { DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
+import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, followUpAnswer, gate } from "./classify/precedence.js";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
@@ -207,7 +208,8 @@ export function learnKeyFor(field, site) {
  * never matched here: they're offered.
  */
 export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
-  const answers = copy.answers || [];
+  // A code (or password…) kept by an older version is never used (spec 055).
+  const answers = withoutSecrets(copy.answers);
   const find = (k) => answers.find((a) => a.question_key === k);
   const own = copy.site
     ? find(answerKey("site", copy.site, field.key)) ||
@@ -346,6 +348,9 @@ function preferredName(copy) {
  *          | {skip: "sensitive"|"consent"|"essay"|"noise"|"no_data"|"unknown"|"other_file"|"other_person"|"too_long", key?: string}}
  */
 export function resolve(field, copy) {
+  // Remembered answers that are codes, passwords… (kept by an older
+  // version, spec 055) are never filled or offered, however they're found.
+  if ((copy.answers || []).some(secretAnswer)) copy = { ...copy, answers: withoutSecrets(copy.answers) };
   const d = decide(field, copy);
   return d.skip ? d : checked(field, copy, d);
 }
@@ -467,6 +472,8 @@ function decide(field, copy) {
     const kind = guard === "sensitive" && CHOICE_BOXES.has(field.kind) ? sensitiveKind(field) : "";
     if (kind) return { skip: guard, note: (copy.values?.[`sensitive_${kind}`] || []).length ? SENSITIVE_NO_MATCH : SENSITIVE_OFF };
   }
+  // A code the site sent, a password…: the user's, with why (spec 055).
+  if (guard === "secret") return { skip: "secret", note: SECRET_NOTE[secretField(field)] || SECRET_NOTE.private };
   if (guard) return { skip: guard };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec

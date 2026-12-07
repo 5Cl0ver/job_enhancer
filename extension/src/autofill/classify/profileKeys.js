@@ -6,6 +6,7 @@
 
 import { sponsorshipKey } from "./sponsorship.js";
 import { HEARD_ABOUT, questionKind } from "./kinds.js";
+import { secretField } from "./secrets.js";
 
 export { HEARD_ABOUT };
 
@@ -39,9 +40,10 @@ export const CONSENT =
 export const ESSAY =
   /cover[\s_-]*letter|why (do you|are you|would you|this|our|we)|why .*(interest|join|work)|tell us (about|why)|describe (a|your|how)|what (makes|interests|excites|motivates)|anything else|additional (info|information|comments)|in your own words/i;
 
-/** Page furniture that isn't an application question. */
+/** Page furniture that isn't an application question. (A password box is a
+ * secret, classify/secrets.js; "experience with password resets?" is a question.) */
 export const NOISE =
-  /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|password|promo(tion)? code|coupon/i;
+  /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|promo(tion)? code|coupon/i;
 
 // An agreement in so many words (any kind of box, or a choice's own label).
 // ("Experience with electronic signature tools?" is not one.)
@@ -85,6 +87,9 @@ function selfIdList(labels) {
  * under "Voluntary Self-Identification" is self-ID (spec 034 review).
  */
 export function fieldGuard(field) {
+  // A code the site sent, a password, a PIN, a card or an SSN (spec 055):
+  // never filled, offered or learned, whatever else the box says.
+  if (secretField(field)) return "secret";
   const guard = guardReason(field?.question || "", field?.kind, (field?.options || []).map((o) => o?.label || ""));
   if (guard === "sensitive" || guard === "consent") return guard;
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");

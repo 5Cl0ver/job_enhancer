@@ -1,0 +1,73 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 055 row 1: a guest application that
+     sends a one-time code to the applicant's email and asks for it in a
+     pop-up ("Enter the Verification Code"), the way the tester saw it on an
+     applicant system in the 0.60.0 run: a short guest form (name, email,
+     phone), then a dialog with one 6-digit box and a Verify button. Generic
+     markup only (label + input, a form whose Verify button submits it).
+     ?box=label|autocomplete|name|near picks how the code box is marked:
+       label        <label for> "Verification Code" (the default)
+       autocomplete no label; aria-label "Code", autocomplete="one-time-code"
+       name         no label; name/id "otp" and a placeholder
+       near         no label; inputmode numeric, maxlength 6, beside the text
+                    "Verification Code sent to your email address"
+     window.__formData() holds what the inputs hold. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Clinic Coordinator - Larkspur Health Careers</title>
+    <style>
+      body { font-family: system-ui, sans-serif; margin: 24px; }
+      .row { margin: 10px 0; }
+      .row label { display: block; font-weight: 600; }
+      .row input { width: 280px; padding: 6px; }
+      .backdrop { position: fixed; inset: 0; background: rgb(0 0 0 / 45%); display: flex; align-items: center; justify-content: center; }
+      .dialog { background: #fff; padding: 24px; border-radius: 6px; width: 520px; }
+      .code { font-size: 28px; letter-spacing: 0.4em; width: 220px; text-align: center; padding: 8px; }
+    </style>
+  </head>
+  <body>
+    <h1>Clinic Coordinator</h1>
+    <form id="guest" onsubmit="return false">
+      <h2>Tell us about yourself.</h2>
+      <div class="row"><label for="first">First Name</label><input id="first" name="first" autocomplete="given-name" /></div>
+      <div class="row"><label for="last">Last Name</label><input id="last" name="last" autocomplete="family-name" /></div>
+      <div class="row"><label for="email">Email</label><input id="email" name="email" type="email" autocomplete="email" /></div>
+      <div class="row"><label for="phone">Mobile Phone</label><input id="phone" name="phone" type="tel" autocomplete="tel" /></div>
+      <button type="button" id="send-code">Send code</button>
+    </form>
+    <div id="slot"></div>
+    <p id="status"></p>
+    <script>
+      const box = new URLSearchParams(location.search).get("box") || "label";
+      const codeBox = {
+        label: `<label for="vcode" style="display:block">Verification Code</label><input id="vcode" class="code" maxlength="6" />`,
+        autocomplete: `<input id="c1" class="code" aria-label="Code" autocomplete="one-time-code" />`,
+        name: `<input id="otp" name="otp" class="code" placeholder="123456" />`,
+        near: `<input id="c2" class="code" inputmode="numeric" maxlength="6" />`,
+      }[box];
+      document.getElementById("send-code").addEventListener("click", () => {
+        document.getElementById("slot").innerHTML = `
+          <div class="backdrop"><div class="dialog" role="dialog" aria-labelledby="vh">
+            <h2 id="vh">Enter the Verification Code</h2>
+            <form id="verify">
+              <p>Verification Code sent to your email address</p>
+              <p><small>If you don't see the code in your inbox, please check your other folders.</small></p>
+              ${codeBox}
+              <p><button type="submit" id="verify-btn">Verify</button></p>
+            </form>
+            <p>Did not receive code? Resend code in 30 seconds.</p>
+          </div></div>`;
+        document.getElementById("verify").addEventListener("submit", (e) => {
+          e.preventDefault();
+          // The site checks the code, then closes the pop-up a moment later.
+          setTimeout(() => {
+            document.getElementById("slot").innerHTML = "";
+            document.getElementById("status").textContent = "Verified.";
+          }, 300);
+        });
+      });
+      window.__formData = () => Object.fromEntries([...document.querySelectorAll("input")].map((i) => [i.id, i.value]));
+    </script>
+  </body>
+</html>

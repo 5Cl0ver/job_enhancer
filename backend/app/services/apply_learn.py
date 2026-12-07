@@ -44,6 +44,7 @@ from app.models.custom_answer import CustomAnswer
 from app.models.job_listing import JobListing
 from app.models.saved_job import SavedJob
 from app.models.user import User
+from app.services.secret_answers import is_secret_question
 
 SOURCE = "claude"
 MAX_ANSWER = 300
@@ -146,6 +147,7 @@ def _never(question: str, answer: str, company: str) -> bool:
         or len(question) > MAX_QUESTION
         or _SELF_ID.search(question)
         or _PRIVATE.search(question)
+        or is_secret_question(question)  # a one-time code… (spec 055)
         or _CONSENT.search(question)
         or _ESSAY.search(question)
         or _LEGAL.search(question)

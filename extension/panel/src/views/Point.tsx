@@ -41,6 +41,7 @@ const REFUSED: Record<string, string> = {
   consent: "That's an agreement only you can tick (terms, a privacy policy, \"true and complete\"). Job Catcher never ticks those.",
   sensitive: "That asks about you personally (gender, race, disability, an ID or bank number). Job Catcher never answers those for you.",
   password: "That's a password box. Job Catcher never fills passwords.",
+  secret: "That's for a code the site sent you, a password, a PIN or a card. Job Catcher never fills or keeps those.",
 };
 
 /** What the profile itself stores (so "Update my profile" really changes it). */

@@ -37,6 +37,8 @@ const SOURCE: Record<string, { label: string; tone: string }> = {
 };
 
 const WHY: Record<string, string> = {
+  // A code the site sent, a password, a PIN… (spec 055): its note says which.
+  secret: "Only you type this, on the page",
   sensitive: "Only you answer this",
   pay_range: "Your saved pay doesn't fit this job",
   consent: "An agreement only you can tick",
@@ -1082,7 +1084,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // "Not in your profile yet" (spec 034): type it once here, it's saved to
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
-  const canAnswer = !addable && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
+  const canAnswer = !addable && need.reason !== "secret" && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;

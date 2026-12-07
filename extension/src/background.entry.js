@@ -24,6 +24,7 @@ import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
+import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
@@ -676,7 +677,7 @@ const recorder = createRecorder({
     return {
       profile: held.profile,
       email: held.email,
-      answers: held.answers,
+      answers: withoutSecrets(held.answers),
       // Boxes taught with "Teach a box": their answers are the user's too.
       taught: held.taught || [],
       history: { work: both("work"), education: both("education") },
@@ -838,7 +839,7 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
   const before = new Map((copy?.answers || []).map((a) => [a.question_key, a.answer]));
   const items = [];
   for (const a of answers) {
-    if (!a?.question_key || !a.answer) continue;
+    if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
     // One company's answer where the company can't be told apart (Indeed's
     // apply pages, LinkedIn): never saved, so it never reaches another company.
     if (a.company && !a.essay && (!site || !companyKnown)) continue;
@@ -1411,6 +1412,11 @@ async function saveClaudeProjectUrl(url) {
 
 // Save answers the user just taught us (learn-as-you-go). Returns { saved }.
 async function saveCustomAnswers(answers) {
+  // Never a code the site sent, a password, a PIN… (spec 055): the one
+  // way answers reach the app, so nothing else can send one.
+  const kept = withoutSecrets(answers);
+  if (!kept.length) return { saved: 0, refused: (answers || []).length };
+  answers = kept;
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
   const res = await fetch(`${cfg.API_BASE}/v1/users/me/custom-answers`, {

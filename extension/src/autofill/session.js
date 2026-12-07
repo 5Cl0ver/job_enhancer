@@ -4,6 +4,7 @@
 // self-identification, agreements and essays are never touched.
 import { answerKey, isCompanySpecific, normalizeQuestion, yesNo } from "./classify/answers.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
+import { secretField } from "./classify/secrets.js";
 import { matchTaught } from "./fingerprint.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
@@ -199,7 +200,7 @@ export function profileValue(key, value) {
  */
 export function pointRefusal(field) {
   const guard = fieldGuard(field);
-  if (guard === "sensitive" || guard === "consent") return guard;
+  if (guard === "sensitive" || guard === "consent" || guard === "secret") return guard;
   if (field.kind === "unknown_choice") return "consent";
   return "";
 }
@@ -289,7 +290,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["sensitive", "pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
+const LEFT_FOR_YOU = new Set(["secret", "sensitive","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -508,6 +509,9 @@ export function createSession(deps) {
   }
 
   async function fillOne(field, values, source) {
+    // The last look before anything is written (spec 055): a code the site
+    // sent, a password, a PIN, a card or an SSN — never, from any path.
+    if (secretField(field)) return { ok: false, reason: "secret" };
     const snap = snapshot(field);
     const before = readField(field);
     let res = await writeField(field, values);
@@ -1283,7 +1287,7 @@ export function createSession(deps) {
       // (spec 036): saved to the profile the right way round.
       let flip = false;
       if (key === "no_sponsorship_needed") [key, flip] = ["requires_sponsorship", true];
-      if (!LEARNABLE_PROFILE.has(key)) continue;
+      if (!LEARNABLE_PROFILE.has(key) || secretField(field)) continue;
       if (sections.has(field.id)) continue; // a past job's, a school's or a reference's — not the user's
       // Two fields asking the same (yours and a company's, a shipping address)
       // or a question about a business: not clearly the user's own.
@@ -1318,6 +1322,8 @@ export function createSession(deps) {
   async function fix(id, value, { remember = true, exact = false } = {}) {
     const field = find(id);
     if (!field) return { ok: false };
+    // A code the site sent, a password…: only ever typed on the page (spec 055).
+    if (secretField(field)) return { ok: false, reason: "secret" };
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
     delete field.pick;
     // Typed by the user ("Type it", spec 050): only a choice saying exactly
@@ -1363,6 +1369,7 @@ export function createSession(deps) {
     const profileKey = profileKeyFor(field);
     const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
     if (profileKey && !kind) return [];
+    if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
     if (!field.key || field.kind === "file" || PRIVATE.test(field.question) && !kind) return [];
     if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
     if (isJunk(field.question) || isJunk(actual)) return [];
@@ -1470,7 +1477,8 @@ export function createSession(deps) {
       // Agreements, private numbers, and questions we can't tell apart (two
       // fields read as the same question) are never remembered. A lone
       // checkbox that isn't an agreement is a yes/no answer (spec 034).
-      if (PRIVATE.test(field.question) || keyCount.get(field.key) > 1) continue;
+      // A code the site sent, a password, a PIN… (spec 055): never, by any path below.
+      if (secretField(field) || PRIVATE.test(field.question) || keyCount.get(field.key) > 1) continue;
       if (field.kind === "checkbox" && fieldGuard(field)) continue;
       // Work authorization and sponsorship are legal facts: the profile's,
       // offered as "Save to my profile" (typedProfile), never remembered

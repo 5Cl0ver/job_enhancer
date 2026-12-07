@@ -16,6 +16,7 @@ import { removeUi } from "./ui/onpage.js";
 import { hasValue, readField, shownValue, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
+import { withoutSecrets } from "./autofill/classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
@@ -479,7 +480,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   lastCopyAt = location.href;
   lastCopy = {
     values: profileValues(copy.profile, copy.email, new Date(), copy.history),
-    answers: copy.answers || [],
+    // Never a code or password kept by an older version (spec 055).
+    answers: withoutSecrets(copy.answers),
     taught: copy.taught || [],
     history: copy.history || null,
     languages: copy.profile?.languages || [],
@@ -858,7 +860,7 @@ function fieldFor(control) {
   const type = (control.getAttribute?.("type") || "").toLowerCase();
   // A checkbox or radio the scanner couldn't read is never written as text.
   const kind = /^(checkbox|radio)$/.test(type) ? "unknown_choice" : control.tagName === "SELECT" ? "select" : control.tagName === "TEXTAREA" ? "textarea" : "text";
-  return { field: { id: fieldId(control), kind, el: control, mark: control, question: questionFor(control), key: "", hints: { name: control.getAttribute("name") || "", id: control.id || "", type: control.getAttribute("type") || "" } }, fields: [] };
+  return { field: { id: fieldId(control), kind, el: control, mark: control, question: questionFor(control), key: "", hints: { name: control.getAttribute("name") || "", id: control.id || "", type: type, autocomplete: control.getAttribute("autocomplete") || "", placeholder: control.getAttribute("placeholder") || "", inputMode: control.getAttribute("inputmode") || "", maxLength: Number(control.getAttribute("maxlength")) || 0 } }, fields: [] };
 }
 
 const picked = new Map(); // id → field, for the answer the panel sends back

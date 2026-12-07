@@ -24,6 +24,7 @@ from typing import Any
 from app.services import match
 from app.services.apply_learn import _CONSENT, _LEGAL, _PRIVATE, _SELF_ID
 from app.services.field_data import lookup
+from app.services.secret_answers import is_secret_question
 
 # --------------------------------------------------------------------------- #
 # Questions AI never drafts (FR-017)
@@ -94,7 +95,7 @@ def private_kind(question: str) -> str | None:
     q = " ".join(str(question or "").split())
     if not q:
         return None
-    if _PRIVATE.search(q):
+    if _PRIVATE.search(q) or is_secret_question(q):  # codes too (spec 055)
         return SECRET
     if _SELF_ID.search(q):
         return SELF_ID

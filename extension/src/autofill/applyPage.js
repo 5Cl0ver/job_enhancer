@@ -1,6 +1,7 @@
 // Apply with Claude (spec 022), the page side's pure helpers: which button is
 // an application's final Submit (blocked until the user's OK), where to stop
 // to photograph a long page, and every question on the page with its answer.
+import { secretField, secretText } from "./classify/secrets.js";
 
 // A final send, in the words sites use. Never a step button ("Next",
 // "Continue", "Save and continue", "Review") and never a sub-form's own
@@ -61,7 +62,11 @@ export function shotPlan(height, view, max = 8) {
   return [...new Set(out)].slice(0, max);
 }
 
-export const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|\bsin\b|social insurance|security (?:question|answer|code)|one[- ]time|\botp\b|verification code|\bcvv\b|card number/i;
+// Never shown to the app or Claude: the one rule for codes, passwords, PINs,
+// cards and SSNs (spec 055, classify/secrets.js).
+export { secretText };
+/** A box whose answer is never read out: a secret by its words or its HTML. */
+export const privateBox = (f, q = f?.question) => secretText(q) || !!secretField(f);
 
 // A dropdown's prompt, never one of its choices (spec 033).
 const PLACEHOLDER = /^(?:[-—–_.\s]+|select(?: one| an? option| one or more)?|choose(?: one| an? option)?|please (?:select|choose)(?: one| an? option)?|none selected|no selection)\W*$/i;
@@ -103,7 +108,7 @@ export function pageAnswers(fields, read, filled = null, more = {}) {
   const seen = new Set();
   for (const f of fields || []) {
     const q = (f.question || "").replace(/\s+/g, " ").trim();
-    if (!q || PRIVATE.test(q) || f.hints?.type === "password" || f.hints?.autocomplete === "one-time-code") continue;
+    if (!q || privateBox(f, q)) continue;
     let a;
     try {
       a = read(f);

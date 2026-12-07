@@ -25,6 +25,7 @@ from app.models.taught_field import TaughtField
 from app.schemas.user import ApplicationProfileSchema
 from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
+from app.services.secret_answers import is_secret_answer
 
 BUNDLE_SHAPE = "053"
 
@@ -128,7 +129,10 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 "answer": a.answer,
             }
             for a in answers
+            # Never a one-time code, password, PIN, card or SSN, even one an
+            # older Job Catcher stored (spec 055): never filled again.
             if not _junk(a.answer)
+            and not is_secret_answer(a.question_key, a.question_text)
         ],
         # Boxes the user pointed at and taught (spec 017), per site.
         "taught": [
