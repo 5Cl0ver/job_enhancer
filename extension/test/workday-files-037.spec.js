@@ -12,7 +12,7 @@ import { collectFields } from "../src/autofill/scan.js";
 import { isCoverLetterUpload, isResumeUpload, isSharedUpload, uploadKind } from "../src/autofill/resolve.js";
 import { createSession } from "../src/autofill/session.js";
 import { Window } from "happy-dom";
-import { CHIP_WAITS, FILE_WAITS, fileListed, sameSkill, skillWordings, writeField } from "../src/autofill/widgets.js";
+import { CHIP_WAITS, FILE_WAITS, fileListed, sameFileSize, sameSkill, skillWordings, writeField } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
@@ -100,10 +100,58 @@ describe("the résumé on Workday (bug 1)", () => {
     expect(page.uploads).toEqual(["Sam_Rivera_Northwind.pdf"]);
   });
 
-  it("a file of the same name already in the card, never ours (a returning applicant's): ours goes in (spec 029 kept)", async () => {
+  it("the same file already in the card (a saved draft's: same name, same size): never a second copy, said attached (spec 055)", async () => {
+    for (const size of ["4 bytes", "(4 B)"]) {
+      const doc = stepTwo();
+      const page = likeWorkday(doc);
+      doc
+        .querySelector("[data-automation-id=attachments-FileUpload]")
+        .insertAdjacentHTML(
+          "afterbegin",
+          // Workday's own item: the name, the size, "Successfully Uploaded!" and Delete, each marked.
+          `<div data-automation-id="file-upload-item"><div><div data-automation-id="file-upload-item-name">Sam_Rivera_Northwind.pdf</div><div>${size}</div>` +
+            `<div data-automation-id="file-upload-successful">Successfully Uploaded!</div></div><button data-automation-id="delete-file">x</button></div>`,
+        );
+      const s = session(doc);
+      const copy = { values: {}, answers: [], resumeFile: resumeFile() };
+      expect(await s.uploadResume(copy)).toBe(false);
+      await s.fillKnown(copy);
+      expect(s.report().resume).toBe("attached");
+      expect(s.report().need_you.filter((n) => n.kind === "file")).toEqual([]);
+      expect(page.uploads).toEqual([]);
+    }
+  });
+
+  it("the same name with another size, or none shown (another job's tailored résumé): nothing sent, never 'attached', the user checks it (spec 055)", async () => {
+    for (const shown of ["<div>23.34 KB</div>", ""]) {
+      const doc = stepTwo();
+      const page = likeWorkday(doc);
+      doc
+        .querySelector("[data-automation-id=attachments-FileUpload]")
+        .insertAdjacentHTML("afterbegin", `<div data-automation-id="file-upload-item"><div>Sam_Rivera_Northwind.pdf</div>${shown}</div>`);
+      const s = session(doc);
+      const copy = { values: {}, answers: [], resumeFile: resumeFile() };
+      expect(await s.uploadResume(copy)).toBe(false);
+      await s.fillKnown(copy);
+      expect(page.uploads).toEqual([]);
+      expect(s.report().resume).not.toBe("attached");
+      expect(s.report().need_you.filter((n) => n.kind === "file")).toEqual([
+        expect.objectContaining({ reason: "check_entry", note: expect.stringContaining("A file named Sam_Rivera_Northwind.pdf is already there") }),
+      ]);
+    }
+  });
+
+  it("a shown size reads as 1000 or 1024 bytes a KB, give or take 1%", () => {
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 23900)).toBe(true);
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 23340)).toBe(true);
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 25000)).toBe(false);
+    expect(sameFileSize([], 4)).toBe(false);
+  });
+
+  it("an old file under another name in the card (a returning applicant's): ours goes in (spec 029 kept)", async () => {
     const doc = stepTwo();
     const page = likeWorkday(doc);
-    doc.querySelector("[data-automation-id=attachments-FileUpload]").insertAdjacentHTML("afterbegin", '<div data-automation-id="file-upload-successful">Sam_Rivera_Northwind.pdf</div>');
+    doc.querySelector("[data-automation-id=attachments-FileUpload]").insertAdjacentHTML("afterbegin", '<div data-automation-id="file-upload-successful">Old_CV_2023.pdf</div>');
     const s = session(doc);
     expect(await s.uploadResume({ values: {}, answers: [], resumeFile: resumeFile() })).toBe(true);
     expect(s.report().resume).toBe("attached");
@@ -330,8 +378,10 @@ describe("a box for the résumé and the cover letter (bug 2)", () => {
 
 describe("Workday Skills (bug 4)", () => {
   /** Workday's search prompt: results `slow` ms after Enter, "No Items" when
-   * none; `autopick`: a lone result becomes a chip by itself, whatever it is. */
-  function skillsBox(catalog, { slow = 0, autopick = false } = {}) {
+   * none; `autopick`: a lone result becomes a chip by itself, whatever it is.
+   * `live` (spec 055, as the live one): the one list stays open after a pick
+   * and says "No Items." (`stale`: keeps the last rows) until the answer comes. */
+  function skillsBox(catalog, { slow = 0, autopick = false, live = false, stale = false } = {}) {
     const w = new Window();
     const doc = w.document;
     doc.body.innerHTML = `<div data-automation-id="mainContent"><div data-automation-id="formField-skills"><label for="s">Skills</label>
@@ -348,31 +398,38 @@ describe("Workday Skills (bug 4)", () => {
       chips.insertAdjacentHTML("beforeend", `<li data-automation-id="selectedItem">${label}</li>`);
       input.value = "";
     };
+    const draw = (hits) => {
+      if (!popup) {
+        popup = doc.createElement("div");
+        popup.setAttribute("data-automation-activepopup", "true");
+        doc.body.appendChild(popup);
+      }
+      popup.innerHTML = "";
+      for (const h of hits) {
+        const leaf = doc.createElement("div");
+        leaf.setAttribute("data-automation-id", "promptLeafNode");
+        leaf.setAttribute("role", "option");
+        leaf.textContent = h;
+        leaf.addEventListener("click", () => {
+          add(h);
+          if (!live) close();
+        });
+        popup.appendChild(leaf);
+      }
+      if (!hits.length) popup.innerHTML = "<p>No Items.</p>";
+    };
     input.addEventListener("keydown", (e) => {
       if (e.key === "Escape") return close();
       if (e.key !== "Enter") return;
-      close();
+      if (!live) close();
+      else if (!stale || !popup) draw([]);
       const q = input.value.toLowerCase();
       const hits = catalog.filter((c) => c.toLowerCase().includes(q));
       const n = ++asked;
       const results = () => {
         if (n !== asked) return;
         if (hits.length === 1 && (autopick || hits[0].toLowerCase() === q)) return add(hits[0]);
-        popup = doc.createElement("div");
-        popup.setAttribute("data-automation-activepopup", "true");
-        for (const h of hits) {
-          const leaf = doc.createElement("div");
-          leaf.setAttribute("data-automation-id", "promptLeafNode");
-          leaf.setAttribute("role", "option");
-          leaf.textContent = h;
-          leaf.addEventListener("click", () => {
-            add(h);
-            close();
-          });
-          popup.appendChild(leaf);
-        }
-        if (!hits.length) popup.innerHTML = "<p>No Items.</p>";
-        doc.body.appendChild(popup);
+        draw(hits);
       };
       if (slow) setTimeout(results, slow);
       else results();
@@ -406,7 +463,7 @@ describe("Workday Skills (bug 4)", () => {
     const res = await writeField(m.field, ["O365", "ad", "Windows 10/11", "powershell", "Cobol"]);
     expect(m.chips()).toEqual(["Office 365", "Active Directory", "Windows 10", "Windows 11", "PowerShell"]);
     expect(res.notAdded).toEqual(["Cobol"]);
-  });
+  }, 15_000);
 
   it("a server-side search slower than 1.5 s is waited for", async () => {
     const m = skillsBox(CATALOG, { slow: 1900 });
@@ -434,13 +491,38 @@ describe("Workday Skills (bug 4)", () => {
     expect(res.notAdded).toBeUndefined();
   });
 
-  it("'No Items' ends the wait at once", async () => {
+  it("'No Items' is the answer only after the wait: before the site's answer time is known, the whole wait (spec 055)", async () => {
+    Object.assign(CHIP_WAITS, { resultsMs: 800 });
     const m = skillsBox(CATALOG);
     const t0 = Date.now();
     const res = await writeField(m.field, ["Cobol"]);
-    expect(Date.now() - t0).toBeLessThan(1500);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(750);
+    expect(Date.now() - t0).toBeLessThan(2500);
     expect(res).toMatchObject({ ok: false, reason: "no_option", notAdded: ["Cobol"] });
   });
+
+  it("once the site's answer time is known, 'No Items' a little after it is believed (spec 055)", async () => {
+    Object.assign(CHIP_WAITS, { resultsMs: 2500, minMs: 300 });
+    const m = skillsBox(CATALOG, { slow: 200, live: true });
+    await writeField(m.field, ["Python"]);
+    const t0 = Date.now();
+    const res = await writeField(m.field, ["Cobol"]);
+    // A fresh box: its own pace; the whole wait at most.
+    expect(Date.now() - t0).toBeLessThan(3500);
+    expect(res.notAdded).toEqual(["Cobol"]);
+  }, 10_000);
+
+  for (const stale of [false, true]) {
+    it(`the live list (stays open after a pick, ${stale ? "the last rows" : "'No Items.'"} till the answer comes): every skill it has goes in (spec 055)`, async () => {
+      const m = skillsBox(CATALOG, { slow: 400, live: true, stale });
+      const res = await writeField(m.field, ["Python", "Intune", "Office 365", "Windows 10", "Cobol", "PowerShell"]);
+      expect(m.chips()).toEqual(["Python", "Intune", "Office 365", "Windows 10", "PowerShell"]);
+      expect(res.notAdded).toEqual(["Cobol"]);
+      expect(res.untried).toBeUndefined();
+      // Never left open behind the last one.
+      expect(m.input.ownerDocument.querySelector("[data-automation-activepopup]")).toBeNull();
+    }, 20_000);
+  }
 
   it("the whole box keeps to its budget: the skills left are listed, never dropped", async () => {
     Object.assign(CHIP_WAITS, { budgetMs: 1500 });

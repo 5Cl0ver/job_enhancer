@@ -442,6 +442,8 @@ async function writeChipsNow(field, items) {
     else if (Date.now() > end) untried.push(name);
     else skipped.push(name);
   }
+  // The list is never left open behind the last skill (spec 055).
+  await closeOpenLists(liveBox(field.el).ownerDocument, 300);
   const actual = chipsOf(field.el).join(", ");
   const more = { ...(skipped.length ? { notAdded: skipped } : {}), ...(untried.length ? { untried } : {}) };
   if (added) return { ok: true, actual, ...more };
@@ -467,6 +469,12 @@ const SKILL_ALIASES = [
   ["GCP", "Google Cloud Platform"],
   ["AWS", "Amazon Web Services"],
   ["SQL Server", "Microsoft SQL Server"],
+  // Microsoft's apps, as Workday names them (spec 055).
+  ["Excel", "Microsoft Excel"],
+  ["Word", "Microsoft Word"],
+  ["PowerPoint", "Microsoft PowerPoint"],
+  ["Outlook", "Microsoft Outlook"],
+  ["Power BI", "Microsoft Power BI"],
 ];
 // Letters and digits of any language (and + #: "C++", "C#"), nothing else.
 const squash = (s) => String(s ?? "").normalize("NFKC").toLowerCase().replace(/[^\p{L}\p{N}+#]+/gu, "");
@@ -553,13 +561,16 @@ async function pickSkill(input, skill, end, pace = { slowestMs: 0 }) {
   // its slowest answer (never under CHIP_WAITS.minMs).
   const cap = () => (pace.slowestMs ? Math.min(CHIP_WAITS.resultsMs, Math.max(CHIP_WAITS.minMs, 3 * pace.slowestMs)) : CHIP_WAITS.resultsMs);
   const wait = () => Math.max(0, Math.min(cap(), end - Date.now()));
+  // "No Items." is the answer once it has shown for longer than the site's
+  // slowest answer so far (spec 055); before any answer, only the whole wait.
+  const emptyAfterMs = () => (pace.slowestMs ? Math.max(CHIP_WAITS.minMs, 1.5 * pace.slowestMs) : 0);
   const seen = (res) => {
     if (res.answeredMs) pace.slowestMs = Math.max(pace.slowestMs, res.answeredMs);
     return res;
   };
   for (const name of names) {
     if (Date.now() > end) return "";
-    const res = seen(await searchPick(input, name, { wait: wait(), strict: true, also: names }));
+    const res = seen(await searchPick(input, name, { wait: wait(), strict: true, also: names, emptyAfterMs: emptyAfterMs() }));
     if (res.ok) return res.already ? "already" : "added";
   }
   let any = "";
@@ -569,7 +580,7 @@ async function pickSkill(input, skill, end, pace = { slowestMs: 0 }) {
       any ||= "already";
       continue;
     }
-    const res = seen(await searchPick(input, part, { wait: wait(), strict: true }));
+    const res = seen(await searchPick(input, part, { wait: wait(), strict: true, emptyAfterMs: emptyAfterMs() }));
     if (res.ok) any = "added";
   }
   return any;
@@ -805,6 +816,9 @@ export function visibleOptions(field, before = null) {
   const out = [];
   for (const scope of scopes) {
     for (const o of scope.querySelectorAll(OPTION)) {
+      // A search prompt's chosen items (Workday's chips are role="option"
+      // too, spec 055) are no list's options: never "a list still open".
+      if (o.closest('[data-automation-id="selectedItemList"]')) continue;
       // Ant Design's screen-reader copies of its options are never the ones
       // clicked; a list on its way out (its closing animation) is closed.
       const rc = o.closest(RC_OPTION);
@@ -1073,11 +1087,16 @@ export function chipsOf(input) {
  * the item is searched first, else the category, then the item in it.
  * `strict` (skills, spec 037): only an entry that IS the term (case, spaces
  * and punctuation aside, or one of `also`, its other names), at every level;
- * the wait ends as soon as the results show without it ("No Items"); a chip
- * Workday adds by itself that isn't the term is taken off again.
+ * a chip Workday adds by itself that isn't the term is taken off again.
+ * Live Workday asks its server after Enter (spec 055): until the answer
+ * comes its list says "No Items." or still shows the LAST search's rows.
+ * So "not there" is only ever read from rows that changed since this text
+ * was typed and then held still; a "No Items." only after `emptyAfterMs`
+ * (once this site's answer time is known), else the whole wait (0.60.0
+ * read the old list and gave up on 11 of 12).
  * @returns {Promise<{ok: boolean, already?: boolean, reason?: string, actual?: string}>}
  */
-export function searchPick(input, term, { wait = 1500, strict = false, also = [] } = {}) {
+export function searchPick(input, term, { wait = 1500, strict = false, also = [], emptyAfterMs = 0 } = {}) {
   homeOf(input);
   const box = () => liveBox(input);
   return oneAtATime(async () => {
@@ -1102,7 +1121,10 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
       },
     };
     const before = new Set(visibleOptions(field).map((o) => o.el));
-    // Typed only into the prompt's own box, found again each time (spec 040).
+    // What the open lists show before this search's answer: their words.
+    let staleView = "";
+    // Typed only into the prompt's own box, found again each time (spec 040);
+    // the last search's text cleared first (spec 055).
     const search = (text) => {
       const el = box();
       if (!el.isConnected) return;
@@ -1112,6 +1134,8 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
         /* fine */
       }
       pointerClick(el);
+      staleView = listView(doc);
+      if (el.value) setNativeValue(el, "", { blur: false });
       setNativeValue(el, text, { blur: false });
       key(el, "Enter");
       ours.set(el, before);
@@ -1128,26 +1152,31 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
         let i = -1;
         const start = Date.now();
         const end = start + wait;
-        let shownAt = 0;
+        let view = "";
+        let viewSince = 0;
         while (Date.now() < end && count() === had) {
           opts = fresh();
+          // This text's answer: rows (not "No Items.") the list didn't show before it was typed.
+          const now = listView(doc);
+          const answered = now !== staleView && opts.some((o) => !NO_ITEMS.test(o.label));
           // How long this site takes to answer a search (the next skill waits about that long).
-          if (!level && !answeredMs && (opts.length || noItems(doc))) answeredMs = Math.max(1, Date.now() - start);
+          if (!level && !answeredMs && answered) answeredMs = Math.max(1, Date.now() - start);
           i = opts.length ? match(name, opts) : -1;
           if (i >= 0) break;
-          // Strict: the results are in and it isn't there (or Workday says
-          // "No Items"): stop looking.
-          if (strict && noItems(doc)) break;
-          if (strict && opts.length) {
-            shownAt ||= Date.now();
-            if (Date.now() - shownAt > 300) break;
+          // Strict: this search's rows are in, held still, and it isn't among them: stop looking.
+          if (strict && answered) {
+            if (now !== view) [view, viewSince] = [now, Date.now()];
+            else if (Date.now() - viewSince > 300) break;
           }
+          // "No Items." for longer than this site takes to answer: it's the answer.
+          if (strict && !level && emptyAfterMs && Date.now() - start >= emptyAfterMs && noItems(doc)) break;
           await sleep(60);
         }
         if (count() > had) return i >= 0 ? opts[i].label : want; // Workday chose a single match itself
         if (i < 0) return "";
         seen = new Set(visibleOptions(field, before).map((o) => o.el));
         const label = opts[i].label;
+        staleView = listView(doc);
         pointerClick(opts[i].click);
         const moved = await until(() => count() > had || fresh().length > 0, 800);
         if (count() > had) return label;
@@ -1176,15 +1205,29 @@ export function searchPick(input, term, { wait = 1500, strict = false, also = []
     }
     // Text left in the box (no match, or a page that keeps it) is cleared.
     if (box().value) setNativeValue(box(), "", { blur: false });
+    // The list closed from the box as the page has it now: Workday draws the
+    // box again after a pick, and the one typed in is gone (spec 055).
+    const live = box();
+    if (live.isConnected && !ours.has(live)) ours.set(live, before);
     await closeOpenLists(doc, 300);
     const timing = answeredMs ? { answeredMs } : {};
     return ok ? { ok: true, actual: picked || want, ...timing } : { ok: false, reason: "no_option", ...timing };
   });
 }
 
+// Workday's "No Items." row (or a site's "No results"): a list's words, never an item's.
+const NO_ITEMS = /^\s*no (items|results|matches)\b/i;
+
 /** Workday's "No Items" (or a site's "No results") in an open result list. */
 function noItems(doc) {
   return openPopups(doc).some((p) => /\bno (items|results|matches)\b/i.test(p.textContent || ""));
+}
+
+/** What the open result lists show right now (their words), to tell a new answer from the last one. */
+function listView(doc) {
+  return openPopups(doc)
+    .map((p) => (p.textContent || "").replace(/\s+/g, " ").trim())
+    .join("\u0001");
 }
 
 /** Remove chips that weren't there before (Undo for a search prompt). */
@@ -1328,6 +1371,46 @@ function listedTimes(list, name) {
     if ([item, ...item.querySelectorAll("*")].some((el) => fileName(el.textContent) === want)) n++;
   }
   return n;
+}
+
+// A size as a list shows it ("23.34 KB", "(240 KB)", "1.2 MB", "880 bytes").
+const SIZE = /(\d+(?:[.,]\d+)?)\s*(bytes|[kmg]?b)\b/gi;
+const UNIT = { b: 0, bytes: 0, kb: 1, mb: 2, gb: 3 };
+
+/**
+ * The sizes shown beside each listed file of exactly this name (spec 055),
+ * one entry per file: the byte counts its shown size could mean (a KB of
+ * 1000 or of 1024), or [] when the list shows no size for it.
+ * @returns {number[][]}
+ */
+export function listedFileSizes(field, name) {
+  const list = listOf(field);
+  const want = fileName(name);
+  if (!list || !want) return [];
+  const items = uploadedItems(list);
+  const entries = items.length ? items.filter((it) => !items.some((o) => o !== it && o.contains(it))) : [list];
+  const out = [];
+  for (const item of entries) {
+    if (![item, ...item.querySelectorAll("*")].some((el) => fileName(el.textContent) === want)) continue;
+    const sizes = [];
+    // Each part's own words, apart ("…pdf" "23.34 KB" "Successfully Uploaded!").
+    const words = [item, ...item.querySelectorAll("*")]
+      .filter((el) => !el.children?.length)
+      .map((el) => el.textContent || "")
+      .join(" ");
+    for (const m of words.matchAll(SIZE)) {
+      const n = Number.parseFloat(m[1].replace(",", "."));
+      const p = UNIT[m[2].toLowerCase()];
+      if (Number.isFinite(n) && p !== undefined) sizes.push(n * 1000 ** p, n * 1024 ** p);
+    }
+    out.push(sizes);
+  }
+  return out;
+}
+
+/** Is a shown size (any of its readings) this many bytes, give or take 1%? */
+export function sameFileSize(sizes, bytes) {
+  return Number.isFinite(bytes) && bytes > 0 && (sizes || []).some((s) => Math.abs(s - bytes) <= bytes * 0.01);
 }
 
 /**

@@ -1,0 +1,98 @@
+<!doctype html>
+<!-- Lab page (invented company, applicant and skills): Workday's "My
+     Experience" step with its Skills search prompt and Resume/CV card, in the
+     markup Workday drew on the pages the 0.60.0 tester saved (the chips list,
+     then the search box in its "monikerSearchBox"; the card's drop zone,
+     hidden file box and listed files). workday-prompt-sim.js makes them
+     behave like the live ones: the search answers later, the one list stays
+     open after a pick and keeps the last search's rows until the new ones
+     come, the box is drawn again after a pick, the card lists each file sent.
+     ?draftResume=<name>&draftSize=<shown size>: the card already lists that
+     file (a saved draft), its size shown as given (default "23.34 KB").
+     ?wdSim=<json>: the simulator's options (delayMs, searching, redraw, keepText, outsideCloses). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>My Experience - Fernhollow Systems Careers</title>
+    <style>
+      body { font-family: sans-serif; margin: 24px; }
+      [data-automation-id="formField-skills"], [data-automation-id="attachments-FileUpload"] { margin: 12px 0; max-width: 520px; }
+      [data-automation-id="selectedItemList"] { list-style: none; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+      [data-automation-id="selectedItem"] { border: 1px solid #00285a; border-radius: 12px; padding: 0 8px; display: flex; gap: 4px; }
+      [data-automation-id="selectedItem"] p { margin: 0; }
+      [data-automation-id="promptAriaInstruction"], [data-automation-id="promptSelectionLabel"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+      [data-automation-id="file-upload-input-ref"] { display: none; }
+      [data-automation-id="file-upload-drop-zone"] { border: 1px dashed #888; padding: 12px; }
+      [data-automation-id="menuItem"][role="option"] { padding: 4px 8px; cursor: pointer; }
+    </style>
+    <script src="workday-prompt-sim.js"></script>
+  </head>
+  <body>
+    <div data-automation-id="mainContent">
+      <h2>My Experience</h2>
+
+      <div role="group" aria-labelledby="Social Network URLs-section"><h4 id="Social Network URLs-section">Social Network URLs</h4>
+        <div data-automation-id="formField-linkedInAccount" data-fkit-id="socialNetworkAccounts--linkedInAccount">
+          <label for="socialNetworkAccounts--linkedInAccount">LinkedIn</label>
+          <input type="text" id="socialNetworkAccounts--linkedInAccount" name="linkedInAccount" autocomplete="off">
+        </div>
+      </div>
+
+      <div role="group" aria-labelledby="Certifications-section"><h4 id="Certifications-section">Certifications</h4>
+        <button type="button" data-automation-id="add-button">Add</button></div>
+
+      <div role="group" aria-labelledby="Skills-section"><h4 id="Skills-section">Skills</h4>
+        <div data-fkit-id="skills--null">
+          <div data-automation-id="formField-skills" data-fkit-id="skills--skills">
+            <label for="skills--skills">Type to Add Skills</label>
+            <div><div><div dir="ltr" tabindex="-1" data-automation-id="multiSelectContainer" id="5c0e9d1a-lab-055" data-uxi-element-id="5c0e9d1a-lab-055" data-uxi-widget-type="multiselect">
+              <div data-automation-id="multiselectInputContainer" dir="ltr">
+                <div tabindex="-1"><ul role="listbox" tabindex="-1" data-automation-id="selectedItemList" aria-label="items selected" data-uxi-widget-type="selectinputlist" data-uxi-multiselect-id="5c0e9d1a-lab-055"></ul></div>
+                <div data-automation-hiddensearch="false" data-automation-id="monikerSearchBox">
+                  <input enterkeyhint="search" dir="ltr" placeholder="Search" aria-invalid="false" aria-disabled="false" aria-required="false" autocomplete="off" tabindex="0" data-uxi-element-id="selectinput-5c0e9d1a-lab-055" data-uxi-widget-type="selectinput" data-uxi-multiselect-id="5c0e9d1a-lab-055" id="skills--skills" data-automation-id="searchBox">
+                  <div data-automation-id="promptSelectionLabel"></div>
+                  <div aria-hidden="true" data-automation-id="promptAriaInstruction">0 items selected</div>
+                </div>
+                <span data-automation-id="promptSearchButton" data-uxi-widget-type="selectinputicon" data-uxi-selectinputicon-type="promptSearchButton"></span>
+              </div>
+            </div></div></div>
+          </div>
+        </div>
+      </div>
+
+      <div role="group" aria-labelledby="Resume/CV-section"><h4 id="Resume/CV-section">Resume/CV</h4>
+        <div data-fkit-id="resumeAttachments--null">
+          <div data-automation-id="formField-" data-fkit-id="resumeAttachments--attachments">
+            <label id="label12">Upload a file (5MB max)</label>
+            <div><div data-automation-id="attachments-FileUpload" aria-labelledby="label12">
+              <div>
+                <div data-automation-id="file-upload-drop-zone">
+                  <div>Drop files here</div>
+                  <div><div>or</div><button type="button" data-automation-id="select-files" id="resumeAttachments--attachments">Select files</button></div>
+                </div>
+                <input data-automation-id="file-upload-input-ref" type="file" multiple="">
+              </div>
+              <div id="files"></div>
+            </div></div>
+          </div>
+        </div>
+      </div>
+
+      <button type="button" data-automation-id="pageFooterNextButton">Save and Continue</button>
+    </div>
+    <script>
+      const draft = new URLSearchParams(location.search).get("draftResume");
+      const draftSize = new URLSearchParams(location.search).get("draftSize") || "23.34 KB";
+      if (draft) {
+        const item = document.createElement("div");
+        item.setAttribute("data-automation-id", "file-upload-item");
+        item.innerHTML = '<div><div data-automation-id="file-upload-item-name"></div><div class="size"></div><div data-automation-id="file-upload-successful">Successfully Uploaded!</div></div><button type="button" data-automation-id="delete-file" title="Delete">x</button>';
+        item.querySelector('[data-automation-id="file-upload-item-name"]').textContent = draft;
+        item.querySelector(".size").textContent = draftSize;
+        item.querySelector("button").setAttribute("aria-label", `Delete ${draft}`);
+        document.getElementById("files").appendChild(item);
+      }
+      document.querySelector('[data-automation-id="select-files"]').addEventListener("click", () => document.querySelector('[data-automation-id="file-upload-input-ref"]').click());
+    </script>
+  </body>
+</html>
