@@ -10,6 +10,9 @@ import { secretField } from "./secrets.js";
 
 export { HEARD_ABOUT };
 
+// What a "phone type" box gets, by the profile's phone type (spec 056).
+const PHONE_TYPE_WORDS = { mobile: ["Mobile", "Cell"], home: ["Home", "Landline"], work: ["Work", "Business"] };
+
 // ---- Never touch ----------------------------------------------------------
 
 /** Protected self-identification: the user's to answer, always. */
@@ -617,7 +620,8 @@ export function profileValues(profile, email, today = new Date(), history = null
     phone: list(p.phone),
     // Nobody's work line: the profile has none.
     work_phone: [],
-    phone_type: list(p.phone ? "Mobile" : null, p.phone ? "Cell" : null),
+    // The profile's phone type (spec 056): mobile unless it says home or work.
+    phone_type: p.phone ? PHONE_TYPE_WORDS[String(p.phone_type || "").toLowerCase()] || PHONE_TYPE_WORDS.mobile : [],
     phone_country: list(...(p.phone_country ? (/^us$/i.test(p.phone_country) ? US_DIAL : [p.phone_country]) : usPhone(p) ? US_DIAL : [])),
     how_heard: list(p.how_heard),
     over_18: list(yn(p.over_18)),

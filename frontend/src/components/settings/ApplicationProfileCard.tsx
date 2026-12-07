@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AsYouType, isValidPhoneNumber } from "libphonenumber-js";
 import { BriefcaseBusiness, Check, Loader2, Sparkles } from "lucide-react";
 import { US_STATES, COUNTRIES, NOTICE_PERIODS } from "@/lib/form-options";
@@ -27,6 +27,7 @@ import {
 } from "@/hooks/useApplicationProfile";
 import { useUpdateOnboarding } from "@/hooks/useOnboarding";
 import { useResumes } from "@/hooks/useAI";
+import { useWarnBeforeLeave } from "@/hooks/useWarnBeforeLeave";
 
 /** Fields counted toward the completeness hint (what autofill can use). */
 const COMPLETENESS_KEYS: (keyof ApplicationProfile)[] = [
@@ -54,6 +55,12 @@ const PHONE_COUNTRIES: [string, string][] = [
   ["IN", "India (+91)"],
   ["DE", "Germany (+49)"],
   ["AU", "Australia (+61)"],
+];
+// The phone's kind (spec 056): what a "Phone Device Type" list gets. Mobile when unset.
+const PHONE_TYPES: [NonNullable<ApplicationProfile["phone_type"]>, string][] = [
+  ["mobile", "Mobile"],
+  ["home", "Home"],
+  ["work", "Work"],
 ];
 // Common answers to "How did you hear about us?": each site's own wording is matched.
 const HOW_HEARD = ["LinkedIn", "Indeed", "Company website", "Glassdoor", "A friend", "Job fair"];
@@ -114,6 +121,15 @@ function TriState({
   );
 }
 
+/** What this card saves: Languages and Sensitive answers have their own
+ * cards (and Save), so they're never sent back from here. */
+function mineOf(profile: ApplicationProfile): Partial<ApplicationProfile> {
+  const mine: Partial<ApplicationProfile> = { ...profile };
+  delete mine.languages;
+  delete mine.sensitive_answers;
+  return mine;
+}
+
 /**
  * The "profile vault": every answer job applications keep asking for, filled
  * once. This is the data source for the extension's ATS autofill.
@@ -127,6 +143,13 @@ export function ApplicationProfileCard() {
   const hasResume = resumes.some((r) => r.is_active);
   const [filledMsg, setFilledMsg] = useState<string | null>(null);
   const [form, setForm] = useState<ApplicationProfile | null>(null);
+  // A start date typed only in part (no year yet): the box reads as empty, so
+  // Save says so rather than quietly saving nothing (spec 056 D1).
+  const startRef = useRef<HTMLInputElement>(null);
+  const [startProblem, setStartProblem] = useState(false);
+  // Typed here but not saved (spec 056 D1): said beside Save, asked before a reload.
+  const unsaved = !!form && !!saved && JSON.stringify(mineOf(form)) !== JSON.stringify(mineOf(saved));
+  useWarnBeforeLeave(unsaved);
 
   // Load the saved profile into local form state once it arrives.
   useEffect(() => {
@@ -189,13 +212,20 @@ export function ApplicationProfileCard() {
   const canSave = phoneOk(form.phone) && !update.isPending;
   const handleSave = () => {
     if (!canSave) return;
+    if (startRef.current?.validity.badInput) {
+      setStartProblem(true);
+      return;
+    }
+    setStartProblem(false);
     // Saving the profile is what "Check your profile" on Getting started means.
-    // Languages and Sensitive answers have their own cards (and Save): never
-    // sent back from here, so this card never undoes their changes.
-    const mine: Partial<ApplicationProfile> = { ...form };
-    delete mine.languages;
-    delete mine.sensitive_answers;
-    update.mutate(mine, { onSuccess: () => reviewed.mutate({ profile_reviewed: true }) });
+    const sent = mineOf(form);
+    update.mutate(sent, {
+      onSuccess: (stored) => {
+        // The form shows what was stored ("us" → "US"), unless typing went on meanwhile.
+        setForm((f) => (f && JSON.stringify(mineOf(f)) === JSON.stringify(sent) ? stored : f));
+        reviewed.mutate({ profile_reviewed: true });
+      },
+    });
   };
 
   return (
@@ -279,6 +309,24 @@ export function ApplicationProfileCard() {
                 {form.phone_country && !PHONE_COUNTRIES.some(([c]) => c === form.phone_country) && (
                   <SelectItem value={form.phone_country}>{form.phone_country}</SelectItem>
                 )}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="ap-phone-type">Phone type</Label>
+            <Select
+              value={form.phone_type ?? "mobile"}
+              onValueChange={(v) => set("phone_type", v as ApplicationProfile["phone_type"])}
+            >
+              <SelectTrigger id="ap-phone-type">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {PHONE_TYPES.map(([value, name]) => (
+                  <SelectItem key={value} value={value}>
+                    {name}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -450,7 +498,23 @@ export function ApplicationProfileCard() {
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ap-start">Earliest start date</Label>
-            <Input id="ap-start" type="date" value={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date ?? "") ? form.start_date! : ""} onChange={(e) => set("start_date", e.target.value || null)} />
+            <Input
+              id="ap-start"
+              ref={startRef}
+              type="date"
+              aria-invalid={startProblem}
+              className={startProblem ? "border-destructive" : undefined}
+              value={/^\d{4}-\d{2}-\d{2}$/.test(form.start_date ?? "") ? form.start_date! : ""}
+              onChange={(e) => {
+                setStartProblem(false);
+                set("start_date", e.target.value || null);
+              }}
+            />
+            {startProblem && (
+              <p role="alert" className="text-xs text-destructive">
+                Finish the date (month, day and year) or clear it, then save.
+              </p>
+            )}
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="ap-heard">How you usually hear of jobs</Label>
@@ -468,10 +532,10 @@ export function ApplicationProfileCard() {
           <Button onClick={handleSave} disabled={!canSave} className="gap-2">
             {update.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
-            ) : update.isSuccess ? (
+            ) : update.isSuccess && !unsaved ? (
               <Check className="h-4 w-4" />
             ) : null}
-            {update.isPending ? "Saving…" : update.isSuccess ? "Saved" : "Save profile"}
+            {update.isPending ? "Saving…" : update.isSuccess && !unsaved ? "Saved" : "Save profile"}
           </Button>
           <Button
             variant="outline"
@@ -487,6 +551,11 @@ export function ApplicationProfileCard() {
             )}
             {fillFromResume.isPending ? "Reading resume…" : "Fill from resume"}
           </Button>
+          {unsaved && !update.isPending && (
+            <span role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+              Not saved yet
+            </span>
+          )}
           {update.isError && (
             <span className="text-xs text-destructive">
               Couldn't save. Check the email, and that links start with https://

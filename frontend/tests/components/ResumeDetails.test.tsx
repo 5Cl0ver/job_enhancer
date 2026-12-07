@@ -76,6 +76,39 @@ describe("Your résumé details", () => {
     );
   });
 
+  // Spec 056 D1: typed and saved with no Tab; a date that can't be saved says so.
+  it("a month and year typed then saved straight away (no Tab) are what's sent", async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url === "/v1/ai/resumes" ? RESUMES : { ...DETAILS, work: [{ ...DETAILS.work[0], current: false }] }));
+    wrap(<ResumeDetailsCard />);
+    await userEvent.type(await screen.findByLabelText("Job 1 end month"), "Feb");
+    await userEvent.type(screen.getByLabelText("Job 1 end year"), "2025");
+    expect(screen.getByRole("status")).toHaveTextContent("aren't saved yet");
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    expect(put).toHaveBeenCalledWith(
+      "/v1/autofill/resumes/r1/details",
+      expect.objectContaining({ work: [expect.objectContaining({ end_month: 2, end_year: 2025 })] }),
+    );
+    expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
+  });
+
+  it("a month or year that can't be saved stays in red with why, and Save says to fix it", async () => {
+    get.mockImplementation((url: string) => Promise.resolve(url === "/v1/ai/resumes" ? RESUMES : DETAILS));
+    wrap(<ResumeDetailsCard />);
+    const month = await screen.findByLabelText("Job 1 start month");
+    await userEvent.clear(month);
+    await userEvent.type(month, "13");
+    const year = screen.getByLabelText("Job 1 start year");
+    await userEvent.clear(year);
+    await userEvent.type(year, "23");
+    await userEvent.click(screen.getByRole("button", { name: "Save details" }));
+    expect(put).not.toHaveBeenCalled();
+    expect(month).toHaveValue("13");
+    expect(month).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByText("Start month: A month is 1 to 12.")).toBeInTheDocument();
+    expect(screen.getByText("Start year: Type the year with 4 numbers, like 2023.")).toBeInTheDocument();
+    expect(screen.getByText("Not saved: fix the 2 dates in red first.")).toBeInTheDocument();
+  });
+
   it("an unread résumé says so, and Read my résumé reads it", async () => {
     get.mockImplementation((url: string) =>
       Promise.resolve(url === "/v1/ai/resumes" ? RESUMES : { ...DETAILS, read: false, work: [], skills: [], websites: [] }),

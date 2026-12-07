@@ -545,11 +545,14 @@ function decide(field, copy) {
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
     // The phone's kind (spec 054): the one mobile choice ("Home Cellular",
     // never "Work Cellular"), picked by meaning; none or several: the user's.
+    // The profile's own kind (spec 056): a home or work phone picks its line.
     if (key === "phone_type" && values.length && CHOICE_KINDS.has(field.kind)) {
+      const kind = phoneKindOf(values[0]);
+      const pick = (o) => phoneTypePick(o, kind);
       const opts = (field.options || []).filter((o) => o?.label);
-      if (!opts.length) return field.kind === "combobox" ? { values, source: "profile", key, pick: phoneTypePick } : { values, source: "profile", key };
-      const i = phoneTypePick(opts);
-      return i >= 0 ? { values: [opts[i].label], source: "profile", key } : { skip: "unknown", key, note: PHONE_TYPE_NOTE };
+      if (!opts.length) return field.kind === "combobox" ? { values, source: "profile", key, pick } : { values, source: "profile", key };
+      const i = pick(opts);
+      return i >= 0 ? { values: [opts[i].label], source: "profile", key } : { skip: "unknown", key, note: PHONE_TYPE_NOTES[kind] };
     }
     if (values.length) {
       // An old remembered answer that says otherwise ("Fernwick, OR" where
@@ -585,15 +588,41 @@ function decide(field, copy) {
   return { skip: "unknown", ...offer };
 }
 
-// A mobile phone's choice in a "Phone Device Type" list, never a work line.
+// The phone's choice in a "Phone Device Type" list: by default a personal
+// mobile, never a work line; the profile can say home or work (spec 056).
 const MOBILE = /\b(mobile|cell|cellular|cellphone)\b/i;
 const WORK_LINE = /\b(work|business|office|company)\b/i;
-const PHONE_TYPE_NOTE = "None of its choices is clearly a personal mobile: yours to pick.";
+const HOME_LINE = /\b(home|landline|residence|residential|house)\b/i;
+const PHONE_TYPE_NOTES = {
+  mobile: "None of its choices is clearly a personal mobile: yours to pick.",
+  home: "None of its choices is clearly a home phone: yours to pick.",
+  work: "None of its choices is clearly a work phone: yours to pick.",
+};
 
-/** The one choice that is a personal mobile phone ("Mobile", "Home Cellular"), or -1. */
-export function phoneTypePick(options) {
-  const hits = (options || []).map((o, i) => (MOBILE.test(String(o?.label ?? "")) && !WORK_LINE.test(String(o?.label ?? "")) ? i : -1)).filter((i) => i >= 0);
-  return hits.length === 1 ? hits[0] : -1;
+/** "mobile" | "home" | "work" from the profile's phone type words ("Home", "Work", "Mobile"). */
+export function phoneKindOf(value) {
+  const v = String(value ?? "").toLowerCase();
+  return v.startsWith("home") ? "home" : v.startsWith("work") ? "work" : "mobile";
+}
+
+/**
+ * The one choice for this kind of phone, or -1 (none or several: the user's).
+ * mobile: "Mobile", "Home Cellular", never "Work Cellular". home: "Home",
+ * "Landline", never a cell. work: "Work", "Business"; a work cell only when
+ * it's the one work line.
+ */
+export function phoneTypePick(options, kind = "mobile") {
+  const labels = (options || []).map((o) => String(o?.label ?? ""));
+  const only = (test) => {
+    const hits = labels.map((l, i) => (test(l) ? i : -1)).filter((i) => i >= 0);
+    return hits.length === 1 ? hits[0] : -1;
+  };
+  if (kind === "home") return only((l) => HOME_LINE.test(l) && !MOBILE.test(l) && !WORK_LINE.test(l));
+  if (kind === "work") {
+    const line = only((l) => WORK_LINE.test(l) && !MOBILE.test(l));
+    return line >= 0 ? line : only((l) => WORK_LINE.test(l));
+  }
+  return only((l) => MOBILE.test(l) && !WORK_LINE.test(l));
 }
 
 const fold = (v) => String(v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();

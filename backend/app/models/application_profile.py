@@ -39,6 +39,8 @@ class ApplicationProfile(Base):
     email: Mapped[str | None] = mapped_column(String(320))
     phone: Mapped[str | None] = mapped_column(String(50))
     phone_country: Mapped[str | None] = mapped_column(String(2))  # ISO, "US"
+    # The phone's kind (spec 056): "mobile" | "home" | "work"; null = mobile.
+    phone_type: Mapped[str | None] = mapped_column(String(10))
     address_line1: Mapped[str | None] = mapped_column(String(255))
     address_line2: Mapped[str | None] = mapped_column(String(255))
     city: Mapped[str | None] = mapped_column(String(100))

@@ -40,6 +40,8 @@ export interface ApplicationProfile {
   phone: string | null;
   /** The phone's country, as a two-letter code ("US"). */
   phone_country?: string | null;
+  /** Mobile, home or work (spec 056); empty = mobile. */
+  phone_type?: "mobile" | "home" | "work" | null;
   /** A date ("2026-12-15") or words ("2 weeks after an offer"). */
   start_date?: string | null;
   how_heard?: string | null;

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- Like the Job Enhancer app (spec 056 D3): one page whose links move with
+     history.pushState (no page load) and whose tab title never changes. -->
+<title>Example Tracker</title>
+</head>
+<body>
+<nav>
+  <a href="/lab/one-page-app.html" data-to="/lab/one-page-app.html">My Jobs</a>
+  <a href="/lab/app/me/profile" data-to="/lab/app/me/profile">Profile</a>
+  <a href="/lab/app/me/resumes" data-to="/lab/app/me/resumes">Résumés</a>
+</nav>
+<main><h1 id="where">My Jobs</h1></main>
+<script>
+  document.querySelector("nav").addEventListener("click", (e) => {
+    const a = e.target.closest("a[data-to]");
+    if (!a) return;
+    e.preventDefault();
+    history.pushState({}, "", a.dataset.to);
+    document.getElementById("where").textContent = a.textContent;
+  });
+</script>
+</body>
+</html>

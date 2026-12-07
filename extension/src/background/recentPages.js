@@ -26,6 +26,21 @@ export function addRecentPage(list, page, max = RECENT_PAGES_MAX) {
   return [{ place, title }, ...before.filter((p) => p.place !== place)].slice(0, max);
 }
 
+/**
+ * A page's choice in "Which page is it about?" (spec 056 D3): its title and
+ * its path, so pages that share one title (every page of a one-page app,
+ * like Job Enhancer's own) can be told apart. "Job Enhancer (/me/profile)".
+ * @param {{place: string, title?: string}} page
+ */
+export function pageChoiceLabel(page) {
+  const place = String(page?.place || "");
+  const slash = place.indexOf("/");
+  const path = slash >= 0 ? place.slice(slash) : "";
+  const title = String(page?.title || "").trim();
+  if (!title) return place;
+  return path && path !== "/" ? `${title} (${path})` : `${title} (${place})`;
+}
+
 /** Was this place seen lately (so a report may name it)? */
 export function isRecentPlace(list, place) {
   return !!place && Array.isArray(list) && list.some((p) => p?.place === place);

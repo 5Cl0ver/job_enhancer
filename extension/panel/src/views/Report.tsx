@@ -13,6 +13,7 @@ import { Alert, Button, Field, Select, Textarea } from "@/ui";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 import { placeOf } from "../../../src/background/bugReports.js";
+import { pageChoiceLabel } from "../../../src/background/recentPages.js";
 
 const PICTURE_SAYS: Record<string, string> = {
   sent: "Sent to Bugs & ideas, with a picture of the page.",
@@ -130,10 +131,10 @@ export function ReportProblem({ ask = 0 }: { ask?: number }) {
             <Field label="Which page is it about?">
               {(id) => (
                 <Select id={id} value={about || openOn} onChange={(e) => setAbout(e.target.value)}>
-                  <option value={openOn}>This page</option>
+                  <option value={openOn}>This page ({openOn.slice(Math.max(0, openOn.indexOf("/"))) || openOn})</option>
                   {others.map((p) => (
                     <option key={p.place} value={p.place}>
-                      {p.title || p.place}
+                      {pageChoiceLabel(p)}
                     </option>
                   ))}
                 </Select>

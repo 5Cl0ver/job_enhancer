@@ -105,6 +105,28 @@ describe("C7: Phone Device Type", () => {
     expect(none).toMatchObject({ skip: "unknown", key: "phone_type" });
     expect(none.note).toMatch(/mobile/);
   });
+
+  // Spec 056 D2: the profile's phone type picks the line.
+  it("a home phone picks the home line, never a cell; a work phone the work line", () => {
+    const workday = opts("Home Cellular", "Home Landline", "Work Cellular", "Work Landline");
+    expect(phoneTypePick(workday, "home")).toBe(1);
+    expect(phoneTypePick(workday, "work")).toBe(3);
+    expect(phoneTypePick(workday, "mobile")).toBe(0);
+    expect(phoneTypePick(opts("Mobile", "Work Cellular"), "work")).toBe(1); // the one work line
+    expect(phoneTypePick(opts("Mobile", "Home Cellular"), "home")).toBe(-1); // no home line: the user's
+  });
+
+  it("the profile's type reaches the box: a list's line, or a typed box's word", () => {
+    const work = { ...PROFILE, phone_type: "work" };
+    const listed = resolve(field("Phone Device Type", "select", { options: opts("Home Cellular", "Work Landline") }), { ...copyOf(), values: values(work) });
+    expect(listed).toMatchObject({ values: ["Work Landline"], key: "phone_type" });
+    const home = { ...PROFILE, phone_type: "home" };
+    const none = resolve(field("Phone Device Type", "select", { options: opts("Mobile", "Work") }), { ...copyOf(), values: values(home) });
+    expect(none).toMatchObject({ skip: "unknown", key: "phone_type" });
+    expect(none.note).toMatch(/home phone/);
+    expect(values(home).phone_type).toEqual(["Home", "Landline"]);
+    expect(values({ ...PROFILE, phone_type: null }).phone_type).toEqual(["Mobile", "Cell"]);
+  });
 });
 
 describe("C10: a past job's dates in month / day / year boxes (iCIMS)", () => {

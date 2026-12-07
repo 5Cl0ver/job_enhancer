@@ -35,6 +35,7 @@ optimistic updates where useful.
 
 | `useAssistant.ts` | Assistant (spec 048 B): `usePending`, `useConfirmAction` / `useDeclineAction`, `useNeedsYou`, `useAskData` (the Ask bar's lists) |
 | `useBots.ts` | Job Bots (spec 046 E): bots CRUD, start / stop, `useBotRun` (live every 2.5 s while running), drops, health + Continue, `useRuleChange`, `useOffers`, `useToday`, notify prefs |
+| `useWarnBeforeLeave.ts` | Changes typed but not saved (spec 056): the browser asks before a reload or a closed tab throws them away. |
 
 **How this folder connects:** consumed by `routes/*` and `components/*`; every
 request flows through `lib/api.ts` (which attaches the Supabase Bearer token).

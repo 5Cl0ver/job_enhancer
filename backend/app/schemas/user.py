@@ -136,6 +136,9 @@ class SensitiveAnswer(BaseModel):
         return out
 
 
+PHONE_TYPES = ("mobile", "home", "work")
+
+
 class ApplicationProfileSchema(BaseModel):
     """The "profile vault": answers job applications always ask for. Everything
     optional — the user shares only what they want. Consumed by ATS autofill."""
@@ -150,6 +153,8 @@ class ApplicationProfileSchema(BaseModel):
     email: str | None = Field(None, max_length=320)
     phone: str | None = Field(None, max_length=50)
     phone_country: str | None = Field(None, max_length=2)
+    # Mobile, home or work (spec 056); empty = mobile.
+    phone_type: str | None = Field(None, max_length=10)
     address_line1: str | None = Field(None, max_length=255)
     address_line2: str | None = Field(None, max_length=255)
     city: str | None = Field(None, max_length=100)
@@ -200,6 +205,16 @@ class ApplicationProfileSchema(BaseModel):
             return None
         if len(v) != 2 or not v.isalpha():
             raise ValueError("Use the two-letter country code, like US")
+        return v
+
+    @field_validator("phone_type")
+    @classmethod
+    def _phone_type(cls, v: str | None) -> str | None:
+        v = (v or "").strip().lower()
+        if not v:
+            return None
+        if v not in PHONE_TYPES:
+            raise ValueError("The phone type is mobile, home or work")
         return v
 
     @field_validator("sensitive_answers")
