@@ -3,7 +3,7 @@
 import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Muted, SectionTitle, Select, Textarea } from "@/ui";
-import { filesLabel, findDuplicate, type SavedJob } from "@/lib/context";
+import { filesLabel, findDuplicate, samePosting, type SavedJob } from "@/lib/context";
 import { appUrl, send } from "@/lib/chrome";
 import { usePageJob } from "@/lib/pageJob";
 import { jobName, useJobSuggestion } from "@/lib/suggestion";
@@ -457,7 +457,9 @@ function SaveJob({
   const [savedLink, setSavedLink] = React.useState<string | null>(null);
   const [savedCard, setSavedCard] = React.useState<SavedDetails | null>(null);
 
-  const dup = draft ? findDuplicate(draft, saved.jobs) : null;
+  // The same posting saved before (spec 056): the app updates that job.
+  const again = draft ? saved.jobs.find((j) => samePosting(j, draft.url)) || null : null;
+  const dup = draft && !again ? findDuplicate(draft, saved.jobs) : null;
 
   async function read() {
     if (!tab.id) return;
@@ -479,9 +481,11 @@ function SaveJob({
     // One press (spec 044): a posting read from its site's own job data (a
     // site reader, JSON-LD, microdata) is saved at once and checked after.
     // A guess from headings (any page: an article, a list), a page that
-    // didn't say enough, or a job already in My Jobs is shown first.
+    // didn't say enough, or a job already in My Jobs (spec 056: this very
+    // posting too, which a save updates) is shown first.
     const fromJobData = !!job._via && job._via !== "generic";
-    if (fromJobData && found.title.trim() && found.company.trim() && !findDuplicate(found, saved.jobs)) {
+    const known = findDuplicate(found, saved.jobs) || saved.jobs.some((j) => samePosting(j, found.url));
+    if (fromJobData && found.title.trim() && found.company.trim() && !known) {
       await save(found);
       return;
     }
@@ -502,13 +506,14 @@ function SaveJob({
       const n = Number(v);
       return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
     };
+    const updating = saved.jobs.some((j) => samePosting(j, draft.url));
     setSaving(true);
     const res = await send({ type: "saveJob", job: payloadFrom(draft) });
     setSaving(false);
     if (res?.ok || res?.error === "Already in your tracker") {
       setNote({
         tone: "success",
-        text: res?.ok ? `Saved: ${draft.title.trim()} at ${draft.company.trim()}` : "Already in My Jobs.",
+        text: res?.ok ? `${updating ? "Updated" : "Saved"}: ${draft.title.trim()} at ${draft.company.trim()}` : "Already in My Jobs.",
       });
       setDraft(null);
       // Its page in the app, where every detail can be changed.
@@ -561,7 +566,7 @@ function SaveJob({
         }}
       >
         <Save />
-        {match ? "Save this page as a new job" : "Not saved yet? Save this job"}
+        {match ? (samePosting(match, tab.url) ? "Update this job from the page" : "Save this page as a new job") : "Not saved yet? Save this job"}
       </Button>
     );
   }
@@ -588,6 +593,11 @@ function SaveJob({
       {draft && (
         <div className="flex flex-col gap-2.5">
           <SectionTitle>Check the details</SectionTitle>
+          {again && (
+            <Alert tone="info">
+              You saved this job before as <b>{again.title}</b> at {again.company}. Saving updates it, never a second copy.
+            </Alert>
+          )}
           {dup && (
             <Alert tone="warning">
               You already saved <b>{dup.title}</b> at {dup.company}. Saving again makes a second copy.
@@ -635,7 +645,7 @@ function SaveJob({
           <div className="flex gap-2">
             <Button onClick={() => save()} busy={saving} variant={dup ? "secondary" : "default"} className="flex-1">
               {!saving && <Save />}
-              {dup ? "Save a second copy" : "Save to My Jobs"}
+              {again ? "Update the saved job" : dup ? "Save a second copy" : "Save to My Jobs"}
             </Button>
             <Button variant="ghost" onClick={() => setDraft(null)}>
               Cancel

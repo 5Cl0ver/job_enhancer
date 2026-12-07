@@ -69,6 +69,7 @@ export async function fillSections(doc, copy, { session, auto, userEdited, wait,
     // value is corrected only on a press, with the user there to see and Undo.
     put: (field, values) => session.putSection(field, values, { correct: !auto }),
     leave: (field, reason, note) => session.leaveField(field, reason, undefined, undefined, note),
+    already: session.alreadyFilled ? (field, value) => session.alreadyFilled(field, value) : null,
     flagRequired: session.flagRequired ? (field) => session.flagRequired(field) : null,
     progress: progress || null,
     undo: (id) => session.undo(id),

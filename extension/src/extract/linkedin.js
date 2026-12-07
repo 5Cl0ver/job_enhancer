@@ -111,6 +111,17 @@ const ABOUT = (box) => [...box.querySelectorAll("h1, h2, h3")].some((h) => /abou
 const COMPANY = (box) => !!box.querySelector('a[href*="/company/"]');
 
 /**
+ * The signed-out layout's description block (its public markup, stable): on
+ * the job's own page, and in the search page's details pane, which has no
+ * "About the job" heading (spec 056). "" when there is none.
+ */
+const GUEST_DESC = ".show-more-less-html__markup, .description__text";
+function guestDescription(root) {
+  const desc = root.querySelector(GUEST_DESC);
+  return desc ? stripHtml(desc.innerHTML).replace(/\s*(show more|show less)\s*$/i, "") : "";
+}
+
+/**
  * The signed-out job page (spec 044): its tab title is "<title> at <company>
  * — <place> | LinkedIn Jobs", never split for the job. Its top card's own
  * classes (public markup, stable) name each part.
@@ -123,12 +134,11 @@ function extractGuest(doc, url) {
   const location = [...doc.querySelectorAll(".topcard__flavor--bullet")]
     .map((s) => clean(s.textContent))
     .find((t) => t && !/applicant|ago\b/i.test(t)) || "";
-  const desc = doc.querySelector(".show-more-less-html__markup, .description__text");
   return {
     title,
     company,
     location,
-    description: desc ? stripHtml(desc.innerHTML).replace(/\s*(show more|show less)\s*$/i, "") : "",
+    description: guestDescription(doc),
     is_remote: looksRemote(title, location),
     url,
   };
@@ -208,15 +218,17 @@ function extractSelected(doc, id) {
   const org = top?.querySelector('a[href*="/company/"]') || null;
   const company = clean(org?.textContent || "");
   const location = top ? placeIn(top, [link, org], [title, company]) : "";
-  // The pane: the nearest box around the title holding "About the job".
+  // The pane: the nearest box around the title holding "About the job" (the
+  // signed-in layout), else the signed-out one's description block.
   const pane = around(link, id, ABOUT);
+  const guest = pane ? null : around(link, id, (box) => !!box.querySelector(GUEST_DESC));
   // The pane's own workplace pill (spec 055), as on the job's own page.
   const pill = org ? pillNear(org) : "";
   return {
     title,
     company,
     location,
-    description: pane ? descriptionFrom(pane) : "",
+    description: pane ? descriptionFrom(pane) : guest ? guestDescription(guest) : "",
     is_remote: pill ? pill === "remote" : looksRemote(location, title),
     workplace: pill === "on-site" ? "onsite" : pill,
     url,

@@ -123,6 +123,13 @@ export function postingKey(url) {
     const id = /\/jobs\/view\/(?:[^/]*?-)?(\d{6,})/.exec(path)?.[1] || q("currentjobid");
     return id ? own("linkedin", id) : null;
   }
+  // Google Careers (spec 056): …/jobs/results/<id>-<slug>. Opening another
+  // job from the results moves the address before the tab's title follows,
+  // so the job saved a moment ago was kept on the next one's page.
+  if (host === "google.com" || host === "careers.google.com") {
+    const m = /\/jobs\/results\/(\d{6,})(?=[-/]|$)/.exec(path);
+    if (m) return own("google-careers", m[1]);
+  }
   // Workday: one tenant per host, the requisition id ends the job's path
   // (…/job/Portland-OR/IT-Analyst_JR-1234/apply).
   if (/\.(myworkdayjobs|myworkdaysite)\.com$/.test(host)) {

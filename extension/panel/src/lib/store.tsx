@@ -72,6 +72,8 @@ export interface FillCheck {
   place?: boolean;
   /** A row of a review page (spec 056): changed with the page's own Edit, never by Job Catcher. */
   readonly?: boolean;
+  /** Nothing in the profile for it (an old draft's phone extension, spec 056): why it's listed; no "Use mine". */
+  note?: string;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {

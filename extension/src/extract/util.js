@@ -356,15 +356,40 @@ export function cleanTitle(s) {
 /** A description without the "… more" / "Show less" button text at its end. */
 export function cleanDescription(s) {
   // Escaped line breaks a site's data left in ("\nWhat You'll Do") are real ones.
-  const lines = cleanMultiline(asText(s).replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
+  // Entities a site's data escaped twice ("&amp;#xA0;", spec 056) are
+  // characters, and a no-break space is a space.
+  const text = decodeEntities(asText(s)).replace(/ /g, " ");
+  const lines = cleanMultiline(text.replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
   while (lines.length && BUTTON_LINE.test(lines[lines.length - 1].trim())) lines.pop();
   if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "").replace(BUTTON_AFTER_SENTENCE, "$1");
   return cleanMultiline(lines.join("\n"));
 }
 
 /** "careers-acmeglobal" (a hiring site's address) → "acmeglobal". */
-function siteless(company) {
-  return clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, "");
+function siteless(company, url) {
+  return noSiteSuffix(clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, ""), url);
+}
+
+/**
+ * A company without its careers site's name (spec 056): "Acme Careers" read
+ * on jobs.acme.com is Acme, also when the site's job data names it so. Only
+ * when the name before "Careers" / "Career Site" is the site's own
+ * (a part of its web address): "Odd Jobs", "Inside Jobs" or "Pinnacle
+ * Career" are real names and stay, on any site. MIRRORS the app's
+ * site_names.without_careers_site.
+ */
+export function noSiteSuffix(company, url) {
+  const c = clean(company);
+  const m = /^(.+?)\s+(?:careers|career site)$/i.exec(c);
+  if (!m) return c;
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return c;
+  }
+  const brand = m[1].toLowerCase().replace(/[^a-z0-9]/g, "");
+  return brand && host.split(".").includes(brand) ? m[1].trim() : c;
 }
 
 /**
@@ -388,7 +413,7 @@ export function tidyJob(job) {
   out.title = cleanTitle(out.title);
   out.location = cleanLocation(out.location);
   if (isBoardName(out.company)) out.company = "";
-  out.company = siteless(out.company);
+  out.company = siteless(out.company, out.url);
   out.description = cleanDescription(out.description);
   return out;
 }
@@ -411,7 +436,7 @@ export function mergeJob(candidates, url) {
   for (const field of ["company", "title", "location", "job_type", "url"]) {
     for (const c of candidates) {
       let v = clean(c.data?.[field]);
-      if (field === "company") v = TRUSTED.has(c.via) ? v : isBoardName(v) ? "" : siteless(v);
+      if (field === "company") v = TRUSTED.has(c.via) ? noSiteSuffix(v, url) : isBoardName(v) ? "" : siteless(v, url);
       if (field === "location") v = cleanLocation(v);
       if (field === "title") {
         v = cleanTitle(v);
