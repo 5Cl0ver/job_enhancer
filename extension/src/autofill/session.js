@@ -35,23 +35,43 @@ function agrees(field, now, value) {
   if (field.kind === "text" || field.kind === "textarea" || field.kind === "editable" || field.kind === "spin") {
     const d = (x) => String(x ?? "").replace(/\D/g, "");
     if (field.kind === "spin") return Number.parseInt(now, 10) === Number.parseInt(value, 10);
-    return loose(now) === loose(value) || (d(now).length >= 7 && d(now) === d(value)) || samePhone(now, value);
+    return loose(now) === loose(value) || (d(now).length >= 7 && d(now) === d(value)) || samePhone(now, value, homeCode);
   }
   return same(now, value);
 }
 
+/** The profile's own country calling code ("1" for the US), set by each fill from the profile (spec 056). */
+let homeCode = "";
+
+/** The calling code a profile's phone-country answers name ("United States of America (+1)" → "1"), or "". */
+export function dialCode(values) {
+  const list = (Array.isArray(values) ? values : [values]).map((v) => String(v ?? ""));
+  for (const v of list) {
+    const m = /\+\s*(\d{1,3})\b/.exec(v);
+    if (m) return m[1];
+  }
+  return list.some((v) => /^\s*(united states|usa?)\b/i.test(v)) ? "1" : "";
+}
+
 /**
- * The same phone number with its country code written out (spec 056):
- * "+1 503 555-0142" is "(503) 555-0142". Only a code the number shows as one
- * ("+", "00", or a US/Canada "1" before ten digits), 1–3 digits long.
+ * The same phone number with the profile's own country code written out
+ * (spec 056): "+1 503 555-0142" and "1-503-555-0142" are "(503) 555-0142"
+ * for a US profile. Any other code ("+44 503 555 0142") is another number;
+ * so is a short number with a code added. `code`: the profile's calling code.
  */
-export function samePhone(a, b) {
-  const [x, y] = [String(a ?? "").trim(), String(b ?? "").trim()];
-  const [dx, dy] = [x.replace(/\D/g, ""), y.replace(/\D/g, "")];
-  const [long, short, raw] = dx.length >= dy.length ? [dx, dy, x] : [dy, dx, y];
-  const extra = long.length - short.length;
-  if (short.length < 7 || extra < 1 || extra > 3 || !long.endsWith(short)) return false;
-  return /^(\+|00)/.test(raw) || (extra === 1 && long[0] === "1" && short.length === 10);
+export function samePhone(a, b, code = "") {
+  if (!code) return false;
+  const digits = (s) => {
+    const t = String(s ?? "").trim();
+    const d = t.replace(/\D/g, "");
+    return { d: /^00/.test(t) ? d.slice(2) : d, marked: /^(\+|00)/.test(t) };
+  };
+  const [x, y] = [digits(a), digits(b)];
+  const [long, short] = x.d.length >= y.d.length ? [x, y] : [y, x];
+  if (long.d !== code + short.d) return false;
+  // A US number is ten digits after its 1; elsewhere at least eight.
+  if (code === "1" ? short.d.length !== 10 : short.d.length < 8) return false;
+  return long.marked || code === "1";
 }
 
 // A box an old draft filled where the profile has nothing for it (spec 056).
@@ -742,6 +762,8 @@ export function createSession(deps) {
     // An Address Line 2 box here takes the unit; without one it stays on the street line (spec 052).
     const line2Box = list.some((f) => f.kind === "text" && profileKeyFor(f) === "address_line2");
     copy = { ...copy, site, host, line2Box }; // this site's own answers first (spec 018)
+    // A phone shown with the profile's own country code is the profile's number (spec 056).
+    homeCode = dialCode(copy.values?.phone_country);
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.

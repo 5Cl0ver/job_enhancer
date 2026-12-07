@@ -10,7 +10,7 @@ import { describe, expect, it, vi } from "vitest";
 import { profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { workdayFormDates } from "../src/autofill/sections/workday.js";
-import { createSession, samePhone } from "../src/autofill/session.js";
+import { createSession, dialCode, samePhone } from "../src/autofill/session.js";
 
 const parse = (html) => new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, "text/html");
 const NOW = () => Promise.resolve();
@@ -32,17 +32,28 @@ const text = (id, question, value, attrs = "") => `
   <div data-automation-id="formField-${id.split("--").pop()}"><label for="${id}">${question}</label><input type="text" id="${id}" name="${id.split("--").pop()}" value="${value}" ${attrs}></div>`;
 
 describe("phone numbers compare by their digits, the country code understood (A2)", () => {
-  it("is the same number with +1, 001 or a US 1 in front", () => {
-    expect(samePhone("+1 555 010-4477", "(555) 010-4477")).toBe(true);
-    expect(samePhone("555-010-4477", "+1 (555) 010-4477")).toBe(true);
-    expect(samePhone("001 555 010 4477", "555-010-4477")).toBe(true);
-    expect(samePhone("1 555 010 4477", "555-010-4477")).toBe(true);
-    expect(samePhone("+44 20 7946 0000", "20 7946 0000")).toBe(true);
+  it("is the same number with the profile's own code in front (+1, 001, a US 1)", () => {
+    expect(samePhone("+1 555 010-4477", "(555) 010-4477", "1")).toBe(true);
+    expect(samePhone("555-010-4477", "+1 (555) 010-4477", "1")).toBe(true);
+    expect(samePhone("001 555 010 4477", "555-010-4477", "1")).toBe(true);
+    expect(samePhone("1 555 010 4477", "555-010-4477", "1")).toBe(true);
+    expect(samePhone("1-555-010-4477", "555-010-4477", "1")).toBe(true);
+    expect(samePhone("+44 20 7946 0000", "20 7946 0000", "44")).toBe(true);
   });
-  it("is another number when the digits differ or the extra digits aren't a code", () => {
-    expect(samePhone("+1 555 010-4478", "555-010-4477")).toBe(false);
-    expect(samePhone("9 555 010 4477", "555-010-4477")).toBe(false);
-    expect(samePhone("12345", "2345")).toBe(false);
+  it("is another number with another country's code, a code on a short number, or no profile code", () => {
+    expect(samePhone("+44 555 010 4477", "555-010-4477", "1")).toBe(false);
+    expect(samePhone("+7 555 010 4477", "555-010-4477", "1")).toBe(false);
+    expect(samePhone("+1 555 010-4478", "555-010-4477", "1")).toBe(false);
+    expect(samePhone("9 555 010 4477", "555-010-4477", "1")).toBe(false);
+    // Seven digits: never the same number with a code added.
+    expect(samePhone("+1 555 0104", "555-0104", "1")).toBe(false);
+    expect(samePhone("+44 555 0104", "555-0104", "44")).toBe(false);
+    expect(samePhone("+1 555 010-4477", "555-010-4477", "")).toBe(false);
+  });
+  it("takes the profile's code from its phone-country answers", () => {
+    expect(dialCode(profileValues(PROFILE, "wren@example.com").phone_country)).toBe("1");
+    expect(dialCode(["United Kingdom (+44)"])).toBe("44");
+    expect(dialCode([])).toBe("");
   });
   it("reads Workday's 'Country/Region Phone Code' as the phone's country code", () => {
     expect(profileKeyFor({ question: "Country/Region Phone Code", kind: "chips", hints: { id: "phoneNumber--countryPhoneCode" } })).toBe("phone_country");
@@ -51,12 +62,12 @@ describe("phone numbers compare by their digits, the country code understood (A2
 });
 
 describe("Workday My Information from an old draft (A1, A2)", () => {
-  const page = () =>
+  const page = (phone = "+1 555 010-4477") =>
     parse(`<div data-automation-id="applyFlowMyInfoPage">
       ${prompt("source--source", "How Did You Hear About Us?", "Old Board Jobs")}
       ${text("name--legalName--firstName", "First Name", "Wren")}
       ${prompt("phoneNumber--countryPhoneCode", "Country/Region Phone Code", "United States of America (+1)")}
-      ${text("phoneNumber--phoneNumber", "Phone Number", "+1 555 010-4477", 'aria-required="true"')}
+      ${text("phoneNumber--phoneNumber", "Phone Number", phone,'aria-required="true"')}
       ${text("phoneNumber--extension", "Phone Extension", "1234", 'aria-required="false"')}
     </div>`);
 
@@ -76,6 +87,14 @@ describe("Workday My Information from an old draft (A1, A2)", () => {
     // Nothing to put in: "Use mine" does nothing.
     expect((await s.useWanted(ext.id)).ok).toBe(false);
     expect(doc.getElementById("phoneNumber--extension").value).toBe("1234");
+  });
+
+  it("a number with another country's code is 'check this', never already right", async () => {
+    const s = session(page("+44 555 010 4477"));
+    await s.fillKnown(copy());
+    const r = s.report();
+    expect(r.check.find((c) => c.label === "Phone Number")).toMatchObject({ value: "+44 555 010 4477", want: "555-010-4477" });
+    expect(r.already.map((a) => a.label)).not.toContain("Phone Number");
   });
 
   it("counts '+1' and '+1 555 010-4477' as already right, never 'check this'", async () => {
@@ -176,6 +195,22 @@ describe("Workday Self Identify (A4)", () => {
     expect(r.entries.map((e) => e.label)).toEqual(["Date · month", "Date · day", "Date · year"]);
     expect(r.need_you.map((n) => n.label)).not.toContain("Month");
   });
+
+  it("today's date is only for the form's own date, the whole label", () => {
+    const key = (question) => profileKeyFor({ question, kind: "text", hints: {} });
+    for (const q of ["Date", "Date*", "Today's Date", "Todays Date", "Date Signed", "Current Date", "Signature Date"]) expect(key(q), q).toBe("today_date");
+    for (const q of ["Current Date of Hire", "Current Date of Employment", "Date of Hire", "Date Available", "Date of Birth", "Birth Date", "Start Date", "End Date", "Effective Date"]) expect(key(q), q).not.toBe("today_date");
+  });
+
+  for (const label of ["Current Date of Hire", "Current Date of Employment", "Date of Hire", "Date Available", "Effective Date", "End Date"]) {
+    it(`"${label}" on a Self Identify page never gets today: listed by its name`, async () => {
+      const doc = page(label);
+      const s = session(doc);
+      await s.fillKnown(copy());
+      expect(s.report().need_you.map((n) => n.label)).toContain(label);
+      expect(doc.getElementById("sid--date-dateSectionMonth-input").value).toBe("");
+    });
+  }
 
   it("a date that isn't the form's own (a birth date) is listed by its name, never filled", async () => {
     const doc = page("Date of Birth");
