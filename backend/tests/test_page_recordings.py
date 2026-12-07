@@ -95,7 +95,8 @@ async def test_a_page_that_unpacks_too_big_is_refused(client, monkeypatch):
 
 
 @pytest.mark.asyncio
-async def test_ten_an_hour(client):
+async def test_ten_in_a_burst(client):
+    # Ten at once at most (the hour's 60 are in tests/test_job_saves_055.py).
     for _ in range(10):
         assert (await _post(client, _gz(_page()))).status_code == 201
     assert (await _post(client, _gz(_page()))).status_code == 429

@@ -45,6 +45,7 @@ from app.schemas.saved_job import (
     SavedJobUpdate,
     ScoutFit,
 )
+from app.services import workplace as workplace_svc
 from app.services.dedup import job_content_hash, normalize
 from app.services.email_job_names import is_sender_person, role_doubtful
 from app.services.scout_dedupe import posting_link
@@ -740,13 +741,36 @@ async def backfill_job_details(
     # on-site jobs as Remote (full-page text scan); the capture sent from the
     # job's own page is the trustworthy signal.
     # (Not on a link-only match: the page may still be drawing the job.)
-    if not by_link and not shared and data.is_remote != listing.is_remote:
-        listing.is_remote = data.is_remote
+    # The page's own workplace field (spec 055), read on the job's own page.
+    if (
+        not by_link
+        and not shared
+        and data.workplace
+        and data.workplace != listing.stated_workplace
+    ):
+        listing.stated_workplace = data.workplace
+        updated.append("workplace")
+    remote = _remote_kept(listing, data)
+    if not by_link and not shared and remote != listing.is_remote:
+        listing.is_remote = remote
         updated.append("is_remote")
 
     if updated:
         await db.flush()
     return updated
+
+
+def _remote_kept(listing: JobListing, data: ManualJobCreate) -> bool:
+    """``is_remote`` for a listing a save updates, read with the page field it
+    keeps (spec 055): a save that didn't read the field never leaves the
+    listing On-site and Remote at once."""
+    return workplace_svc.is_remote(
+        listing.title,
+        listing.location,
+        listing.description,
+        data.is_remote,
+        data.workplace or listing.stated_workplace,
+    )
 
 
 # Webmail sites: only "Add to My Jobs" on an email update gives a job such a link.
@@ -849,6 +873,7 @@ async def save_manual_job(
             company=data.company,
             location=data.location,
             is_remote=data.is_remote,
+            stated_workplace=data.workplace,
             apply_url=data.url,
             description=data.description,
             salary_min=data.salary_min,
@@ -886,7 +911,9 @@ async def save_manual_job(
                 listing.salary_period = data.salary_period
             if data.job_type:
                 listing.job_type = data.job_type
-            listing.is_remote = data.is_remote
+            if data.workplace:
+                listing.stated_workplace = data.workplace
+            listing.is_remote = _remote_kept(listing, data)
         await db.flush()
 
     # Already in the user's tracker? Then the edits above are the whole point of

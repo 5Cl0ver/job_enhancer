@@ -8,6 +8,12 @@ unpack into gigabytes is refused part-way), be a Job Catcher recording, and
 its page address is kept as site and path only. The bytes are stored as they
 came; only the owner reads them back.
 
+A tester sends one page per step of each application (spec 055: 8
+applications of 5 steps in a session), so the limits are by the hour
+(``HOURLY_MAX``, counted from what was kept, so a refusal can say when the
+next one fits) and by what one person keeps at once (``PER_USER_MAX`` pages,
+``PER_USER_BYTES`` in all). Each page is at most ``MAX_BYTES``.
+
 Nothing here logs a recording's content: only its size and site.
 """
 
@@ -15,7 +21,7 @@ import json
 import logging
 import uuid
 import zlib
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 
@@ -30,7 +36,10 @@ logger = logging.getLogger(__name__)
 KIND = "job_catcher_recording"
 MAX_BYTES = 3_000_000  # compressed, as sent
 RAW_MAX_BYTES = 25_000_000  # unpacked
-PER_USER_MAX = 50  # kept at once from one person; the owner deletes to make room
+PER_USER_MAX = 150  # kept at once from one person; the owner deletes to make room
+PER_USER_BYTES = 75_000_000  # all of one person's kept pages, compressed
+HOURLY_MAX = 60  # sent by one person in any hour: a whole test session fits
+HOUR = timedelta(hours=1)
 
 
 class BadRecording(ValueError):
@@ -43,6 +52,20 @@ class TooBig(ValueError):
 
 class TooMany(ValueError):
     """The sender has the most recordings kept at once."""
+
+
+class TooManyThisHour(ValueError):
+    """The sender sent ``HOURLY_MAX`` in the last hour: ``retry_at`` is when
+    the next one fits."""
+
+    def __init__(self, retry_at: datetime) -> None:
+        super().__init__("You've sent a lot of pages this hour.")
+        self.retry_at = retry_at
+
+
+def _utc(at: datetime) -> datetime:
+    # SQLite hands back times without a zone: they were written in UTC.
+    return at if at.tzinfo else at.replace(tzinfo=UTC)
 
 
 def place_of(url: Any) -> str:
@@ -93,12 +116,28 @@ def _int(v: Any) -> int:
 async def add(db: AsyncSession, user_id: uuid.UUID, data: bytes) -> PageRecording:
     """Keep one recording from ``user_id``."""
     body = unpack(data)
-    kept = await db.scalar(
-        select(func.count())
-        .select_from(PageRecording)
-        .where(PageRecording.user_id == user_id)
-    )
-    if (kept or 0) >= PER_USER_MAX:
+    now = datetime.now(UTC)
+    recent = (
+        await db.scalars(
+            select(PageRecording.created_at)
+            .where(
+                PageRecording.user_id == user_id,
+                PageRecording.created_at > now - HOUR,
+            )
+            .order_by(PageRecording.created_at)
+        )
+    ).all()
+    if len(recent) >= HOURLY_MAX:
+        # The next one fits when the oldest of the hour's pages is an hour old.
+        raise TooManyThisHour(_utc(recent[-HOURLY_MAX]) + HOUR)
+    kept, kept_bytes = (
+        await db.execute(
+            select(func.count(), func.coalesce(func.sum(PageRecording.size), 0)).where(
+                PageRecording.user_id == user_id
+            )
+        )
+    ).one()
+    if (kept or 0) >= PER_USER_MAX or (kept_bytes or 0) + len(data) > PER_USER_BYTES:
         raise TooMany("You've saved a lot of pages. Thanks! That's enough for now.")
     frames = body["frames"]
     rec = PageRecording(
@@ -111,6 +150,8 @@ async def add(db: AsyncSession, user_id: uuid.UUID, data: bytes) -> PageRecordin
         size=len(data),
         raw_size=body["_raw_size"],
         data=data,
+        # Set here, not by the database: the hourly count reads it back.
+        created_at=now,
     )
     db.add(rec)
     await db.flush()

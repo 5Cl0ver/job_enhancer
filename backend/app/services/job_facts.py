@@ -398,5 +398,9 @@ def fill(listing) -> None:
         listing.salary_min, listing.salary_max, listing.description
     )
     listing.workplace = workplace_svc.workplace(
-        listing.title, listing.location, listing.description, bool(listing.is_remote)
+        listing.title,
+        listing.location,
+        listing.description,
+        bool(listing.is_remote),
+        getattr(listing, "stated_workplace", None),
     )

@@ -5,7 +5,9 @@
 //   the results' headings and og:title ("Search Jobs - Google Careers") on
 //   the page and draws the job in a block marked with its id
 //   (data-id="<id>"), the same id the address names. Only that block is read:
-//   its heading, the company and place beside their icons, and the sections
+//   its heading, the company and place beside their icons, the note above
+//   the qualifications ("Ability to be onsite 5 days a week in …", spec 055:
+//   the job's workplace, read by the server from the text), and the sections
 //   under its own subheadings ("Minimum qualifications", "About the job").
 // - Google search's job list (google.com/search?…&udm=8): its markup can't be
 //   saved to build a reader from (Google answers automated browsers with a
@@ -47,6 +49,22 @@ function besideIcon(root, word) {
   return "";
 }
 
+/**
+ * The note Google shows above the qualifications, beside its "Info" icon
+ * ("Ability to be onsite 5 days a week in Fernwick, QX area."), or "".
+ */
+function infoNote(box) {
+  const icon = box.querySelector('[role="img"][aria-label="Info" i]');
+  const row = icon?.parentElement;
+  if (!row) return "";
+  return clean(
+    [...row.children]
+      .filter((c) => c !== icon && c.getAttribute("aria-hidden") !== "true")
+      .map((c) => blockText(c))
+      .join(" "),
+  );
+}
+
 /** The open job on a Google Careers page, or null when the page doesn't show it. */
 export function extractGoogleCareers(doc, url) {
   const id = googleCareersJobId(url);
@@ -70,7 +88,7 @@ export function extractGoogleCareers(doc, url) {
     title,
     company: besideIcon(box, "corporate_fare"),
     location,
-    description: sections.join("\n\n"),
+    description: [infoNote(box), ...sections].filter(Boolean).join("\n\n"),
     is_remote: /\bremote\b/i.test(`${title} ${location}`),
     url: `${u.origin}${u.pathname}`,
   };

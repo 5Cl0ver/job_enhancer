@@ -50,6 +50,10 @@ class JobListing(Base):
     # Read from the posting when it's written (spec 053, ``job_facts.fill``):
     # "remote" | "hybrid" | "onsite" | "unknown" (null: written before 053).
     workplace: Mapped[str | None] = mapped_column(String(10))
+    # The job page's own workplace field (spec 055: "Work Pattern: Hybrid",
+    # LinkedIn's "On-site" pill), as Job Catcher read it: "remote" | "hybrid"
+    # | "onsite", or null when the page didn't say. ``workplace`` uses it.
+    stated_workplace: Mapped[str | None] = mapped_column(String(10))
     # Where the pay shown comes from: "posting" (its own words state it) or
     # "listing" (a job site's number). Null: no pay, or written before 053.
     salary_source: Mapped[str | None] = mapped_column(String(20))
@@ -96,6 +100,7 @@ _READ_FROM = (
     "location",
     "description",
     "is_remote",
+    "stated_workplace",
     "salary_min",
     "salary_max",
 )

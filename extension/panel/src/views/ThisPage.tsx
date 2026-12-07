@@ -2,7 +2,7 @@
 // action per kind of page: fill an application, save a posting, sync Indeed.
 import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
-import { Alert, Badge, Button, Card, Field, Input, Muted, SectionTitle, Select, Switch, Textarea } from "@/ui";
+import { Alert, Badge, Button, Card, Field, Input, Muted, SectionTitle, Select, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, type SavedJob } from "@/lib/context";
 import { appUrl, send } from "@/lib/chrome";
 import { usePageJob } from "@/lib/pageJob";
@@ -13,6 +13,7 @@ import { expandMore } from "../../../src/extract/expand.js";
 import { tidyPageJob } from "../../../src/extract/index.js";
 import { isGoogleSearch } from "../../../src/extract/google.js";
 import { payLine } from "@/lib/pay";
+import { draftFrom, payloadFrom, workplaceOfRead, workplaceSays, workplaceShown, type Draft, type ReadJob, type Workplace } from "@/lib/saveJob";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { Apply, JobLinks } from "@/views/Apply";
 import { Trouble } from "@/views/Trouble";
@@ -295,27 +296,6 @@ function NoForm({ known }: { known: boolean }) {
 
 // --- Saving a posting -------------------------------------------------------
 
-interface Draft {
-  url: string;
-  title: string;
-  company: string;
-  location: string;
-  is_remote: boolean;
-  salary_min: string;
-  salary_max: string;
-  salary_period: string;
-  description: string;
-}
-
-type ReadJob = Partial<Omit<Draft, "salary_min" | "salary_max" | "salary_period">> & {
-  salary_min?: number | null;
-  salary_max?: number | null;
-  salary_period?: string | null;
-  /** Read from the heading and the site's name only (no job data): check it. */
-  guessed?: boolean;
-  /** Which reader gave the title (extractJob): "generic" = a guess from headings. */
-  _via?: string;
-};
 
 /**
  * A Workday job or application not in My Jobs yet (spec 034), read by itself
@@ -367,6 +347,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
         company: job.company.trim(),
         location: (job.location || "").trim() || "Not specified",
         is_remote: !!job.is_remote,
+        workplace: workplaceOfRead(job) || null,
         description: (job.description || "").trim() || null,
         salary_min: job.salary_min || null,
         salary_max: job.salary_max || null,
@@ -494,17 +475,7 @@ function SaveJob({
       setNote({ tone: "error", text: "Can't read this page. Open the job posting as a normal page and try again." });
       return;
     }
-    const found: Draft = {
-      url: job.url || tab.url,
-      title: job.title || "",
-      company: job.company || "",
-      location: job.location || "",
-      is_remote: !!job.is_remote,
-      salary_min: job.salary_min ? String(job.salary_min) : "",
-      salary_max: job.salary_max ? String(job.salary_max) : "",
-      salary_period: job.salary_period || "",
-      description: job.description || "",
-    };
+    const found: Draft = draftFrom(job, tab.url);
     // One press (spec 044): a posting read from its site's own job data (a
     // site reader, JSON-LD, microdata) is saved at once and checked after.
     // A guess from headings (any page: an article, a list), a page that
@@ -532,20 +503,7 @@ function SaveJob({
       return Number.isFinite(n) && n > 0 ? Math.round(n) : null;
     };
     setSaving(true);
-    const res = await send({
-      type: "saveJob",
-      job: {
-        url: draft.url || "https://job.capture",
-        title: draft.title.trim(),
-        company: draft.company.trim(),
-        location: draft.location.trim() || "Not specified",
-        is_remote: draft.is_remote,
-        description: draft.description.trim() || null,
-        salary_min: num(draft.salary_min),
-        salary_max: num(draft.salary_max),
-        salary_period: draft.salary_period || null,
-      },
-    });
+    const res = await send({ type: "saveJob", job: payloadFrom(draft) });
     setSaving(false);
     if (res?.ok || res?.error === "Already in your tracker") {
       setNote({
@@ -562,7 +520,13 @@ function SaveJob({
         // Check the details AFTER the save (spec 044): each one a tap to fix.
         // What was SAVED, as My Jobs shows it (spec 054): the app reads a
         // pay the posting's text states when the page gave none.
-        const listing = (res.saved.job_listing || {}) as { location?: string; salary_min?: number | null; salary_max?: number | null; salary_period?: string | null };
+        const listing = (res.saved.job_listing || {}) as {
+          location?: string;
+          salary_min?: number | null;
+          salary_max?: number | null;
+          salary_period?: string | null;
+          workplace?: string | null;
+        };
         const pay = listing.salary_min || listing.salary_max ? listing : { salary_min: num(draft.salary_min), salary_max: num(draft.salary_max), salary_period: draft.salary_period };
         setSavedCard({
           id: String(res.saved.id),
@@ -570,6 +534,8 @@ function SaveJob({
           company: draft.company.trim(),
           location: listing.location && listing.location !== "Not specified" ? listing.location : draft.location.trim(),
           pay: payLine(pay.salary_min, pay.salary_max, pay.salary_period),
+          // As My Jobs shows it: the server's reading of the page and its text.
+          workplace: workplaceSays(listing.workplace),
         });
         await onSaved(String(res.saved.id));
       }
@@ -634,10 +600,21 @@ function SaveJob({
             <Field label="Location" className="flex-1">
               {(id) => <Input id={id} value={draft.location} onChange={(e) => set("location", e.target.value)} />}
             </Field>
-            <label className="flex h-11 items-center gap-1 text-xs text-muted-foreground">
-              <Switch checked={draft.is_remote} onCheckedChange={(v) => set("is_remote", v)} label="Remote" />
-              Remote
-            </label>
+            <Field label="Workplace" className="w-28">
+              {(id) => (
+                <Select
+                  id={id}
+                  value={workplaceShown(draft)}
+                  // A choice made here is the person's: it is sent as the workplace.
+                  onChange={(e) => setDraft((d) => (d ? { ...d, workplace: e.target.value as Workplace, is_remote: e.target.value === "remote" } : d))}
+                >
+                  <option value="">—</option>
+                  <option value="remote">Remote</option>
+                  <option value="hybrid">Hybrid</option>
+                  <option value="onsite">On-site</option>
+                </Select>
+              )}
+            </Field>
           </div>
           <div className="grid grid-cols-3 gap-2">
             <Field label="Pay from">{(id) => <Input id={id} inputMode="numeric" value={draft.salary_min} onChange={(e) => set("salary_min", e.target.value)} />}</Field>
@@ -685,7 +662,10 @@ interface SavedDetails {
   company: string;
   location: string;
   pay: string;
+  /** "Remote" / "Hybrid" / "On-site", or "" when the posting doesn't say. */
+  workplace: string;
 }
+
 
 /**
  * What was just saved (spec 044): title, company, place and pay in a compact
@@ -762,6 +742,13 @@ function SavedCard({ job, link, onChange }: { job: SavedDetails; link: string | 
             </dd>
           </div>
         ))}
+        {/* Read from the posting (spec 055): shown as saved, never a guess. */}
+        <div className="flex min-h-11 items-center gap-2" data-testid="saved-workplace">
+          <dt className="w-16 shrink-0 text-xs text-muted-foreground">Workplace</dt>
+          <dd className="min-w-0 flex-1 px-1 text-sm">
+            {job.workplace || <span className="text-muted-foreground">Not stated on the posting</span>}
+          </dd>
+        </div>
       </dl>
       {error && <Alert tone="error">{error}</Alert>}
       {link && (

@@ -79,7 +79,8 @@ test("Google Careers: the panel follows the page from the results to a job, and 
   const [{ body }] = api.calls("/v1/saved-jobs/manual");
   expect(body).toMatchObject({ title: "Field Support Technician (Quillon Lab)", company: "Quillon", location: "Fernwick, QX" });
   expect(body.url).toBe("https://www.google.com/about/careers/applications/jobs/results/100000000000000001-field-support-technician-quillon-lab");
-  expect(body.description).toMatch(/^Minimum qualifications:/);
+  // The note above the qualifications is the posting's too (spec 055: its workplace).
+  expect(body.description).toMatch(/^Ability to be onsite 5 days a week in Fernwick, QX area\.\n\nMinimum qualifications:/);
   expect(errors).toEqual([]);
   await close();
 });

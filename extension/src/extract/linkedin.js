@@ -162,6 +162,8 @@ export function extractLinkedIn(doc, url) {
     location,
     description,
     is_remote: pill ? pill === "remote" : looksRemote(location, title) || SAYS_REMOTE.test(description),
+    // The pill itself (spec 055): Hybrid and On-site are kept too.
+    workplace: pill === "on-site" ? "onsite" : pill,
     url,
   };
 }
@@ -208,12 +210,15 @@ function extractSelected(doc, id) {
   const location = top ? placeIn(top, [link, org], [title, company]) : "";
   // The pane: the nearest box around the title holding "About the job".
   const pane = around(link, id, ABOUT);
+  // The pane's own workplace pill (spec 055), as on the job's own page.
+  const pill = org ? pillNear(org) : "";
   return {
     title,
     company,
     location,
     description: pane ? descriptionFrom(pane) : "",
-    is_remote: looksRemote(location, title),
+    is_remote: pill ? pill === "remote" : looksRemote(location, title),
+    workplace: pill === "on-site" ? "onsite" : pill,
     url,
   };
 }

@@ -3,6 +3,7 @@
 // company from the page title Lever writes as "<company> - <title>" — read
 // around the exact title, never split at the first " - ". PURE (DOM only).
 import { blockText, clean, nameAround, textFrom } from "./util.js";
+import { workplaceWord } from "./workplace.js";
 
 export const isLever = (host) => /(^|\.)lever\.co$/i.test(host);
 
@@ -20,6 +21,8 @@ export function extractLever(doc, url) {
     location,
     description: blocks.map(blockText).filter(Boolean).join("\n\n"),
     is_remote: /\bremote\b/i.test(`${workplace} ${location}`),
+    // The posting's own workplace type ("Hybrid"), kept as it is (spec 055).
+    workplace: workplaceWord(workplace),
     url: url.replace(/\/apply\/?(\?.*)?$/, ""),
   };
 }

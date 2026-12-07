@@ -44,7 +44,8 @@ describe("B2 Google Careers: the job opened from the results, not the results pa
     expect(job.company).toBe("Quillon");
     expect(job.location).toBe("Fernwick, QX");
     expect(job._via).toBe("google-careers");
-    expect(job.description).toMatch(/^Minimum qualifications:/);
+    // The note above the qualifications is the posting's too (spec 055: its workplace).
+    expect(job.description).toMatch(/^Ability to be onsite 5 days a week in Fernwick, QX area\.\n\nMinimum qualifications:/);
     expect(job.description).toContain("About the job");
     expect(job.description).not.toMatch(/Search Jobs|jobs matched|Rack Install Technician/);
     // The job's own address, without the search.

@@ -1,0 +1,224 @@
+{
+  "_about": "Spec 055: every job page we have a saved copy of, field by field. extension/test/saves-055.spec.js reads each page with Job Catcher's reader and the panel's save code and checks it sends `sent` (the description: its start); backend/tests/test_job_saves_055.py sends `sent` to the app and checks it keeps `saved` and My Jobs shows it. A change that drops a field on either side fails. Invented companies, places and text only.",
+  "saves": [
+    {
+      "site": "Google Careers",
+      "page": "extension/test/real/google-careers-054b-1.html",
+      "url": "https://www.google.com/about/careers/applications/jobs/results/100000000000000001-field-support-technician-quillon-lab?q=%22field%20support%20technician%22",
+      "sent": {
+        "url": "https://www.google.com/about/careers/applications/jobs/results/100000000000000001-field-support-technician-quillon-lab",
+        "title": "Field Support Technician (Quillon Lab)",
+        "company": "Quillon",
+        "location": "Fernwick, QX",
+        "is_remote": false,
+        "workplace": null,
+        "description": "Ability to be onsite 5 days a week in Fernwick, QX area.\n\nMinimum qualifications:\nfixture sample invented placeholder filler words.\n\nsample ",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Field Support Technician (Quillon Lab)",
+        "company": "Quillon",
+        "location": "Fernwick, QX",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "onsite",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "ADP Workforce Now",
+      "page": "extension/test/real/adp-054b-1.html",
+      "url": "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=00000000-0000-4000-8000-000000000054&ccId=19000101_000001&type=JS&lang=en_US&selectedMenuKey=CareerCenter&jobId=100001",
+      "typed": {
+        "company": "Quillon Bench Works"
+      },
+      "sent": {
+        "url": "https://workforcenow.adp.com/mascsr/default/mdf/recruitment/recruitment.html?cid=00000000-0000-4000-8000-000000000054&ccId=19000101_000001&type=JS&lang=en_US&selectedMenuKey=CareerCenter&jobId=100001",
+        "title": "Bench Test Technician",
+        "company": "Quillon Bench Works",
+        "location": "Fernwick, QX, US",
+        "is_remote": false,
+        "workplace": null,
+        "description": "Position: Bench Test Technician\n\nLOCATION: On-Site in Fernwick, QX\nplaceholder filler filler words only\nSummary\nwords only Lorem fixture sam",
+        "salary_min": 21,
+        "salary_max": 26,
+        "salary_period": "hourly"
+      },
+      "saved": {
+        "title": "Bench Test Technician",
+        "company": "Quillon Bench Works",
+        "location": "Fernwick, QX, US",
+        "salary_min": 21,
+        "salary_max": 26,
+        "salary_period": "hourly",
+        "workplace": "onsite",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "iCIMS",
+      "page": "extension/test/real/icims-054b-1.html",
+      "url": "https://careers-quillon.icims.com/jobs/10001/help-desk-analyst-i/job?in_iframe=1",
+      "sent": {
+        "url": "https://careers-quillon.icims.com/jobs/10001/help-desk-analyst-i/job",
+        "title": "Help Desk Analyst I",
+        "company": "Quillon Electric",
+        "location": "Not specified",
+        "is_remote": false,
+        "workplace": "onsite",
+        "description": "About Us\n\nsample invented placeholder filler words only Lorem fixture sample invented placeholder filler words only Lorem fixture sample inv",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Help Desk Analyst I",
+        "company": "Quillon Electric",
+        "location": "Not specified",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "onsite",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "LinkedIn (job data)",
+      "page": "extension/test/real/linkedin-054b-1.html",
+      "url": "https://www.linkedin.com/jobs/view/service-desk-technician-at-quillon-systems-4000000054",
+      "sent": {
+        "url": "https://www.linkedin.com/jobs/view/service-desk-technician-at-quillon-systems-4000000054",
+        "title": "Service Desk Technician",
+        "company": "Quillon Systems",
+        "location": "Fernwick, QX, US",
+        "is_remote": false,
+        "workplace": null,
+        "description": "sample invented placeholder filler words only Lorem fixture sample invented.\n\ninvented placeholder filler words only Lorem fixture sample in",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Service Desk Technician",
+        "company": "Quillon Systems",
+        "location": "Fernwick, QX, US",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "unknown",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "LinkedIn (job page)",
+      "page": "extension/test/fixtures/linkedin-jobview.html",
+      "url": "https://www.linkedin.com/jobs/view/3900000001/",
+      "sent": {
+        "url": "https://www.linkedin.com/jobs/view/3900000001/",
+        "title": "Senior Platform Engineer",
+        "company": "Initech, Inc.",
+        "location": "Austin, TX",
+        "is_remote": true,
+        "workplace": "remote",
+        "description": "Employment Type: Full-Time. Work Location: Remote. Build and operate platform tooling and CI/CD for engineering teams. Requirements 5+ years",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Senior Platform Engineer",
+        "company": "Initech, Inc.",
+        "location": "Austin, TX",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "remote",
+        "is_remote": true
+      }
+    },
+    {
+      "site": "Lever",
+      "page": "extension/test/real/lever-a-1.html",
+      "url": "https://jobs.lever.co/copperfield/00000000-0000-4000-8000-000000000001/apply",
+      "sent": {
+        "url": "https://jobs.lever.co/copperfield/00000000-0000-4000-8000-000000000001",
+        "title": "Administrative Business Partner",
+        "company": "Copperfield Analytics",
+        "location": "Singapore, Singapore",
+        "is_remote": false,
+        "workplace": "hybrid",
+        "description": null,
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Administrative Business Partner",
+        "company": "Copperfield Analytics",
+        "location": "Singapore, Singapore",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "hybrid",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "Greenhouse",
+      "page": "extension/test/real/greenhouse-a-1.html",
+      "url": "https://job-boards.greenhouse.io/northwindkites/jobs/4000000001",
+      "sent": {
+        "url": "https://job-boards.greenhouse.io/northwindkites/jobs/4000000001",
+        "title": "Account Executive, Corporate",
+        "company": "Northwind Kites",
+        "location": "London, United Kingdom",
+        "is_remote": false,
+        "workplace": null,
+        "description": "Invented job text for testing.\n\nInvented job text for testing.\n\nPlease note, this is a hybrid role based in London, England, UK.\n\nWhat you'l",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Account Executive, Corporate",
+        "company": "Northwind Kites",
+        "location": "London, United Kingdom",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "hybrid",
+        "is_remote": false
+      }
+    },
+    {
+      "site": "Indeed",
+      "page": "extension/test/fixtures/indeed-no-jsonld.html",
+      "url": "https://www.indeed.com/viewjob?jk=abc123",
+      "sent": {
+        "url": "https://www.indeed.com/viewjob?jk=abc123",
+        "title": "Data Analyst",
+        "company": "Initech",
+        "location": "Remote",
+        "is_remote": true,
+        "workplace": null,
+        "description": "Analyze all the data. This role is fully remote.",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null
+      },
+      "saved": {
+        "title": "Data Analyst",
+        "company": "Initech",
+        "location": "Remote",
+        "salary_min": null,
+        "salary_max": null,
+        "salary_period": null,
+        "workplace": "remote",
+        "is_remote": true
+      }
+    }
+  ]
+}
