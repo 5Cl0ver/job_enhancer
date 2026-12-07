@@ -25,7 +25,7 @@ vi.mock("@/lib/api", async () => {
     },
     ApiError: actual.ApiError,
     withDeadline: actual.withDeadline,
-    UPLOAD_TIMEOUT_MS: actual.UPLOAD_TIMEOUT_MS,
+    uploadTimeoutMs: actual.uploadTimeoutMs,
     getAccessToken: vi.fn().mockResolvedValue("token"),
     API_BASE: "http://localhost:8000",
   };
@@ -35,6 +35,8 @@ const toast = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error:
 vi.mock("sonner", () => ({ toast }));
 
 import { ResumeUpload } from "@/components/ai/ResumeUpload";
+import { ResumesCard } from "@/components/settings/ResumesCard";
+import { uploadTimeoutMs } from "@/lib/api";
 import type { ResumeRecord } from "@/hooks/useAI";
 
 const saved = (filename: string, extra: Partial<ResumeRecord> = {}): ResumeRecord => ({
@@ -56,11 +58,11 @@ function pick(file: File) {
   fireEvent.change(screen.getByTestId("resume-file"), { target: { files: [file] } });
 }
 
-function wrap() {
+function wrap(ui: React.ReactNode = <ResumeUpload />) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
-      <ResumeUpload />
+      {ui}
     </QueryClientProvider>,
   );
 }
@@ -135,5 +137,23 @@ describe("Résumé upload: what happened stays under the box (spec 055)", () => 
     pick(pdf("Two.pdf"));
     expect(await screen.findByText("Added Two.pdf")).toBeInTheDocument();
     expect(screen.queryByText("Added One.pdf")).not.toBeInTheDocument();
+  });
+
+  it("a big file gets longer before it counts as stuck", () => {
+    expect(uploadTimeoutMs(0)).toBe(60_000);
+    expect(uploadTimeoutMs(5_000_000)).toBe(160_000);
+  });
+
+  it("Replace (your only résumé) leaves the same lasting line", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(path === "/v1/ai/resumes" ? [saved("Only.pdf", { id: "a" })] : []),
+    );
+    post.mockResolvedValue(saved("Only.pdf", { id: "a", already_had: true }));
+    wrap(<ResumesCard />);
+    await screen.findByLabelText("Replace Only.pdf");
+    fireEvent.change(screen.getByTestId("replace-a"), { target: { files: [pdf("Only.pdf")] } });
+    expect(await screen.findByText("You already have Only.pdf")).toBeInTheDocument();
+    await aMinuteLater();
+    expect(screen.getByText("You already have Only.pdf")).toBeInTheDocument();
   });
 });

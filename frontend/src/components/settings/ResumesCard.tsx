@@ -1,11 +1,11 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Crown, FileText, Loader2, Pencil, Replace, Send, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FileButton } from "@/components/common/FileButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
-import { RESUME_ACCEPT, ResumeUpload, useResumeUploader } from "@/components/ai/ResumeUpload";
+import { RESUME_ACCEPT, ResumeUpload, UploadNoteLine, useResumeUploader } from "@/components/ai/ResumeUpload";
 import { errorText } from "@/components/scout/errorText";
 import { type ResumeRecord, useResumes } from "@/hooks/useAI";
 import {
@@ -25,10 +25,12 @@ function ResumeRow({
   r,
   all,
   onView,
+  replacer,
 }: {
   r: ResumeRecord;
   all: ResumeRecord[];
   onView: (f: ViewFile) => void;
+  replacer: Replacer;
 }) {
   const setMaster = useSetMasterResume();
   const makeUsual = useMakeUsualResume();
@@ -92,7 +94,7 @@ function ResumeRow({
           </Button>
         )}
         {plan.blocked ? (
-          <ReplaceButton r={r} />
+          <ReplaceButton r={r} replacer={replacer} />
         ) : (
           <Button
             size="icon"
@@ -110,17 +112,36 @@ function ResumeRow({
   );
 }
 
-/** The only résumé can't just go: pick a new file, then the old one is deleted. */
-function ReplaceButton({ r }: { r: ResumeRecord }) {
+interface Replacer {
+  replace: (r: ResumeRecord, file: File) => void;
+  busy: boolean;
+}
+
+/**
+ * The only résumé can't just go: pick a new file, then the old one is
+ * deleted. Kept by the card, not the row (spec 055): the row goes away once
+ * it's replaced, and what the pick came to stays under the list.
+ */
+function useReplacer() {
   const del = useDeleteResume();
-  const { handleFile, pending } = useResumeUploader((added) => {
-    if (added.id === r.id) return; // the same file: nothing to replace
+  const target = useRef<ResumeRecord | null>(null);
+  const { handleFile, pending, note } = useResumeUploader((added) => {
+    const r = target.current;
+    if (!r || added.id === r.id) return; // the same file: nothing to replace
     del.mutate(r.id, {
       onSuccess: () => toast.success(`Replaced ${r.filename}`),
       onError: (e) => toast.error(errorText(e, `Couldn't delete ${r.filename}`)),
     });
   });
-  const busy = pending || del.isPending;
+  const replace = (r: ResumeRecord, file: File) => {
+    target.current = r;
+    handleFile(file);
+  };
+  return { replace, busy: pending || del.isPending, note };
+}
+
+function ReplaceButton({ r, replacer }: { r: ResumeRecord; replacer: Replacer }) {
+  const busy = replacer.busy;
   return (
     <FileButton
       label={`Replace ${r.filename}`}
@@ -130,7 +151,7 @@ function ReplaceButton({ r }: { r: ResumeRecord }) {
       disabled={busy}
       title="Your only résumé: upload a new one to replace it"
       testId={`replace-${r.id}`}
-      onFile={handleFile}
+      onFile={(file) => replacer.replace(r, file)}
     >
       {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden /> : <Replace className="h-3.5 w-3.5" aria-hidden />}
       Replace
@@ -149,6 +170,7 @@ export function ResumesCard() {
   const own = resumes.filter((r) => !r.document_id);
   const made = resumes.filter((r) => r.document_id);
   const { view, viewer } = useFileViewer();
+  const replacer = useReplacer();
   return (
     <Card>
       <CardHeader>
@@ -178,17 +200,18 @@ export function ResumesCard() {
         {own.length > 0 && (
           <ul className="divide-y">
             {own.map((r) => (
-              <ResumeRow key={r.id} r={r} all={resumes} onView={view} />
+              <ResumeRow key={r.id} r={r} all={resumes} onView={view} replacer={replacer} />
             ))}
           </ul>
         )}
+        <UploadNoteLine note={replacer.note} />
         <ResumeUpload />
         {made.length > 0 && (
           <div>
             <p className="text-sm font-medium">Made for a job</p>
             <ul className="divide-y">
               {made.map((r) => (
-                <ResumeRow key={r.id} r={r} all={resumes} onView={view} />
+                <ResumeRow key={r.id} r={r} all={resumes} onView={view} replacer={replacer} />
               ))}
             </ul>
           </div>

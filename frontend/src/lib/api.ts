@@ -100,10 +100,14 @@ export const READ_TIMEOUT_MS = 60_000;
 
 /**
  * How long a résumé upload may take (spec 055): one that never answered left
- * the box spinning; now it ends in a plain error. Long enough for a sleeping
- * server to wake.
+ * the box spinning; now it ends in a plain error. A minute (a sleeping server
+ * waking), plus time for the file itself on a slow link (about 50 KB/s), so a
+ * big file is never cut off while it's still going up.
  */
 export const UPLOAD_TIMEOUT_MS = 60_000;
+export function uploadTimeoutMs(bytes: number): number {
+  return UPLOAD_TIMEOUT_MS + Math.ceil(bytes / 50);
+}
 
 /** `work`, failed with a plain message when it takes longer than `ms`. */
 export function withDeadline<T>(

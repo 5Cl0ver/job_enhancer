@@ -3,7 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, UPLOAD_TIMEOUT_MS, withDeadline } from "@/lib/api";
+import { api, uploadTimeoutMs, withDeadline } from "@/lib/api";
 import type { GeneratedDocument } from "@/types/api";
 
 export interface ResumeRecord {
@@ -51,7 +51,7 @@ export function useUploadResume() {
       form.append("file", file);
       return withDeadline(
         (signal) => api.post<ResumeRecord>("/v1/ai/resumes", form, { signal }),
-        UPLOAD_TIMEOUT_MS,
+        uploadTimeoutMs(file.size),
         "The upload took too long. Try again.",
       );
     },

@@ -93,6 +93,27 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
   return { handleFile, pending: upload.isPending, note };
 }
 
+/** The line under an upload control: what the last pick came to (spec 055). */
+export function UploadNoteLine({ note }: { note: UploadNote | null }) {
+  if (!note) return null;
+  if (note.tone === "error")
+    return (
+      <p role="alert" className="break-words text-sm text-destructive">
+        {note.text}
+      </p>
+    );
+  return (
+    <p role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      {note.tone === "busy" ? (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+      ) : (
+        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+      )}
+      <span className="break-words">{note.text}</span>
+    </p>
+  );
+}
+
 /** `onUploaded`: told about the new résumé once it's saved (the Welcome reads it next).
  * `showMain`: say which résumé is the main one above the drop zone. */
 export function ResumeUpload({
@@ -166,22 +187,7 @@ export function ResumeUpload({
       </label>
 
       {/* What the last pick came to, until the next one (spec 055). */}
-      {note?.tone === "error" ? (
-        <p role="alert" className="break-words text-sm text-destructive">
-          {note.text}
-        </p>
-      ) : (
-        note && (
-          <p role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
-            {note.tone === "busy" ? (
-              <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
-            ) : (
-              <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
-            )}
-            <span className="break-words">{note.text}</span>
-          </p>
-        )
-      )}
+      <UploadNoteLine note={note} />
     </div>
   );
 }
