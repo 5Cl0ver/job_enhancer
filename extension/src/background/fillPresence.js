@@ -51,6 +51,8 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       app: list.some((p) => p.app),
       // An applicant system's Create Account page (spec 034): email only.
       signup: list.some((p) => p.signup),
+      // A "Review your application" page (spec 056): checked, never filled.
+      review: list.some((p) => p.review),
       fields: list.reduce((n, p) => n + (p.fields || 0), 0),
       status: status || null,
     };
@@ -94,6 +96,7 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
           form: true,
           app: !!presence.app,
           signup: !!presence.signup,
+          review: !!presence.review,
           fields: Number(presence.fields) || 0,
           inModal: !!presence.inModal,
           at: Date.now(),
@@ -324,7 +327,9 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       // The résumé and letter were left for the user's pick (spec 053): "?"
       // on the icon and its tip, so a press with the panel closed says so too.
       const held = await heldFiles(tabId).catch(() => false);
-      await setStatus(tabId, { phase: "done", filled, need, seen, already, ...(held ? { held: true } : {}) });
+      // A review page was checked (spec 056): how many of its answers differ.
+      const review = ok.some((x) => x.review) ? { review: true, checks: ok.reduce((n, x) => n + (x.checks || 0), 0) } : {};
+      await setStatus(tabId, { phase: "done", filled, need, seen, already, ...review, ...(held ? { held: true } : {}) });
       flash(tabId, held ? "?" : String(filled), held ? BADGE.problem : filled || already ? BADGE.done : BADGE.problem);
       chrome.action.setTitle({ tabId, title: held ? "Which job is this? Open Job Catcher to pick it, then fill again for your résumé" : "Open Job Enhancer" }).catch(() => {});
       return { result: { ok: true, filled, need, seen, already, ...(held ? { held: true } : {}) } };

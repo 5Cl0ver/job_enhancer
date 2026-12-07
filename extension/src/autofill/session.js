@@ -11,6 +11,7 @@ import { siteKey } from "./hosts.js";
 import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
+import { readReview, reviewChecks } from "./review.js";
 import { gate } from "./classify/precedence.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 
@@ -347,6 +348,8 @@ export function createSession(deps) {
   const already = new Map();
   /** id → {field, values, item}: boxes the page filled differently from the profile ("check this", spec 044). */
   const differs = new Map();
+  /** A review page's rows that differ from the profile (spec 056): read-only "check this", for this address. */
+  let reviewed = { url: "", items: [] };
   /** question key → answer the panel saved from this page (a Needs-you answer, a fix), for Remember. */
   const savedHere = new Map();
   /** Fields the user undid: an automatic run (keep filling) leaves them alone. */
@@ -425,6 +428,7 @@ export function createSession(deps) {
     suggestions.clear();
     already.clear();
     differs.clear();
+    reviewed = { url: "", items: [] };
     stepKeys = new Set();
   }
 
@@ -477,6 +481,9 @@ export function createSession(deps) {
     // A Create Account page (spec 034): email only; a password box anywhere
     // (a sign-in page) — "Read the page again" says what it saw.
     const signup = isSignupPage(list);
+    // A "Review your application" page (spec 056): no boxes, but the
+    // application in progress — a press checks it against the profile.
+    if (!list.length && readReview(doc)) return { form: true, app: true, review: true, fields: 0 };
     return { form, app, fields: list.length, ...(signup ? { signup: true } : {}), ...(passwordShown(doc) ? { password: true } : {}) };
   }
 
@@ -674,6 +681,9 @@ export function createSession(deps) {
   async function fillKnown(copy, { auto = false, onProgress, skipFiles = false } = {}) {
     fillNo++;
     const leftovers = [];
+    // A review page (spec 056): its rows are compared, never changed.
+    const review = readReview(doc);
+    reviewed = review ? { url: doc.location?.href || "", items: reviewChecks(review, copy.values) } : { url: "", items: [] };
     const focusAtStart = deepActive();
     if (!auto) declined.clear(); // a press means: fill again, undone ones too
     // A suggestion whose field left the page (a new step) is gone.
@@ -938,7 +948,8 @@ export function createSession(deps) {
           .map((f) => f.key)
           .filter(Boolean)
           .join("|");
-    return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length, step };
+    // A review page's rows count as seen: it was read, not blind.
+    return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length + (review?.rows.length || 0), step };
   }
 
   /**
@@ -1236,7 +1247,10 @@ export function createSession(deps) {
       // listed while it still differs and nobody changed it.
       check: current(differs)
         .filter((x) => hasValue(x.field) && !filled.has(x.field.id) && !userEdited(x.field.el) && !x.values.some((v) => agrees(x.field, readField(x.field), v)))
-        .map((x) => x.item),
+        .map((x) => x.item)
+        // A review page's differences, while it's still on show (spec 056).
+        .concat(reviewed.url && reviewed.url === doc.location?.href && readReview(doc) ? reviewed.items : []),
+      ...(reviewed.url && reviewed.url === doc.location?.href ? { review: true } : {}),
       ...(isSignupPage(everything) ? { signup: true } : {}),
     };
   }

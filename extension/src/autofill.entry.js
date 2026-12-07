@@ -395,7 +395,7 @@ function check() {
   steps.tick();
   reportFacts();
   const p = presenceNow();
-  const key = JSON.stringify([location.href, p.form, p.app, p.fields, p.inModal, !!p.signup]);
+  const key = JSON.stringify([location.href, p.form, p.app, p.fields, p.inModal, !!p.signup, !!p.review]);
   if (key !== lastSent && (p.form || lastSent)) {
     lastSent = p.form ? key : "";
     send({ type: "formPresence", presence: { ...p, at: Date.now() } });
@@ -447,7 +447,7 @@ function refreshReport() {
 let lastReported = "";
 function report({ action = false, refresh = false } = {}) {
   const r = session.report();
-  lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length };
+  lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length, ...(r.review ? { review: true, checks: (r.check || []).length } : {}) };
   const said = JSON.stringify(r);
   if (refresh && said === lastReported) return r;
   lastReported = said;
@@ -650,7 +650,7 @@ async function fill(auto, nonce = null) {
     setTimeout(check, 0);
     return { ok: true, ...lastReport, seen, stepMoved: true };
   }
-  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
+  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, seen };
