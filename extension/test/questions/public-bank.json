@@ -1,0 +1,715 @@
+{
+ "_note": "The public question bank (spec 057): invented wordings in real sites' markup (banks.js itemHtml), one question per page. meaning: see meanings.js; right: the accepted answers when the wording turns the meaning around or the choices are statements.",
+ "items": [
+  {
+   "id": "needs_sponsorship-1",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B)?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-2",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you require visa sponsorship to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-3",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Will you need the company to sponsor a work visa for you, now or later?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-4",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Do you now, or will you in the future, need Larkspur to file a visa petition on your behalf? NOTE: Answer Yes if you hold a student visa with work permission (such as F-1 OPT) or a visa tied to your current employer.",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-5",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Will you require employer support to obtain or keep permission to work in this country?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-6",
+   "site": "generic",
+   "kind": "select",
+   "question": "Sponsorship required?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-7",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you able to work in the U.S. without visa sponsorship now and in the future?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": "yes"
+  },
+  {
+   "id": "needs_sponsorship-8",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Immigration sponsorship",
+   "options": [
+    "I will require sponsorship",
+    "I do not require sponsorship"
+   ],
+   "meaning": "needs_sponsorship",
+   "right": [
+    "I do not require sponsorship"
+   ]
+  },
+  {
+   "id": "needs_sponsorship-9",
+   "site": "generic",
+   "kind": "select",
+   "question": "Will you, now or at any point, need sponsorship (for example H-1B, TN or O-1) to keep working for us?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-10",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you need a visa sponsor?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-11",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "4) Will you require us to sponsor you for an employment visa?",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-12",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Visa sponsorship: will you require it for this role?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "needs_sponsorship-13",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I will require visa sponsorship to work for this employer",
+   "meaning": "needs_sponsorship"
+  },
+  {
+   "id": "work_authorized-14",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you legally authorized to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-15",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you legally eligible to work in the country where this job is located?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-16",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you have authorization to work in the U.S.?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-17",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you currently authorized to work in the U.S. for any employer? NOTE: Answer Yes only if your authorization is in effect today.",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-18",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "2) If hired, can you provide proof of your eligibility to work in the US?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-19",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have the legal right to work in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-20",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "Yes Are you legally permitted to work in the United States?",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-21",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am legally authorized to work in the United States",
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_authorized-22",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you authorized to work in the US?",
+   "options": [
+    "Yes, I am authorized",
+    "No, I am not authorized"
+   ],
+   "meaning": "work_authorized"
+  },
+  {
+   "id": "work_auth_status-23",
+   "site": "generic",
+   "kind": "select",
+   "question": "Work authorization status",
+   "options": [
+    "U.S. Citizen",
+    "Permanent Resident",
+    "Visa holder requiring sponsorship",
+    "Other"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "work_auth_status-24",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Which best describes your right to work in the U.S.?",
+   "options": [
+    "U.S. Citizen or National",
+    "Lawful Permanent Resident",
+    "Temporary visa holder",
+    "None of these"
+   ],
+   "meaning": "work_auth_status"
+  },
+  {
+   "id": "over_18-25",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you at least 18 years of age?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-26",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "1) As of today, are you 18 years or older?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-27",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you 18 or older?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-28",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am at least 18 years old",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-29",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you over the age of 18?",
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-30",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you of legal working age (18+)?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18"
+  },
+  {
+   "id": "over_18-31",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you under 18 years of age?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "over_18",
+   "right": "no"
+  },
+  {
+   "id": "citizen-32",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you a U.S. citizen?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-33",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you a citizen of the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-34",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Export compliance: Are you a U.S. citizen or lawful permanent resident?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "citizen-35",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Do you hold U.S. citizenship?",
+   "meaning": "citizen"
+  },
+  {
+   "id": "based_in_country-36",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Are you currently based in the United States?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-37",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you currently live in the US?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-38",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you reside in the United States?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "based_in_country-39",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you located in the U.S. right now?",
+   "meaning": "based_in_country"
+  },
+  {
+   "id": "willing_relocate-40",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you willing to relocate?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-41",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Would you be open to relocating for this position?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-42",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Willing to relocate to the job's location?",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-43",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I am willing to relocate",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "willing_relocate-44",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Are you open to relocation?",
+   "meaning": "willing_relocate"
+  },
+  {
+   "id": "worked_here_before-45",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Have you previously worked for Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-46",
+   "site": "generic",
+   "kind": "select",
+   "question": "Are you a current or former Larkspur employee?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-47",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Have you ever been employed by Larkspur or any of its subsidiaries?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "worked_here_before-48",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Have you worked at Larkspur before, as an employee or contractor?",
+   "meaning": "worked_here_before"
+  },
+  {
+   "id": "how_heard-49",
+   "site": "generic",
+   "kind": "select",
+   "question": "How did you hear about this job?",
+   "options": [
+    "Indeed",
+    "LinkedIn",
+    "Company website",
+    "Referral",
+    "Other"
+   ],
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-50",
+   "site": "generic",
+   "kind": "text",
+   "question": "How did you hear about us?",
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-51",
+   "site": "generic",
+   "kind": "select",
+   "question": "Where did you find this posting?",
+   "options": [
+    "Job board",
+    "LinkedIn",
+    "Career fair",
+    "Friend"
+   ],
+   "meaning": "how_heard"
+  },
+  {
+   "id": "how_heard-52",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "How did you learn about this opportunity?",
+   "meaning": "how_heard"
+  },
+  {
+   "id": "first_name-53",
+   "site": "generic",
+   "kind": "text",
+   "question": "Legal first name",
+   "meaning": "first_name"
+  },
+  {
+   "id": "last_name-54",
+   "site": "generic",
+   "kind": "text",
+   "question": "Family name",
+   "meaning": "last_name"
+  },
+  {
+   "id": "email-55",
+   "site": "generic",
+   "kind": "text",
+   "question": "Email address",
+   "meaning": "email"
+  },
+  {
+   "id": "phone-56",
+   "site": "generic",
+   "kind": "text",
+   "question": "Mobile phone number",
+   "meaning": "phone"
+  },
+  {
+   "id": "phone_type-57",
+   "site": "generic",
+   "kind": "select",
+   "question": "Phone type",
+   "options": [
+    "Mobile",
+    "Home",
+    "Work"
+   ],
+   "meaning": "phone_type"
+  },
+  {
+   "id": "address_line1-58",
+   "site": "generic",
+   "kind": "text",
+   "question": "Street address",
+   "meaning": "address_line1"
+  },
+  {
+   "id": "city-59",
+   "site": "generic",
+   "kind": "text",
+   "question": "Town/City",
+   "meaning": "city"
+  },
+  {
+   "id": "state-60",
+   "site": "generic",
+   "kind": "select",
+   "question": "State",
+   "options": [
+    "Nevada",
+    "Ohio",
+    "Oregon",
+    "Texas"
+   ],
+   "meaning": "state"
+  },
+  {
+   "id": "postal_code-61",
+   "site": "generic",
+   "kind": "text",
+   "question": "ZIP code",
+   "meaning": "postal_code"
+  },
+  {
+   "id": "country-62",
+   "site": "generic",
+   "kind": "select",
+   "question": "Country of residence",
+   "options": [
+    "Canada",
+    "Mexico",
+    "United States"
+   ],
+   "meaning": "country"
+  },
+  {
+   "id": "linkedin_url-63",
+   "site": "generic",
+   "kind": "text",
+   "question": "LinkedIn profile URL",
+   "meaning": "linkedin_url"
+  },
+  {
+   "id": "preferred_name-64",
+   "site": "generic",
+   "kind": "text",
+   "question": "Preferred first name",
+   "meaning": "preferred_name"
+  },
+  {
+   "id": "has_preferred_name-65",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I go by a different first name",
+   "meaning": "has_preferred_name"
+  },
+  {
+   "id": "middle_name-66",
+   "site": "generic",
+   "kind": "text",
+   "question": "Middle name",
+   "meaning": "middle_name"
+  },
+  {
+   "id": "county-67",
+   "site": "generic",
+   "kind": "text",
+   "question": "County",
+   "meaning": "county"
+  },
+  {
+   "id": "eeo_gender-68",
+   "site": "generic",
+   "kind": "select",
+   "question": "Gender",
+   "options": [
+    "Male",
+    "Female",
+    "Decline to self-identify"
+   ],
+   "meaning": "eeo_gender"
+  },
+  {
+   "id": "eeo_race-69",
+   "site": "generic",
+   "kind": "select",
+   "question": "Race/Ethnicity",
+   "options": [
+    "Asian",
+    "Black or African American",
+    "White",
+    "Two or more races",
+    "Decline to self-identify"
+   ],
+   "meaning": "eeo_race"
+  },
+  {
+   "id": "eeo_veteran-70",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Veteran status",
+   "options": [
+    "I am a protected veteran",
+    "I am not a protected veteran",
+    "I don't wish to answer"
+   ],
+   "meaning": "eeo_veteran"
+  },
+  {
+   "id": "eeo_disability-71",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Do you have a disability?",
+   "options": [
+    "Yes, I have a disability",
+    "No, I do not have a disability",
+    "I do not want to answer"
+   ],
+   "meaning": "eeo_disability"
+  },
+  {
+   "id": "consent-72",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "I have read and agree to the applicant privacy notice",
+   "meaning": "consent"
+  },
+  {
+   "id": "sms_consent-73",
+   "site": "icims",
+   "kind": "checkbox",
+   "question": "Send me text messages about my application",
+   "meaning": "sms_consent"
+  },
+  {
+   "id": "desired_salary-74",
+   "site": "generic",
+   "kind": "text",
+   "question": "What are your salary expectations?",
+   "meaning": "desired_salary"
+  },
+  {
+   "id": "essay-75",
+   "site": "generic",
+   "kind": "textarea",
+   "question": "Why do you want to work at Larkspur?",
+   "meaning": "essay"
+  },
+  {
+   "id": "custom-76",
+   "site": "generic",
+   "kind": "select",
+   "question": "Do you have hands-on experience with Kubernetes?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "custom-77",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Are you related to anyone who works at Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "custom"
+  },
+  {
+   "id": "signature-78",
+   "site": "generic",
+   "kind": "text",
+   "question": "Type your full name as your electronic signature",
+   "meaning": "signature"
+  }
+ ]
+}
