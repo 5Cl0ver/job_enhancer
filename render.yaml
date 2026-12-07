@@ -11,6 +11,10 @@ services:
     rootDir: backend
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
+    # On a deploy Render sends SIGTERM, then SIGKILL after this many seconds
+    # (default 30, max 300). Email checks save their step and wait, queued,
+    # for the new server (spec 058); they need well under a minute.
+    maxShutdownDelaySeconds: 60
     # Deploy only once GitHub's checks on the commit pass (CI's "CI ok"), and
     # only when something under backend/ changed (frontend/extension/docs
     # commits never rebuild the API).

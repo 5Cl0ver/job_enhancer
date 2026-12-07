@@ -25,7 +25,7 @@ from app.services.email_match import (
 )
 from app.services.email_scan import EmailMessage
 from app.services.job_links import _event_facts, place, rank_jobs
-from tests.api.test_email import _as_sync, _create_saved_job
+from tests.api.test_email import _as_sync, _create_saved_job, scan_now
 
 AGENCY = "Department of Harbor Services"
 TITLE = "Workflow Platform Engineer"
@@ -63,7 +63,7 @@ async def _scan(client, monkeypatch, *messages):
         return list(messages)
 
     monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-    return (await client.post("/v1/email/scan")).json()
+    return await scan_now(client)
 
 
 def _mail(uid, sender, subject="Next phase of our recruitment process", body=INTERVIEW):

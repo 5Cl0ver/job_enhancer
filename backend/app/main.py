@@ -210,10 +210,27 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_instances=1,
         coalesce=True,
     )
+    from app.services import email_scan_runs
+
+    # Email checks (spec 058): runs a restart paused or killed carry on —
+    # right away at start, then checked every 30 s.
+    email_scan_runs.begin()
+    scheduler.add_job(
+        email_scan_runs.resume_stale,
+        trigger="interval",
+        seconds=email_scan_runs.RESUME_EVERY_S,
+        next_run_time=datetime.now(UTC),
+        id="email_scan_resume",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     scheduler.start()
     try:
         yield
     finally:
+        # Each running email check saves its step and waits for the next server.
+        await email_scan_runs.shutdown()
         scheduler.shutdown(wait=False)
 
 

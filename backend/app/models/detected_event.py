@@ -139,6 +139,12 @@ class DetectedEvent(Base):
     # The email's own date (its Date header). Null for emails recorded before
     # this column existed; ``created_at`` is when a scan found the email.
     email_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # The "Check email" run that found it (spec 058); null for older rows.
+    scan_run_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("email_scan_runs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

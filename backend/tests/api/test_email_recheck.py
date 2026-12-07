@@ -1,20 +1,20 @@
 """Re-check the last weeks with today's rules, and the looked-at cleanup
 (spec 027)."""
 
-import asyncio
 import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models.detected_event import DetectedEvent
 from app.models.email_account import EmailAccount
+from app.models.email_folder_state import EmailFolderState
+from app.models.email_scan_run import EmailScanRun
 from app.models.pipeline_stage import PipelineStage
-from app.services import email_recheck, email_review, email_sync
+from app.services import email_review, email_sync
 from app.services.email_scan import EmailMessage
-from tests.api.test_email import _as_sync, _create_saved_job
+from tests.api.test_email import _as_sync, _create_saved_job, scan_now
 from tests.test_migration_email_sync import _alembic, _ok
 
 
@@ -60,7 +60,6 @@ async def test_recheck_finds_the_missed_and_moves_nothing(
     client,
     db_session,
     test_user,
-    engine,
     enc_key,
     monkeypatch,
 ):
@@ -88,16 +87,15 @@ async def test_recheck_finds_the_missed_and_moves_nothing(
         return await fake(*args, **kwargs)
 
     monkeypatch.setattr(email_sync, "sync_mailbox", recording)
-    account = await db_session.scalar(select(EmailAccount))
-    maker = async_sessionmaker(engine, expire_on_commit=False)
-    await email_recheck._run(maker, account.id, 30, asyncio.Lock())
+    run = await scan_now(client, kind="look_back", days=30)
 
-    state = email_recheck.status(account.id)
-    assert state["state"] == "done"
-    assert (state["found"], state["noted"], state["waiting"]) == (2, 1, 1)
+    assert (run["kind"], run["state"], run["window_days"]) == ("look_back", "done", 30)
+    assert run["found"] == 2 and run["moved"] == 0
+    assert (run["noted"], run["detected"]) == (1, 1)
     cursors, opts = calls[0][4], calls[0][5]
-    assert cursors == {}  # the whole window; saved cursors left alone
-    assert (opts.backfill_days, opts.time_budget_s, opts.body_cap) == (30, None, None)
+    assert cursors == {}  # its own window; the account's cursors are left alone
+    assert (opts.backfill_days, opts.recheck_days) == (30, 0)
+    assert await db_session.scalar(select(func.count(EmailFolderState.id))) == 0
 
     rows = {
         r.event_type: r.status for r in await db_session.scalars(select(DetectedEvent))
@@ -107,41 +105,32 @@ async def test_recheck_finds_the_missed_and_moves_nothing(
     await db_session.refresh(job)
     assert job.pipeline_stage_id == applied  # nothing moved
 
-    # A second re-check adds nothing.
-    await email_recheck._run(maker, account.id, 30, asyncio.Lock())
-    assert email_recheck.status(account.id)["found"] == 0
+    # A second look back adds nothing.
+    again = await scan_now(client, kind="look_back", days=30)
+    assert again["state"] == "done" and again["found"] == 0
 
 
 @pytest.mark.asyncio
-async def test_recheck_routes(client, db_session, test_user, enc_key, monkeypatch):
+async def test_look_back_routes(client, db_session, test_user, enc_key):
     assert (
-        await client.post("/v1/email/recheck", json={"days": 30})
+        await client.post("/v1/email/scan", json={"kind": "look_back", "days": 30})
     ).status_code == 404
-    assert (await client.get("/v1/email/recheck")).json()["state"] == "idle"
+    assert (await client.get("/v1/email/scan-runs/latest")).json() is None
     await _connect(client)
     assert (
-        await client.post("/v1/email/recheck", json={"days": 99})
+        await client.post("/v1/email/scan", json={"kind": "look_back", "days": 99})
     ).status_code == 422
 
-    started = []
-
-    def fake_start(maker, account_id, days, lock):
-        started.append(days)
-        return {"state": "running", "days": days}
-
-    monkeypatch.setattr(email_recheck, "start", fake_start)
-    r = await client.post("/v1/email/recheck", json={"days": 30})
-    assert r.status_code == 202 and r.json()["state"] == "running"
-    assert started == [30]
-
-    # Not while a scan holds the lock.
-    from app.api.v1 import email as email_api
-
+    # A check already going: the press returns that one, never a second.
     account = await db_session.scalar(select(EmailAccount))
-    lock = email_api._SCAN_LOCKS.setdefault(account.id, asyncio.Lock())
-    async with lock:
-        busy = await client.post("/v1/email/recheck", json={"days": 30})
-    assert busy.status_code == 409
+    going = EmailScanRun(user_id=test_user.id, account_id=account.id, state="running")
+    db_session.add(going)
+    await db_session.commit()
+    r = await client.post("/v1/email/scan", json={"kind": "look_back", "days": 30})
+    assert r.status_code == 202 and r.json()["id"] == str(going.id)
+    assert [x["id"] for x in (await client.get("/v1/email/scan-runs")).json()] == [
+        str(going.id)
+    ]
 
 
 @pytest.mark.asyncio
@@ -168,7 +157,7 @@ async def test_scan_reports_noted_and_looked_at(
         return _old_mail()[:1]
 
     monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-    body = (await client.post("/v1/email/scan")).json()
+    body = await scan_now(client)
     assert (body["detected"], body["noted"]) == (0, 1)
     # Noted emails are on the job's own list, never on the pending list.
     assert (await client.get("/v1/email/events")).json() == []

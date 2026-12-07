@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.email_account import AUTH_APP_PASSWORD, STATUS_CONNECTED, EmailAccount
 from app.schemas.email_account import EmailConnectRequest
 from app.services.email_providers import FORWARD, detect_provider
+from app.services.email_scan_runs import RULES_VERSION
 from app.utils import crypto
 
 
@@ -56,7 +57,10 @@ async def connect_account(
 
     account = await get_account(db, user_id)
     if account is None:
-        account = EmailAccount(id=uuid.uuid4(), user_id=user_id)
+        # A new inbox is read with today's rules: no "look further back" due.
+        account = EmailAccount(
+            id=uuid.uuid4(), user_id=user_id, rules_version=RULES_VERSION
+        )
         db.add(account)
 
     account.email_address = str(data.email_address)

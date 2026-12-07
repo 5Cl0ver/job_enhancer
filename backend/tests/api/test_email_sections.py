@@ -143,9 +143,7 @@ async def test_looked_at_and_this_is_about_my_job(
 async def test_put_it_there_can_be_undone_and_waits_for_a_scan(
     client, db_session, test_user, enc_key
 ):
-    import asyncio
-
-    from app.api.v1 import email as email_api
+    from app.models.email_scan_run import EmailScanRun
 
     account, job = await _setup(client, db_session, test_user)
     skipped = _row(account, test_user, "skipped", skip_reason="no_saved_job")
@@ -153,10 +151,14 @@ async def test_put_it_there_can_be_undone_and_waits_for_a_scan(
     await db_session.commit()
     keep = f"/v1/email/events/{skipped.id}/keep"
 
-    lock = email_api._SCAN_LOCKS.setdefault(account.id, asyncio.Lock())
-    async with lock:
-        busy = await client.post(keep, json={"saved_job_id": str(job.id)})
+    # Not while an email check runs (it could place the same email).
+    run = EmailScanRun(user_id=test_user.id, account_id=account.id, state="running")
+    db_session.add(run)
+    await db_session.commit()
+    busy = await client.post(keep, json={"saved_job_id": str(job.id)})
     assert busy.status_code == 409
+    run.state = "done"
+    await db_session.commit()
 
     assert (
         await client.post(keep, json={"saved_job_id": str(job.id)})

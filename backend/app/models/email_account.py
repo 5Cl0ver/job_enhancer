@@ -76,6 +76,10 @@ class EmailAccount(Base):
         Boolean, nullable=False, default=True, server_default="true"
     )
 
+    # The sorting-rules version this inbox was last read with (spec 058): a
+    # newer one queues one "Look further back" run by itself. Null: never.
+    rules_version: Mapped[int | None] = mapped_column(Integer)
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

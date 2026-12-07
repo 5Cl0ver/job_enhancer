@@ -8,6 +8,7 @@ from cryptography.fernet import Fernet
 from sqlalchemy import select
 
 from app.config import settings
+from app.models.detected_event import DetectedEvent
 from app.models.email_account import EmailAccount
 from app.models.email_folder_state import EmailFolderState
 from app.models.job_listing import JobListing
@@ -17,6 +18,54 @@ from app.services import email_imap, email_sync
 from app.services.email_scan import EmailMessage
 from app.services.email_sync import FolderCursor, FolderReport, SyncResult
 from app.utils import crypto
+
+
+async def scan_now(client, **body) -> dict:
+    """Press "Check email" and wait for the server's run to end (spec 058).
+    Returns the run, plus what it found: ``detected`` (updates on a saved job),
+    ``events`` / ``review`` (as listed), and counts by kind."""
+    from app.services import email_scan_runs
+
+    r = await client.post("/v1/email/scan", json=body or None)
+    assert r.status_code == 202, r.text
+    await email_scan_runs.wait_all()
+    # The run wrote in a session of its own: the test's shared session (the
+    # one requests use here) must read those rows afresh.
+    from sqlalchemy.exc import InvalidRequestError
+
+    from app.database import get_db
+    from app.main import app
+
+    async for shared in app.dependency_overrides[get_db]():
+        for obj in list(shared.identity_map.values()):
+            try:
+                await shared.refresh(obj)
+            except InvalidRequestError:  # deleted by the run
+                shared.expunge(obj)
+    run = (await client.get("/v1/email/scan-runs/latest")).json()
+    async with email_scan_runs.sessions()() as db:
+        rows = list(
+            await db.scalars(
+                select(DetectedEvent).where(
+                    DetectedEvent.scan_run_id == uuid.UUID(run["id"])
+                )
+            )
+        )
+    by: dict[str, list[str]] = {}
+    for row in rows:
+        by.setdefault(row.status, []).append(str(row.id))
+    created = {*by.get("pending", []), *by.get("auto_applied", [])}
+    listed = (await client.get("/v1/email/events")).json()
+    return {
+        **run,
+        "detected": len(created),
+        "events": [e for e in listed if e["id"] in created],
+        "review": [e for e in listed if e["id"] in by.get("needs_review", [])],
+        "hidden": len(by.get("hidden", [])),
+        "unsaved": len(by.get("unsaved", [])),
+        "contacts": len(by.get("contact", [])),
+        "noted": len(by.get("noted", [])),
+    }
 
 
 @pytest_asyncio.fixture
@@ -193,9 +242,8 @@ class TestScanFlow:
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
 
-        scan = await client.post("/v1/email/scan")
-        assert scan.status_code == 200
-        assert scan.json()["detected"] == 1
+        scan = await scan_now(client)
+        assert scan["state"] == "done" and scan["detected"] == 1
 
         events = (await client.get("/v1/email/events")).json()
         assert len(events) == 1
@@ -241,10 +289,11 @@ class TestScanFlow:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        first = await client.post("/v1/email/scan")
-        assert first.json()["detected"] == 1
-        second = await client.post("/v1/email/scan")
-        assert second.json()["detected"] == 0  # same email, no new event
+        first = await scan_now(client)
+        assert first["detected"] == 1
+        second = await scan_now(client)
+        assert second["detected"] == 0  # same email, no new event
+        assert second["id"] != first["id"]
 
     async def test_scan_without_connection_is_404(self, client, enc_key):
         r = await client.post("/v1/email/scan")
@@ -259,8 +308,8 @@ class TestScanFlow:
             raise email_imap.ImapAuthError("bad login")
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        r = await client.post("/v1/email/scan")
-        assert r.status_code == 400
+        run = await scan_now(client)
+        assert (run["state"], run["stop_reason"]) == ("failed", "login_failed")
         # Connection is flagged so the UI can prompt a reconnect.
         acct = await db_session.scalar(
             select(EmailAccount).where(EmailAccount.user_id == test_user.id)
@@ -278,11 +327,9 @@ class TestScanFlow:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        r = await client.post("/v1/email/scan")
-        assert r.status_code == 200
-        body = r.json()
-        assert body["folders"][0]["role"] == "inbox"
-        assert body["window_days"] == 45 and body["interrupted"] is None
+        body = await scan_now(client)
+        assert body["state"] == "done" and body["read_count"] >= 1
+        assert body["window_days"] == 45 and body["stop_reason"] is None
         state = await db_session.scalar(select(EmailFolderState))
         assert state.folder_name == "INBOX" and state.last_uid == 42
         assert state.last_status == "complete"
@@ -306,10 +353,10 @@ class TestScanFlow:
         monkeypatch.setattr(
             email_sync, "sync_mailbox", _as_sync(fake_fetch, interrupted="rate_limited")
         )
-        first = await client.post("/v1/email/scan")
-        assert first.status_code == 200
-        assert first.json()["detected"] == 1  # work done before the limit is kept
-        assert first.json()["interrupted"] == "rate_limited"
+        first = await scan_now(client)
+        assert first["detected"] == 1  # work done before the limit is kept
+        assert (first["state"], first["stop_reason"]) == ("stopped", "rate_limited")
+        assert first["wait_until"] is not None
         acct = await db_session.scalar(
             select(EmailAccount).where(EmailAccount.user_id == test_user.id)
         )
@@ -333,8 +380,9 @@ class TestScanFlow:
             raise email_sync.SyncInterrupted(email_sync.CONNECTION_LOST, "connect")
 
         monkeypatch.setattr(email_sync, "sync_mailbox", fail)
-        r = await client.post("/v1/email/scan")
-        assert r.status_code == 502
+        run = await scan_now(client)
+        # Reconnected within the run first; only repeated drops back off.
+        assert run["state"] == "stopped" and run["stop_reason"] == "connection_lost"
         acct = await db_session.scalar(
             select(EmailAccount).where(EmailAccount.user_id == test_user.id)
         )
@@ -369,7 +417,7 @@ class TestScanFlow:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        body = (await client.post("/v1/email/scan")).json()
+        body = await scan_now(client)
         (ev,) = body["events"]
         assert ev["match_evidence"] == "company_title"
         (item,) = body["review"]
@@ -414,7 +462,7 @@ class TestReviewItems:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        (item,) = (await client.post("/v1/email/scan")).json()["review"]
+        (item,) = (await scan_now(client))["review"]
         return item, backend, frontend, other
 
     async def test_pick_a_candidate_then_approve(
@@ -523,7 +571,7 @@ class TestReviewItems:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        body = (await client.post("/v1/email/scan")).json()
+        body = await scan_now(client)
         assert body["review"] == [] and body["hidden"] == 1
         (item,) = (await client.get("/v1/email/events")).json()
         assert item["category"] == "hidden" and item["event_type"] == "unsure"
@@ -581,7 +629,7 @@ class TestUnsavedJobs:
             ]
 
         monkeypatch.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        body = (await client.post("/v1/email/scan")).json()
+        body = await scan_now(client)
         assert (body["detected"], body["unsaved"], body["contacts"]) == (0, 1, 1)
         events = {
             e["category"]: e for e in (await client.get("/v1/email/events")).json()
@@ -678,9 +726,7 @@ class TestAutoMoveFlow:
             ]
 
         mp.setattr(email_sync, "sync_mailbox", _as_sync(fake_fetch))
-        scan = await client.post("/v1/email/scan")
-        assert scan.status_code == 200
-        return job, scan.json()
+        return job, await scan_now(client)
 
     async def _stage_id(self, db, user, name):
         return await db.scalar(

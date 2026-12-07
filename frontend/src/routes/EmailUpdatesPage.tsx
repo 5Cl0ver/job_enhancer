@@ -56,7 +56,6 @@ import { JobPicker } from "@/components/jobs/SameJob";
 import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { InboxBar } from "@/components/settings/EmailConnectCard";
-import { RecheckCard } from "@/components/email/RecheckCard";
 import { LookedAtList, NewOnYourJobs } from "@/components/email/JobEmailLists";
 import { ErrorState } from "@/components/common/ErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -114,7 +113,6 @@ export default function EmailUpdatesPage() {
       </header>
 
       <InboxBar />
-      <RecheckCard />
 
       {isLoading && (
         <div className="space-y-3">

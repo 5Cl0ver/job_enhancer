@@ -1,13 +1,12 @@
-"""Email auto-status endpoints — connect an inbox, scan it, review updates.
+"""Email auto-status endpoints — connect an inbox, check it, review updates.
 
-A scan is one read-only sync (``email_sync``): inbox + spam, per-folder
-cursors, headers first, bodies only for possible job emails. Its cursors are
-saved in the same transaction as the detected events. One scan per account at
-a time; a scan during a server-requested backoff returns 429 without
+A check is a run the server works through by itself (``email_scan_runs``):
+read-only syncs (``email_sync``) in small steps, each saving its found emails
+and cursors together. One check per account at a time (enforced by the
+database); a check during a server-requested backoff returns 429 without
 connecting.
 """
 
-import asyncio
 import uuid
 from datetime import UTC, datetime
 
@@ -15,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import AsyncSessionLocal, get_db
+from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.detected_event import (
     STATUS_AUTO_APPLIED,
@@ -26,61 +25,50 @@ from app.models.detected_event import (
     STATUS_UNSAVED,
     DetectedEvent,
 )
-from app.models.email_account import STATUS_CONNECTED, STATUS_ERROR
+from app.models.email_account import EmailAccount
+from app.models.email_scan_run import KIND_LOOK_BACK, EmailScanRun
 from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.schemas.email_account import (
-    ConsideredOut,
     DetectedEventOut,
     EmailAccountOut,
     EmailConnectRequest,
     EmailMessageOut,
     EmailSettingsRequest,
-    FolderSyncOut,
     JobEmailLatestOut,
     JobEmailsSeenIn,
     KeepEventRequest,
     MatchCandidateOut,
     ProviderInfoOut,
-    RecheckIn,
-    RecheckOut,
     ResolveEventRequest,
-    ScanResult,
+    ScanRunOut,
+    ScanStartIn,
     TrackEventRequest,
     UnseenOut,
 )
 from app.schemas.job_link import JobOption, LinkEventRequest
+from app.services import email_accounts as svc
 from app.services import (
-    bug_reports,
-    email_recheck,
     email_review,
+    email_scan_runs,
     email_sync,
     email_sync_state,
     email_view,
     job_links,
 )
-from app.services import email_accounts as svc
 from app.services.email_classify import UNSURE
-from app.services.email_imap import ImapAuthError
 from app.services.email_job_names import clean_role, is_sender_person
-from app.services.email_prefilter import company_tokens
 from app.services.email_providers import detect_provider
 from app.services.email_scan import (
     IMPORTANT_EVENTS,
-    _candidate_jobs,
-    detect_events,
     email_id_of,
     mail_link,
     mail_search_link,
 )
-from app.utils import crypto
 
 router = APIRouter()
-
-# One scan per account at a time (in-process; the backend runs one instance).
-_SCAN_LOCKS: dict[uuid.UUID, asyncio.Lock] = {}
 
 
 async def _events_out(
@@ -238,28 +226,28 @@ async def disconnect_account(
     await db.commit()
 
 
-async def _caught_check(db: AsyncSession, provider: str, reason: str, message: str):
-    """A mailbox check that failed again, in Bugs & ideas (spec 032): the
-    provider and why only, never the address or any mail."""
-    await bug_reports.catch_safely(
-        db,
-        section="email",
-        kind="email_check",
-        place=f"{provider} {reason}",
-        message=message,
-    )
+def _run_out(run: EmailScanRun, account: EmailAccount, now: datetime) -> ScanRunOut:
+    out = ScanRunOut.model_validate(run)
+    out.paused = email_scan_runs.is_paused(run, now)
+    out.wait_until = email_sync_state.backoff_until(account, now)
+    return out
 
 
-@router.post("/scan", response_model=ScanResult)
+@router.post("/scan", response_model=ScanRunOut, status_code=202)
 async def scan_inbox(
+    data: ScanStartIn | None = None,
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> ScanResult:
-    """Sync the connected inbox + spam and record new detected updates (pending)."""
+) -> ScanRunOut:
+    """Start checking the inbox + spam (or, with ``kind: look_back``, reading
+    the last ``days`` again). The server runs it by itself in small saved
+    steps, so leaving the page or a server restart doesn't lose it; the page
+    asks ``GET /scan-runs/latest`` how it's going. A press while a check is
+    already going returns that one."""
+    data = data or ScanStartIn()
     account = await svc.get_account(db, user.id)
     if account is None:
         raise HTTPException(status_code=404, detail="No email account connected")
-
     now = datetime.now(tz=UTC)
     if until := email_sync_state.backoff_until(account, now):
         raise HTTPException(
@@ -270,144 +258,45 @@ async def scan_inbox(
             ),
             headers={"Retry-After": str(max(1, int((until - now).total_seconds())))},
         )
-    lock = _SCAN_LOCKS.setdefault(account.id, asyncio.Lock())
-    if lock.locked():
-        raise HTTPException(status_code=409, detail="A scan is already running.")
-
-    async with lock:
-        # Failing already (spec 032): a failure now is a repeat, worth a report.
-        failing = (
-            account.status == STATUS_ERROR or (account.sync_backoff_level or 0) >= 1
-        )
-        password = crypto.decrypt(account.secret_encrypted)
-        jobs = await _candidate_jobs(db, account.user_id)
-        locations, email_ids = await email_sync_state.known_keys(db, account.id)
-        opts = email_sync.SyncOptions(
-            saved_companies=company_tokens([j["company"] for j in jobs]),
-            known_locations=locations,
-            known_email_ids=email_ids,
-        )
-        cursors = await email_sync_state.load_cursors(db, account.id)
-        try:
-            result = await email_sync.sync_mailbox(
-                account.imap_host,
-                account.imap_port,
-                account.email_address,
-                password,
-                cursors,
-                opts,
-            )
-        except ImapAuthError:
-            account.status = STATUS_ERROR
-            account.last_error = "Login failed — check your app password."
-            # Not a bug report: a wrong app password is the user's to fix, and
-            # the app already tells them.
-            await db.commit()
-            raise HTTPException(status_code=400, detail=account.last_error) from None
-        except Exception as exc:
-            # Couldn't connect or log in (network, or the server limiting us).
-            reason = getattr(exc, "reason", None)
-            if reason in email_sync.BACKOFF_REASONS:
-                email_sync_state.apply_backoff(account, now)
-            account.status = STATUS_ERROR
-            account.last_error = "Could not reach the mail server."
-            if failing:
-                await _caught_check(
-                    db,
-                    account.provider,
-                    reason if isinstance(reason, str) else "unreachable",
-                    f"Could not reach the mail server ({type(exc).__name__})",
-                )
-            await db.commit()
-            raise HTTPException(status_code=502, detail=account.last_error) from None
-
-        detected = await detect_events(db, account, result.messages)
-        # Updates the scan couldn't place, now and from earlier scans, that
-        # point at one saved job: put them on it (and move it, with auto-move).
-        placed = await job_links.promote_unsaved(db, account.user_id)
-        moved = (
-            await email_review.auto_apply(
-                db, account.user_id, [*detected.created, *placed]
-            )
-            if account.auto_move
-            else []
-        )
-        await email_sync_state.save_cursors(db, account.id, result, now)
-        if result.interrupted in email_sync.BACKOFF_REASONS:
-            email_sync_state.apply_backoff(account, now)
-        else:
-            email_sync_state.clear_backoff(account)
-        account.last_scan_at = now
-        account.status = STATUS_CONNECTED
-        account.last_error = None
-        await db.commit()
-
-    return ScanResult(
-        detected=len(detected.created),
-        events=await _events_out(db, account.provider, detected.created),
-        review=await _events_out(db, account.provider, detected.review),
-        hidden=len(detected.hidden),
-        moved=len(moved),
-        unsaved=len(detected.unsaved),
-        contacts=len(detected.contacts),
-        noted=len(detected.noted),
-        looked_at=len(detected.looked_at),
-        skipped=detected.skipped,
-        considered=[ConsideredOut.model_validate(c) for c in detected.considered],
-        scanned=sum(r.headers_read for r in result.reports),
-        candidates=detected.candidates,
-        window_days=email_sync.BACKFILL_DAYS,
-        folders=[FolderSyncOut(**_folder_out(r)) for r in result.reports],
-        carried_over=result.carried_over,
-        interrupted=result.interrupted,
+    run, created = await email_scan_runs.create_run(
+        db, account, data.kind, data.days if data.kind == KIND_LOOK_BACK else None
     )
+    if created:
+        email_scan_runs.start(run.id, run.claim_token)
+    return _run_out(run, account, now)
 
 
-def _folder_out(report: email_sync.FolderReport) -> dict:
-    d = report.as_dict()
-    d["role"] = d.pop("folder_role")
-    d.pop("filter_reasons", None)
-    return d
-
-
-@router.post("/recheck", response_model=RecheckOut, status_code=202)
-async def recheck(
-    data: RecheckIn,
+@router.get("/scan-runs/latest", response_model=ScanRunOut | None)
+async def latest_scan_run(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
-) -> RecheckOut:
-    """Re-read the last ``days`` days with today's rules, in the background.
-    Only adds emails not stored yet; never moves a card (spec 027)."""
+) -> ScanRunOut | None:
+    """The check going now, or else the last one (null: never checked)."""
     account = await svc.get_account(db, user.id)
     if account is None:
-        raise HTTPException(status_code=404, detail="No email account connected")
+        return None
+    run = await email_scan_runs.active_run(db, account.id)
+    if run is None:
+        runs = await email_scan_runs.recent_runs(db, account.id, 1)
+        run = runs[0] if runs else None
+    return _run_out(run, account, datetime.now(tz=UTC)) if run else None
+
+
+@router.get("/scan-runs", response_model=list[ScanRunOut])
+async def recent_scan_runs(
+    limit: int = Query(5, ge=1, le=20),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[ScanRunOut]:
+    """The last few checks, newest first."""
+    account = await svc.get_account(db, user.id)
+    if account is None:
+        return []
     now = datetime.now(tz=UTC)
-    if until := email_sync_state.backoff_until(account, now):
-        raise HTTPException(
-            status_code=429,
-            detail=(
-                "The mail server asked us to slow down. "
-                f"Try again after {until:%H:%M} UTC."
-            ),
-        )
-    lock = _SCAN_LOCKS.setdefault(account.id, asyncio.Lock())
-    if lock.locked():
-        raise HTTPException(status_code=409, detail="A scan is already running.")
-    return RecheckOut(
-        **email_recheck.start(AsyncSessionLocal, account.id, data.days, lock)
-    )
-
-
-@router.get("/recheck", response_model=RecheckOut)
-async def recheck_status(
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> RecheckOut:
-    """How the re-check is going (or how it went)."""
-    account = await svc.get_account(db, user.id)
-    if account is None:
-        return RecheckOut(state="idle")
-    return RecheckOut(**email_recheck.status(account.id))
+    return [
+        _run_out(r, account, now)
+        for r in await email_scan_runs.recent_runs(db, account.id, limit)
+    ]
 
 
 @router.get("/events", response_model=list[DetectedEventOut])
@@ -681,7 +570,10 @@ async def keep_event(
     """ "This is about my job": put a looked-at email on that saved job. Not
     while a scan or re-check runs (it could place the same email)."""
     account = await svc.get_account(db, user.id)
-    if account is not None and _SCAN_LOCKS.get(account.id, asyncio.Lock()).locked():
+    if (
+        account is not None
+        and await email_scan_runs.active_run(db, account.id) is not None
+    ):
         raise HTTPException(
             status_code=409, detail="A scan is running. Try again in a moment."
         )
