@@ -1029,8 +1029,10 @@ export function createSession(deps) {
    * Attach one file to a box, once per box per step (spec 037): never again
    * while its list shows the file Job Catcher put there (a second press, a
    * fresh Job Catcher), nor for a few minutes after a try the page didn't
-   * confirm ("unverified"). A same-name file Job Catcher never put there (a
-   * returning applicant's old one, spec 029) never stops ours.
+   * confirm ("unverified"). Nor when the box's list already shows a file of
+   * exactly this name, whoever put it there (a saved draft's, spec 055: two
+   * copies of one résumé went up on Workday); an old file under another
+   * name (a returning applicant's, spec 029) never stops ours.
    * @returns {Promise<{state: "attached"|"unverified"|"failed", wrote: boolean}>}
    */
   async function attachFile(field, file, what, source = "profile") {
@@ -1047,6 +1049,11 @@ export function createSession(deps) {
       return { state: "attached", wrote: false };
     }
     if (rec?.s === "unverified" && Date.now() - rec.at < UNVERIFIED_MS) return { state: "unverified", wrote: false };
+    // The same file already listed in this upload section: never a second copy.
+    if (fileListed(field, file.name)) {
+      keep("attached");
+      return { state: "attached", wrote: false };
+    }
     const res = await fillOne(field, [file], source);
     if (res.ok) {
       keep("attached");
