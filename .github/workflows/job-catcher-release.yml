@@ -8,6 +8,9 @@
 # Load unpacked wants. A job-catcher/ folder inside the zip (0.58.0) made
 # Windows users pick the outer folder and get "Manifest file is missing".
 #
+# Each release also carries job-catcher-store.zip (spec 057): the same files
+# for the Chrome Web Store (no manifest "key"), which the owner uploads by hand.
+#
 # Three jobs, least privilege:
 # - check:   read-only token; which version, and is it released already?
 # - build:   NO token at all. npm ci --ignore-scripts, build, write config.js
@@ -79,6 +82,7 @@ jobs:
       contents: read
     outputs:
       sha256: ${{ steps.zip.outputs.sha256 }}
+      store_sha256: ${{ steps.store.outputs.sha256 }}
     defaults:
       run:
         shell: bash
@@ -190,10 +194,20 @@ jobs:
           echo "sha256=$sha" >> "$GITHUB_OUTPUT"
           echo "SHA-256: $sha"
 
+      - name: The Chrome Web Store zip (same files, no manifest key), SHA-256
+        id: store
+        run: |
+          set -euo pipefail
+          node scripts/store-zip.mjs --out ../out/job-catcher-store.zip
+          sha="$(sha256sum ../out/job-catcher-store.zip | cut -d' ' -f1)"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: job-catcher-zip
-          path: out/job-catcher.zip
+          path: |
+            out/job-catcher.zip
+            out/job-catcher-store.zip
           if-no-files-found: error
           retention-days: 7
 
@@ -225,11 +239,17 @@ jobs:
           VERSION: ${{ needs.check.outputs.version }}
           TAG: ${{ needs.check.outputs.tag }}
           EXPECTED_SHA: ${{ needs.build.outputs.sha256 }}
+          EXPECTED_STORE_SHA: ${{ needs.build.outputs.store_sha256 }}
         run: |
           set -euo pipefail
           sha="$(sha256sum out/job-catcher.zip | cut -d' ' -f1)"
           if [[ ! "$EXPECTED_SHA" =~ ^[0-9a-f]{64}$ || "$sha" != "$EXPECTED_SHA" ]]; then
             echo "::error::the zip's SHA-256 ($sha) isn't the one build reported ($EXPECTED_SHA)"
+            exit 1
+          fi
+          store_sha="$(sha256sum out/job-catcher-store.zip | cut -d' ' -f1)"
+          if [[ ! "$EXPECTED_STORE_SHA" =~ ^[0-9a-f]{64}$ || "$store_sha" != "$EXPECTED_STORE_SHA" ]]; then
+            echo "::error::the store zip's SHA-256 ($store_sha) isn't the one build reported ($EXPECTED_STORE_SHA)"
             exit 1
           fi
           subject="$(git log -1 --pretty=%s)"
@@ -246,9 +266,9 @@ jobs:
               published_at: new Date().toISOString(),
             }, null, 2) + "\n");
             require("fs").writeFileSync("out/release-notes.md",
-              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nInstall: unzip it, then in chrome://extensions (Developer mode) press Load unpacked and pick the unzipped folder.\n\nUpdate: unzip the new one over your Job Catcher folder (replace files), then press Reload.\n\nManifest file is missing? Pick the folder that has manifest.json in it.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n`);
+              `${process.env.NOTICE ? `**${process.env.NOTICE}**\n\n` : ""}${subject}\n\nInstall: unzip it, then in chrome://extensions (Developer mode) press Load unpacked and pick the unzipped folder.\n\nUpdate: unzip the new one over your Job Catcher folder (replace files), then press Reload.\n\nManifest file is missing? Pick the folder that has manifest.json in it.\n\nSHA-256 of job-catcher.zip: \`${process.env.SHA}\`\n\njob-catcher-store.zip is for the Chrome Web Store (docs/chrome-web-store.md), not for Load unpacked.\n`);
           '
-          gh release create "$TAG" out/job-catcher.zip out/latest.json \
+          gh release create "$TAG" out/job-catcher.zip out/job-catcher-store.zip out/latest.json \
             --repo "$GITHUB_REPOSITORY" \
             --target "$GITHUB_SHA" \
             --title "Job Catcher $VERSION" \

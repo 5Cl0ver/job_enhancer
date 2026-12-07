@@ -11,6 +11,21 @@
 export const JOB_CATCHER_ID: string =
   import.meta.env.VITE_JOB_CATCHER_ID || "jihebibpgbfpmponcpphjbgnppodffed";
 
+/**
+ * The Chrome Web Store copy's id (spec 057): the store gives its item its own
+ * key, so its id differs from the zip's. Unset until the owner uploads it
+ * (the id is on the item's page in the Developer Dashboard).
+ */
+export const STORE_JOB_CATCHER_ID: string = import.meta.env.VITE_JOB_CATCHER_STORE_ID || "";
+
+/** The store listing's address (unlisted: only people with the link find it), when there is one. */
+export const STORE_URL: string = import.meta.env.VITE_JOB_CATCHER_STORE_URL || "";
+
+/** Every id a Job Catcher in this browser may have: the store copy's first. */
+export function jobCatcherIds(): string[] {
+  return [...new Set([STORE_JOB_CATCHER_ID, JOB_CATCHER_ID].filter((id) => /^[a-p]{32}$/.test(id)))];
+}
+
 /** Only while no version is known: "latest" can be a release that isn't Job Catcher's. */
 export const DOWNLOAD_URL =
   "https://github.com/5Cl0ver/job_enhancer/releases/latest/download/job-catcher.zip";
@@ -41,13 +56,22 @@ function runtime(): ChromeRuntime | null {
  * `code`, or null when there's no such Job Catcher here (another browser, not
  * installed, or a link someone else sent).
  */
-export function askProof(code: string, timeoutMs = 3000): Promise<string | null> {
+export async function askProof(code: string, timeoutMs = 3000): Promise<string | null> {
+  // The store copy or the zip copy: whichever is here answers (spec 057).
+  for (const id of jobCatcherIds()) {
+    const proof = await askProofFrom(id, code, timeoutMs);
+    if (proof) return proof;
+  }
+  return null;
+}
+
+function askProofFrom(id: string, code: string, timeoutMs: number): Promise<string | null> {
   const rt = runtime();
   if (!rt) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(null), timeoutMs);
     try {
-      rt.sendMessage(JOB_CATCHER_ID, { type: "connectProof", code }, (reply) => {
+      rt.sendMessage(id, { type: "connectProof", code }, (reply) => {
         clearTimeout(timer);
         if (rt.lastError) return resolve(null);
         const proof = (reply as { proof?: unknown } | undefined)?.proof;
@@ -67,6 +91,8 @@ export interface HereJobCatcher {
   browser: string;
   /** Which Job Catcher it is (not a secret; from 0.52.0, spec 041). */
   install_id?: string;
+  /** Installed from the Chrome Web Store (spec 057): Chrome updates it by itself. */
+  store?: boolean;
 }
 
 /**
@@ -77,30 +103,41 @@ export interface HereJobCatcher {
  * copy's version from the server just because this one was slow.
  */
 export async function askHere(timeoutMs = 1500, tries = 2): Promise<HereJobCatcher | null> {
-  for (let i = 1; i <= tries; i++) {
-    const reply = await askHereOnce(timeoutMs);
-    if (reply !== TIMED_OUT) return reply;
+  // The store copy first, then the zip copy (spec 057). One that isn't
+  // installed answers at once (Chrome says there's no such extension).
+  for (const id of jobCatcherIds()) {
+    for (let i = 1; i <= tries; i++) {
+      const reply = await askHereOnce(id, timeoutMs);
+      if (reply === TIMED_OUT) continue;
+      if (reply) return id === STORE_JOB_CATCHER_ID ? { ...reply, store: true } : reply;
+      break;
+    }
   }
   return null;
 }
 
 const TIMED_OUT = Symbol("timed out");
 
-function askHereOnce(timeoutMs: number): Promise<HereJobCatcher | null | typeof TIMED_OUT> {
+function askHereOnce(id: string, timeoutMs: number): Promise<HereJobCatcher | null | typeof TIMED_OUT> {
   const rt = runtime();
   if (!rt) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
     try {
-      rt.sendMessage(JOB_CATCHER_ID, { type: "version" }, (reply) => {
+      rt.sendMessage(id, { type: "version" }, (reply) => {
         clearTimeout(timer);
         if (rt.lastError) return resolve(null);
-        const r = (reply ?? {}) as { version?: unknown; browser?: unknown; install_id?: unknown };
+        const r = (reply ?? {}) as { version?: unknown; browser?: unknown; install_id?: unknown; store?: unknown };
         const ok = typeof r.version === "string" && /^\d+(\.\d+){1,3}$/.test(r.version);
-        const id = typeof r.install_id === "string" && /^[\w-]{1,64}$/.test(r.install_id) ? r.install_id : undefined;
+        const installId = typeof r.install_id === "string" && /^[\w-]{1,64}$/.test(r.install_id) ? r.install_id : undefined;
         resolve(
           ok
-            ? { version: r.version as string, browser: typeof r.browser === "string" ? r.browser.slice(0, 64) : "", ...(id ? { install_id: id } : {}) }
+            ? {
+                version: r.version as string,
+                browser: typeof r.browser === "string" ? r.browser.slice(0, 64) : "",
+                ...(installId ? { install_id: installId } : {}),
+                ...(r.store === true ? { store: true } : {}),
+              }
             : null,
         );
       });

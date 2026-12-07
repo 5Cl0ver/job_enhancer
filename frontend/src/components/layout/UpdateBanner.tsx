@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { Download, X } from "lucide-react";
+import { Download, RefreshCw, X } from "lucide-react";
 import { useJobCatcherHere, useJobCatcherInstalls, useJobCatcherRelease } from "@/hooks/useJobCatcher";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { downloadUrlFor, outdatedJobCatcher } from "@/lib/jobCatcher";
+import { downloadUrlFor, isOlder, outdatedJobCatcher } from "@/lib/jobCatcher";
 
 const HIDE_KEY = "je_jc_update_hidden";
 const DAY_MS = 24 * 3600 * 1000;
@@ -29,7 +29,8 @@ function hideForADay(latest: string) {
 /**
  * Never out of date (spec 034): on every app page, when the user's Job
  * Catcher (any computer seen in the last 30 days, and the one in this very
- * browser, asked directly: spec 040) is older than the newest release. Job Catcher is a zip install, so Chrome can't update it by itself.
+ * browser, asked directly: spec 040) is older than the newest release. A zip install can't be updated by Chrome itself;
+ * a Chrome Web Store copy can, so for one the banner only says so (spec 057).
  * "Download <version>" gets that version's zip (spec 052, on a computer);
  * "How to update" goes to the steps on the Job Catcher page; "Hide for a day"
  * hides it for this release.
@@ -44,6 +45,35 @@ export function UpdateBanner() {
   const behind = outdatedJobCatcher(installs, release?.version, Date.now(), here);
   if (!behind || hidden || hiddenFor(behind.latest) || pathname.startsWith("/me/job-catcher")) return null;
   const where = behind.where ? `on ${behind.where}` : "on your computer";
+  const hide = () => {
+    hideForADay(behind.latest);
+    setHidden(true);
+  };
+  // This browser's copy is from the Chrome Web Store (spec 057): Chrome
+  // updates it by itself, so no zip steps. (The one that's behind is this
+  // browser's whenever this browser's is behind: it's the newest seen.)
+  if (here?.store && isOlder(here.version, behind.latest)) {
+    return (
+      <div
+        role="status"
+        data-testid="jc-update-banner"
+        className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-4 py-2 text-sm"
+      >
+        <RefreshCw className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+        <span className="min-w-0 flex-1">
+          <span className="font-semibold">Job Catcher {behind.latest} is out.</span> Updates come automatically from the
+          Chrome Web Store: Chrome gets it within a few hours. Nothing to do.
+        </span>
+        <button
+          type="button"
+          onClick={hide}
+          className="flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground md:min-h-0"
+        >
+          <X className="h-3.5 w-3.5" aria-hidden /> Hide for a day
+        </button>
+      </div>
+    );
+  }
   return (
     <div
       role="status"
@@ -74,10 +104,7 @@ export function UpdateBanner() {
         </Link>
         <button
           type="button"
-          onClick={() => {
-            hideForADay(behind.latest);
-            setHidden(true);
-          }}
+          onClick={hide}
           className="flex min-h-11 items-center gap-1 text-muted-foreground hover:text-foreground md:min-h-0"
         >
           <X className="h-3.5 w-3.5" aria-hidden /> Hide for a day

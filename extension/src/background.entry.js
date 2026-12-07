@@ -20,6 +20,7 @@ import { createTabJobs } from "./background/tabJobs.js";
 import { createCaughtReporter, fillFailure, isSaveFailure, ownerReport, placeOf, userReport } from "./background/bugReports.js";
 import { RECENT_PAGES_KEY, addRecentPage, isRecentPlace } from "./background/recentPages.js";
 import { capture } from "./background/pagePhoto.js";
+import { fromStore } from "./background/installType.js";
 import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
@@ -191,9 +192,11 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
       sendResponse({});
       return false;
     }
+    // From the Chrome Web Store or not (spec 057): the app then says
+    // updates come by themselves instead of the zip steps.
     const version = chrome.runtime.getManifest().version;
-    installId().then(
-      (install_id) => sendResponse({ version, browser: browserName(), install_id }),
+    Promise.all([installId().catch(() => undefined), fromStore()]).then(
+      ([install_id, store]) => sendResponse({ version, browser: browserName(), ...(install_id ? { install_id } : {}), store }),
       () => sendResponse({ version, browser: browserName() }),
     );
     return true;
@@ -280,7 +283,7 @@ async function storeLatest(latest) {
 }
 
 // ---- Never out of date (spec 034) -------------------------------------------
-// Job Catcher is installed from a zip, so Chrome can't update it by itself:
+// A zip install can't be updated by Chrome itself:
 // it checks for a newer version when Chrome starts and every 3 hours (and when the panel opens: spec 052), and an
 // older one says so on its toolbar icon ("NEW"), in the panel and in the app.
 
@@ -288,8 +291,10 @@ const VERSION_ALARM = "je-version";
 const VERSION_EVERY_MIN = 180;
 const NEW_BADGE = { text: "NEW", color: "#dc2626" };
 
-/** "NEW" when a newer Job Catcher is out; nothing otherwise (offline: as last known). */
+/** "NEW" when a newer Job Catcher is out; nothing otherwise (offline: as last known).
+ * Never on a Chrome Web Store copy (spec 057): Chrome updates it by itself. */
 async function updateBadge() {
+  if (await fromStore()) return { text: "" };
   const { je_latest } = await chrome.storage.local.get("je_latest");
   return isOlder(chrome.runtime.getManifest().version, je_latest) ? NEW_BADGE : { text: "" };
 }
@@ -2122,7 +2127,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           email: je_email || "",
           version,
           latest: je_latest || null,
-          updateAvailable: isOlder(version, je_latest),
+          // A store copy is updated by Chrome itself: no update card (spec 057).
+          updateAvailable: !(await fromStore()) && isOlder(version, je_latest),
           isOwner: !!token && je_is_owner === true,
         });
       } else if (msg.type === "checkVersion") {

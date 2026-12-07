@@ -23,6 +23,7 @@ React Router **page components** (the app's screens), wired up in
 | `Placeholder.tsx` | — | Dev stub for un-ported pages (none currently) | — |
 | `JobCatcherPage.tsx` | `/me/job-catcher` | Get Job Catcher: download, 3-step guide, version, what's new in the latest release (spec 034), how to update, connected computers (spec 019) | `hooks/useJobCatcher`, `components/jobcatcher` |
 | `ConnectPage.tsx` | `/connect?code=` | Approve a Job Catcher with one press; needs the proof from the Job Catcher in this Chrome (spec 019) | `lib/jobCatcher`, `hooks/useJobCatcher` |
+| `JobCatcherPrivacyPage.tsx` | `/privacy/job-catcher` | Job Catcher's privacy policy in plain words, public (the Chrome Web Store links here, spec 057). Keep it true to what the extension reads and sends | — |
 | `ForgotPasswordPage.tsx` | `/forgot-password` | Email a reset link; always the same neutral message | `lib/supabase/client` |
 | `ResetPasswordPage.tsx` | `/reset-password` | Choose a new password (8+ characters, twice) | `lib/supabase/client`, `lib/recovery` |
 | `WelcomePage.tsx` | `/welcome` | The Welcome (spec 019): hello → résumé (read with no AI, then checked) → Job Catcher → optional extras → done; Skip on every step; `?step=` | `hooks/useOnboarding`, `components/onboarding/*` |

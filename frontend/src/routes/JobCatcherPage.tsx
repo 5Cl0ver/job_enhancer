@@ -1,4 +1,5 @@
-import { Check, Download, Puzzle } from "lucide-react";
+import { Link } from "react-router-dom";
+import { Check, Download, Puzzle, RefreshCw } from "lucide-react";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import {
   useDisconnectJobCatcher,
@@ -8,7 +9,15 @@ import {
   useJobCatcherRelease,
   type JobCatcherConnection,
 } from "@/hooks/useJobCatcher";
-import { RECENT_MS, downloadUrlFor, isOlder, jobCatcherStatus, olderCopy, type HereJobCatcher } from "@/lib/jobCatcher";
+import {
+  RECENT_MS,
+  STORE_URL,
+  downloadUrlFor,
+  isOlder,
+  jobCatcherStatus,
+  olderCopy,
+  type HereJobCatcher,
+} from "@/lib/jobCatcher";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -66,7 +75,10 @@ export default function JobCatcherPage() {
         </p>
       </div>
 
-      {behind && latest && <UpdateSteps have={behind} latest={latest} href={release.data?.download_url || downloadUrlFor(latest)} phone={phone} />}
+      {behind && latest && here.data?.store && <AutoUpdates have={behind} latest={latest} />}
+      {behind && latest && !here.data?.store && (
+        <UpdateSteps have={behind} latest={latest} href={release.data?.download_url || downloadUrlFor(latest)} phone={phone} />
+      )}
       {status.elsewhere && latest && (
         <UpdateSteps
           have={status.elsewhere.version}
@@ -100,11 +112,21 @@ export default function JobCatcherPage() {
             {latest && <span className="text-sm text-muted-foreground">Latest version {latest}</span>}
           </div>
           {phone ? <ShareJobCatcherCard /> : (
-            <Button asChild size="lg" className="gap-2 self-start">
-              <a href={release.data?.download_url || downloadUrlFor(latest)}>
-                <Download className="h-4 w-4" /> Download Job Catcher (.zip)
-              </a>
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              {/* The Chrome Web Store copy (spec 057), once the owner has added it: updates itself. */}
+              {STORE_URL && (
+                <Button asChild size="lg" className="gap-2">
+                  <a href={STORE_URL} target="_blank" rel="noreferrer">
+                    <Puzzle className="h-4 w-4" /> Add from the Chrome Web Store
+                  </a>
+                </Button>
+              )}
+              <Button asChild size="lg" variant={STORE_URL ? "outline" : "default"} className="gap-2">
+                <a href={release.data?.download_url || downloadUrlFor(latest)}>
+                  <Download className="h-4 w-4" /> Download Job Catcher (.zip)
+                </a>
+              </Button>
+            </div>
           )}
           {release.data?.sha256 && (
             <details className="text-xs text-muted-foreground">
@@ -155,7 +177,24 @@ export default function JobCatcherPage() {
           </details>
           <div id="update">
             <p className="font-medium">Updating</p>
-            <p className="text-muted-foreground">{UPDATE_STEP}</p>
+            <p className="text-muted-foreground">
+              {here.data?.store
+                ? "Yours is from the Chrome Web Store, so updates come automatically."
+                : `From the zip: ${UPDATE_STEP}${STORE_URL ? " From the Chrome Web Store, updates come automatically." : ""}`}
+            </p>
+          </div>
+          <div>
+            <p className="font-medium">Privacy</p>
+            <p className="text-muted-foreground">
+              What Job Catcher reads and sends, in plain words:{" "}
+              <Link
+                to="/privacy/job-catcher"
+                className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-2 md:min-h-0"
+              >
+                Job Catcher privacy
+              </Link>
+              .
+            </p>
           </div>
           <div>
             <p className="font-medium">Works in</p>
@@ -225,6 +264,26 @@ function Connections({
           })}
         </ul>
       </CardContent>
+    </Card>
+  );
+}
+
+/**
+ * A Chrome Web Store copy that's behind (spec 057): Chrome updates it by
+ * itself, so there's nothing to download and no steps.
+ */
+function AutoUpdates({ have, latest }: { have: string; latest: string }) {
+  return (
+    <Card data-testid="jc-auto-update" className="bg-muted/40">
+      <CardHeader className="pb-3">
+        <CardTitle className="flex items-center gap-2 text-lg">
+          <RefreshCw className="h-5 w-5 text-muted-foreground" aria-hidden /> {latest} is on its way
+        </CardTitle>
+        <CardDescription>
+          You have {have}. Yours is from the Chrome Web Store, so updates come automatically: Chrome gets it within a
+          few hours. Nothing to do.
+        </CardDescription>
+      </CardHeader>
     </Card>
   );
 }

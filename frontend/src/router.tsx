@@ -3,6 +3,7 @@ import { DashboardLayout } from "@/routes/DashboardLayout";
 import { Login } from "@/routes/Login";
 import { AuthCallback } from "@/routes/AuthCallback";
 import OAuthConsent from "@/routes/OAuthConsent";
+import JobCatcherPrivacyPage from "@/routes/JobCatcherPrivacyPage";
 import { FindPage } from "@/routes/FindPage";
 import { LegacyMeRedirect, LegacyRedirect } from "@/routes/LegacyRedirect";
 import MePage from "@/routes/MePage";
@@ -64,6 +65,8 @@ export const router = createBrowserRouter([
   { path: "/oauth/consent", element: <OAuthConsent />, errorElement: crash },
   // Approve a Job Catcher (checks sign-in itself, like the consent screen).
   { path: "/connect", element: <ConnectPage />, errorElement: crash },
+  // Job Catcher's privacy policy (spec 057): public, the Chrome Web Store links here.
+  { path: "/privacy/job-catcher", element: <JobCatcherPrivacyPage />, errorElement: crash },
   {
     path: "/forgot-password",
     element: <ForgotPasswordPage />,
