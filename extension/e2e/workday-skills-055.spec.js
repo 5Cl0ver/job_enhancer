@@ -109,9 +109,10 @@ for (const [name, sim] of [
   });
 }
 
-test("Workday résumé: the same file already listed (a draft) is never attached again; a new card gets it once", async () => {
+test("Workday résumé: the same file already listed (a draft: same name, same size) is never attached again; a new card gets it once", async () => {
+  const bytes = api.state.resume.bytes.length;
   const page = await ext.context.newPage();
-  await page.goto(lab.url("/lab/workday-skills-055.html?draftResume=wren-calloway.pdf"));
+  await page.goto(lab.url(`/lab/workday-skills-055.html?draftResume=wren-calloway.pdf&draftSize=${bytes}%20bytes`));
   const res = await ext.autofill(page);
   expect(res.ok, res.problem).toBe(true);
   expect(await page.evaluate(() => window.__wdSim.uploads)).toEqual([]);
@@ -129,6 +130,24 @@ test("Workday résumé: the same file already listed (a draft) is never attached
   expect(await fresh.evaluate(() => window.__wdSim.uploads)).toEqual(["wren-calloway.pdf"]);
   expect(await fresh.evaluate(() => window.__wdSim.uploadedNames())).toEqual(["wren-calloway.pdf"]);
   await fresh.close();
+});
+
+test("Workday résumé: the same name with another size (another job's tailored résumé) is never sent over, never called attached: the user is asked to check it", async () => {
+  // Tailored résumés share a name ("<Name> - Résumé.pdf"): job A's sits in the draft.
+  api.state.resume = { filename: "Wren Calloway - Résumé.pdf", bytes: Buffer.from("%PDF-1.4\n% invented résumé for job B\n") };
+  const page = await ext.context.newPage();
+  await page.goto(lab.url(`/lab/workday-skills-055.html?draftResume=${encodeURIComponent("Wren Calloway - Résumé.pdf")}&draftSize=23.34%20KB`));
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  expect(await page.evaluate(() => window.__wdSim.uploads)).toEqual([]);
+  const tabId = await ext.tabIdOf(page);
+  const s = await ext.bg({ type: "getFillSession", tabId });
+  const frames = Object.values(s?.frames || {});
+  expect(frames.map((f) => f.resume).find(Boolean)).not.toBe("attached");
+  const check = frames.flatMap((f) => f.need_you || []).find((n) => n.reason === "check_entry");
+  expect(check?.note).toContain("A file named Wren Calloway - Résumé.pdf is already there");
+  expect(check?.note).toContain("Delete it and press Fill");
+  await page.close();
 });
 
 /** Open a saved page at its real address with the live Workday behavior on it. */
@@ -153,13 +172,17 @@ for (const [prefix, had] of [
     test.skip(!real, "The tester's saved My Experience page isn't in test/real-private/.");
     // As the tester's page was: one résumé of the same name from the draft
     // (the saved page shows the second copy 0.60.0 added: taken off here).
-    const { page, done } = await openRecorded(real, (name) => {
+    // Its shown size made our file's: it is this very file.
+    const { page, done } = await openRecorded(real, ([name, size]) => {
       document.addEventListener("DOMContentLoaded", () => {
         const items = [...document.querySelectorAll('[data-automation-id="file-upload-item"]')];
         for (const extra of items.slice(1)) extra.remove();
-        for (const n of document.querySelectorAll('[data-automation-id="file-upload-item-name"]')) n.textContent = name;
+        for (const n of document.querySelectorAll('[data-automation-id="file-upload-item-name"]')) {
+          n.textContent = name;
+          if (n.nextElementSibling) n.nextElementSibling.textContent = size;
+        }
       });
-    }, "wren-calloway.pdf");
+    }, ["wren-calloway.pdf", `${api.state.resume.bytes.length} bytes`]);
     const res = await ext.autofill(page);
     expect(res.ok, res.problem).toBe(true);
     await expectAllSkills(page, { had: [had] });

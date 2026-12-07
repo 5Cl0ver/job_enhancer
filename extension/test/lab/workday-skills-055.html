@@ -7,7 +7,8 @@
      behave like the live ones: the search answers later, the one list stays
      open after a pick and keeps the last search's rows until the new ones
      come, the box is drawn again after a pick, the card lists each file sent.
-     ?draftResume=<name>: the card already lists that file (a saved draft).
+     ?draftResume=<name>&draftSize=<shown size>: the card already lists that
+     file (a saved draft), its size shown as given (default "23.34 KB").
      ?wdSim=<json>: the simulator's options (delayMs, searching, redraw, keepText, outsideCloses). -->
 <html lang="en">
   <head>
@@ -81,11 +82,13 @@
     </div>
     <script>
       const draft = new URLSearchParams(location.search).get("draftResume");
+      const draftSize = new URLSearchParams(location.search).get("draftSize") || "23.34 KB";
       if (draft) {
         const item = document.createElement("div");
         item.setAttribute("data-automation-id", "file-upload-item");
-        item.innerHTML = '<div><div data-automation-id="file-upload-item-name"></div><div>23.34 KB</div><div data-automation-id="file-upload-successful">Successfully Uploaded!</div></div><button type="button" data-automation-id="delete-file" title="Delete">x</button>';
+        item.innerHTML = '<div><div data-automation-id="file-upload-item-name"></div><div class="size"></div><div data-automation-id="file-upload-successful">Successfully Uploaded!</div></div><button type="button" data-automation-id="delete-file" title="Delete">x</button>';
         item.querySelector('[data-automation-id="file-upload-item-name"]').textContent = draft;
+        item.querySelector(".size").textContent = draftSize;
         item.querySelector("button").setAttribute("aria-label", `Delete ${draft}`);
         document.getElementById("files").appendChild(item);
       }

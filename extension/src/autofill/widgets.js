@@ -1373,6 +1373,41 @@ function listedTimes(list, name) {
   return n;
 }
 
+// A size as a list shows it ("23.34 KB", "(240 KB)", "1.2 MB", "880 bytes").
+const SIZE = /(\d+(?:[.,]\d+)?)\s*(bytes|[kmg]?b)\b/gi;
+const UNIT = { b: 0, bytes: 0, kb: 1, mb: 2, gb: 3 };
+
+/**
+ * The sizes shown beside each listed file of exactly this name (spec 055),
+ * one entry per file: the byte counts its shown size could mean (a KB of
+ * 1000 or of 1024), or [] when the list shows no size for it.
+ * @returns {number[][]}
+ */
+export function listedFileSizes(field, name) {
+  const list = listOf(field);
+  const want = fileName(name);
+  if (!list || !want) return [];
+  const items = uploadedItems(list);
+  const entries = items.length ? items.filter((it) => !items.some((o) => o !== it && it.contains(o))) : [list];
+  const out = [];
+  for (const item of entries) {
+    if (![item, ...item.querySelectorAll("*")].some((el) => fileName(el.textContent) === want)) continue;
+    const sizes = [];
+    for (const m of String(item.textContent || "").matchAll(SIZE)) {
+      const n = Number.parseFloat(m[1].replace(",", "."));
+      const p = UNIT[m[2].toLowerCase()];
+      if (Number.isFinite(n) && p !== undefined) sizes.push(n * 1000 ** p, n * 1024 ** p);
+    }
+    out.push(sizes);
+  }
+  return out;
+}
+
+/** Is a shown size (any of its readings) this many bytes, give or take 1%? */
+export function sameFileSize(sizes, bytes) {
+  return Number.isFinite(bytes) && bytes > 0 && (sizes || []).some((s) => Math.abs(s - bytes) <= bytes * 0.01);
+}
+
 /**
  * Does this box's list show a file of exactly this name (spec 037)? Workday's
  * card lists it; another site shows its name by the box. The whole name,

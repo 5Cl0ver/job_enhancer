@@ -12,7 +12,7 @@ import { collectFields } from "../src/autofill/scan.js";
 import { isCoverLetterUpload, isResumeUpload, isSharedUpload, uploadKind } from "../src/autofill/resolve.js";
 import { createSession } from "../src/autofill/session.js";
 import { Window } from "happy-dom";
-import { CHIP_WAITS, FILE_WAITS, fileListed, sameSkill, skillWordings, writeField } from "../src/autofill/widgets.js";
+import { CHIP_WAITS, FILE_WAITS, fileListed, sameFileSize, sameSkill, skillWordings, writeField } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const parse = (html) => new DOMParser().parseFromString(html, "text/html");
@@ -100,16 +100,47 @@ describe("the résumé on Workday (bug 1)", () => {
     expect(page.uploads).toEqual(["Sam_Rivera_Northwind.pdf"]);
   });
 
-  it("the same file already in the card (a saved draft's): never a second copy, said attached (spec 055)", async () => {
-    const doc = stepTwo();
-    const page = likeWorkday(doc);
-    doc.querySelector("[data-automation-id=attachments-FileUpload]").insertAdjacentHTML("afterbegin", '<div data-automation-id="file-upload-successful">Sam_Rivera_Northwind.pdf</div>');
-    const s = session(doc);
-    const copy = { values: {}, answers: [], resumeFile: resumeFile() };
-    expect(await s.uploadResume(copy)).toBe(false);
-    await s.fillKnown(copy);
-    expect(s.report().resume).toBe("attached");
-    expect(page.uploads).toEqual([]);
+  it("the same file already in the card (a saved draft's: same name, same size): never a second copy, said attached (spec 055)", async () => {
+    for (const size of ["4 bytes", "(4 B)"]) {
+      const doc = stepTwo();
+      const page = likeWorkday(doc);
+      doc
+        .querySelector("[data-automation-id=attachments-FileUpload]")
+        .insertAdjacentHTML("afterbegin", `<div data-automation-id="file-upload-item"><div>Sam_Rivera_Northwind.pdf</div><div>${size}</div></div>`);
+      const s = session(doc);
+      const copy = { values: {}, answers: [], resumeFile: resumeFile() };
+      expect(await s.uploadResume(copy)).toBe(false);
+      await s.fillKnown(copy);
+      expect(s.report().resume).toBe("attached");
+      expect(s.report().need_you.filter((n) => n.kind === "file")).toEqual([]);
+      expect(page.uploads).toEqual([]);
+    }
+  });
+
+  it("the same name with another size, or none shown (another job's tailored résumé): nothing sent, never 'attached', the user checks it (spec 055)", async () => {
+    for (const shown of ["<div>23.34 KB</div>", ""]) {
+      const doc = stepTwo();
+      const page = likeWorkday(doc);
+      doc
+        .querySelector("[data-automation-id=attachments-FileUpload]")
+        .insertAdjacentHTML("afterbegin", `<div data-automation-id="file-upload-item"><div>Sam_Rivera_Northwind.pdf</div>${shown}</div>`);
+      const s = session(doc);
+      const copy = { values: {}, answers: [], resumeFile: resumeFile() };
+      expect(await s.uploadResume(copy)).toBe(false);
+      await s.fillKnown(copy);
+      expect(page.uploads).toEqual([]);
+      expect(s.report().resume).not.toBe("attached");
+      expect(s.report().need_you.filter((n) => n.kind === "file")).toEqual([
+        expect.objectContaining({ reason: "check_entry", note: expect.stringContaining("A file named Sam_Rivera_Northwind.pdf is already there") }),
+      ]);
+    }
+  });
+
+  it("a shown size reads as 1000 or 1024 bytes a KB, give or take 1%", () => {
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 23900)).toBe(true);
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 23340)).toBe(true);
+    expect(sameFileSize([23.34 * 1000, 23.34 * 1024], 25000)).toBe(false);
+    expect(sameFileSize([], 4)).toBe(false);
   });
 
   it("an old file under another name in the card (a returning applicant's): ours goes in (spec 029 kept)", async () => {

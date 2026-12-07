@@ -102,7 +102,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { asWriter, canRestore, fileListed, fire, hasValue, peekOptions, readField, restore, same, snapshot, writeField } from "./widgets.js";
+import { asWriter, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, peekOptions, readField, restore, same, snapshot, writeField } from "./widgets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
@@ -1029,11 +1029,13 @@ export function createSession(deps) {
    * Attach one file to a box, once per box per step (spec 037): never again
    * while its list shows the file Job Catcher put there (a second press, a
    * fresh Job Catcher), nor for a few minutes after a try the page didn't
-   * confirm ("unverified"). Nor when the box's list already shows a file of
-   * exactly this name, whoever put it there (a saved draft's, spec 055: two
-   * copies of one résumé went up on Workday); an old file under another
-   * name (a returning applicant's, spec 029) never stops ours.
-   * @returns {Promise<{state: "attached"|"unverified"|"failed", wrote: boolean}>}
+   * confirm ("unverified"). Nor when the box's list already shows this very
+   * file: its exact name AND its size (a saved draft's, spec 055: two copies
+   * of one résumé went up on Workday). The same name with another size, or
+   * no size shown, may be another job's résumé (tailored ones share names):
+   * nothing sent, never "attached", the user asked to check it (`check`).
+   * An old file under another name (spec 029) never stops ours.
+   * @returns {Promise<{state: "attached"|"unverified"|"failed", wrote: boolean, check?: boolean}>}
    */
   async function attachFile(field, file, what, source = "profile") {
     const k = fileKey(field, what);
@@ -1049,10 +1051,15 @@ export function createSession(deps) {
       return { state: "attached", wrote: false };
     }
     if (rec?.s === "unverified" && Date.now() - rec.at < UNVERIFIED_MS) return { state: "unverified", wrote: false };
-    // The same file already listed in this upload section: never a second copy.
-    if (fileListed(field, file.name)) {
-      keep("attached");
-      return { state: "attached", wrote: false };
+    // A file of this name already listed in this upload section: never a second copy.
+    const shown = listedFileSizes(field, file.name);
+    if (shown.length) {
+      if (shown.some((sizes) => sameFileSize(sizes, file.size))) {
+        keep("attached");
+        return { state: "attached", wrote: false };
+      }
+      leave(field, "check_entry", null, null, `A file named ${file.name} is already there — check it's the right one. Delete it and press Fill to send this job's ${what === "cover_letter" ? "cover letter" : "résumé"}.`);
+      return { state: "failed", wrote: false, check: true };
     }
     const res = await fillOne(field, [file], source);
     if (res.ok) {
@@ -1124,6 +1131,8 @@ export function createSession(deps) {
       // again, and never another box after it.
       const r = await attachFile(field, copy.resumeFile, "resume", d.source);
       state(r.state);
+      // A same-name file already there: the user checks it; never another box.
+      if (r.check) return false;
       if (r.state === "failed") continue;
       attachedOn = here;
       attachedName = copy.resumeFile.name || "";
