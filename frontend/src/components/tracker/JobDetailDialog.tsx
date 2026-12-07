@@ -22,7 +22,7 @@ import { usePipelineStages } from "@/hooks/useTracker";
 import { useJob } from "@/hooks/useJobs";
 import { JobDocuments } from "@/components/ai/JobDocuments";
 import { cleanDescription, cn } from "@/lib/utils";
-import { showsRemote } from "@/lib/workplace";
+import { WORKPLACE_LABEL, workplaceOf } from "@/lib/workplace";
 import type { JobListing, SavedJob } from "@/types/api";
 
 /** Descriptions longer than this start folded. */
@@ -56,6 +56,7 @@ export function JobDetailDialog({
   );
   const j: JobListing = fullListing ?? savedJob.job_listing;
   const pay = salaryText(j);
+  const place = workplaceOf(j);
   const desc = cleanDescription(j.description);
   const [showAll, setShowAll] = useState(false);
   const { data: stages = [] } = usePipelineStages();
@@ -95,7 +96,7 @@ export function JobDetailDialog({
                   <MapPin className="h-4 w-4" aria-hidden /> {j.location}
                 </span>
               )}
-              {showsRemote(j) && <Badge variant="secondary">Remote</Badge>}
+              {place && <Badge variant="secondary">{WORKPLACE_LABEL[place]}</Badge>}
               {pay && (
                 <span className="font-medium text-foreground">{pay}</span>
               )}

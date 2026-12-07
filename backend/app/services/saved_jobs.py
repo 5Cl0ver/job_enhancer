@@ -743,6 +743,15 @@ async def backfill_job_details(
     if not by_link and not shared and data.is_remote != listing.is_remote:
         listing.is_remote = data.is_remote
         updated.append("is_remote")
+    # The page's own workplace field (spec 055), read on the job's own page.
+    if (
+        not by_link
+        and not shared
+        and data.workplace
+        and data.workplace != listing.stated_workplace
+    ):
+        listing.stated_workplace = data.workplace
+        updated.append("workplace")
 
     if updated:
         await db.flush()
@@ -849,6 +858,7 @@ async def save_manual_job(
             company=data.company,
             location=data.location,
             is_remote=data.is_remote,
+            stated_workplace=data.workplace,
             apply_url=data.url,
             description=data.description,
             salary_min=data.salary_min,
@@ -887,6 +897,8 @@ async def save_manual_job(
             if data.job_type:
                 listing.job_type = data.job_type
             listing.is_remote = data.is_remote
+            if data.workplace:
+                listing.stated_workplace = data.workplace
         await db.flush()
 
     # Already in the user's tracker? Then the edits above are the whole point of

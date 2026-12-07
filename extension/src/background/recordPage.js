@@ -62,7 +62,8 @@ export function createRecorder({ collect, readCopy, post, version, now = () => D
         kb: Math.max(1, Math.round(bytes.length / 1024)),
       },
       // "See what will be sent": exactly what Send sends, page by page.
-      sent: recording.frames.map((f) => ({ url: f.url || recording.url, html: f.html, boxes: (f.boxes || []).map((b) => `${b.label} · ${b.kind} · ${b.decision}`) })),
+      // A frame with no address of its own says so; only the top one is the page's.
+      sent: recording.frames.map((f) => ({ url: f.url || (f.top === false ? "" : recording.url), html: f.html, boxes: (f.boxes || []).map((b) => `${b.label} · ${b.kind} · ${b.decision}`) })),
     };
   }
 

@@ -475,6 +475,9 @@ export function scrub(recording, secrets) {
 export function bareUrl(url) {
   try {
     const u = new URL(String(url || ""));
+    // An inner frame with no address of its own (about:blank, its origin
+    // "null"): none, never "nullblank" (spec 055).
+    if (u.protocol !== "http:" && u.protocol !== "https:") return "";
     return stripUrl(`${u.origin}${u.pathname}`);
   } catch {
     return "";

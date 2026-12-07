@@ -30,8 +30,9 @@ import { extractMicrodata } from "./microdata.js";
 import { extractAdp, isAdp } from "./adp.js";
 import { extractGoogleCareers, googleCareersJobId } from "./google.js";
 import { mergeJob, tidyJob } from "./util.js";
+import { labeledWorkplace } from "./workplace.js";
 
-/** @typedef {{title:string,company:string,location:string,is_remote:boolean,url:string,description?:string,_via:string}} CapturedJob */
+/** @typedef {{title:string,company:string,location:string,is_remote:boolean,workplace:string,url:string,description?:string,_via:string}} CapturedJob */
 
 function hostOf(url) {
   try {
@@ -149,6 +150,9 @@ export function extractJob(doc, url, depth = 0) {
   if (!linkedInList && !icimsShell && !appShell) candidates.push({ via: "generic", data: extractGeneric(doc, url) });
 
   const result = mergeJob(candidates, url);
+  // No reader read the workplace: the page's own labeled field (spec 055),
+  // "Work Pattern: Hybrid" in a careers site's job header.
+  if (!result.workplace && result.title) result.workplace = labeledWorkplace(doc);
 
   // Canonicalize Indeed links in ONE place, whatever extraction path won — a
   // home-feed ?vjk= url redirects to Indeed's front page instead of the job.

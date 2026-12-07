@@ -395,7 +395,8 @@ export function tidyJob(job) {
 
 /**
  * Merge partial jobs by field priority (first non-empty wins per field).
- * `is_remote` is OR-ed across all sources. Records which source supplied the
+ * `is_remote` is OR-ed across all sources; `workplace` (the page's own
+ * "Hybrid" / "On-site" / "Remote" field) is the first one read. Records which source supplied the
  * title in `_via` for debugging/telemetry. A board's name is never the
  * company, and a title that is just the company's name yields to a real one.
  * @param {Array<{via:string, data:object}>} candidates ordered high→low priority
@@ -404,7 +405,7 @@ export function mergeJob(candidates, url) {
   const out = {
     title: "", company: "", location: "", is_remote: false, url,
     description: "", job_type: "", salary_min: null, salary_max: null,
-    salary_period: null, _via: "",
+    salary_period: null, workplace: "", _via: "",
   };
   let companyTitle = null;
   for (const field of ["company", "title", "location", "job_type", "url"]) {
@@ -454,6 +455,8 @@ export function mergeJob(candidates, url) {
     }
   }
   out.is_remote = candidates.some((c) => c.data?.is_remote === true);
+  // The page's own workplace field (spec 055): the first reader that read one.
+  out.workplace = candidates.map((c) => c.data?.workplace).find((w) => ["remote", "hybrid", "onsite"].includes(w)) || "";
   if (!out.url) out.url = url;
   return out;
 }

@@ -5,6 +5,7 @@
 // single-page app: after moving between jobs, the first page's data stays).
 // PURE (DOM only).
 import { clean, scriptJson, stripHtml } from "./util.js";
+import { workplaceWord } from "./workplace.js";
 
 export const isAshby = (host) => /(^|\.)ashbyhq\.com$/i.test(host);
 
@@ -20,6 +21,8 @@ export function extractAshby(doc, url) {
     location,
     description: stripHtml(post.descriptionHtml || ""),
     is_remote: /remote/i.test(post.workplaceType || "") || places.some((p) => /\bremote\b/i.test(p)),
+    // Its own workplace type ("Hybrid", "OnSite"), kept as it is (spec 055).
+    workplace: workplaceWord(post.workplaceType || ""),
     url: url.replace(/\/application\/?(\?.*)?$/, ""),
   };
 }

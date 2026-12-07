@@ -44,7 +44,7 @@ import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
 import { readPref, writePref } from "@/lib/prefs";
 import { stageTone } from "@/lib/stageStyle";
 import { cn, savedWhen } from "@/lib/utils";
-import { showsRemote } from "@/lib/workplace";
+import { whereParts } from "@/lib/workplace";
 import type { Collection, SavedJob } from "@/types/api";
 
 const ALL = "all";
@@ -108,7 +108,7 @@ function JobRow({
   picking?: { picked: boolean; onToggle: () => void };
 }) {
   const j = savedJob.job_listing;
-  const where = [j.company, showsRemote(j) ? "Remote" : j.location].filter(Boolean).join(" · ");
+  const where = [j.company, ...whereParts(j)].filter(Boolean).join(" · ");
   const when = savedWhen(savedJob);
   const body = (
     <>

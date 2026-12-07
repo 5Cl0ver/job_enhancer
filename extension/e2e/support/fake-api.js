@@ -98,6 +98,9 @@ export async function startFakeApi() {
     caught: [],
     // "Save this page for testing" (spec 053): each one as the server unpacks it.
     recordings: [],
+    // A limit reached on "Save this page for testing" (spec 055): the answer
+    // the server gives, {status, body}, or null.
+    recordingRefusal: null,
     // Job bots (spec 046 C): the board searches handed to Job Catcher, in
     // order; each {id, run_id, site, search_url, …limits, status}. `botOpen`
     // decides which rows of a page to open (default: all of them).
@@ -244,7 +247,16 @@ export async function startFakeApi() {
         applied_at: null,
       });
       state.jobsVersion++;
-      return { status: 201, body: { id: `saved-${n}`, job_listing_id: `listing-${n}`, ...b } };
+      // The saved listing as the app keeps it: here, the page's own workplace
+      // field (the real app also reads the posting's words, spec 055).
+      const job_listing = {
+        location: b?.location,
+        salary_min: b?.salary_min ?? null,
+        salary_max: b?.salary_max ?? null,
+        salary_period: b?.salary_period ?? null,
+        workplace: b?.workplace || "unknown",
+      };
+      return { status: 201, body: { id: `saved-${n}`, job_listing_id: `listing-${n}`, ...b, job_listing } };
     },
     "POST /v1/saved-jobs/backfill": () => ({ body: { updated: false } }),
     "POST /v1/saved-jobs/mark-applied": (b) => {
@@ -506,6 +518,7 @@ export async function startFakeApi() {
     },
     "POST /v1/recordings": (_b, req) => {
       if (req.headers["content-type"] !== "application/gzip") return { status: 415, body: { detail: "Send the page gzip-compressed." } };
+      if (state.recordingRefusal) return state.recordingRefusal;
       state.recordings.push({ bytes: req.rawBody.length, body: JSON.parse(gunzipSync(req.rawBody).toString("utf8")) });
       return { status: 201, body: { id: `rec-${state.recordings.length}` } };
     },

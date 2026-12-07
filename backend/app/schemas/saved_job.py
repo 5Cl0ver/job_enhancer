@@ -25,6 +25,9 @@ class ManualJobCreate(BaseModel):
     company: str = Field(min_length=1, max_length=255)
     location: str = Field(default="Not specified", max_length=255)
     is_remote: bool = False
+    # The page's own workplace field, as Job Catcher read it (spec 055):
+    # "Work Pattern: Hybrid", LinkedIn's "On-site" pill. Anything else: none.
+    workplace: Literal["remote", "hybrid", "onsite"] | None = None
     # Optional richer detail the extension can capture from the page.
     description: str | None = None
     salary_min: int | None = None
@@ -58,9 +61,16 @@ class ManualJobCreate(BaseModel):
         # Hybrid wins over remote (spec 052): a page's own "remote" flag on a
         # posting marked "(Hybrid)" isn't a remote job.
         self.is_remote = workplace.is_remote(
-            self.title, self.location, self.description, self.is_remote
+            self.title, self.location, self.description, self.is_remote, self.workplace
         )
         return self
+
+    @field_validator("workplace", mode="before")
+    @classmethod
+    def _known_workplace(cls, v: object) -> object:
+        # "On-site", "on-site", "unknown", "": what the page said, or none.
+        w = str(v or "").strip().lower().replace("-", "").replace(" ", "")
+        return w if w in ("remote", "hybrid", "onsite") else None
 
     @field_validator("salary_min", "salary_max", mode="before")
     @classmethod

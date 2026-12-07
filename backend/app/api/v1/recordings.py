@@ -2,17 +2,21 @@
 
 ``POST /v1/recordings``: anyone signed in (the app, or Job Catcher with its
 pass) sends one real application page, gzip-compressed and already scrubbed,
-at most 3 MB and 10 an hour. Nothing comes back but its id: the store is the
-owner's to read.
+at most 3 MB, 10 a minute and 60 an hour (spec 055: a whole test session).
+Nothing comes back but its id: the store is the owner's to read. Over the
+hour's limit: 429 with plain words and ``retry_at`` (when the next one fits,
+UTC) for the sender to show in their own time.
 
 ``/v1/admin/recordings``: the owner lists, downloads and deletes them. Anyone
 else gets 403 and sees nothing. Downloads are never cached.
 """
 
 import uuid
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,13 +31,13 @@ admin_router = APIRouter()
 _limiter = Limiter(key_func=rate_limit_key)
 
 
-@router.post("", status_code=201)
-@_limiter.limit("10/hour")
+@router.post("", status_code=201, response_model=None)
+@_limiter.limit("10/minute")  # a burst guard; the hour's limit is counted in svc
 async def add_recording(
     request: Request,
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
-) -> dict[str, Any]:
+) -> dict[str, Any] | JSONResponse:
     """One saved page, sent as gzip bytes (``application/gzip``)."""
     mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
     if mime != "application/gzip":
@@ -49,6 +53,16 @@ async def add_recording(
         rec = await svc.add(db, user.id, body)
     except svc.TooBig as exc:
         raise HTTPException(status_code=413, detail=str(exc)) from exc
+    except svc.TooManyThisHour as exc:
+        wait = max(1, int((exc.retry_at - datetime.now(UTC)).total_seconds()))
+        return JSONResponse(
+            status_code=429,
+            content={
+                "detail": str(exc),
+                "retry_at": exc.retry_at.isoformat().replace("+00:00", "Z"),
+            },
+            headers={"Retry-After": str(wait)},
+        )
     except svc.TooMany as exc:
         raise HTTPException(status_code=429, detail=str(exc)) from exc
     except svc.BadRecording as exc:

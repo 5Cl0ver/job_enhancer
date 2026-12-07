@@ -58,3 +58,13 @@ export const WORKPLACE_LABEL: Record<Workplace, string> = {
   hybrid: "Hybrid",
   onsite: "On-site",
 };
+
+/**
+ * Where, for a one-line row (spec 055): "Remote" for a remote job, else its
+ * place and, when the posting says so, "Hybrid" or "On-site".
+ */
+export function whereParts(job: JobPlace & { location?: string | null }): string[] {
+  const place = workplaceOf(job);
+  if (place === "remote") return ["Remote"];
+  return [job.location ?? "", place ? WORKPLACE_LABEL[place] : ""].filter(Boolean);
+}

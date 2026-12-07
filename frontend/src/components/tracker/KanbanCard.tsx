@@ -21,7 +21,7 @@ import { emailLabel } from "@/lib/emailUpdates";
 import { getNextAction, TONE_DOT } from "@/lib/nextAction";
 import { localDay, serverDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
-import { showsRemote } from "@/lib/workplace";
+import { whereParts } from "@/lib/workplace";
 import type { PipelineStage, SavedJob } from "@/types/api";
 
 /** Text with the searched words marked. */
@@ -75,10 +75,7 @@ export function CardFace({
   const daysSinceStageChange = differenceInDays(new Date(), serverDate(last_stage_change) ?? new Date());
   // The CRM "next step" for this card (what to do / who's ghosting you).
   const nextAction = getNextAction(savedJob, { followUpDays, stageName: stageName ?? null });
-  const where = [
-    job_listing.company,
-    showsRemote(job_listing) ? "Remote" : job_listing.location,
-  ].filter(Boolean);
+  const where = [job_listing.company, ...whereParts(job_listing)].filter(Boolean);
 
   return (
     <div

@@ -20,6 +20,14 @@ Signals, strongest first:
    A denial never counts ("This role is not on-site", "we are not fully
    remote").
 7. The page's own flag (``claimed_remote``).
+
+A page's own workplace field (``stated``: "Work Pattern: Hybrid", LinkedIn's
+"On-site" pill, read by Job Catcher, spec 055) comes right after signal 1:
+the site's structured answer beats reading the text.
+
+A labeled line may use a colon or a dash ("Work Arrangement - Onsite",
+"LOCATION: On-Site in …"), and five days a week in the office is on-site,
+fewer is hybrid (spec 055).
 """
 
 from __future__ import annotations
@@ -44,11 +52,18 @@ _HYBRID_TITLE = re.compile(
 _REMOTE = re.compile(r"(?<![-\w])(?<!not )(?<!no )(?<!non )remote\b", re.I)
 _ONSITE = re.compile(r"\bon[-\s]?site\b|\bin[-\s]office\b", re.I)
 
-# A labeled line: "Schedule Type: …", "Workplace type: …", "Work model: …".
+# A labeled line: "Schedule Type: …", "Workplace type: …", "Work model: …",
+# and (spec 055) "Work Arrangement - Onsite", "LOCATION: On-Site in …": a
+# colon or a dash after the label.
 _LABEL = (
-    r"\b(?:workplace|work|location|employment|remote|schedule|work\s+schedule)"
-    r"\s+(?:type|model|status|arrangement|setting)\s*:\s*"
+    r"\b(?:(?:workplace|work|location|employment|remote|schedule|work\s+schedule)"
+    r"\s+(?:type|model|status|arrangement|setting|pattern|mode)"
+    r"|workplace|work\s+location|location)"
+    r"\s*(?::|\s[-–—])\s*"
 )
+# In the office, as a phrase; and "N days a week".
+_AT_WORK = r"(?:in[-\s]office|in\s+the\s+office|on[-\s]?site)"
+_A_WEEK = r"(?:days?|x)\s*(?:a|per|/)\s*week"
 # A denial right before: "not", "never", "isn't" (fixed-width look-behinds).
 _NOT = r"(?<!not\s)(?<!never\s)(?<!n't\s)"
 _ROLE_IS = r"\b(?:this|the)\s+(?:role|position|job)\s+is\s+"
@@ -62,7 +77,9 @@ _HYBRID_STRONG = re.compile(
     rf"|{_ROLE_IS}(?:a\s+)?hybrid\b"
     r"|\bthis\s+is\s+a\s+hybrid\s+(?:role|position|job)\b"
     r"|\bhybrid\s*\(\s*\d"
-    r"|\b\d\s*(?:days?|x)\s*(?:a|per|/)\s*week\s+(?:in[-\s]office|in\s+the\s+office|on[-\s]?site)\b"
+    # One to four days a week in the office (five is on-site, spec 055).
+    rf"|\b[1-4]\s*{_A_WEEK}\s+{_AT_WORK}\b"
+    rf"|\b{_AT_WORK}\s+[1-4]\s*{_A_WEEK}\b"
     # "Hybrid Work Environment in Fernwick, QX": a place follows.
     r"|\bhybrid\s+work\s+environment\s+(?:in|at)\s+(?-i:[A-Z])",
     re.I,
@@ -77,6 +94,9 @@ _HYBRID_WEAK = re.compile(
 _ONSITE_TEXT = re.compile(
     r"#LI-Onsite\b"
     rf"|{_LABEL}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b"
+    # Five days a week in the office: "Ability to be onsite 5 days a week".
+    rf"|\b5\s*{_A_WEEK}\s+{_AT_WORK}\b"
+    rf"|\b{_AT_WORK}\s+5\s*{_A_WEEK}\b"
     rf"|{_ROLE_IS}{_SOFT}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b"
     r"|\bthis\s+is\s+an?\s+(?:fully\s+|100%\s+)?(?:on[-\s]?site|in[-\s]office|in[-\s]person)\s+(?:role|position|job)\b"
     rf"|{_NOT}\b(?:fully|100%)\s+(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b",
@@ -92,16 +112,22 @@ _REMOTE_TEXT = re.compile(
 )
 
 
+STATED: tuple[Workplace, ...] = ("remote", "hybrid", "onsite")
+
+
 def workplace(
     title: str | None,
     location: str | None,
     description: str | None = None,
     claimed_remote: bool = False,
+    stated: str | None = None,
 ) -> Workplace:
     """Where the job is worked, from the posting's own words (order above)."""
     title, location, description = title or "", location or "", description or ""
     if _HYBRID_TITLE.search(title) or _HYBRID_LOCATION.search(location):
         return "hybrid"
+    if stated in STATED:
+        return stated  # type: ignore[return-value]
     if _HYBRID_STRONG.search(description):
         return "hybrid"
     head = f"{title} \n {location}"
@@ -123,6 +149,7 @@ def is_remote(
     location: str | None,
     description: str | None = None,
     claimed_remote: bool = False,
+    stated: str | None = None,
 ) -> bool:
     """True only for a fully remote job (a hybrid one is never Remote)."""
-    return workplace(title, location, description, claimed_remote) == "remote"
+    return workplace(title, location, description, claimed_remote, stated) == "remote"

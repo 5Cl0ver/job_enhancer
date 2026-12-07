@@ -86,7 +86,8 @@ export async function servePage(context, page, allow) {
   const byUrl = new Map(page.frames.map((f) => [bare(f.url), f]));
   const handler = async (route) => {
     const url = route.request().url();
-    if (url.startsWith(allow)) return route.continue();
+    // The fake server, and Job Catcher's own pages (its side panel beside the page).
+    if (url.startsWith(allow) || url.startsWith("chrome-extension://")) return route.continue();
     const hit = byUrl.get(bare(url));
     if (hit && route.request().resourceType() === "document") {
       return route.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: served(hit.html, page.frames) });

@@ -31,7 +31,7 @@ function WhatIsSent({ pages }: { pages: SentPage[] }) {
     <div className="flex flex-col gap-3" data-testid="save-page-sent">
       {pages.map((p, i) => (
         <div key={i} className="flex flex-col gap-1">
-          <p className="break-all text-xs font-medium">{p.url || "This page"}</p>
+          <p className="break-all text-xs font-medium">{p.url || "A part of the page with no address of its own"}</p>
           {/* sandbox="" : nothing in it runs, loads a form or opens anything. */}
           <iframe title={`What will be sent, part ${i + 1}`} sandbox="" srcDoc={p.html} className="h-72 w-full rounded border bg-white" />
           {p.boxes.length > 0 && (
