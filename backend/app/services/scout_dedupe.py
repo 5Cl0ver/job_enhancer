@@ -123,6 +123,45 @@ def _url_key(url: str) -> str | None:
     return f"{host}{path}" + (f"?{urlencode(kept)}" if kept else "")
 
 
+_ICIMS_JOB = re.compile(r"/jobs/(\d+)(?=/|$)")
+_GOOGLE_JOB = re.compile(
+    r"^(?:/about/careers/applications)?/jobs/results/(\d{6,})(?=[-/]|$)"
+)
+
+
+def sure_posting_key(url: str) -> str | None:
+    """``url_key`` only when the address surely names ONE posting by its own
+    id (spec 056): a board's job (LinkedIn, Indeed, ZipRecruiter), a
+    Greenhouse, Lever, Ashby, Workday, iCIMS or Google Careers posting, its
+    application steps too. None for any other link, which many jobs can share
+    (a careers page, a search)."""
+    key = url_key(url)
+    if key is None:
+        return None
+    host = _host(url)
+    path = urlsplit(url.strip()).path.rstrip("/")
+    if key.startswith(
+        (
+            "linkedin.com/jobs/view/",
+            "indeed.com/viewjob?jk=",
+            "ziprecruiter.com/job?jid=",
+            "greenhouse/",
+        )
+    ):
+        return key
+    if host.endswith(("myworkdayjobs.com", "myworkdaysite.com")) and "/job/" in key:
+        return key
+    if host in ("jobs.lever.co", "jobs.ashbyhq.com") and len(path.split("/")) >= 3:
+        return key
+    if host.endswith("icims.com") and (m := _ICIMS_JOB.search(path)):
+        return f"{host}/jobs/{m.group(1)}"
+    if (host == "careers.google.com" or host.startswith("google.")) and (
+        m := _GOOGLE_JOB.search(path)
+    ):
+        return f"google-careers/{m.group(1)}"
+    return None
+
+
 # The three job boards Scout searches directly (their pages are always copied
 # while a run is open).
 BOARD_HOSTS = ("linkedin.com", "indeed.com", "ziprecruiter.com")

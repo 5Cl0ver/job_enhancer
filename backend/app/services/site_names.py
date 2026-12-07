@@ -68,6 +68,19 @@ def _role_at(title: str) -> tuple[str, str] | None:
     return role, company
 
 
+_CAREERS_TAIL = re.compile(r"(?:\s+(?:careers?|jobs|career site))+$", re.IGNORECASE)
+
+
+def without_careers_site(company: str) -> str:
+    """An employer's name without its careers site's (spec 056): "Acme
+    Careers", "Acme Jobs" → "Acme". A job site's listing name stays as it is
+    (the save refuses it), and so does a name that is only those words."""
+    c = _clean(company)
+    if site_listing_name(c):
+        return c
+    return _CAREERS_TAIL.sub("", c).strip() or c
+
+
 def fix_site_company(title: str, company: str) -> tuple[str, str]:
     """The title and company to keep. A job site's listing name as the
     company ("LinkedIn Jobs"), with the title naming the real one ("Desk Tech

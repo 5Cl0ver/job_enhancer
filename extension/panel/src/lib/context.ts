@@ -555,6 +555,21 @@ function ownLink(companyUrl: string | null | undefined, key: string): boolean {
 }
 
 /** A saved job that looks like this one: same company, same or contained title (whole words). */
+// The posting ids the app also knows for sure (app/services/scout_dedupe.py
+// sure_posting_key): a save of one of these is the saved job brought up to date.
+const RESAVE_SCOPES = /^(linkedin|greenhouse|ashby|lever|google-careers|icims:.+|workday:.+)$/;
+
+/**
+ * Is `url` the very posting `job` was saved from (spec 056)? Then saving it
+ * again updates that job in the app, never a second copy. Only a posting id
+ * both sides know for sure; a link many jobs share never counts.
+ */
+export function samePosting(job: Pick<SavedJob, "url"> | null | undefined, url: string): boolean {
+  const a = job?.url ? postingKey(job.url) : null;
+  const b = postingKey(url);
+  return !!a?.sure && !!b?.sure && RESAVE_SCOPES.test(b.scope) && a.key === b.key;
+}
+
 export function findDuplicate(job: { title: string; company: string }, jobs: SavedJob[]): SavedJob | null {
   const t = norm(job.title);
   const c = norm(job.company);

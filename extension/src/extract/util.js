@@ -356,7 +356,10 @@ export function cleanTitle(s) {
 /** A description without the "… more" / "Show less" button text at its end. */
 export function cleanDescription(s) {
   // Escaped line breaks a site's data left in ("\nWhat You'll Do") are real ones.
-  const lines = cleanMultiline(asText(s).replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
+  // Entities a site's data escaped twice ("&amp;#xA0;", spec 056) are
+  // characters, and a no-break space is a space.
+  const text = decodeEntities(asText(s)).replace(/ /g, " ");
+  const lines = cleanMultiline(text.replace(/\\r\\n|\\n|\\r/g, "\n").replace(/\\t/g, " ")).split("\n");
   while (lines.length && BUTTON_LINE.test(lines[lines.length - 1].trim())) lines.pop();
   if (lines.length) lines[lines.length - 1] = lines[lines.length - 1].replace(BUTTON_TAIL, "").replace(BUTTON_AFTER_SENTENCE, "$1");
   return cleanMultiline(lines.join("\n"));
@@ -364,7 +367,18 @@ export function cleanDescription(s) {
 
 /** "careers-acmeglobal" (a hiring site's address) → "acmeglobal". */
 function siteless(company) {
-  return clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, "");
+  return noSiteSuffix(clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, ""));
+}
+
+/**
+ * A company without its careers site's name (spec 056): "Acme Careers",
+ * "Acme Jobs", "Acme Career Site" → "Acme", also when a site's job data
+ * names it so. A name that is only those words stays (nothing left).
+ */
+export function noSiteSuffix(company) {
+  const c = clean(company);
+  const bare = c.replace(/(?:\s+(?:careers?|jobs|career site))+$/i, "").trim();
+  return bare ? bare : c;
 }
 
 /**
@@ -411,7 +425,7 @@ export function mergeJob(candidates, url) {
   for (const field of ["company", "title", "location", "job_type", "url"]) {
     for (const c of candidates) {
       let v = clean(c.data?.[field]);
-      if (field === "company") v = TRUSTED.has(c.via) ? v : isBoardName(v) ? "" : siteless(v);
+      if (field === "company") v = TRUSTED.has(c.via) ? noSiteSuffix(v) : isBoardName(v) ? "" : siteless(v);
       if (field === "location") v = cleanLocation(v);
       if (field === "title") {
         v = cleanTitle(v);

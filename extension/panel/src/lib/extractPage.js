@@ -159,6 +159,11 @@ export function extractJobFromPage() {
     liTop = around((b) => !!b.querySelector('a[href*="/company/"]'));
     liSkip = [link, liTop?.querySelector('a[href*="/company/"]')].filter(Boolean);
     liPane = around((b) => [...b.querySelectorAll("h1, h2, h3")].some((h) => /about the job/i.test(clean(h.textContent))));
+    // Signed out (spec 056): no "About the job" heading, the pane's own
+    // description block instead (MIRRORS guestDescription in linkedin.js).
+    const guest = liPane ? null : around((b) => !!b.querySelector(".show-more-less-html__markup, .description__text"));
+    const block = guest?.querySelector(".show-more-less-html__markup, .description__text");
+    if (block) out.description = stripHtml(block.innerHTML).replace(/\s*(show more|show less)\s*$/i, "").slice(0, 12000);
     out.title = clean(link?.textContent).replace(/\s+with verification$/i, "");
     out.company = clean(liTop?.querySelector('a[href*="/company/"]')?.textContent);
     out.url = `https://www.linkedin.com/jobs/view/${listId}/`;
