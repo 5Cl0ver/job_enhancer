@@ -7,6 +7,7 @@ never part of any response model.
 
 import uuid
 from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -100,6 +101,8 @@ class DetectedEventOut(BaseModel):
     # (spec 027).
     seen_at: datetime | None = None
     skip_reason: str | None = None
+    # The email check that found it (spec 058); None for older rows.
+    scan_run_id: uuid.UUID | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -160,50 +163,6 @@ class ResolveEventRequest(BaseModel):
     )
 
 
-class ConsideredOut(BaseModel):
-    """A near-miss the scan looked at but did not surface (transparency view)."""
-
-    from_addr: str
-    subject: str
-    event_type: str
-    # no_confident_match | filtered_contact | reminder |
-    # already_at_or_past_stage | needs_review (a contact with an unclear job).
-    # Unsure emails and unclear card moves are stored review items instead.
-    reason: str
-    matched_company: str | None = None
-    matched_title: str | None = None
-    matched_job_listing_id: uuid.UUID | None = None
-    mail_link: str | None = None
-    date: datetime | None = None
-    match_evidence: str | None = None
-    candidates: list[MatchCandidateOut] = []
-
-    model_config = {"from_attributes": True}
-
-
-class FolderSyncOut(BaseModel):
-    """Per-folder sync counts (no folder names, no email content)."""
-
-    role: str  # inbox | junk
-    status: str  # complete | carried_over | partial | interrupted
-    stopped_by: str = ""  # body_cap | time_budget | fetch_incomplete
-    visible: int = 0
-    new: int = 0
-    headers_read: int = 0
-    filtered_out: int = 0
-    kept: int = 0
-    already_known: int = 0
-    bodies_fetched: int = 0
-    oversize: int = 0
-    out_of_window: int = 0
-    vanished: int = 0
-    rechecked: int = 0
-    carried_over: int = 0
-    partial: list[str] = []
-    view_limited: bool = False
-    uidvalidity_changed: bool = False
-
-
 class JobEmailsSeenIn(BaseModel):
     """The user opened this job: its new emails are seen (spec 027)."""
 
@@ -223,49 +182,33 @@ class UnseenOut(BaseModel):
     count: int
 
 
-class RecheckIn(BaseModel):
-    """Re-check this many days of email with today's rules (spec 027)."""
+class ScanStartIn(BaseModel):
+    """ "Check email" (scan) or "Look further back" (look_back, spec 058)."""
 
-    days: int = Field(30, ge=1, le=45)
-
-
-class RecheckOut(BaseModel):
-    state: str  # idle | running | done | failed
-    days: int | None = None
-    started_at: str | None = None
-    finished_at: str | None = None
-    read: int | None = None
-    found: int | None = None
-    waiting: int | None = None
-    noted: int | None = None
-    looked_at: int | None = None
-    interrupted: str | None = None
+    kind: Literal["scan", "look_back"] = "scan"
+    days: int = Field(30, ge=1, le=45)  # look_back only
 
 
-class ScanResult(BaseModel):
-    """Outcome of a scan: new updates plus the near-misses we didn't surface."""
+class ScanRunOut(BaseModel):
+    """One email check the server runs by itself (spec 058). Counts only."""
 
-    detected: int
-    events: list[DetectedEventOut]
-    # New questions this scan stored (they also appear in /events).
-    review: list[DetectedEventOut] = []
-    # New low-value items stored hidden, and what was skipped unstored (job
-    # alerts, contacts, reminders…) — counts only.
-    hidden: int = 0
-    moved: int = 0  # cards the scan moved by itself (sure matches)
-    unsaved: int = 0  # important updates about jobs not saved
-    contacts: int = 0  # recruiter messages
-    # About a saved job, no move needed: kept on the job (spec 027).
-    noted: int = 0
-    # Job-looking but not on a job: "Looked at, not shown" (spec 027).
-    looked_at: int = 0
-    skipped: dict[str, int] = {}
-    considered: list[ConsideredOut] = []
-    scanned: int = 0  # total emails read this scan
-    candidates: int = 0  # saved jobs matched against
-    window_days: int = 0  # how far back we looked
-    # Sync details (Phase 3): per-folder counts, what carries over to the next
-    # scan, and why a scan stopped early (rate_limited, connection_lost, …).
-    folders: list[FolderSyncOut] = []
-    carried_over: int = 0
-    interrupted: str | None = None
+    id: uuid.UUID
+    kind: str  # scan | look_back
+    state: str  # queued | running | done | stopped | failed
+    started_at: datetime
+    heartbeat_at: datetime | None = None
+    finished_at: datetime | None = None
+    passes: int = 0
+    read_count: int = 0
+    found: int = 0
+    moved: int = 0
+    # restarting | rate_limited | connection_lost | login_failed | too_long | error
+    stop_reason: str | None = None
+    error_text: str | None = None
+    window_days: int | None = None
+    # Waiting for the app to come back from a restart; it carries on by itself.
+    paused: bool = False
+    # The mail server asked us to wait until then (the account's backoff).
+    wait_until: datetime | None = None
+
+    model_config = {"from_attributes": True}

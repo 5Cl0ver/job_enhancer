@@ -5,10 +5,10 @@ import {
   group,
   question,
   reason,
-  scanIsDone,
+  scanLine,
   sentence,
 } from "@/lib/emailUpdates";
-import type { DetectedEvent, ScanResult } from "@/hooks/useEmailAccount";
+import type { DetectedEvent, ScanRun } from "@/hooks/useEmailAccount";
 import { readableError } from "@/lib/api";
 
 // Fictional events — only the fields the helpers read.
@@ -181,30 +181,69 @@ describe("reason", () => {
   });
 });
 
-describe("scanIsDone", () => {
-  const pass = (o: Partial<ScanResult> = {}): ScanResult => ({
-    detected: 0,
-    events: [],
-    considered: [],
-    scanned: 10,
-    candidates: 1,
+describe("scanLine", () => {
+  const run = (o: Partial<ScanRun> = {}): ScanRun => ({
+    id: "r1",
+    kind: "scan",
+    state: "running",
+    started_at: "2026-12-07T09:00:00Z",
+    heartbeat_at: "2026-12-07T09:00:30Z",
+    finished_at: null,
+    passes: 3,
+    read_count: 340,
+    found: 4,
+    moved: 0,
+    stop_reason: null,
+    error_text: null,
     window_days: 45,
-    folders: [{ role: "inbox", status: "complete", carried_over: 0 }],
-    carried_over: 0,
-    interrupted: null,
+    paused: false,
+    wait_until: null,
     ...o,
   });
+  const at = () => "9:14";
 
-  it("stops once every folder is read", () => {
-    expect(scanIsDone(pass())).toBe(true);
+  it("says nothing before the first check", () => {
+    expect(scanLine(null, "yahoo")).toBeNull();
   });
 
-  it("keeps going while mail is left or a pass was cut short", () => {
+  it("counts while it checks, and says when a restart pauses it", () => {
+    expect(scanLine(run(), "yahoo", at)?.text).toBe("Checking… 340 read · 4 found");
+    expect(scanLine(run({ kind: "look_back" }), "yahoo", at)?.text).toBe(
+      "Looking further back… 340 read · 4 found",
+    );
+    expect(scanLine(run({ state: "queued", paused: true }), "yahoo", at)).toEqual({
+      text: "Paused: the app is restarting, it will carry on",
+      tone: "paused",
+    });
+  });
+
+  it("says when it finished and what it found", () => {
+    const done = run({ state: "done", finished_at: "2026-12-07T09:14:00Z", found: 6 });
+    expect(scanLine(done, "yahoo", at)?.text).toBe("Done 9:14 · 6 updates");
+    expect(scanLine({ ...done, found: 1, moved: 2 }, "yahoo", at)?.text).toBe(
+      "Done 9:14 · 1 update · moved 2 cards",
+    );
     expect(
-      scanIsDone(pass({ folders: [{ role: "inbox", status: "carried_over", carried_over: 40 }] })),
-    ).toBe(false);
-    expect(scanIsDone(pass({ carried_over: 3 }))).toBe(false);
-    expect(scanIsDone(pass({ interrupted: "connection_lost" }))).toBe(false);
+      scanLine({ ...done, kind: "look_back", window_days: 30 }, "yahoo", at)?.text,
+    ).toBe("Looked back 30 days 9:14 · 6 updates · no card moved");
+  });
+
+  it("names the wait the mail server asked for", () => {
+    const limited = run({
+      state: "stopped",
+      stop_reason: "rate_limited",
+      wait_until: "2026-12-07T10:05:00Z",
+    });
+    expect(scanLine(limited, "yahoo", () => "10:05")).toEqual({
+      text: "Yahoo asked us to wait until 10:05",
+      tone: "wait",
+    });
+    expect(
+      scanLine({ ...limited, stop_reason: "connection_lost" }, "imap", () => "10:05")?.text,
+    ).toBe("Couldn't reach Your mail server. Try again after 10:05");
+    expect(
+      scanLine(run({ state: "failed", stop_reason: "login_failed" }), "yahoo", at)?.tone,
+    ).toBe("error");
   });
 });
 

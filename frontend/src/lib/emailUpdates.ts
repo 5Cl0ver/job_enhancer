@@ -7,7 +7,7 @@ import type {
   EmailCategory,
   MatchCandidate,
   ReviewReason,
-  ScanResult,
+  ScanRun,
 } from "@/hooks/useEmailAccount";
 
 /** Important updates are listed in this order. */
@@ -199,11 +199,77 @@ export function group(events: DetectedEvent[]): Grouped {
   return out;
 }
 
-/** True when a scan pass left nothing to read: every folder finished with
- * nothing carried over, and the pass wasn't cut short. */
-export function scanIsDone(r: ScanResult): boolean {
-  if (r.interrupted || (r.carried_over ?? 0) > 0) return false;
-  return (r.folders ?? []).every((f) => f.status === "complete" && f.carried_over === 0);
+/** The mail server's name for the status line ("Yahoo asked us to wait…"). */
+export function mailServerName(provider: string | null | undefined): string {
+  const names: Record<string, string> = {
+    yahoo: "Yahoo",
+    gmail: "Gmail",
+    aol: "AOL",
+    icloud: "iCloud",
+    outlook: "Outlook",
+  };
+  return names[provider ?? ""] ?? "Your mail server";
+}
+
+export interface ScanLine {
+  text: string;
+  tone: "busy" | "paused" | "done" | "wait" | "error";
+}
+
+const shortTime = (iso: string) =>
+  new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** The one plain status line under "Check email" (spec 058), or null before
+ * the first check. */
+export function scanLine(
+  run: ScanRun | null | undefined,
+  provider: string | null | undefined,
+  time: (iso: string) => string = shortTime,
+): ScanLine | null {
+  if (!run) return null;
+  const server = mailServerName(provider);
+  const lookBack = run.kind === "look_back";
+  if (run.paused) return { text: "Paused: the app is restarting, it will carry on", tone: "paused" };
+  if (run.state === "queued" || run.state === "running") {
+    const doing = lookBack ? "Looking further back…" : "Checking…";
+    return {
+      text: `${doing} ${run.read_count} read · ${run.found} found`,
+      tone: "busy",
+    };
+  }
+  if (run.state === "done") {
+    const when = time(run.finished_at ?? run.started_at);
+    const parts = [
+      lookBack ? `Looked back ${run.window_days ?? 30} days ${when}` : `Done ${when}`,
+      count(run.found, "update"),
+    ];
+    if (run.moved) parts.push(`moved ${count(run.moved, "card")}`);
+    if (lookBack) parts.push("no card moved");
+    return { text: parts.join(" · "), tone: "done" };
+  }
+  if (run.stop_reason === "login_failed")
+    return { text: "Login failed — check your app password.", tone: "error" };
+  if (run.wait_until) {
+    const until = time(run.wait_until);
+    return {
+      text:
+        run.stop_reason === "rate_limited"
+          ? `${server} asked us to wait until ${until}`
+          : `Couldn't reach ${server}. Try again after ${until}`,
+      tone: "wait",
+    };
+  }
+  if (run.stop_reason === "too_long")
+    return {
+      text: `Stopped after a long check (${run.read_count} read). Press Check email to carry on.`,
+      tone: "error",
+    };
+  return {
+    text: "The check stopped. What it read is saved — press Check email to carry on.",
+    tone: "error",
+  };
 }
 
 /** The name of the mail site a link goes to, for the button that opens it. */

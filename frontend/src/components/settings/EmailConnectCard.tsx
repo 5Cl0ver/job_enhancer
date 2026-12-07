@@ -10,7 +10,7 @@
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Check, Loader2, Mail, RefreshCw } from "lucide-react";
+import { ArrowUpRight, Check, History, Loader2, Mail, MoreHorizontal, RefreshCw } from "lucide-react";
 import { ApiError } from "@/lib/api";
 import {
   useConnectEmail,
@@ -18,14 +18,21 @@ import {
   useDisconnectEmail,
   useEmailAccount,
   useEmailSettings,
-  useFullScan,
+  useScanRun,
+  runIsActive,
+  LOOK_BACK_DAYS,
   type EmailAccount,
-  type FullScan,
 } from "@/hooks/useEmailAccount";
-import { group } from "@/lib/emailUpdates";
+import { group, scanLine } from "@/lib/emailUpdates";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import {
   Card,
   CardContent,
@@ -310,7 +317,7 @@ function ConnectedView({
   account: EmailAccount;
   onReconnect: () => void;
 }) {
-  const scan = useFullScan();
+  const check = useScanRun();
   const disconnect = useDisconnectEmail();
   const lastScan = account.last_scan_at
     ? new Date(account.last_scan_at).toLocaleString()
@@ -332,10 +339,10 @@ function ConnectedView({
               </Badge>
             )}
           </div>
-          <p className="text-xs text-muted-foreground">Last scan: {lastScan}</p>
+          <p className="text-xs text-muted-foreground">Last checked: {lastScan}</p>
         </div>
         <div className="flex shrink-0 gap-2">
-          <ScanButton scan={scan} size="sm" />
+          <CheckEmailButton check={check} size="sm" />
         </div>
       </div>
 
@@ -350,7 +357,7 @@ function ConnectedView({
         </Alert>
       )}
 
-      <ScanStatus scan={scan} />
+      <ScanStatus check={check} provider={account.provider} />
 
       <AutoMoveSwitch account={account} />
 
@@ -371,70 +378,85 @@ function ConnectedView({
   );
 }
 
-function ScanButton({ scan, size }: { scan: FullScan & { run: () => void }; size?: "sm" }) {
+type Check = ReturnType<typeof useScanRun>;
+
+/** ONE button for the inbox (spec 058): "Check email" reads what's new; the
+ * "⋯" menu holds the slower "Look further back". The server runs either by
+ * itself, so leaving the page is fine. */
+function CheckEmailButton({ check, size }: { check: Check; size?: "sm" }) {
+  const busy = runIsActive(check.run) || check.start.isPending;
   return (
-    <Button size={size} onClick={scan.run} disabled={scan.running} className="gap-1.5">
-      {scan.running ? (
-        <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-      ) : (
-        <RefreshCw className="h-4 w-4" aria-hidden />
-      )}
-      {scan.running ? (
-        "Scanning…"
-      ) : (
-        <>
-          Scan<span className="max-sm:hidden"> inbox</span>
-        </>
-      )}
-    </Button>
+    <div className="flex shrink-0 items-center gap-1">
+      <Button
+        size={size}
+        onClick={() => check.start.mutate("scan")}
+        disabled={busy}
+        className="gap-1.5 pointer-coarse:h-11"
+      >
+        {busy ? (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        ) : (
+          <RefreshCw className="h-4 w-4" aria-hidden />
+        )}
+        {busy ? "Checking…" : "Check email"}
+      </Button>
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={busy}
+            aria-label="More ways to check"
+            className="h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
+          >
+            <MoreHorizontal className="h-4 w-4" aria-hidden />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="max-w-72">
+          <DropdownMenuItem
+            className="flex-col items-start gap-0.5 py-2 pointer-coarse:min-h-11"
+            onSelect={() => check.start.mutate("look_back")}
+          >
+            <span className="flex items-center gap-1.5 font-medium">
+              <History className="h-4 w-4 shrink-0" aria-hidden />
+              Look further back ({LOOK_BACK_DAYS} days)
+            </span>
+            <span className="text-xs text-muted-foreground">
+              Slower. Finds emails an older version missed. Never moves a card.
+            </span>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
   );
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-/** What the scan is doing now, or what it found — in plain words. */
-function ScanStatus({ scan }: { scan: FullScan }) {
-  if (scan.running && scan.retrying)
-    return (
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
-        The connection dropped. Trying again in a moment… ({plural(scan.read, "email")} read
-        so far are saved.)
-      </p>
-    );
-  if (scan.running)
-    return (
-      <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
-        Reading your inbox… {plural(scan.read, "email")} read
-        {scan.found ? `, ${plural(scan.found, "update")} found` : ""} so far. A big inbox
-        takes a few minutes; you can keep using the page.
-      </p>
-    );
-  if (scan.error)
+/** What the check is doing now, or how it ended — one plain line. */
+function ScanStatus({ check, provider }: { check: Check; provider: string }) {
+  if (check.start.isError) {
+    const e = check.start.error;
     return (
       <p className="text-xs text-destructive" aria-live="polite">
-        {scan.error}
+        {e instanceof ApiError ? e.message : "Couldn't start the check. Try again."}
       </p>
     );
-  if (!scan.passes) return null;
+  }
+  const line = scanLine(check.run, provider);
+  if (!line) return null;
+  const color =
+    line.tone === "error" || line.tone === "wait"
+      ? "text-destructive"
+      : "text-muted-foreground";
   return (
-    <div className="rounded-md border bg-muted/30 p-2.5 text-xs" aria-live="polite">
-      <span className="font-medium">
-        {/* Older updates placed on a job can move a card with nothing new found. */}
-        {scan.found === 0
-          ? scan.moved
-            ? `No new updates, but moved ${plural(scan.moved, "card")} for you.`
-            : "No new updates."
-          : `Found ${plural(scan.found, "new update")}` +
-            (scan.moved ? `, and moved ${plural(scan.moved, "card")} for you.` : ".")}
-      </span>{" "}
-      <span className="text-muted-foreground">
-        {scan.done
-          ? `Read ${plural(scan.read, "email")} from the last ${scan.windowDays} days — your inbox is up to date.`
-          : `Read ${plural(scan.read, "email")} so far. There's more — tap Scan inbox again to keep going.`}
+    <p className={`flex items-center gap-1.5 text-xs ${color}`} aria-live="polite">
+      {(line.tone === "busy" || line.tone === "paused") && (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+      )}
+      <span>
+        {line.text}
+        {line.tone === "busy" && " · you can leave this page"}
       </span>
-    </div>
+    </p>
   );
 }
 
@@ -443,7 +465,7 @@ function ScanStatus({ scan }: { scan: FullScan }) {
  * the full connect card. */
 export function InboxBar() {
   const { data: account, isLoading } = useEmailAccount();
-  const scan = useFullScan();
+  const check = useScanRun();
   if (isLoading) return null;
   if (!account)
     return (
@@ -469,7 +491,7 @@ export function InboxBar() {
             </Link>
           </p>
         </div>
-        <ScanButton scan={scan} />
+        <CheckEmailButton check={check} />
       </div>
       {account.status === "error" && (
         <p className="text-xs text-destructive">
@@ -479,7 +501,7 @@ export function InboxBar() {
           </Link>
         </p>
       )}
-      <ScanStatus scan={scan} />
+      <ScanStatus check={check} provider={account.provider} />
       <AutoMoveSwitch account={account} />
     </section>
   );

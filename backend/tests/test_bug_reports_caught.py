@@ -20,6 +20,7 @@ from app.models.email_account import EmailAccount
 from app.services import admin_service
 from app.services import bug_reports as svc
 from app.services.admin_service import ServiceStatus
+from tests.api.test_email import scan_now
 
 JPEG = b"\xff\xd8\xff\xe0" + b"\x00" * 200
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 200
@@ -720,9 +721,17 @@ async def test_a_mailbox_check_that_keeps_failing_is_kept_without_the_address(
         raise email_imap.ImapAuthError("LOGIN failed for jordan.vale@yahoo.com")
 
     monkeypatch.setattr(email_sync, "sync_mailbox", bad_login)
-    assert (await client.post("/v1/email/scan")).status_code == 400
-    assert (await client.post("/v1/email/scan")).status_code == 400
+    for _ in range(2):
+        assert (await scan_now(client))["stop_reason"] == "login_failed"
     assert await _caught(db_session) == []
+
+    async def check_again():
+        # The run stopped with a wait (backoff); the user presses again after.
+        acct = await db_session.scalar(select(EmailAccount))
+        await db_session.refresh(acct)
+        acct.sync_backoff_until = None
+        await db_session.commit()
+        return await scan_now(client)
 
     # A working account that can't reach the server once: not yet.
     acct = await db_session.scalar(select(EmailAccount))
@@ -733,11 +742,11 @@ async def test_a_mailbox_check_that_keeps_failing_is_kept_without_the_address(
         raise OSError("connection reset talking to imap.mail.yahoo.com")
 
     monkeypatch.setattr(email_sync, "sync_mailbox", unreachable)
-    assert (await client.post("/v1/email/scan")).status_code == 502
+    assert (await check_again())["stop_reason"] == "connection_lost"
     assert await _caught(db_session) == []
     # Again: now it's a report, and the next one counts it up.
-    assert (await client.post("/v1/email/scan")).status_code == 502
-    assert (await client.post("/v1/email/scan")).status_code == 502
+    assert (await check_again())["stop_reason"] == "connection_lost"
+    assert (await check_again())["stop_reason"] == "connection_lost"
 
     [report] = await _caught(db_session)
     assert report.place == "yahoo unreachable"

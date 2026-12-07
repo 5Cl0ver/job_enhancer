@@ -4,10 +4,9 @@
  * review the pipeline updates the scan detects (approve / dismiss / undo), and
  * resolve the items it couldn't decide (pick the job, or dismiss).
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api, ApiError } from "@/lib/api";
-import { scanIsDone } from "@/lib/emailUpdates";
+import { api } from "@/lib/api";
 
 export interface ProviderInfo {
   provider: string;
@@ -138,53 +137,6 @@ export interface MatchCandidate {
   saved_job_id?: string | null;
 }
 
-export interface Considered {
-  from_addr: string;
-  subject: string;
-  event_type: DetectedEvent["event_type"];
-  reason:
-    | "no_confident_match"
-    | "filtered_contact"
-    | "reminder"
-    | "already_at_or_past_stage"
-    | "needs_review";
-  matched_company: string | null;
-  matched_title: string | null;
-  matched_job_listing_id: string | null;
-  mail_link: string | null;
-  date: string | null;
-  match_evidence?: MatchEvidence | null;
-  /** needs_review: the saved jobs it could be about. */
-  candidates?: MatchCandidate[];
-}
-
-export interface ScanResult {
-  detected: number;
-  events: DetectedEvent[];
-  /** New questions this scan stored (also listed by /events). */
-  review?: DetectedEvent[];
-  /** Cards this scan moved by itself (sure matches). */
-  moved?: number;
-  /** New low-value items stored hidden, and what was skipped (counts). */
-  hidden?: number;
-  skipped?: Record<string, number>;
-  considered: Considered[];
-  scanned: number;
-  candidates: number;
-  window_days: number;
-  /** Important updates about jobs you haven't saved. */
-  unsaved?: number;
-  /** Emails about a saved job that needed no move: kept on the job (spec 027). */
-  noted?: number;
-  /** Job-looking emails not put on a job (spec 027). */
-  looked_at?: number;
-  /** Per-folder progress: a folder is done when "complete" with nothing left. */
-  folders?: { role: string; status: string; carried_over: number }[];
-  carried_over?: number;
-  /** Why a pass stopped early (rate_limited, connection_lost, …). */
-  interrupted?: string | null;
-}
-
 /** The user's connected inbox, or null when none is connected. */
 export function useEmailAccount() {
   return useQuery<EmailAccount | null>({
@@ -254,165 +206,78 @@ export function useDetectedEvents() {
   });
 }
 
-/** Most passes one click runs; each pass reads about a minute of mail. */
-const MAX_PASSES = 30;
-/** A dropped connection (the server restarting, a flaky network) is tried
- * again this many times, this far apart: about two minutes in all. What a
- * pass read before the drop is saved, so a retry picks up where it stopped. */
-const RETRIES = 6;
-const RETRY_MS = 20_000;
-
-/** Worth trying again: no answer at all, or the server restarting (502–504).
- * A 409 ("a scan is already running") is worth waiting out only right after
- * this pass lost its answer: the server may still be finishing it. On its own
- * it means another scan is running, which is said at once. */
-function retryable(e: unknown, afterDrop: boolean): boolean {
-  if (!(e instanceof ApiError)) return true;
-  if (e.status === 409) return afterDrop;
-  return e.status === 502 || e.status === 503 || e.status === 504;
-}
-
-export interface FullScan {
-  running: boolean;
-  passes: number;
-  read: number;
-  found: number;
-  moved: number;
-  windowDays: number;
-  done: boolean;
-  error: string | null;
-  /** The connection dropped; trying again in a moment. */
-  retrying: boolean;
-}
-
-const IDLE: FullScan = {
-  running: false,
-  passes: 0,
-  read: 0,
-  found: 0,
-  moved: 0,
-  windowDays: 0,
-  done: false,
-  error: null,
-  retrying: false,
-};
-
-/** One click reads the whole inbox: scan passes run back to back until every
- * folder is done, refreshing the page's updates after each pass. */
-/** After a scan or re-check: every list that shows emails (spec 027). */
+/** After a check: every list that shows emails (spec 027). */
 function refreshEmailLists(qc: ReturnType<typeof useQueryClient>) {
   for (const key of ["email-events", "job-emails", "email-new", "email-unseen", "email-looked-at"]) {
     qc.invalidateQueries({ queryKey: [key] });
   }
 }
 
-export function useFullScan() {
-  const qc = useQueryClient();
-  const [state, setState] = useState<FullScan>(IDLE);
-  // Leaving the page stops the loop after the pass in flight.
-  const alive = useRef(true);
-  useEffect(() => {
-    alive.current = true;
-    return () => {
-      alive.current = false;
-    };
-  }, []);
-
-  const run = async () => {
-    let s: FullScan = { ...IDLE, running: true };
-    setState(s);
-    let tries = 0;
-    for (let pass = 1; pass <= MAX_PASSES; pass++) {
-      if (!alive.current) return;
-      let r: ScanResult;
-      try {
-        r = await api.post<ScanResult>("/v1/email/scan", {});
-        tries = 0;
-      } catch (e) {
-        if (retryable(e, tries > 0) && tries < RETRIES) {
-          tries++;
-          s = { ...s, retrying: true };
-          setState(s);
-          await new Promise((done) => setTimeout(done, RETRY_MS));
-          s = { ...s, retrying: false };
-          setState(s);
-          pass--; // the same pass again
-          continue;
-        }
-        const error =
-          e instanceof ApiError && e.status === 429
-            ? "Yahoo asked us to slow down. What's read so far is saved — scan again in a few minutes."
-            : e instanceof ApiError && !retryable(e, tries > 0)
-              ? e.message
-              : "Couldn't reach the app for a few minutes. What's read so far is saved — scan again soon.";
-        s = { ...s, running: false, error };
-        break;
-      }
-      s = {
-        ...s,
-        passes: pass,
-        read: s.read + r.scanned,
-        found:
-          s.found +
-          r.detected +
-          (r.review?.length ?? 0) +
-          (r.unsaved ?? 0) +
-          (r.noted ?? 0),
-        moved: s.moved + (r.moved ?? 0),
-        windowDays: r.window_days,
-        done: scanIsDone(r),
-      };
-      setState(s);
-      refreshEmailLists(qc);
-      if (s.done) break;
-    }
-    qc.invalidateQueries({ queryKey: ["email-account"] });
-    setState({ ...s, running: false });
-  };
-
-  return { ...state, run };
+/** One email check the server runs by itself (spec 058): "Check email", or
+ * "Look further back" (look_back). Leaving the page or a server restart
+ * doesn't stop it; the page only asks how it's going. */
+export interface ScanRun {
+  id: string;
+  kind: "scan" | "look_back";
+  state: "queued" | "running" | "done" | "stopped" | "failed";
+  started_at: string;
+  heartbeat_at: string | null;
+  finished_at: string | null;
+  passes: number;
+  read_count: number;
+  found: number;
+  moved: number;
+  stop_reason:
+    | "restarting"
+    | "rate_limited"
+    | "connection_lost"
+    | "login_failed"
+    | "too_long"
+    | "error"
+    | null;
+  error_text: string | null;
+  window_days: number | null;
+  /** Waiting for the app to come back from a restart; it carries on by itself. */
+  paused: boolean;
+  /** The mail server asked us to wait until then. */
+  wait_until: string | null;
 }
 
-/** The re-check of the last weeks (spec 027): it runs on the server for a
- * few minutes; this asks how it's going every few seconds while it runs. */
-export interface Recheck {
-  state: "idle" | "running" | "done" | "failed";
-  days?: number | null;
-  found?: number | null;
-  waiting?: number | null;
-  noted?: number | null;
-  looked_at?: number | null;
-  read?: number | null;
-}
+export const runIsActive = (run: ScanRun | null | undefined): boolean =>
+  run?.state === "queued" || run?.state === "running";
 
-export function useRecheck() {
+/** How far back "Look further back" reads. */
+export const LOOK_BACK_DAYS = 30;
+
+/** The check going now (or the last one), asked every few seconds while it
+ * runs. Each time it finds or moves something, and when it ends, the email
+ * lists are read again. */
+export function useScanRun() {
   const qc = useQueryClient();
-  const status = useQuery({
-    queryKey: ["email-recheck"],
-    queryFn: () => api.get<Recheck>("/v1/email/recheck"),
-    refetchInterval: (q) => (q.state.data?.state === "running" ? 4000 : false),
+  const query = useQuery<ScanRun | null>({
+    queryKey: ["email-scan-run"],
+    queryFn: () => api.get<ScanRun | null>("/v1/email/scan-runs/latest"),
+    refetchInterval: (q) => (runIsActive(q.state.data) ? 3000 : false),
   });
-  const done = status.data?.state === "done";
+  const run = query.data;
+  const progress = run ? `${run.id}:${run.state}:${run.found}:${run.moved}` : "";
+  const last = useRef(progress);
   useEffect(() => {
-    if (done) refreshEmailLists(qc);
-  }, [done, qc]);
+    if (progress === last.current) return;
+    last.current = progress;
+    refreshEmailLists(qc);
+    if (!runIsActive(run)) qc.invalidateQueries({ queryKey: ["email-account"] });
+  }, [progress, run, qc]);
+
   const start = useMutation({
-    mutationFn: (days: number) =>
-      api.post<Recheck>("/v1/email/recheck", { days }),
-    onSuccess: (r) => qc.setQueryData(["email-recheck"], r),
+    mutationFn: (kind: ScanRun["kind"] = "scan") =>
+      api.post<ScanRun>(
+        "/v1/email/scan",
+        kind === "look_back" ? { kind, days: LOOK_BACK_DAYS } : { kind },
+      ),
+    onSuccess: (r) => qc.setQueryData(["email-scan-run"], r),
   });
-  return { status: status.data, start };
-}
-
-export function useScanInbox() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => api.post<ScanResult>("/v1/email/scan", {}),
-    onSuccess: () => {
-      refreshEmailLists(qc);
-      qc.invalidateQueries({ queryKey: ["email-account"] });
-    },
-  });
+  return { run, start, isLoading: query.isLoading };
 }
 
 /** Say which saved job a needs-review item is about (and its type, if unsure).

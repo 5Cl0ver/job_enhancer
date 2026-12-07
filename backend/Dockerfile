@@ -24,5 +24,7 @@ USER appuser
 
 EXPOSE 8000
 
-# Render injects $PORT; apply migrations, then serve
-CMD ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]
+# Render injects $PORT; apply migrations, then serve. `exec` makes uvicorn
+# the process that gets Render's SIGTERM (sh wouldn't pass it on), so a
+# deploy shuts down gracefully and running email checks are saved (spec 058).
+CMD ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"]

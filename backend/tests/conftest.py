@@ -94,7 +94,24 @@ def _make_client(db_session: AsyncSession, user: User | None):
 
 
 @pytest_asyncio.fixture
-async def client(db_session: AsyncSession, test_user: User):
+async def email_runs(engine, monkeypatch):
+    """Email checks (spec 058) run in sessions of their own: in a test, on the
+    test's database. Waits for (or ends) any still going at the end."""
+    from app.services import email_scan_runs
+
+    maker = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(email_scan_runs, "sessions", lambda: maker)
+    monkeypatch.setattr(email_scan_runs, "RECONNECT_WAIT_S", 0.0)
+    email_scan_runs.begin()
+    yield email_scan_runs
+    for task in list(email_scan_runs._TASKS.values()):
+        task.cancel()
+    await email_scan_runs.wait_all()
+    email_scan_runs.begin()
+
+
+@pytest_asyncio.fixture
+async def client(db_session: AsyncSession, test_user: User, email_runs):
     """HTTP client authenticated as a regular user."""
     async with _make_client(db_session, test_user) as ac:
         yield ac
@@ -159,6 +176,18 @@ def _no_real_database_for_rescore(monkeypatch):
         raise RuntimeError("no real database in tests")
 
     monkeypatch.setattr(rescore, "_sessions", _refuse)
+
+
+@pytest.fixture(autouse=True)
+def _no_real_database_for_email_checks(monkeypatch):
+    """Email checks (spec 058) use sessions of their own: never the real
+    database in a test (the ``email_runs`` fixture gives them the test's)."""
+    from app.services import email_scan_runs
+
+    def _refuse():
+        raise RuntimeError("no real database in tests")
+
+    monkeypatch.setattr(email_scan_runs, "sessions", _refuse)
 
 
 @pytest.fixture(autouse=True)
