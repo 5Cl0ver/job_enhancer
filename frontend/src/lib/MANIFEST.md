@@ -32,6 +32,7 @@ Shared utilities and external-service clients.
 | `bugs.ts` | Bugs & ideas types and plain words (sections, statuses, severities, sources), `statusesFor`, `sectionForPath` (the add form's guess), `browserName`, `stepsFrom`, `stepsCheck` (a step over 300 characters, more than 12), `saveErrorText` (a refused save in words). |
 | `catchErrors.ts` | The app catches its own crashes (spec 032): `installErrorCatcher` (window `error` + `unhandledrejection`, once, from `main.tsx`), `reportCaught` (signed in only, the same words at most once a minute, nothing while sending, never throws), `isNoise` (ResizeObserver, aborted or failed fetches, 401s, server 5xx, other extensions' scripts) |
 | `shrinkImage.ts` | A picture as a JPEG ≤ 1200 px wide, 4000 px tall, 12 million pixels and ~400 KB (canvas; like Job Catcher's `shrink`), or the reason it can't be (`SHRINK_PROBLEM`); `scaleFor` |
+| `emailDays.ts` | Spec 058: Email updates in time order: sort (newest/oldest) by when the email came or was found, day headings for the last week then month headings, row times, type chips, "Clear today", "Email came … · Found by the app …" |
 | `appVersion.ts` | `APP_VERSION`: `__APP_VERSION__` from `vite.config.ts` (Vercel's commit, 7 characters) or `dev` |
 | `emailSections.ts` | A job's emails in sections (spec 027): `sectionOf`, `groupBySection`, `latestLine`, `isNew` (pure, tested) |
 

@@ -239,6 +239,8 @@ export interface EmailUpdates {
   /** More emails past this page: "Show more" asks with next_offset. */
   has_more?: boolean;
   next_offset?: number | null;
+  /** Months with updates in this tab ("2026-11", newest first; first page). */
+  months?: string[];
 }
 
 /** Pages loaded so far, as one list: a group split across pages is one
@@ -265,12 +267,17 @@ export function mergePages(pages: EmailUpdates[]): UpdatesGroup[] {
 /** New or Done email updates, grouped by check or by job, 200 emails a page
  * ("Show more" loads the next). Under "email-events", so every email action
  * refreshes it. */
-export function useEmailUpdates(state: UpdatesState, group: UpdatesGrouping) {
+export function useEmailUpdates(
+  state: UpdatesState,
+  group: UpdatesGrouping,
+  sort: "newest" | "oldest" = "newest",
+  by: "email" | "found" = "email",
+) {
   return useInfiniteQuery({
-    queryKey: ["email-events", "updates", state, group],
+    queryKey: ["email-events", "updates", state, group, sort, by],
     queryFn: ({ pageParam }) =>
       api.get<EmailUpdates>(
-        `/v1/email/updates?state=${state}&group=${group}${pageParam ? `&offset=${pageParam}` : ""}`,
+        `/v1/email/updates?state=${state}&group=${group}&sort=${sort}&by=${by}${pageParam ? `&offset=${pageParam}` : ""}`,
       ),
     initialPageParam: 0,
     getNextPageParam: (last) => (last.has_more ? (last.next_offset ?? undefined) : undefined),

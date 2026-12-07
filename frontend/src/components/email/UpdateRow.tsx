@@ -36,6 +36,7 @@ import {
 import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import {
+  doneStatus,
   emailWhen,
   question,
   reason,
@@ -72,7 +73,22 @@ const LOOKED_AT_WHY: Record<string, string> = {
   no_saved_job: "It isn't about one of your saved jobs.",
 };
 
-export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: boolean }) {
+export function UpdateRow({
+  ev,
+  done = false,
+  when,
+  found,
+  justFound = false,
+}: {
+  ev: DetectedEvent;
+  done?: boolean;
+  /** The time or date on the row ("9:14 AM", "Nov 12"). */
+  when?: string;
+  /** "Email came: … · Found by the app: …" for the opened row. */
+  found?: string;
+  /** Found by the latest check: a small dot. */
+  justFound?: boolean;
+}) {
   const state = rowState(ev);
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState(false);
@@ -300,9 +316,20 @@ export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: bool
           <Icon className="h-4 w-4" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm font-medium">{rowTitle(ev)}</span>
+          <span className="flex items-center gap-1.5">
+            {justFound && (
+              <span
+                className="h-2 w-2 shrink-0 rounded-full bg-primary"
+                role="img"
+                aria-label="Found by the last check"
+                title="Found by the last check"
+              />
+            )}
+            <span className="block truncate text-sm font-medium">{rowTitle(ev)}</span>
+          </span>
           <span className="block truncate text-xs text-muted-foreground">
-            {rowStatus(ev)} · {emailWhen(ev)}
+            {/* Done never says "Waiting…": it says what happened. */}
+            {done ? doneStatus(ev) : rowStatus(ev)} · {when ?? emailWhen(ev)}
           </span>
         </span>
         <ChevronDown
@@ -322,6 +349,7 @@ export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: bool
               </span>
             )}
           </p>
+          {found && <p className="text-xs text-muted-foreground">{found}</p>}
           {state === "other" && ev.skip_reason && (
             <p className="text-xs text-muted-foreground">{LOOKED_AT_WHY[ev.skip_reason]}</p>
           )}

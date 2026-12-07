@@ -173,6 +173,14 @@ async def clear_old_other(db: AsyncSession, user_id: uuid.UUID) -> int:
     return res.rowcount or 0
 
 
+def _when_col(by: str):
+    """The date the page sorts by: when the email came, or when the app found
+    it."""
+    if by == "found":
+        return DetectedEvent.created_at
+    return func.coalesce(DetectedEvent.email_date, DetectedEvent.created_at)
+
+
 async def list_updates(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -180,16 +188,19 @@ async def list_updates(
     group: str,
     offset: int = 0,
     limit: int | None = None,
+    sort: str = "newest",
+    by: str = "email",
 ) -> tuple[list[Group], bool]:
-    """One page of updates (newest email first), grouped; and whether there
-    are more after it."""
+    """One page of updates in date order (newest or oldest first, by when
+    the email came or when the app found it), grouped; and whether there are
+    more after it."""
     limit = limit or PAGE_SIZE
-    sent = func.coalesce(DetectedEvent.email_date, DetectedEvent.created_at)
+    when = _when_col(by)
     rows = list(
         await db.scalars(
             select(DetectedEvent)
             .where(*_state_where(user_id, state, datetime.now(tz=UTC)))
-            .order_by(sent.desc(), DetectedEvent.id)
+            .order_by(when.asc() if sort == "oldest" else when.desc(), DetectedEvent.id)
             .offset(offset)
             .limit(limit + 1)
         )
@@ -290,3 +301,16 @@ async def move_back(
         .execution_options(synchronize_session=False)
     )
     return res.rowcount or 0
+
+
+async def months(
+    db: AsyncSession, user_id: uuid.UUID, state: str, by: str = "email"
+) -> list[str]:
+    """The months ("2026-11", UTC) that have updates in this tab, newest
+    first, for "Jump to month"."""
+    seen: set[str] = set()
+    for when in await db.scalars(
+        select(_when_col(by)).where(*_state_where(user_id, state, datetime.now(tz=UTC)))
+    ):
+        seen.add(f"{when:%Y-%m}")
+    return sorted(seen, reverse=True)

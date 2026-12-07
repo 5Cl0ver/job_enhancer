@@ -1,31 +1,46 @@
 /**
  * Email updates (spec 058 E2) — what your inbox says about your applications,
- * kept tidy.
+ * in time order.
  *
- * Two tabs: New (what you haven't cleared) and Done (cleared or handled in the
- * last 30 days, each with "Move back to New"). New is grouped by the email
- * check that found it ("Scan · Dec 7, 9:14 AM · 6 updates"): the newest check
- * open, the others folded, each with "Clear all"; emails from before checks
- * were kept sit under "Earlier". "By job" regroups them under your jobs.
- * Recruiter messages, unclear emails and job-looking ones not put on a job
- * fold into one "Other emails (n)" line per group and don't count. Clearing
- * never deletes anything and never moves a card. The New count here is the
- * one on the Inbox and My Jobs badges. The inbox itself (Check email, last
- * checked, auto-move) sits on top.
+ * One continuous list, strictly in date order (by when the email came, or
+ * when the app found it), under sticky headings: Today, Yesterday, the days
+ * of the last week ("Fri, Dec 5"), then months ("November 2026"). A small bar
+ * sorts (newest / oldest first), picks the date, filters by type, and jumps to
+ * a month; the choice is remembered. The top line says what the last check
+ * found and filters to those (they carry a dot). Each heading has "Clear
+ * today" / "Clear all". Two tabs: New and Done (30 days); "By job" is the
+ * other view. Recruiter, unclear and looked-at emails sit apart under one
+ * "Other emails (n)" line at the bottom. Clearing never deletes anything and
+ * never moves a card; the New count is the Inbox badge's.
  */
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { CheckCircle2, ChevronDown, Loader2 } from "lucide-react";
 import {
-  useClearUpdates,
   mergePages,
+  useClearUpdates,
   useEmailUpdates,
+  useScanRun,
+  type DetectedEvent,
   type UpdatesGroup,
   type UpdatesGrouping,
   type UpdatesState,
 } from "@/hooks/useEmailAccount";
 import { groupTitle, splitOther, updatesText } from "@/lib/emailUpdates";
+import {
+  TYPE_CHIPS,
+  clearLabel,
+  foundText,
+  monthLabel,
+  rowTime,
+  sections,
+  typeOf,
+  whenOf,
+  type DateBy,
+  type SortOrder,
+  type TypeChip,
+} from "@/lib/emailDays";
 import { Button } from "@/components/ui/button";
 import { InboxBar } from "@/components/settings/EmailConnectCard";
 import { UpdateRow } from "@/components/email/UpdateRow";
@@ -34,14 +49,106 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { cn } from "@/lib/utils";
 
+type Check = UpdatesGroup["scan"];
+
+interface Prefs {
+  sort: SortOrder;
+  by: DateBy;
+  type: TypeChip;
+}
+const PREFS_KEY = "email-updates-view";
+const DEFAULT_PREFS: Prefs = { sort: "newest", by: "email", type: "all" };
+
+function loadPrefs(): Prefs {
+  try {
+    const saved = JSON.parse(localStorage.getItem(PREFS_KEY) ?? "{}") as Partial<Prefs>;
+    return {
+      sort: saved.sort === "oldest" ? "oldest" : "newest",
+      by: saved.by === "found" ? "found" : "email",
+      type: TYPE_CHIPS.some((c) => c.key === saved.type) ? saved.type! : "all",
+    };
+  } catch {
+    return DEFAULT_PREFS;
+  }
+}
+
+function savePrefs(p: Prefs) {
+  try {
+    localStorage.setItem(PREFS_KEY, JSON.stringify(p));
+  } catch {
+    // Private window or storage off: the choice just isn't remembered.
+  }
+}
+
+/** Sticky under the desktop Ask bar; at the very top on a phone. */
+const STICKY = "sticky top-0 z-10 md:top-[3.6rem]";
+
 export default function EmailUpdatesPage() {
   const [state, setState] = useState<UpdatesState>("new");
   const [grouping, setGrouping] = useState<UpdatesGrouping>("scan");
+  const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
+  const [justFoundOnly, setJustFoundOnly] = useState(false);
+  const [jumpTo, setJumpTo] = useState<string | null>(null);
+  const setPrefs = (p: Partial<Prefs>) =>
+    setPrefsState((old) => {
+      const next = { ...old, ...p };
+      savePrefs(next);
+      return next;
+    });
+
   const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
-    useEmailUpdates(state, grouping);
-  const pages = data?.pages ?? [];
-  const groups = mergePages(pages);
+    useEmailUpdates(state, grouping, prefs.sort, prefs.by);
+  const { run } = useScanRun();
+  const pages = useMemo(() => data?.pages ?? [], [data]);
+  const groups = useMemo(() => mergePages(pages), [pages]);
   const newCount = pages[0]?.new_count;
+  const months = pages[0]?.months ?? [];
+  const done = state === "done";
+
+  // Every row once, with the check that found it (for "Found by the app").
+  const { rows, checkOf } = useMemo(() => {
+    const checkOf = new Map<string, Check>();
+    const rows: DetectedEvent[] = [];
+    for (const g of groups)
+      for (const ev of g.events) {
+        rows.push(ev);
+        checkOf.set(ev.id, g.scan);
+      }
+    return { rows, checkOf };
+  }, [groups]);
+
+  const lastRun = run && run.kind === "scan" && run.state === "done" ? run : null;
+  const isJustFound = (ev: DetectedEvent) => !done && !!lastRun && ev.scan_run_id === lastRun.id;
+  const { main, other } = splitOther(rows);
+  const justFound = main.filter(isJustFound);
+  const shown = main.filter(
+    (ev) => (prefs.type === "all" || typeOf(ev) === prefs.type) && (!justFoundOnly || isJustFound(ev)),
+  );
+  const list = sections(shown, prefs.by, prefs.sort);
+
+  // "Jump to month": scroll to the month's first heading, loading more pages
+  // until it's there.
+  useEffect(() => {
+    if (!jumpTo) return;
+    const target = document.querySelector(`[data-month="${jumpTo}"]`);
+    if (target) {
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      setJumpTo(null);
+    } else if (hasNextPage && !isFetchingNextPage) {
+      fetchNextPage();
+    } else if (!hasNextPage) {
+      toast("Nothing from that month with these filters.");
+      setJumpTo(null);
+    }
+  }, [jumpTo, list.length, hasNextPage, isFetchingNextPage, fetchNextPage]);
+
+  const rowProps = (ev: DetectedEvent) => ({
+    ev,
+    done,
+    when: rowTime(whenOf(ev, prefs.by)),
+    found: foundText(ev, checkOf.get(ev.id)),
+    justFound: isJustFound(ev),
+  });
 
   return (
     <div className="container mx-auto max-w-3xl md:px-4 md:py-6">
@@ -54,14 +161,17 @@ export default function EmailUpdatesPage() {
 
       <InboxBar />
 
-      <div className="mb-4 flex items-center justify-between gap-3">
+      <div className="mb-3 flex items-center justify-between gap-3">
         <div role="tablist" aria-label="Email updates" className="flex rounded-lg bg-muted p-1">
           {(["new", "done"] as const).map((s) => (
             <button
               key={s}
               role="tab"
               aria-selected={state === s}
-              onClick={() => setState(s)}
+              onClick={() => {
+                setState(s);
+                setJustFoundOnly(false);
+              }}
               className={cn(
                 "min-h-11 rounded-md px-4 text-sm font-medium transition-colors sm:min-h-9",
                 state === s ? "bg-background shadow-sm" : "text-muted-foreground",
@@ -83,10 +193,99 @@ export default function EmailUpdatesPage() {
         </button>
       </div>
 
+      {!done && lastRun && (
+        <button
+          type="button"
+          aria-pressed={justFoundOnly}
+          onClick={() => setJustFoundOnly((v) => !v)}
+          className={cn(
+            "mb-3 flex min-h-11 w-full items-center gap-2 rounded-lg border px-3 text-left text-sm",
+            justFoundOnly ? "border-primary/40 bg-primary/10" : "bg-card",
+          )}
+        >
+          <span className="h-2 w-2 shrink-0 rounded-full bg-primary" aria-hidden />
+          <span className="min-w-0 flex-1">
+            Last check{" "}
+            {new Date(lastRun.finished_at ?? lastRun.started_at).toLocaleTimeString([], {
+              hour: "numeric",
+              minute: "2-digit",
+            })}{" "}
+            · found {justFound.length} new email{justFound.length === 1 ? "" : "s"}
+          </span>
+          <span className="shrink-0 text-xs font-medium text-primary">
+            {justFoundOnly ? "Show all" : "Show these"}
+          </span>
+        </button>
+      )}
+
+      {grouping === "scan" && (
+        <div className="mb-3 space-y-2" aria-label="Sort and filter">
+          <div className="grid grid-cols-3 gap-2">
+            <label className="text-xs text-muted-foreground">
+              Sort
+              <select
+                className="mt-0.5 h-11 w-full rounded-md border bg-background px-2 text-sm sm:h-9"
+                aria-label="Sort"
+                value={prefs.sort}
+                onChange={(e) => setPrefs({ sort: e.target.value as SortOrder })}
+              >
+                <option value="newest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+              </select>
+            </label>
+            <label className="text-xs text-muted-foreground">
+              Date
+              <select
+                className="mt-0.5 h-11 w-full rounded-md border bg-background px-2 text-sm sm:h-9"
+                aria-label="Date"
+                value={prefs.by}
+                onChange={(e) => setPrefs({ by: e.target.value as DateBy })}
+              >
+                <option value="email">Email came</option>
+                <option value="found">Found by app</option>
+              </select>
+            </label>
+            <label className="text-xs text-muted-foreground">
+              Jump to month
+              <select
+                className="mt-0.5 h-11 w-full rounded-md border bg-background px-2 text-sm sm:h-9"
+                aria-label="Jump to month"
+                value=""
+                onChange={(e) => e.target.value && setJumpTo(e.target.value)}
+              >
+                <option value="">Month…</option>
+                {months.map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+          <div className="flex gap-1.5 overflow-x-auto pb-1" role="group" aria-label="Type">
+            {TYPE_CHIPS.map((c) => (
+              <button
+                key={c.key}
+                aria-pressed={prefs.type === c.key}
+                onClick={() => setPrefs({ type: c.key })}
+                className={cn(
+                  "min-h-11 shrink-0 rounded-full border px-3 text-sm sm:min-h-8",
+                  prefs.type === c.key
+                    ? "border-primary/40 bg-primary/10 font-medium text-primary"
+                    : "text-muted-foreground",
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
       {isLoading && (
         <div className="space-y-3">
           {[0, 1, 2].map((i) => (
-            <Skeleton key={i} className="h-20 w-full" />
+            <Skeleton key={i} className="h-16 w-full" />
           ))}
         </div>
       )}
@@ -96,32 +295,68 @@ export default function EmailUpdatesPage() {
         </ErrorState>
       )}
 
-      {data && groups.length === 0 && (
+      {data && rows.length === 0 && (
         <div className="flex flex-col items-center gap-2 rounded-lg border py-12 text-center">
           <CheckCircle2 className="h-8 w-8 text-emerald-500" aria-hidden />
-          <p className="font-medium">{state === "new" ? "You're all caught up" : "Nothing done yet"}</p>
+          <p className="font-medium">{done ? "Nothing done yet" : "You're all caught up"}</p>
           <p className="px-4 text-sm text-muted-foreground">
-            {state === "new" ? (
+            {done ? (
+              "What you clear or handle stays here for 30 days."
+            ) : (
               <>
                 New updates from your inbox show up here.{" "}
                 <Link to="/me/email" className="text-primary underline">
                   Email settings
                 </Link>
               </>
-            ) : (
-              "What you clear or handle stays here for 30 days."
             )}
           </p>
         </div>
       )}
+      {data && rows.length > 0 && grouping === "scan" && list.length === 0 && (
+        <p className="rounded-lg border py-8 text-center text-sm text-muted-foreground">
+          Nothing here with these filters.
+        </p>
+      )}
 
-      {groups.map((g, i) => (
-        <Group key={`${state}-${grouping}-${g.key}`} g={g} done={state === "done"} startOpen={i === 0} />
-      ))}
+      {grouping === "scan"
+        ? list.map((s) => (
+            <Block
+              key={s.key}
+              title={s.label}
+              month={s.month}
+              ids={s.events.map((e) => e.id)}
+              clear={clearLabel(s, done)}
+              done={done}
+            >
+              {s.events.map((ev) => (
+                <UpdateRow key={ev.id} {...rowProps(ev)} />
+              ))}
+            </Block>
+          ))
+        : groups
+            .filter((g) => splitOther(g.events).main.length > 0)
+            .map((g) => {
+              const evs = splitOther(g.events).main;
+              return (
+                <Block
+                  key={g.key}
+                  title={`${groupTitle(g)} · ${updatesText(evs.length)}`}
+                  ids={evs.map((e) => e.id)}
+                  clear={done ? "Move back" : "Clear all"}
+                  done={done}
+                >
+                  {sections(evs, prefs.by, prefs.sort).flatMap((s) =>
+                    s.events.map((ev) => <UpdateRow key={ev.id} {...rowProps(ev)} />),
+                  )}
+                </Block>
+              );
+            })}
+
       {hasNextPage && (
         <Button
           variant="outline"
-          className="w-full max-sm:h-11"
+          className="mb-4 w-full max-sm:h-11"
           disabled={isFetchingNextPage}
           onClick={() => fetchNextPage()}
         >
@@ -129,23 +364,50 @@ export default function EmailUpdatesPage() {
           Show more
         </Button>
       )}
+
+      {other.length > 0 && (
+        <OtherEmails count={other.length}>
+          {sections(other, prefs.by, prefs.sort).map((s) => (
+            <Block
+              key={s.key}
+              title={s.label}
+              ids={s.events.map((e) => e.id)}
+              clear={clearLabel(s, done)}
+              done={done}
+              plain
+            >
+              {s.events.map((ev) => (
+                <UpdateRow key={ev.id} {...rowProps(ev)} />
+              ))}
+            </Block>
+          ))}
+        </OtherEmails>
+      )}
     </div>
   );
 }
 
-function Group({ g, done, startOpen }: { g: UpdatesGroup; done: boolean; startOpen: boolean }) {
-  const [open, setOpen] = useState(startOpen);
-  const [showOther, setShowOther] = useState(false);
-  const clear = useClearUpdates();
-  const { main, other } = splitOther(g.events);
-  const title = groupTitle(g);
-  const ids = g.events.map((e) => e.id);
-  const count = done ? main.length : g.count;
-
-  const clearAll = () =>
-    clear.mutate(
-      // Exactly the rows on screen: an email found after the page loaded is
-      // never cleared unseen, and Undo puts back exactly these.
+/** A heading (sticky) with its rows and one Clear button for exactly them. */
+function Block({
+  title,
+  month,
+  ids,
+  clear,
+  done,
+  plain,
+  children,
+}: {
+  title: string;
+  month?: string;
+  ids: string[];
+  clear: string;
+  done: boolean;
+  plain?: boolean;
+  children: React.ReactNode;
+}) {
+  const mutation = useClearUpdates();
+  const run = () =>
+    mutation.mutate(
       { pick: { ids }, back: done },
       {
         onSuccess: (r) =>
@@ -153,82 +415,53 @@ function Group({ g, done, startOpen }: { g: UpdatesGroup; done: boolean; startOp
             ? toast(`Moved ${updatesText(r.changed)} back to New.`)
             : toast(`Cleared ${updatesText(r.changed)}. They're under Done.`, {
                 // Undo puts back exactly what this cleared.
-                action: { label: "Undo", onClick: () => clear.mutate({ pick: { ids }, back: true }) },
+                action: { label: "Undo", onClick: () => mutation.mutate({ pick: { ids }, back: true }) },
               }),
       },
     );
-
   return (
-    <section className="mb-4 rounded-xl border bg-muted/20" aria-label={title}>
-      <div className="flex items-center gap-2 px-3 py-2 sm:px-4">
-        <button
-          type="button"
-          onClick={() => setOpen((o) => !o)}
-          aria-expanded={open}
-          className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-left"
-        >
-          <ChevronDown
-            className={cn("h-4 w-4 shrink-0 text-muted-foreground transition-transform", !open && "-rotate-90")}
-            aria-hidden
-          />
-          <span className="min-w-0" data-group-title>
-            <span className="block truncate text-sm font-semibold">{title}</span>
-            <span className="block text-xs text-muted-foreground">
-              {updatesText(count)}
-              {other.length > 0 && ` · ${other.length} other`}
-            </span>
-          </span>
-        </button>
+    <section className="mb-3" aria-label={title} data-month={month}>
+      <div
+        className={cn(
+          "flex min-h-11 items-center justify-between gap-2 bg-background/95 py-1 backdrop-blur",
+          !plain && STICKY,
+        )}
+      >
+        <h2 className="truncate text-sm font-semibold">{title}</h2>
         <Button
           size="sm"
           variant="ghost"
           className="shrink-0 max-sm:h-11 pointer-coarse:h-11"
-          disabled={clear.isPending}
-          onClick={clearAll}
+          disabled={mutation.isPending}
+          onClick={run}
         >
-          {clear.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-          {done ? "Move all back" : "Clear all"}
+          {mutation.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+          {clear}
         </Button>
       </div>
-      {clear.isError && (
-        <p className="px-4 pb-2 text-xs text-destructive">That didn&apos;t work. Try again.</p>
-      )}
-
-      {open && (
-        <div className="space-y-1.5 px-2 pb-3 sm:px-3">
-          <ul className="space-y-1.5">
-            {main.map((ev) => (
-              <UpdateRow key={ev.id} ev={ev} done={done} />
-            ))}
-          </ul>
-          {other.length > 0 && (
-            <div className="rounded-lg border border-dashed">
-              <button
-                type="button"
-                onClick={() => setShowOther((o) => !o)}
-                aria-expanded={showOther}
-                className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-muted-foreground"
-              >
-                <span>
-                  Other emails ({other.length})
-                  <span className="block text-xs">Recruiters, unclear emails, and job alerts. Nothing to do.</span>
-                </span>
-                <ChevronDown
-                  className={cn("h-4 w-4 shrink-0 transition-transform", showOther && "rotate-180")}
-                  aria-hidden
-                />
-              </button>
-              {showOther && (
-                <ul className="space-y-1.5 border-t p-2">
-                  {other.map((ev) => (
-                    <UpdateRow key={ev.id} ev={ev} done={done} />
-                  ))}
-                </ul>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {mutation.isError && <p className="pb-1 text-xs text-destructive">That didn&apos;t work. Try again.</p>}
+      <ul className="space-y-1.5">{children}</ul>
     </section>
+  );
+}
+
+function OtherEmails({ count, children }: { count: number; children: React.ReactNode }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-4 rounded-lg border border-dashed">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        aria-expanded={open}
+        className="flex min-h-11 w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm text-muted-foreground"
+      >
+        <span>
+          Other emails ({count})
+          <span className="block text-xs">Recruiters, unclear emails, and job alerts. Nothing to do.</span>
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && <div className="border-t p-2">{children}</div>}
+    </div>
   );
 }

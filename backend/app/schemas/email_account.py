@@ -261,6 +261,9 @@ class EmailUpdatesOut(BaseModel):
     # More emails past this page ("Show more" asks with next_offset).
     has_more: bool = False
     next_offset: int | None = None
+    # Months with updates in this tab ("2026-11"), newest first (first page
+    # only), for "Jump to month".
+    months: list[str] = []
 
 
 class ClearUpdatesIn(BaseModel):
