@@ -278,6 +278,8 @@ test("the app asks which Job Catcher is here: version, browser and its install i
   expect(typeof reply.browser).toBe("string");
   expect(reply.install_id).toBe(je_install_id);
   expect(reply.install_id).toMatch(/^[\w-]{1,64}$/);
+  // Loaded unpacked, not from the Chrome Web Store (spec 057): the app keeps the zip steps.
+  expect(reply.store).toBe(false);
   await page.close();
 
   // Another address Chrome lets through (the tests allow any 127.0.0.1 port)

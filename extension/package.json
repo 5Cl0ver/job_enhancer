@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
+    "store-zip": "node scripts/store-zip.mjs",
     "dev": "node build.mjs --watch",
     "test": "vitest run",
     "test:watch": "vitest",

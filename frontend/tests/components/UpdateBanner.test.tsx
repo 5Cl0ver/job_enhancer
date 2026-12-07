@@ -71,6 +71,45 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
     expect(await screen.findByTestId("jc-update-banner")).toHaveTextContent("0.42.0 → 0.46.0");
   });
 
+  it("a Chrome Web Store copy in this browser: updates come automatically, no zip (spec 057)", async () => {
+    const sent: string[] = [];
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: (id: string, _msg: unknown, cb: (r: unknown) => void) => {
+          sent.push(id);
+          cb({ version: "0.42.0", browser: "Chrome 142 (Windows)", install_id: "copy-1", store: true });
+        },
+      },
+    };
+    try {
+      setup([]);
+      const banner = await screen.findByTestId("jc-update-banner");
+      expect(banner).toHaveTextContent("Job Catcher 0.45.0 is out. Updates come automatically from the Chrome Web Store");
+      expect(screen.queryByRole("link", { name: /Download/ })).not.toBeInTheDocument();
+      expect(screen.queryByRole("link", { name: "How to update" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Hide for a day/ })).toBeInTheDocument();
+      expect(sent.length).toBeGreaterThan(0);
+    } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
+  it("a zip copy in this browser still gets the zip steps", async () => {
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: (_id: string, _msg: unknown, cb: (r: unknown) => void) =>
+          cb({ version: "0.42.0", browser: "Chrome 142 (Windows)", install_id: "copy-1", store: false }),
+      },
+    };
+    try {
+      setup([]);
+      expect(await screen.findByTestId("jc-update-banner")).toHaveTextContent("is out of date (0.42.0 → 0.45.0)");
+      expect(screen.getByRole("link", { name: "Download 0.45.0" })).toBeInTheDocument();
+    } finally {
+      delete (globalThis as { chrome?: unknown }).chrome;
+    }
+  });
+
   it("not on the Job Catcher page itself", async () => {
     setup([{ version: "0.42.0", browser: "Chrome 142", last_seen_at: now() }], RELEASE, "/me/job-catcher");
     await new Promise((r) => setTimeout(r, 50));
