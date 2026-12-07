@@ -48,7 +48,7 @@ from app.schemas.saved_job import (
 from app.services import workplace as workplace_svc
 from app.services.dedup import job_content_hash, normalize
 from app.services.email_job_names import is_sender_person, role_doubtful
-from app.services.scout_dedupe import posting_link
+from app.services.scout_dedupe import posting_link, sure_posting_key
 from app.services.scout_tracks import get_track
 from app.services.site_names import site_listing_name
 from app.utils.web_address import public_web_url
@@ -822,6 +822,71 @@ async def save_job(
     return await get_saved_job(db, sj.id, user_id)
 
 
+def _fill_listing(listing: JobListing, data: ManualJobCreate) -> None:
+    """A manual listing only this user has, given the details a save sent.
+    Only fields the save provided: a value is never wiped back to empty."""
+    if data.description:
+        listing.description = data.description
+    if data.salary_min:
+        listing.salary_min = data.salary_min
+    if data.salary_max:
+        listing.salary_max = data.salary_max
+    if data.salary_period and (data.salary_min or data.salary_max):
+        listing.salary_period = data.salary_period
+    if data.job_type:
+        listing.job_type = data.job_type
+    if data.workplace:
+        listing.stated_workplace = data.workplace
+    listing.is_remote = _remote_kept(listing, data)
+
+
+async def _saved_for_posting(
+    db: AsyncSession, user_id: uuid.UUID, url: str
+) -> SavedJob | None:
+    """The user's saved job for the posting ``url`` surely names (spec 056):
+    its link, or the link the user gave it, is that same posting (LinkedIn's
+    job id, Indeed's jk, a Greenhouse or Workday posting…). Never a link many
+    jobs share (a careers page): those are told apart by title and company.
+    The first saved when there are several."""
+    key = sure_posting_key(url)
+    if key is None:
+        return None
+    rows = await db.execute(
+        select(SavedJob.id, SavedJob.custom_apply_url, JobListing.apply_url)
+        .join(JobListing, SavedJob.job_listing_id == JobListing.id)
+        .where(SavedJob.user_id == user_id)
+        .order_by(SavedJob.created_at, SavedJob.id)
+    )
+    for saved_id, own_link, link in rows:
+        if key in (sure_posting_key(own_link or ""), sure_posting_key(link or "")):
+            return await get_saved_job(db, saved_id, user_id)
+    return None
+
+
+async def _resave(
+    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob, data: ManualJobCreate
+) -> None:
+    """The same posting saved again (spec 056): its details brought up to
+    date on the one job. The listing itself only when it is a manual one no
+    one else has saved; a name the page gives differently (a company an older
+    save read wrong) is kept on the user's job, never over a name the user
+    gave it."""
+    listing = sj.job_listing
+    if listing.source == "manual" and not await _held_by_others(
+        db, listing.id, user_id
+    ):
+        _fill_listing(listing, data)
+    location = "" if data.location == "Not specified" else data.location
+    for attr, value, shown in (
+        ("custom_title", data.title, listing.title),
+        ("custom_company", data.company, listing.company),
+        ("custom_location", location, listing.location),
+    ):
+        if value and getattr(sj, attr) is None and normalize(value) != normalize(shown):
+            setattr(sj, attr, value)
+    await db.flush()
+
+
 SITE_NOT_COMPANY = (
     "That's the job site's name, not the company. Type the company that's hiring."
 )
@@ -846,9 +911,18 @@ async def save_manual_job(
 
     A job site's listing name ("LinkedIn Jobs") is never kept as the company
     (spec 054): the save is refused with what to do instead.
+
+    The same posting saved again (its address names that one posting for
+    sure, spec 056) is the job the user already has, brought up to date:
+    never a second copy, whatever the page called the company this time.
     """
     if site_listing_name(data.company):
         raise HTTPException(status_code=422, detail=SITE_NOT_COMPANY)
+    again = await _saved_for_posting(db, user_id, data.url)
+    if again is not None:
+        await _resave(db, user_id, again, data)
+        # Read back: the save stamped the job's own times.
+        return await get_saved_job(db, again.id, user_id)
     title_norm = normalize(data.title)
     company_norm = normalize(data.company)
     location_norm = normalize(data.location)
@@ -901,19 +975,7 @@ async def save_manual_job(
             )
         )
         if listing.source == "manual" and not others:
-            if data.description:
-                listing.description = data.description
-            if data.salary_min:
-                listing.salary_min = data.salary_min
-            if data.salary_max:
-                listing.salary_max = data.salary_max
-            if data.salary_period and (data.salary_min or data.salary_max):
-                listing.salary_period = data.salary_period
-            if data.job_type:
-                listing.job_type = data.job_type
-            if data.workplace:
-                listing.stated_workplace = data.workplace
-            listing.is_remote = _remote_kept(listing, data)
+            _fill_listing(listing, data)
         await db.flush()
 
     # Already in the user's tracker? Then the edits above are the whole point of

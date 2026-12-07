@@ -24,6 +24,7 @@ posting names) and ``remote_states`` (the states a remote job is open in).
 
 from __future__ import annotations
 
+import html
 import re
 from dataclasses import dataclass
 
@@ -215,10 +216,26 @@ def drop_repeats(text: str) -> str:
     return re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
 
 
+_ENTITY = re.compile(r"&(?:#\d{1,7}|#x[0-9a-f]{1,6}|[a-z][a-z0-9]{1,30});", re.I)
+
+
+def decode_entities(text: str) -> str:
+    """Characters a site's data left escaped (spec 056: "&#xA0;" between
+    paragraphs, escaped twice in its job data) as themselves, and a no-break
+    space as a space. Word for word when there are none."""
+    if not _ENTITY.search(text) and "\xa0" not in text:
+        return text
+    # Only whole entities, ";" and all: "&region=" or "&not=" in a link stays.
+    for _ in range(2):  # "&amp;#xA0;" is escaped twice
+        text = _ENTITY.sub(lambda m: html.unescape(m.group(0)), text)
+    text = re.sub(r"[ \t]+\n", "\n", text.replace("\xa0", " "))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
 def clean_description(text: str | None) -> str | None:
     if not text:
         return text
-    return drop_repeats(mend_breaks(text))
+    return drop_repeats(mend_breaks(decode_entities(text)))
 
 
 # --------------------------------------------------------------------------- #
