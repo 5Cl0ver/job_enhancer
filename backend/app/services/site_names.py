@@ -15,6 +15,7 @@ saved from the company's own site was a second, unlinked card. Pure:
 from __future__ import annotations
 
 import re
+from urllib.parse import urlsplit
 
 _SITES = (
     r"linked\s?in|indeed|glassdoor|zip\s?recruiter|monster|dice|careerbuilder"
@@ -68,17 +69,30 @@ def _role_at(title: str) -> tuple[str, str] | None:
     return role, company
 
 
-_CAREERS_TAIL = re.compile(r"(?:\s+(?:careers?|jobs|career site))+$", re.IGNORECASE)
+_CAREERS_TAIL = re.compile(r"^(.+?)\s+(?:careers|career site)$", re.IGNORECASE)
 
 
-def without_careers_site(company: str) -> str:
+def _squash(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def without_careers_site(company: str, url: str) -> str:
     """An employer's name without its careers site's (spec 056): "Acme
-    Careers", "Acme Jobs" → "Acme". A job site's listing name stays as it is
-    (the save refuses it), and so does a name that is only those words."""
+    Careers" read on jobs.acme.com is Acme. Only when the name before
+    "Careers" / "Career Site" is the site's own (a part of its web
+    address): "Odd Jobs", "Inside Jobs" or "Pinnacle Career" are real names
+    and stay, on any site. A job site's listing name stays as it is (the save
+    refuses it)."""
     c = _clean(company)
-    if site_listing_name(c):
+    m = _CAREERS_TAIL.match(c)
+    if not m or site_listing_name(c):
         return c
-    return _CAREERS_TAIL.sub("", c).strip() or c
+    try:
+        host = (urlsplit(url or "").hostname or "").lower()
+    except ValueError:
+        return c
+    brand = _squash(m.group(1))
+    return m.group(1).strip() if brand and brand in host.split(".") else c
 
 
 def fix_site_company(title: str, company: str) -> tuple[str, str]:

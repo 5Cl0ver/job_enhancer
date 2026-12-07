@@ -45,8 +45,10 @@ class ManualJobCreate(BaseModel):
         # A job site's name is never the employer (054): "Desk Tech at Acme"
         # saved with "LinkedIn Jobs" as its company is Desk Tech at Acme.
         self.title, self.company = site_names.fix_site_company(self.title, self.company)
-        # Nor is the careers site's name (056): "Acme Careers" is Acme.
-        self.company = site_names.without_careers_site(self.company)
+        # Nor is the careers site's name read off its page (056): "Acme
+        # Careers" on jobs.acme.com is Acme. A name typed in the app is kept.
+        if self.origin == "extension":
+            self.company = site_names.without_careers_site(self.company, self.url)
         # The posting's own place and text, without page-read errors (053):
         # cleaned here too so the job's repeat check reads the clean place.
         self.location = job_facts.clean_location(self.title, self.location)[:255]

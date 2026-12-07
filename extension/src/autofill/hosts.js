@@ -126,7 +126,7 @@ export function postingKey(url) {
   // Google Careers (spec 056): …/jobs/results/<id>-<slug>. Opening another
   // job from the results moves the address before the tab's title follows,
   // so the job saved a moment ago was kept on the next one's page.
-  if (/^(?:google\.[a-z.]+|careers\.google\.com)$/.test(host)) {
+  if (host === "google.com" || host === "careers.google.com") {
     const m = /\/jobs\/results\/(\d{6,})(?=[-/]|$)/.exec(path);
     if (m) return own("google-careers", m[1]);
   }

@@ -555,8 +555,9 @@ function ownLink(companyUrl: string | null | undefined, key: string): boolean {
 }
 
 /** A saved job that looks like this one: same company, same or contained title (whole words). */
-// The posting ids the app also knows for sure (app/services/scout_dedupe.py
-// sure_posting_key): a save of one of these is the saved job brought up to date.
+// The posting ids the app knows the SAME way (app/services/scout_dedupe.py
+// sure_posting_key ports postingKey for exactly these scopes; keep the two in
+// step): a save of one of these is the saved job brought up to date.
 const RESAVE_SCOPES = /^(linkedin|greenhouse|ashby|lever|google-careers|icims:.+|workday:.+)$/;
 
 /**

@@ -53,12 +53,28 @@ describe("C2 LinkedIn signed out: the search page's details pane", () => {
 });
 
 describe("C3 a careers site's name is never the company; entities are characters", () => {
-  it("drops 'Careers' / 'Jobs' / 'Career Site' from a company", () => {
-    expect(noSiteSuffix("Quillon Careers")).toBe("Quillon");
-    expect(noSiteSuffix("Quillon Jobs")).toBe("Quillon");
-    expect(noSiteSuffix("Quillon Career Site")).toBe("Quillon");
-    expect(noSiteSuffix("Careers")).toBe("Careers");
-    expect(noSiteSuffix("Jobsworth Labs")).toBe("Jobsworth Labs");
+  const site = "https://jobs.quillon.example/en/jobs/7001/";
+  it("drops 'Careers' / 'Career Site' only when the name before it is the site's own", () => {
+    expect(noSiteSuffix("Quillon Careers", site)).toBe("Quillon");
+    expect(noSiteSuffix("Quillon Career Site", site)).toBe("Quillon");
+    expect(noSiteSuffix("Quillon Careers", "https://www.linkedin.com/jobs/view/4000000056/")).toBe("Quillon Careers");
+    expect(noSiteSuffix("Careers", site)).toBe("Careers");
+    expect(noSiteSuffix("Jobsworth Labs", site)).toBe("Jobsworth Labs");
+    expect(noSiteSuffix("Quillon Careers")).toBe("Quillon Careers");
+  });
+
+  it("real names stay, on any site (their own too)", () => {
+    for (const [name, url] of [
+      ["Odd Jobs", site],
+      ["Odd Jobs", "https://www.oddjobs.example/jobs/1"],
+      ["Inside Jobs", "https://careers.inside.example/x"],
+      ["Pinnacle Career", "https://pinnacle.example/jobs/2"],
+    ]) expect(noSiteSuffix(name, url)).toBe(name);
+  });
+
+  it("only whole entities: a link's '&region=' or '&not=' stays", () => {
+    const text = "Apply: https://quillon.example/a?x=1&region=qx&para=2&not=3&copy=4 &amp; more";
+    expect(cleanDescription(text)).toBe("Apply: https://quillon.example/a?x=1&region=qx&para=2&not=3&copy=4 & more");
   });
 
   it("the job data's company and text, escaped twice", () => {
@@ -113,5 +129,17 @@ describe("C5 the same posting saved again", () => {
     const page = { url: "https://www.quillon.example/careers" };
     expect(samePosting(page, "https://www.quillon.example/careers")).toBe(false);
     expect(samePosting({ url: "" }, "https://www.linkedin.com/jobs/view/4000000056/")).toBe(false);
+  });
+  it("the same rule as the app's sure_posting_key (backend tests/test_saving_056.py)", () => {
+    const same = (a, b) => samePosting({ url: a }, b);
+    // Greenhouse: board, embed (?token=) and a careers page's ?gh_jid= agree.
+    expect(same("https://job-boards.greenhouse.io/quillon/jobs/5550001", "https://boards.greenhouse.io/embed/job_app?token=5550001")).toBe(true);
+    expect(same("https://job-boards.greenhouse.io/quillon/jobs/5550001", "https://www.quillon.example/careers?gh_jid=5550001")).toBe(true);
+    // Ashby by ?ashby_jid=, Workday by its requisition id whatever the place in the path.
+    expect(same("https://jobs.ashbyhq.com/quillon/0f3e8d4a-1b2c-4d5e-8f90-123456789abc", "https://www.quillon.example/careers?ashby_jid=0f3e8d4a-1b2c-4d5e-8f90-123456789abc")).toBe(true);
+    expect(same("https://quillon.wd5.myworkdayjobs.com/en-US/Ext/job/Fernwick-QX/Desk-Tech_JR-1001", "https://quillon.wd5.myworkdayjobs.com/Ext/job/Dunmore-QX/Desk-Tech_JR-1001/apply/applyManually")).toBe(true);
+    // Sites the app doesn't key for sure: never promised as an update.
+    expect(same("https://www.indeed.com/viewjob?jk=abc123def", "https://www.indeed.com/viewjob?jk=abc123def")).toBe(false);
+    expect(same("https://google.evil.example/about/careers/applications/jobs/results/100000000000000001", "https://google.evil.example/about/careers/applications/jobs/results/100000000000000001")).toBe(false);
   });
 });

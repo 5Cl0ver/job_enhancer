@@ -366,19 +366,30 @@ export function cleanDescription(s) {
 }
 
 /** "careers-acmeglobal" (a hiring site's address) → "acmeglobal". */
-function siteless(company) {
-  return noSiteSuffix(clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, ""));
+function siteless(company, url) {
+  return noSiteSuffix(clean(company).replace(/^(careers?|jobs?)-(?=\w)/i, "").replace(/-careers?$/i, ""), url);
 }
 
 /**
- * A company without its careers site's name (spec 056): "Acme Careers",
- * "Acme Jobs", "Acme Career Site" → "Acme", also when a site's job data
- * names it so. A name that is only those words stays (nothing left).
+ * A company without its careers site's name (spec 056): "Acme Careers" read
+ * on jobs.acme.com is Acme, also when the site's job data names it so. Only
+ * when the name before "Careers" / "Career Site" is the site's own
+ * (a part of its web address): "Odd Jobs", "Inside Jobs" or "Pinnacle
+ * Career" are real names and stay, on any site. MIRRORS the app's
+ * site_names.without_careers_site.
  */
-export function noSiteSuffix(company) {
+export function noSiteSuffix(company, url) {
   const c = clean(company);
-  const bare = c.replace(/(?:\s+(?:careers?|jobs|career site))+$/i, "").trim();
-  return bare ? bare : c;
+  const m = /^(.+?)\s+(?:careers|career site)$/i.exec(c);
+  if (!m) return c;
+  let host = "";
+  try {
+    host = new URL(url).hostname.toLowerCase();
+  } catch {
+    return c;
+  }
+  const brand = m[1].toLowerCase().replace(/[^a-z0-9]/g, "");
+  return brand && host.split(".").includes(brand) ? m[1].trim() : c;
 }
 
 /**
@@ -402,7 +413,7 @@ export function tidyJob(job) {
   out.title = cleanTitle(out.title);
   out.location = cleanLocation(out.location);
   if (isBoardName(out.company)) out.company = "";
-  out.company = siteless(out.company);
+  out.company = siteless(out.company, out.url);
   out.description = cleanDescription(out.description);
   return out;
 }
@@ -425,7 +436,7 @@ export function mergeJob(candidates, url) {
   for (const field of ["company", "title", "location", "job_type", "url"]) {
     for (const c of candidates) {
       let v = clean(c.data?.[field]);
-      if (field === "company") v = TRUSTED.has(c.via) ? noSiteSuffix(v) : isBoardName(v) ? "" : siteless(v);
+      if (field === "company") v = TRUSTED.has(c.via) ? noSiteSuffix(v, url) : isBoardName(v) ? "" : siteless(v, url);
       if (field === "location") v = cleanLocation(v);
       if (field === "title") {
         v = cleanTitle(v);

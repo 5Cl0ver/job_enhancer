@@ -123,42 +123,75 @@ def _url_key(url: str) -> str | None:
     return f"{host}{path}" + (f"?{urlencode(kept)}" if kept else "")
 
 
+_UUID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I
+)
+_LINKEDIN_VIEW = re.compile(r"/jobs/view/(?:[^/]*?-)?(\d{6,})")
 _ICIMS_JOB = re.compile(r"/jobs/(\d+)(?=/|$)")
 _GOOGLE_JOB = re.compile(
     r"^(?:/about/careers/applications)?/jobs/results/(\d{6,})(?=[-/]|$)"
 )
 
 
+def _is(host: str, site: str) -> bool:
+    return host == site or host.endswith(f".{site}")
+
+
 def sure_posting_key(url: str) -> str | None:
-    """``url_key`` only when the address surely names ONE posting by its own
-    id (spec 056): a board's job (LinkedIn, Indeed, ZipRecruiter), a
-    Greenhouse, Lever, Ashby, Workday, iCIMS or Google Careers posting, its
-    application steps too. None for any other link, which many jobs can share
-    (a careers page, a search)."""
-    key = url_key(url)
-    if key is None:
+    """The posting an address names by its own id (spec 056), or None. The
+    SAME sites and rules as Job Catcher's panel (extension
+    src/autofill/hosts.js postingKey, scopes in panel context.ts
+    RESAVE_SCOPES): LinkedIn, Greenhouse (its board, embed and ?gh_jid=),
+    Ashby, Lever, Workday (the requisition id), iCIMS and Google Careers, an
+    application's steps too. None for any other link, which many jobs can
+    share (a careers page, a search), so a save there never updates a job by
+    its link alone."""
+    try:
+        parts = urlsplit((url or "").strip())
+    except ValueError:
         return None
-    host = _host(url)
-    path = urlsplit(url.strip()).path.rstrip("/")
-    if key.startswith(
-        (
-            "linkedin.com/jobs/view/",
-            "indeed.com/viewjob?jk=",
-            "ziprecruiter.com/job?jid=",
-            "greenhouse/",
+    if parts.scheme not in ("http", "https") or not parts.hostname:
+        return None
+    host = parts.hostname.lower().removeprefix("www.")
+    path = parts.path
+    query = {k.lower(): v for k, v in parse_qsl(parts.query) if v}
+
+    gh = query.get("gh_jid") or (
+        _is(host, "greenhouse.io")
+        and (
+            (m.group(1) if (m := re.search(r"/jobs/(\d+)", path)) else "")
+            or ("/embed/job_app" in path and query.get("token", ""))
         )
-    ):
-        return key
-    if host.endswith(("myworkdayjobs.com", "myworkdaysite.com")) and "/job/" in key:
-        return key
-    if host in ("jobs.lever.co", "jobs.ashbyhq.com") and len(path.split("/")) >= 3:
-        return key
-    if host.endswith("icims.com") and (m := _ICIMS_JOB.search(path)):
-        return f"{host}/jobs/{m.group(1)}"
-    if (host == "careers.google.com" or host.startswith("google.")) and (
-        m := _GOOGLE_JOB.search(path)
-    ):
-        return f"google-careers/{m.group(1)}"
+    )
+    if gh and gh.isdigit():
+        return f"greenhouse:{gh}"
+    ashby = query.get("ashby_jid") or (
+        _is(host, "ashbyhq.com") and (m := _UUID.search(path)) and m.group(0)
+    )
+    if ashby:
+        return f"ashby:{ashby.lower()}"
+    if _is(host, "lever.co") and (m := _UUID.search(path)):
+        return f"lever:{m.group(0).lower()}"
+    if _is(host, "linkedin.com"):
+        m = _LINKEDIN_VIEW.search(path)
+        jid = m.group(1) if m else query.get("currentjobid", "")
+        return f"linkedin:{jid}" if jid.isdigit() else None
+    if host.endswith((".myworkdayjobs.com", ".myworkdaysite.com")):
+        job_path = re.sub(
+            r"/(apply|application)(/.*)?$", "", path.rstrip("/"), flags=re.I
+        )
+        m = re.search(r"/job/(.+)$", job_path, re.I)
+        last = m.group(1).split("/")[-1] if m else ""
+        req = last.rsplit("_", 1)[1] if "_" in last else ""
+        tenant = ""
+        if host.endswith(".myworkdaysite.com"):
+            t = re.search(r"/recruiting/([^/]+)", path, re.I)
+            tenant = f"/{t.group(1).lower()}" if t else ""
+        return f"workday:{host}{tenant}:{req.lower()}" if req else None
+    if _is(host, "icims.com") and (m := _ICIMS_JOB.search(path)):
+        return f"icims:{host}:{m.group(1)}"
+    if host in ("google.com", "careers.google.com") and (m := _GOOGLE_JOB.search(path)):
+        return f"google-careers:{m.group(1)}"
     return None
 
 

@@ -225,9 +225,9 @@ def decode_entities(text: str) -> str:
     space as a space. Word for word when there are none."""
     if not _ENTITY.search(text) and "\xa0" not in text:
         return text
+    # Only whole entities, ";" and all: "&region=" or "&not=" in a link stays.
     for _ in range(2):  # "&amp;#xA0;" is escaped twice
-        if _ENTITY.search(text):
-            text = html.unescape(text)
+        text = _ENTITY.sub(lambda m: html.unescape(m.group(0)), text)
     text = re.sub(r"[ \t]+\n", "\n", text.replace("\xa0", " "))
     return re.sub(r"\n{3,}", "\n\n", text).strip()
 
