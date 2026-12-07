@@ -54,7 +54,7 @@
 //   box the user changed) and the step is sent again; `go_on` is only said in the panel (Job Catcher never presses Next,
 //   Continue or Submit: the user does); `final_ok` is the Submit lock
 //   lifting (the guard, as for Claude).
-import { CHOICE_CHARS, MAX_CHOICES, onRunHost, shotPlan } from "../autofill/applyPage.js";
+import { CHOICE_CHARS, MAX_CHOICES, PRIVATE, onRunHost, shotPlan } from "../autofill/applyPage.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "../autofill/application.js";
 import { APPLICANT_HOSTS } from "../autofill/hosts.js";
 import { onJobBoard } from "../tabJob.js";
@@ -83,7 +83,6 @@ const FILL_LEAST_MS = 30_000; // …but never less than this from the claim
 const FILLING_MS = 1_000;
 const FILLING_LOOKS = 30;
 const MAX_LIVE = 150;
-const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|card number|credit card|\bcvv\b|\bcvc\b/i;
 // The best of what each frame says happened to the résumé (and the cover letter, spec 037).
 const RESUME_RANK = ["attached", "unverified", "failed", "no_file", "no_box"];
 // Apply for me (spec 045): a fill's other frames get this long to finish

@@ -57,6 +57,7 @@ from app.services import saved_jobs as sj_svc
 from app.services.bots import rescore
 from app.services.match import skills_in_resume
 from app.services.resume_pdf import _render_markdown, render_pdf  # noqa: F401
+from app.services.secret_answers import is_secret_answer
 from app.utils import uploads
 from app.utils.content_disposition import content_disposition, file_headers
 from app.utils.rate_limit import rate_limit_key
@@ -512,6 +513,8 @@ async def autofill_map(
             select(CustomAnswer).where(CustomAnswer.user_id == user.id)
         )
         if "|" not in a.question_key
+        # Never a one-time code, password… (spec 055).
+        and not is_secret_answer(a.question_key, a.question_text)
     ]
     # The active résumé's text — lets the mapper fill work-experience sections
     # (job title / employer / location / dates) from the user's real history.

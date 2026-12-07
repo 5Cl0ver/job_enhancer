@@ -2,11 +2,11 @@
 // Catcher sends after each step's fill settles (POST /v1/apply/runs/{id}/
 // step-report), and what the side panel says about an open app run.
 // PURE: unit-tested in test/apply-for-me-045.spec.js.
-import { CHOICE_CHARS, MAX_CHOICES } from "../autofill/applyPage.js";
+import { CHOICE_CHARS, MAX_CHOICES, PRIVATE } from "../autofill/applyPage.js";
 import { norm } from "../autofill/stepSheet.js";
 
-// The same cleaning as the live view: never passwords or card numbers.
-export const PRIVATE = /password|passcode|\bpin\b|social security|\bssn\b|card number|credit card|\bcvv\b|\bcvc\b/i;
+// The same cleaning as the live view (spec 055, one rule): never codes, passwords or card numbers.
+export { PRIVATE };
 export const MAX_BOXES = 150;
 // The best of what each frame says happened to a file (apply_runs.RESUME_STATES).
 const FILE_RANK = ["attached", "unverified", "failed", "no_file", "no_box"];

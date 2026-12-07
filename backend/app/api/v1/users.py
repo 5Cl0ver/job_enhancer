@@ -1,6 +1,7 @@
 """User account endpoints (US6 — Account Management): profile, export, delete."""
 
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request
@@ -45,10 +46,12 @@ from app.schemas.user import (
 from app.services import allowance, apply_learn
 from app.services.bots import rescore
 from app.services.profile_extract import extract_profile
+from app.services.secret_answers import is_secret_answer, without_secrets
 from app.services.users import soft_delete_user
 from app.utils.rate_limit import rate_limit_key
 
 _limiter = Limiter(key_func=rate_limit_key)
+logger = logging.getLogger(__name__)
 
 router = APIRouter()
 
@@ -177,9 +180,11 @@ async def get_custom_answers(
     db: AsyncSession = Depends(get_db),
 ) -> list[CustomAnswerSchema]:
     """The autofill memory — answers keyed by a normalized question. The
-    extension fetches these to fill custom questions on any form."""
+    extension fetches these to fill custom questions on any form. Never a
+    one-time code, password, PIN, card or SSN (spec 055), even one an older
+    Job Catcher stored."""
     rows = await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
-    return [CustomAnswerSchema.model_validate(r) for r in rows]
+    return [CustomAnswerSchema.model_validate(r) for r in without_secrets(rows)]
 
 
 @router.put("/me/custom-answers", response_model=list[CustomAnswerSchema])
@@ -189,14 +194,24 @@ async def upsert_custom_answers(
     db: AsyncSession = Depends(get_db),
 ) -> list[CustomAnswerSchema]:
     """Save answers the user just taught us — upsert by question_key so
-    re-answering a question updates it instead of duplicating."""
+    re-answering a question updates it instead of duplicating. A one-time
+    code, password, PIN, card or SSN is never stored (spec 055): left out,
+    quietly, so an older Job Catcher's batch still saves the rest."""
+    answers = [
+        a for a in data.answers if not is_secret_answer(a.question_key, a.question_text)
+    ]
+    if len(answers) < len(data.answers):
+        logger.info(
+            "custom answers: refused %d secret answer(s)",
+            len(data.answers) - len(answers),
+        )
     existing = {
         r.question_key: r
         for r in await db.scalars(
             select(CustomAnswer).where(CustomAnswer.user_id == user.id)
         )
     }
-    for item in data.answers:
+    for item in answers:
         row = existing.get(item.question_key)
         if row is None:
             row = CustomAnswer(user_id=user.id, question_key=item.question_key)
@@ -205,10 +220,10 @@ async def upsert_custom_answers(
         row.question_text = item.question_text
         row.answer = item.answer
         row.source = None  # saved by the user: theirs now, not Claude's
-    await apply_learn.unforget(db, user.id, [a.question_key for a in data.answers])
+    await apply_learn.unforget(db, user.id, [a.question_key for a in answers])
     await db.commit()
     rows = await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
-    return [CustomAnswerSchema.model_validate(r) for r in rows]
+    return [CustomAnswerSchema.model_validate(r) for r in without_secrets(rows)]
 
 
 @router.post("/me/custom-answers/used", status_code=204)

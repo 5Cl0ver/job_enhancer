@@ -6,6 +6,7 @@
 
 import { sponsorshipKey } from "./sponsorship.js";
 import { HEARD_ABOUT, questionKind } from "./kinds.js";
+import { secretField } from "./secrets.js";
 
 export { HEARD_ABOUT };
 
@@ -85,6 +86,9 @@ function selfIdList(labels) {
  * under "Voluntary Self-Identification" is self-ID (spec 034 review).
  */
 export function fieldGuard(field) {
+  // A code the site sent, a password, a PIN, a card or an SSN (spec 055):
+  // never filled, offered or learned, whatever else the box says.
+  if (secretField(field)) return "secret";
   const guard = guardReason(field?.question || "", field?.kind, (field?.options || []).map((o) => o?.label || ""));
   if (guard === "sensitive" || guard === "consent") return guard;
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");

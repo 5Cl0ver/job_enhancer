@@ -608,6 +608,8 @@ export function collectFields(root, opts = {}) {
     placeholder: el.getAttribute?.("placeholder") || "",
     accept: el.getAttribute?.("accept") || "",
     maxLength: Number(el.getAttribute?.("maxlength")) || 0,
+    // A short number box under "Enter the code" is a code box (spec 055).
+    inputMode: el.getAttribute?.("inputmode") || "",
     section: sectionHeading(el),
     group: groupTitle(el),
     required: isRequired(el),

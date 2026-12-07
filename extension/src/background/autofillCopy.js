@@ -9,6 +9,8 @@
 // 041): chosen like any other, never kept here.
 // The cover letter chosen for a job (spec 031) is fetched fresh for each fill.
 
+import { withoutSecrets } from "../autofill/classify/secrets.js";
+
 const COPY = "je_autofill";
 const RESUME = "je_resume_bytes";
 // What a tailored résumé staged in Write used to be kept as (before 041): wiped.
@@ -109,7 +111,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
           fetched_at: Date.now(),
           email: b.email || "",
           profile: b.profile || {},
-          answers: b.answers || [],
+          // Never a code or password the app still holds from an older version (spec 055).
+          answers: withoutSecrets(b.answers),
           taught: b.taught || [],
           history: b.history || null,
           // Years of work from the résumé's dated jobs (spec 052); null when unknown.
@@ -250,7 +253,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       signedIn: true,
       waited,
       resumeId: chosen ? resumeId : null,
-      copy: { profile: held.profile, email: held.email, answers: held.answers, taught: held.taught || [], history, years_experience: held.years_experience ?? null },
+      copy: { profile: held.profile, email: held.email, answers: withoutSecrets(held.answers), taught: held.taught || [], history, years_experience: held.years_experience ?? null },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
       coverLetter: letter ? { b64: letter.b64, filename: letter.filename, mime: letter.mime, text: letter.text } : null,
