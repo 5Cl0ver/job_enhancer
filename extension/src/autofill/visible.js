@@ -28,7 +28,9 @@ export function hiddenReason(el) {
     if (!el.checkVisibility({ visibilityProperty: true, contentVisibilityAuto: true })) return "not_rendered";
     // A see-through box to type in (a radio or checkbox drawn over its icon
     // is judged by its label instead, in scan.js).
-    if (typed && !el.checkVisibility({ opacityProperty: true })) return "see_through";
+    // A react-select that holds a choice draws it beside its see-through
+    // search box: an answered question, still on screen (spec 057).
+    if (typed && !el.checkVisibility({ opacityProperty: true }) && !answeredSelect(el)) return "see_through";
   } else if (el.closest?.("[hidden]") && !el.getClientRects?.().length) {
     return "not_rendered";
   }
@@ -53,3 +55,16 @@ export function hiddenReason(el) {
 }
 
 export const isOnScreen = (el) => hiddenReason(el) === "";
+
+/**
+ * A react-select's search box (role=combobox) whose control shows a chosen
+ * value ("select__single-value", a multi-value chip): the library hides the
+ * empty box once something is picked, but the question is right there.
+ */
+export function answeredSelect(el) {
+  if (el?.getAttribute?.("role") !== "combobox") return false;
+  const control = el.closest?.('[class*="select__control"], [class*="-control"]');
+  const chosen = control?.querySelector?.('[class*="single-value"], [class*="singleValue"], [class*="multi-value__label"]');
+  if (!chosen || !String(chosen.textContent || "").trim()) return false;
+  return typeof chosen.checkVisibility !== "function" || chosen.checkVisibility({ opacityProperty: true, visibilityProperty: true });
+}

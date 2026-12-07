@@ -5,6 +5,7 @@
 //
 // A kind is the key a learned answer is kept under ("@how_heard"), the same
 // key the profile's own answer has when it holds one.
+import { cleanQuestion } from "./question.js";
 
 /** "How did you hear about us?", however it's worded (also used by profileKeys). */
 export const HEARD_ABOUT =
@@ -41,7 +42,8 @@ const KINDS = [
  * need a box with choices).
  */
 export function questionKind(question, kind = "") {
-  const q = String(question || "");
+  // No number in front, no "Note: …" after (spec 057).
+  const q = cleanQuestion(question);
   if (!q) return "";
   const choice = ["radio", "select", "combobox", "buttons"].includes(kind);
   for (const k of KINDS) {

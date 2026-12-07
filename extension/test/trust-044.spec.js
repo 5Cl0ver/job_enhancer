@@ -293,10 +293,17 @@ describe("the opposite question is never answered by its kind (review)", () => {
   const standing = ["@background_check", "@drug_test", "@license"].map((k) => ({ question_key: k, answer: "Yes" }));
 
   it("under 18 or 21, failed checks, positive tests, suspended licenses: left to the user", () => {
+    // Under 18 is the profile's 18-or-older the other way round (spec 057): a No.
+    expect(yn("Are you under the age of 18?").values).toEqual(["No"]);
+    expect(yn("Are you younger than 18?").values).toEqual(["No"]);
     for (const q of [
       "Are you under the age of 18?",
-      "Are you under 21 years of age?",
       "Are you younger than 18?",
+    ]) {
+      expect(questionKind(q, "radio")).toBe("");
+    }
+    for (const q of [
+      "Are you under 21 years of age?",
       "Have you ever failed a background check?",
       "Have you ever tested positive on a drug test?",
       "Have you ever refused a drug screen?",

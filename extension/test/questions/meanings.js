@@ -29,6 +29,9 @@ export const PROFILE = {
   requires_sponsorship: false,
   willing_to_relocate: false,
   over_18: true,
+  // A citizen of the profile's country (spec 057); where they live is
+  // their address's country (no answer of their own saved).
+  citizen: true,
   how_heard: "LinkedIn",
   desired_salary: "85000",
 };

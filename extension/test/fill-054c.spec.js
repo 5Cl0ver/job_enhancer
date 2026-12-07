@@ -13,7 +13,7 @@ import { HEARD_NOTE, gate } from "../src/autofill/classify/precedence.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { failureIn, submitOutcome, withoutTimeoutWarnings } from "../src/autofill/applied.js";
 import { errorOnPage } from "../src/autofill/applyPage.js";
-import { phoneTypePick, resolve } from "../src/autofill/resolve.js";
+import { HEARD_CHECK, phoneTypePick, resolve } from "../src/autofill/resolve.js";
 import { legalInPreferredBox, taughtDecision } from "../src/autofill/session.js";
 import { CARRY_MS, carriedJob, memoAfter, memoLasts } from "../panel/src/lib/context.ts";
 
@@ -63,8 +63,10 @@ describe("C6: a phone extension is never a remembered or taught one", () => {
 describe("C8: how did you hear is never a saved answer", () => {
   const heard = field("How Did You Hear About Us?", "combobox");
 
-  it("a saved or profile answer is neither filled nor offered; the job's board is", () => {
-    const d = resolve(heard, copyOf({ answers: [{ question_key: "@how_heard", answer: "Job Board > Social Sites" }] }));
+  it("a saved answer is neither filled nor offered; the profile's own is 'check this' (spec 057); the job's board first", () => {
+    const answers = [{ question_key: "@how_heard", answer: "Job Board > Social Sites" }];
+    expect(resolve(heard, copyOf({ answers }))).toMatchObject({ values: ["LinkedIn"], source: "profile", check: HEARD_CHECK });
+    const d = resolve(heard, copyOf({ answers, values: values({ ...PROFILE, how_heard: "" }) }));
     expect(d).toMatchObject({ skip: "unknown", note: HEARD_NOTE });
     expect(d.offer).toBeUndefined();
     expect(resolve(heard, copyOf({ foundOn: "Indeed" })).values).toEqual(["Indeed"]);
@@ -253,9 +255,10 @@ describe("C11: after a sign-in on the same site, the tab keeps the job it knew",
 });
 
 describe("C8 (review): how-heard is filled only with where the job was found", () => {
-  it("a profile-sourced value that isn't the job's board is stopped too", () => {
+  it("a profile-sourced value that isn't resolve's own how-heard answer is stopped too", () => {
     const heard = field("How did you hear about us?", "select", { options: opts("LinkedIn", "Indeed") });
     expect(gate(heard, copyOf(), { values: ["LinkedIn"], source: "profile", key: "how_heard" })).toMatchObject({ skip: "unknown", key: "how_heard" });
-    expect(gate(heard, copyOf({ foundOn: "Indeed" }), { values: ["Indeed"], source: "profile", key: "how_heard" })).toMatchObject({ values: ["Indeed"] });
+    expect(gate(heard, copyOf({ foundOn: "Indeed" }), { values: ["Indeed"], source: "profile", key: "how_heard", heard: true })).toMatchObject({ values: ["Indeed"] });
+    expect(gate(heard, copyOf(), { values: ["Indeed"], source: "learned", key: "how_heard", heard: true })).toMatchObject({ skip: "unknown" });
   });
 });

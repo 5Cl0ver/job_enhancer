@@ -221,10 +221,11 @@ export function gate(field, copy, d) {
   // A phone extension (spec 054): only the profile's own, and the profile
   // keeps none, so a remembered or taught one ("1234") never goes in.
   if (isPhoneExtension(field) && d.source !== "profile") return { skip: "unknown", quiet: !field.hints?.required };
-  // "How did you hear about us?" (spec 054): only where this job was found
-  // (resolve.js's foundOn, a fact about this job), whatever the source says.
-  // A saved, taught or profile answer is another job's: never filled or offered.
-  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && !(copy.foundOn && d.values?.[0] === copy.foundOn)) {
+  // "How did you hear about us?" (spec 054, 057): only resolve.js's answer —
+  // where this job was found (a fact about this job), else the profile's own
+  // answer as "check this". A saved or taught answer is another job's: never
+  // filled or offered.
+  if ((d.key === "how_heard" || HEARD_ABOUT.test(String(field.question || ""))) && !(d.heard && d.source === "profile")) {
     return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
   }
   // Money.

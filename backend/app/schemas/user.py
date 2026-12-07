@@ -167,6 +167,9 @@ class ApplicationProfileSchema(BaseModel):
     authorized_to_work: bool | None = None
     requires_sponsorship: bool | None = None
     willing_to_relocate: bool | None = None
+    # Spec 057: a citizen of the profile's country; living in it.
+    citizen: bool | None = None
+    based_in_country: bool | None = None
     desired_salary: int | None = Field(None, ge=0)
     notice_period: str | None = Field(None, max_length=100)
     languages: list[LanguageEntry] | None = Field(None, max_length=10)

@@ -253,11 +253,31 @@ export function nearbyText(el, maxDepth = 4, withDepth = false) {
   return out("", maxDepth);
 }
 
+/**
+ * The legend of a fieldset around the list's own (legend-less) fieldset
+ * (spec 057: Workday's "If hired, do you intend to (select all that apply):"
+ * sits on the outer fieldset, its CheckboxGroup fieldset inside has none) —
+ * only while that fieldset holds no box but these choices. "" when none.
+ * @param {Element[]} members
+ */
+function outerLegend(members) {
+  const mine = new Set(members);
+  for (let fs = members[0]?.closest?.("fieldset"); fs; fs = fs.parentElement?.closest?.("fieldset")) {
+    const others = [...fs.querySelectorAll("input:not([type=hidden]), select, textarea, [role=combobox]")].some((el) => !mine.has(el));
+    if (others) return "";
+    const legend = [...fs.children].find((c) => c.tagName === "LEGEND");
+    if (legend && textOf(legend)) return textOf(legend);
+  }
+  return "";
+}
+
 /** The question for a group of choices (radios, checkboxes, buttons). */
 function groupQuestion(members, optionLabels) {
   const first = members[0];
   const legend = first.closest?.("fieldset")?.querySelector?.("legend");
   if (legend && textOf(legend)) return textOf(legend);
+  const outer = outerLegend(members);
+  if (outer) return outer;
   const group = first.closest?.("[role=radiogroup], [role=group]");
   if (group) {
     const root = group.getRootNode?.() || group.ownerDocument;
@@ -334,7 +354,9 @@ function choiceBox(el) {
     // Workday: "<label>Question</label>" (not any checkbox's own label) as the box's first text.
     [...box.querySelectorAll("label, [data-automation-id*=label], [data-automation-id*=Label]")].some(
       (l) => !l.querySelector('input[type="checkbox"]') && !(l.htmlFor && box.querySelector(`#${esc(l.htmlFor)}[type="checkbox"]`)) && textOf(l),
-    );
+    ) ||
+    // Its question on the fieldset around it ("…(select all that apply):", spec 057).
+    !!outerLegend(boxes);
   return named ? box : null;
 }
 

@@ -144,7 +144,7 @@
       "Do you hold an active U.S. government Public Trust or security clearance? | select (3) | would leave: unknown",
       "Have you worked in regulated or air-gapped environments (FedRAMP, SOC 2, ISO 27… | select (3) | would leave: unknown",
       "Do you have machine learning or AI experience in production? | select (3) | would leave: unknown",
-      "What is your current U.S. work authorization status? | select (8) | would leave: unknown (authorized_to_work)"
+      "What is your current U.S. work authorization status? | select (8) | would leave: unknown (work_auth_status)"
     ]
   },
   "lever-a-1": {
@@ -169,7 +169,7 @@
       "What has been your favorite project or proudest accomplishment? Why? | textarea | left for you (unknown)",
       "Why do you want to work at Copperfield? | textarea | left for you (essay)",
       "As part of our interview process, we may use AI notetakers to transcribe conver… | radio (2) | left for you (consent)",
-      "Are you a Singapore citizen? | radio (2) | left for you (unknown)",
+      "Are you a Singapore citizen? | radio (2) | left for you (no_data)",
       "Are you a Singapore permanent resident? | radio (2) | left for you (unknown)",
       "Additional information | textarea | left for you (essay)"
     ]
