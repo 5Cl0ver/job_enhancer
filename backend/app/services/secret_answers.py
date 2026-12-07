@@ -26,13 +26,18 @@ import re
 from collections.abc import Iterable
 from typing import Protocol, TypeVar
 
-# A code the site sends (email, text, an authenticator app).
+# A code the site sends (email, text, an authenticator app). "Access code" and
+# "Confirmation code" only when it was sent by email, text or phone; "Enter
+# the code of conduct" is never one.
+_SENT = r"\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b"
 _CODE = (
     r"one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|"
-    r"\b(verification|verify|confirmation|security|authenti(cation|cator)|access|"
+    r"\b(verification|verify|security|authenti(cation|cator)|"
     r"log[\s-]?in|sign[\s-]?in|2fa|mfa|two[\s-]?factor|6[\s-]?digit)[\s-]+code\b|"
+    rf"\b(access|confirmation)[\s-]+code\b(?=.*{_SENT})|"
+    rf"{_SENT}.*\b(access|confirmation)[\s-]+code\b|"
     r"\bcode (we|that was|was)? ?sent\b|\bsent (you )?a code\b|"
-    r"\benter (the |your )?code\b"
+    r"\benter (the |your )?code\b(?! of\b)"
 )
 # A password.
 _PASSWORD = r"\bpass[\s-]?word\b|\bpasswd\b|\bpwd\b"
@@ -44,12 +49,44 @@ _PRIVATE = (
     r"social security|\bssn\b|social insurance|\bsin\b"
 )
 
-SECRET = re.compile(f"{_CODE}|{_PASSWORD}|{_PRIVATE}", re.I)
+_CODE_RE = re.compile(_CODE, re.I)
+_PASSWORD_RE = re.compile(_PASSWORD, re.I)
+_PRIVATE_RE = re.compile(_PRIVATE, re.I)
+
+# A screening question ("Do you have experience with password resets?", "How
+# many years in security code review?") is about the person, never a secret
+# to type: only a short, label-like line asks for one.
+_ASKING = re.compile(
+    r"^\W*(do|does|did|have|has|are|is|can|could|will|would|how many|how much|"
+    r"how long|describe|what|which|experience)\b",
+    re.I,
+)
+_LABEL_WORDS = 7
+
+
+def label_like(text: str | None) -> bool:
+    """A short label ("Enter the Verification Code"), not a question about you."""
+    t = str(text or "").strip()
+    return bool(t) and not _ASKING.search(t) and len(t.split()) <= _LABEL_WORDS
+
+
+def secret_kind(text: str | None) -> str:
+    """ "code", "password", "private", or "" — only a short label can ask for one."""
+    t = str(text or "")
+    if not label_like(t):
+        return ""
+    if _PRIVATE_RE.search(t):  # a card's code is the card's, not one the site sent
+        return "private"
+    if _CODE_RE.search(t):
+        return "code"
+    if _PASSWORD_RE.search(t):
+        return "password"
+    return ""
 
 
 def is_secret_question(text: str | None) -> bool:
     """Do these words ask for a code, a password, a PIN, a card or an SSN?"""
-    return bool(text) and SECRET.search(str(text)) is not None
+    return secret_kind(text) != ""
 
 
 def _question_of(key: str | None) -> str:

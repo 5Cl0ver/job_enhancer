@@ -1,7 +1,7 @@
 // Apply with Claude (spec 022), the page side's pure helpers: which button is
 // an application's final Submit (blocked until the user's OK), where to stop
 // to photograph a long page, and every question on the page with its answer.
-import { SECRET, secretField } from "./classify/secrets.js";
+import { secretField, secretText } from "./classify/secrets.js";
 
 // A final send, in the words sites use. Never a step button ("Next",
 // "Continue", "Save and continue", "Review") and never a sub-form's own
@@ -64,9 +64,9 @@ export function shotPlan(height, view, max = 8) {
 
 // Never shown to the app or Claude: the one rule for codes, passwords, PINs,
 // cards and SSNs (spec 055, classify/secrets.js).
-export const PRIVATE = SECRET;
+export { secretText };
 /** A box whose answer is never read out: a secret by its words or its HTML. */
-export const privateBox = (f, q = f?.question) => SECRET.test(q || "") || !!secretField(f);
+export const privateBox = (f, q = f?.question) => secretText(q) || !!secretField(f);
 
 // A dropdown's prompt, never one of its choices (spec 033).
 const PLACEHOLDER = /^(?:[-—–_.\s]+|select(?: one| an? option| one or more)?|choose(?: one| an? option)?|please (?:select|choose)(?: one| an? option)?|none selected|no selection)\W*$/i;

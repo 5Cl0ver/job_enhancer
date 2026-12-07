@@ -40,9 +40,10 @@ export const CONSENT =
 export const ESSAY =
   /cover[\s_-]*letter|why (do you|are you|would you|this|our|we)|why .*(interest|join|work)|tell us (about|why)|describe (a|your|how)|what (makes|interests|excites|motivates)|anything else|additional (info|information|comments)|in your own words/i;
 
-/** Page furniture that isn't an application question. */
+/** Page furniture that isn't an application question. (A password box is a
+ * secret, classify/secrets.js; "experience with password resets?" is a question.) */
 export const NOISE =
-  /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|password|promo(tion)? code|coupon/i;
+  /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|promo(tion)? code|coupon/i;
 
 // An agreement in so many words (any kind of box, or a choice's own label).
 // ("Experience with electronic signature tools?" is not one.)

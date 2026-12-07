@@ -2,11 +2,10 @@
 // Catcher sends after each step's fill settles (POST /v1/apply/runs/{id}/
 // step-report), and what the side panel says about an open app run.
 // PURE: unit-tested in test/apply-for-me-045.spec.js.
-import { CHOICE_CHARS, MAX_CHOICES, PRIVATE } from "../autofill/applyPage.js";
+import { CHOICE_CHARS, MAX_CHOICES, secretText } from "../autofill/applyPage.js";
 import { norm } from "../autofill/stepSheet.js";
 
 // The same cleaning as the live view (spec 055, one rule): never codes, passwords or card numbers.
-export { PRIVATE };
 export const MAX_BOXES = 150;
 // The best of what each frame says happened to a file (apply_runs.RESUME_STATES).
 const FILE_RANK = ["attached", "unverified", "failed", "no_file", "no_box"];
@@ -21,7 +20,7 @@ export function bestFileState(states) {
 
 /** One box, cleaned for the app. */
 function cleanBox(b) {
-  if (!b?.q || PRIVATE.test(b.q)) return null;
+  if (!b?.q || secretText(b.q)) return null;
   const row = { q: text(b.q, 300).trim(), a: text(b.a, 2000) };
   if (!row.q) return null;
   if (b.by === "job_catcher") row.by = "job_catcher";

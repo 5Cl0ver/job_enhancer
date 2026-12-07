@@ -11,20 +11,34 @@
 // any site; the HTML (autocomplete="one-time-code", a name like "otp", a
 // short number box under a "code" heading) catches the boxes with no words.
 
-/** A code the site sends (email, text, an authenticator app). */
+/** A code the site sends (email, text, an authenticator app). "Access code"
+ * and "Confirmation code" only when it was sent by email, text or phone; "Enter
+ * the code of conduct" is never one. */
 const CODE =
-  /one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|\b(verification|verify|confirmation|security|authenti(cation|cator)|access|log[\s-]?in|sign[\s-]?in|2fa|mfa|two[\s-]?factor|6[\s-]?digit)[\s-]+code\b|\bcode (we|that was|was)? ?sent\b|\bsent (you )?a code\b|\benter (the |your )?code\b/i;
+  /one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|\b(verification|verify|security|authenti(cation|cator)|log[\s-]?in|sign[\s-]?in|2fa|mfa|two[\s-]?factor|6[\s-]?digit)[\s-]+code\b|\b(access|confirmation)[\s-]+code\b(?=.*\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b)|\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b.*\b(access|confirmation)[\s-]+code\b|\bcode (we|that was|was)? ?sent\b|\bsent (you )?a code\b|\benter (the |your )?code\b(?! of\b)/i;
 /** A password (any box that says so). */
 const PASSWORD = /\bpass[\s-]?word\b|\bpasswd\b|\bpwd\b/i;
 /** Other private secrets: a PIN, a security question's answer, a card, an SSN. */
 const PRIVATE =
   /\bpin\b(?![\s-]?code)|\bpin[\s-]?number\b|security (question|answer)|secret (question|answer)|mother'?\s?s maiden|card number|credit card|debit card|\bcvv2?\b|\bcvc\b|card (security|verification) (code|value|number)|social security|\bssn\b|social insurance|\bsin\b/i;
 
-/** Any of them, in some words (a question the app or Claude would see). */
-export const SECRET = new RegExp(`${CODE.source}|${PASSWORD.source}|${PRIVATE.source}`, "i");
+// A screening question ("Do you have experience with password resets?", "How
+// many years in security code review?") is about the person, never a secret
+// to type: only a short, label-like line asks for one.
+const ASKING = /^\W*(do|does|did|have|has|are|is|can|could|will|would|how many|how much|how long|describe|what|which|experience)\b/i;
+const LABEL_WORDS = 7;
+
+/** A short label ("Enter the Verification Code"), not a question about the person. */
+export function labelLike(text) {
+  const t = String(text || "").trim();
+  return !!t && !ASKING.test(t) && t.split(/\s+/).length <= LABEL_WORDS;
+}
+
+/** Do these words (a question the app or Claude would see) ask for a secret? */
+export const secretText = (text) => !!secretKind(text);
 
 /** Words in a name or id ("otpInput", "verification_code", "pin-1"). */
-const NAME_CODE = /\botp\b|one ?time|verif\w* ?code|pass ?code|\b2fa\b|\bmfa\b|auth\w* ?code|security ?code|\bpin\b(?! ?code)|\bpass ?word\b|\bpwd\b|\bssn\b|\bcvv\b|\bcvc\b|card ?number/i;
+const NAME_CODE = /\botp\b|one ?time|verif\w* ?code|pass ?code|\b2fa\b|\bmfa\b|authenti\w* ?code|security ?code|\bpin\b(?! ?code)|\bpass ?word\b|\bpwd\b|\bssn\b|\bcvv\b|\bcvc\b|card ?number/i;
 /** A short code box's own words: "Code", "Enter code", digits, nothing. */
 const CODEISH = /\bcode\b|^\W*\d{4,8}\W*$|^[\W_]*$/i;
 
@@ -33,11 +47,12 @@ const TYPED = new Set(["text", "textarea", "editable", "unknown", ""]);
 
 /**
  * What kind of secret some words ask for: "code", "password", "private", or "".
+ * Only a short label can (labelLike); a screening question never does.
  * @param {string} text  a question, a label, a stored answer's question
  */
 export function secretKind(text) {
   const t = String(text || "");
-  if (!t) return "";
+  if (!labelLike(t)) return "";
   // A card's code is the card's, not one the site sent.
   if (PRIVATE.test(t)) return "private";
   if (CODE.test(t)) return "code";

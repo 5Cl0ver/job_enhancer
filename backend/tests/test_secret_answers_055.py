@@ -3,6 +3,9 @@ stored as remembered answers, and one an older Job Catcher stored is never
 handed out again (the bundle, the answer list, the AI's text) — with no row
 deleted. Invented person and codes only."""
 
+import json
+from pathlib import Path
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -13,6 +16,7 @@ from app.services.apply_learn import _never
 from app.services.secret_answers import (
     is_secret_answer,
     is_secret_question,
+    secret_kind,
     without_secrets,
 )
 
@@ -24,48 +28,29 @@ SHIFT = {
 }
 
 
-class TestTheWords:
-    @pytest.mark.parametrize(
-        "q",
-        [
-            "Verification Code",
-            "Enter the Verification Code",
-            "Verification Code sent to your email address",
-            "One-time passcode",
-            "Enter OTP",
-            "Security code",
-            "Confirmation code",
-            "Enter the code we sent",
-            "Password",
-            "PIN",
-            "Security question",
-            "Mother's maiden name",
-            "Card number",
-            "CVV",
-            "Social Security Number",
-            "SSN",
-            "SIN",
-        ],
-    )
-    def test_secrets(self, q):
-        assert is_secret_question(q)
+# One table of examples, run here and by the extension's tests
+# (extension/test/secrets-055.spec.js), so the two copies of the rule can't drift.
+TABLE = json.loads(
+    (
+        Path(__file__).resolve().parents[2]
+        / "extension"
+        / "test"
+        / "fixtures"
+        / "secret-questions.json"
+    ).read_text(encoding="utf-8")
+)
 
-    @pytest.mark.parametrize(
-        "q",
-        [
-            "Zip/Postal code",
-            "PIN code",
-            "Promo code",
-            "Referral code",
-            "Country code",
-            "Do you have a security clearance?",
-            "Pinterest profile",
-            "How did you hear about us?",
-            "Years of experience with code reviews",
-        ],
-    )
+
+class TestTheWords:
+    @pytest.mark.parametrize("row", TABLE["secret"], ids=lambda r: r["q"])
+    def test_secrets(self, row):
+        assert secret_kind(row["q"]) == row["kind"]
+        assert is_secret_answer(None, row["q"])
+
+    @pytest.mark.parametrize("q", TABLE["not_secret"])
     def test_not_secrets(self, q):
         assert not is_secret_question(q)
+        assert not is_secret_answer(f"careers.example|{q.lower()}", q)
 
     def test_keys_with_a_site_or_essay_prefix(self):
         assert is_secret_answer("careers.example|enter the verification code", "")
@@ -120,6 +105,28 @@ class TestNeverStored:
         assert OLD_CODE not in res.text
         keys = set(await db_session.scalars(select(CustomAnswer.question_key)))
         assert keys == {"which shift do you prefer"}
+
+
+@pytest.mark.asyncio
+class TestScreeningQuestionsKept:
+    """An IT help-desk application's screening questions about the person are
+    kept and handed back like any answer (spec 055 review)."""
+
+    async def test_put_keeps_them_and_get_returns_them(self, client: AsyncClient):
+        rows = [
+            {"question_key": q.lower(), "question_text": q, "answer": "Yes"}
+            for q in TABLE["screening"]
+        ]
+        res = await client.put("/v1/users/me/custom-answers", json={"answers": rows})
+        assert res.status_code == 200
+        got = {a["question_text"] for a in res.json()}
+        assert got == set(TABLE["screening"])
+        listed = await client.get("/v1/users/me/custom-answers")
+        assert {a["question_text"] for a in listed.json()} == set(TABLE["screening"])
+        bundle = (await client.get("/v1/autofill/bundle")).json()
+        assert {a["question_text"] for a in bundle["answers"]} == set(
+            TABLE["screening"]
+        )
 
 
 @pytest.mark.asyncio

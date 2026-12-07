@@ -4,7 +4,10 @@
 // real fill engine and learning path. Invented people and companies only.
 import { describe, expect, it } from "vitest";
 import { Window } from "happy-dom";
-import { SECRET, secretAnswer, secretField, secretKind, withoutSecrets } from "../src/autofill/classify/secrets.js";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { secretAnswer, secretField, secretKind, secretText, withoutSecrets } from "../src/autofill/classify/secrets.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { normalizeQuestion } from "../src/autofill/classify/answers.js";
 import { learnKeyFor, resolve } from "../src/autofill/resolve.js";
@@ -17,49 +20,43 @@ const VALUES = profileValues({ first_name: "Wren", last_name: "Calloway", phone:
 const field = (question, extra = {}) => ({ question, kind: "text", key: normalizeQuestion(question), hints: {}, ...extra });
 const OLD = "399723";
 
-describe("the words", () => {
-  it("codes a site sends, passwords and private numbers are secrets", () => {
-    const cases = {
-      code: [
-        "Verification Code",
-        "Enter the Verification Code",
-        "Verification Code sent to your email address",
-        "One-time passcode",
-        "One time password",
-        "Enter OTP",
-        "Security code",
-        "Confirmation code",
-        "Authentication code",
-        "Enter the code we sent",
-        "6-digit code",
-        "Passcode",
-      ],
-      password: ["Password", "Confirm Password", "Pass word"],
-      private: ["PIN", "Security question", "Security answer", "Mother's maiden name", "Card number", "Credit card", "CVV", "Social Security Number", "SSN", "Social insurance number", "SIN"],
-    };
-    for (const [kind, list] of Object.entries(cases)) for (const q of list) expect(secretKind(q), q).toBe(kind);
+// One table, run here and by the app's tests (backend/tests/test_secret_answers_055.py).
+const TABLE = JSON.parse(readFileSync(join(dirname(fileURLToPath(import.meta.url)), "fixtures", "secret-questions.json"), "utf8"));
+
+describe("the words (the shared table)", () => {
+  it.each(TABLE.secret.map((x) => [x.q, x.kind]))("%s is a secret (%s)", (q, kind) => {
+    expect(secretKind(q)).toBe(kind);
+    expect(secretText(q)).toBe(true);
+    expect(secretAnswer({ question_key: normalizeQuestion(q), question_text: q })).toBe(true);
   });
 
-  it("ordinary questions are not secrets", () => {
-    for (const q of [
-      "Zip/Postal code",
-      "Postal Code",
-      "PIN code", // a postal PIN code
-      "Promo code",
-      "Referral code",
-      "Country code",
-      "Area code",
-      "Do you have a security clearance?",
-      "Job requisition code",
-      "Pinterest profile",
-      "First Name",
-      "Mobile Phone",
-      "How did you hear about us?",
-      "Years of experience with code reviews",
-    ]) {
-      expect(secretKind(q), q).toBe("");
-      expect(SECRET.test(q), q).toBe(false);
-    }
+  it.each(TABLE.not_secret)("%s is not a secret", (q) => {
+    expect(secretKind(q)).toBe("");
+    expect(secretText(q)).toBe(false);
+    expect(secretAnswer({ question_key: normalizeQuestion(q), question_text: q })).toBe(false);
+    expect(secretAnswer({ question_key: `careers.example|${normalizeQuestion(q)}`, question_text: q })).toBe(false);
+  });
+});
+
+describe("screening questions about the person stay fillable and are kept", () => {
+  const SCREENING = TABLE.screening;
+  it.each(SCREENING)("%s: a remembered answer fills it; it's never dropped from storage", (q) => {
+    const kept = [{ question_key: normalizeQuestion(q), question_text: q, answer: "Yes" }];
+    expect(withoutSecrets(kept)).toEqual(kept);
+    expect(secretField(field(q))).toBe("");
+    expect(resolve(field(q), { values: VALUES, answers: kept })).toMatchObject({ values: ["Yes"], source: "learned" });
+    expect(learnKeyFor(field(q), "careers.example")).not.toBeNull();
+    expect(sheetable(field(q))).toBe(true);
+  });
+
+  it("typed on a page, each is learned like any answer", async () => {
+    const w = new Window({ url: "https://careers.example/apply" });
+    const doc = w.document;
+    doc.body.innerHTML = `<form>${SCREENING.map((q, i) => `<label for="s${i}">${q}</label><input id="s${i}">`).join("")}</form>`;
+    const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true });
+    await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    SCREENING.forEach((_, i) => (doc.getElementById(`s${i}`).value = "Yes"));
+    expect(s.typedAnswers().map((a) => a.question_text).sort()).toEqual([...SCREENING].sort());
   });
 });
 

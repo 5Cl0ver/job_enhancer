@@ -54,7 +54,7 @@
 //   box the user changed) and the step is sent again; `go_on` is only said in the panel (Job Catcher never presses Next,
 //   Continue or Submit: the user does); `final_ok` is the Submit lock
 //   lifting (the guard, as for Claude).
-import { CHOICE_CHARS, MAX_CHOICES, PRIVATE, onRunHost, shotPlan } from "../autofill/applyPage.js";
+import { CHOICE_CHARS, MAX_CHOICES, onRunHost, secretText, shotPlan } from "../autofill/applyPage.js";
 import { applicationOf, followApplication, sameApplication, siteOf } from "../autofill/application.js";
 import { APPLICANT_HOSTS } from "../autofill/hosts.js";
 import { onJobBoard } from "../tabJob.js";
@@ -689,7 +689,7 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     if (!tab) return;
     const read = await readLive(tab.id);
     const boxes = read.boxes
-      .filter((b) => b?.q && !PRIVATE.test(b.q))
+      .filter((b) => b?.q && !secretText(b.q))
       .slice(0, MAX_LIVE)
       .map((b) => ({
         q: String(b.q).slice(0, 300),
