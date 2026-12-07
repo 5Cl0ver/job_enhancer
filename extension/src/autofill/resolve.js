@@ -357,6 +357,8 @@ export function resolve(field, copy) {
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
 const TIES_NOTE = "About your ties to this company: only you can answer it.";
+const SELF_ID_NAME_KEYS = new Set(["full_name", "first_name", "last_name"]);
+export const SELF_ID_SIGNATURE_NOTE = "Your name here signs this self-identification form: only you sign it. Type your full name.";
 const SENSITIVE_OFF = "To have it filled, turn it on in the app: Profile & answers › Sensitive answers.";
 const SENSITIVE_NO_MATCH = "None of its choices match your saved answers.";
 
@@ -474,6 +476,9 @@ function decide(field, copy) {
   }
   // A code the site sent, a password…: the user's, with why (spec 055).
   if (guard === "secret") return { skip: "secret", note: SECRET_NOTE[secretField(field)] || SECRET_NOTE.private };
+  // The name box on a self-identification form (Workday's CC-305 "Name"
+  // beside its "Date", spec 056) is the form's signature: the user's, with why.
+  if (guard === "sensitive" && field.kind === "text" && SELF_ID_NAME_KEYS.has(profileKeyFor(field))) return { skip: guard, note: SELF_ID_SIGNATURE_NOTE };
   if (guard) return { skip: guard };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec

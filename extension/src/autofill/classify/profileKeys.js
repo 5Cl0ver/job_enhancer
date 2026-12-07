@@ -172,7 +172,8 @@ const RULES = [
   // "Preferred Contact Method" (Dayforce, spec 040): Email.
   { key: "contact_method", re: /(preferred|best)[\s_-]*(method|way|mode|means)[\s_-]*(of[\s_-]*)?contact|contact[\s_-]*(method|preference)|how (should|would you like|do you prefer) (we|us|to be) (to )?contact/i },
   { key: "phone_type", re: /(phone|device)[\s_-]*(device[\s_-]*)?type|type of phone/i },
-  { key: "phone_country", re: /country[\s_-]*(phone[\s_-]*)?code|phone.*country|dialing code/i },
+  // Workday's "Country/Region Phone Code" (spec 056) too.
+  { key: "phone_country", re: /country([\s_-]*\/[\s_-]*region)?[\s_-]*(phone[\s_-]*)?code|phone.*country|dialing code/i },
   // Someone's work line (Taleo's "Work Phone Number", spec 044): the profile
   // has none, so it stays empty — never the user's own number.
   { key: "work_phone", re: /\b(work|business|office)[\s_-]*(phone|telephone|tel)\b/i },
@@ -207,7 +208,9 @@ const RULES = [
   { key: "start_date_year", re: /(start|available|availability)[\s\S]*\byear\W*$/i },
   { key: "start_date", re: /(earliest|available|desired|possible|preferred)[\s_-]*(start|availab|date)|start[\s_-]*date|date[\s_-]*available|when (can|could|would) you (start|begin)|availability to start/i },
   { key: "notice_period", re: /notice[\s_-]*period|how much notice|^\W*availability\W*$/i },
-  { key: "today_date", re: /today['’]?s?[\s_-]*date|current[\s_-]*date|date[\s_-]*signed|signature[\s_-]*date|^date$/i },
+  // The form's own date only, as the whole label (spec 056): never "Current
+  // Date of Hire", "Date Available" or a birth, start or end date.
+  { key: "today_date", re: /^\W*(today['’]?s?[\s_-]*date|current[\s_-]*date|date[\s_-]*signed|signature[\s_-]*date|date)\W*$/i },
   // One combined "location" field (Greenhouse, Lever, Ashby) beats the
   // granular address keys.
   // "What is your location?", "Where do you live?", "Place of residence" (0.55.1).

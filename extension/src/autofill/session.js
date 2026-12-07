@@ -8,7 +8,8 @@ import { secretField } from "./classify/secrets.js";
 import { matchTaught } from "./fingerprint.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
-import { collectFields, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
+import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
+import { workdayFormDates } from "./sections/workday.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
@@ -34,9 +35,52 @@ function agrees(field, now, value) {
   if (field.kind === "text" || field.kind === "textarea" || field.kind === "editable" || field.kind === "spin") {
     const d = (x) => String(x ?? "").replace(/\D/g, "");
     if (field.kind === "spin") return Number.parseInt(now, 10) === Number.parseInt(value, 10);
-    return loose(now) === loose(value) || (d(now).length >= 7 && d(now) === d(value));
+    return loose(now) === loose(value) || (d(now).length >= 7 && d(now) === d(value)) || samePhone(now, value, homeCode);
   }
   return same(now, value);
+}
+
+/** The profile's own country calling code ("1" for the US), set by each fill from the profile (spec 056). */
+let homeCode = "";
+
+/** The calling code a profile's phone-country answers name ("United States of America (+1)" → "1"), or "". */
+export function dialCode(values) {
+  const list = (Array.isArray(values) ? values : [values]).map((v) => String(v ?? ""));
+  for (const v of list) {
+    const m = /\+\s*(\d{1,3})\b/.exec(v);
+    if (m) return m[1];
+  }
+  return list.some((v) => /^\s*(united states|usa?)\b/i.test(v)) ? "1" : "";
+}
+
+/**
+ * The same phone number with the profile's own country code written out
+ * (spec 056): "+1 503 555-0142" and "1-503-555-0142" are "(503) 555-0142"
+ * for a US profile. Any other code ("+44 503 555 0142") is another number;
+ * so is a short number with a code added. `code`: the profile's calling code.
+ */
+export function samePhone(a, b, code = "") {
+  if (!code) return false;
+  const digits = (s) => {
+    const t = String(s ?? "").trim();
+    const d = t.replace(/\D/g, "");
+    return { d: /^00/.test(t) ? d.slice(2) : d, marked: /^(\+|00)/.test(t) };
+  };
+  const [x, y] = [digits(a), digits(b)];
+  const [long, short] = x.d.length >= y.d.length ? [x, y] : [y, x];
+  if (long.d !== code + short.d) return false;
+  // A US number is ten digits after its 1; elsewhere at least eight.
+  if (code === "1" ? short.d.length !== 10 : short.d.length < 8) return false;
+  return long.marked || code === "1";
+}
+
+// A box an old draft filled where the profile has nothing for it (spec 056).
+const NO_EXTENSION_NOTE = "Your profile has no phone extension. Check it's yours, or clear it.";
+const HEARD_CHECK_NOTE = "From an earlier application? Where you found this job isn't known here: check it.";
+function draftNote(field, d) {
+  if (isPhoneExtension(field)) return NO_EXTENSION_NOTE;
+  if (d.key === "how_heard") return HEARD_CHECK_NOTE;
+  return "";
 }
 // The user's own name and address: a site's re-written copy of them (its
 // résumé reading lower-cased the street, dropped "Unit") is put right (spec 052).
@@ -432,6 +476,15 @@ export function createSession(deps) {
     stepKeys = new Set();
   }
 
+  /** The same box drawn again: a new element with the old one's page id, on show. */
+  function drawnAgain(field, taken) {
+    const old = field.el;
+    if (!old?.id || field.key) return null;
+    const el = doc.getElementById(old.id);
+    if (!el || el === old || el.tagName !== old.tagName || taken.has(el)) return null;
+    return onPage({ el, mark: el }) ? el : null;
+  }
+
   /**
    * The records whose box is on the page now. A box the site re-drew in place
    * (a new element for the same question, same step) is found again by its
@@ -454,9 +507,18 @@ export function createSession(deps) {
       const again = [...fields.values()].find(
         (f) => f.key && f.key === x.field.key && f.kind === x.field.kind && (f.hints?.section || "") === (x.field.hints?.section || "") && !taken.has(f.el) && onPage(f),
       );
-      if (!again) continue;
-      taken.add(again.el);
-      x.field = again;
+      // A box without a question key (a Workday Websites URL a section filler
+      // wrote) drawn again in place keeps its page id (spec 056: LinkedIn was
+      // "Not on the page now" while it sat in Websites).
+      const twin = again ? null : drawnAgain(x.field, taken);
+      if (!again && !twin) continue;
+      if (twin) {
+        taken.add(twin);
+        x.field = { ...x.field, el: twin, mark: twin };
+      } else {
+        taken.add(again.el);
+        x.field = again;
+      }
       out.push(x);
     }
     return out;
@@ -640,7 +702,7 @@ export function createSession(deps) {
    * written over silently — "check this", with the profile's value one press
    * away (useWanted).
    */
-  function differsFrom(field, now, values) {
+  function differsFrom(field, now, values, note) {
     if (filled.has(field.id)) return;
     already.delete(field.id);
     differs.set(field.id, {
@@ -652,6 +714,8 @@ export function createSession(deps) {
         kind: field.kind,
         value: String(now ?? "").slice(0, 200),
         want: String(values[0] ?? "").slice(0, 200),
+        // Nothing in the profile for it (spec 056): why it's listed, no "Use mine".
+        ...(note ? { note } : {}),
         // Where the user lives (0.55.1): "Use my profile's place".
         ...(PLACE_KEYS.has(profileKeyFor(field)) ? { place: true } : {}),
       },
@@ -661,7 +725,7 @@ export function createSession(deps) {
   /** "Use my profile's" on a "check this" box: the profile's value goes in (Undo puts the page's back). */
   async function useWanted(id) {
     const x = differs.get(id);
-    if (!x || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
+    if (!x || !x.values.length || !onPage(x.field) || userEdited(x.field.el)) return { ok: false };
     // A place box that suggests as you type gets its suggestion picked (0.55.1).
     x.field.place = PLACE_KEYS.has(profileKeyFor(x.field));
     const res = await fillOne(x.field, x.values, "profile");
@@ -698,6 +762,8 @@ export function createSession(deps) {
     // An Address Line 2 box here takes the unit; without one it stays on the street line (spec 052).
     const line2Box = list.some((f) => f.kind === "text" && profileKeyFor(f) === "address_line2");
     copy = { ...copy, site, host, line2Box }; // this site's own answers first (spec 018)
+    // A phone shown with the profile's own country code is the profile's number (spec 056).
+    homeCode = dialCode(copy.values?.phone_country);
     // A Create Account page (spec 034): the email (and "confirm email") only.
     // Passwords are never even seen (scan.js leaves them out); the agreement
     // is listed for the user; anything else (a security question) is theirs.
@@ -789,6 +855,14 @@ export function createSession(deps) {
             // "check this" too, with the profile's place one tap away: never
             // written over by a press, 0.55.1 review.)
             else if (!section && d.source === "profile" && d.key && !d.sensitive && field.kind !== "checkbox") differsFrom(field, now, d.values);
+          } else if (!signup && now.trim()) {
+            // An old draft's answer where the profile has none (spec 056): a
+            // phone extension the profile doesn't keep ("1234"), where this
+            // job was found when that isn't known ("LinkedIn Jobs" from
+            // another job): "check this", never "already filled", never
+            // written over.
+            const note = draftNote(field, d);
+            if (note) differsFrom(field, now, [], note);
           }
         }
         return;
@@ -928,6 +1002,7 @@ export function createSession(deps) {
       }
       chose = choseIn(fresh);
     }
+    if (sameStep() && !signup) await formDates();
     if (sameStep()) await putBack();
     if (sameStep()) await readNeedChoices();
     // Confirm Email says what the Email box says now, whoever filled it (the
@@ -950,6 +1025,40 @@ export function createSession(deps) {
           .join("|");
     // A review page's rows count as seen: it was read, not blind.
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length + (review?.rows.length || 0), step };
+  }
+
+  /**
+   * Workday's date boxes outside the résumé sections (spec 056, Self
+   * Identify's "Date"): the date of the form itself ("Date", "Date signed",
+   * "Today's date") gets today's date; any other date (a birth date) is
+   * listed for the user as one question by its own name — never "Month"
+   * alone, never passed over. A date with anything in it already is left.
+   */
+  async function formDates() {
+    for (const dt of workdayFormDates(doc)) {
+      const parts = [
+        ["month", dt.month],
+        ["day", dt.day],
+        ["year", dt.year],
+      ].filter(([, el]) => el);
+      const ids = parts.map(([, el]) => fieldId(el));
+      if (parts.some(([, el]) => String(el.value || "").trim()) || ids.some((id) => filled.has(id) || declined.has(id))) continue;
+      if (parts.some(([, el]) => userEdited(el)) || !onPage({ el: dt.wrapper, mark: dt.wrapper })) continue;
+      const box = (el, question, kind) => ({ id: fieldId(el), el, mark: dt.wrapper, kind, question, hints: dt.required ? { required: true } : {}, options: [] });
+      const whole = box(parts[0][1], dt.label, "text");
+      const formDate = profileKeyFor(whole) === "today_date" && !fieldGuard(whole);
+      for (const id of ids) needYou.delete(id);
+      if (!formDate) {
+        leave(whole, "unknown");
+        continue;
+      }
+      const now = new Date();
+      const value = { month: String(now.getMonth() + 1).padStart(2, "0"), day: String(now.getDate()).padStart(2, "0"), year: String(now.getFullYear()) };
+      for (const [name, el] of parts) {
+        const res = await fillOne(box(el, `${dt.label} · ${name}`, "spin"), [value[name]], "profile");
+        if (!res.ok) leave(whole, res.reason || "rejected");
+      }
+    }
   }
 
   /**
@@ -1614,6 +1723,7 @@ export function createSession(deps) {
   return {
     scan,
     putSection,
+    alreadyFilled,
     leaveField: leave,
     flagRequired,
     isApplication,
