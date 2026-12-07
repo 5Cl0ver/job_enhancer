@@ -61,6 +61,18 @@ describe("the page's own workplace field", () => {
     expect(labeledWorkplace(doc)).toBe("hybrid");
   });
 
+  it("a page with no job heading is never read as a whole (a list's cards carry their own jobs' labels)", () => {
+    expect(labeledWorkplace(page(`<ul><li><span>Work Pattern:</span>Hybrid</li><li><span>Work Pattern:</span>Remote</li></ul>`))).toBe("");
+  });
+
+  it("'Engineer (Remote)' with an On-site pill: the pill is sent (the app lets the page's field win)", () => {
+    const html = readFileSync(join(here, "fixtures", "linkedin-jobview.html"), "utf8");
+    const doc = parse(html.replace('<span class="_pill">Remote</span>', '<span class="_pill">On-site</span>'));
+    const job = extractJob(doc, "https://www.linkedin.com/jobs/view/3900000001/");
+    expect([job.workplace, job.is_remote]).toEqual(["onsite", false]);
+    expect(payloadFrom(draftFrom({ ...job, title: "Engineer (Remote)" }, job.url))).toMatchObject({ workplace: "onsite", is_remote: false });
+  });
+
   it("a label with no workplace after it, or a passing word, is nothing", () => {
     expect(labeledWorkplace(page(`<h1>Analyst</h1><p><b>Work Location:</b> Fernwick, QX</p>`))).toBe("");
     expect(labeledWorkplace(page(`<h1>Analyst</h1><p>Our teams are hybrid and remote friendly.</p>`))).toBe("");

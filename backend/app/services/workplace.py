@@ -55,11 +55,19 @@ _ONSITE = re.compile(r"\bon[-\s]?site\b|\bin[-\s]office\b", re.I)
 # A labeled line: "Schedule Type: …", "Workplace type: …", "Work model: …",
 # and (spec 055) "Work Arrangement - Onsite", "LOCATION: On-Site in …": a
 # colon or a dash after the label.
+# A bare "Location" / "Work location" / "Workplace" label counts only at the
+# start of a line: "Interview location: On-site" is about the interview.
 _LABEL = (
-    r"\b(?:(?:workplace|work|location|employment|remote|schedule|work\s+schedule)"
+    r"(?:\b(?:workplace|work|location|employment|remote|schedule|work\s+schedule)"
     r"\s+(?:type|model|status|arrangement|setting|pattern|mode)"
-    r"|workplace|work\s+location|location)"
+    r"|(?:^|\n)[ \t*•\-]*(?:job\s+|work\s+)?(?:workplace|location))"
     r"\s*(?::|\s[-–—])\s*"
+)
+# The labeled value is the workplace word itself, not the start of a name
+# ("Location: Remote Hills, CA office" is a place).
+_END = (
+    r"(?=\s*(?:$|[\n.,;:()\[\]|/–—-])"
+    r"|\s+(?:in|at|within|from|or|and|with|only|position|role|job|work|\d)\b)"
 )
 # In the office, as a phrase; and "N days a week".
 _AT_WORK = r"(?:in[-\s]office|in\s+the\s+office|on[-\s]?site)"
@@ -73,7 +81,7 @@ _SOFT = r"(?:(?!not\b|never\b)\w+\s+){0,2}"
 # The role is hybrid, in so many words.
 _HYBRID_STRONG = re.compile(
     r"#LI-Hybrid\b"
-    rf"|{_LABEL}hybrid\b"
+    rf"|{_LABEL}hybrid\b{_END}"
     rf"|{_ROLE_IS}(?:a\s+)?hybrid\b"
     r"|\bthis\s+is\s+a\s+hybrid\s+(?:role|position|job)\b"
     r"|\bhybrid\s*\(\s*\d"
@@ -93,7 +101,7 @@ _HYBRID_WEAK = re.compile(
 )
 _ONSITE_TEXT = re.compile(
     r"#LI-Onsite\b"
-    rf"|{_LABEL}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b"
+    rf"|{_LABEL}(?:on[-\s]?site|in[-\s]office|in[-\s]person)\b{_END}"
     # Five days a week in the office: "Ability to be onsite 5 days a week".
     rf"|\b5\s*{_A_WEEK}\s+{_AT_WORK}\b"
     rf"|\b{_AT_WORK}\s+5\s*{_A_WEEK}\b"
@@ -104,7 +112,7 @@ _ONSITE_TEXT = re.compile(
 )
 _REMOTE_TEXT = re.compile(
     r"#LI-Remote\b"
-    rf"|{_LABEL}(?:fully\s+)?remote\b"
+    rf"|{_LABEL}(?:fully\s+)?remote\b{_END}"
     rf"|{_ROLE_IS}{_SOFT}remote\b"
     r"|\bthis\s+is\s+an?\s+(?:fully\s+|100%\s+)?remote\s+(?:role|position|job)\b"
     rf"|{_NOT}\b(?:fully|100%)\s+remote\b",

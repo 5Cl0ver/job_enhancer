@@ -30,11 +30,14 @@ const FOLLOWING = 4; // Node.DOCUMENT_POSITION_FOLLOWING
 
 /** The page's own workplace field: "remote" | "hybrid" | "onsite" | "". */
 export function labeledWorkplace(doc) {
+  // No heading, no job header to read from: never the whole page (a list's
+  // cards each carry the label for their own job).
   const heading = doc.querySelector("h1");
+  if (!heading) return "";
   for (const el of doc.querySelectorAll("dt, th, label, span, strong, b, div, p")) {
     const text = el.textContent || "";
     if (text.length > 40 || !LABEL.test(clean(text))) continue;
-    if (heading && !(heading.compareDocumentPosition(el) & FOLLOWING)) continue;
+    if (!(heading.compareDocumentPosition(el) & FOLLOWING)) continue;
     // Its value: the next cell (<dt>/<th>), else what follows it in its box.
     const next = el.nextElementSibling;
     const value = /^(DT|TH)$/.test(el.tagName) && next ? next.textContent : afterLabel(el);

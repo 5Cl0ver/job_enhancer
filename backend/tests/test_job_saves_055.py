@@ -88,6 +88,22 @@ class TestWhatThePostingSays:
         assert workplace("Analyst", "", "", True, stated="onsite") == "onsite"
         assert workplace("Analyst (Hybrid)", "", "", stated="remote") == "hybrid"
         assert workplace("Analyst", "", "", stated="other") == "unknown"
+        # Decided: "Engineer (Remote)" with an On-site field on the page is
+        # On-site. The site's own field is what the poster set for this job;
+        # only a hybrid title or place beats it (a hybrid job asks you in).
+        assert workplace("Engineer (Remote)", "", "", stated="onsite") == "onsite"
+
+    def test_a_bare_location_label_counts_only_at_the_start_of_a_line(self):
+        # About the interview, not the job: the text's own remote wins.
+        text = "Interview location: On-site at our HQ. This is a remote role."
+        assert workplace("Analyst", "Fernwick", text) == "remote"
+        text = "Job Location: Remote\nInterview location: on-site"
+        assert workplace("Analyst", "Fernwick", text) == "remote"
+        text = "Interview Location - Onsite\nThis is a remote position."
+        assert workplace("Analyst", "Fernwick", text) == "remote"
+        # A place whose name starts with the word is a place.
+        text = "Location: Remote Hills, CA office"
+        assert workplace("Analyst", "", text) == "unknown"
 
 
 @pytest.mark.asyncio
@@ -127,6 +143,31 @@ async def test_saving_again_from_the_page_fills_the_field(client, db_session):
         "/v1/saved-jobs/manual", json={**base, "workplace": "On-site"}
     )
     assert again.json()["job_listing"]["workplace"] == "onsite"
+    # Saved once more without the field and with the page's remote flag: the
+    # kept field still decides, so it's never On-site and Remote at once.
+    third = await client.post("/v1/saved-jobs/manual", json={**base, "is_remote": True})
+    kept = third.json()["job_listing"]
+    assert (kept["workplace"], kept["is_remote"]) == ("onsite", False)
+
+
+@pytest.mark.asyncio
+async def test_a_backfill_keeps_remote_and_the_field_together(client, db_session):
+    base = {
+        "url": "https://careers.quillon.example/jobs/12",
+        "title": "Field Engineer",
+        "company": "Quillon Grid",
+        "location": "Fernwick, QX",
+        "workplace": "onsite",
+        "origin": "extension",
+    }
+    await client.post("/v1/saved-jobs/manual", json=base)
+    r = await client.post(
+        "/v1/saved-jobs/backfill",
+        json={**base, "workplace": None, "is_remote": True, "description": "Long."},
+    )
+    assert r.status_code == 200, r.text
+    listing = await db_session.scalar(select(JobListing))
+    assert (listing.workplace, listing.is_remote) == ("onsite", False)
 
 
 @pytest.mark.asyncio
