@@ -26,32 +26,40 @@ import re
 from collections.abc import Iterable
 from typing import Protocol, TypeVar
 
-# A code the site sends (email, text, an authenticator app). "Access code" and
-# "Confirmation code" only when it was sent by email, text or phone; "Enter
-# the code of conduct" is never one.
-_SENT = r"\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b"
-_CODE = (
+# STRONG signals: a secret whatever the length or first word ("Please enter
+# the 6-digit code sent to your phone…", "What is your mother's maiden name?").
+# ("…security code review", "…2FA code apps": a skill, never a code to type.)
+_NOT_A_CODE = r"(?![\s-]+(reviews?|apps?|tools?|generators?|scanning|analysis)\b)"
+_STRONG_CODE_RE = re.compile(
+    r"\bcode (we|that was|was|you were)? ?(sent|e-?mailed|texted)\b|"
+    r"\bcode\b[^.?!]*\b(sent|e-?mailed|texted) to\b|\bsent (you )?a code\b|"
+    r"\b\d+[\s-]?digit[\s-]+code\b|"
     r"one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|"
-    r"\b(verification|verify|security|authenti(cation|cator)|"
-    r"log[\s-]?in|sign[\s-]?in|2fa|mfa|two[\s-]?factor|6[\s-]?digit)[\s-]+code\b|"
+    r"\b(verification|security|authenti(cation|cator)|2fa|mfa|two[\s-]?factor)"
+    r"[\s-]+code\b" + _NOT_A_CODE,
+    re.I,
+)
+_STRONG_PRIVATE_RE = re.compile(
+    r"mother'?\s?s maiden|\bsecurity (question|answer)\b|"
+    r"\bsecret (question|answer)\b|social security|\bssn\b|social insurance|"
+    r"card number|credit card number|debit card number|\bcvv2?\b|\bcvc\b|"
+    r"card (security|verification) (code|value|number)",
+    re.I,
+)
+# WEAK words: a secret only in a short label ("Password", "PIN", "Enter code",
+# "Access code from your email"); never in a screening question.
+_SENT = r"\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b"
+_WEAK_CODE_RE = re.compile(
+    r"\b(verify|log[\s-]?in|sign[\s-]?in)[\s-]+code\b|"
     rf"\b(access|confirmation)[\s-]+code\b(?=.*{_SENT})|"
     rf"{_SENT}.*\b(access|confirmation)[\s-]+code\b|"
-    r"\bcode (we|that was|was)? ?sent\b|\bsent (you )?a code\b|"
-    r"\benter (the |your )?code\b(?! of\b)"
+    r"\benter (the |your )?code\b(?! of\b)",
+    re.I,
 )
-# A password.
-_PASSWORD = r"\bpass[\s-]?word\b|\bpasswd\b|\bpwd\b"
-# A PIN, a security question's answer, a card, an SSN.
-_PRIVATE = (
-    r"\bpin\b(?![\s-]?code)|\bpin[\s-]?number\b|security (question|answer)|"
-    r"secret (question|answer)|mother'?\s?s maiden|card number|credit card|debit card|"
-    r"\bcvv2?\b|\bcvc\b|card (security|verification) (code|value|number)|"
-    r"social security|\bssn\b|social insurance|\bsin\b"
+_PASSWORD_RE = re.compile(r"\bpass[\s-]?word\b|\bpasswd\b|\bpwd\b", re.I)
+_WEAK_PRIVATE_RE = re.compile(
+    r"\bpin\b(?![\s-]?code)|\bpin[\s-]?number\b|credit card|debit card|\bsin\b", re.I
 )
-
-_CODE_RE = re.compile(_CODE, re.I)
-_PASSWORD_RE = re.compile(_PASSWORD, re.I)
-_PRIVATE_RE = re.compile(_PRIVATE, re.I)
 
 # A screening question ("Do you have experience with password resets?", "How
 # many years in security code review?") is about the person, never a secret
@@ -71,13 +79,20 @@ def label_like(text: str | None) -> bool:
 
 
 def secret_kind(text: str | None) -> str:
-    """ "code", "password", "private", or "" — only a short label can ask for one."""
+    """ "code", "password", "private" or "": strong signals anywhere, weak words
+    only in a short label."""
     t = str(text or "")
+    if not t:
+        return ""
+    if _STRONG_PRIVATE_RE.search(t):  # a card's code is the card's
+        return "private"
+    if _STRONG_CODE_RE.search(t):
+        return "code"
     if not label_like(t):
         return ""
-    if _PRIVATE_RE.search(t):  # a card's code is the card's, not one the site sent
+    if _WEAK_PRIVATE_RE.search(t):
         return "private"
-    if _CODE_RE.search(t):
+    if _WEAK_CODE_RE.search(t):
         return "code"
     if _PASSWORD_RE.search(t):
         return "password"

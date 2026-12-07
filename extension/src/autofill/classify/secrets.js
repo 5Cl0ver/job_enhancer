@@ -11,20 +11,26 @@
 // any site; the HTML (autocomplete="one-time-code", a name like "otp", a
 // short number box under a "code" heading) catches the boxes with no words.
 
-/** A code the site sends (email, text, an authenticator app). "Access code"
- * and "Confirmation code" only when it was sent by email, text or phone; "Enter
- * the code of conduct" is never one. */
-const CODE =
-  /one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|\b(verification|verify|security|authenti(cation|cator)|log[\s-]?in|sign[\s-]?in|2fa|mfa|two[\s-]?factor|6[\s-]?digit)[\s-]+code\b|\b(access|confirmation)[\s-]+code\b(?=.*\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b)|\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b.*\b(access|confirmation)[\s-]+code\b|\bcode (we|that was|was)? ?sent\b|\bsent (you )?a code\b|\benter (the |your )?code\b(?! of\b)/i;
-/** A password (any box that says so). */
+// STRONG signals: a secret whatever the length or first word ("Please enter
+// the 6-digit code sent to your phone…", "What is your mother's maiden name?").
+// ("…security code review", "…2FA code apps": a skill, never a code to type.)
+const NOT_A_CODE = String.raw`(?![\s-]+(reviews?|apps?|tools?|generators?|scanning|analysis)\b)`;
+const STRONG_CODE = new RegExp(
+  String.raw`\bcode (we|that was|was|you were)? ?(sent|e-?mailed|texted)\b|\bcode\b[^.?!]*\b(sent|e-?mailed|texted) to\b|\bsent (you )?a code\b|\b\d+[\s-]?digit[\s-]+code\b|one[\s-]?time[\s-]?(pass(word|code)?|code|pin|token)|\botp\b|\bpasscode\b|\b(verification|security|authenti(cation|cator)|2fa|mfa|two[\s-]?factor)[\s-]+code\b` + NOT_A_CODE,
+  "i",
+);
+const STRONG_PRIVATE =
+  /mother'?\s?s maiden|\bsecurity (question|answer)\b|\bsecret (question|answer)\b|social security|\bssn\b|social insurance|card number|credit card number|debit card number|\bcvv2?\b|\bcvc\b|card (security|verification) (code|value|number)/i;
+// WEAK words: a secret only in a short label ("Password", "PIN", "Enter code",
+// "Access code from your email"); never in a screening question.
+const WEAK_CODE =
+  /\b(verify|log[\s-]?in|sign[\s-]?in)[\s-]+code\b|\b(access|confirmation)[\s-]+code\b(?=.*\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b)|\b(sent|e-?mail(ed)?|text(ed)?|phone|sms)\b.*\b(access|confirmation)[\s-]+code\b|\benter (the |your )?code\b(?! of\b)/i;
 const PASSWORD = /\bpass[\s-]?word\b|\bpasswd\b|\bpwd\b/i;
-/** Other private secrets: a PIN, a security question's answer, a card, an SSN. */
-const PRIVATE =
-  /\bpin\b(?![\s-]?code)|\bpin[\s-]?number\b|security (question|answer)|secret (question|answer)|mother'?\s?s maiden|card number|credit card|debit card|\bcvv2?\b|\bcvc\b|card (security|verification) (code|value|number)|social security|\bssn\b|social insurance|\bsin\b/i;
+const WEAK_PRIVATE = /\bpin\b(?![\s-]?code)|\bpin[\s-]?number\b|credit card|debit card|\bsin\b/i;
 
 // A screening question ("Do you have experience with password resets?", "How
-// many years in security code review?") is about the person, never a secret
-// to type: only a short, label-like line asks for one.
+// many years in security code review?") is about the person: weak words in
+// it never make it a secret.
 const ASKING = /^\W*(do|does|did|have|has|are|is|can|could|will|would|how many|how much|how long|describe|what|which|experience)\b/i;
 const LABEL_WORDS = 7;
 
@@ -47,15 +53,18 @@ const TYPED = new Set(["text", "textarea", "editable", "unknown", ""]);
 
 /**
  * What kind of secret some words ask for: "code", "password", "private", or "".
- * Only a short label can (labelLike); a screening question never does.
+ * Strong signals count anywhere; weak words only in a short label (labelLike).
  * @param {string} text  a question, a label, a stored answer's question
  */
 export function secretKind(text) {
   const t = String(text || "");
-  if (!labelLike(t)) return "";
+  if (!t) return "";
   // A card's code is the card's, not one the site sent.
-  if (PRIVATE.test(t)) return "private";
-  if (CODE.test(t)) return "code";
+  if (STRONG_PRIVATE.test(t)) return "private";
+  if (STRONG_CODE.test(t)) return "code";
+  if (!labelLike(t)) return "";
+  if (WEAK_PRIVATE.test(t)) return "private";
+  if (WEAK_CODE.test(t)) return "code";
   if (PASSWORD.test(t)) return "password";
   return "";
 }
