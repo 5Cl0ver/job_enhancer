@@ -319,23 +319,35 @@ PREV, HEAD = "e058a1b2c3d4", "e058b2c3d4e5"
 
 
 def test_migration_backfill_and_round_trip(tmp_path):
+    """The owner starts with only what still matters as New; the rest is
+    under Done (cleared now, so Done shows it for 30 days). Nothing deleted."""
     db = tmp_path / "local.db"
     con = sqlite3.connect(db)
+    recent = "datetime('now', '-1 day')"
+    old = "'2026-11-01 09:00:00'"
     con.executescript(
         "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);"
         f"INSERT INTO alembic_version VALUES ('{PREV}');"
         "CREATE TABLE detected_events (id VARCHAR(32) PRIMARY KEY, user_id"
-        " VARCHAR(32), status VARCHAR(20), seen_at DATETIME, applied_at DATETIME,"
-        " created_at DATETIME);"
+        " VARCHAR(32), status VARCHAR(20), event_type VARCHAR(20), seen_at"
+        " DATETIME, applied_at DATETIME, created_at DATETIME);"
         "INSERT INTO detected_events VALUES"
-        " ('n1', 'u', 'noted', '2026-12-01 10:00:00', NULL, '2026-11-30 09:00:00'),"
-        " ('n2', 'u', 'noted', NULL, NULL, '2026-11-30 09:00:00'),"
-        " ('a1', 'u', 'auto_applied', NULL, '2026-12-02 08:00:00',"
-        "  '2026-12-02 07:00:00'),"
-        " ('d1', 'u', 'dismissed', NULL, NULL, '2026-12-03 07:00:00'),"
-        " ('s1', 'u', 'skipped', NULL, NULL, '2026-12-03 07:00:00'),"
-        " ('p1', 'u', 'pending', NULL, NULL, '2026-12-03 07:00:00'),"
-        " ('r1', 'u', 'needs_review', NULL, NULL, '2026-12-03 07:00:00');"
+        " ('seen', 'u', 'noted', 'interview', '2026-12-01 10:00:00', NULL,"
+        f"  {old}),"
+        f" ('noted_new', 'u', 'noted', 'interview', NULL, NULL, {recent}),"
+        f" ('noted_old', 'u', 'noted', 'interview', NULL, NULL, {old}),"
+        f" ('noted_conf', 'u', 'noted', 'applied', NULL, NULL, {recent}),"
+        " ('moved', 'u', 'auto_applied', 'offer', NULL, '2026-12-02 08:00:00',"
+        f"  {old}),"
+        " ('dismissed', 'u', 'dismissed', 'rejected', NULL, NULL,"
+        "  '2026-12-03 07:00:00'),"
+        f" ('skipped', 'u', 'skipped', 'applied', NULL, NULL, {old}),"
+        f" ('hidden', 'u', 'hidden', 'unsure', NULL, NULL, {recent}),"
+        f" ('contact', 'u', 'contact', 'recruiter', NULL, NULL, {recent}),"
+        f" ('conf', 'u', 'pending', 'applied', NULL, NULL, {recent}),"
+        f" ('waiting', 'u', 'pending', 'rejected', NULL, NULL, {old}),"
+        f" ('question', 'u', 'needs_review', 'interview', NULL, NULL, {old}),"
+        f" ('unsure', 'u', 'unsaved', 'offer', NULL, NULL, {old});"
     )
     con.commit()
     con.close()
@@ -343,22 +355,22 @@ def test_migration_backfill_and_round_trip(tmp_path):
     _ok(_alembic(db, "upgrade", HEAD))
     con = sqlite3.connect(db)
     got = dict(con.execute("SELECT id, cleared_at FROM detected_events").fetchall())
-    assert got == {
-        "n1": "2026-12-01 10:00:00",
-        "n2": None,
-        "a1": "2026-12-02 08:00:00",
-        "d1": "2026-12-03 07:00:00",
-        "s1": "2026-12-03 07:00:00",
-        "p1": None,
-        "r1": None,
-    }
+    still_new = {k for k, v in got.items() if v is None}
+    assert still_new == {"noted_new", "waiting", "question", "unsure"}
+    assert got["seen"] == "2026-12-01 10:00:00"
+    assert got["moved"] == "2026-12-02 08:00:00"
+    assert got["dismissed"] == "2026-12-03 07:00:00"
+    # Cleared by the migration: now, so they show under Done for 30 days.
+    today = con.execute("SELECT date('now')").fetchone()[0]
+    for k in ("noted_old", "noted_conf", "hidden", "contact", "conf"):
+        assert got[k].startswith(today), k
     con.close()
 
     _ok(_alembic(db, "downgrade", PREV))
     con = sqlite3.connect(db)
     cols = {r[1] for r in con.execute("PRAGMA table_info(detected_events)")}
     assert "cleared_at" not in cols
-    assert con.execute("SELECT count(*) FROM detected_events").fetchone() == (7,)
+    assert con.execute("SELECT count(*) FROM detected_events").fetchone() == (13,)
     con.close()
 
 
@@ -367,5 +379,55 @@ def test_migration_postgres_offline_sql():
     up = _ok(_alembic(None, "upgrade", f"{PREV}:{HEAD}", "--sql", url=url)).stdout
     assert "ALTER TABLE detected_events ADD COLUMN cleared_at TIMESTAMP" in up
     assert "SET cleared_at = seen_at" in up
+    assert "now() - interval '7 days'" in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
     assert "ALTER TABLE detected_events DROP COLUMN cleared_at" in down
+
+
+@pytest.mark.asyncio
+async def test_old_other_emails_clear_themselves(
+    client, db_session, test_user, enc_key
+):
+    _, _, _, rows = await _setup(client, db_session, test_user)
+    stale = rows["recruiter"]
+    stale.created_at = NOW - timedelta(days=15)
+    await db_session.commit()
+    body = (await client.get("/v1/email/updates")).json()
+    ids = [e["id"] for g in body["groups"] for e in g["events"]]
+    assert str(stale.id) not in ids
+    assert str(rows["alert"].id) in ids  # found today: still New
+    await db_session.refresh(stale)
+    assert stale.cleared_at is not None  # under Done, not deleted
+
+
+@pytest.mark.asyncio
+async def test_pages_of_updates_with_show_more(
+    client, db_session, test_user, enc_key, monkeypatch
+):
+    from app.services import email_inbox
+
+    await _setup(client, db_session, test_user)
+    monkeypatch.setattr(email_inbox, "PAGE_SIZE", 4)
+    first = (await client.get("/v1/email/updates")).json()
+    assert first["has_more"] is True and first["next_offset"] == 4
+    seen = [e["id"] for g in first["groups"] for e in g["events"]]
+    assert len(seen) == 4
+    rest = (await client.get("/v1/email/updates", params={"offset": 4})).json()
+    more = [e["id"] for g in rest["groups"] for e in g["events"]]
+    assert rest["has_more"] is False and not set(seen) & set(more)
+    assert len(seen) + len(more) == 7  # every New row, once
+    assert first["new_count"] == rest["new_count"] == 5
+
+
+@pytest.mark.asyncio
+async def test_move_back_by_group_only_within_done(
+    client, db_session, test_user, enc_key
+):
+    _, (old, _, _), _, rows = await _setup(client, db_session, test_user)
+    r = await client.post(
+        "/v1/email/updates/unclear", json={"scan_run_id": str(old.id)}
+    )
+    # The 40-day-old cleared row isn't on Done's page: it stays where it is.
+    assert r.json()["changed"] == 0
+    await db_session.refresh(rows["long_done"])
+    assert rows["long_done"].cleared_at is not None

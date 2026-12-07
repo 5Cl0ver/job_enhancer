@@ -36,6 +36,10 @@ from app.models.email_scan_run import EmailScanRun
 OTHER_STATUSES = (STATUS_CONTACT, STATUS_HIDDEN, STATUS_SKIPPED)
 # How long Done keeps an update on the page.
 DONE_DAYS = 30
+# "Other emails" clear themselves after this long, so New can't grow forever.
+OTHER_NEW_DAYS = 14
+# The page loads this many updates at a time ("Show more" for the rest).
+PAGE_SIZE = 200
 
 STATE_NEW, STATE_DONE = "new", "done"
 GROUP_SCAN, GROUP_JOB = "scan", "job"
@@ -151,18 +155,49 @@ async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
     )
 
 
+async def clear_old_other(db: AsyncSession, user_id: uuid.UUID) -> int:
+    """Recruiter, unclear and looked-at emails still New after two weeks
+    move to Done by themselves (nothing is deleted)."""
+    now = datetime.now(tz=UTC)
+    res = await db.execute(
+        update(DetectedEvent)
+        .where(
+            DetectedEvent.user_id == user_id,
+            DetectedEvent.cleared_at.is_(None),
+            DetectedEvent.status.in_(OTHER_STATUSES),
+            DetectedEvent.created_at < now - timedelta(days=OTHER_NEW_DAYS),
+        )
+        .values(cleared_at=now)
+        .execution_options(synchronize_session=False)
+    )
+    return res.rowcount or 0
+
+
 async def list_updates(
-    db: AsyncSession, user_id: uuid.UUID, state: str, group: str
-) -> list[Group]:
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    state: str,
+    group: str,
+    offset: int = 0,
+    limit: int | None = None,
+) -> tuple[list[Group], bool]:
+    """One page of updates (newest email first), grouped; and whether there
+    are more after it."""
+    limit = limit or PAGE_SIZE
+    sent = func.coalesce(DetectedEvent.email_date, DetectedEvent.created_at)
     rows = list(
         await db.scalars(
-            select(DetectedEvent).where(
-                *_state_where(user_id, state, datetime.now(tz=UTC))
-            )
+            select(DetectedEvent)
+            .where(*_state_where(user_id, state, datetime.now(tz=UTC)))
+            .order_by(sent.desc(), DetectedEvent.id)
+            .offset(offset)
+            .limit(limit + 1)
         )
     )
+    more = len(rows) > limit
+    rows = rows[:limit]
     if group == GROUP_JOB:
-        return group_by_job(rows)
+        return group_by_job(rows), more
     run_ids = {e.scan_run_id for e in rows if e.scan_run_id}
     runs = (
         {
@@ -176,7 +211,7 @@ async def list_updates(
         if run_ids
         else {}
     )
-    return group_by_scan(rows, runs)
+    return group_by_scan(rows, runs), more
 
 
 def _picked(
@@ -240,13 +275,17 @@ async def move_back(
     earlier: bool = False,
     saved_job_id: uuid.UUID | None = None,
 ) -> int:
-    """Move the chosen Done updates back to New."""
+    """Move the chosen Done updates back to New. A whole check, job or
+    "Earlier" only brings back what Done shows (its 30 days)."""
+    since = datetime.now(tz=UTC) - timedelta(days=DONE_DAYS)
+    in_done = (
+        DetectedEvent.cleared_at.is_not(None)
+        if ids is not None
+        else DetectedEvent.cleared_at >= since
+    )
     res = await db.execute(
         update(DetectedEvent)
-        .where(
-            *_picked(user_id, ids, scan_run_id, earlier, saved_job_id),
-            DetectedEvent.cleared_at.is_not(None),
-        )
+        .where(*_picked(user_id, ids, scan_run_id, earlier, saved_job_id), in_done)
         .values(cleared_at=None)
         .execution_options(synchronize_session=False)
     )

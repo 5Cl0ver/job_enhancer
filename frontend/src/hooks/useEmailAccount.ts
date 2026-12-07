@@ -5,7 +5,7 @@
  * resolve the items it couldn't decide (pick the job, or dismiss).
  */
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
 export interface ProviderInfo {
@@ -236,15 +236,44 @@ export interface EmailUpdates {
   /** The one New count: the New tab and the badges. */
   new_count: number;
   groups: UpdatesGroup[];
+  /** More emails past this page: "Show more" asks with next_offset. */
+  has_more?: boolean;
+  next_offset?: number | null;
 }
 
-/** New or Done email updates, grouped by check or by job. Under
- * "email-events", so every email action refreshes it. */
+/** Pages loaded so far, as one list: a group split across pages is one
+ * group (its rows and counts added up), in the order first seen. */
+export function mergePages(pages: EmailUpdates[]): UpdatesGroup[] {
+  const out: UpdatesGroup[] = [];
+  const at = new Map<string, UpdatesGroup>();
+  for (const page of pages) {
+    for (const g of page.groups) {
+      const have = at.get(g.key);
+      if (have) {
+        have.events = [...have.events, ...g.events];
+        have.count += g.count;
+      } else {
+        const copy = { ...g, events: [...g.events] };
+        at.set(g.key, copy);
+        out.push(copy);
+      }
+    }
+  }
+  return out;
+}
+
+/** New or Done email updates, grouped by check or by job, 200 emails a page
+ * ("Show more" loads the next). Under "email-events", so every email action
+ * refreshes it. */
 export function useEmailUpdates(state: UpdatesState, group: UpdatesGrouping) {
-  return useQuery<EmailUpdates>({
+  return useInfiniteQuery({
     queryKey: ["email-events", "updates", state, group],
-    queryFn: () =>
-      api.get<EmailUpdates>(`/v1/email/updates?state=${state}&group=${group}`),
+    queryFn: ({ pageParam }) =>
+      api.get<EmailUpdates>(
+        `/v1/email/updates?state=${state}&group=${group}${pageParam ? `&offset=${pageParam}` : ""}`,
+      ),
+    initialPageParam: 0,
+    getNextPageParam: (last) => (last.has_more ? (last.next_offset ?? undefined) : undefined),
     staleTime: 15_000,
   });
 }
@@ -262,11 +291,19 @@ export type UpdatesPick =
 export function useClearUpdates() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: ({ pick, back }: { pick: UpdatesPick; back?: boolean }) =>
-      api.post<{ changed: number; new_count: number }>(
-        `/v1/email/updates/${back ? "unclear" : "clear"}`,
-        pick,
-      ),
+    mutationFn: async ({ pick, back }: { pick: UpdatesPick; back?: boolean }) => {
+      const path = `/v1/email/updates/${back ? "unclear" : "clear"}`;
+      if (!("ids" in pick)) return api.post<{ changed: number; new_count: number }>(path, pick);
+      // A long list goes in parts of 1000 (the server's limit per call).
+      let result = { changed: 0, new_count: 0 };
+      for (let i = 0; i < pick.ids.length || i === 0; i += 1000) {
+        const r = await api.post<{ changed: number; new_count: number }>(path, {
+          ids: pick.ids.slice(i, i + 1000),
+        });
+        result = { changed: result.changed + r.changed, new_count: r.new_count };
+      }
+      return result;
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["email-events"] });
       qc.invalidateQueries({ queryKey: ["email-new"] });

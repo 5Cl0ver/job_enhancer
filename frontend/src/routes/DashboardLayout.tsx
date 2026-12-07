@@ -62,7 +62,7 @@ function Frame() {
                   ? scoutCount
                   : item.to === "/admin"
                     ? bugsCount
-                    : item.to === "/email-updates" || item.to === "/jobs"
+                    : item.to === "/email-updates"
                       ? emailCount
                       : 0;
               return (

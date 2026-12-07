@@ -258,6 +258,9 @@ class EmailUpdatesOut(BaseModel):
     group: Literal["scan", "job"]
     new_count: int
     groups: list[UpdateGroupOut]
+    # More emails past this page ("Show more" asks with next_offset).
+    has_more: bool = False
+    next_offset: int | None = None
 
 
 class ClearUpdatesIn(BaseModel):
@@ -265,7 +268,7 @@ class ClearUpdatesIn(BaseModel):
     ids, one check's updates (``earlier``: those from before checks were
     kept), or one saved job's updates."""
 
-    ids: list[uuid.UUID] | None = Field(default=None, max_length=500)
+    ids: list[uuid.UUID] | None = Field(default=None, max_length=1000)
     scan_run_id: uuid.UUID | None = None
     earlier: bool = False
     saved_job_id: uuid.UUID | None = None

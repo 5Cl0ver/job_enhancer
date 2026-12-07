@@ -95,6 +95,7 @@ export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: bool
   // The app placed it from the company alone: "Wrong job" sends it back to be
   // placed by hand, and it's never put on this job again.
   const guessed = ev.match_evidence === "likely_job";
+  const placed = guessed || ev.match_evidence === "user_link";
   const { icon: Icon, tone } = LOOK[ev.event_type] ?? FALLBACK;
   const jobLink = ev.job_listing_id ? `/jobs/${ev.job_listing_id}` : null;
 
@@ -130,7 +131,7 @@ export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: bool
       },
     );
   const wrongJob = () =>
-    guessed
+    placed
       ? unlink.mutate(
           { lead: ev.id, repeats: [] },
           { onSuccess: () => toast("Sent back. Pick the right job in New.") },
@@ -183,7 +184,16 @@ export function UpdateRow({ ev, done = false }: { ev: DetectedEvent; done?: bool
     actions = [
       openJob,
       (ev.status === "applied" || ev.status === "auto_applied") && (
-        <Button key="undo" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => undoMove(ev.id)}>
+        <Button
+          key="undo"
+          size="sm"
+          variant="outline"
+          className={BTN}
+          disabled={busy}
+          // Put on a job by the app's guess or by your own pick: undoing it
+          // is "Wrong job" (it goes back to New to place again).
+          onClick={() => (placed ? wrongJob() : undoMove(ev.id))}
+        >
           Undo move
         </Button>
       ),

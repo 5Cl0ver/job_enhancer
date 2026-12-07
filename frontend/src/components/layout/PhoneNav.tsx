@@ -111,7 +111,7 @@ export function TabBar({
   const area = areaFor(pathname);
   const onMe = area === ME.home || area === "/admin";
   const count = (to: string) =>
-    to === "/email-updates" || to === "/jobs" ? emailCount : to === FIND.bots ? scoutCount : to === ME.home && isAdmin ? bugsCount : 0;
+    to === "/email-updates" ? emailCount : to === FIND.bots ? scoutCount : to === ME.home && isAdmin ? bugsCount : 0;
 
   const tab = (item: (typeof TABS)[number]) => (
     <NavLink

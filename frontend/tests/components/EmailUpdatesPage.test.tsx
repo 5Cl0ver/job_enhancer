@@ -130,7 +130,7 @@ describe("New, grouped by scan", () => {
     page([NEWEST, OLDER]);
     const newest = await screen.findByRole("region", { name: /^Scan · Dec 7/ });
     await user.click(within(newest).getByRole("button", { name: "Clear all" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { scan_run_id: "run3" });
+    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { ids: ["w1", "m1", "o1", "s1"] });
     const note = (await screen.findByText(/Cleared 4 updates/)).closest("li")!;
     await user.click(within(note).getByRole("button", { name: "Undo" }));
     expect(post).toHaveBeenLastCalledWith("/v1/email/updates/unclear", { ids: ["w1", "m1", "o1", "s1"] });
@@ -195,6 +195,48 @@ describe("Done and By job", () => {
     expect(within(row).getByRole("button", { name: "Undo move" })).toBeInTheDocument();
   });
 
+  it("Undo move on a hand-linked one in Done is Wrong job (unlink), not dismiss", async () => {
+    const user = userEvent.setup();
+    page([], [scan("run1", "2026-12-05T09:02:00Z", [ev("d2", { status: "applied", match_evidence: "user_link" })])]);
+    await user.click(await screen.findByRole("tab", { name: "Done" }));
+    const row = (await screen.findByText(/You moved it to Interview/)).closest("li")!;
+    await user.click(within(row).getByRole("button", { name: "Undo move" }));
+    expect(post).toHaveBeenCalledWith("/v1/email/events/d2/unlink", {});
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/d2/undo", {});
+  });
+
+  it("loads 200 at a time: Show more adds the next page into the same groups", async () => {
+    const user = userEvent.setup();
+    get.mockImplementation((path: string) => {
+      if (!path.startsWith("/v1/email/updates")) return Promise.resolve(null);
+      const second = path.includes("offset=200");
+      const g = scan("run3", "2026-12-07T09:14:00Z", [ev(second ? "b1" : "a1", {})]);
+      return Promise.resolve({
+        state: "new",
+        group: "scan",
+        new_count: 2,
+        groups: [g],
+        has_more: !second,
+        next_offset: second ? null : 200,
+      });
+    });
+    post.mockResolvedValue({ changed: 2, new_count: 0 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter>
+          <EmailUpdatesPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("button", { name: "Show more" }));
+    const group = await screen.findByRole("region", { name: /^Scan · Dec 7/ });
+    await waitFor(() => expect(within(group).getByText(/^2 updates$/)).toBeInTheDocument());
+    expect(screen.queryByRole("button", { name: "Show more" })).not.toBeInTheDocument();
+    await user.click(within(group).getByRole("button", { name: "Clear all" }));
+    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { ids: ["a1", "b1"] });
+  });
+
   it("By job asks for the job grouping and clears by job", async () => {
     const user = userEvent.setup();
     const byJob: UpdatesGroup = {
@@ -211,6 +253,6 @@ describe("Done and By job", () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/email/updates?state=new&group=job"));
     const g = await screen.findByRole("region", { name: "Platform Engineer at Vellacor" });
     await user.click(within(g).getByRole("button", { name: "Clear all" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { saved_job_id: "sj1" });
+    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { ids: ["w1"] });
   });
 });

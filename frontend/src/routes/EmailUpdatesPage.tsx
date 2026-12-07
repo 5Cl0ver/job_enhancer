@@ -19,10 +19,10 @@ import { toast } from "sonner";
 import { CheckCircle2, ChevronDown, Loader2 } from "lucide-react";
 import {
   useClearUpdates,
+  mergePages,
   useEmailUpdates,
   type UpdatesGroup,
   type UpdatesGrouping,
-  type UpdatesPick,
   type UpdatesState,
 } from "@/hooks/useEmailAccount";
 import { groupTitle, splitOther, updatesText } from "@/lib/emailUpdates";
@@ -37,8 +37,11 @@ import { cn } from "@/lib/utils";
 export default function EmailUpdatesPage() {
   const [state, setState] = useState<UpdatesState>("new");
   const [grouping, setGrouping] = useState<UpdatesGrouping>("scan");
-  const { data, isLoading, isError, refetch } = useEmailUpdates(state, grouping);
-  const newCount = data?.new_count;
+  const { data, isLoading, isError, refetch, hasNextPage, fetchNextPage, isFetchingNextPage } =
+    useEmailUpdates(state, grouping);
+  const pages = data?.pages ?? [];
+  const groups = mergePages(pages);
+  const newCount = pages[0]?.new_count;
 
   return (
     <div className="container mx-auto max-w-3xl md:px-4 md:py-6">
@@ -93,7 +96,7 @@ export default function EmailUpdatesPage() {
         </ErrorState>
       )}
 
-      {data && data.groups.length === 0 && (
+      {data && groups.length === 0 && (
         <div className="flex flex-col items-center gap-2 rounded-lg border py-12 text-center">
           <CheckCircle2 className="h-8 w-8 text-emerald-500" aria-hidden />
           <p className="font-medium">{state === "new" ? "You're all caught up" : "Nothing done yet"}</p>
@@ -112,19 +115,22 @@ export default function EmailUpdatesPage() {
         </div>
       )}
 
-      {data?.groups.map((g, i) => (
+      {groups.map((g, i) => (
         <Group key={`${state}-${grouping}-${g.key}`} g={g} done={state === "done"} startOpen={i === 0} />
       ))}
+      {hasNextPage && (
+        <Button
+          variant="outline"
+          className="w-full max-sm:h-11"
+          disabled={isFetchingNextPage}
+          onClick={() => fetchNextPage()}
+        >
+          {isFetchingNextPage && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+          Show more
+        </Button>
+      )}
     </div>
   );
-}
-
-/** What "Clear all" on a group clears: the whole check, the job, or the rows. */
-function pickOf(g: UpdatesGroup): UpdatesPick {
-  if (g.kind === "scan" && g.scan) return { scan_run_id: g.scan.id };
-  if (g.kind === "earlier") return { earlier: true };
-  if (g.kind === "job" && g.job) return { saved_job_id: g.job.saved_job_id };
-  return { ids: g.events.map((e) => e.id) };
 }
 
 function Group({ g, done, startOpen }: { g: UpdatesGroup; done: boolean; startOpen: boolean }) {
@@ -138,7 +144,9 @@ function Group({ g, done, startOpen }: { g: UpdatesGroup; done: boolean; startOp
 
   const clearAll = () =>
     clear.mutate(
-      done ? { pick: { ids }, back: true } : { pick: pickOf(g) },
+      // Exactly the rows on screen: an email found after the page loaded is
+      // never cleared unseen, and Undo puts back exactly these.
+      { pick: { ids }, back: done },
       {
         onSuccess: (r) =>
           done

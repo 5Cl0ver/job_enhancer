@@ -323,13 +323,20 @@ async def list_events(
 async def email_updates(
     state: Literal["new", "done"] = "new",
     group: Literal["scan", "job"] = "scan",
+    offset: int = Query(0, ge=0),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> EmailUpdatesOut:
     """The Email updates page (spec 058 E2): New (not cleared yet) or Done
     (cleared in the last 30 days), grouped by the check that found them or by
-    job. ``new_count`` is the badge count."""
-    groups = await email_inbox.list_updates(db, user.id, state, group)
+    job, the newest 200 emails at a time (``offset`` + ``has_more`` for the
+    rest). ``new_count`` is the badge count. Other emails still New after two
+    weeks move to Done first, so New can't grow forever."""
+    if await email_inbox.clear_old_other(db, user.id):
+        await db.commit()
+    groups, more = await email_inbox.list_updates(
+        db, user.id, state, group, offset=offset
+    )
     account = await svc.get_account(db, user.id)
     provider = account.provider if account else ""
     rows = await _events_out(db, provider, [e for g in groups for e in g.events])
@@ -363,6 +370,8 @@ async def email_updates(
         group=group,
         new_count=await email_inbox.count_new(db, user.id),
         groups=out,
+        has_more=more,
+        next_offset=offset + email_inbox.PAGE_SIZE if more else None,
     )
 
 
