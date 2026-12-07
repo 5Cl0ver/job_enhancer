@@ -172,7 +172,8 @@ const RULES = [
   // "Preferred Contact Method" (Dayforce, spec 040): Email.
   { key: "contact_method", re: /(preferred|best)[\s_-]*(method|way|mode|means)[\s_-]*(of[\s_-]*)?contact|contact[\s_-]*(method|preference)|how (should|would you like|do you prefer) (we|us|to be) (to )?contact/i },
   { key: "phone_type", re: /(phone|device)[\s_-]*(device[\s_-]*)?type|type of phone/i },
-  { key: "phone_country", re: /country[\s_-]*(phone[\s_-]*)?code|phone.*country|dialing code/i },
+  // Workday's "Country/Region Phone Code" (spec 056) too.
+  { key: "phone_country", re: /country([\s_-]*\/[\s_-]*region)?[\s_-]*(phone[\s_-]*)?code|phone.*country|dialing code/i },
   // Someone's work line (Taleo's "Work Phone Number", spec 044): the profile
   // has none, so it stays empty — never the user's own number.
   { key: "work_phone", re: /\b(work|business|office)[\s_-]*(phone|telephone|tel)\b/i },

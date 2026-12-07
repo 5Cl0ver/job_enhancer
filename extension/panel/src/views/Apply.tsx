@@ -276,7 +276,7 @@ export function Apply({
 
       {checkCount > 0 && (
         <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
-          {check.filter((c) => !c.readonly).length > 1 && <UseAllRow items={check.filter((c) => !c.readonly)} />}
+          {check.filter((c) => !c.readonly && c.want).length > 1 && <UseAllRow items={check.filter((c) => !c.readonly && c.want)} />}
           {check.map((c) => (
             <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
           ))}
@@ -1047,7 +1047,8 @@ function CheckRow({ item }: { item: FillCheck }) {
             <span className="text-muted-foreground">On the page: </span>
             {item.value || "—"}
           </p>
-          <p className="break-words text-xs text-muted-foreground">Your profile says {item.want}</p>
+          {/* Nothing in the profile for it (an old draft's extension, spec 056): why, and no "Use mine". */}
+          <p className="break-words text-xs text-muted-foreground">{item.want ? `Your profile says ${item.want}` : item.note || "Not in your profile"}</p>
           {item.readonly && <p className="break-words text-xs text-muted-foreground">To change it, use Edit on the page.</p>}
           {failed && <p className="text-xs text-destructive">The page didn't take it. Change it on the page.</p>}
         </div>
@@ -1056,19 +1057,21 @@ function CheckRow({ item }: { item: FillCheck }) {
             <Button variant="ghost" size="icon-sm" aria-label={`Show ${item.label} on the page`} title="Show on the page" onClick={() => act(item.frameId, "show", item.id)}>
               <LocateFixed />
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              busy={busy}
-              onClick={async () => {
-                setBusy(true);
-                const r = await act(item.frameId, "useWanted", item.id);
-                setBusy(false);
-                setFailed(!r?.ok);
-              }}
-            >
-              {item.place ? "Use my profile's place" : "Use mine"}
-            </Button>
+            {item.want && (
+              <Button
+                variant="outline"
+                size="sm"
+                busy={busy}
+                onClick={async () => {
+                  setBusy(true);
+                  const r = await act(item.frameId, "useWanted", item.id);
+                  setBusy(false);
+                  setFailed(!r?.ok);
+                }}
+              >
+                {item.place ? "Use my profile's place" : "Use mine"}
+              </Button>
+            )}
           </>
         )}
       </div>

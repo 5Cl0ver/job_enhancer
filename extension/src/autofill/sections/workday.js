@@ -80,6 +80,28 @@ export function workdayAddress(el) {
   return null;
 }
 
+/**
+ * Workday's date boxes outside the résumé sections (spec 056: Self Identify's
+ * "Date"): one per date, by its own question — its month / day / year parts
+ * are tiny boxes a scan may pass over, so they're found here by Workday's
+ * own marks. Each {wrapper, label, required, month, day, year} (a part
+ * missing is null).
+ * @param {Document} doc
+ */
+export function workdayFormDates(doc) {
+  const part = (w, name) => w.querySelector(`[data-automation-id="dateSection${name}-input"]`);
+  return [...doc.querySelectorAll('[data-automation-id="dateInputWrapper"]')]
+    .filter((w) => !inWorkdaySection(w))
+    .map((w) => {
+      const field = w.closest('[data-automation-id^="formField-"]');
+      const named = field?.querySelector("legend, label");
+      const label = (named ? textOf(named) : "").replace(/\*/g, "").replace(/\s+/g, " ").trim();
+      const required = [...w.querySelectorAll("input")].some((i) => i.getAttribute("aria-required") === "true");
+      return { wrapper: w, label, required, month: part(w, "Month"), day: part(w, "Day"), year: part(w, "Year") };
+    })
+    .filter((d) => d.label && (d.month || d.day || d.year));
+}
+
 /** A control inside a row this filler owns (the general engine skips these). */
 export function inWorkdaySection(el) {
   const row = el?.closest?.(ROW);
@@ -348,7 +370,15 @@ export async function fillWorkday(doc, data, ctx) {
   // didn't ask for (spec 052).
   const websites = doc.querySelector(LINKEDIN_BOX) ? [] : [data.linkedin].filter(Boolean);
   for (const kind of ["work", "education", "languages", "certifications", "websites"]) {
-    if (kind === "websites" && websites.some((url) => workdaySections(doc).get("websites")?.rows.some((r) => rowHolds(r, url)))) continue;
+    // The LinkedIn link already in a Websites row (an earlier draft's): said
+    // "Already filled", never added again (spec 056).
+    const rows = kind === "websites" ? workdaySections(doc).get("websites")?.rows || [] : [];
+    const holding = websites.length ? rows.findIndex((r) => rowHolds(r, websites[0])) : -1;
+    if (holding >= 0) {
+      const input = [...rows[holding].querySelectorAll("input")].find((i) => bareUrl(i.value) === bareUrl(websites[0]));
+      ctx.already?.(box(input, "text", `Websites ${holding + 1} · URL`), input.value);
+      continue;
+    }
     const entries = (kind === "websites" ? websites : data[kind] || []).filter((e) => hasData(kind, e)).slice(0, 10);
     let sec = workdaySections(doc).get(kind);
     if (!sec || !entries.length) continue;
