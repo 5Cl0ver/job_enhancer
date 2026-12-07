@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { FileText, Loader2, Upload } from "lucide-react";
+import { Check, FileText, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { type ResumeRecord, useResumes, useUploadResume } from "@/hooks/useAI";
 import { useSetMasterResume } from "@/hooks/useApply";
@@ -24,20 +24,27 @@ export function looksLikeResume(file: File): boolean {
   return ALLOWED_TYPES.includes(file.type) || /\.(pdf|docx)$/i.test(file.name);
 }
 
+/** What the last pick came to, in words that stay under the box (spec 055). */
+export interface UploadNote {
+  tone: "busy" | "done" | "error";
+  text: string;
+}
+
 /**
  * Upload one résumé file, once (spec 050 B): the same file again is the one
  * already there, and every outcome says so (spec 054: never nothing). A pick
  * while one is on its way says to wait. When the main résumé is a different
- * one the person picked, the toast asks before moving it.
+ * one the person picked, the toast asks before moving it. `note` keeps what
+ * the last pick came to until the next one (spec 055): a toast fades.
  */
 export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
   const upload = useUploadResume();
   const setMaster = useSetMasterResume();
   const busy = useRef(false);
-  const [error, setError] = useState<string | null>(null);
+  const [note, setNote] = useState<UploadNote | null>(null);
 
   const refuse = (text: string) => {
-    setError(text);
+    setNote({ tone: "error", text });
     toast.error(text);
   };
 
@@ -46,15 +53,21 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
       toast("Still uploading your last file", { description: "Pick this one again once it's in." });
       return;
     }
-    setError(null);
+    setNote(null);
     if (!looksLikeResume(file)) return refuse(`${file.name} isn't a PDF or Word (.docx) file.`);
     if (file.size === 0) return refuse(`${file.name} is empty.`);
     if (file.size > MAX_SIZE_MB * 1024 * 1024) return refuse(`${file.name} is over ${MAX_SIZE_MB} MB.`);
     busy.current = true;
+    setNote({ tone: "busy", text: `Uploading ${file.name}…` });
     upload.mutate(file, {
       onSuccess: (resume) => {
-        if (resume.already_had) toast.success("You already have this résumé", { description: resume.filename });
-        else toast.success("Résumé added", { description: resume.filename });
+        if (resume.already_had) {
+          setNote({ tone: "done", text: `You already have ${resume.filename}` });
+          toast.success("You already have this résumé", { description: resume.filename });
+        } else {
+          setNote({ tone: "done", text: `Added ${resume.filename}` });
+          toast.success("Résumé added", { description: resume.filename });
+        }
         if (resume.ask_master) {
           toast("Make it your main résumé too?", {
             description: "Your main résumé is a different one you picked.",
@@ -77,7 +90,28 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
     });
   };
 
-  return { handleFile, pending: upload.isPending, error };
+  return { handleFile, pending: upload.isPending, note };
+}
+
+/** The line under an upload control: what the last pick came to (spec 055). */
+export function UploadNoteLine({ note }: { note: UploadNote | null }) {
+  if (!note) return null;
+  if (note.tone === "error")
+    return (
+      <p role="alert" className="break-words text-sm text-destructive">
+        {note.text}
+      </p>
+    );
+  return (
+    <p role="status" aria-live="polite" className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
+      {note.tone === "busy" ? (
+        <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
+      ) : (
+        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+      )}
+      <span className="break-words">{note.text}</span>
+    </p>
+  );
 }
 
 /** `onUploaded`: told about the new résumé once it's saved (the Welcome reads it next).
@@ -87,7 +121,7 @@ export function ResumeUpload({
   showMain = false,
 }: { onUploaded?: (resume: ResumeRecord) => void; showMain?: boolean } = {}) {
   const [dragOver, setDragOver] = useState(false);
-  const { handleFile, pending, error } = useResumeUploader(onUploaded);
+  const { handleFile, pending, note } = useResumeUploader(onUploaded);
   const { data: resumes = [] } = useResumes();
   const main = showMain ? mainResume(resumes) : undefined;
 
@@ -152,11 +186,8 @@ export function ResumeUpload({
         </span>
       </label>
 
-      {error && (
-        <p role="alert" className="break-words text-xs text-destructive">
-          {error}
-        </p>
-      )}
+      {/* What the last pick came to, until the next one (spec 055). */}
+      <UploadNoteLine note={note} />
     </div>
   );
 }
