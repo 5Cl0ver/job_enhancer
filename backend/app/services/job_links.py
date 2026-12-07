@@ -588,6 +588,7 @@ async def link_event(
     ev.saved_job_id = job.id
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
+    ev.cleared_at = ev.applied_at  # handled: under Done (spec 058)
     ev.match_evidence = LINKED  # so Undo can make it an unsaved update again
     await db.flush()
     return ev
@@ -661,6 +662,7 @@ async def unlink_event(
         one.previous_stage_id = None
         one.status = STATUS_UNSAVED
         one.applied_at = None
+        one.cleared_at = None  # waiting on the user again: back in New
         # A placement the user rejected is never guessed again; their own
         # pick, undone, may still be placed elsewhere later.
         one.match_evidence = NOT_THIS_JOB if one.match_evidence == LIKELY_JOB else None

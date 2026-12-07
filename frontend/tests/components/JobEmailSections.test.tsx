@@ -21,7 +21,6 @@ vi.mock("@/lib/api", () => ({
 }));
 
 import { JobEmails } from "@/components/email/JobEmails";
-import { LookedAtList, NewOnYourJobs } from "@/components/email/JobEmailLists";
 import { groupBySection, latestLine, sectionOf } from "@/lib/emailSections";
 import type { DetectedEvent } from "@/hooks/useEmailAccount";
 
@@ -106,44 +105,5 @@ describe("the job's emails (spec 027)", () => {
     wrap(<JobEmails jobListingId="l1" />);
     await screen.findByRole("group", { name: "Interviews & next steps" });
     expect(post).not.toHaveBeenCalled();
-  });
-});
-
-describe("Email updates lists (spec 027)", () => {
-  beforeEach(() => {
-    get.mockReset();
-    post.mockReset();
-  });
-
-  it("lists new emails on your jobs, each opening its job", async () => {
-    get.mockResolvedValue([ev("n1", "interview", 25, { seen_at: null })]);
-    wrap(<NewOnYourJobs />);
-    const link = await screen.findByRole("link", { name: /Interview: IT Engineer at Brightwave/ });
-    expect(link).toHaveAttribute("href", "/jobs/l1");
-  });
-
-  it("puts a looked-at email on the job you pick", async () => {
-    get.mockImplementation((path: string) =>
-      Promise.resolve(
-        path === "/v1/email/looked-at"
-          ? [ev("s1", "applied", 24, { status: "skipped", saved_job_id: null, skip_reason: "digest" })]
-          : [
-              {
-                id: "sj1",
-                job_listing_id: "l1",
-                is_archived: false,
-                job_listing: { id: "l1", title: "IT Engineer", company: "Brightwave" },
-              },
-            ],
-      ),
-    );
-    post.mockResolvedValue(ev("s1", "applied", 24));
-    wrap(<LookedAtList />);
-    await userEvent.click(await screen.findByRole("button", { name: /Looked at, not shown \(1\)/ }));
-    expect(screen.getByText(/Looks like a list of jobs/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "This is about my job" }));
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: /Which saved job/ }), "sj1");
-    await userEvent.click(screen.getByRole("button", { name: "Put it there" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/s1/keep", { saved_job_id: "sj1" }));
   });
 });

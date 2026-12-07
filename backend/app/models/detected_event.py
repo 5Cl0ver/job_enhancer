@@ -145,6 +145,10 @@ class DetectedEvent(Base):
         ForeignKey("email_scan_runs.id", ondelete="SET NULL"),
         nullable=True,
     )
+    # When the user cleared it from New on the Email updates page (spec 058):
+    # null = New, set = Done. Handling an update (apply, link, dismiss, …)
+    # clears it too; nothing is deleted.
+    cleared_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
@@ -161,6 +165,7 @@ class DetectedEvent(Base):
             "email_account_id", "logical_key", name="uq_detected_event_logical"
         ),
         Index("ix_detected_events_user_status", "user_id", "status"),
+        Index("ix_detected_events_user_cleared", "user_id", "cleared_at"),
     )
 
     def __repr__(self) -> str:

@@ -8,6 +8,7 @@ import type {
   MatchCandidate,
   ReviewReason,
   ScanRun,
+  UpdatesGroup,
 } from "@/hooks/useEmailAccount";
 
 /** Important updates are listed in this order. */
@@ -319,4 +320,132 @@ export function emailWhen(
   now: Date = new Date(),
 ): string {
   return ev.email_date ? whenText(ev.email_date, now) : `Found ${whenText(ev.created_at, now)}`;
+}
+
+// ---------------------------------------------------------------------------
+// The Email updates page as New / Done, grouped by check or by job (spec 058
+// E2). Pure, so the page's words are tested alone.
+
+/** What a row is waiting for, or what happened to it. */
+export type RowState =
+  | "question" // an important email: which of your jobs is it?
+  | "unsure" // an update about a job the app couldn't place
+  | "waiting" // a clear update the card waits on your click for
+  | "moved" // the app moved the card by itself (Undo)
+  | "noted" // on a job, no move needed
+  | "handled" // you applied it, or set it aside
+  | "other"; // recruiter, unclear, or looked-at: folded under "Other emails"
+
+export function rowState(ev: Pick<DetectedEvent, "status">): RowState {
+  switch (ev.status) {
+    case "needs_review":
+      return "question";
+    case "unsaved":
+      return "unsure";
+    case "pending":
+      return "waiting";
+    case "auto_applied":
+      return "moved";
+    case "noted":
+      return "noted";
+    case "contact":
+    case "hidden":
+    case "skipped":
+      return "other";
+    default:
+      return "handled";
+  }
+}
+
+/** The rows a group shows, and the low-value ones folded under "Other". */
+export function splitOther<T extends Pick<DetectedEvent, "status">>(
+  events: T[],
+): { main: T[]; other: T[] } {
+  const main: T[] = [];
+  const other: T[] = [];
+  for (const ev of events) (rowState(ev) === "other" ? other : main).push(ev);
+  return { main, other };
+}
+
+const KIND_WORD: Record<string, string> = {
+  interview: "Interview",
+  assessment: "Assessment",
+  offer: "Offer",
+  rejected: "Rejection",
+  applied: "Application received",
+  recruiter: "Recruiter",
+};
+
+/** A few words for an email's kind ("Rejection"). */
+export const kindWord = (eventType: string): string => KIND_WORD[eventType] ?? "Email";
+
+/** "Interview · Platform Engineer at Vellacor"; falls back to the subject. */
+export function rowTitle(ev: DetectedEvent): string {
+  const job = [ev.title, companyOf(ev)].filter(Boolean).join(" at ");
+  return `${kindWord(ev.event_type)} · ${job || ev.subject || "(no subject)"}`;
+}
+
+/** What the row is waiting for, or what happened, in a few words. */
+export function rowStatus(ev: DetectedEvent): string {
+  switch (rowState(ev)) {
+    case "question":
+      return "Which job is it?";
+    case "unsure":
+      return "Not sure which job";
+    case "waiting":
+      if (ev.target_stage && ev.current_stage === ev.target_stage)
+        return `Card already in ${ev.target_stage}`;
+      return ev.target_stage ? `Waiting: move to ${ev.target_stage}?` : "Waiting for you";
+    case "moved":
+      return ev.target_stage ? `Moved to ${ev.target_stage}` : "Moved for you";
+    case "noted":
+      return "On your job";
+    case "handled":
+      if (ev.status !== "applied") return "Set aside";
+      return ev.target_stage ? `You moved it to ${ev.target_stage}` : "You put it on a job";
+    default:
+      if (ev.status === "contact") return "Recruiter message";
+      if (ev.status === "skipped") return "Looked at, not put on a job";
+      return "Not clear enough to act on";
+  }
+}
+
+/** "6 updates". */
+export const updatesText = (n: number) => count(n, "update");
+
+/** "Dec 7, 9:14 AM". */
+export function scanWhen(iso: string): string {
+  const d = new Date(iso);
+  return `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${shortTime(iso)}`;
+}
+
+/** A group's heading: "Scan · Dec 7, 9:14 AM", "Earlier", or the job. */
+export function groupTitle(g: UpdatesGroup): string {
+  switch (g.kind) {
+    case "scan":
+      return g.scan
+        ? `${g.scan.kind === "look_back" ? "Look back" : "Scan"} · ${scanWhen(g.scan.started_at)}`
+        : "Scan";
+    case "earlier":
+      return "Earlier";
+    case "job":
+      return [g.job?.title, g.job?.company].filter(Boolean).join(" at ") || "A saved job";
+    default:
+      return "Not on My Jobs";
+  }
+}
+
+/** The line on a job card: "Rejection · Dec 6 · Scan Dec 7". */
+export function cardEmailLine(
+  email: {
+    event_type: string;
+    email_date?: string | null;
+    created_at: string;
+    scan_started_at?: string | null;
+  },
+  day: (iso: string) => string,
+): string {
+  const parts = [kindWord(email.event_type), day(email.email_date ?? email.created_at)];
+  if (email.scan_started_at) parts.push(`Scan ${day(email.scan_started_at)}`);
+  return parts.join(" · ");
 }

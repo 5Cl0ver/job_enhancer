@@ -103,6 +103,8 @@ class DetectedEventOut(BaseModel):
     skip_reason: str | None = None
     # The email check that found it (spec 058); None for older rows.
     scan_run_id: uuid.UUID | None = None
+    # When it was cleared from New (null = New; spec 058 E2).
+    cleared_at: datetime | None = None
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -133,6 +135,8 @@ class JobEmailLatestOut(BaseModel):
     mail_search_link: str | None = None
     # How many emails explain the job's stage (moved it, or wait on the user).
     count: int
+    # When the email check that found it started (null for older rows).
+    scan_started_at: datetime | None = None
 
 
 class EmailMessageOut(BaseModel):
@@ -212,3 +216,61 @@ class ScanRunOut(BaseModel):
     wait_until: datetime | None = None
 
     model_config = {"from_attributes": True}
+
+
+class UpdateGroupScan(BaseModel):
+    """The email check a group of updates came from."""
+
+    id: uuid.UUID
+    kind: str  # scan | look_back
+    started_at: datetime
+
+
+class UpdateGroupJob(BaseModel):
+    """The saved job a group of updates is about."""
+
+    saved_job_id: uuid.UUID
+    job_listing_id: uuid.UUID | None = None
+    company: str | None = None
+    title: str | None = None
+
+
+class UpdateGroupOut(BaseModel):
+    """One group on the Email updates page (spec 058 E2): what one check found
+    ("scan"), what's about one saved job ("job"), what came before checks were
+    kept ("earlier"), or what's on no saved job ("no_job")."""
+
+    key: str
+    kind: Literal["scan", "job", "earlier", "no_job"]
+    scan: UpdateGroupScan | None = None
+    job: UpdateGroupJob | None = None
+    # Updates in the group that count toward New (the folded "Other emails"
+    # don't).
+    count: int
+    events: list[DetectedEventOut]
+
+
+class EmailUpdatesOut(BaseModel):
+    """Email updates, New or Done, grouped. ``new_count`` is the one count
+    the badges show."""
+
+    state: Literal["new", "done"]
+    group: Literal["scan", "job"]
+    new_count: int
+    groups: list[UpdateGroupOut]
+
+
+class ClearUpdatesIn(BaseModel):
+    """What to clear from New (or move back to New): exactly one of a list of
+    ids, one check's updates (``earlier``: those from before checks were
+    kept), or one saved job's updates."""
+
+    ids: list[uuid.UUID] | None = Field(default=None, max_length=500)
+    scan_run_id: uuid.UUID | None = None
+    earlier: bool = False
+    saved_job_id: uuid.UUID | None = None
+
+
+class ClearUpdatesOut(BaseModel):
+    changed: int
+    new_count: int

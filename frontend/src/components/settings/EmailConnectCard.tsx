@@ -14,7 +14,6 @@ import { ArrowUpRight, Check, History, Loader2, Mail, MoreHorizontal, RefreshCw 
 import { ApiError } from "@/lib/api";
 import {
   useConnectEmail,
-  useDetectedEvents,
   useDisconnectEmail,
   useEmailAccount,
   useEmailSettings,
@@ -23,7 +22,8 @@ import {
   LOOK_BACK_DAYS,
   type EmailAccount,
 } from "@/hooks/useEmailAccount";
-import { group, scanLine } from "@/lib/emailUpdates";
+import { scanLine, updatesText } from "@/lib/emailUpdates";
+import { useAttention } from "@/hooks/useAttention";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -537,12 +537,11 @@ function AutoMoveSwitch({ account }: { account: EmailAccount }) {
   );
 }
 
-/** Where detected updates are reviewed now: one link with the counts. */
+/** Where detected updates are reviewed now: one link with the one New count
+ * (the same as the Inbox badge; spec 058). */
 function EmailUpdatesLink() {
-  const { data: events } = useDetectedEvents();
-  const g = group(events ?? []);
-  const waiting = g.questions.length + g.important.length;
-  const moved = g.moved.length;
+  const { data: attention } = useAttention();
+  const fresh = attention?.email_review ?? 0;
   return (
     <Link
       to="/email-updates"
@@ -551,14 +550,7 @@ function EmailUpdatesLink() {
       <span>
         <span className="font-medium">Email updates</span>
         <span className="block text-xs text-muted-foreground">
-          {(moved ? `${moved} moved for you · ` : "") +
-            (waiting === 0
-              ? "Nothing waiting for you."
-              : `${waiting} update${waiting === 1 ? "" : "s"} waiting`) +
-              (g.questions.length ? ` · ${g.questions.length} need an answer` : "") +
-              (g.confirmations.length
-                ? ` · ${g.confirmations.length} confirmation${g.confirmations.length === 1 ? "" : "s"}`
-                : "")}
+          {fresh === 0 ? "Nothing new." : `${updatesText(fresh)} new`}
         </span>
       </span>
       <ArrowUpRight className="h-4 w-4 shrink-0" aria-hidden />

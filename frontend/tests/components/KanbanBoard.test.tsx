@@ -180,9 +180,9 @@ describe("KanbanBoard", () => {
     });
     renderBoard();
 
-    const line = await screen.findByRole("button", { name: /Interview email · Nov 18/ });
+    const line = await screen.findByRole("button", { name: /Interview · Nov 18/ });
     // Only the job with an email gets the line.
-    expect(screen.getAllByRole("button", { name: /email · /i })).toHaveLength(1);
+    expect(screen.getAllByRole("button", { name: /^(Interview|Rejection|Offer|Assessment|Application received|Email) · /i })).toHaveLength(1);
     await user.click(line);
 
     const view = await screen.findByRole("dialog");

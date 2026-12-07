@@ -32,6 +32,7 @@ from app.models.detected_event import (
     STATUS_UNSAVED,
     DetectedEvent,
 )
+from app.models.email_scan_run import EmailScanRun
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import ORIGIN_EMAIL, SavedJob
 from app.schemas.saved_job import ManualJobCreate
@@ -44,10 +45,10 @@ from app.services.email_classify import (
     UNSURE,
     stage_for_event,
 )
+from app.services.email_inbox import count_new
 from app.services.email_job_names import clean_role
 from app.services.email_match import JOB_ID, JOB_URL, LIKELY_JOB, TEMPLATE
 from app.services.email_scan import (
-    IMPORTANT_EVENTS,
     _stage_orders,
     card_action,
     email_id_of,
@@ -134,7 +135,9 @@ async def latest_by_job(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[Row,
             DetectedEvent.folder,
             DetectedEvent.subject,
             DetectedEvent.from_addr,
+            EmailScanRun.started_at.label("scan_started_at"),
         )
+        .outerjoin(EmailScanRun, DetectedEvent.scan_run_id == EmailScanRun.id)
         .where(
             DetectedEvent.user_id == user_id,
             DetectedEvent.saved_job_id.is_not(None),
@@ -157,42 +160,9 @@ async def latest_by_job(db: AsyncSession, user_id: uuid.UUID) -> list[tuple[Row,
 
 
 async def count_to_review(db: AsyncSession, user_id: uuid.UUID) -> int:
-    """How many items the Email Updates page lists as waiting on the user.
-
-    Must agree with the page: its "question" and "important" groups
-    (``category_of`` in api/v1/email.py), with repeats folded the way the page
-    folds them (``repeatKey`` in frontend/src/lib/emailUpdates.ts): several
-    emails saying the same thing about one saved job count once."""
-    mine = (
-        DetectedEvent.user_id == user_id,
-        DetectedEvent.event_type.in_(IMPORTANT_EVENTS),
-    )
-    pending = (*mine, DetectedEvent.status == STATUS_PENDING)
-    # Each question, and each pending update with no saved job, stands alone.
-    alone = await db.scalar(
-        select(func.count())
-        .select_from(DetectedEvent)
-        .where(
-            *mine,
-            or_(
-                DetectedEvent.status == STATUS_REVIEW,
-                and_(
-                    DetectedEvent.status == STATUS_PENDING,
-                    DetectedEvent.saved_job_id.is_(None),
-                ),
-            ),
-        )
-    )
-    # Pending updates about a saved job: one per (job, kind of update).
-    folded = await db.scalar(
-        select(func.count()).select_from(
-            select(DetectedEvent.saved_job_id, DetectedEvent.event_type)
-            .where(*pending, DetectedEvent.saved_job_id.is_not(None))
-            .distinct()
-            .subquery()
-        )
-    )
-    return (alone or 0) + (folded or 0)
+    """The badge count: the email updates under New on the Email updates page
+    (spec 058 E2), the same number its New tab shows (``email_inbox``)."""
+    return await count_new(db, user_id)
 
 
 async def auto_apply(
@@ -295,6 +265,7 @@ async def apply_event(
 
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
+    ev.cleared_at = ev.applied_at  # handled: under Done (spec 058)
     await db.flush()
     return ev
 
@@ -404,6 +375,7 @@ async def track_event(
     ev.job_company, ev.job_title = company[:255], title[:255]
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
+    ev.cleared_at = ev.applied_at
     await db.flush()
     return ev
 
@@ -419,6 +391,7 @@ async def dismiss_event(
             status_code=409, detail="Event already applied; undo it instead"
         )
     ev.status = STATUS_DISMISSED
+    ev.cleared_at = ev.cleared_at or datetime.now(tz=UTC)
     await db.flush()
     return ev
 
@@ -435,6 +408,7 @@ async def undo_event(
     await move_job_to_stage(db, ev.saved_job_id, ev.previous_stage_id, user_id)
     ev.status = STATUS_DISMISSED
     ev.applied_at = None
+    ev.cleared_at = ev.cleared_at or datetime.now(tz=UTC)
     await db.flush()
     return ev
 
@@ -511,7 +485,11 @@ async def mark_seen(
             DetectedEvent.status == STATUS_NOTED,
             DetectedEvent.seen_at.is_(None),
         )
-        .values(seen_at=datetime.now(tz=UTC))
+        .values(
+            seen_at=datetime.now(tz=UTC),
+            # Seen = cleared from New, unless it was cleared already.
+            cleared_at=func.coalesce(DetectedEvent.cleared_at, datetime.now(tz=UTC)),
+        )
     )
     return res.rowcount or 0
 
@@ -525,6 +503,8 @@ def _new_rows(user_id: uuid.UUID):
         DetectedEvent.user_id == user_id,
         DetectedEvent.status == STATUS_NOTED,
         DetectedEvent.seen_at.is_(None),
+        # Cleared on the Email updates page: not new anymore (spec 058).
+        DetectedEvent.cleared_at.is_(None),
         DetectedEvent.saved_job_id.in_(live_jobs.scalar_subquery()),
         DetectedEvent.created_at >= since,
     )
@@ -592,6 +572,7 @@ async def keep_on_job(
     ev.skip_reason = None
     ev.match_evidence = "user_link"
     ev.seen_at = datetime.now(tz=UTC)  # the user just put it there
+    ev.cleared_at = ev.seen_at
     await db.flush()
     return ev
 
@@ -614,5 +595,6 @@ async def unkeep(
     ev.skip_reason = "no_saved_job"
     ev.match_evidence = None
     ev.seen_at = None
+    ev.cleared_at = None  # back in New, under Other emails
     await db.flush()
     return ev

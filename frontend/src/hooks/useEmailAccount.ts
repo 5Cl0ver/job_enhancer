@@ -86,6 +86,10 @@ export interface DetectedEvent {
   mail_search_link?: string | null;
   /** When the email was sent; null for emails recorded before this was kept. */
   email_date?: string | null;
+  /** The email check that found it (spec 058); null for older rows. */
+  scan_run_id?: string | null;
+  /** When it was cleared from New (null = New). */
+  cleared_at?: string | null;
   /** When a scan found the email. */
   created_at: string;
 }
@@ -203,6 +207,71 @@ export function useDetectedEvents() {
     queryKey: ["email-events"],
     queryFn: () => api.get<DetectedEvent[]>("/v1/email/events"),
     staleTime: 15_000,
+  });
+}
+
+/** One group on the Email updates page (spec 058 E2): what one check found,
+ * what's about one job, what came before checks were kept, or what's on no
+ * saved job. `count` leaves out the folded "Other emails". */
+export interface UpdatesGroup {
+  key: string;
+  kind: "scan" | "job" | "earlier" | "no_job";
+  scan: { id: string; kind: "scan" | "look_back"; started_at: string } | null;
+  job: {
+    saved_job_id: string;
+    job_listing_id: string | null;
+    company: string | null;
+    title: string | null;
+  } | null;
+  count: number;
+  events: DetectedEvent[];
+}
+
+export type UpdatesState = "new" | "done";
+export type UpdatesGrouping = "scan" | "job";
+
+export interface EmailUpdates {
+  state: UpdatesState;
+  group: UpdatesGrouping;
+  /** The one New count: the New tab and the badges. */
+  new_count: number;
+  groups: UpdatesGroup[];
+}
+
+/** New or Done email updates, grouped by check or by job. Under
+ * "email-events", so every email action refreshes it. */
+export function useEmailUpdates(state: UpdatesState, group: UpdatesGrouping) {
+  return useQuery<EmailUpdates>({
+    queryKey: ["email-events", "updates", state, group],
+    queryFn: () =>
+      api.get<EmailUpdates>(`/v1/email/updates?state=${state}&group=${group}`),
+    staleTime: 15_000,
+  });
+}
+
+/** Which updates to clear (or move back): ids, one check, the ones from
+ * before checks were kept, or one job's. */
+export type UpdatesPick =
+  | { ids: string[] }
+  | { scan_run_id: string }
+  | { earlier: true }
+  | { saved_job_id: string };
+
+/** Clear updates from New (they move to Done), or move them back. Nothing is
+ * deleted, no card moves. */
+export function useClearUpdates() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ pick, back }: { pick: UpdatesPick; back?: boolean }) =>
+      api.post<{ changed: number; new_count: number }>(
+        `/v1/email/updates/${back ? "unclear" : "clear"}`,
+        pick,
+      ),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["email-events"] });
+      qc.invalidateQueries({ queryKey: ["email-new"] });
+      qc.invalidateQueries({ queryKey: ["email-unseen"] });
+    },
   });
 }
 
@@ -336,6 +405,8 @@ export interface JobEmailLatest {
   mail_search_link?: string | null;
   /** How many emails explain the job's stage. */
   count: number;
+  /** When the check that found it started (null for older emails). */
+  scan_started_at?: string | null;
 }
 
 /** For every saved job with emails, the one behind its stage, by saved-job id.
@@ -361,6 +432,8 @@ export function useMarkJobEmailsSeen() {
     mutationFn: (jobListingId: string) =>
       api.post("/v1/email/job-emails/seen", { job_listing_id: jobListingId }),
     onSuccess: (_r, jobListingId) => {
+      // Seen = cleared from New: the page and the badges change too.
+      qc.invalidateQueries({ queryKey: ["email-events"] });
       qc.invalidateQueries({ queryKey: ["email-new"] });
       qc.invalidateQueries({ queryKey: ["email-unseen"] });
       qc.invalidateQueries({ queryKey: ["job-emails", jobListingId] });
