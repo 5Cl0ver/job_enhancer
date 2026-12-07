@@ -1,0 +1,323 @@
+{
+ "questions": 78,
+ "answerable": 65,
+ "right": 42,
+ "left": 23,
+ "wrong": 0,
+ "wrong_answers": 0,
+ "filled_left_boxes": 0,
+ "leave": 13,
+ "skipped": 0,
+ "unjudged": 0,
+ "pct_right": 64.6,
+ "pct_wrong": 0,
+ "pct_left": 35.4,
+ "per_meaning": {
+  "needs_sponsorship": {
+   "answerable": 13,
+   "right": 11,
+   "wrong": 0,
+   "left": 2,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "work_authorized": {
+   "answerable": 9,
+   "right": 6,
+   "wrong": 0,
+   "left": 3,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "over_18": {
+   "answerable": 7,
+   "right": 5,
+   "wrong": 0,
+   "left": 2,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "willing_relocate": {
+   "answerable": 5,
+   "right": 5,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "based_in_country": {
+   "answerable": 4,
+   "right": 0,
+   "wrong": 0,
+   "left": 4,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "citizen": {
+   "answerable": 4,
+   "right": 0,
+   "wrong": 0,
+   "left": 4,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "how_heard": {
+   "answerable": 4,
+   "right": 0,
+   "wrong": 0,
+   "left": 4,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "worked_here_before": {
+   "answerable": 4,
+   "right": 2,
+   "wrong": 0,
+   "left": 2,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "custom": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 2,
+   "filled_wrongly": 0
+  },
+  "work_auth_status": {
+   "answerable": 2,
+   "right": 0,
+   "wrong": 0,
+   "left": 2,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "address_line1": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "city": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "consent": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "country": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "county": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "desired_salary": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "eeo_disability": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "eeo_gender": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "eeo_race": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "eeo_veteran": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "email": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "essay": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "first_name": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "has_preferred_name": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "last_name": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "linkedin_url": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "middle_name": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "phone": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "phone_type": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "postal_code": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "preferred_name": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "signature": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "sms_consent": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 1,
+   "filled_wrongly": 0
+  },
+  "state": {
+   "answerable": 1,
+   "right": 1,
+   "wrong": 0,
+   "left": 0,
+   "leave": 0,
+   "filled_wrongly": 0
+  }
+ },
+ "per_site": {
+  "generic": {
+   "answerable": 39,
+   "right": 29,
+   "wrong": 0,
+   "left": 10,
+   "leave": 11,
+   "filled_wrongly": 0
+  },
+  "workday": {
+   "answerable": 12,
+   "right": 7,
+   "wrong": 0,
+   "left": 5,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "greenhouse": {
+   "answerable": 8,
+   "right": 3,
+   "wrong": 0,
+   "left": 5,
+   "leave": 0,
+   "filled_wrongly": 0
+  },
+  "icims": {
+   "answerable": 6,
+   "right": 3,
+   "wrong": 0,
+   "left": 3,
+   "leave": 2,
+   "filled_wrongly": 0
+  }
+ }
+}
