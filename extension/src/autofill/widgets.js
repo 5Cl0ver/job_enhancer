@@ -164,6 +164,11 @@ function writeText(field, [value]) {
     // sign-up and Personal Information boxes, spec 054: "The page didn't
     // take it"): typed in the way the browser types, then left.
     if (!same(readField(field), v)) typeInto(el, v);
+    // Still dropped (ADP's guest "Tell us about yourself", spec 056: set and
+    // typed values both emptied, keys typed by hand kept): the only thing
+    // a person's typing sends that the two ways above don't is its keys, so
+    // it's typed key by key.
+    if (!same(readField(field), v)) typeKeys(el, v);
   }
   const actual = readField(field);
   // A rich-text box drops paragraph breaks from its text: compare without
@@ -187,6 +192,50 @@ export function typeInto(el, text) {
     if (!doc.execCommand("insertText", false, text)) return false;
   } catch {
     return false;
+  }
+  fire(el, "Event", "change");
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  return true;
+}
+
+/**
+ * Type text one key at a time, as a person does: keydown, keypress, the
+ * character (the browser's own insertText edit), keyup — then change and
+ * leave. A key the page refuses (its keydown cancelled) isn't typed. Only
+ * for a box that dropped both other ways; never in a password box.
+ */
+export function typeKeys(el, text) {
+  if (el.type === "password" || el.readOnly || el.disabled) return false;
+  const doc = el.ownerDocument;
+  try {
+    el.focus?.({ preventScroll: true });
+    el.select?.();
+    // Start from empty, as select-and-type would.
+    if (el.value && !doc.execCommand("delete")) setNativeValue(el, "", { blur: false });
+  } catch {
+    return false;
+  }
+  for (const ch of String(text)) {
+    const code = ch.charCodeAt(0);
+    const upper = ch.toUpperCase().charCodeAt(0);
+    const keyCode = /[a-z]/i.test(ch) ? upper : /\d/.test(ch) ? code : 0;
+    const opts = { key: ch, ...(keyCode ? { keyCode, which: keyCode } : {}) };
+    if (!fire(el, "KeyboardEvent", "keydown", opts)) continue;
+    fire(el, "KeyboardEvent", "keypress", { key: ch, charCode: code, keyCode: code, which: code });
+    let typed = false;
+    try {
+      typed = doc.execCommand("insertText", false, ch);
+    } catch {
+      typed = false;
+    }
+    if (!typed) {
+      const setter = nativeSetter(el);
+      if (setter) setter.call(el, `${el.value}${ch}`);
+      else el.value = `${el.value}${ch}`;
+      fire(el, "InputEvent", "input", { data: ch, inputType: "insertText" });
+    }
+    fire(el, "KeyboardEvent", "keyup", opts);
   }
   fire(el, "Event", "change");
   fire(el, "FocusEvent", "blur", { bubbles: false });

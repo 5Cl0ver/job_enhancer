@@ -87,6 +87,8 @@ export function Apply({
   const needYou = fill.needYou.filter((n) => n.reason !== "not_added");
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
+  // A "Review your application" page (spec 056): a press checks it, nothing is filled.
+  const review = !!fill.presence?.review;
   const emailIn = [...entries, ...already].some((e) => /e-?mail/i.test(e.label));
   // An unsure place, or an old saved answer to forget, is shown up top too (0.55.1).
   const checkIt = (e: FillEntry) => (e.source === "ai" || e.source === "history" || !!e.unsure || !!e.stale) && !e.fixed;
@@ -204,7 +206,7 @@ export function Apply({
         ) : (
           <Button onClick={() => autofill(null)} busy={filling} disabled={filling} className="w-full">
             {!filling && <Zap />}
-            {filling ? "Filling…" : entries.length ? "Fill again" : "Autofill this page"}
+            {filling ? (review ? "Checking…" : "Filling…") : review ? "Check against my profile" : entries.length ? "Fill again" : "Autofill this page"}
           </Button>
         )}
         {signup && (
@@ -274,7 +276,7 @@ export function Apply({
 
       {checkCount > 0 && (
         <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
-          {check.length > 1 && <UseAllRow items={check} />}
+          {check.filter((c) => !c.readonly).length > 1 && <UseAllRow items={check.filter((c) => !c.readonly)} />}
           {check.map((c) => (
             <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
           ))}
@@ -452,6 +454,12 @@ function StatusLine({
   } else if (status?.phase === "problem") {
     tone = "warn";
     text = PROBLEM[status.problem || "refresh"] || PROBLEM.refresh;
+  } else if (status?.phase === "done" && status.review && !(status.filled || 0)) {
+    // A review page checked against the profile (spec 056): nothing changed on it.
+    tone = status.checks ? "warn" : "ok";
+    text = status.checks
+      ? `${status.checks === 1 ? "1 answer differs" : `${status.checks} answers differ`} from your profile. Check below, then fix it with Edit on the page.`
+      : "Your answers on this review page match your profile.";
   } else if (status?.phase === "done") {
     if (!filledNow && !(status.filled || 0) && (alreadyNow || status.already || 0)) {
       // Chrome (or the page) had already put your details in (spec 034).
@@ -471,6 +479,8 @@ function StatusLine({
     }
   } else if (!presence) {
     text = "Looking at this page…";
+  } else if (presence.review) {
+    text = "Review page: check your answers against your profile. Nothing on the page is changed.";
   } else if (presence.form) {
     tone = "ok";
     text = "Form found: ready to fill.";
@@ -1038,24 +1048,29 @@ function CheckRow({ item }: { item: FillCheck }) {
             {item.value || "—"}
           </p>
           <p className="break-words text-xs text-muted-foreground">Your profile says {item.want}</p>
+          {item.readonly && <p className="break-words text-xs text-muted-foreground">To change it, use Edit on the page.</p>}
           {failed && <p className="text-xs text-destructive">The page didn't take it. Change it on the page.</p>}
         </div>
-        <Button variant="ghost" size="icon-sm" aria-label={`Show ${item.label} on the page`} title="Show on the page" onClick={() => act(item.frameId, "show", item.id)}>
-          <LocateFixed />
-        </Button>
-        <Button
-          variant="outline"
-          size="sm"
-          busy={busy}
-          onClick={async () => {
-            setBusy(true);
-            const r = await act(item.frameId, "useWanted", item.id);
-            setBusy(false);
-            setFailed(!r?.ok);
-          }}
-        >
-          {item.place ? "Use my profile's place" : "Use mine"}
-        </Button>
+        {!item.readonly && (
+          <>
+            <Button variant="ghost" size="icon-sm" aria-label={`Show ${item.label} on the page`} title="Show on the page" onClick={() => act(item.frameId, "show", item.id)}>
+              <LocateFixed />
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              busy={busy}
+              onClick={async () => {
+                setBusy(true);
+                const r = await act(item.frameId, "useWanted", item.id);
+                setBusy(false);
+                setFailed(!r?.ok);
+              }}
+            >
+              {item.place ? "Use my profile's place" : "Use mine"}
+            </Button>
+          </>
+        )}
       </div>
     </li>
   );

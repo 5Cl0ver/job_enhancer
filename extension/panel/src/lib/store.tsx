@@ -70,6 +70,8 @@ export interface FillCheck {
   want: string;
   /** A place box (location, city): "Use my profile's place" (0.55.1). */
   place?: boolean;
+  /** A row of a review page (spec 056): changed with the page's own Edit, never by Job Catcher. */
+  readonly?: boolean;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {
@@ -113,6 +115,9 @@ export interface FillStatus {
   /** boxes that already held the right answer */
   already?: number;
   problem?: "signed_out" | "asleep" | "refresh" | "slow";
+  /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
+  review?: boolean;
+  checks?: number;
   at: number;
 }
 /** Does the tab have a form (any frame), and the latest status. null: not known yet. */
@@ -121,6 +126,8 @@ export interface Presence {
   app: boolean;
   /** An applicant system's Create Account page (spec 034): email only. */
   signup?: boolean;
+  /** A "Review your application" page (spec 056): a press checks it, nothing is filled. */
+  review?: boolean;
   fields: number;
   status: FillStatus | null;
 }

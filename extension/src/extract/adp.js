@@ -2,8 +2,10 @@
 // recruitment.html?cid=…&jobId=…), spec 054. A single-page app with no job
 // data and no og: tags: the open job is drawn in a "job description" view —
 // its heading, place, "Salary Range", requisition id and the posting's own
-// text, each in its own block. The page never names the employer in text
-// (only a logo image), so the company is left for the person: never guessed.
+// text, each in its own block. The page never names the employer in text:
+// only the career center's header logo does, in its alt ("Acme, Inc. Logo",
+// spec 056). No such logo, or ADP's own: the company is left for the person,
+// never guessed.
 // PURE (DOM only).
 import { blockText, clean, parseSalaryText } from "./util.js";
 
@@ -20,6 +22,18 @@ export function adpPay(text) {
   return parseSalaryText(t.replace(/\bto\b/gi, "-"));
 }
 
+/**
+ * The employer, from the career center's header logo ("Acme, Inc. Logo"),
+ * or "" when the logo names nobody (no alt, a bare "Logo", ADP's own).
+ */
+export function adpCompany(doc) {
+  for (const img of doc.querySelectorAll(".header-logo-container img.header-logo, img#imgLogo")) {
+    const name = clean(img.getAttribute("alt")).replace(/\s*\blogo$/i, "").trim();
+    if (name && !/^(adp\b.*|company|employer|\W*)$/i.test(name)) return name;
+  }
+  return "";
+}
+
 /** The open job on an ADP career center page, or null when none is open. */
 export function extractAdp(doc, url) {
   const view = doc.querySelector(".job-description-container") || doc;
@@ -30,7 +44,7 @@ export function extractAdp(doc, url) {
   const body = view.querySelector(".job-description-data");
   return {
     title,
-    company: "",
+    company: adpCompany(doc),
     location,
     description: body ? blockText(body) : "",
     is_remote: /\bremote\b/i.test(`${title} ${location}`),
