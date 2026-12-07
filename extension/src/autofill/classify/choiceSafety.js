@@ -27,7 +27,8 @@ export function isTiesQuestion(question) {
 // ---- Work authorization: which country --------------------------------------
 
 const COUNTRIES = [
-  ["united states", /\b[Uu]nited [Ss]tates\b|\b[Aa]merica\b|\b[Aa]merican (citizen|national)s?\b|\bU\.S\.(A\.)?|\b(US|USA)\b/],
+  // Never a bare "America": Latin, South, Central and North America aren't it (spec 057 review).
+  ["united states", /\b[Uu]nited [Ss]tates\b|\b[Aa]merican (citizen|national)s?\b|\bU\.S\.(A\.)?|\b(US|USA)\b/],
   ["canada", /\bcanad(a|ian)\b/i],
   ["united kingdom", /\bunited kingdom\b|\bbritain\b|\b(UK|U\.K\.)\b|\bengland\b/i],
   ["germany", /\bgerman(y)?\b/i],

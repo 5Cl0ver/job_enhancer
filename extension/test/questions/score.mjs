@@ -14,7 +14,8 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { PRIVATE_DIR, buildPrivate, hasPrivate, privateBank, privateDocFor, publicBank, publicDocFor } from "./banks.js";
-import { report, scoreBank, summarize } from "./score-lib.js";
+import { TRICK_PROFILES } from "./meanings.js";
+import { report, scoreBank, scoreTricks, summarize, summarizeTricks } from "./score-lib.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = new Set(process.argv.slice(2));
@@ -35,7 +36,18 @@ const pub = await scoreBank(publicBank(), publicDocFor());
 const pubScore = summarize(pub);
 console.log(`\n${report("PUBLIC bank", pubScore)}`);
 if (args.has("--misses")) console.log(misses(pub));
-writeFileSync(join(here, "score.json"), JSON.stringify(pubScore, null, 1) + "\n");
+
+// The trick set (and every box that is the user's) for each invented applicant.
+const tricks = {};
+for (const name of Object.keys(TRICK_PROFILES)) {
+  const res = await scoreTricks(publicBank(), publicDocFor(), name);
+  const t = summarizeTricks(res);
+  tricks[name] = t;
+  console.log(`\nTRICKS, applicant ${name}: ${t.right}/${t.answerable} answerable right, ${t.left} left, ${t.either} may be left, ${t.leave} the user's — WRONG ${t.wrong}${t.missing ? `, ${t.missing} BOX NOT FOUND` : ""}`);
+  const bad = res.filter((r) => r.verdict === "wrong" || r.verdict === "missing" || (args.has("--misses") && r.verdict === "left"));
+  for (const r of bad) console.log(`  [${r.verdict}] ${r.id} (${r.kind}) ${JSON.stringify(r.question.slice(0, 90))} → ${r.got == null ? `left: ${r.why}` : JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
+}
+writeFileSync(join(here, "score.json"), JSON.stringify({ ...pubScore, tricks }, null, 1) + "\n");
 
 let privScore = null;
 if (hasPrivate()) {
@@ -54,6 +66,7 @@ if (args.has("--update")) {
   const file = join(here, "baseline.json");
   // Without the recordings here, the private numbers stay as they were.
   const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
-  writeFileSync(file, JSON.stringify({ public: counts(pubScore), private: counts(privScore) || was.private || null }, null, 2) + "\n");
+  const trickCounts = Object.fromEntries(Object.entries(tricks).map(([k, t]) => [k, { answerable: t.answerable, right: t.right, wrong: t.wrong }]));
+  writeFileSync(file, JSON.stringify({ public: counts(pubScore), private: counts(privScore) || was.private || null, tricks: trickCounts }, null, 2) + "\n");
   console.log("\nbaseline.json updated.");
 }

@@ -14,7 +14,7 @@ import { matchOption } from "../../src/autofill/classify/answers.js";
 import { collectFields } from "../../src/autofill/scan.js";
 import { resolve } from "../../src/autofill/resolve.js";
 import { writeField } from "../../src/autofill/widgets.js";
-import { HISTORY, MEANINGS, PROFILE } from "./meanings.js";
+import { HISTORY, MEANINGS, PROFILE, TRICK_HISTORY, TRICK_PROFILES } from "./meanings.js";
 
 // ---- pages ------------------------------------------------------------------
 
@@ -297,4 +297,71 @@ export function report(title, s, { top = 15 } = {}) {
   lines.push("  per site:");
   for (const [k, t] of Object.entries(s.per_site)) lines.push(row(k, t));
   return lines.join("\n");
+}
+
+// ---- the trick set, per applicant (spec 057 review) --------------------------
+// Look-alikes and turned-around wordings ("Have you ever renounced your U.S.
+// citizenship?", "Is your spouse a U.S. citizen?", "Are you located in Latin
+// America?") with what each invented applicant (meanings.js TRICK_PROFILES)
+// may get: "yes" / "no" / a choice's words, or "leave" (left for the user).
+// Several = any of them. Any other fill is WRONG.
+
+/** A trick applicant's fill copy for one item (its job's board and company, when it says). */
+export function trickCopy(name, item = {}) {
+  const p = TRICK_PROFILES[name];
+  return {
+    values: profileValues(p, p.email, new Date("2026-12-01T12:00:00"), TRICK_HISTORY),
+    answers: [],
+    history: TRICK_HISTORY,
+    years: 6,
+    pay: null,
+    foundOn: item.foundOn || null,
+    company: item.company || "Acme Corp",
+    resumeFile: null,
+  };
+}
+
+/** right | left | wrong for a fill against the accepted answers. */
+export function judgeExpect(wants, got) {
+  if (got == null || String(got).trim() === "") return wants.includes("leave") ? "right" : "left";
+  if (wants.some((w) => w === "yes" || w === "no")) return wants.includes(polarity(got)) ? "right" : "wrong";
+  return wants.some((w) => w !== "leave" && sameAnswer(got, w)) ? "right" : "wrong";
+}
+
+const trickBucket = (wants) => (wants.every((w) => w === "leave") ? "leave" : wants.includes("leave") ? "either" : "answerable");
+
+/**
+ * The trick items for one applicant, plus — for every applicant but the
+ * bank's own (A) — each meaning-labelled box that is the user's ("leave"): a
+ * fill there is wrong whoever applies. Give each applicant fresh pages.
+ */
+export async function scoreTricks(items, docFor, name) {
+  const results = [];
+  const fieldsOf = new Map();
+  for (const item of items) {
+    let wants = item.expect?.[name];
+    if (!wants && item.meaning !== "trick" && name !== "A" && MEANINGS[item.meaning]?.leave) wants = ["leave"];
+    if (!wants) continue;
+    const doc = docFor(item);
+    if (!fieldsOf.has(doc)) fieldsOf.set(doc, pageFields(doc));
+    const field = findField(fieldsOf.get(doc), item);
+    const fill = field ? await fillOf(field, trickCopy(name, item)) : { got: null, why: "box not found" };
+    results.push({ id: item.id, question: item.question, kind: item.kind, bucket: trickBucket(wants), wants, verdict: field ? judgeExpect(wants, fill.got) : "missing", got: fill.got, why: fill.why, source: fill.source || "" });
+  }
+  return results;
+}
+
+/** One applicant's trick score: right / left / WRONG. */
+export function summarizeTricks(results) {
+  const count = (f) => results.filter(f).length;
+  return {
+    questions: results.length,
+    answerable: count((r) => r.bucket === "answerable"),
+    right: count((r) => r.bucket === "answerable" && r.verdict === "right"),
+    left: count((r) => r.verdict === "left"),
+    either: count((r) => r.bucket === "either"),
+    leave: count((r) => r.bucket === "leave"),
+    missing: count((r) => r.verdict === "missing"),
+    wrong: count((r) => r.verdict === "wrong"),
+  };
 }

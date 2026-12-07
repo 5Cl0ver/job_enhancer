@@ -61,7 +61,10 @@ export function inHistory(company, history) {
 const FORMER =
   /\b(previously|formerly|ever|before|in the past|prior)\b[^?]*\b(employed|worked|work|contractor|contracted|intern(?:ed)?)\b|\b(employed|worked|contractor|intern(?:ed)?)\b[^?]*\b(previously|formerly|before|in the past|prior)\b|\bformer (employee|contractor|intern|worker|team member|staff)\b|\b(former|previous|past) [A-Z][\w&.'’-]*(\s+[A-Z][\w&.'’-]*){0,3} (employee|contractor|intern|team member)\b|\bcurrent or former\b/i;
 // About someone else, or about applying (not working) there.
-const NOT_WORK = /\brelatives?\b|\bfamily\b|\bfriends?\b|\bspouse\b|\bpartner\b|\bknow anyone\b|\breferr|\bapplied\b|\binterviewed\b|\bdifferent name\b|\bother name\b|\bgovernment\b|\bmilitary\b/i;
+// (Spec 057 review: someone in the household, a firing, a time window, a
+// "never", a stint only as a contractor or intern: never from the résumé.)
+const NOT_WORK =
+  /\brelatives?\b|\bfamily\b|\bfriends?\b|\bspouse\b|\bhusband\b|\bwife\b|\bpartner\b|\bhousehold\b|\banyone\b|\bsomeone\b|\bknow anyone\b|\breferr|\bapplied\b|\binterviewed\b|\bdifferent name\b|\bother name\b|\bgovernment\b|\bmilitary\b|\bterminat\w*|\bfired\b|\bresign\w*|\bdismiss\w*|\blast \d+|\bpast \d+|\bwithin\b|\bnever\b|\bnot\b|n['’]t\b|(?<!\bincluding\s|\bor\s)\bas an? (contractor|consultant|intern|temp\w*|freelancer|vendor)\b/i;
 // "us", "this company", "here": the company the application is for.
 const THIS_COMPANY = /^(us|this (company|organi[sz]ation|employer|firm|business)|our (company|organi[sz]ation|firm|business)|the company)\b/i;
 // A company's name as written: capitalized words, "of"/"and"/"&" between them.

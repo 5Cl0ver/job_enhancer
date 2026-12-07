@@ -6,8 +6,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { hasPrivate, itemHtml, privateBank, privateDocFor, publicBank, publicDocFor } from "./banks.js";
-import { MEANINGS } from "./meanings.js";
-import { judge, polarity, report, sameAnswer, scoreBank, summarize } from "./score-lib.js";
+import { MEANINGS, TRICK_PROFILES } from "./meanings.js";
+import { judge, judgeExpect, polarity, report, sameAnswer, scoreBank, scoreTricks, summarize, summarizeTricks } from "./score-lib.js";
 
 const baseline = JSON.parse(readFileSync(new URL("./baseline.json", import.meta.url), "utf8"));
 const wrongOnes = (results) =>
@@ -34,6 +34,27 @@ describe("question bank (spec 057)", () => {
     expect(s.wrong, wrongOnes(results)).toBe(0);
     expect(s.right).toBeGreaterThanOrEqual(baseline.public.right);
   }, 60_000);
+
+  // The trick set (spec 057 review) and every box that is the user's, for
+  // each invented applicant: a U.S. citizen, an H-1B living abroad, someone in India.
+  for (const name of Object.keys(TRICK_PROFILES)) {
+    it(`tricks, applicant ${name}: nothing filled wrong, every box found, never below the baseline`, async () => {
+      const results = await scoreTricks(publicBank(), publicDocFor(), name);
+      const s = summarizeTricks(results);
+      const bad = results.filter((r) => r.verdict === "wrong" || r.verdict === "missing").map((r) => `${r.id} [${r.verdict}] ${JSON.stringify(r.question)} → ${JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
+      expect(s.wrong + s.missing, bad.join("\n")).toBe(0);
+      if (baseline.tricks?.[name]) expect(s.right).toBeGreaterThanOrEqual(baseline.tricks[name].right);
+    }, 120_000);
+  }
+
+  it("judges a trick by its accepted answers", () => {
+    expect(judgeExpect(["leave"], null)).toBe("right");
+    expect(judgeExpect(["leave"], "Yes")).toBe("wrong");
+    expect(judgeExpect(["no", "leave"], "No")).toBe("right");
+    expect(judgeExpect(["no", "leave"], "Yes")).toBe("wrong");
+    expect(judgeExpect(["yes"], null)).toBe("left");
+    expect(judgeExpect(["U.S. Citizen"], "U.S. Citizen")).toBe("right");
+  });
 
   it.skipIf(!hasPrivate())("private bank (recorded pages): nothing filled wrong, never below the baseline", async () => {
     const results = await scoreBank(privateBank(), privateDocFor());

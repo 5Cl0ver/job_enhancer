@@ -174,7 +174,11 @@ describe("'have you worked for X before?' only for a company, never a tool or a 
     ]) {
       expect(formerEmployerQuestion(q)).toBeNull();
     }
-    expect(formerEmployerQuestion("Have you previously worked as an intern at Acme?")).toEqual({ company: "Acme" });
+    // Only as an intern or a contractor (spec 057 review): the résumé can't
+    // tell, so it's the user's; "employee or contractor" still is the question.
+    expect(formerEmployerQuestion("Have you previously worked as an intern at Acme?")).toBeNull();
+    expect(formerEmployerQuestion("Have you ever been employed by Acme or a subsidiary as a contractor?")).toBeNull();
+    expect(formerEmployerQuestion("Have you ever worked at Acme, including as a contractor?")).toEqual({ company: "Acme" });
   });
 
   it("a company and its family (spec 057): the company, marked as its group", () => {

@@ -14,5 +14,22 @@
     "wrong": 0,
     "leave": 60,
     "pct_right": 97.6
+  },
+  "tricks": {
+    "A": {
+      "answerable": 9,
+      "right": 9,
+      "wrong": 0
+    },
+    "B": {
+      "answerable": 1,
+      "right": 1,
+      "wrong": 0
+    },
+    "C": {
+      "answerable": 0,
+      "right": 0,
+      "wrong": 0
+    }
   }
 }

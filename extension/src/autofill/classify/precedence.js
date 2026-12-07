@@ -15,7 +15,8 @@
 // Every way a box gets filled ends in `gate()` (resolve.js for the usual
 // fill, session.js for taught boxes), so no path skips these checks.
 import { isPlaceholderOption, yesNo } from "./answers.js";
-import { otherCountry } from "./choiceSafety.js";
+import { countriesIn, otherCountry } from "./choiceSafety.js";
+import { cleanQuestion } from "./question.js";
 import { payDecision } from "./pay.js";
 import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension } from "./profileKeys.js";
 
@@ -248,6 +249,7 @@ export function gate(field, copy, d) {
   // Work authorization and sponsorship.
   if (LEGAL_KEYS.has(d.key)) {
     if (otherCountry(field.question, (values.country || [])[0])) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
+    if (!countrySure(field, values, d)) return { skip: "unknown", key: d.key, note: OTHER_COUNTRY };
     if (CHOICE_KINDS.has(field.kind)) {
       const options = field.options || [];
       // A list drawn only when opened: picked by meaning once it shows.
@@ -263,6 +265,22 @@ export function gate(field, copy, d) {
     return mine.length ? { values: mine, source: "profile", key: d.key } : { skip: "no_data", key: d.key };
   }
   return d;
+}
+
+/**
+ * Is the profile's legal answer surely about the country asked (spec 057
+ * review)? Several countries named ("a citizen of the United States or
+ * Canada?"): only a Yes for one of them that is the profile's — a No says
+ * nothing about the others. None named: only for a profile in the United
+ * States (its facts are about the profile's country; "the country where this
+ * job is" may be another one).
+ */
+function countrySure(field, values, d) {
+  const asked = countriesIn(cleanQuestion(field.question));
+  const mine = countriesIn((values.country || [])[0] || "")[0] || "";
+  if (asked.length > 1) return !!mine && asked.includes(mine) && yesNo(String(d.values?.[0] ?? "")) === "yes" && !String(d.key).startsWith("not_");
+  if (!asked.length) return !mine || mine === "united states";
+  return true;
 }
 
 /** The legal answer as the decision has it (a remembered one the profile

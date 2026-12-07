@@ -27,7 +27,7 @@ export const PRIVATE =
 
 /** Questions about someone else (a reference, an emergency contact). */
 export const OTHER_PERSON =
-  /\breferences?\b(?! (number|code|id)\b)|emergency contact|\breferr(er|ed by)\b|who referred|\bsupervisor'?s?\b|\bmanager'?s (name|email|phone)|\bspouse\b|\bguardian\b|next of kin/i;
+  /\breferences?\b(?! (number|code|id)\b)|emergency contact|\breferr(er|ed by|ing|al)\b|who referred|\bsupervisor'?s?\b|\bmanager'?s (name|email|phone)|\bspouse'?s?\b|\bguardian\b|next of kin|\b(husband|wife|father|mother|parents?|partner|son|daughter|child|children|siblings?|brother|sister|relatives?|family members?|household|dependents?|cousin|uncle|aunt)'?s?\b|\bthe person\b|\banyone\b|\bsomeone\b/i;
 
 /**
  * Agreeing to terms or attesting to something: only the user can. A lone
@@ -238,7 +238,7 @@ const RULES = [
 export const FLIPPABLE = ["over_18", "authorized_to_work", "citizen", "based_in_country", "willing_to_relocate"];
 export const BOOL_KEYS = new Set([
   "authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "willing_to_relocate", "over_18",
-  "citizen", "citizen_or_resident", "based_in_country", ...FLIPPABLE.map((k) => `not_${k}`),
+  "citizen", "citizen_or_resident", "based_in_country", "work_unrestricted", ...FLIPPABLE.map((k) => `not_${k}`),
 ]);
 
 /** Legal facts: they belong in the profile, never learned from a box (spec
@@ -247,7 +247,7 @@ export const BOOL_KEYS = new Set([
  * lives too (spec 057). */
 export const LEGAL_KEYS = new Set([
   "authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "not_authorized_to_work",
-  "citizen", "not_citizen", "citizen_or_resident", "based_in_country", "not_based_in_country",
+  "citizen", "not_citizen", "citizen_or_resident", "based_in_country", "not_based_in_country", "work_unrestricted",
 ]);
 
 /** A question about work authorization or sponsorship, however it's worded
@@ -328,6 +328,10 @@ function profileKeyOf(field) {
   // wordings and their negations): the profile fact that answers it.
   const meaning = q ? readMeaning(q, field.kind, field.options) : null;
   if (meaning?.key) return meaning.key;
+  // A look-alike the library knows isn't that fact ("Have you ever renounced
+  // your citizenship?", "Any restrictions on your authorization?"): no older
+  // word rule may answer it either.
+  if (meaning?.stop) return null;
   // 18 or older is the profile's; 21 or older never follows from it.
   const age = questionKind(q, field.kind);
   if (age === "over_18") return "over_18";
@@ -693,6 +697,9 @@ export function profileValues(profile, email, today = new Date(), history = null
     based_in_country: list(yn(basedIn(p))),
     // "A citizen OR a permanent resident…?": Yes for a citizen; anyone else's to answer.
     citizen_or_resident: list(p.citizen === true ? "Yes" : null),
+    // "…for any employer without restriction?" (spec 057 review): authorized
+    // and needing no sponsorship is Yes; not authorized, or needing it, is No.
+    work_unrestricted: list(yn(p.authorized_to_work === false || p.requires_sponsorship === true ? false : p.authorized_to_work === true && p.requires_sponsorship === false ? true : null)),
     citizenship_country: p.citizen === true ? countryForms(p.country) : [],
     requires_sponsorship: list(yn(p.requires_sponsorship)),
     // "Able to work without sponsorship?": the other way round (spec 036).

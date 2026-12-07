@@ -82,6 +82,8 @@ const ANOTHER_ASK =
 export function sponsorshipKey(question) {
   const ask = askingPart(question);
   if (!SPONSOR.test(ask)) return undefined;
+  // "Is it not true that you will need sponsorship?": asked inside out — the user's (spec 057 review).
+  if (/\b(is|isn['’]t) it (not )?(true|the case|correct)\b/i.test(ask)) return null;
   const parts = ask.split(/(?<=\?)\s*/).flatMap((s) => s.split(ANOTHER_ASK)).filter((s) => s.trim());
   const sponsorParts = parts.filter((p) => SPONSOR.test(p));
   if (sponsorParts.length && parts.some((p) => AUTH_WORDS.test(p) && !SPONSOR.test(p))) return null; // two in one

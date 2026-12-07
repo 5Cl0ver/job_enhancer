@@ -359,6 +359,7 @@ export function resolve(field, copy) {
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
 const TIES_NOTE = "About your ties to this company: only you can answer it.";
+export const BASED_IN_CHECK = "Your profile doesn't say where you live now; this comes from your address. Check it.";
 export const FAMILY_CHECK = "None of your résumé's jobs is this company. Check none was one of its other companies.";
 const SELF_ID_NAME_KEYS = new Set(["full_name", "first_name", "last_name"]);
 export const SELF_ID_SIGNATURE_NOTE = "Your name here signs this self-identification form: only you sign it. Type your full name.";
@@ -440,7 +441,7 @@ function factBox(field, copy) {
   const key = profileKeyFor(tick ? { ...field, question: tick.question } : field);
   if (!BOOL_KEYS.has(key)) return null;
   const v = yesNo((copy.values?.[key] || [])[0]);
-  if (v === "yes") return { values: ["Yes"], source: "profile", key };
+  if (v === "yes") return { values: ["Yes"], source: "profile", key, ...(copy.values?.fallback?.has(key) ? { check: BASED_IN_CHECK } : {}) };
   if (v === "no") return { skip: "unknown", quiet: true, key };
   return null;
 }
@@ -624,7 +625,9 @@ function decide(field, copy) {
       // An old remembered answer that says otherwise ("Fernwick, OR" where
       // the profile now says Maplewood, 0.55.1): never used; offered to forget.
       const old = profileHas && !COMPANY_KEYS.has(key) && !COMPUTED_KEYS.has(key) ? staleAnswer(field, copy, key, values) : null;
-      return { values, source: "profile", key, ...(old ? { stale: old } : {}) };
+      // Where they live, read only from their address (spec 057 review): "check this".
+      const guessed = /based_in_country$/.test(key) && copy.values?.fallback?.has(key) ? { check: BASED_IN_CHECK } : {};
+      return { values, source: "profile", key, ...(old ? { stale: old } : {}), ...guessed };
     }
   }
   if (learned?.tier === "close") return use(learned);

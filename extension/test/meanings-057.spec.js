@@ -10,7 +10,7 @@ import { heardPick, isStatusList, readMeaning, statusPick } from "../src/autofil
 import { matchOption, normalizeQuestion } from "../src/autofill/classify/answers.js";
 import { profileKeyFor, profileValues } from "../src/autofill/classify/profileKeys.js";
 import { sponsorshipKey } from "../src/autofill/classify/sponsorship.js";
-import { FAMILY_CHECK, HEARD_CHECK, resolve } from "../src/autofill/resolve.js";
+import { BASED_IN_CHECK, FAMILY_CHECK, HEARD_CHECK, resolve } from "../src/autofill/resolve.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { answeredSelect } from "../src/autofill/visible.js";
 
@@ -97,6 +97,52 @@ describe("the meaning library", () => {
     expect(key("Will you require relocation assistance?")).toBeNull();
     expect(key("Do you live within 30 miles of Harborview?")).toBeNull();
     expect(readMeaning("Have you ever been convicted of a felony?")).toMatchObject({ id: "criminal_record", user: true });
+  });
+
+  it("review: look-alikes of a legal fact are the user's, and no older rule answers them", () => {
+    for (const q of [
+      "Have you ever renounced your U.S. citizenship?",
+      "Were you a U.S. citizen at birth?",
+      "Are you a naturalized U.S. citizen?",
+      "Do you intend to become a U.S. citizen?",
+      "Are you a U.S. citizen only (no other citizenship)?",
+      "Is your husband or wife a U.S. citizen?",
+      "Is the person you are referring a U.S. citizen?",
+      "Are you a U.S. citizen who has ever been convicted of a felony?",
+      "Are you not a non-US citizen?",
+      "Are there any restrictions on your authorization to work in the United States?",
+      "Do you need work authorization to work in the United States?",
+      "Will your work authorization expire within the next 12 months?",
+      "Are you authorized to work in the US only on an OPT/EAD?",
+      "If you are under 18, do you have a valid work permit?",
+      "Are you of legal age to serve alcohol in your state?",
+      "Are you currently located in Latin America?",
+      "Are you currently residing in the United States on an F-1 OPT?",
+      "Were you living in the United States on January 1, 2020?",
+      "Would you NOT be willing to relocate to Denver?",
+      "Have you relocated in the past 12 months?",
+    ]) expect(key(q), q).toBeNull();
+    expect(sponsorshipKey("Is it not true that you will need sponsorship?")).toBeNull();
+  });
+
+  it("review: several countries — only a Yes for the profile's own; none named — only for a U.S. profile", () => {
+    const either = field("Are you a citizen of the United States or Canada?");
+    expect(resolve(either, copyOf())).toMatchObject({ values: ["Yes"] });
+    expect(resolve(either, copyOf({ values: values({ ...PROFILE, citizen: false }) })).values).toBeUndefined();
+    const abroad = copyOf({ values: values({ ...PROFILE, country: "India", authorized_to_work: false }) });
+    expect(resolve(field("Are you legally authorized to work in the country where this job is located?"), abroad).values).toBeUndefined();
+  });
+
+  it("review: 'without restriction' is authorized AND no sponsorship needed", () => {
+    const q = field("Are you authorized to work for any employer in the U.S. without restriction?");
+    expect(resolve(q, copyOf())).toMatchObject({ values: ["Yes"], key: "work_unrestricted" });
+    expect(resolve(q, copyOf({ values: values({ ...PROFILE, requires_sponsorship: true }) }))).toMatchObject({ values: ["No"] });
+  });
+
+  it("review: living in the country read only from the address is 'check this'", () => {
+    const q = field("Do you currently live in the United States?");
+    expect(resolve(q, copyOf())).toMatchObject({ values: ["Yes"], check: BASED_IN_CHECK });
+    expect(resolve(q, copyOf({ values: values({ ...PROFILE, based_in_country: true }) })).check).toBeUndefined();
   });
 
   it("a status list is read as one, a plain Yes/No is not", () => {

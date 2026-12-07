@@ -298,9 +298,10 @@ describe("real Greenhouse pages (saved live 2026-12-04)", () => {
     const doc = real("greenhouse-c1-3.html", "https://job-boards.greenhouse.io/kestrelmedia/jobs/8163450");
     const fields = fieldsOf(doc);
     expect(resolve(find(fields, /desired salary/i), copyOf())).toMatchObject({ skip: "pay_range" });
+    // "…for any employer … without any restrictions?": authorized AND needing no sponsorship (spec 057).
     const auth = find(fields, /legally authorized to work/i);
     const d = resolve(auth, copyOf());
-    expect(d).toMatchObject({ key: "authorized_to_work", values: ["Yes"] });
+    expect(d).toMatchObject({ key: "work_unrestricted", values: ["Yes"] });
     const sponsor = find(fields, /require sponsorship/i);
     expect(resolve(sponsor, copyOf())).toMatchObject({ key: "requires_sponsorship", values: ["No"] });
     // "How did you hear about this job?": the job's board, else the profile's answer to check (spec 057).
