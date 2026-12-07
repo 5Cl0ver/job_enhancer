@@ -11,7 +11,7 @@ from httpx import AsyncClient
 from tests.test_migration_email_sync import _alembic, _ok
 
 URL = "/v1/users/me/application-profile"
-PREV, HEAD = "e058a1b2c3d4", "a9c2e4f6b8d1"
+PREV, HEAD = "e058b2c3d4e5", "a9c2e4f6b8d1"
 
 
 @pytest.mark.asyncio
