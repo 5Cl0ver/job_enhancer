@@ -1,9 +1,12 @@
 // Spec 057 J3: learning by meaning. What the user answers on one site is kept
 // under what the question means, so another site's other wording gets it —
-// never another number, a question turned around, another subject, or a
-// legal fact (the profile's). Invented people and companies only.
+// only for a question asked the plain way about the user; never another
+// number or unit, another task, a need, a limit, consent, health, someone
+// else, or a legal fact (the profile's). Invented people and companies only.
 import { describe, expect, it } from "vitest";
-import { factFor, isLegalQuestion, meaningAnswer, meaningKeyFor, numbersIn } from "../src/autofill/classify/learnMeaning.js";
+import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor, numbersIn } from "../src/autofill/classify/learnMeaning.js";
+import { plainAsk, plainLicense } from "../src/autofill/classify/question.js";
+import { questionKind } from "../src/autofill/classify/kinds.js";
 import { closestAnswer, normalizeQuestion, subjectSwap } from "../src/autofill/classify/answers.js";
 import { learnKeyFor, learnedFor, resolve } from "../src/autofill/resolve.js";
 import { keptAnswers } from "../src/autofill/session.js";
@@ -18,38 +21,59 @@ const field = (question, extra = {}) => ({
 });
 const copy = (answers, site = "quillmont.example.com") => ({ answers, values: {}, site, host: site });
 
-describe("one key per meaning, with its numbers", () => {
-  it("every way of asking the same thing is one key", () => {
-    const lift = ["4) Are you comfortable lifting 50 lbs?", "Can you lift up to 50 pounds on a regular basis?", "Are you able to lift fifty pounds?"];
-    for (const q of lift) expect(meaningKeyFor(q, "radio"), q).toBe("@m:lift_weight#50");
-    expect(meaningKeyFor("Are you willing to travel up to 25% of the time?", "select")).toBe("@m:willing_travel#25");
-    expect(meaningKeyFor("This role requires travel of about 25%. Are you able to travel?", "select")).toBe("@m:willing_travel#25");
+describe("one key per meaning, with its numbers, units and kind of task", () => {
+  it("every plain way of asking the same thing is one key", () => {
+    const lift = ["4) Are you comfortable lifting 50 lbs?", "Can you lift up to 50 pounds?", "Are you able to lift fifty pounds?", "Will you be able to lift 50 lb?"];
+    for (const q of lift) expect(meaningKeyFor(q, "radio"), q).toBe("@m:lift_weight#50lb");
+    expect(meaningKeyFor("Are you willing to travel up to 25% of the time?", "select")).toBe("@m:willing_travel#25%");
+    expect(meaningKeyFor("Q2. Are you open to travel up to 25%?", "radio")).toBe("@m:willing_travel#25%");
+    expect(meaningKeyFor("Are you willing to travel internationally up to 25% of the time?", "radio")).toBe("@m:willing_travel#25%,international");
     expect(meaningKeyFor("Can you perform the essential functions of this role with or without accommodation?", "radio")).toBe("@m:physical_requirements");
   });
 
-  it("another number is another question", () => {
-    expect(meaningKeyFor("Can you lift up to 75 pounds?", "radio")).toBe("@m:lift_weight#75");
+  it("another number, unit or task is another question; no unit, no key", () => {
+    expect(meaningKeyFor("Can you lift up to 75 pounds?", "radio")).toBe("@m:lift_weight#75lb");
+    expect(meaningKeyFor("Can you lift 50 kg?", "radio")).toBe("@m:lift_weight#50kg");
+    for (const q of ["Can you lift 50?", "Can you lift 50 lbs overhead?", "Can you repeatedly lift 50 lbs?", "Can you lift 50 lbs from a ladder?", "Can you lift 50 pounds per day?", "Can you frequently lift 50 pounds?"])
+      expect(meaningKeyFor(q, "radio"), q).toBeNull();
     expect(numbersIn("Can you lift seventy-five pounds, or 30 kg?")).toEqual(["30", "75"]);
   });
 
-  it("never a question turned around, the past, a licence's details, or a tick box", () => {
+  it("only the plain shape: never a need, a limit, consent, the past, someone else, a lead-in or a follow-up", () => {
     for (const q of [
-      "Have you ever failed a background check?",
+      "Do you need help to lift 50 lbs?",
+      "Is there any reason you cannot lift 50 lbs?",
+      "Would lifting 50 lbs be a problem for you?",
+      "Can your spouse lift 50 lbs?",
+      "This job involves heavy boxes. Can you lift 50 lbs?",
+      "Can you lift 50 lbs? If no, explain.",
+      "This role requires travel of about 25%. Are you able to travel?",
       "Are you unable to travel 25% of the time?",
-      "Are you not willing to travel?",
-      "Have you ever tested positive on a drug test?",
-      "Has your driver's license ever been suspended?",
-      "Driver's license number",
-      "Do you have a commercial driver's license (CDL)?",
-      "Have you passed a background check in the last year?",
+      "Can you perform the essential functions of this job with an accommodation?",
+      "Do you need an accommodation to perform the essential functions of this job?",
     ])
       expect(meaningKeyFor(q, "radio"), q).toBeNull();
-    expect(meaningKeyFor("I am able to lift 50 lbs", "checkbox")).toBeNull();
+    // A text box never gets a key: no Yes or No learned into one.
+    expect(meaningKeyFor("Can you lift 50 lbs?", "text")).toBeNull();
+    expect(plainAsk("Are you willing to undergo a background check?")).toBe(true);
+    expect(plainAsk("Do you consent to a background check?")).toBe(false);
   });
 
-  it("never the user's own other questions: degrees, shifts, clearance, years with a skill", () => {
-    for (const q of ["Do you have a bachelor's degree?", "Are you available to work night shifts?", "Do you hold an active security clearance?", "How many years of experience do you have with Python?"])
-      expect(meaningKeyFor(q, "radio"), q).toBeNull();
+  it("a background check, a drug test, a licence: a kind only when asked plainly", () => {
+    expect(questionKind("Are you willing to undergo a background check?", "radio")).toBe("background_check");
+    expect(questionKind("Would you be willing to take a pre-employment drug screen?", "select")).toBe("drug_test");
+    expect(questionKind("Do you have a valid driver's license?", "radio")).toBe("license");
+    for (const q of [
+      "Is there anything in your background check we should know about?",
+      "Would a background check reveal anything?",
+      "Do you consent to a background and credit check?",
+      "Are you taking any substances that would show on a drug screen?",
+      "Is there any reason you would not pass a drug test?",
+      "Do you have a valid driver's license from Mexico?",
+      "Do you have a valid driver's license in another state?",
+    ])
+      expect(questionKind(q, "radio"), q).toBe("");
+    expect(plainLicense("Do you currently hold a valid driver's licence?")).toBe(true);
   });
 
   it("a Yes or No however it's said is kept as Yes or No", () => {
@@ -62,8 +86,8 @@ describe("one key per meaning, with its numbers", () => {
 describe("what an answer keeps, and where it's used", () => {
   it("an answer on site A is kept by meaning and fills site B's other wording", () => {
     const kept = keptAnswers(field("4) Are you comfortable lifting 50 lbs?"), "Yes", "brightfold.example.com");
-    expect(kept).toEqual([{ question_key: "@m:lift_weight#50", question_text: "4) Are you comfortable lifting 50 lbs?", answer: "Yes" }]);
-    const d = resolve(field("Can you lift up to 50 pounds on a regular basis?"), copy(kept));
+    expect(kept).toEqual([{ question_key: "@m:lift_weight#50lb", question_text: "4) Are you comfortable lifting 50 lbs?", answer: "Yes" }]);
+    const d = resolve(field("Can you lift up to 50 pounds?"), copy(kept));
     expect(d.values).toEqual(["Yes"]);
     expect(d.source).toBe("learned");
     // 75 pounds: nothing, not even offered.
@@ -73,17 +97,23 @@ describe("what an answer keeps, and where it's used", () => {
   });
 
   it("a choice's words are kept as its meaning", () => {
-    const f = field("This role requires travel of about 25%. Are you able to travel?", { kind: "select", options: [{ label: "Yes, I can travel" }, { label: "No, I cannot travel" }] });
-    expect(keptAnswers(f, "Yes, I can travel", "a.example.com")[0]).toMatchObject({ question_key: "@m:willing_travel#25", answer: "Yes" });
-    expect(learnKeyFor(f, "a.example.com")).toEqual({ scope: "all", key: "@m:willing_travel#25", meaning: true });
+    const f = field("Can you travel 25% of the time?", { kind: "select", options: [{ label: "Yes, I can travel" }, { label: "No, I cannot travel" }] });
+    expect(keptAnswers(f, "Yes, I can travel", "a.example.com")[0]).toMatchObject({ question_key: "@m:willing_travel#25%", answer: "Yes" });
+    expect(learnKeyFor(f, "a.example.com")).toEqual({ scope: "all", key: "@m:willing_travel#25%", meaning: true });
   });
 
-  it("a legal fact is never kept as an answer, in any country", () => {
+  it("a legal fact, a conviction or a health question is never kept as an answer", () => {
     expect(isLegalQuestion("Are you legally authorized to work in Canada?", "radio")).toBe(true);
     expect(isLegalQuestion("Will you now or in the future require visa sponsorship?", "radio")).toBe(true);
-    expect(isLegalQuestion("Are you a citizen of Canada?", "radio")).toBe(true);
     expect(keptAnswers(field("Are you legally authorized to work in Canada?"), "Yes", "a.example.com")).toEqual([]);
     expect(keptAnswers(field("Are you a citizen of Canada?"), "Yes", "a.example.com")).toEqual([]);
+    expect(keptAnswers(field("Have you been convicted of a felony?"), "No", "a.example.com")).toEqual([]);
+    expect(isHealthQuestion("Do you have any medical conditions we should know about?")).toBe(true);
+    expect(isHealthQuestion("Can you perform the essential functions of this job with or without reasonable accommodation?")).toBe(false);
+    expect(keptAnswers(field("Do you have any medical conditions we should know about?"), "No", "a.example.com")).toEqual([]);
+    // An old answer to one is never used either.
+    const old = [{ question_key: normalizeQuestion("Do you have any physical limitations?"), answer: "No" }];
+    expect(learnedFor(field("Do you have any physical limitations?"), copy(old), null)).toBeNull();
     expect(isLegalQuestion("Are you willing to work weekends?", "radio")).toBe(false);
   });
 
@@ -94,6 +124,11 @@ describe("what an answer keeps, and where it's used", () => {
   it("the same wording with its number in front is the same question", () => {
     const kept = keptAnswers(field("3) Do you have hands-on experience with Kubernetes?"), "Yes", "a.example.com");
     expect(learnedFor(field("Do you have hands-on experience with Kubernetes?"), copy(kept), null)?.tier).toBe("exact");
+  });
+
+  it("a Yes or No from another wording is only offered in a box you type in", () => {
+    const kept = keptAnswers(field("3) Do you have hands-on experience with Kubernetes?"), "Yes", "a.example.com");
+    expect(learnedFor(field("Do you have experience with Kubernetes?", { kind: "text", options: [] }), copy(kept), null)?.tier).toBe("offer");
   });
 });
 

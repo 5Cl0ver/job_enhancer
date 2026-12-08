@@ -67,7 +67,7 @@ test("answered by hand on site A: site B's other wording of it is filled; anothe
   await panel.getByRole("button", { name: /Autofill this page/ }).click();
   await expect(b.locator("#first")).toHaveValue(PERSON.profile.first_name, { timeout: 8000 });
   // Kept by what each question means, never as one site's words (or a copy of the phone).
-  expect(api.state.answers.map((x) => `${x.question_key}=${x.answer}`).sort()).toEqual(["@m:lift_weight#50=Yes", "@m:physical_requirements=Yes", "@m:willing_travel#25=Yes"]);
+  expect(api.state.answers.map((x) => `${x.question_key}=${x.answer}`).sort()).toEqual(["@m:lift_weight#50lb=Yes", "@m:physical_requirements=Yes", "@m:willing_travel#25%=Yes"]);
   expect(api.state.taught.map((t) => t.profile_key)).toEqual(["phone"]);
   await expect(b.locator('#lift input[value="Yes"]')).toBeChecked();
   await expect(b.locator("#travel")).toHaveValue("Yes, I can travel");
@@ -91,7 +91,7 @@ test("answered by hand on site A: site B's other wording of it is filled; anothe
 });
 
 test("the box you're in: the panel says what it would answer; Fill it, Remember everywhere, Not this", async () => {
-  api.state.answers = [{ question_key: "@m:lift_weight#50", question_text: "Are you comfortable lifting 50 lbs?", answer: "Yes" }];
+  api.state.answers = [{ question_key: "@m:lift_weight#50lb", question_text: "Are you comfortable lifting 50 lbs?", answer: "Yes" }];
   api.state.bundleVersion++;
   const b = await ext.context.newPage();
   await b.goto(lab.url("/lab/learn-meaning-b.html").replace("localhost", "127.0.0.1"));
@@ -115,7 +115,7 @@ test("the box you're in: the panel says what it would answer; Fill it, Remember 
   await card.getByLabel(/Answer for/).selectOption("No");
   await card.getByRole("button", { name: "Remember everywhere" }).click();
   await expect(b.locator('#lift75 input[value="No"]')).toBeChecked();
-  await expect.poll(() => api.state.answers.find((x) => x.question_key === "@m:lift_weight#75")?.answer).toBe("No");
+  await expect.poll(() => api.state.answers.find((x) => x.question_key === "@m:lift_weight#75lb")?.answer).toBe("No");
   await expect(card.getByTestId("focus-done")).toContainText("every site");
 
   await card.getByRole("button", { name: "Not this" }).click();

@@ -6,7 +6,7 @@ import { answerKey, isCompanySpecific, normalizeQuestion, yesNo } from "./classi
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
 import { secretField } from "./classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
-import { factFor, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
+import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
@@ -389,6 +389,8 @@ export function keptAnswers(field, actual, site) {
   if (isJunk(field.question) || isJunk(actual)) return [];
   // Authorization, sponsorship, citizenship, age…: the profile's, never a loose answer (spec 057 J3).
   if (LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind)) return [];
+  // Health, a disability, an accommodation, a limit: the user's each time (spec 057 J3 review).
+  if (isHealthQuestion(field.question)) return [];
   const company = isCompanySpecific(field.question);
   // By what it means, when the meaning library reads it (spec 057 J3).
   const meaning = kind || company ? null : meaningKeyFor(field.question, field.kind);
@@ -1653,7 +1655,7 @@ export function createSession(deps) {
       // Work authorization and sponsorship are legal facts: the profile's,
       // offered as "Save to my profile" (typedProfile), never remembered
       // from a box (spec 036; like the server's apply_learn).
-      if (LEGAL_KEYS.has(profileKeyFor(field)) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind)) continue;
+      if (LEGAL_KEYS.has(profileKeyFor(field)) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question)) continue;
       // Something we filled counts only if the user has since changed it.
       const ours = filled.get(field.id);
       if (field.kind === "checkbox") {

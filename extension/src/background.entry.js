@@ -26,7 +26,6 @@ import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
-import { isMeaningKey, meaningAnswer } from "./autofill/classify/learnMeaning.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
 import { onJobBoard, pageOf, postingLevelId, sameApplication as samePosting } from "./tabJob.js";
@@ -2740,9 +2739,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           const answer = String(msg.answer).slice(0, 2000);
           const out = await chrome.tabs.sendMessage(msg.tabId, { type: "fillPicked", fieldId: focus.field.id, answer }, { frameId: focus.frameId }).catch(() => null);
           let remembered = false;
-          // Never your name, email or phone from here; a code or a password never (saveCustomAnswers).
-          if (out?.ok && msg.action === "remember" && focus.learn && !IDENTITY_LEARN.has(focus.learn.key)) {
-            remembered = (await learnAnswer(focus.learn, isMeaningKey(focus.learn.key) ? meaningAnswer(out.actual || answer) : answer)).ok;
+          // Kept by the same rule as every answer the user gives (session.js
+          // keptAnswers, run in the box's frame): never a legal fact, a conviction,
+          // self-ID, a code or a profile box; a company's question for its site only.
+          if (out?.ok && msg.action === "remember" && focus.learn) {
+            const kept = await chrome.tabs.sendMessage(msg.tabId, { type: "focusKept", fieldId: focus.field.id, answer: out.actual || answer }, { frameId: focus.frameId }).catch(() => null);
+            const items = (kept?.answers || []).filter((a) => a?.question_key && !IDENTITY_LEARN.has(a.question_key));
+            remembered = items.length > 0;
+            for (const a of items) remembered = (await learnAnswer({ key: a.question_key, question_text: a.question_text }, a.answer)).ok && remembered;
           }
           if (out?.ok) {
             await chrome.storage.session.set({ [focusKey(msg.tabId)]: { ...focus, value: out.actual || answer, done: remembered ? "remembered" : "filled" } });

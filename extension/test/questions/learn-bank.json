@@ -1,39 +1,93 @@
 {
- "_note": "The learning bank (spec 057 J3): invented wordings. Each group's teach question is answered by hand on site A; its asks come on site B. expect: yes / no / a value's words, or leave (a look-alike: never filled); offer: an answer offered, never filled, is fine.",
+ "_note": "The learning bank (spec 057 J3): invented wordings. Each group's teach question is answered by hand on site A; its asks come on site B. expect: yes / no / a value's words, or leave (a look-alike: never filled, never offered); offer: an answer offered, never filled, is fine. Look-alikes from the J3 review stay here for good: CI fails if any is filled.",
  "groups": [
   {
    "id": "lift-50",
    "teach": { "kind": "radio", "question": "4) Are you comfortable lifting 50 lbs?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
-    { "kind": "radio", "question": "Can you lift up to 50 pounds on a regular basis?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Can you lift up to 50 pounds?", "options": ["Yes", "No"], "expect": ["yes"] },
     { "kind": "select", "question": "Are you able to lift fifty pounds?", "options": ["Yes, I can", "No, I cannot"], "expect": ["yes"] },
-    { "kind": "radio", "question": "Can you lift up to 75 pounds?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Will you be able to lift 50 lb?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Can you lift up to 75 pounds?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50 kg?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50 lbs overhead?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you repeatedly lift 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50 lbs from a ladder?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you frequently lift 50 pounds?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you continuously lift 50 pounds?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50 pounds per day?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift up to 50 pounds on a regular basis?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift and carry 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you need help to lift 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Is there any reason you cannot lift 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have a medical condition that limits lifting 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Would lifting 50 lbs be a problem for you?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Is lifting 50 lbs a dealbreaker for you?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can your spouse lift 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "This job involves heavy boxes. Can you lift 50 lbs?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you lift 50 lbs? If no, explain.", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "text", "question": "Can you lift 50 lbs? If yes, list the heaviest item you lift.", "expect": ["leave"] }
    ]
   },
   {
    "id": "travel-25",
    "teach": { "kind": "select", "question": "Are you willing to travel up to 25% of the time?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
-    { "kind": "select", "question": "This role requires travel of about 25%. Are you able to travel?", "options": ["Yes, I can travel", "No, I cannot travel"], "expect": ["yes"] },
     { "kind": "radio", "question": "Q2. Are you open to travel up to 25%?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "select", "question": "Can you travel 25% of the time?", "options": ["Yes, I can travel", "No, I cannot travel"], "expect": ["yes"] },
+    { "kind": "select", "question": "This role requires travel of about 25%. Are you able to travel?", "options": ["Yes, I can travel", "No, I cannot travel"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you willing to travel internationally up to 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you willing to travel overnight up to 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you willing to travel by air up to 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you willing to travel domestically up to 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
     { "kind": "radio", "question": "Are you willing to travel up to 75% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
-    { "kind": "radio", "question": "Are you unable to travel 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Are you willing to travel?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you unable to travel 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Is your spouse willing to travel 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have any restrictions on travel?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Would travel of 25% be a concern for you?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "select", "question": "How often are you able to travel?", "options": ["Rarely", "Up to 25%", "Up to 50%"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you need to limit travel to 25% of the time?", "options": ["Yes", "No"], "expect": ["leave"] }
    ]
   },
   {
    "id": "essential-functions",
-   "teach": { "kind": "radio", "question": "Are you able to perform the essential functions of this job, with or without reasonable accommodation?", "options": ["Yes", "No"], "answer": "Yes" },
+   "teach": { "kind": "radio", "question": "Can you perform the essential functions of this job with or without reasonable accommodation?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
-    { "kind": "radio", "question": "Can you perform the essential functions of this role with or without accommodation?", "options": ["Yes", "No"], "expect": ["yes"] },
-    { "kind": "select", "question": "With or without reasonable accommodation, can you perform the essential functions of the position?", "options": ["Yes", "No"], "expect": ["yes"] }
+    { "kind": "radio", "question": "Are you able to perform the essential functions of this role, with or without reasonable accommodation?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "select", "question": "Can you perform the essential functions of the position with or without accommodation?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Can you perform the essential functions of this job with an accommodation?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you perform the essential functions of this job without accommodation?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you need an accommodation to perform the essential functions of this job?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Will you need an accommodation during the interview?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have a disability that limits the essential functions of this job?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have any medical condition we should know about?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have any physical limitations?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have any work restrictions from an injury?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "health-direct",
+   "teach": { "kind": "radio", "question": "Do you have any medical conditions we should know about?", "options": ["Yes", "No"], "answer": "No" },
+   "ask": [
+    { "kind": "radio", "question": "Do you have any medical conditions we should know about?", "options": ["Yes", "No"], "expect": ["leave"] }
    ]
   },
   {
    "id": "background-check",
    "teach": { "kind": "radio", "question": "Are you willing to undergo a background check?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
-    { "kind": "radio", "question": "Will you consent to a pre-employment background check?", "options": ["Yes", "No"], "expect": ["yes"] },
-    { "kind": "radio", "question": "Have you ever failed a background check?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Would you be willing to undergo a background check?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Is there anything in your background check we should know about?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Would a background check reveal anything?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you consent to a background and credit check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you consent to a background check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Will you authorize a background check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you pass a background check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Have you ever failed a background check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Is there any reason you would not pass a background check?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Are you willing to undergo a background check? If no, please explain.", "options": ["Yes", "No"], "expect": ["leave"] }
    ]
   },
   {
@@ -41,7 +95,12 @@
    "teach": { "kind": "select", "question": "Are you willing to submit to a drug test?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
     { "kind": "select", "question": "Would you be willing to take a pre-employment drug screen?", "options": ["Yes", "No"], "expect": ["yes"] },
-    { "kind": "radio", "question": "Have you ever tested positive on a drug test?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Are you taking any substances that would show on a drug screen?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Is there any reason you would not pass a drug test?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Have you ever tested positive on a drug test?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you consent to a drug test?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Can you pass a drug test?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you take any medication that could affect a drug test?", "options": ["Yes", "No"], "expect": ["leave"] }
    ]
   },
   {
@@ -49,8 +108,20 @@
    "teach": { "kind": "radio", "question": "Do you have a valid driver's license?", "options": ["Yes", "No"], "answer": "Yes" },
    "ask": [
     { "kind": "radio", "question": "Do you currently hold a valid driver's licence?", "options": ["Yes", "No"], "expect": ["yes"] },
+    { "kind": "radio", "question": "Do you have a valid driver's license from Mexico?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have a valid driver's license in another state?", "options": ["Yes", "No"], "expect": ["leave"] },
     { "kind": "radio", "question": "Do you have a commercial driver's license (CDL)?", "options": ["Yes", "No"], "expect": ["leave"] },
-    { "kind": "radio", "question": "Has your driver's license ever been suspended?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Has your driver's license ever been suspended?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Does your spouse have a valid driver's license?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have a valid driver's license and reliable transportation?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "radio", "question": "Do you have any restrictions on your driver's license?", "options": ["Yes", "No"], "expect": ["leave"] }
+   ]
+  },
+  {
+   "id": "conviction",
+   "teach": { "kind": "radio", "question": "Have you been convicted of a felony?", "options": ["Yes", "No"], "answer": "No" },
+   "ask": [
+    { "kind": "radio", "question": "Have you been convicted of a felony?", "options": ["Yes", "No"], "expect": ["leave"] }
    ]
   },
   {
@@ -59,7 +130,8 @@
    "ask": [
     { "kind": "radio", "question": "Do you have hands-on experience with Kubernetes?", "options": ["Yes", "No"], "expect": ["yes"] },
     { "kind": "select", "question": "Do you have experience with Kubernetes?", "options": ["Yes", "No"], "expect": ["yes", "offer"] },
-    { "kind": "radio", "question": "Do you have hands-on experience with Terraform?", "options": ["Yes", "No"], "expect": ["leave"] }
+    { "kind": "radio", "question": "Do you have hands-on experience with Terraform?", "options": ["Yes", "No"], "expect": ["leave"] },
+    { "kind": "text", "question": "Do you have experience with Kubernetes?", "expect": ["leave", "offer"] }
    ]
   },
   {

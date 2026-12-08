@@ -10,7 +10,7 @@ import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
 import { heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
-import { meaningKeyFor } from "./classify/learnMeaning.js";
+import { isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -215,6 +215,16 @@ export function learnKeyFor(field, site) {
  * never matched here: they're offered.
  */
 export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
+  // Health, a disability, an accommodation, a limit: never from memory (spec 057 J3 review).
+  if (isHealthQuestion(field.question)) return null;
+  const found = learnedAny(field, copy, profileKey);
+  // A Yes or No in a box you type in (spec 057 J3 review): only this very
+  // question's answer fills it; one by meaning or a near wording is offered.
+  if (found && found.tier !== "site" && found.tier !== "exact" && !profileKey && ["text", "textarea", "editable"].includes(field.kind) && /^(yes|no)$/i.test(String(found.answer ?? "").trim())) return { ...found, tier: "offer" };
+  return found;
+}
+
+function learnedAny(field, copy, profileKey) {
   // A code (or password…) kept by an older version is never used (spec 055).
   const answers = withoutSecrets(copy.answers);
   const find = (k) => answers.find((a) => a.question_key === k);

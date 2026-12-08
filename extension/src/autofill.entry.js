@@ -15,7 +15,7 @@ import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
 import { removeUi } from "./ui/onpage.js";
 import { hasValue, readField, shownValue, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
-import { LEGAL_QUESTION, fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
+import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { withoutSecrets } from "./autofill/classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
@@ -24,7 +24,7 @@ import { bareUrl, snapshotHtml } from "./autofill/recording.js";
 import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
 import { companyKnown, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
-import { createSession, pointRefusal } from "./autofill/session.js";
+import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
@@ -741,6 +741,14 @@ try {
       picker.stop();
       return;
     }
+    if (msg?.type === "focusKept") {
+      // "Remember everywhere" on the panel's This box card (spec 057 J3): what this
+      // answer keeps, by the one rule; nothing for a box that isn't this frame's.
+      const field = picked.get(msg.fieldId);
+      if (!field) return;
+      reply({ answers: keptAnswers(field, String(msg.answer || ""), siteKey(location.href)) });
+      return;
+    }
     if (msg?.type === "fillPicked") {
       if (!picked.has(msg.fieldId)) return; // another frame's box
       fillPickedNow(msg).then(reply, () => reply({ ok: false }));
@@ -972,7 +980,13 @@ function watchFocus() {
 }
 
 async function reportFocus(control) {
-  if (!isCurrent() || runtimeGone() || picker.on || writingNow()) return;
+  if (!isCurrent() || runtimeGone() || picker.on) return;
+  // Job Catcher is writing a box right now: look again once it's done.
+  if (writingNow()) {
+    clearTimeout(focusTimer);
+    focusTimer = setTimeout(() => reportFocus(control).catch(() => {}), 200);
+    return;
+  }
   // Only on an application (or a page the user is filling with Job Catcher).
   if (!usedHere && !presenceNow().app) return;
   const { field, fields } = fieldFor(control);
@@ -1005,8 +1019,10 @@ async function reportFocus(control) {
   // Remembered for every site only as a question of its own (never a profile
   // box, a legal fact — the profile's — or a box inside a past job's block).
   const inBlock = /\b(employ|experience|work history|education|reference)/i.test(field.hints?.section || "");
-  const learn = refused || inBlock || !hasOwnQuestion(control) || field.kind === "file" ? null : learnKeyFor(field, site);
-  const everywhere = learn && learn.scope === "all" && !learn.profileKey && !LEGAL_QUESTION.test(field.question || "") ? learn : null;
+  // The same rule as every answer the user gives (session.js keptAnswers): never a
+  // legal fact, a conviction, self-ID, a code; a company's question stays with it.
+  const kept = refused || inBlock || !hasOwnQuestion(control) ? [] : keptAnswers(field, String(answer || value || "Yes"), site);
+  const everywhere = kept.find((a) => !a.question_key.includes("|")) || null;
   send({
     type: "boxFocused",
     site,
@@ -1021,7 +1037,7 @@ async function reportFocus(control) {
     answer: String(answer ?? "").slice(0, 2000),
     source,
     unsure,
-    learn: everywhere ? { scope: "all", key: everywhere.key, question_text: (field.question || "").slice(0, 500) } : null,
+    learn: everywhere ? { scope: "all", key: everywhere.question_key, question_text: everywhere.question_text } : null,
   });
 }
 
