@@ -273,7 +273,7 @@ export function Apply({
             <span className="flex-1">
               <span className="block text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Filled ({sure.length + already.length})</span>
               <span className="block text-xs text-muted-foreground">
-                {sure.length ? `${sure.length} from your profile and answers` : ""}
+                {sure.length ? `${sure.length} filled from your profile and answers` : ""}
                 {sure.length && already.length ? " · " : ""}
                 {already.length ? `${already.length} already filled` : ""}
               </span>
