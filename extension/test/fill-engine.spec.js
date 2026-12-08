@@ -182,7 +182,9 @@ describe("remembered answers", () => {
 
   it("match by exact key, then a close rewording — never across a country, number or 'not'", () => {
     const mem = [{ question_key: "years of react experience", answer: "3" }];
-    expect(matchAnswer("years of react experience at acme", mem)?.answer).toBe("3");
+    expect(matchAnswer("years of react experience", mem)?.answer).toBe("3");
+    // Another word ("at acme"): another question, never filled from this one (spec 057 J3 review).
+    expect(matchAnswer("years of react experience at acme", mem)).toBeNull();
     expect(matchAnswer("favorite programming language", mem)).toBeNull();
     const us = [{ question_key: "are you authorized to work in the united states", answer: "Yes" }];
     expect(matchAnswer("are you authorized to work in canada", us)).toBeNull();

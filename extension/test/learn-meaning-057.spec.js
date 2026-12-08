@@ -4,10 +4,10 @@
 // number or unit, another task, a need, a limit, consent, health, someone
 // else, or a legal fact (the profile's). Invented people and companies only.
 import { describe, expect, it } from "vitest";
-import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor, numbersIn } from "../src/autofill/classify/learnMeaning.js";
-import { plainAsk, plainLicense } from "../src/autofill/classify/question.js";
+import { factFor, isCompoundQuestion, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor, numbersIn } from "../src/autofill/classify/learnMeaning.js";
+import { plainQuestion } from "../src/autofill/classify/plainQuestion.js";
 import { questionKind } from "../src/autofill/classify/kinds.js";
-import { closestAnswer, normalizeQuestion, subjectSwap } from "../src/autofill/classify/answers.js";
+import { closestAnswer, matchOption, normalizeQuestion, subjectSwap } from "../src/autofill/classify/answers.js";
 import { learnKeyFor, learnedFor, resolve } from "../src/autofill/resolve.js";
 import { keptAnswers } from "../src/autofill/session.js";
 
@@ -26,8 +26,8 @@ describe("one key per meaning, with its numbers, units and kind of task", () => 
     const lift = ["4) Are you comfortable lifting 50 lbs?", "Can you lift up to 50 pounds?", "Are you able to lift fifty pounds?", "Will you be able to lift 50 lb?"];
     for (const q of lift) expect(meaningKeyFor(q, "radio"), q).toBe("@m:lift_weight#50lb");
     expect(meaningKeyFor("Are you willing to travel up to 25% of the time?", "select")).toBe("@m:willing_travel#25%");
-    expect(meaningKeyFor("Q2. Are you open to travel up to 25%?", "radio")).toBe("@m:willing_travel#25%");
-    expect(meaningKeyFor("Are you willing to travel internationally up to 25% of the time?", "radio")).toBe("@m:willing_travel#25%,international");
+    expect(meaningKeyFor("Q2. Can you travel up to 25%?", "radio")).toBe("@m:willing_travel#25%");
+    expect(meaningKeyFor("Are you willing to travel internationally up to 25% of the time?", "radio")).toBeNull();
     expect(meaningKeyFor("Can you perform the essential functions of this role with or without accommodation?", "radio")).toBe("@m:physical_requirements");
   });
 
@@ -55,8 +55,8 @@ describe("one key per meaning, with its numbers, units and kind of task", () => 
       expect(meaningKeyFor(q, "radio"), q).toBeNull();
     // A text box never gets a key: no Yes or No learned into one.
     expect(meaningKeyFor("Can you lift 50 lbs?", "text")).toBeNull();
-    expect(plainAsk("Are you willing to undergo a background check?")).toBe(true);
-    expect(plainAsk("Do you consent to a background check?")).toBe(false);
+    expect(plainQuestion("Are you willing to undergo a background check if required?")).toEqual({ id: "background_check", detail: "" });
+    for (const q of ["Do you consent to a background check?", "Can you clear a background check?", "Are you willing to travel and relocate?", "Can you lift 50 lbs with one arm?", "Please confirm you can lift 50 lbs"]) expect(plainQuestion(q), q).toBeNull();
   });
 
   it("a background check, a drug test, a licence: a kind only when asked plainly", () => {
@@ -73,7 +73,8 @@ describe("one key per meaning, with its numbers, units and kind of task", () => 
       "Do you have a valid driver's license in another state?",
     ])
       expect(questionKind(q, "radio"), q).toBe("");
-    expect(plainLicense("Do you currently hold a valid driver's licence?")).toBe(true);
+    expect(plainQuestion("Do you hold a valid driver's licence?")?.id).toBe("drivers_license");
+    expect(plainQuestion("Do you currently hold a valid driver's licence?")).toBeNull();
   });
 
   it("a Yes or No however it's said is kept as Yes or No", () => {
@@ -142,6 +143,25 @@ describe("similar wording: offered only, never another subject", () => {
     const answers = [{ question_key: normalizeQuestion("Do you have hands-on experience with Kubernetes?"), answer: "Yes" }];
     expect(closestAnswer(normalizeQuestion("Do you have hands-on experience with Terraform?"), answers)).toBeNull();
     expect(closestAnswer(normalizeQuestion("Do you have experience with Kubernetes?"), answers)?.score).toBeGreaterThan(0.6);
+  });
+});
+
+describe("a Yes keeps how it was said (spec 057 J3 review)", () => {
+  const QUAL = [{ label: "Yes, without assistance" }, { label: "Yes, with assistance" }, { label: "No" }];
+  it("a plain Yes never picks one of two qualified Yeses by its length", () => {
+    expect(matchOption("Yes", QUAL)).toBe(-1);
+    expect(matchOption("Yes, with assistance", QUAL)).toBe(1);
+    expect(matchOption("Yes, with assistance", [{ label: "Yes" }, { label: "No" }])).toBe(-1);
+    expect(matchOption("Yes", [{ label: "Yes, I can" }, { label: "No, I cannot" }])).toBe(0);
+    expect(meaningAnswer("Yes, with assistance")).toBe("Yes, with assistance");
+    expect(meaningAnswer("Yes, I can do it without help")).toBe("Yes, without assistance");
+  });
+
+  it("two things asked at once are the user's", () => {
+    expect(isCompoundQuestion("Are you willing to travel and relocate?", "radio")).toBe(true);
+    expect(isCompoundQuestion("Are you willing to travel 25% or relocate?", "radio")).toBe(true);
+    expect(isCompoundQuestion("Are you willing to travel up to 25% of the time?", "radio")).toBe(false);
+    expect(resolve(field("Are you willing to travel and relocate?"), { ...copy([]), values: { willing_to_relocate: ["No"] } }).skip).toBe("unknown");
   });
 });
 

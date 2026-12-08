@@ -63,6 +63,33 @@ function jaccard(aWords, bWords) {
 // ↔ "able", "currently" ↔ "presently").
 const MANNER = new Set(["willing", "able", "open", "comfortable", "available", "prepared", "ready", "happy", "okay", "currently", "presently", "now", "still", "hold", "have", "possess", "any", "the", "your", "you", "are", "can", "could", "would", "will", "please", "position", "role", "job"]);
 
+// Words that say nothing about what is asked.
+const FILLER = new Set(["the", "you", "your", "are", "can", "could", "would", "will", "have", "has", "with", "for", "this", "that", "and", "any", "our", "did", "does", "how", "what", "which", "who", "when", "where", "please", "currently", "now"]);
+
+/**
+ * Do two wordings use the same words, filler and endings aside ("Which
+ * shift do you prefer working?" / "Which shift do you prefer to work?")? Only
+ * then may one's answer fill the other; otherwise it's offered.
+ */
+const stemOf = (t) => (t.length > 4 ? t.replace(/(ing|ed|es|s)$/, "") : t);
+const wordSet = (w) => new Set(w.filter((t) => t.length > 2 && !FILLER.has(t)).map(stemOf));
+
+export function sameWords(aWords, bWords) {
+  const a = wordSet(aWords);
+  const b = wordSet(bWords);
+  return a.size === b.size && [...a].every((t) => b.has(t));
+}
+
+/**
+ * Does the new question say something the remembered one didn't ("…lift
+ * 30 lbs OVERHEAD", "…with TERRAFORM")? Then the remembered answer isn't
+ * even offered for it (spec 057 J3 review).
+ */
+export function saysMore(newWords, oldWords) {
+  const old = wordSet(oldWords);
+  return [...wordSet(newWords)].some((t) => !old.has(t));
+}
+
 /**
  * Two questions that are one word apart, and that word is what they're about
  * ("experience with Kubernetes" ↔ "with Terraform", "night shifts" ↔
@@ -102,7 +129,8 @@ export function matchAnswer(questionKey, answers) {
       best = a;
     }
   }
-  return bestScore >= 0.72 ? best : null;
+  // A near wording fills only when it says the same words (spec 057 J3 review).
+  return bestScore >= 0.72 && best && sameWords(qWords, (best.question_key || "").split(" ")) ? best : null;
 }
 
 /**
@@ -119,7 +147,7 @@ export function closestAnswer(questionKey, answers) {
   let bestScore = 0;
   for (const a of answers) {
     const aWords = (a.question_key || "").split(" ").filter(Boolean);
-    if (pivotConflict(qWords, aWords) || subjectSwap(qWords, aWords)) continue;
+    if (pivotConflict(qWords, aWords) || subjectSwap(qWords, aWords) || saysMore(qWords, aWords)) continue;
     const score = jaccard(qWords, aWords);
     if (score > bestScore) {
       bestScore = score;
@@ -144,6 +172,17 @@ const NO = /^(no|n|false|i am not|i do not|i don t|i have not|i will not|i canno
 const PLACEHOLDER = /^(select|choose|please select|please choose|select one|choose one|select an option|select an answer|make a selection|none selected|no selection|)$/;
 // Places named after a bigger one (spec 041 review).
 const OTHER_PLACE = /\b(minor outlying|outlying islands|virgin islands)\b/;
+
+// A Yes that says how: with or without help (an accommodation, a restriction).
+const WITHOUT_HELP = /\bwithout (?:any )?(?:assistance|help|support|accommodations?|restrictions?)\b/i;
+const WITH_HELP = /\bwith (?:some |an? )?(?:assistance|help|support|accommodations?|restrictions?)\b/i;
+
+/** "without" / "with" / "": how a Yes is qualified ("Yes, with assistance"). */
+export function qualifierOf(text) {
+  const t = String(text ?? "");
+  if (/\bwith or without\b/i.test(t)) return "";
+  return WITHOUT_HELP.test(t) ? "without" : WITH_HELP.test(t) ? "with" : "";
+}
 
 /** "Yes" / "No" / null for an answer or option label. */
 export function yesNo(text) {
@@ -198,7 +237,9 @@ export function matchOption(answer, options, { strict = false } = {}) {
 
   const yn = yesNo(answer);
   if (yn) {
-    const hits = labels.map((l, k) => (usable(k) && yesNo(l) === yn ? k : -1)).filter((k) => k >= 0);
+    // The same Yes: "Yes, with assistance" is never a plain "Yes", nor the other way (spec 057 J3 review).
+    const q = qualifierOf(answer);
+    const hits = labels.map((l, k) => (usable(k) && yesNo(l) === yn && qualifierOf(options[k].label) === q ? k : -1)).filter((k) => k >= 0);
     if (hits.length === 1) return hits[0];
   }
 
@@ -209,12 +250,12 @@ export function matchOption(answer, options, { strict = false } = {}) {
   // Islands") is never the shorter one (spec 041 review); "United States of
   // America" still is.
   const elsewhere = (l) => OTHER_PLACE.test(l) && !OTHER_PLACE.test(want);
+  // Two or more that start with it ("Yes, without assistance" | "Yes, with
+  // assistance" for "Yes"): never one chosen by its length (spec 057 J3 review).
+  const starts = labels.map((l, k) => (usable(k) && want.length >= 2 && !elsewhere(l) && boundary(l, want) ? k : -1)).filter((k) => k >= 0);
+  if (starts.length === 1) return starts[0];
+  if (starts.length > 1) return -1;
   let best = -1;
-  labels.forEach((l, k) => {
-    if (!usable(k) || want.length < 2 || elsewhere(l)) return;
-    if (boundary(l, want) && (best < 0 || l.length < labels[best].length)) best = k;
-  });
-  if (best >= 0) return best;
   i = labels.findIndex((l, k) => usable(k) && l.length >= 4 && boundary(want, l));
   if (i >= 0) return i;
 

@@ -1,7 +1,7 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
-import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from "./classify/answers.js";
+import { answerKey, closestAnswer, isCompanySpecific, matchOption, sameWords, yesNo } from "./classify/answers.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
@@ -10,7 +10,9 @@ import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
 import { heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
-import { isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
+import { isCompoundQuestion, isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
+
+const COMPOUND_NOTE = "It asks two things at once: yours to answer.";
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -256,7 +258,8 @@ function learnedAny(field, copy, profileKey) {
     if (heard) return { ...heard, tier: "exact" };
   }
   const near = closestAnswer(field.key, plain);
-  if (near && near.score >= CLOSE) return { ...near.answer, tier: "close" };
+  // A close wording fills only with the same words; any other word, it's offered (spec 057 J3 review).
+  if (near && near.score >= CLOSE && sameWords(String(field.key).split(" "), String(near.answer.question_key).split(" "))) return { ...near.answer, tier: "close" };
   if (near && near.score >= NEAR) return { ...near.answer, tier: "offer" };
   return null;
 }
@@ -564,6 +567,8 @@ function decide(field, copy) {
   // beside its "Date", spec 056) is the form's signature: the user's, with why.
   if (guard === "sensitive" && field.kind === "text" && SELF_ID_NAME_KEYS.has(profileKeyFor(field))) return { skip: guard, note: SELF_ID_SIGNATURE_NOTE };
   if (guard) return { skip: guard };
+  // Two questions in one ("willing to travel and relocate?", spec 057 J3 review): the user's.
+  if (field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind)) return { skip: "unknown", note: COMPOUND_NOTE };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec
     // 031); none = the box is left for the user (or Claude).

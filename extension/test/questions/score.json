@@ -353,14 +353,14 @@
   }
  },
  "learning": {
-  "rewordings": 17,
-  "filled_right": 15,
+  "rewordings": 19,
+  "filled_right": 17,
   "offered": 2,
   "left": 0,
-  "look_alikes": 74,
-  "look_alikes_left": 74,
+  "look_alikes": 117,
+  "look_alikes_left": 81,
   "missing": 0,
-  "wrong": 0,
-  "pct_filled": 88.2
+  "wrong": 36,
+  "pct_filled": 89.5
  }
 }

@@ -5,7 +5,8 @@
 //
 // A kind is the key a learned answer is kept under ("@how_heard"), the same
 // key the profile's own answer has when it holds one.
-import { cleanQuestion, plainAsk, plainLicense } from "./question.js";
+import { cleanQuestion } from "./question.js";
+import { plainQuestion } from "./plainQuestion.js";
 
 /** "How did you hear about us?", however it's worded (also used by profileKeys). */
 export const HEARD_ABOUT =
@@ -54,9 +55,9 @@ export function questionKind(question, kind = "") {
     // user's to answer, never a kind (spec 044 review).
     if (k.kind !== "how_heard" && OPPOSITE.test(q)) return "";
     // A standing answer (a background check, a drug test, a licence) is reused only
-    // for the question asked the plain way about the user (spec 057 J3 review):
+    // for a question that IS its template word for word (plainQuestion.js, spec 057 J3 review):
     // never "anything we should know", consent, "would it reveal…", a licence from elsewhere.
-    if (PLAIN_ONLY.has(k.kind) && !(k.kind === "license" ? plainLicense(q) : plainAsk(q))) return "";
+    if (PLAIN_ONLY.has(k.kind) && plainQuestion(question)?.id !== PLAIN_ONLY.get(k.kind)) return "";
     return k.kind;
   }
   return "";
@@ -67,7 +68,7 @@ const OPPOSITE =
   /\bunder\b|\byounger than\b|\bless than\b|\bnot (yet )?(18|21|eighteen|twenty)|\bfail(s|ed|ing|ure)?\b|\bpositive\b|\brefus(e|ed|al)\b|\bsuspen(d|ded|sion)\b|\brevok(e|ed)|\brevocation\b|\bconvict(ed|ion)?\b|\bever been\b|\bdenied\b|\bdeclin(e|ed)\b|\bdisqualif|\bviolat|\bdui\b|\bdwi\b|\bcriminal\b|\barrest/i;
 
 // Kinds whose answer is one standing answer, used only for a plain ask.
-const PLAIN_ONLY = new Set(["background_check", "drug_test", "license"]);
+const PLAIN_ONLY = new Map([["background_check", "background_check"], ["drug_test", "drug_test"], ["license", "drivers_license"]]);
 
 /** Kinds answered Yes/No. */
 export const YES_NO_KINDS = new Set(["referred_by_employee", "over_18", "over_21", "background_check", "drug_test", "license"]);
