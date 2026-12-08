@@ -31,5 +31,11 @@
       "right": 0,
       "wrong": 0
     }
+  },
+  "learning": {
+    "rewordings": 20,
+    "filled_right": 17,
+    "look_alikes": 123,
+    "wrong": 0
   }
 }

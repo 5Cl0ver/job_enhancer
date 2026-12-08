@@ -801,13 +801,16 @@ async function getFillSession(tabId) {
   const sk = savedKey(tabId);
   const tk = trackedKey(tabId);
   const xk = submitStateKey(tabId);
-  const { [key]: held, [pk]: pending, [kk]: keep, [ik]: pick, [sk]: saved, [tk]: tracked, [xk]: submitState } = await chrome.storage.session.get([key, pk, kk, ik, sk, tk, xk]);
+  const fk = focusKey(tabId);
+  const { [key]: held, [pk]: pending, [kk]: keep, [ik]: pick, [sk]: saved, [tk]: tracked, [xk]: submitState, [fk]: focus } = await chrome.storage.session.get([key, pk, kk, ik, sk, tk, xk, fk]);
   return {
     ...(held || { frames: {} }),
     pending: pending || { answers: [], profile: {} },
     keep: !!keep?.on,
     presence: await presence.get(tabId),
     pick: pick || null,
+    // The box the user is in (spec 057 J3).
+    focus: focus || null,
     saved: saved || [],
     // A Submit just tracked on this tab (spec 034): the panel says so.
     tracked: tracked && Date.now() - tracked.at < 15 * 60_000 ? tracked : null,
@@ -842,6 +845,13 @@ function updateSaved(tabId, change) {
 async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
   const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
   const before = new Map((copy?.answers || []).map((a) => [a.question_key, a.answer]));
+  // A profile fact typed into a box Job Catcher didn't know (spec 057 J3):
+  // that box is the fact's on this site (taught), never a copy of the value.
+  for (const a of answers) {
+    if (!a?.fact || !a.fingerprint || !site) continue;
+    const have = (copy?.taught || []).some((t) => t.site === site && t.profile_key === a.fact && sameBox(t.fingerprint, a.fingerprint));
+    if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact });
+  }
   const items = [];
   for (const a of answers) {
     if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
@@ -1206,6 +1216,8 @@ try {
 // user clicked (its question + fingerprint, never a value), and the answer
 // they chose — filled in that frame, then remembered in their account.
 const pickKey = (tabId) => `je_pick:${tabId}`;
+// The box the user is in on the page (spec 057 J3): what the panel's "This box" card shows.
+const focusKey = (tabId) => `je_focus:${tabId}`;
 const changed = (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
 
 async function startPick(tabId) {
@@ -1328,7 +1340,7 @@ try {
     tabJobs.closed(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
-    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
+    chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), focusKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
   });
   // A new page in the tab: last page's review no longer applies.
   chrome.tabs.onUpdated.addListener((tabId, info, tab) => {
@@ -1338,6 +1350,8 @@ try {
     // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
     dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);
+    // The box the user was in was on the last page (spec 057 J3).
+    chrome.storage.session.remove(focusKey(tabId)).catch(() => {});
     // Pointing ends with the page (an in-page step change keeps the old copy).
     chrome.storage.session.get(pickKey(tabId)).then((held) => {
       if (!held[pickKey(tabId)]) return;
@@ -2703,6 +2717,43 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "pickCancelled") {
         if (sender.tab?.id != null) await stopPick(sender.tab.id);
         sendResponse({ ok: true });
+      } else if (msg.type === "boxFocused") {
+        // The box the user clicked or tabbed into (spec 057 J3): the panel's
+        // "This box" card. Its value is the user's own, kept with the browser session.
+        const tabId = sender.tab?.id;
+        if (tabId != null) {
+          const { site, field, refused, value, answer, source, unsure, learn } = msg;
+          await chrome.storage.session.set({ [focusKey(tabId)]: { frameId: sender.frameId ?? 0, site, field, refused: refused || "", value: value || "", answer: answer || "", source: source || "none", unsure: !!unsure, learn: learn || null, at: Date.now() } });
+          changed(tabId);
+        }
+        sendResponse({ ok: true });
+      } else if (msg.type === "focusAction") {
+        // The "This box" card's press: Fill it, Remember everywhere (fill and
+        // keep for that question on every site), or Not this (close the card).
+        const { [focusKey(msg.tabId)]: focus } = await chrome.storage.session.get(focusKey(msg.tabId));
+        if (msg.action === "dismiss" || !focus?.field || focus.refused || !String(msg.answer || "").trim()) {
+          if (msg.action === "dismiss") await chrome.storage.session.remove(focusKey(msg.tabId));
+          changed(msg.tabId);
+          sendResponse({ ok: msg.action === "dismiss", reason: focus?.refused || (focus ? "no_answer" : "gone") });
+        } else {
+          const answer = String(msg.answer).slice(0, 2000);
+          const out = await chrome.tabs.sendMessage(msg.tabId, { type: "fillPicked", fieldId: focus.field.id, answer }, { frameId: focus.frameId }).catch(() => null);
+          let remembered = false;
+          // Kept by the same rule as every answer the user gives (session.js
+          // keptAnswers, run in the box's frame): never a legal fact, a conviction,
+          // self-ID, a code or a profile box; a company's question for its site only.
+          if (out?.ok && msg.action === "remember" && focus.learn) {
+            const kept = await chrome.tabs.sendMessage(msg.tabId, { type: "focusKept", fieldId: focus.field.id, answer: out.actual || answer }, { frameId: focus.frameId }).catch(() => null);
+            const items = (kept?.answers || []).filter((a) => a?.question_key && !IDENTITY_LEARN.has(a.question_key));
+            remembered = items.length > 0;
+            for (const a of items) remembered = (await learnAnswer({ key: a.question_key, question_text: a.question_text }, a.answer)).ok && remembered;
+          }
+          if (out?.ok) {
+            await chrome.storage.session.set({ [focusKey(msg.tabId)]: { ...focus, value: out.actual || answer, done: remembered ? "remembered" : "filled" } });
+            changed(msg.tabId);
+          }
+          sendResponse({ ok: !!out?.ok, reason: out?.reason || (out ? "" : "refresh"), remembered });
+        }
       } else if (msg.type === "fillPicked") {
         // The panel's choice for the picked box: fill it there, remember it,
         // and point again for the next box.

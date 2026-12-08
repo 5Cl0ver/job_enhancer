@@ -26,7 +26,7 @@ import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { Trouble } from "@/views/Trouble";
 import { startPointing } from "@/views/Point";
-import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Presence, type SavedAnswer } from "@/lib/store";
+import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
   profile: { label: "Profile", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
@@ -256,22 +256,41 @@ export function Apply({
       <SavedNow />
       <Learned />
 
-      {needYou.length > 0 && (
-        <Section title="Needs you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
-          {needsFirst(needYou).map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
-          ))}
-        </Section>
-      )}
+      {/* The box the user is in on the page (spec 057 J3). */}
+      {fill.focus && <FocusCard key={`${fill.focus.frameId}:${fill.focus.field?.id}:${fill.focus.at}`} focus={fill.focus} />}
 
-      {notOffered.length > 0 && (
-        <div data-testid="not-offered" className="flex flex-col gap-2">
-          {notOffered.map((n) => (
-            <Alert key={`${n.frameId}:${n.id}`} tone="info">
-              <span className="break-words">{n.label}.</span> <span className="text-muted-foreground">Add them on the page if you want them.</span>
-            </Alert>
-          ))}
-        </div>
+      {/* Three lists (spec 057 J3): Filled · Check these · Need you. A row's
+          question (or its locate button) jumps to its box on the page. */}
+      {sure.length + already.length > 0 && (
+        <Card className="p-0">
+          <button
+            type="button"
+            aria-expanded={showFilled}
+            onClick={() => setShowFilled((v) => !v)}
+            className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
+          >
+            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
+            <span className="flex-1">
+              <span className="block text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Filled ({sure.length + already.length})</span>
+              <span className="block text-xs text-muted-foreground">
+                {sure.length ? `${sure.length} filled from your profile and answers` : ""}
+                {sure.length && already.length ? " · " : ""}
+                {already.length ? `${already.length} already filled` : ""}
+              </span>
+            </span>
+            <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", showFilled && "rotate-180")} aria-hidden />
+          </button>
+          {showFilled && (
+            <ul className="divide-y border-t">
+              {sure.map((e) => (
+                <EntryRow key={`${e.frameId}:${e.id}`} entry={e} />
+              ))}
+              {already.map((a) => (
+                <AlreadyRow key={`${a.frameId}:${a.id}`} item={a} />
+              ))}
+            </ul>
+          )}
+        </Card>
       )}
 
       {checkCount > 0 && (
@@ -289,33 +308,22 @@ export function Apply({
         </Section>
       )}
 
-      {sure.length + already.length > 0 && (
-        <Card className="p-0">
-          <button
-            type="button"
-            aria-expanded={showFilled}
-            onClick={() => setShowFilled((v) => !v)}
-            className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-          >
-            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-            <span className="flex-1 font-medium">
-              {sure.length ? `${sure.length} filled from your profile and answers` : ""}
-              {sure.length && already.length ? " · " : ""}
-              {already.length ? `${already.length} already filled` : ""}
-            </span>
-            <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", showFilled && "rotate-180")} aria-hidden />
-          </button>
-          {showFilled && (
-            <ul className="divide-y border-t">
-              {sure.map((e) => (
-                <EntryRow key={`${e.frameId}:${e.id}`} entry={e} />
-              ))}
-              {already.map((a) => (
-                <AlreadyRow key={`${a.frameId}:${a.id}`} item={a} />
-              ))}
-            </ul>
-          )}
-        </Card>
+      {needYou.length > 0 && (
+        <Section title="Need you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
+          {needsFirst(needYou).map((n) => (
+            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
+          ))}
+        </Section>
+      )}
+
+      {notOffered.length > 0 && (
+        <div data-testid="not-offered" className="flex flex-col gap-2">
+          {notOffered.map((n) => (
+            <Alert key={`${n.frameId}:${n.id}`} tone="info">
+              <span className="break-words">{n.label}.</span> <span className="text-muted-foreground">Add them on the page if you want them.</span>
+            </Alert>
+          ))}
+        </div>
       )}
 
       {fill.tracked && (
@@ -784,6 +792,131 @@ function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
   );
 }
 
+// Why a filled box is under Check these (spec 057 J3).
+const CHECK_REASON: Record<string, string> = {
+  ai: "Written by AI: read it before you submit.",
+  history: "Worked out from your job history: check it's right.",
+};
+
+/** A row's question: a tap scrolls the page to its box and lights it up (spec 057 J3). */
+function JumpLabel({ text, onJump, className }: { text: string; onJump: () => void; className?: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onJump}
+      title="Show on the page"
+      className={cn("block w-full cursor-pointer break-words text-left hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-sm", className)}
+    >
+      {text}
+    </button>
+  );
+}
+
+const FOCUS_REFUSED: Record<string, string> = {
+  password: "A password box: only you type it.",
+  secret: "A code the site sent, a password or a PIN: only you type it.",
+  sensitive: "About you personally: only you answer it.",
+  consent: "An agreement: only you tick it.",
+  essay: "A written answer: yours to write.",
+};
+
+const FOCUS_FROM: Record<string, string> = {
+  profile: "from your profile",
+  learned: "you answered it before",
+  taught: "a box you taught",
+  history: "from your job history",
+  ai: "written by AI",
+};
+
+/**
+ * The box the user clicked or tabbed into on the page (spec 057 J3): "This
+ * box: <question> → I'd answer <X>", with Fill it, Remember everywhere (fill
+ * and keep it for this question on every site, however it's worded) and Not
+ * this. Shown in the panel only: nothing is drawn on the page.
+ */
+function FocusCard({ focus }: { focus: Focus }) {
+  const { tab } = usePanel();
+  const [text, setText] = React.useState(focus.answer || focus.value || "");
+  const [busy, setBusy] = React.useState("");
+  const [error, setError] = React.useState("");
+  const options = focus.field?.options || [];
+  async function press(action: "fill" | "remember" | "dismiss") {
+    if (tab.id == null) return;
+    setBusy(action);
+    setError("");
+    const r = (await send({ type: "focusAction", tabId: tab.id, action, answer: text.trim() })) as { ok?: boolean; reason?: string; remembered?: boolean } | null;
+    setBusy("");
+    if (action === "dismiss") return;
+    if (!r?.ok) setError(r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
+    else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
+  }
+  const label = focus.field?.label || "This box";
+  return (
+    <Card className="flex flex-col gap-2 border-primary/50" data-testid="focus-card">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">This box</span>
+          <p className="break-words font-medium">{label}</p>
+        </div>
+      </div>
+      {focus.refused ? (
+        <Muted>{FOCUS_REFUSED[focus.refused] || FOCUS_REFUSED.sensitive}</Muted>
+      ) : (
+        <>
+          <p className="break-words text-xs" data-testid="focus-answer">
+            {focus.answer ? (
+              <>
+                <span className="text-muted-foreground">I'd answer </span>
+                <b className="font-semibold">{focus.answer}</b>
+                <span className="text-muted-foreground">
+                  {" "}
+                  ({focus.unsure ? "from a similar question: check it" : FOCUS_FROM[focus.source] || "Job Catcher"})
+                </span>
+              </>
+            ) : (
+              <span className="text-muted-foreground">Not known yet. {options.length ? "Pick" : "Type"} the answer:</span>
+            )}
+          </p>
+          {options.length ? (
+            <Select aria-label={`Answer for ${label}`} value={text} onChange={(e) => setText(e.target.value)}>
+              <option value="">Choose…</option>
+              {/* What it holds now, even when it isn't one of the choices read. */}
+              {text && !options.includes(text) && <option value={text}>{text}</option>}
+              {options.map((o) => (
+                <option key={o} value={o}>
+                  {o}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <Input aria-label={`Answer for ${label}`} value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} />
+          )}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" className="min-h-11" disabled={!text.trim() || !!busy} busy={busy === "fill"} onClick={() => press("fill")}>
+              Fill it
+            </Button>
+            {focus.learn && (
+              <Button size="sm" variant="outline" className="min-h-11" disabled={!text.trim() || !!busy} busy={busy === "remember"} onClick={() => press("remember")}>
+                Remember everywhere
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" className="min-h-11" disabled={!!busy} onClick={() => press("dismiss")}>
+              Not this
+            </Button>
+          </div>
+          {focus.done && (
+            <p className="text-xs text-emerald-700 dark:text-emerald-300" data-testid="focus-done">
+              {focus.done === "remembered" ? "Filled, and kept: every site asking this gets it." : "Filled."}
+            </p>
+          )}
+          {!focus.learn && focus.source === "profile" && <Muted>To change it on every application, edit your profile in the app.</Muted>}
+          {error && <p className="text-xs text-destructive">{error}</p>}
+        </>
+      )}
+    </Card>
+  );
+}
+
 function Section({ title, count, tone, children }: { title: string; count: number; tone: string; children: React.ReactNode }) {
   return (
     <Card className="p-0">
@@ -911,6 +1044,12 @@ function EntryRow({ entry }: { entry: FillEntry }) {
       {entry.unsure && !entry.fixed && (
         <p className="mt-1 text-[11px] text-muted-foreground" data-testid="check-note">
           {entry.check_note || "No suggestion matched it on the site: check this one."}
+        </p>
+      )}
+      {/* Why it's under Check these (spec 057 J3): every row there says. */}
+      {!entry.unsure && !entry.fixed && CHECK_REASON[entry.source] && (
+        <p className="mt-1 text-[11px] text-muted-foreground" data-testid="check-note">
+          {CHECK_REASON[entry.source]}
         </p>
       )}
       {entry.stale && <StaleAnswer stale={entry.stale} />}
@@ -1046,7 +1185,11 @@ function CheckRow({ item }: { item: FillCheck }) {
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          <p className="break-words text-xs text-muted-foreground">{item.label}</p>
+          {item.readonly ? (
+            <p className="break-words text-xs text-muted-foreground">{item.label}</p>
+          ) : (
+            <JumpLabel text={item.label} onJump={() => act(item.frameId, "show", item.id)} className="text-xs text-muted-foreground" />
+          )}
           <p className="break-words font-medium">
             <span className="text-muted-foreground">On the page: </span>
             {item.value || "—"}
@@ -1121,8 +1264,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
-          {/* The whole question, wrapped: two alike ones are told apart. */}
-          <p className="break-words font-medium">{need.label}</p>
+          {/* The whole question, wrapped: two alike ones are told apart. A tap jumps to its box. */}
+          <JumpLabel text={need.label} onJump={() => act(need.frameId, "show", need.id)} className="font-medium" />
           <p className="text-xs text-muted-foreground">
             {need.reason === "choose_files"
               ? WHY.choose_files

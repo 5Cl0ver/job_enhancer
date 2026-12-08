@@ -1,7 +1,7 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
-import { answerKey, closestAnswer, isCompanySpecific, matchOption, yesNo } from "./classify/answers.js";
+import { answerKey, closestAnswer, isCompanySpecific, matchOption, sameWords, yesNo } from "./classify/answers.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
@@ -10,6 +10,18 @@ import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
 import { heardPick, statusPick } from "./classify/meaningLibrary.js";
 import { yesTick } from "./classify/question.js";
+import { isCompoundQuestion, isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
+
+const COMPOUND_NOTE = "It asks two things at once: yours to answer.";
+const HELP_CHOICES_NOTE = "Its choices ask about accommodation: yours to answer.";
+// A choice about an accommodation, a disability, medical needs, help or a limit
+// ("Yes, with accommodation", "I need an accommodation", spec 057 J3 review).
+const HELP_CHOICE = /\baccommodat\w*|\bdisab\w*|\bmedical\w*|\bassist\w*|\blimitations?\b/i;
+
+/** Does any of this box's choices mention an accommodation, a disability, medical needs, help or a limit? */
+function askingHelp(field) {
+  return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
+}
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -194,6 +206,10 @@ export function learnKeyFor(field, site) {
   // one key for its meaning, on every site (spec 044).
   const kind = questionKind(field.question, field.kind);
   if (kind) return { scope: "all", key: `@${kind}`, kind };
+  // A question the meaning library reads (spec 057 J3): one key for what it
+  // asks, however a site words it ("lifting 50 lbs" = "lift 50 pounds").
+  const meaning = meaningKeyFor(field.question, field.kind);
+  if (meaning) return { scope: "all", key: meaning, meaning: true };
   if (!field.key || field.key.length < 3) return null;
   return { scope: "all", key: answerKey("all", site, field.key) };
 }
@@ -210,6 +226,18 @@ export function learnKeyFor(field, site) {
  * never matched here: they're offered.
  */
 export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
+  // Health, a disability, an accommodation, a limit: never from memory (spec 057 J3 review).
+  if (isHealthQuestion(field.question)) return null;
+  // Choices that ask about an accommodation or help ("Yes, with accommodation"): never from memory.
+  if (askingHelp(field)) return null;
+  const found = learnedAny(field, copy, profileKey);
+  // A Yes or No in a box you type in (spec 057 J3 review): only this very
+  // question's answer fills it; one by meaning or a near wording is offered.
+  if (found && found.tier !== "site" && found.tier !== "exact" && !profileKey && ["text", "textarea", "editable"].includes(field.kind) && /^(yes|no)$/i.test(String(found.answer ?? "").trim())) return { ...found, tier: "offer" };
+  return found;
+}
+
+function learnedAny(field, copy, profileKey) {
   // A code (or password…) kept by an older version is never used (spec 055).
   const answers = withoutSecrets(copy.answers);
   const find = (k) => answers.find((a) => a.question_key === k);
@@ -225,6 +253,10 @@ export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
     const byKey = find(`@${profileKey || kind}`);
     if (byKey) return { ...byKey, tier: "key" };
   }
+  // The same question by meaning, answered on any site (spec 057 J3).
+  const meaning = profileKey || kind ? null : meaningKeyFor(field.question, field.kind);
+  const byMeaning = meaning ? find(meaning) : null;
+  if (byMeaning) return { ...byMeaning, tier: "key" };
   const plain = answers.filter((a) => !String(a.question_key).includes("|") && !String(a.question_key).startsWith("@"));
   const exact = field.key ? plain.find((a) => a.question_key === field.key) : null;
   if (exact) return { ...exact, tier: "exact" };
@@ -237,7 +269,8 @@ export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
     if (heard) return { ...heard, tier: "exact" };
   }
   const near = closestAnswer(field.key, plain);
-  if (near && near.score >= CLOSE) return { ...near.answer, tier: "close" };
+  // A close wording fills only with the same words; any other word, it's offered (spec 057 J3 review).
+  if (near && near.score >= CLOSE && sameWords(String(field.key).split(" "), String(near.answer.question_key).split(" "))) return { ...near.answer, tier: "close" };
   if (near && near.score >= NEAR) return { ...near.answer, tier: "offer" };
   return null;
 }
@@ -545,6 +578,10 @@ function decide(field, copy) {
   // beside its "Date", spec 056) is the form's signature: the user's, with why.
   if (guard === "sensitive" && field.kind === "text" && SELF_ID_NAME_KEYS.has(profileKeyFor(field))) return { skip: guard, note: SELF_ID_SIGNATURE_NOTE };
   if (guard) return { skip: guard };
+  // Two questions in one ("willing to travel and relocate?", spec 057 J3 review): the user's.
+  if (field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind)) return { skip: "unknown", note: COMPOUND_NOTE };
+  // Its choices ask about an accommodation or help, and only memory would answer it: the user's, with why.
+  if (askingHelp(field) && !profileKeyFor(field) && learnedAny(field, copy, null)) return { skip: "unknown", note: HELP_CHOICES_NOTE };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec
     // 031); none = the box is left for the user (or Claude).
@@ -843,6 +880,7 @@ function standingChoice(field, copy) {
   if (!["background_check", "drug_test", "license"].includes(kind)) return null;
   const options = (field.options || []).map((o) => o?.label || "");
   if (options.some((l) => untouchableChoice(l, field.kind, field.question))) return null;
+  if (askingHelp(field)) return { skip: "unknown", key: kind, note: HELP_CHOICES_NOTE };
   const standing = (copy.answers || []).find((a) => a.question_key === `@${kind}`);
   if (!standing) return { skip: "unknown", key: kind };
   return { values: [standing.answer], source: "learned", learnKey: standing.question_key };

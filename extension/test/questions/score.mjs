@@ -16,6 +16,7 @@ import { fileURLToPath } from "node:url";
 import { PRIVATE_DIR, buildPrivate, hasPrivate, privateBank, privateDocFor, publicBank, publicDocFor } from "./banks.js";
 import { TRICK_PROFILES } from "./meanings.js";
 import { report, scoreBank, scoreTricks, summarize, summarizeTricks } from "./score-lib.js";
+import { scoreLearning, summarizeLearning } from "./learning.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = new Set(process.argv.slice(2));
@@ -47,7 +48,15 @@ for (const name of Object.keys(TRICK_PROFILES)) {
   const bad = res.filter((r) => r.verdict === "wrong" || r.verdict === "missing" || (args.has("--misses") && r.verdict === "left"));
   for (const r of bad) console.log(`  [${r.verdict}] ${r.id} (${r.kind}) ${JSON.stringify(r.question.slice(0, 90))} → ${r.got == null ? `left: ${r.why}` : JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
 }
-writeFileSync(join(here, "score.json"), JSON.stringify({ ...pubScore, tricks }, null, 1) + "\n");
+// Learning (spec 057 J3): answered by hand on site A, asked in other words on site B.
+const learned = await scoreLearning();
+const learning = summarizeLearning(learned.results);
+console.log(
+  `\nLEARNING (answered on site A, asked again on site B): ${learning.filled_right}/${learning.rewordings} rewordings filled right (${learning.pct_filled}%), ${learning.offered} offered, ${learning.left} left; ${learning.look_alikes_left}/${learning.look_alikes} look-alikes left alone — WRONG ${learning.wrong}${learning.missing ? `, ${learning.missing} BOX NOT FOUND` : ""}`,
+);
+for (const r of learned.results.filter((r) => r.verdict === "wrong" || r.verdict === "missing" || (args.has("--misses") && r.verdict !== "right")))
+  console.log(`  [${r.verdict}] ${r.id} (${r.kind}) ${JSON.stringify(r.question.slice(0, 90))} → ${r.got == null ? `left: ${r.why}${r.offer ? `, offered ${JSON.stringify(r.offer)}` : ""}` : JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
+writeFileSync(join(here, "score.json"), JSON.stringify({ ...pubScore, tricks, learning }, null, 1) + "\n");
 
 let privScore = null;
 if (hasPrivate()) {
@@ -67,6 +76,7 @@ if (args.has("--update")) {
   // Without the recordings here, the private numbers stay as they were.
   const was = existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
   const trickCounts = Object.fromEntries(Object.entries(tricks).map(([k, t]) => [k, { answerable: t.answerable, right: t.right, wrong: t.wrong }]));
-  writeFileSync(file, JSON.stringify({ public: counts(pubScore), private: counts(privScore) || was.private || null, tricks: trickCounts }, null, 2) + "\n");
+  const learnCounts = { rewordings: learning.rewordings, filled_right: learning.filled_right, look_alikes: learning.look_alikes, wrong: learning.wrong };
+  writeFileSync(file, JSON.stringify({ public: counts(pubScore), private: counts(privScore) || was.private || null, tricks: trickCounts, learning: learnCounts }, null, 2) + "\n");
   console.log("\nbaseline.json updated.");
 }

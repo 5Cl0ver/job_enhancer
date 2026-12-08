@@ -5,7 +5,8 @@
 import { answerKey, isCompanySpecific, normalizeQuestion, yesNo } from "./classify/answers.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
 import { secretField } from "./classify/secrets.js";
-import { matchTaught } from "./fingerprint.js";
+import { fingerprintOf, matchTaught } from "./fingerprint.js";
+import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
@@ -309,6 +310,8 @@ function within(box, el) {
 
 // Boxes whose every real change is a trusted input or change event: what
 // they hold is learned only when the user made it so (spec 053).
+// Boxes a typed profile fact teaches as that fact's (spec 057 J3).
+const TYPED_FACT = new Set(["text", "textarea", "editable"]);
 const TRUSTED_KINDS = new Set(["text", "textarea", "select", "radio", "checkbox_list", "date", "month"]);
 
 // Nothing to put in these: an optional one is left empty quietly (spec 041).
@@ -362,6 +365,43 @@ function onPage(field) {
   const box = field.mark || field.el;
   if (!field.el?.isConnected || !box?.isConnected) return false;
   return typeof box.checkVisibility === "function" ? box.checkVisibility() : true;
+}
+
+/**
+ * What an answer the user gives a box keeps (FR-014, spec 044; PURE, scored
+ * by `npm run score`): a custom question's answer for every site, under its
+ * kind ("@how_heard": the user's meaning, "LinkedIn", never one site's
+ * "Internet - LinkedIn") or its meaning ("@m:lift_weight#50", spec 057 J3)
+ * when it has one; one about this company ("Have you worked for us
+ * before?") for this company only. Never an agreement, a self-ID answer, a
+ * private number, page junk or a legal fact (the profile's); a profile box
+ * is the profile's (Add to profile), except the questions the profile
+ * answers by kind (how heard).
+ * @returns {Array<{question_key: string, question_text: string, answer: string}>}
+ */
+export function keptAnswers(field, actual, site) {
+  const profileKey = profileKeyFor(field);
+  const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
+  if (profileKey && !kind) return [];
+  if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
+  if (!field.key || field.kind === "file" || (PRIVATE.test(field.question) && !kind)) return [];
+  if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
+  if (isJunk(field.question) || isJunk(actual)) return [];
+  // Authorization, sponsorship, citizenship, age…: the profile's, never a loose answer (spec 057 J3).
+  if (LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind)) return [];
+  // Health, a disability, an accommodation, a limit: the user's each time (spec 057 J3 review).
+  if (isHealthQuestion(field.question)) return [];
+  const company = isCompanySpecific(field.question);
+  // By what it means, when the meaning library reads it (spec 057 J3).
+  const meaning = kind || company ? null : meaningKeyFor(field.question, field.kind);
+  const answer = { question_text: field.question.slice(0, 500), answer: (meaning ? meaningAnswer(actual) : meaningOf(kind, actual)).slice(0, 2000) };
+  const answers = [];
+  // This company's question: this site only. A tick box: this site (it's
+  // ticked here next time) and, unless about this company, every site
+  // (only offered there). Anything else: every site.
+  if (site && (company || field.kind === "checkbox")) answers.push({ question_key: answerKey("site", site, field.key), ...answer });
+  if (!company) answers.push({ question_key: kind ? `@${kind}` : meaning || field.key, ...answer });
+  return answers;
 }
 
 /**
@@ -1509,23 +1549,7 @@ export function createSession(deps) {
    * answers by kind (how heard).
    */
   function fixAnswers(field, actual) {
-    const profileKey = profileKeyFor(field);
-    const kind = KIND_PROFILE.has(profileKey) ? profileKey : profileKey ? "" : questionKind(field.question, field.kind);
-    if (profileKey && !kind) return [];
-    if (secretField(field)) return []; // a code, a password…: never kept (spec 055)
-    if (!field.key || field.kind === "file" || PRIVATE.test(field.question) && !kind) return [];
-    if (pointRefusal(field) && !STANDING_CHOICE.has(kind)) return [];
-    if (isJunk(field.question) || isJunk(actual)) return [];
-    const site = siteKey(doc.location?.href || "");
-    const company = isCompanySpecific(field.question);
-    const answer = { question_text: field.question.slice(0, 500), answer: meaningOf(kind, actual).slice(0, 2000) };
-    const answers = [];
-    // This company's question: this site only. A tick box: this site (it's
-    // ticked here next time) and, unless about this company, every site
-    // (only offered there). Anything else: every site.
-    if (site && (company || field.kind === "checkbox")) answers.push({ question_key: answerKey("site", site, field.key), ...answer });
-    if (!company) answers.push({ question_key: kind ? `@${kind}` : field.key, ...answer });
-    return answers;
+    return keptAnswers(field, actual, siteKey(doc.location?.href || ""));
   }
 
   /**
@@ -1609,8 +1633,13 @@ export function createSession(deps) {
     return true;
   }
 
-  /** Answers the user typed into questions we didn't know ("Remember"). */
-  function typedAnswers() {
+  /**
+   * Answers the user typed into questions we didn't know ("Remember").
+   * `known`: the profile's values — a profile fact typed into a box we
+   * didn't know comes back as `{fact, fingerprint}`: that box is that
+   * fact's, on this site (spec 057 J3).
+   */
+  function typedAnswers(known = null) {
     const out = [];
     const list = scan();
     const sections = classifySections(list);
@@ -1626,7 +1655,7 @@ export function createSession(deps) {
       // Work authorization and sponsorship are legal facts: the profile's,
       // offered as "Save to my profile" (typedProfile), never remembered
       // from a box (spec 036; like the server's apply_learn).
-      if (LEGAL_KEYS.has(profileKeyFor(field)) || LEGAL_QUESTION.test(field.question)) continue;
+      if (LEGAL_KEYS.has(profileKeyFor(field)) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question)) continue;
       // Something we filled counts only if the user has since changed it.
       const ours = filled.get(field.id);
       if (field.kind === "checkbox") {
@@ -1697,10 +1726,21 @@ export function createSession(deps) {
       // A question of a known kind: kept under its meaning, every site.
       const company = isCompanySpecific(field.question);
       const qkind = essay || company ? "" : questionKind(field.question, field.kind);
+      // Else by what it means (spec 057 J3): "lifting 50 lbs" is kept as the
+      // one question every site's "lift 50 pounds" is.
+      const meaning = essay || company || qkind ? null : meaningKeyFor(field.question, field.kind);
+      // A profile fact typed into a box we didn't know ("Best number to reach
+      // you" ← the phone): that box is the fact's here, never a loose copy
+      // of the value (spec 057 J3).
+      const fact = essay || qkind || meaning || !known || !TYPED_FACT.has(field.kind) ? null : factFor(answer, known);
+      if (fact) {
+        out.push({ fact, fingerprint: fingerprintOf(field, list), question_text: field.question.slice(0, 500), answer });
+        continue;
+      }
       out.push({
-        question_key: qkind ? `@${qkind}` : normalizeQuestion(field.question),
+        question_key: qkind ? `@${qkind}` : meaning || normalizeQuestion(field.question),
         question_text: field.question.slice(0, 500),
-        answer: meaningOf(qkind, answer),
+        answer: meaning ? meaningAnswer(answer) : meaningOf(qkind, answer),
         ...(essay ? { essay: true } : {}),
         ...(company ? { company: true } : {}),
       });
@@ -1716,7 +1756,7 @@ export function createSession(deps) {
    * @param {Array<{question_key: string, answer: string}>} bank  the answers kept already
    */
   function rememberable(bank = []) {
-    const out = typedAnswers().filter((a) => !a.company);
+    const out = typedAnswers().filter((a) => !a.company && !a.fact);
     const has = (a) => [...savedHere.values(), ...(bank || [])].some((b) => b.question_key === a.question_key && loose(b.answer) === loose(a.answer));
     const seen = new Set(out.map((a) => a.question_key));
     // Answered in the panel (Needs you): kept the moment it was answered.
