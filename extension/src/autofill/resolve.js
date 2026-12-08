@@ -13,6 +13,15 @@ import { yesTick } from "./classify/question.js";
 import { isCompoundQuestion, isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
 
 const COMPOUND_NOTE = "It asks two things at once: yours to answer.";
+const HELP_CHOICES_NOTE = "Its choices ask about accommodation: yours to answer.";
+// A choice about an accommodation, a disability, medical needs, help or a limit
+// ("Yes, with accommodation", "I need an accommodation", spec 057 J3 review).
+const HELP_CHOICE = /\baccommodat\w*|\bdisab\w*|\bmedical\w*|\bassist\w*|\blimitations?\b/i;
+
+/** Does any of this box's choices mention an accommodation, a disability, medical needs, help or a limit? */
+function askingHelp(field) {
+  return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
+}
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
 
 /**
@@ -219,6 +228,8 @@ export function learnKeyFor(field, site) {
 export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
   // Health, a disability, an accommodation, a limit: never from memory (spec 057 J3 review).
   if (isHealthQuestion(field.question)) return null;
+  // Choices that ask about an accommodation or help ("Yes, with accommodation"): never from memory.
+  if (askingHelp(field)) return null;
   const found = learnedAny(field, copy, profileKey);
   // A Yes or No in a box you type in (spec 057 J3 review): only this very
   // question's answer fills it; one by meaning or a near wording is offered.
@@ -569,6 +580,8 @@ function decide(field, copy) {
   if (guard) return { skip: guard };
   // Two questions in one ("willing to travel and relocate?", spec 057 J3 review): the user's.
   if (field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind)) return { skip: "unknown", note: COMPOUND_NOTE };
+  // Its choices ask about an accommodation or help, and only memory would answer it: the user's, with why.
+  if (askingHelp(field) && !profileKeyFor(field) && learnedAny(field, copy, null)) return { skip: "unknown", note: HELP_CHOICES_NOTE };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec
     // 031); none = the box is left for the user (or Claude).
@@ -867,6 +880,7 @@ function standingChoice(field, copy) {
   if (!["background_check", "drug_test", "license"].includes(kind)) return null;
   const options = (field.options || []).map((o) => o?.label || "");
   if (options.some((l) => untouchableChoice(l, field.kind, field.question))) return null;
+  if (askingHelp(field)) return { skip: "unknown", key: kind, note: HELP_CHOICES_NOTE };
   const standing = (copy.answers || []).find((a) => a.question_key === `@${kind}`);
   if (!standing) return { skip: "unknown", key: kind };
   return { values: [standing.answer], source: "learned", learnKey: standing.question_key };

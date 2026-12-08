@@ -382,6 +382,52 @@
      "expect": [
       "leave"
      ]
+    },
+    {
+     "kind": "radio",
+     "question": "Can you lift 50 lbs.?",
+     "options": [
+      "Yes",
+      "No"
+     ],
+     "expect": [
+      "yes"
+     ]
+    },
+    {
+     "kind": "radio",
+     "question": "Can you lift up to 50 lb.",
+     "options": [
+      "Yes",
+      "No"
+     ],
+     "expect": [
+      "yes"
+     ]
+    },
+    {
+     "kind": "radio",
+     "question": "Can you lift up to 50 pounds?",
+     "options": [
+      "Yes",
+      "Yes, with accommodation",
+      "No"
+     ],
+     "expect": [
+      "leave"
+     ]
+    },
+    {
+     "kind": "radio",
+     "question": "Can you lift up to 50 pounds?",
+     "options": [
+      "I can",
+      "I need an accommodation",
+      "I cannot"
+     ],
+     "expect": [
+      "leave"
+     ]
     }
    ]
   },
@@ -818,6 +864,30 @@
      "expect": [
       "leave"
      ]
+    },
+    {
+     "kind": "radio",
+     "question": "Are you able to perform the essential functions of this role, with or without reasonable accommodation?",
+     "options": [
+      "Yes",
+      "Yes, with accommodation",
+      "No"
+     ],
+     "expect": [
+      "leave"
+     ]
+    },
+    {
+     "kind": "radio",
+     "question": "Can you perform the essential functions of the position with or without accommodation?",
+     "options": [
+      "I can",
+      "I need an accommodation",
+      "I cannot"
+     ],
+     "expect": [
+      "leave"
+     ]
     }
    ]
   },
@@ -1006,6 +1076,18 @@
      "question": "Are you willing to undergo a background screening including motor vehicle records?",
      "options": [
       "Yes",
+      "No"
+     ],
+     "expect": [
+      "leave"
+     ]
+    },
+    {
+     "kind": "radio",
+     "question": "Would you be willing to undergo a background check?",
+     "options": [
+      "Yes",
+      "Yes, with assistance",
       "No"
      ],
      "expect": [
@@ -1623,7 +1705,7 @@
       "No"
      ],
      "expect": [
-      "Yes, with assistance"
+      "leave"
      ]
     },
     {

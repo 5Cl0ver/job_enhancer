@@ -157,6 +157,17 @@ describe("a Yes keeps how it was said (spec 057 J3 review)", () => {
     expect(meaningAnswer("Yes, I can do it without help")).toBe("Yes, without assistance");
   });
 
+  it("choices that ask about an accommodation or help: never answered from memory", () => {
+    const kept = keptAnswers(field("Can you lift 50 lbs.?"), "Yes", "a.example.com");
+    expect(kept[0].question_key).toBe("@m:lift_weight#50lb");
+    expect(resolve(field("Can you lift up to 50 lb."), copy(kept)).values).toEqual(["Yes"]);
+    for (const options of [["Yes", "Yes, with accommodation", "No"], ["I can", "I need an accommodation", "I cannot"]]) {
+      const d = resolve(field("Can you lift up to 50 pounds?", { options: options.map((label) => ({ label })) }), copy(kept));
+      expect(d.values).toBeUndefined();
+      expect(d.note).toMatch(/accommodation/);
+    }
+  });
+
   it("two things asked at once are the user's", () => {
     expect(isCompoundQuestion("Are you willing to travel and relocate?", "radio")).toBe(true);
     expect(isCompoundQuestion("Are you willing to travel 25% or relocate?", "radio")).toBe(true);

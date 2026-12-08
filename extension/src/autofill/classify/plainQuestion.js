@@ -53,7 +53,9 @@ export function plainForm(text) {
     .replace(/\blicence\b/g, "license")
     .replace(/\bdrivers'?\s+license\b/g, "driver's license")
     .replace(/\s+/g, " ")
-    .replace(/\s*\?\s*$/, "")
+    // "lbs." is the unit, not the end of a sentence.
+    .replace(/\b(lbs?|kgs?)\./g, "$1")
+    .replace(/\s*[?.]\s*$/, "")
     .trim();
 }
 
@@ -67,8 +69,9 @@ export function plainQuestion(text) {
   // A note or a warning with it ("Note: we test for THC") is part of what's asked.
   if (NOTE.test(String(text ?? ""))) return null;
   const raw = cleanQuestion(text);
-  // One question, ending in its question mark: nothing before or after it.
-  if (!raw || raw.length > 160 || !/\?$/.test(raw) || (raw.match(/\?/g) || []).length > 1) return null;
+  // One question, ending in its question mark (or a period: "Can you lift 50
+  // lbs."): nothing before or after it.
+  if (!raw || raw.length > 160 || !/[?.]$/.test(raw) || (raw.match(/\?/g) || []).length > 1) return null;
   const q = plainForm(raw);
   if (/[.!;:]/.test(q.replace(/\bpre-employment\b/g, ""))) return null;
   for (const t of TEMPLATES) {
