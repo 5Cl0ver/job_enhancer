@@ -628,6 +628,49 @@ export function uploadArea(el, getShadow = shadowOf) {
   return "";
 }
 
+// A dropdown a web component draws inside its own shadow root (spec 060 D):
+// the box a person presses is role="button" with aria-expanded (never a
+// <button> or a combobox), and its list ([role=listbox], hidden until the
+// press) sits beside it in the same shadow root. The question is on the
+// component itself — or on the component around it — never inside.
+const LIST_TRIGGER = '[role="button"][aria-expanded]:not(button), [role="button"][aria-haspopup="listbox"]:not(button)';
+const listTriggers = new WeakSet(); // once read as a list, a list while its pane is moved elsewhere (open)
+const listParts = new WeakSet(); // a drawn list's own boxes (its filter): never a question
+
+/** Is this the pressable box of a list drawn inside a shadow root? */
+export function isListTrigger(el) {
+  if (listTriggers.has(el)) return true;
+  if (!el.matches?.(LIST_TRIGGER)) return false;
+  const root = el.getRootNode?.();
+  if (!root?.host || root.querySelector(LIST_TRIGGER) !== el || !root.querySelector('[role="listbox"]')) return false;
+  listTriggers.add(el);
+  return true;
+}
+
+/** The components a shadow-root list sits in, innermost first (at most 3). */
+function listHosts(el) {
+  const hosts = [];
+  for (let host = el.getRootNode?.()?.host; host && hosts.length < 3; host = host.getRootNode?.()?.host) hosts.push(host);
+  return hosts;
+}
+
+/** What a shadow-root list asks: its component's label, as a person reads it. */
+function listQuestion(el) {
+  const hosts = listHosts(el);
+  for (const host of hosts) {
+    const root = host.getRootNode();
+    const label = host.id ? root.querySelector?.(`label[for="${esc(host.id)}"]`) : null;
+    const slotted = [...host.children].find((c) => /label/i.test(c.getAttribute("slot") || ""));
+    const named =
+      (label && textOf(label)) ||
+      byIds(root, host.getAttribute("aria-labelledby"), host) ||
+      (slotted && textOf(slotted)) ||
+      clean(host.getAttribute("label-text") || host.getAttribute("label") || host.getAttribute("aria-label"));
+    if (named) return named;
+  }
+  return hosts.length ? questionFor(hosts[hosts.length - 1]) : "";
+}
+
 /**
  * Every fillable field, in page order.
  * @param {Document|ShadowRoot} root
@@ -675,12 +718,18 @@ export function collectFields(root, opts = {}) {
   }
   const switchOf = new Set(switches.values());
 
+  // A list drawn inside a shadow root (spec 060 D): its own filter box is part of it.
+  for (const el of els) {
+    if (isListTrigger(el)) for (const part of el.getRootNode().querySelectorAll("input")) listParts.add(part);
+  }
+
   for (const el of els) {
     const tag = el.tagName;
     if (switchOf.has(el)) continue;
     if ((el.disabled && !switches.has(el)) || el.getAttribute?.("aria-disabled") === "true") continue;
 
     if (tag === "INPUT") {
+      if (listParts.has(el)) continue;
       const type = (el.getAttribute("type") || "text").toLowerCase();
       // A search box is a site search — except a dropdown's own search box
       // (Ant Design's Select, Dayforce, spec 041: type=search role=combobox).
@@ -769,6 +818,16 @@ export function collectFields(root, opts = {}) {
         question: comboQuestion(el),
         hints: hintsOf(el),
       });
+      continue;
+    }
+    // A list drawn inside a shadow root (spec 060 D): named, marked and
+    // hinted by the component the page holds it in.
+    if (isListTrigger(el)) {
+      if (!visible(el)) continue;
+      const host = listHosts(el).pop();
+      const hints = hintsOf(host);
+      hints.required = hints.required || /^(|true|required)$/i.test(host.getAttribute("required") ?? "false");
+      add({ id: fieldId(el), kind: "combobox", el, mark: host, question: listQuestion(el), hints });
       continue;
     }
     if (el.isContentEditable && el.getAttribute?.("contenteditable") != null && !el.parentElement?.closest("[contenteditable]")) {
