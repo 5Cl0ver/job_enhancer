@@ -87,3 +87,36 @@ class TestResultPay:
             s["job_listing"] for s in saved if s["job_listing"]["company"] == "Vellacor"
         )
         assert (listing["salary_min"], listing["salary_max"]) == (81000, 92000)
+
+
+class TestResumeKeepsWhatFits:
+    """Apply with Claude's résumé step: the master résumé is everything the
+    user has done, and the two pages are used, not trimmed to one."""
+
+    def _step(self) -> str:
+        from app.services.apply_playbook import playbook_text
+
+        text = playbook_text()
+        start = text.index("## 3. Write the résumé for this job")
+        return " ".join(text[start : text.index("## 4.", start)].split())
+
+    def test_keeps_every_strong_achievement_that_fits(self):
+        step = self._step()
+        assert "Keep every strong achievement that fits this job" in step
+        assert "Fill the two pages" in step
+        # The old cap that cut relevant work is gone.
+        assert "Two to five strong bullets per job" not in step
+
+    def test_leads_with_impact(self):
+        assert "Lead with impact" in self._step()
+
+    def test_an_unfinished_certification_only_when_it_fits(self):
+        step = self._step()
+        assert "still in progress" in step
+        # Finished ones, every job and every school still stay.
+        assert "Never drop an employer" in step
+
+    def test_the_version_says_the_text_changed(self):
+        from app.services.apply_playbook import APPLY_PLAYBOOK_VERSION
+
+        assert APPLY_PLAYBOOK_VERSION >= "2026.12.09"
