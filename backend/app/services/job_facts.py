@@ -117,6 +117,24 @@ def clean_location(title: str | None, location: str | None) -> str:
     return loc or NOT_SPECIFIED
 
 
+# A job's place is kept in 255 characters. A posting listing many places is
+# cut after the last whole place that fits, never mid-name.
+_PLACE_BREAKS = (";", "|", " / ", " or ", ",")
+_MORE = " and more"
+
+
+def fit_location(location: str, limit: int = 255) -> str:
+    """The place, fitted to ``limit``: whole places only, then "and more"."""
+    if len(location) <= limit:
+        return location
+    room = location[: limit - len(_MORE)]
+    for mark in _PLACE_BREAKS:
+        cut = room.rfind(mark)
+        if cut > 0:
+            return room[:cut].rstrip(" ,;|/") + _MORE
+    return room.rstrip() + _MORE
+
+
 # --------------------------------------------------------------------------- #
 # Description
 # --------------------------------------------------------------------------- #
