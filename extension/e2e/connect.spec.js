@@ -149,17 +149,17 @@ test("cancel, and a Connect that times out", async () => {
   await panel.close();
 });
 
-test("an older Job Catcher shows the update card (Download, How) and NEW on its icon (spec 034)", async () => {
+test("an older Job Catcher shows the update line (Update: Download, Reload) and NEW on its icon (spec 034, 060)", async () => {
   api.state.latest = "9.9.9";
   await ext.seedSignedIn();
   const version = await ext.worker.evaluate(() => chrome.runtime.getManifest().version);
   const { panel } = await openPanel();
   const card = panel.getByTestId("update-banner");
-  await expect(card).toContainText("Update ready: 9.9.9");
-  await expect(card).toContainText(`You have ${version}.`);
+  // One compact line (spec 060): which one this is, and the newest.
+  await expect(card.getByTestId("update-line")).toHaveText(`You're on ${version} — newest is 9.9.9`);
   // The toolbar icon says it on every tab.
   await expect.poll(() => ext.worker.evaluate(() => chrome.action.getBadgeText({}))).toBe("NEW");
-  await card.getByRole("button", { name: "How to update" }).click();
+  await card.getByRole("button", { name: "Update" }).click();
   const steps = card.getByTestId("update-steps");
   await expect(steps).toContainText("over your Job Catcher folder");
   await expect(steps.getByRole("button", { name: "Reload Job Catcher" })).toBeVisible();
@@ -196,7 +196,7 @@ test("a release that comes out while signed in shows when the panel opens, no re
   api.state.latest = "9.9.10";
   await ext.worker.evaluate(() => chrome.storage.local.set({ je_version_at: Date.now() - 16 * 60_000 }));
   const { panel } = await openPanel();
-  await expect(panel.getByTestId("update-banner")).toContainText("Update ready: 9.9.10");
+  await expect(panel.getByTestId("update-banner")).toContainText("newest is 9.9.10");
   await panel.close();
   // Leave it up to date for the next tests.
   api.state.latest = version;

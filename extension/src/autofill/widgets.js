@@ -131,6 +131,12 @@ function key(el, k) {
 }
 
 const digits = (s) => String(s ?? "").replace(/\D/g, "");
+/**
+ * Loosely the same: one says the other, or part of it. Good for telling a
+ * choice by the words a list shows it in ("Washington (WA)") and for "did
+ * the page take anything of this" — NEVER proof that a typed box holds an
+ * answer: that is `holdsText` (spec 060).
+ */
 export const same = (actual, wanted) => {
   const a = norm(actual);
   const w = norm(wanted);
@@ -140,6 +146,133 @@ export const same = (actual, wanted) => {
   if (ad.length >= 7 && ad === digits(wanted)) return true;
   return a === w || a.includes(w) || (a.length >= 3 && w.includes(a));
 };
+
+// ---- Filled means filled (spec 060) ----------------------------------------
+// A typed box holds an answer only when it holds exactly that answer. The
+// ways a site may write the same answer differently are named here, one by
+// one, each with a test (test/truth-060.spec.js); part of an answer, or an
+// answer with more around it, is never the answer.
+
+/** Spaces as a page keeps them: trimmed, runs (line breaks, no-break spaces) as one. */
+const tidy = (s) => String(s ?? "").replace(/[\s\u00a0]+/g, " ").trim();
+
+const PHONE_LIKE = /^[\d\s()+.-]+$/;
+/** The same phone number in the site's own layout: "(555) 010-4477" for "555-010-4477". */
+export function samePhoneDigits(actual, wanted) {
+  if (!PHONE_LIKE.test(tidy(wanted)) || !PHONE_LIKE.test(tidy(actual))) return false;
+  const a = digits(actual);
+  return a.length >= 7 && a === digits(wanted);
+}
+
+/** The same amount with the site's own grouping: "95,000" or "$95,000.00" for "95000". */
+export function sameNumber(actual, wanted) {
+  const num = (s) => {
+    const m = /^[$€£]?\s*(\d[\d,]*)(\.\d+)?$/.exec(tidy(s));
+    return m ? Number(m[1].replace(/,/g, "") + (m[2] || "")) : null;
+  };
+  const a = num(actual);
+  const w = num(wanted);
+  return a !== null && w !== null && a === w;
+}
+
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+/** A date's parts however it's written, or null. `sure`: which number is the month is certain. */
+function dateParts(s) {
+  const t = tidy(s).toLowerCase();
+  let m = /^(\d{4})[-/.](\d{1,2})(?:[-/.](\d{1,2}))?$/.exec(t);
+  if (m) return { y: +m[1], md: [+m[2], m[3] ? +m[3] : 0], sure: true };
+  m = /^(\d{1,2})[-/.](\d{1,2})[-/.](\d{4})$/.exec(t);
+  if (m) return { y: +m[3], md: [+m[1], +m[2]], sure: false };
+  m = /^(\d{1,2})[-/.](\d{4})$/.exec(t);
+  if (m) return { y: +m[2], md: [+m[1], 0], sure: true };
+  m = /^([a-z]{3})[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4})$/.exec(t);
+  if (m && MONTHS.includes(m[1])) return { y: +m[3], md: [MONTHS.indexOf(m[1]) + 1, +m[2]], sure: true };
+  m = /^(\d{1,2})(?:st|nd|rd|th)? ([a-z]{3})[a-z]*\.?,? (\d{4})$/.exec(t);
+  if (m && MONTHS.includes(m[2])) return { y: +m[3], md: [MONTHS.indexOf(m[2]) + 1, +m[1]], sure: true };
+  m = /^([a-z]{3})[a-z]*\.?,? (\d{4})$/.exec(t);
+  if (m && MONTHS.includes(m[1])) return { y: +m[2], md: [MONTHS.indexOf(m[1]) + 1, 0], sure: true };
+  return null;
+}
+
+/** The same date in the site's own format: "12/08/2026" or "Dec 8, 2026" for "2026-12-08". */
+export function sameDate(actual, wanted) {
+  const a = dateParts(actual);
+  const w = dateParts(wanted);
+  if (!a || !w || a.y !== w.y) return false;
+  const eq = (x, y) => x[0] === y[0] && x[1] === y[1];
+  if (eq(a.md, w.md)) return true;
+  // Day and month the other way round ("08/12/2026"), when one side's order isn't certain.
+  return (!a.sure || !w.sure) && eq(a.md, [w.md[1], w.md[0]]);
+}
+
+/** The same address, whatever its case. */
+const sameEmail = (actual, wanted) => /^\S+@\S+\.\S+$/.test(tidy(wanted)) && tidy(actual).toLowerCase() === tidy(wanted).toLowerCase();
+
+/**
+ * Does a typed box hold this answer, exactly? Spaces at the ends and runs
+ * of spaces aside; a phone, an amount or a date in the site's own layout
+ * and an email in any case are the same answer. A site's maximum length
+ * cuts the answer: the box must hold exactly that cut. Anything else —
+ * part of the answer, the answer with more around it, another case — is
+ * not it.
+ * @param {{maxLength?: number}} [opts]
+ */
+export function holdsText(actual, wanted, { maxLength = 0 } = {}) {
+  const a = tidy(actual);
+  let w = tidy(wanted);
+  if (!a || !w) return false;
+  if (maxLength > 0 && String(wanted).length > maxLength) w = tidy(cutTo(wanted, maxLength));
+  return a === w || samePhoneDigits(a, w) || sameNumber(a, w) || sameDate(a, w) || sameEmail(a, w);
+}
+
+/** An answer cut to a box's maximum length, as `writeText` types it (a phone keeps its last digits). */
+function cutTo(value, max) {
+  let v = String(value);
+  if (max && v.length > max && /^[\d\s()+.-]+$/.test(v)) v = v.replace(/\D/g, "").slice(-max);
+  return max ? v.slice(0, max) : v;
+}
+
+/** A choice's shown words are this very choice's: case and spaces aside, nothing else. */
+export const sameChoice = (actual, label) => tidy(actual) !== "" && tidy(actual).toLowerCase() === tidy(label).toLowerCase();
+
+/** The message on show among the elements `ids` name ("" when none). */
+function errorText(el, ids, { anyText }) {
+  const doc = el.ownerDocument;
+  const root = el.getRootNode?.() || doc;
+  for (const id of String(ids || "").split(/\s+/).filter(Boolean)) {
+    const n = root.getElementById?.(id) || doc.getElementById(id);
+    if (!n || (n.getClientRects && n.getClientRects().length === 0 && n.checkVisibility?.() === false)) continue;
+    if (n.hidden || n.getAttribute("aria-hidden") === "true") continue;
+    const text = tidy(n.textContent);
+    if (!text) continue;
+    const marked = n.getAttribute("role") === "alert" || /error|invalid/i.test(`${n.id} ${n.getAttribute("class") || ""}`);
+    if (anyText || marked) return text;
+  }
+  return "";
+}
+
+/**
+ * Does the site flag this box as not valid (spec 060)? `aria-invalid="true"`
+ * on the box, one of its choices or its group; or an error message on show
+ * that the page ties to it (aria-errormessage; aria-describedby when the
+ * text it points at is marked as an error). The site's own message comes
+ * back with it, cut to 120 characters ("" when it shows none).
+ * @returns {{invalid: boolean, message: string}}
+ */
+export function siteInvalid(field) {
+  const el = field?.el;
+  if (!el?.getAttribute) return { invalid: false, message: "" };
+  const group = el.closest?.('[role="radiogroup"], [role="group"], fieldset') || null;
+  const boxes = [...new Set([el, ...(field.options || []).map((o) => o.el), field.mark, group])].filter((n) => n?.getAttribute);
+  const flagged = boxes.some((n) => n.getAttribute("aria-invalid") === "true");
+  let message = "";
+  for (const n of boxes) {
+    message = errorText(n, n.getAttribute("aria-errormessage"), { anyText: true }) || errorText(n, n.getAttribute("aria-describedby"), { anyText: false });
+    if (message) break;
+  }
+  if (!flagged && !message) return { invalid: false, message: "" };
+  return { invalid: true, message: message.length > 120 ? `${message.slice(0, 119)}…` : message };
+}
 
 // ---- Text, text areas, editable boxes ------------------------------------
 
@@ -156,10 +289,7 @@ function writeText(field, [value]) {
     }
   } else {
     // Respect a field's max length (a phone box that takes 10 digits...).
-    const max = field.hints?.maxLength || 0;
-    let v = String(value);
-    if (max && v.length > max && /^[\d\s()+.-]+$/.test(v)) v = v.replace(/\D/g, "").slice(-max);
-    v = max ? v.slice(0, max) : v;
+    const v = cutTo(value, field.hints?.maxLength || 0);
     setNativeValue(el, v);
     // A page that drops a value set by script and keeps only typing (ADP's
     // sign-up and Personal Information boxes, spec 054: "The page didn't
@@ -179,7 +309,13 @@ function writeText(field, [value]) {
   // any spacing at all, so a letter pasted whole counts as taken (spec 031).
   const squash = (s) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
   const kept = field.kind === "editable" && squash(value).length > 0 && squash(actual) === squash(value);
-  return { ok: kept || same(actual, value) || (field.hints?.maxLength && !!actual), actual };
+  // Filled means filled (spec 060): the box holds exactly the answer (cut to
+  // the site's maximum length when it has one), never just "something".
+  if (kept || holdsText(actual, value, { maxLength: field.kind === "editable" ? 0 : field.hints?.maxLength || 0 })) return { ok: true, actual };
+  // Taken, but written another way by the site (another case, more around
+  // it, part of it): it stays in the box and is the user's to check.
+  if (same(actual, value)) return { ok: true, actual, changed: true };
+  return { ok: false, actual };
 }
 
 /** Longest value typed key by key (a name, an email): a long answer never is. */
@@ -706,7 +842,8 @@ function writeChoice(field, candidates) {
   if (!field.sensitiveOk && untouchableChoice(options[i].label, field.kind, field.question)) return { ok: false, reason: "consent" };
   clickChoice(options[i].el);
   const actual = readField(field);
-  return { ok: same(actual, options[i].label), actual };
+  // The chosen one is this very choice (spec 060): never one that only says its words.
+  return { ok: sameChoice(actual, options[i].label), actual };
 }
 
 function pressed(el) {

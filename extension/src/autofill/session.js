@@ -148,7 +148,8 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { asWriter, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, peekOptions, readField, restore, same, snapshot, writeField } from "./widgets.js";
+import { asWriter, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, writeField } from "./widgets.js";
+import { leftOutcome, meaningId, sourceOf, widgetOf } from "./fillRecord.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
@@ -157,6 +158,14 @@ const RECHECK = new Set(["combobox", "chips"]);
 // Boxes whose emptiness after a fill means it didn't stick (never a tick box:
 // unticked is an answer; never a file: Workday re-draws its box empty).
 const MUST_HOLD = new Set(["combobox", "chips", "select", "text", "textarea", "editable"]);
+
+// Filled means filled (spec 060): how long the page gets to settle after a
+// fill before every box Job Catcher wrote is read again.
+export const SETTLE_MS = 450;
+const CHANGED_NOTE = "The site changed this after it was filled";
+const INVALID_NOTE = "The site says this isn't valid";
+// Left on purpose with nothing to say: never listed.
+const QUIET_REASONS = new Set(["fine", "noise"]);
 
 // How long a file try the page didn't confirm stays locked (spec 037): long
 // enough for its list to catch up, short enough for a redo after a sign-in.
@@ -439,6 +448,10 @@ export function createSession(deps) {
   const savedHere = new Map();
   /** Fields the user undid: an automatic run (keep filling) leaves them alone. */
   const declined = new Set();
+  /** id → the source of an answer the page didn't take (for the fill record, spec 060). */
+  const triedWith = new Map();
+  /** id → field: boxes Job Catcher filled that the user then emptied (the fill record's "changed by you"). */
+  const emptiedByUser = new Map();
   /** The résumé on this page: attached / unverified / no_box / no_file / failed (spec 026, 037). */
   let resumeState = null;
   /** The cover letter on this page, the same way (spec 037); null when neither a letter nor its box. */
@@ -513,6 +526,8 @@ export function createSession(deps) {
     suggestions.clear();
     already.clear();
     differs.clear();
+    triedWith.clear();
+    emptiedByUser.clear();
     reviewed = { url: "", items: [] };
     stepKeys = new Set();
   }
@@ -627,6 +642,8 @@ export function createSession(deps) {
     let res = await writeField(field, values);
     if (res.ok && !(await stuck(field, res))) res = { ok: false, reason: "rejected", actual: readField(field) };
     if (!res.ok) {
+      // Job Catcher had an answer here and the page didn't take it (the fill record says so).
+      triedWith.set(field.id, source);
       // A file the page may have taken (spec 037): never undone.
       if (res.reason === "unverified") return res;
       // Written but not taken (or half taken): put the field back, so nothing
@@ -639,7 +656,12 @@ export function createSession(deps) {
     const entry = entryFor(field, source, res.actual, snap);
     // Typed into a place box whose suggestions showed none to pick (0.55.1): "check this".
     if (res.unsure) entry.unsure = true;
-    filled.set(field.id, { field, snap, values, fill: fillNo, entry });
+    // Taken, but the site wrote it another way (spec 060): never "Filled" —
+    // "check this", with why. (A phone with the profile's own country code
+    // written out is the same number.)
+    const siteChanged = !!res.changed && !samePhone(res.actual, values?.[0], homeCode);
+    if (siteChanged) Object.assign(entry, { unsure: true, verify: "changed", check_note: CHANGED_NOTE });
+    filled.set(field.id, { field, snap, values, fill: fillNo, entry, ...(siteChanged ? { siteChanged: true } : {}) });
     needYou.delete(field.id);
     already.delete(field.id);
     differs.delete(field.id);
@@ -710,10 +732,18 @@ export function createSession(deps) {
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
    * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
   function leave(field, reason, saved, key, note) {
-    if (!LEFT_FOR_YOU.has(reason)) return;
+    // A reason this list doesn't know is still listed (spec 060): the panel
+    // says "left for you" in plain words, never nothing. Only what is left
+    // on purpose with nothing to say stays out (and a file box that is
+    // neither the résumé's nor the letter's, unless the page requires it).
+    if (!reason || QUIET_REASONS.has(reason)) return;
+    if (reason === "other_file" && !field.hints?.required) return;
+    const tried = triedWith.get(field.id);
+    triedWith.delete(field.id);
     needYou.set(field.id, {
       field,
       fill: fillNo,
+      ...(tried ? { src: tried } : {}),
       item: {
         id: field.id,
         label: shortLabel(field.question),
@@ -773,6 +803,7 @@ export function createSession(deps) {
     if (res.ok) {
       filled.get(x.field.id).entry.corrected = true;
       differs.delete(id);
+      viaPanel(x.field.id, "left_unsure", "page_differs");
     }
     return res;
   }
@@ -1315,7 +1346,10 @@ export function createSession(deps) {
     if (guard) return { ok: false, reason: guard };
     fields.set(field.id, field);
     declined.delete(field.id);
-    return fillOne(field, values, source);
+    const had = filled.has(field.id);
+    const res = await fillOne(field, values, source);
+    if (res.ok && !had) viaPanel(field.id, "left_no_answer", "answered_in_panel");
+    return res;
   }
 
   /** One request for everything left: the app's AI answers from the user's data. */
@@ -1346,6 +1380,118 @@ export function createSession(deps) {
     return n;
   }
 
+  /**
+   * Does a box hold what Job Catcher left in it (spec 060)? Exactly: a typed
+   * box by `holdsText` (the named ways a site may write the same answer, and
+   * the profile's own country code on a phone); a rich-text box with its
+   * spacing aside; a tick box by its tick; a skills box while every skill
+   * put in is still there; any other choice by its very words.
+   */
+  function holds(field, now, value) {
+    const kind = field.kind;
+    if (kind === "text" || kind === "textarea" || kind === "date" || kind === "month") return holdsText(now, value) || samePhone(now, value, homeCode);
+    const squash = (v) => String(v ?? "").replace(/\s+/g, "").toLowerCase();
+    if (kind === "editable") return squash(now) === squash(value);
+    if (kind === "spin") return Number.parseInt(now, 10) === Number.parseInt(value, 10);
+    if (kind === "checkbox") return (String(now).trim() === "Yes") === (String(value).trim() === "Yes");
+    if (kind === "chips") {
+      const have = new Set(String(now).split(",").map(squash).filter(Boolean));
+      return String(value).split(",").map(squash).filter(Boolean).every((c) => have.has(c));
+    }
+    return sameChoice(now, value);
+  }
+
+  /**
+   * Filled means filled (spec 060, US3): once the page has settled, EVERY
+   * box Job Catcher wrote (a fill, a Fix, a Use… — every kind but a file,
+   * which has its own check) is read again. One that no longer holds what
+   * was left in it, or that the site flags as not valid, is "check this"
+   * with why — never "Filled". One the page emptied is listed by `report`
+   * ("didn't stick"). The user's own edits are theirs: never judged.
+   * `only`: just these boxes (a Fix). Returns how many are flagged.
+   */
+  async function verifySettled({ wait = SETTLE_MS, only = null } = {}) {
+    if (wait) await sleep(wait);
+    let flagged = 0;
+    for (const x of current(filled)) {
+      if (only && !only.has(x.field.id)) continue;
+      const e = x.entry;
+      if (x.field.kind === "file") continue;
+      if (userEdited(x.field.el)) continue;
+      const now = readField(x.field);
+      // Emptied by the page: `report` lists it as "didn't stick".
+      if (!String(now).trim() && MUST_HOLD.has(x.field.kind) && String(e.value ?? "").trim()) {
+        Object.assign(x, { outcome: "did_not_stick", reason: "emptied" });
+        continue;
+      }
+      if (!holds(x.field, now, e.value)) {
+        x.siteChanged = true;
+        // What the box really holds is what the panel shows (and what Undo
+        // and learning take as Job Catcher's own, never the user's).
+        e.value = String(now ?? "");
+        const k = byKey(x.field);
+        if (k) wroteByKey.set(k, e.value);
+      }
+      const site = x.siteChanged ? null : siteInvalid(x.field);
+      const verify = x.siteChanged ? "changed" : site.invalid ? "invalid" : "";
+      if (verify) {
+        // What it said before (an unsure place, "may not fit this job") comes back if the site's flag goes.
+        if (!e.verify) x.before = { unsure: e.unsure, check_note: e.check_note };
+        Object.assign(e, { unsure: true, verify, check_note: verify === "changed" ? CHANGED_NOTE : site.message ? `${INVALID_NOTE}: ${site.message}` : INVALID_NOTE });
+        flagged++;
+      } else if (e.verify) {
+        delete e.verify;
+        for (const k of ["unsure", "check_note"]) {
+          if (x.before?.[k] === undefined) delete e[k];
+          else e[k] = x.before[k];
+        }
+        delete x.before;
+      }
+      Object.assign(x, { outcome: verify === "invalid" ? "invalid" : verify ? "did_not_stick" : "verified", reason: verify === "invalid" ? "site_error" : verify ? "site_changed" : "" });
+    }
+    return flagged;
+  }
+
+  /** A box the user answered from the panel after the fill (Use, Add to profile…): the record keeps how the fill left it. */
+  function viaPanel(id, outcome, reason) {
+    const x = filled.get(id);
+    if (x) x.panel = { outcome, reason };
+  }
+
+  /**
+   * What happened to every box of this step, for the fill record (spec 060,
+   * US2): one {meaning, widget, source, outcome, reason_code} per box Job
+   * Catcher wrote or left. Ids and fixed words only — NEVER a value, a
+   * label or a question (fillRecord.js). A box Job Catcher filled that the
+   * user then changed or emptied is "changed_by_user".
+   */
+  function fillOutcomes() {
+    const out = [];
+    const add = (field, source, outcome, reason) => out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null });
+    const read = (field) => {
+      try {
+        return readField(field);
+      } catch {
+        return "";
+      }
+    };
+    for (const x of filled.values()) {
+      const f = x.field;
+      if (x.panel) add(f, "none", x.panel.outcome, x.panel.reason);
+      else if (x.overUser || (f.kind !== "file" && f.el && userEdited(f.el) && !holds(f, read(f), x.entry.value))) add(f, x.entry.source, "changed_by_user", "");
+      else add(f, x.entry.source, x.outcome || "verified", x.reason || "");
+    }
+    for (const x of emptiedByUser.values()) if (!filled.has(x.field.id)) add(x.field, x.source, "changed_by_user", "emptied");
+    for (const x of needYou.values()) {
+      if (filled.has(x.field.id)) continue;
+      const outcome = leftOutcome(x.item.reason);
+      add(x.field, outcome === "did_not_stick" ? x.src || "none" : "none", outcome, x.item.reason);
+    }
+    for (const x of differs.values()) if (!filled.has(x.field.id) && !needYou.has(x.field.id)) add(x.field, "none", "left_unsure", "page_differs");
+    for (const x of suggestions.values()) if (!filled.has(x.field.id) && !needYou.has(x.field.id)) add(x.field, "none", "left_unsure", "suggestion");
+    return out;
+  }
+
   /** The review the side panel shows (serializable): the boxes on the page
    * NOW. A one-address application (Workday) swaps its steps in place, and
    * the last step's boxes must never be reported again (spec 029). */
@@ -1357,7 +1503,11 @@ export function createSession(deps) {
       if (!MUST_HOLD.has(x.field.kind) || hasValue(x.field) || !String(x.entry.value ?? "").trim()) continue;
       filled.delete(x.field.id);
       unmark(x.field);
-      if (!userEdited(x.field.el)) leave(x.field, "didnt_stick");
+      if (userEdited(x.field.el)) emptiedByUser.set(x.field.id, { field: x.field, source: x.entry.source });
+      else {
+        triedWith.set(x.field.id, x.entry.source);
+        leave(x.field, "didnt_stick");
+      }
     }
     // A box left for the user that holds an answer now (they, or the site,
     // filled it): never left looking unfilled (0.55.1).
@@ -1412,7 +1562,9 @@ export function createSession(deps) {
   async function useText(id, value) {
     const field = find(id);
     if (!field || !value) return { ok: false };
-    return fillOne(field, [value], "learned");
+    const res = await fillOne(field, [value], "learned");
+    if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
+    return res;
   }
 
   /**
@@ -1424,7 +1576,9 @@ export function createSession(deps) {
     const field = find(id);
     const list = (values || []).map(String).filter(Boolean);
     if (!field || !list.length || pointRefusal(field)) return { ok: false };
-    return fillOne(field, list, "profile");
+    const res = await fillOne(field, list, "profile");
+    if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
+    return res;
   }
 
   /** Use an AI suggestion (the user's tap): it fills like a sure answer. */
@@ -1437,7 +1591,10 @@ export function createSession(deps) {
       return { ok: false };
     }
     const res = await fillOne(s.field, [s.item.value], "ai");
-    if (res.ok) suggestions.delete(id);
+    if (res.ok) {
+      suggestions.delete(id);
+      viaPanel(id, "left_unsure", "suggestion");
+    }
     return res;
   }
 
@@ -1523,10 +1680,23 @@ export function createSession(deps) {
     // answer, so the user can pick one.
     if (!res.ok) return { ...res, options: optionLabels(field) };
     const source = had?.entry.source === "profile" ? "profile" : "learned";
-    filled.set(id, { field, snap, entry: { ...entryFor(field, source, res.actual, snap), fixed: true } });
+    filled.set(id, {
+      field,
+      snap,
+      entry: { ...entryFor(field, source, res.actual, snap), fixed: true },
+      // The fill record (spec 060): the user changed Job Catcher's answer, or answered a box it had left.
+      ...(had && !had.panel ? { overUser: true } : { panel: had?.panel || { outcome: "left_no_answer", reason: "answered_in_panel" } }),
+      ...(res.changed ? { siteChanged: true } : {}),
+    });
     needYou.delete(id);
     differs.delete(id);
     mark(field, source);
+    // Filled means filled (spec 060): a Fix is read again once the page has
+    // settled, like any fill. Emptied by the page: not taken, said so.
+    await verifySettled({ only: new Set([id]) });
+    if (MUST_HOLD.has(field.kind) && String(res.actual ?? "").trim() && !hasValue(field) && !userEdited(field.el)) {
+      return { ok: false, reason: "didnt_stick", actual: "", options: optionLabels(field) };
+    }
     if (!remember) return res;
     const answers = fixAnswers(field, String(res.actual || value));
     if (answers.length) {
@@ -1783,6 +1953,8 @@ export function createSession(deps) {
     fillKnown,
     sameConfirmEmail,
     fillWithAi,
+    verifySettled,
+    fillOutcomes,
     report,
     fix,
     undo,

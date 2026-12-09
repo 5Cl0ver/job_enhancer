@@ -43,43 +43,51 @@ export function Logo({ className }: { className?: string }) {
 }
 
 /**
- * Never out of date (spec 034, 052): Job Catcher is a zip install, so Chrome
- * can't update it. When a newer one is out this row sits on top of every
- * view: "Update ready", Download (that version's zip) and How to update —
- * three steps, the last a Reload button that loads the new files. You stay
- * signed in.
+ * Never unknowingly out of date (spec 034, 052, 060): Job Catcher is a zip
+ * install, so Chrome can't update it. While a newer one is out, one compact
+ * line sits on top of EVERY view, every time the panel opens: "You're on
+ * 0.58.1 — newest is 0.64.0 · Update". Update opens the way to do it:
+ * Download (that version's zip) and Reload, which loads the new files. You
+ * stay signed in. `mustUpdate`: this one is too old to fill (the app's
+ * minimum version): the line says "Update Job Catcher to fill" and the
+ * steps are open.
  */
-export function UpdateCard({ version, latest }: { version: string; latest: string }) {
-  const [how, setHow] = React.useState(false);
+export function UpdateCard({ version, latest, mustUpdate = false }: { version: string; latest: string | null; mustUpdate?: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const how = open || mustUpdate;
   const link = (url: string) => () => chrome.tabs.create({ url }).catch(() => {});
+  const newest = latest || "the newest version";
   return (
     <section
       role="status"
       aria-label="Update Job Catcher"
       data-testid="update-banner"
-      className="flex flex-col gap-2 border-b border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm"
+      className={cn("flex flex-col gap-2 border-b px-3 py-1.5 text-xs", mustUpdate ? "border-destructive/40 bg-destructive/10" : "border-amber-500/40 bg-amber-500/10")}
     >
-      <div className="flex items-start gap-2">
-        <Download className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
-        <div className="min-w-0 flex-1">
-          <p className="font-semibold">Update ready: {latest}</p>
-          <p className="text-xs text-muted-foreground">
-            {version ? `You have ${version}.` : ""} Takes 1 minute. You stay signed in.
-          </p>
-        </div>
-      </div>
-      <div className="flex gap-2">
-        <Button size="sm" className="flex-1" onClick={link(downloadUrl(latest))}>
-          <Download />
-          Download {latest}
-        </Button>
-        <Button size="sm" variant="outline" aria-expanded={how} onClick={() => setHow((v) => !v)}>
-          How to update
+      {mustUpdate && (
+        <p className="text-sm font-semibold" data-testid="must-update">
+          Update Job Catcher to fill
+        </p>
+      )}
+      <div className="flex min-h-8 items-center gap-2">
+        <Download className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
+        <p className="min-w-0 flex-1" data-testid="update-line">
+          {version ? `You're on ${version}` : "This Job Catcher is out of date"}
+          {latest ? ` — newest is ${latest}` : ""}
+        </p>
+        <Button size="sm" variant={how ? "outline" : "default"} aria-expanded={how} onClick={() => setOpen((v) => !v)}>
+          Update
         </Button>
       </div>
       {how && (
-        <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-xs" data-testid="update-steps">
-          <li>Press Download {latest}.</li>
+        <ol className="flex list-decimal flex-col gap-1.5 pb-1 pl-5" data-testid="update-steps">
+          <li className="flex flex-col items-start gap-1">
+            <span>Download {newest}. Takes 1 minute. You stay signed in.</span>
+            <Button size="sm" onClick={link(downloadUrl(latest))}>
+              <Download />
+              Download {latest || "it"}
+            </Button>
+          </li>
           <li className="flex flex-col items-start gap-1">
             <span>Unzip the new one over your Job Catcher folder (replace files), then press Reload.</span>
             <Button size="sm" variant="outline" onClick={() => send({ type: "reloadJobCatcher" })}>
@@ -116,7 +124,14 @@ export function App() {
   const preferJob = match?.job_listing_id || null;
 
   if (auth.state === "loading") return <Spinner label="Starting…" />;
-  if (auth.state === "out") return <SignIn />;
+  const updateLine = (auth.latest || auth.mustUpdate) && <UpdateCard version={auth.version || ""} latest={auth.latest || null} mustUpdate={!!auth.mustUpdate} />;
+  if (auth.state === "out")
+    return (
+      <>
+        {updateLine}
+        <SignIn />
+      </>
+    );
 
   // "Open app": the app's My Jobs, with Today on top (spec 049 F).
   const openApp = () => chrome.tabs.create({ url: myJobsUrl(appUrl()) });
@@ -131,7 +146,7 @@ export function App() {
           Open app
         </Button>
       </header>
-      {auth.latest && <UpdateCard version={auth.version || ""} latest={auth.latest} />}
+      {updateLine}
       <BotCard />
 
       {/* Every view stays mounted and is only hidden, so work in progress (a

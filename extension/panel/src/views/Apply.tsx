@@ -59,6 +59,10 @@ const WHY: Record<string, string> = {
   choose_files: "Pick whose résumé to use, above, then fill again",
 };
 
+// A reason this list doesn't know (a newer page reader, spec 060): still
+// said in plain words, never dropped.
+const LEFT_FOR_YOU = "Left for you: answer it on the page";
+
 export function Apply({
   site,
   isApplication,
@@ -75,7 +79,9 @@ export function Apply({
   /** Open Write for a job; `ownLetter`: the user's own cover letter (spec 041). */
   onWrite: (id: string | null, ownLetter?: boolean) => void;
 }) {
-  const { tab, reloadSaved, fill, saved } = usePanel();
+  const { tab, reloadSaved, fill, saved, auth } = usePanel();
+  // Too old to fill (spec 060): the press is refused here and in the background.
+  const mustUpdate = !!auth.mustUpdate;
   const [busy, setBusy] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
   const [showFilled, setShowFilled] = React.useState(false);
@@ -91,7 +97,9 @@ export function Apply({
   const review = !!fill.presence?.review;
   const emailIn = [...entries, ...already].some((e) => /e-?mail/i.test(e.label));
   // An unsure place, or an old saved answer to forget, is shown up top too (0.55.1).
-  const checkIt = (e: FillEntry) => (e.source === "ai" || e.source === "history" || !!e.unsure || !!e.stale) && !e.fixed;
+  // So is a box the site changed or flags as not valid after it was written
+  // (spec 060) — a Fix too: "Filled" is only what was read back and holds.
+  const checkIt = (e: FillEntry) => !!e.verify || ((e.source === "ai" || e.source === "history" || !!e.unsure || !!e.stale) && !e.fixed);
   const toCheck = entries.filter(checkIt);
   const checkCount = toCheck.length + suggestions.length + check.length;
   const sure = entries.filter((e) => !checkIt(e));
@@ -193,10 +201,10 @@ export function Apply({
           // Two equal choices, for this press only (spec 040).
           <div className="flex flex-col gap-1.5">
             <div className="grid grid-cols-2 gap-2">
-              <Button variant="outline" onClick={() => autofill(offered.jobId)} busy={filling} disabled={filling} className="h-auto whitespace-normal py-2">
+              <Button variant="outline" onClick={() => autofill(offered.jobId)} busy={filling} disabled={filling || mustUpdate} className="h-auto whitespace-normal py-2">
                 {filling ? "Filling…" : useJob}
               </Button>
-              <Button variant="outline" onClick={() => autofill(null)} disabled={filling} className="h-auto whitespace-normal py-2">
+              <Button variant="outline" onClick={() => autofill(null)} disabled={filling || mustUpdate} className="h-auto whitespace-normal py-2">
                 Use my usual résumé
               </Button>
             </div>
@@ -204,10 +212,15 @@ export function Apply({
             {moved && <span className="text-xs text-destructive">The page changed. Choose again for this page.</span>}
           </div>
         ) : (
-          <Button onClick={() => autofill(null)} busy={filling} disabled={filling} className="w-full">
+          <Button onClick={() => autofill(null)} busy={filling} disabled={filling || mustUpdate} className="w-full">
             {!filling && <Zap />}
             {filling ? (review ? "Checking…" : "Filling…") : review ? "Check against my profile" : entries.length ? "Fill again" : "Autofill this page"}
           </Button>
+        )}
+        {mustUpdate && (
+          <span className="text-xs text-destructive" data-testid="fill-needs-update">
+            Update Job Catcher to fill. The steps are at the top of this panel.
+          </span>
         )}
         {signup && (
           <div data-testid="signup-note">
@@ -419,6 +432,8 @@ const PROBLEM: Record<string, string> = {
   asleep: "Couldn't reach Job Enhancer (it may be waking up). Try again in a moment.",
   refresh: "Couldn't reach the page. Refresh it once, then press Autofill again.",
   slow: "This is taking too long. Press Autofill to try again.",
+  // This Job Catcher is older than the app still lets fill (spec 060).
+  update: "Update Job Catcher to fill. Nothing was filled.",
 };
 // Long steps say "still working" every 5 s (spec 050): this is real silence.
 const STUCK_MS = 45_000;
@@ -1041,7 +1056,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           {undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.
         </p>
       )}
-      {entry.unsure && !entry.fixed && (
+      {entry.unsure && (!entry.fixed || !!entry.verify) && (
         <p className="mt-1 text-[11px] text-muted-foreground" data-testid="check-note">
           {entry.check_note || "No suggestion matched it on the site: check this one."}
         </p>
@@ -1275,7 +1290,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
                   ? `This job's cover letter didn't go in: press "${again}"`
                   : need.kind === "file"
                     ? "Upload a file"
-                    : WHY[need.reason] || "Needs you"}
+                    : WHY[need.reason] || LEFT_FOR_YOU}
           </p>
           {/* Why it was left, said plainly (spec 052): a pay outside the job's, years with one skill… */}
           {need.note && (
