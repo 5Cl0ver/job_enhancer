@@ -45,12 +45,29 @@ def kind_of(content: bytes) -> str | None:
     return None
 
 
-def clean_name(filename: str | None, mime: str, fallback: str) -> str:
-    """A safe file name: no folders, no control characters, its real ending."""
+_ENDING = re.compile(r"\.(pdf|docx?)$", flags=re.I)
+
+
+def _stem(filename: str | None) -> str:
+    """The name without folders, control characters or a file ending."""
     name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
     name = re.sub(r"[\x00-\x1f\x7f<>:\"|?*]+", " ", name).strip(" .")
-    stem = re.sub(r"\.(pdf|docx?)$", "", name, flags=re.I).strip() or fallback
-    return stem[: MAX_NAME - 5].strip() + ALLOWED[mime]
+    return _ENDING.sub("", name).strip()[: MAX_NAME - 5].strip()
+
+
+def clean_name(filename: str | None, mime: str, fallback: str) -> str:
+    """A safe file name: no folders, no control characters, its real ending."""
+    return (_stem(filename) or fallback[: MAX_NAME - 5]) + ALLOWED[mime]
+
+
+def renamed(new: str, old: str) -> str | None:
+    """A stored file's new name (spec 059), cleaned like an upload's and
+    keeping the file's own ending; None when nothing is left of it."""
+    stem = _stem(new)
+    if not stem:
+        return None
+    ending = _ENDING.search(old)
+    return stem + (ending.group(0).lower() if ending else "")
 
 
 def check_upload(
