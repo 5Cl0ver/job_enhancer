@@ -22,6 +22,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { ConnectArt, LoadUnpackedArt, UnzipArt } from "@/components/jobcatcher/InstallArt";
+import { FillHistoryCard } from "@/components/jobcatcher/FillHistory";
 import { CopyButton, ShareJobCatcherCard } from "@/components/jobcatcher/ShareCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 
@@ -204,6 +205,9 @@ export default function JobCatcherPage() {
           </div>
         </CardContent>
       </Card>
+
+      {/* What happened on each fill (spec 060): once Job Catcher is in use, phone too. */}
+      {connected && <FillHistoryCard />}
 
       {live.length > 0 && <Connections rows={live} latest={latest} here={here.data ?? null} />}
     </div>

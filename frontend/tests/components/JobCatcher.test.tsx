@@ -155,6 +155,8 @@ describe("Get Job Catcher page", () => {
     expect(screen.getByText(/Manifest file is missing\? Pick the folder that has manifest.json in it/)).toBeInTheDocument();
     expect(await screen.findByText(/Latest version 0.35.0/)).toBeInTheDocument();
     expect(screen.getByText(RELEASE.sha256)).toBeInTheDocument();
+    // No Job Catcher yet: no fill history to show (spec 060).
+    expect(screen.queryByTestId("fill-history")).not.toBeInTheDocument();
   });
 
   it("shows what's new in the latest version, never an old version's note (spec 034)", async () => {
@@ -168,6 +170,9 @@ describe("Get Job Catcher page", () => {
     api([], [{ version: "0.35.0", browser: "Edge 142", last_seen_at: now() }]);
     wrap(<JobCatcherPage />);
     expect(await screen.findByText(/Connected \(0.35.0\)/)).toBeInTheDocument();
+    // In use: its fill history is on this page, phone too (spec 060).
+    expect(screen.getByTestId("fill-history")).toHaveTextContent("Fill history");
+    expect(get).toHaveBeenCalledWith("/v1/extension/fill-records");
   });
 
   it("connected and current, then outdated with a way to disconnect", async () => {
