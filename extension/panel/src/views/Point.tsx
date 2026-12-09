@@ -6,6 +6,7 @@ import * as React from "react";
 import { Check, MousePointerClick, Search, X } from "lucide-react";
 import { Alert, Button, Card, Input, Muted, SectionTitle, Select, Switch, Textarea } from "@/ui";
 import { send } from "@/lib/chrome";
+import { UPDATE_TO_FILL } from "@/lib/update";
 import { usePanel, type Pick } from "@/lib/store";
 import { profileValues } from "../../../src/autofill/classify/profileKeys.js";
 
@@ -111,7 +112,9 @@ function WhatGoesHere({ pick, onDone }: { pick: Pick; onDone: () => void }) {
     if (res?.ok && keep && !res.remembered) setNotSaved(true);
     if (!res?.ok)
       setFailed(
-        res?.reason === "no_data"
+        res?.reason === "update"
+          ? UPDATE_TO_FILL
+          : res?.reason === "no_data"
           ? "Your profile doesn't have that yet."
           : res?.reason === "rejected"
             ? "The page didn't take that answer. Try another."

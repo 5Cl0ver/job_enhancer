@@ -13,6 +13,7 @@ import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { createFillPresence } from "./background/fillPresence.js";
+import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
@@ -264,8 +265,33 @@ async function hello(force = false) {
   if (res?.ok) {
     const d = await res.json().catch(() => ({}));
     await storeOwner(d.is_owner === true);
+    await storeMinFill(d.min_fill_version);
     await storeLatest(typeof d.latest === "string" ? d.latest : null);
+    // The server answers: fill records that waited (offline, asleep) go now (spec 060).
+    fillRecords.flush().catch(() => {});
   }
+}
+
+/**
+ * The oldest version the app still lets fill (spec 060), as it last said:
+ * kept, so an out-of-date Job Catcher refuses to fill offline too. null =
+ * no block.
+ */
+async function storeMinFill(min) {
+  const next = typeof min === "string" && /^\d+(\.\d+){1,3}$/.test(min) ? min : null;
+  const { je_min_fill: before } = await chrome.storage.local.get("je_min_fill");
+  if ((before ?? null) === next) return;
+  await chrome.storage.local.set({ je_min_fill: next });
+  chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
+}
+
+/** The panel's actions that write into the page (never Undo, Show or a setting). */
+const WRITE_ACTIONS = new Set(["fix", "use", "useText", "useProfile", "useWanted"]);
+
+/** Is this Job Catcher too old to fill (spec 060)? Then nothing is filled: "Update Job Catcher to fill". */
+async function fillBlocked() {
+  const { je_min_fill } = await chrome.storage.local.get("je_min_fill");
+  return isOlder(chrome.runtime.getManifest().version, je_min_fill);
 }
 
 /** The app's owner sees "Report a problem here" (spec 032); the server checks again on every report. */
@@ -328,6 +354,7 @@ async function askLatest() {
   const res = await wakeFetch(`${cfg.API_BASE}/v1/extension/latest`, {}).catch(() => null);
   if (!res?.ok) return; // offline: try again at the next check
   const d = await res.json().catch(() => ({}));
+  if ("min_fill_version" in d) await storeMinFill(d.min_fill_version);
   if (typeof d.version === "string") await storeLatest(d.version);
 }
 
@@ -634,6 +661,48 @@ function dropFrameSession(tabId, frameId) {
 // The last fill on a tab left its files for the user's pick (spec 053: no
 // saved job is this page): the press's result says so on the icon.
 const heldKey = (tabId) => `je_held:${tabId}`;
+// Fill records (spec 060): what happened to every box on a Fill press — ids
+// and counts, never a value — kept until its step is left, then sent once;
+// waiting in storage when the app can't be reached.
+const fillStepKey = (tabId) => `je_fill_step:${tabId}`;
+/** tab → the saved job its last fill was for: {saved_job_id, job_confidence}. */
+const fillJobs = new Map();
+const fillRecords = createFillRecords({
+  store: {
+    get: async () => (await chrome.storage.local.get(FILL_RECORDS_KEY))[FILL_RECORDS_KEY] || [],
+    set: (list) => chrome.storage.local.set({ [FILL_RECORDS_KEY]: list }),
+  },
+  install: async () => ({ install_id: await installId(), version: chrome.runtime.getManifest().version }),
+  jobFor: async (tabId) => fillJobs.get(tabId) || null,
+  // Which step of its application a tab is on: kept for the browser
+  // session, so the count survives the worker sleeping.
+  steps: {
+    get: async (tabId) => (await chrome.storage.session.get(fillStepKey(tabId)))[fillStepKey(tabId)] || null,
+    set: (tabId, v) => chrome.storage.session.set({ [fillStepKey(tabId)]: v }),
+    remove: (tabId) => chrome.storage.session.remove(fillStepKey(tabId)),
+  },
+  // A record is only ever sent under the account that made it.
+  owner: async () => String((await chrome.storage.local.get("je_email")).je_email || "").toLowerCase(),
+  post: async (body) => {
+    const token = await getValidToken();
+    if (!token) return "later";
+    const res = await fetchWithTimeout(
+      `${cfg.API_BASE}/v1/extension/fill-records`,
+      { method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" }, body: JSON.stringify(body) },
+      15_000,
+    ).catch(() => null);
+    if (!res) return "later";
+    if (res.ok) return "sent";
+    // Signed out or told to slow down: later. Any other 4xx: the app will
+    // never take this one (an older app, a newer Job Catcher) — dropped,
+    // not retried forever. A server error: later.
+    if (res.status === 401 || res.status === 403 || res.status === 408 || res.status === 429) return "later";
+    return res.status >= 400 && res.status < 500 ? "refused" : "later";
+  },
+});
+// The worker woke up: anything that waited goes now.
+fillRecords.flush().catch(() => {});
+
 const presence = createFillPresence({
   notify: (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {}),
   heldFiles: async (tabId) => {
@@ -713,6 +782,12 @@ const recorder = createRecorder({
  * run on (the Web Store, a PDF), signed out or the app asleep.
  */
 async function pressTab(tabId, { nonce = null } = {}) {
+  // Too old to fill (spec 060): nothing is filled, from the panel, the
+  // toolbar or the shortcut — the panel says "Update Job Catcher to fill".
+  if (await fillBlocked()) {
+    await presence.frameStatus(tabId, { phase: "problem", problem: "update" });
+    return { ok: false, problem: "update", filled: 0, need: 0 };
+  }
   const hadForm = await presence.get(tabId).then(
     (p) => !!p?.form,
     () => false,
@@ -1363,6 +1438,9 @@ try {
   });
   chrome.tabs.onRemoved.addListener((tabId) => {
     tabJobs.closed(tabId).catch(() => {});
+    // Its fill records are done: sent as they last were (spec 060).
+    fillJobs.delete(tabId);
+    fillRecords.tabDone(tabId).catch(() => {});
     clearFillSession(tabId);
     presence.clear(tabId);
     chrome.storage.session.remove([pendingKey(tabId), keepKey(tabId), pickKey(tabId), focusKey(tabId), savedKey(tabId), trackedKey(tabId), submitKey(tabId), submitStateKey(tabId), `je_edits:${tabId}`, filesKey(tabId), factsKey(tabId), confirmTabKey(tabId), heldKey(tabId), `je_tab_job:${tabId}`]).catch(() => {});
@@ -2166,8 +2244,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true });
       } else if (msg.type === "authStatus") {
         const token = await getValidToken();
-        const { je_email, je_latest, je_is_owner } = await chrome.storage.local.get(["je_email", "je_latest", "je_is_owner"]);
+        const { je_email, je_latest, je_is_owner, je_min_fill } = await chrome.storage.local.get(["je_email", "je_latest", "je_is_owner", "je_min_fill"]);
         if (token) hello().catch(() => {});
+        if (token) fillRecords.flush().catch(() => {});
         const version = chrome.runtime.getManifest().version;
         sendResponse({
           ok: true,
@@ -2177,6 +2256,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           latest: je_latest || null,
           // A store copy is updated by Chrome itself: no update card (spec 057).
           updateAvailable: !(await fromStore()) && isOlder(version, je_latest),
+          // Too old to fill (spec 060): Fill refuses until it's updated.
+          mustUpdate: isOlder(version, je_min_fill),
           isOwner: !!token && je_is_owner === true,
         });
       } else if (msg.type === "checkVersion") {
@@ -2287,6 +2368,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // page, else the linked job's own — worked out here, so a press with
         // the panel closed (toolbar, Alt+Shift+K) uses it too.
         const tab = sender.tab;
+        // Too old to fill (spec 060): no copy leaves here, so no path fills
+        // (a press, the toolbar, a step filled by itself, Apply for me).
+        if (await fillBlocked()) {
+          sendResponse({ ok: false, signedIn: true, outdated: true });
+          return;
+        }
         // On a page of an Apply with Claude run, that run's résumé (spec 026):
         // the one made for the job or picked for it, never a guess.
         const runResume = await applyRun.resumeFor(tab).catch(() => null);
@@ -2307,6 +2394,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // and letter boxes are left for the user's choice.
         const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
         const linked = own || picked;
+        // Which saved job this fill is for, for its fill record (spec 060).
+        if (tab?.id != null) fillJobs.set(tab.id, linked?.id ? { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" } : null);
         const coverLetterId = runLetter !== undefined ? runLetter : linked?.cover_letter_id || null;
         // The company this application is for (spec 034, "have you worked
         // here before?"): the saved job linked to the page; else the page
@@ -2659,6 +2748,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "formPresence") {
         if (sender.tab?.id != null) await presence.storePresence(sender.tab.id, sender.frameId ?? 0, msg.presence);
         sendResponse({ ok: true });
+      } else if (msg.type === "fillStep") {
+        // The page's own step (its top frame's), for numbering fill records (spec 060).
+        if (sender.tab?.id != null && (sender.frameId ?? 0) === 0) await fillRecords.topStep(sender.tab.id, msg);
+        sendResponse({ ok: true });
+      } else if (msg.type === "fillRecord") {
+        // What happened to every box of a fill (spec 060): kept until its
+        // step is left, then sent once. Only from a page's own reader.
+        if (sender.tab?.id != null) await fillRecords.keep(sender.tab.id, sender.frameId ?? 0, msg);
+        sendResponse({ ok: true });
       } else if (msg.type === "fillStatus") {
         if (sender.tab?.id != null) await presence.frameStatus(sender.tab.id, msg.status);
         sendResponse({ ok: true });
@@ -2769,6 +2867,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (msg.action === "dismiss") await chrome.storage.session.remove(focusKey(msg.tabId));
           changed(msg.tabId);
           sendResponse({ ok: msg.action === "dismiss", reason: focus?.refused || (focus ? "no_answer" : "gone") });
+        } else if (await fillBlocked()) {
+          // Too old to fill (spec 060): nothing is written, by any press.
+          sendResponse({ ok: false, reason: "update" });
         } else {
           const answer = String(msg.answer).slice(0, 2000);
           const out = await chrome.tabs.sendMessage(msg.tabId, { type: "fillPicked", fieldId: focus.field.id, answer }, { frameId: focus.frameId }).catch(() => null);
@@ -2794,6 +2895,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const { [pickKey(msg.tabId)]: pick } = await chrome.storage.session.get(pickKey(msg.tabId));
         if (!pick?.field || pick.refused) {
           sendResponse({ ok: false, reason: pick?.refused || "gone" });
+        } else if (await fillBlocked()) {
+          // Too old to fill (spec 060): nothing is written, nothing is learned.
+          sendResponse({ ok: false, reason: "update" });
         } else {
           // "Update my profile": the profile answer changes everywhere first.
           if (msg.updateProfile && pick.known?.key && msg.answer) {
@@ -2863,6 +2967,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, ...(await getFillSession(msg.tabId)) });
       } else if (msg.type === "fillAction") {
         // From the side panel, to the frame that owns the field.
+        // Too old to fill (spec 060): no action that writes into the page.
+        if (WRITE_ACTIONS.has(msg.action) && (await fillBlocked())) {
+          sendResponse({ ok: false, reason: "update" });
+          return;
+        }
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await chrome.tabs
           .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}) }, opts)

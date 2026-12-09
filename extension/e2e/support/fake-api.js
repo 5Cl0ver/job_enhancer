@@ -89,6 +89,11 @@ export async function startFakeApi() {
     connectAutoApprove: true,
     latest: null,
     hellos: [],
+    // Spec 060: the oldest version still allowed to fill (null: no block), and
+    // the fill records Job Catcher sent ({status} to answer with, when set).
+    minFill: null,
+    fillRecords: [],
+    fillRecordsStatus: null,
     extensionId: "",
     // Bugs & ideas (spec 032): is this the app's owner, the reports and
     // pictures "Report a problem here" sent, and Job Catcher's own failures.
@@ -432,13 +437,20 @@ export async function startFakeApi() {
     },
     "POST /v1/extension/hello": (b) => {
       state.hellos.push(b);
-      return { body: { latest: state.latest, update_available: false, is_owner: state.isOwner } };
+      return { body: { latest: state.latest, update_available: false, is_owner: state.isOwner, min_fill_version: state.minFill } };
+    },
+    // Fill records (spec 060): kept as sent; the same client id twice is one record.
+    "POST /v1/extension/fill-records": (b) => {
+      if (state.fillRecordsStatus) return { status: state.fillRecordsStatus, body: { detail: "refused" } };
+      const had = state.fillRecords.find((r) => r.client_record_id === b?.client_record_id);
+      if (!had) state.fillRecords.push(b);
+      return { status: had ? 200 : 201, body: { id: `fill-${state.fillRecords.indexOf(had || b) + 1}` } };
     },
     "DELETE /v1/extension/tokens/current": () => ({ status: 204 }),
     // Job Catcher wakes a sleeping server with this before a Connect (spec 041).
     "GET /health": () => ({ body: { status: "ok" } }),
     "GET /v1/extension/latest": () => ({
-      body: { version: state.latest, notes: "", published_at: null, sha256: null, download_url: "https://example.test/job-catcher.zip" },
+      body: { version: state.latest, notes: "", published_at: null, sha256: null, download_url: "https://example.test/job-catcher.zip", min_fill_version: state.minFill },
     }),
     // The app's approval page, reduced to what matters: ask the Job Catcher in
     // this browser for its proof, then approve with it.

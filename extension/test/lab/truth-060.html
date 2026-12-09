@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 060 "Filled means filled": a form whose
+     own scripts change what was typed AFTER it was typed, the way real
+     application sites do. Each box misbehaves in one way:
+       #first   keeps what it's given (the control)
+       #street  is re-written 200 ms after typing (upper-cased)
+       #email   is flagged by the site: aria-invalid + an error message
+       #last    has a maximum length of 4: the answer is cut to it
+       #zip     has a maximum length and swaps anything typed for "N/A"
+       #phone   is emptied 150 ms after it's left
+     ?slow=1: the re-write and the emptying come later (1200 ms). -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply: Dock Supervisor at Marrow Bay Freight</title>
+    <style>
+      [hidden] { display: none; }
+      .field-error { color: #b00020; }
+    </style>
+  </head>
+  <body>
+    <h1>Dock Supervisor</h1>
+    <p>Marrow Bay Freight · Harborview, OR</p>
+    <form id="application" action="/__submit" method="post">
+      <label for="first">First name</label>
+      <input id="first" name="first_name" autocomplete="given-name" />
+
+      <label for="last">Last name</label>
+      <input id="last" name="last_name" autocomplete="family-name" maxlength="4" />
+
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" aria-describedby="email-help email-error" />
+      <span id="email-help">We only write about this application.</span>
+      <span id="email-error" class="field-error" role="alert" hidden></span>
+
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel" />
+
+      <label for="street">Address line 1</label>
+      <input id="street" name="address_line1" autocomplete="address-line1" />
+
+      <label for="zip">Postal code</label>
+      <input id="zip" name="postal_code" autocomplete="postal-code" maxlength="12" />
+
+      <button type="button" id="next">Next</button>
+      <button type="submit">Submit application</button>
+    </form>
+    <script>
+      const slow = new URLSearchParams(location.search).has("slow");
+      const $ = (id) => document.getElementById(id);
+
+      // Re-written a moment after it's typed (a site's own "formatting").
+      $("street").addEventListener("input", (e) => {
+        const el = e.target;
+        setTimeout(() => {
+          if (el.value) el.value = el.value.toUpperCase();
+        }, slow ? 1200 : 200);
+      });
+
+      // The site says it isn't valid: only addresses at its own domain pass.
+      $("email").addEventListener("input", (e) => {
+        const el = e.target;
+        const bad = !!el.value && !/@marrowbay\.example$/i.test(el.value);
+        el.setAttribute("aria-invalid", bad ? "true" : "false");
+        $("email-error").hidden = !bad;
+        $("email-error").textContent = bad ? "Use your Marrow Bay address." : "";
+      });
+
+      // Whatever is typed, the site keeps its own word.
+      $("zip").addEventListener("input", (e) => {
+        if (e.target.value && e.target.value !== "N/A") e.target.value = "N/A";
+      });
+
+      // Emptied a moment after the box is left.
+      $("phone").addEventListener("blur", (e) => {
+        const el = e.target;
+        setTimeout(() => {
+          el.value = "";
+        }, slow ? 1200 : 150);
+      });
+    </script>
+  </body>
+</html>

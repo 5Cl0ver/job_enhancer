@@ -7,6 +7,9 @@
 
 const REPO = "5Cl0ver/job_enhancer";
 
+/** Said wherever a press would write into the page on a Job Catcher too old to fill (spec 060). */
+export const UPDATE_TO_FILL = "Update Job Catcher to fill. The steps are at the top of this panel.";
+
 /** How often an open panel asks again (the background answers at most every 15 minutes). */
 export const CHECK_EVERY_MS = 3 * 3600_000;
 

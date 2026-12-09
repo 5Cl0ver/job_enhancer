@@ -25,6 +25,7 @@ import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from ".
 import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
+import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
@@ -290,6 +291,10 @@ const stepNow = () => stepOf(location.href, document);
 const steps = createStepWatch({
   read: stepNow,
   onChange: () => {
+    // The step was left: its fill record is done, as it last was (spec 060).
+    syncRecord({ final: true });
+    stepSeq++;
+    sayStep();
     session.newStep();
     lastReported = "";
     lastReport = { filled: 0, need: 0, already: 0 };
@@ -472,10 +477,66 @@ function report({ action = false, refresh = false } = {}) {
   const r = session.report();
   lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length, ...(r.review ? { review: true, checks: (r.check || []).length } : {}) };
   const said = JSON.stringify(r);
+  // The fill record follows the page while its step is on show (a box the
+  // user changed since is "changed by you", spec 060).
+  syncRecord();
   if (refresh && said === lastReported) return r;
   lastReported = said;
   send({ type: "sessionUpdate", session: action ? { ...r, action: true } : refresh ? { ...r, refresh: true } : r });
   return r;
+}
+
+// ---- Fill records (spec 060, US2) ----------------------------------------------
+// Each fill of a step makes one record of what happened to every box: ids
+// and fixed words only, NEVER a value, a label or a question
+// (autofill/fillRecord.js). It's made once the settle re-check is done, kept
+// in step with the page while that step is on show, and said to be done
+// when the step is left (the site's Next, another address, the page
+// closing): the background sends it then, once.
+
+/** This copy's own id and how many steps it has seen: the background numbers an application's steps by them. */
+const LOAD_ID = newRecordId();
+let stepSeq = 0;
+/** The open record: {id, trigger, duration_ms, seen, step, flags, boxes, said}. */
+let record = null;
+
+/** The page's own step (the top frame's): every frame's record of it is numbered as that one step. */
+function sayStep() {
+  if (TOP && isCurrent()) send({ type: "fillStep", load: LOAD_ID, seq: stepSeq });
+}
+
+function openRecord({ auto, startedAt, seen, flags }) {
+  record = { id: newRecordId(), trigger: auto ? "next_step" : "press", duration_ms: Date.now() - startedAt, seen: seen || 0, step: stepNow(), flags, boxes: [], said: "" };
+  syncRecord();
+}
+
+/** Say the record again when it changed; `final`: its step was left. */
+function syncRecord({ final = false } = {}) {
+  if (!record || !isCurrent()) return;
+  const r = record;
+  if (final) record = null;
+  try {
+    // Read again only while its step is still on show: the next step's boxes are never this record's.
+    if (sameStep(r.step, stepNow())) r.boxes = session.fillOutcomes();
+  } catch {
+    /* a page mid-change: the record as it last was */
+  }
+  const body = cleanRecord({
+    client_record_id: r.id,
+    system: systemOf(r.step.href),
+    host: hostOf(r.step.href),
+    step_kind: stepKindOf(r.boxes, r.flags),
+    trigger: r.trigger,
+    duration_ms: r.duration_ms,
+    boxes_seen: r.seen,
+    boxes: r.boxes,
+  });
+  // A frame that saw no box has nothing to say.
+  if (!body || (!body.boxes.length && !body.boxes_seen)) return;
+  const said = JSON.stringify(body);
+  if (!final && said === r.said) return;
+  r.said = said;
+  send({ type: "fillRecord", record: body, final, load: LOAD_ID, seq: stepSeq });
 }
 
 /**
@@ -485,6 +546,9 @@ function report({ action = false, refresh = false } = {}) {
  */
 async function loadCopy({ auto = false, nonce = null } = {}) {
   const res = await send({ type: "getAutofillCopy", ...(auto ? { auto: true } : {}), ...(nonce ? { nonce } : {}) });
+  // This Job Catcher is too old to fill (spec 060): nothing is filled.
+  // (`unreachable` too: every caller that has no copy to read stops there.)
+  if (res?.outdated) return { outdated: true, unreachable: true };
   if (!res?.signedIn) return { signedOut: true };
   if (!res.copy) return { unreachable: true };
   const fileOf = (f, fallback) => {
@@ -593,6 +657,9 @@ async function fill(auto, nonce = null) {
   // The step this fill is for (spec 053): its "Done" is only ever said for it.
   steps.tick();
   const startStep = stepNow();
+  const startedAt = Date.now();
+  // A fill before this one on the same step: its record is done (spec 060).
+  syncRecord({ final: true });
   status({ phase: "filling", done: 0, total: 0, note: "Getting your details…" }, { now: true });
   // The first use on a computer may wait for a sleeping server.
   const slow = setTimeout(() => status({ phase: "filling", done: 0, total: 0, note: "Waking up the app…" }, { now: true }), 1500);
@@ -601,6 +668,10 @@ async function fill(auto, nonce = null) {
     copy = await stillFilling(() => loadCopy({ auto, nonce }));
   } finally {
     clearTimeout(slow); // never "Waking up the app…" after a failed load
+  }
+  if (copy.outdated) {
+    status({ phase: "problem", problem: "update" }, { now: true });
+    return { ok: false, outdated: true };
   }
   if (copy.signedOut || copy.unreachable) {
     const problem = copy.signedOut ? "signed_out" : "asleep";
@@ -656,6 +727,9 @@ async function fill(auto, nonce = null) {
   });
   usedHere = true;
   if (lastPresence?.form && !lastPresence.inModal) filledAt = location.href;
+  // Filled means filled (spec 060): the page settles, then every box written
+  // is read again — only then are the lists shown, and "Done" said.
+  await settled();
   report();
   lastStep = step;
   // The kept answers this fill put in (and that held): counted as used (spec 060).
@@ -667,6 +741,7 @@ async function fill(auto, nonce = null) {
     status(asking, { now: true });
     // Still working: the panel's "taking too long" only fires on real silence.
     await stillFilling(() => session.fillWithAi(leftovers));
+    await settled();
     report();
   }
   // The page moved to another step while this fill ran (Save and Continue
@@ -676,10 +751,33 @@ async function fill(auto, nonce = null) {
     setTimeout(check, 0);
     return { ok: true, ...lastReport, seen, stepMoved: true };
   }
+  // What happened to every box, for the app's Fill history (spec 060): ids and counts, never a value.
+  openRecord({ auto, startedAt, seen, flags: { signup: !!lastPresence?.signup, review: !!lastReport.review, sections: isWorkdaySections(document) } });
+  lateLook();
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, seen };
+}
+
+/** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */
+async function settled() {
+  status({ phase: "filling", done: 0, total: 0, note: "Checking what stuck…" }, { now: true });
+  await session.verifySettled();
+}
+
+// A site that re-writes or flags a box later than the settle wait (its
+// server answered slowly): one more look a little after "Done", and the
+// panel's lists and the fill record follow what the page really holds.
+const LATE_LOOK_MS = 2500;
+let lateTimer = null;
+function lateLook() {
+  clearTimeout(lateTimer);
+  lateTimer = setTimeout(async () => {
+    if (state === "busy" || !isCurrent()) return;
+    await session.verifySettled({ wait: 0 }).catch(() => {});
+    if (state !== "busy") report({ refresh: true });
+  }, LATE_LOOK_MS);
 }
 
 /** The panel's Super autofill checkbox (on unless switched off). */
@@ -817,7 +915,10 @@ try {
         }
         return { ok: false };
       };
-      act().then((r) => {
+      act().then(async (r) => {
+        // A box written from the panel is read again once the page has
+        // settled, like a fill's (spec 060; a Fix does its own).
+        if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
         if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
         reply(r);
       });
@@ -979,6 +1080,7 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
   let values = answer ? [answer] : [];
   if (profile_key) {
     const copy = (lastCopyAt === location.href && lastCopy) || (await loadCopy());
+    if (copy.outdated) return { ok: false, reason: "update" };
     if (copy.signedOut || copy.unreachable) return { ok: false, reason: copy.signedOut ? "signed_out" : "asleep" };
     values = copy.values[profile_key] || [];
   }
@@ -986,6 +1088,14 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
   const res = await session.fillPicked(field, values, profile_key ? "profile" : "learned");
   usedHere = true;
   report({ action: true });
+  // Read again once the page has settled, like a fill's (spec 060) — after
+  // the answer goes back, so pointing at the next box never waits on it.
+  if (res.ok) {
+    session
+      .verifySettled()
+      .then(() => isCurrent() && state !== "busy" && report({ refresh: true }))
+      .catch(() => {});
+  }
   return { ok: !!res.ok, reason: res.reason, actual: res.ok ? String(res.actual ?? "") : "" };
 }
 
@@ -1137,6 +1247,7 @@ function start() {
   });
   watchForAdvance();
   watchFocus();
+  sayStep();
   check();
   // A frame holding a box the user taught here counts as a form, however small.
   send({ type: "taughtHere", site: siteKey(location.href), host: location.hostname }).then((r) => {
@@ -1162,6 +1273,21 @@ function start() {
   // Any site (spec 052): the site's own "application sent" after the user's
   // Submit moves the saved job to Applied; an error instead never does.
   watchSubmits({ send, isCurrent });
+  // The page is leaving, or the site's own Next / Submit is pressed (spec
+  // 060): the fill record says what the boxes hold now — a box the user
+  // changed since the fill is "changed by you". (Its own listeners: learning
+  // has its own.)
+  window.addEventListener("pagehide", () => syncRecord({ final: true }));
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (!record) return;
+      const b = (e.composedPath?.() || []).find((n) => n?.matches?.('button, [role="button"], input[type="submit"]'));
+      const label = (b?.value || b?.textContent || "").replace(/\s+/g, " ").trim();
+      if (label && label.length <= 40 && ADVANCE.test(label)) syncRecord();
+    },
+    true,
+  );
   // A frame going away (a pop-up's frame closed) takes its form with it.
   window.addEventListener("pagehide", () => {
     if (lastSent) send({ type: "formPresence", presence: { form: false } });

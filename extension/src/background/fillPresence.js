@@ -313,7 +313,7 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
     // Blind: frames answered but saw no field, or no frame answered at all.
     // Never when signed out, the app is asleep or a frame is just slow:
     // reading again wouldn't help, and a slow frame is still filling.
-    const waiting = replies.some((x) => x && (x.signedIn === false || x.unreachable || x.slow));
+    const waiting = replies.some((x) => x && (x.signedIn === false || x.unreachable || x.slow || x.outdated));
     const blind = !retry && !waiting && (ok.length ? seen === 0 && !filled : replies.every((x) => !x || !x.ok));
     if (blind) return { blind: true };
     // The page moved to its next step mid-fill (spec 053): no "Done" for a
@@ -334,7 +334,8 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       chrome.action.setTitle({ tabId, title: held ? "Which job is this? Open Job Catcher to pick it, then fill again for your résumé" : "Open Job Enhancer" }).catch(() => {});
       return { result: { ok: true, filled, need, seen, already, ...(held ? { held: true } : {}) } };
     }
-    const problem = r.signedIn === false ? "signed_out" : r.unreachable ? "asleep" : r.slow ? "slow" : "refresh";
+    // `outdated`: this Job Catcher is too old to fill (spec 060).
+    const problem = r.outdated ? "update" : r.signedIn === false ? "signed_out" : r.unreachable ? "asleep" : r.slow ? "slow" : "refresh";
     await setStatus(tabId, { phase: "problem", problem });
     flash(tabId, "!", BADGE.problem);
     return { result: { ok: false, problem, filled: 0, need: 0 } };

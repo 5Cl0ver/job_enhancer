@@ -4,6 +4,7 @@
  */
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import type { FillHistory } from "@/lib/fillHistory";
 import { askHere, type HereJobCatcher } from "@/lib/jobCatcher";
 
 export interface JobCatcherRelease {
@@ -12,6 +13,8 @@ export interface JobCatcherRelease {
   published_at: string | null;
   sha256: string | null;
   download_url: string;
+  /** The oldest version still allowed to fill (spec 060); null = no block. */
+  min_fill_version?: string | null;
 }
 
 export interface JobCatcherConnection {
@@ -61,6 +64,16 @@ export function useJobCatcherRelease() {
     queryKey: ["job-catcher", "latest"],
     queryFn: () => api.get<JobCatcherRelease>("/v1/extension/latest"),
     staleTime: 10 * 60_000,
+  });
+}
+
+/** What happened on each fill of the last 30 days, newest first, with totals
+ * (spec 060). Counts only: a record never holds what was typed. */
+export function useFillHistory() {
+  return useQuery<FillHistory>({
+    queryKey: ["job-catcher", "fill-records"],
+    queryFn: () => api.get<FillHistory>("/v1/extension/fill-records"),
+    staleTime: 60_000,
   });
 }
 

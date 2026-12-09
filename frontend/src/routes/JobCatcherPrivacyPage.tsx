@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { ShieldCheck } from "lucide-react";
 
 /** When these words last changed (shown on the page; the store links here). */
-export const PRIVACY_UPDATED = "December 7, 2026";
+export const PRIVACY_UPDATED = "December 8, 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -116,6 +116,13 @@ export default function JobCatcherPrivacyPage() {
             <li>
               Its version, the browser's name (like "Chrome (Windows)") and a random id for this copy, so the app
               can tell you when it's out of date.
+            </li>
+            <li>
+              <span className="font-medium text-foreground">Fill history</span>: after each fill, how it went, as
+              counts: the site's domain (never the page's full address), which saved job it was for, Job Catcher's
+              version, and for each box what kind of answer it takes (like "phone", or just "custom") and whether
+              it was filled, needs a check, was left for you or you changed it. Never what was typed, the
+              question's words or a choice's text.
             </li>
           </ul>
           <p>
