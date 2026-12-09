@@ -2,7 +2,8 @@
 // what's left; plus Fix, Undo and Show for the review in the side panel.
 // Nothing is ever submitted, nothing the user typed is overwritten, and
 // self-identification, agreements and essays are never touched.
-import { answerKey, isCompanySpecific, normalizeQuestion, yesNo } from "./classify/answers.js";
+import { answerKey, isCompanySpecific, isPlaceholderOption, normalizeQuestion, ownKey, ownSensitiveKey, yesNo } from "./classify/answers.js";
+import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js";
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, profileKeyFor } from "./classify/profileKeys.js";
 import { secretField } from "./classify/secrets.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
@@ -11,7 +12,7 @@ import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPar
 import { siteKey } from "./hosts.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { workdayFormDates } from "./sections/workday.js";
-import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
+import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
 import { gate } from "./classify/precedence.js";
@@ -313,6 +314,37 @@ function within(box, el) {
 // Boxes a typed profile fact teaches as that fact's (spec 057 J3).
 const TYPED_FACT = new Set(["text", "textarea", "editable"]);
 const TRUSTED_KINDS = new Set(["text", "textarea", "select", "radio", "checkbox_list", "date", "month"]);
+// Boxes with choices: an answer kept from one carries the list it was chosen
+// from (spec 060), so another site's wording of the same choice is found.
+const LIST_KINDS = new Set(["select", "radio", "buttons", "combobox"]);
+
+// The legal facts a question is read as by kind, whatever its wording
+// (profileKeys.js): the user's own answer is kept under the kind, and used
+// only where the profile has none (spec 060). A question asked the other
+// way round ("…without sponsorship?") is another key: never turned around.
+const OWN_LEGAL_KINDS = new Set(["authorized_to_work", "requires_sponsorship"]);
+
+/**
+ * A personal question whose answer is only ever the user's own (spec 060):
+ * the key their own choice is kept under, or null. Self-identification
+ * (veteran, disability, gender, race, Hispanic or Latino) by what it asks,
+ * for any wording ("@sensitive_veteran"); work authorization and
+ * sponsorship by their kind ("@authorized_to_work"); any other legal fact,
+ * a conviction, health, an accommodation by the very question ("@own:…").
+ * Only a box with choices: never typed text, a tick or a "select all" list.
+ */
+export function ownQuestionKey(field) {
+  const guard = fieldGuard(field);
+  if (guard === "sensitive") {
+    const kind = PRIVATE.test(field.question) ? "" : ownSensitiveKind(field);
+    return kind ? ownSensitiveKey(kind) : null;
+  }
+  if (guard || !LIST_KINDS.has(field.kind) || !field.key || field.key.length < 3) return null;
+  const profileKey = profileKeyFor(field);
+  if (OWN_LEGAL_KINDS.has(profileKey)) return `@${profileKey}`;
+  const personal = LEGAL_KEYS.has(profileKey) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question);
+  return personal ? ownKey(field.key) : null;
+}
 
 // Nothing to put in these: an optional one is left empty quietly (spec 041).
 const QUIET_OPTIONAL = new Set(["job_history", "not_on_resume", "other_person"]);
@@ -339,7 +371,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["secret", "sensitive","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
+const LEFT_FOR_YOU = new Set(["secret", "sensitive","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -422,6 +454,8 @@ export function createSession(deps) {
    * Job Catcher's own fill must never be taken for the user's answer. */
   const wroteByKey = new Map();
   const byKey = (field) => (field.key ? `${field.kind}|${field.key}` : "");
+  /** What each list with choices held when first seen, and when: byKey → {value, at} (spec 060). */
+  const firstSeen = new Map();
   /** id → {field, item} for what's left for the user */
   const needYou = new Map();
   /** id → field from the latest scan */
@@ -479,6 +513,12 @@ export function createSession(deps) {
     if (near.length) everything = near;
     fields = new Map(list.map((f) => [f.id, f]));
     if (!inside) syncStep(all);
+    // What each list with choices held when it was first seen (spec 060): a
+    // page's own default or a restored draft is never the user's choice.
+    for (const f of list) {
+      const k = LIST_KINDS.has(f.kind) ? byKey(f) : "";
+      if (k && !firstSeen.has(k)) firstSeen.set(k, { value: readField(f), at: Date.now() });
+    }
     return list;
   };
 
@@ -725,6 +765,8 @@ export function createSession(deps) {
         ...(saved ? { saved } : {}),
         ...(key && reason === "no_data" ? { key } : {}),
         ...(note ? { note: String(note).slice(0, 200) } : {}),
+        // A self-identification box (spec 060): answered on the page, never from the panel.
+        ...(reason === "no_option_match" && fieldGuard(field) === "sensitive" ? { only_you: true } : {}),
       },
     });
     if (reason !== "sensitive") mark(field, "need");
@@ -1005,7 +1047,12 @@ export function createSession(deps) {
       // hear", a company's family, spec 057): filled, and "check this" with why.
       if (res.ok && d.check && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: d.check });
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
-      if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
+      // The kept answer this box was filled from (spec 060): counted as used,
+      // and seen again when the user leaves it as it is.
+      if (res.ok && d.learnKey && filled.has(field.id)) filled.get(field.id).learnKey = d.learnKey;
+      // A kept answer and no choice that means it (a list drawn only when opened too): said so.
+      if (!res.ok && d.kept && res.reason === "no_option") leave(field, "no_option_match", undefined, d.key, noMatchNote(d.kept));
+      else if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }
 
     place(list);
@@ -1441,6 +1488,18 @@ export function createSession(deps) {
     return res;
   }
 
+  /**
+   * The kept answers this fill put in boxes that hold them still (spec 060):
+   * their keys, so the app counts each as used.
+   */
+  function usedAnswers() {
+    const keys = new Set();
+    for (const x of current(filled)) {
+      if (x.learnKey && x.fill === fillNo && hasValue(x.field)) keys.add(x.learnKey);
+    }
+    return [...keys];
+  }
+
   /** Which step of the application is showing (its questions, in order). */
   function stepFingerprint() {
     return scan()
@@ -1528,7 +1587,8 @@ export function createSession(deps) {
     differs.delete(id);
     mark(field, source);
     if (!remember) return res;
-    const answers = fixAnswers(field, String(res.actual || value));
+    // An answer picked from a list is kept with that list (spec 060).
+    const answers = fixAnswers(field, String(res.actual || value)).map((a) => (LIST_KINDS.has(field.kind) ? { ...a, ...listOf(field) } : a));
     if (answers.length) {
       const r = await send({ type: "saveCustomAnswers", answers }).catch(() => null);
       if (r?.ok) {
@@ -1645,6 +1705,8 @@ export function createSession(deps) {
     const sections = classifySections(list);
     const keyCount = new Map();
     for (const f of list) keyCount.set(f.key, (keyCount.get(f.key) || 0) + 1);
+    // An answer chosen from a list is kept with that list (spec 060).
+    const push = (field, item) => out.push(LIST_KINDS.has(field.kind) ? { ...item, ...listOf(field) } : item);
     for (const field of list) {
       // Agreements, private numbers, and questions we can't tell apart (two
       // fields read as the same question) are never remembered. A lone
@@ -1652,9 +1714,19 @@ export function createSession(deps) {
       // A code the site sent, a password, a PIN… (spec 055): never, by any path below.
       if (secretField(field) || PRIVATE.test(field.question) || keyCount.get(field.key) > 1) continue;
       if (field.kind === "checkbox" && fieldGuard(field)) continue;
-      // Work authorization and sponsorship are legal facts: the profile's,
-      // offered as "Save to my profile" (typedProfile), never remembered
-      // from a box (spec 036; like the server's apply_learn).
+      // Self-identification, work authorization, sponsorship, a conviction,
+      // health (spec 060): only the user's OWN choice is kept — one they made
+      // themselves on this page — under its own key (ownQuestionKey), which
+      // no near wording ever finds. (The legal facts are still the profile's
+      // too: "Save to my profile", typedProfile.)
+      const ownKeyHere = ownQuestionKey(field);
+      if (ownKeyHere) {
+        const mine = ownChoice(field, ownKeyHere, sections);
+        if (mine) out.push(mine);
+        continue;
+      }
+      // Any other legal fact or health question (typed text, a tick): never
+      // remembered from a box (spec 036; like the server's apply_learn).
       if (LEGAL_KEYS.has(profileKeyFor(field)) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question)) continue;
       // Something we filled counts only if the user has since changed it.
       const ours = filled.get(field.id);
@@ -1672,7 +1744,13 @@ export function createSession(deps) {
         if (!isCompanySpecific(field.question)) out.push(one);
         continue;
       }
-      if (ours && readField(field).trim() === ours.entry.value.trim()) continue; // ours, untouched
+      if (ours && readField(field).trim() === ours.entry.value.trim()) {
+        // Ours, untouched: nothing new — but a kept answer the user left as it
+        // is was right here too (spec 060): seen again.
+        const seen = seenAgain(field, ours);
+        if (seen) out.push(seen);
+        continue;
+      }
       // A box Job Catcher didn't fill is the user's answer only when the user
       // really typed or chose it (a trusted input/change, spec 053): never a
       // page's own default or a value the browser restored on a reload. (A
@@ -1695,14 +1773,14 @@ export function createSession(deps) {
       if (profileKey && (COMPANY_KEYS.has(profileKey) || isCompanySpecific(field.question))) {
         const answer = readField(field).trim();
         if (!answer || answer.length > 300 || (ours && loose(answer) === loose(ours.entry.value))) continue;
-        out.push({ question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer, company: true });
+        push(field, { question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer, company: true });
         continue;
       }
       // How heard: kept by meaning, like any question of a kind (spec 044).
       if (KIND_PROFILE.has(profileKey)) {
         const answer = readField(field).trim();
         if (!answer || answer.length > 300 || isJunk(answer) || isJunk(field.question)) continue;
-        out.push({ question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
+        push(field, { question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer: meaningOf(profileKey, answer) });
         continue;
       }
       if (profileKey) {
@@ -1711,7 +1789,7 @@ export function createSession(deps) {
         if (!answer || answer.length > 300) continue;
         // The site reformatted what Job Catcher put ("oregon" → "Oregon"): no change.
         if (loose(answer) === loose(ours.entry.value)) continue;
-        out.push({ question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer });
+        push(field, { question_key: `@${profileKey}`, question_text: field.question.slice(0, 500), answer });
         continue;
       }
       const d = resolve(field, { values: {}, answers: [] });
@@ -1737,7 +1815,7 @@ export function createSession(deps) {
         out.push({ fact, fingerprint: fingerprintOf(field, list), question_text: field.question.slice(0, 500), answer });
         continue;
       }
-      out.push({
+      push(field, {
         question_key: qkind ? `@${qkind}` : meaning || normalizeQuestion(field.question),
         question_text: field.question.slice(0, 500),
         answer: meaning ? meaningAnswer(answer) : meaningOf(qkind, answer),
@@ -1748,6 +1826,54 @@ export function createSession(deps) {
     return out;
   }
 
+  /** The list an answer was chosen from, and the kind of box (spec 060): bounded, never a placeholder. */
+  function listOf(field) {
+    const options = keptOptions((field.options || []).map((o) => o?.label));
+    return { ...(options.length ? { options } : {}), widget: field.kind };
+  }
+
+  /**
+   * A kept answer Job Catcher filled here that the user left as it is (spec
+   * 060): right once more — `{confirm}` its key. Nothing new is kept: the
+   * answer, the list it was chosen from and whose it is never change.
+   */
+  function seenAgain(field, ours) {
+    if (!ours?.learnKey || !LIST_KINDS.has(field.kind)) return null;
+    return { confirm: ours.learnKey, question_text: field.question.slice(0, 500) };
+  }
+
+  /**
+   * The user's own choice for a personal question (spec 060), or null. Kept
+   * only when the user made it themselves on this page: a trusted change in
+   * a plain list or radio; in a drawn list (no change event the page can
+   * trust), a choice that wasn't there when the box was first seen, made
+   * after the user pressed or typed something, and not Job Catcher's. What
+   * Job Catcher filled and the user left alone is never taken for theirs —
+   * only counted as seen again when it came from their own kept answer.
+   */
+  function ownChoice(field, key, sections) {
+    const kind = sections.get(field.id);
+    if (kind === "job" || kind === "reference") return null;
+    const answer = readField(field).trim();
+    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || isJunk(field.question)) return null;
+    // A status answer only: "Army" (a branch of service) is no veteran status.
+    const status = /^@sensitive_(\w+)$/.exec(key)?.[1];
+    if (status && !readsAsKind(status, answer, field.question)) return null;
+    const ours = filled.get(field.id);
+    if (ours && loose(answer) === loose(ours.entry.value)) return seenAgain(field, ours);
+    // Ours in a box the site re-drew (new ids, spec 036): still ours.
+    const oursBefore = ours ? undefined : wroteByKey.get(byKey(field));
+    if (oursBefore !== undefined && loose(answer) === loose(oursBefore)) return null;
+    const els = [field.el, ...(field.options || []).map((o) => o.el)].filter(Boolean);
+    const trusted = els.some((el) => userEdited(el));
+    if (!trusted) {
+      if (TRUSTED_KINDS.has(field.kind) || !deps.userEdited) return null;
+      const first = firstSeen.get(byKey(field));
+      if (!first || loose(first.value) === loose(answer) || !(deps.userActedSince?.(first.at) ?? false)) return null;
+    }
+    return { question_key: key, question_text: field.question.slice(0, 500), answer, own: true, ...listOf(field) };
+  }
+
   /**
    * "Remember what I typed" (spec 044): the answers on this page, each saying
    * whether it's already kept just so (`known`) — saved from the panel a
@@ -1756,7 +1882,8 @@ export function createSession(deps) {
    * @param {Array<{question_key: string, answer: string}>} bank  the answers kept already
    */
   function rememberable(bank = []) {
-    const out = typedAnswers().filter((a) => !a.company && !a.fact);
+    // (Personal answers are kept as the user moves on, never from this list.)
+    const out = typedAnswers().filter((a) => !a.company && !a.fact && !a.own && !a.confirm);
     const has = (a) => [...savedHere.values(), ...(bank || [])].some((b) => b.question_key === a.question_key && loose(b.answer) === loose(a.answer));
     const seen = new Set(out.map((a) => a.question_key));
     // Answered in the panel (Needs you): kept the moment it was answered.
@@ -1778,6 +1905,7 @@ export function createSession(deps) {
     useProfile,
     /** What Job Catcher put in a box, if it filled it: {source, value}. */
     filledEntry: (id) => filled.get(id)?.entry || null,
+    usedAnswers,
     uploadResume,
     seedTried,
     fillKnown,

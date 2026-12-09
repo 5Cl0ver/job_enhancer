@@ -1,0 +1,27 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 060: site A. The user fills this
+     application by hand (Job Catcher is never pressed here) and presses
+     Next; sites B and C (kept-060-b.html, kept-060-c.html) ask the same
+     things with other choices. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Brightfold</title></head>
+  <body>
+    <h1>Job application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <fieldset id="vet"><legend>Veteran status</legend>
+        <label><input type="radio" name="vet" value="p">I identify as one or more of the classifications of protected veteran listed above</label>
+        <label><input type="radio" name="vet" value="n">I am not a protected veteran</label>
+        <label><input type="radio" name="vet" value="d">I do not wish to self-identify</label>
+      </fieldset>
+      <p><label for="shift">Which shift do you prefer?</label>
+        <select id="shift"><option value="">Select…</option><option>Morning</option><option>Evening</option></select></p>
+      <!-- A list the page picked for itself: never the user's answer. -->
+      <p><label for="gender">Gender</label>
+        <select id="gender"><option>Male</option><option>Female</option><option>Decline to self-identify</option></select></p>
+      <p><label for="code">Enter the Verification Code</label><input id="code"></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

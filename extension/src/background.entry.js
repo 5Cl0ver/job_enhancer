@@ -25,6 +25,7 @@ import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
+import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
@@ -852,7 +853,23 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
     const have = (copy?.taught || []).some((t) => t.site === site && t.profile_key === a.fact && sameBox(t.fingerprint, a.fingerprint));
     if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact });
   }
+  // Where the answer was given (spec 060): the page's host, shown in My answers.
+  const host = String(site || "").split("/")[0].slice(0, 255);
+  const choices = (a) => ({
+    ...(Array.isArray(a.options) && a.options.length ? { options: keptOptions(a.options) } : {}),
+    ...(a.widget ? { widget: String(a.widget).slice(0, 20) } : {}),
+    ...(host ? { host } : {}),
+  });
   const items = [];
+  // A kept answer Job Catcher filled that the user left as it is (spec 060):
+  // seen again. Never a new answer, never a change to it or to whose it is —
+  // and only one that is still kept.
+  const confirmed = [];
+  for (const a of answers) {
+    const kept = a?.confirm ? (copy?.answers || []).find((k) => k.question_key === a.confirm) : null;
+    if (!kept || secretAnswer(kept)) continue;
+    confirmed.push({ question_key: kept.question_key, question_text: kept.question_text || String(a.question_text || "").slice(0, 500), answer: kept.answer, confirmed: true });
+  }
   for (const a of answers) {
     if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
     // One company's answer where the company can't be told apart (Indeed's
@@ -868,10 +885,13 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
       site,
       // What it was before: Undo puts it back (never deletes an older answer).
       previous: before.get(key) ?? null,
+      // The list it was chosen from, the kind of box, where (spec 060).
+      more: choices(a),
     });
   }
+  if (!items.length && !confirmed.length) return;
+  const out = await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
   if (!items.length) return;
-  const out = await saveCustomAnswers(items.map(({ question_key, question_text, answer }) => ({ question_key, question_text, answer })));
   if (out.error) {
     // Not saved (signed out, the app asleep): kept for the panel's "Remember".
     await updatePending(tabId, (held) => {

@@ -144,6 +144,8 @@ export async function startFakeApi() {
     "GET /v1/users/me/custom-answers": () => ({ body: state.answers }),
     "PUT /v1/users/me/custom-answers": (b) => {
       for (const a of b?.answers || []) {
+        // Left as Job Catcher filled it (spec 060): seen again, nothing changed.
+        if (a.confirmed) continue;
         state.answers = state.answers.filter((x) => x.question_key !== a.question_key);
         state.answers.push(a);
       }

@@ -163,8 +163,12 @@ function reallyChanged(el) {
   return !beforeUser.has(el) || now !== beforeUser.get(el);
 }
 
+// When the user last pressed or typed anything on this page (spec 060): a
+// drawn list's choice is theirs only when made after they did.
+let userActedAt = 0;
 function startTouch(e) {
   if (!e.isTrusted || writingNow()) return;
+  userActedAt = Date.now();
   const el = controlOf(e);
   if (el && !beforeUser.has(el)) beforeUser.set(el, shownValue(el));
 }
@@ -254,6 +258,7 @@ const session = createSession({
   // Workday's résumé rows (jobs, schools, languages…) are filled by sections/.
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
+  userActedSince: (at) => userActedAt >= at,
   scope: openModal,
   // Each file box tried, kept for the tab (spec 037): never attached twice.
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
@@ -635,6 +640,9 @@ async function fill(auto, nonce = null) {
   if (lastPresence?.form && !lastPresence.inModal) filledAt = location.href;
   report();
   lastStep = step;
+  // The kept answers this fill put in (and that held): counted as used (spec 060).
+  const used = session.usedAnswers();
+  if (used.length) send({ type: "markAnswersUsed", question_keys: used.slice(0, 200) });
   if (AI_IN_AUTOFILL && leftovers.length) {
     const n = Math.min(leftovers.length, 40);
     const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
@@ -670,6 +678,9 @@ async function superAutofill() {
 // When the user moves on (Next, Continue, Submit, leaving the page), what they
 // typed into questions the app didn't know — and profile answers it didn't have
 // — is offered in the side panel to remember. Nothing is saved without a press.
+// Spec 060: every answered question on an application is kept as they move
+// on, whether or not Job Catcher filled anything there — an answer given
+// once fills every later application that asks it.
 
 // The whole label, exactly: "Save job", "Apply filters", "Next job" don't count.
 const ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
@@ -682,9 +693,11 @@ let noticedProfile = "";
 function notice() {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
-  // Only on an application the user is filling with Job Catcher — never a
-  // checkout or any other form that merely looks similar.
-  if (!usedHere || !presenceNow().app) return;
+  // Only on an application (its questions, on an application's own address
+  // too) — never a checkout or any other form that merely looks similar.
+  // Not only where Job Catcher filled (spec 060): an application answered by
+  // hand teaches it just the same.
+  if (!presenceNow().app) return;
   const answers = session.typedAnswers(lastCopy?.values || null);
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {

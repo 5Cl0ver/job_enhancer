@@ -334,3 +334,22 @@ export function answerKey(scope, site, questionKey) {
   const key = scope === "essay" ? `essay|${base}` : scope === "site" ? `${site}|${base}` : base;
   return key.slice(0, 255);
 }
+
+/**
+ * The key the user's OWN answer to a personal question is kept under (spec
+ * 060): work authorization, sponsorship, a conviction, health, an
+ * accommodation — "@own:<the question>". Found again only by the very same
+ * question (never a near wording, a kind or a meaning), on any site.
+ */
+export function ownKey(questionKey) {
+  return answerKey("all", "", `@own:${String(questionKey || "")}`);
+}
+
+/** The keys of the user's own self-identification answers ("@sensitive_veteran"…, spec 060). */
+export const ownSensitiveKey = (kind) => `@sensitive_${kind}`;
+
+/** Is this a key of the user's own personal answers (never shown to an AI, never matched loosely)? */
+export const isOwnKey = (key) => /^@(own:|sensitive_)/.test(String(key ?? ""));
+
+/** A kept answer that is the user's own: never one Claude or an AI gave (spec 029's `source`). */
+export const isUsersOwn = (answer) => !answer?.source || answer.source === "you";
