@@ -38,6 +38,7 @@ from app.schemas.resume import (
     GeneratedDocumentUpdate,
     ManualDocumentCreate,
     PromptResponse,
+    ResumeRename,
     ResumeSchema,
     ResumeSkills,
     WorkExperienceEntry,
@@ -286,6 +287,24 @@ async def set_master_resume(
     resume.uploaded_for_job = False  # everyone's now, not one job's (050 B)
     await db.commit()
     await _after_choice(db, background, user, main_before)
+    return ResumeSchema.model_validate(resume)
+
+
+@router.put("/resumes/{resume_id}/name", response_model=ResumeSchema)
+async def rename_resume(
+    resume_id: uuid.UUID,
+    data: ResumeRename,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> ResumeSchema:
+    """Rename a résumé (spec 059): the name it's listed and uploaded under.
+    Cleaned like an upload's name; its .pdf or .docx ending stays."""
+    resume = await _own_resume(db, user, resume_id)
+    name = uploads.renamed(data.filename, resume.filename)
+    if name is None:
+        raise HTTPException(status_code=400, detail="Give it a name.")
+    resume.filename = name
+    await db.commit()
     return ResumeSchema.model_validate(resume)
 
 

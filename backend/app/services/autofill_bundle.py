@@ -60,7 +60,9 @@ async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> st
     ).one()
     resume = (
         await db.execute(
-            select(Resume.id, Resume.created_at, Resume.parsed_history_at)
+            select(
+                Resume.id, Resume.created_at, Resume.parsed_history_at, Resume.filename
+            )
             .where(Resume.user_id == user_id, Resume.is_active.is_(True))
             .order_by(Resume.created_at.desc())
             .limit(1)
@@ -76,7 +78,7 @@ async def bundle_version(db: AsyncSession, user_id: uuid.UUID, email: str) -> st
         answers_at,
         taught_count,
         taught_at,
-        *(resume or (None, None, None)),
+        *(resume or (None, None, None, None)),
     ]
     raw = "|".join("" if p is None else str(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -175,7 +177,9 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 "id": str(resume.id),
                 "filename": resume.filename,
                 "mime": resume.mime_type,
-                "updated_at": resume.created_at.isoformat(),
+                # The file's name is part of its stamp (spec 059): a renamed
+                # résumé is fetched again, so it's uploaded under its new name.
+                "updated_at": f"{resume.created_at.isoformat()}|{resume.filename}",
             }
             if resume
             else None

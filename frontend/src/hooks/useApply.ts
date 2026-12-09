@@ -372,6 +372,22 @@ export function useMakeUsualResume() {
   });
 }
 
+/** Rename a résumé (spec 059): the name it's listed and uploaded under. */
+export function useRenameResume() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, filename }: { id: string; filename: string }) =>
+      api.put<ResumeRecord>(`/v1/ai/resumes/${id}/name`, { filename }),
+    onSuccess: (r) => {
+      // The new name everywhere at once, before the refetch.
+      qc.setQueryData<ResumeRecord[]>(["resumes"], (list) =>
+        list?.map((x) => (x.id === r.id ? { ...x, filename: r.filename } : x)),
+      );
+      qc.invalidateQueries({ queryKey: ["resumes"] });
+    },
+  });
+}
+
 export function useDeleteResume() {
   const qc = useQueryClient();
   return useMutation({

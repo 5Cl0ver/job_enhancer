@@ -2,6 +2,7 @@
  * TanStack Query hooks for Claude Scout: resume types (tracks), saved searches
  * (missions) and runs.
  */
+import { useEffect, useRef } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import {
@@ -225,13 +226,17 @@ export function useStartRun() {
 }
 
 const POLL_MS = 5000;
+/** How often Results looks for a run started elsewhere (a bot on its
+ * schedule, Claude, another device) while none is open. */
+const IDLE_MS = 30_000;
 
-/** Recent runs. Re-checks every 5 s only while one is waiting or running. */
-export function useRuns() {
+/** Recent runs. Re-checks every 5 s only while one is waiting or running;
+ * `idleMs` also re-checks now and then while none is. */
+export function useRuns(idleMs: number | false = false) {
   return useQuery<Run[]>({
     queryKey: ["scout-runs"],
     queryFn: () => api.get<Run[]>("/v1/scout/runs"),
-    refetchInterval: (q) => (q.state.data?.some(isOpen) ? POLL_MS : false),
+    refetchInterval: (q) => (q.state.data?.some(isOpen) ? POLL_MS : idleMs),
   });
 }
 
@@ -346,9 +351,17 @@ export function useSaveFinding() {
 // ---------------------------------------------------------------------------
 
 /** One page of findings for Results, best first (or newest). Live while a
- * run is open, so new jobs land without a refresh. */
+ * run is open, so new jobs land without a refresh: a run started while the
+ * page is open is noticed, and one that ends brings its last finds (spec 059). */
 export function useFindings(filters: FindingFilters, limit = 100) {
-  const { data: runs } = useRuns();
+  const qc = useQueryClient();
+  const { data: runs } = useRuns(IDLE_MS);
+  const running = !!runs?.some(isOpen);
+  const wasRunning = useRef(running);
+  useEffect(() => {
+    if (wasRunning.current && !running) qc.invalidateQueries({ queryKey: ["scout-findings"] });
+    wasRunning.current = running;
+  }, [running, qc]);
   const params = new URLSearchParams({
     status: filters.status,
     sort: filters.sort,
@@ -360,7 +373,7 @@ export function useFindings(filters: FindingFilters, limit = 100) {
   return useQuery<FindingPage>({
     queryKey: ["scout-findings", filters, limit],
     queryFn: () => api.get<FindingPage>(`/v1/scout/findings?${params}`),
-    refetchInterval: runs?.some(isOpen) ? POLL_MS : false,
+    refetchInterval: running ? POLL_MS : false,
   });
 }
 

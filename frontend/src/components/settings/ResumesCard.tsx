@@ -3,6 +3,7 @@ import { Crown, FileText, Loader2, Pencil, Replace, Send, Trash2 } from "lucide-
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { FileButton } from "@/components/common/FileButton";
+import { RenameResumeButton } from "@/components/common/RenameResumeButton";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
 import { RESUME_ACCEPT, ResumeUpload, UploadNoteLine, useResumeUploader } from "@/components/ai/ResumeUpload";
@@ -93,6 +94,8 @@ function ResumeRow({
             <Send className="h-3.5 w-3.5" aria-hidden /> Send this one
           </Button>
         )}
+        {/* Your own files only: a made one's name follows its job. */}
+        {!made && <RenameResumeButton resume={r} />}
         {plan.blocked ? (
           <ReplaceButton r={r} replacer={replacer} />
         ) : (

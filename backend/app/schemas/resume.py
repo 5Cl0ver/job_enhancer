@@ -30,6 +30,12 @@ class ResumeSchema(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ResumeRename(BaseModel):
+    """A résumé's new file name (spec 059); its ending stays its own."""
+
+    filename: str = Field(..., min_length=1, max_length=255)
+
+
 class ResumeSkills(BaseModel):
     """Skills the app recognised in a resume's text."""
 

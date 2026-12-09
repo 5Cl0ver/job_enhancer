@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { Eye, FileText, Wand2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { resumeFile, useFileViewer } from "@/components/common/FileViewer";
+import { RenameResumeButton } from "@/components/common/RenameResumeButton";
 import { ResumeBuilderSheet } from "@/components/jobs/ResumeBuilderSheet";
 import { JobSkillCards } from "@/components/jobs/SkillCards";
 import { UploadFileButton, UploadNote } from "@/components/jobs/UploadFileButton";
@@ -46,8 +47,9 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
   const selectId = useId();
   const [picked, setPicked] = useState("");
   const chosen = job?.resume_id ?? "";
-  // Your own résumés, plus the one Claude made for THIS job (never another job's).
-  const resumes = all.filter((r) => !r.document_id || r.id === chosen);
+  // Your general résumés, plus THIS job's own file (one Claude made or one
+  // uploaded here), never one made or uploaded for another job (spec 059).
+  const resumes = all.filter((r) => (!r.document_id && !r.uploaded_for_job) || r.id === chosen);
   // Two files with one name are told apart (spec 053).
   const names = resumeNames(resumes);
   if (!job) return null;
@@ -153,6 +155,7 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
             </span>
           </span>
           {viewButton(shown)}
+          {!shown.document_id && <RenameResumeButton resume={shown} className="h-9 md:h-9 pointer-coarse:h-11" />}
           {uploadButton("Replace")}
           <Button
             variant="ghost"
