@@ -17,7 +17,7 @@ const PARTS = [
   { id: "looking-for", label: "Looking for" },
   { id: "more", label: "Screening & sensitive" },
   { id: "resume", label: "Résumé" },
-  { id: "answers", label: "Answers" },
+  { id: "answers", label: "My answers" },
   { id: "taught", label: "Boxes you taught" },
 ] as const;
 
@@ -75,7 +75,7 @@ export default function AutofillMemoryPage() {
           <p className="text-xs text-muted-foreground">
               Showing matching answers under{" "}
               <button type="button" className="font-medium text-primary underline-offset-2 hover:underline" onClick={() => jump("answers")}>
-                Answers
+                My answers
               </button>
               .
             </p>

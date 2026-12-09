@@ -165,7 +165,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `AboutCard.tsx` | Settings › About: data credits (O*NET®, CC BY 4.0) from `GET /v1/about/credits` |
 | `AppearanceCard.tsx` | Theme picker (Light / Dark / System) via `useTheme` |
 | `ApplicationProfileCard.tsx` | Reusable autofill answers (name, links, etc.) |
-| `SavedAnswersCard.tsx` | Answer Library & insights: learned answers grouped by topic, searchable, with usage stats; edit/delete; answers learned from Claude's approved runs say "From Claude" (spec 029) |
+| `SavedAnswersCard.tsx` | **My answers** (spec 060): every answer Job Catcher kept, one plain list (newest / A–Z / most used, searchable) — the question, the answer, and folded away the choices it was picked from (a tap on one makes it the answer); edit/delete, usage stats; answers learned from Claude's approved runs say "From Claude" (spec 029); the user's own personal answers ("@sensitive_…", "@own:…") say so |
 | `EmailConnectCard.tsx` | Connect inbox for auto-status detection |
 
 ## `analytics/`

@@ -76,6 +76,51 @@ describe("Saved answers show where each is used", () => {
   });
 });
 
+describe("My answers: one plain list, with the choices each was picked from (spec 060)", () => {
+  const VETERAN = {
+    question_key: "@sensitive_veteran",
+    question_text: "Veteran status",
+    answer: "I am not a protected veteran",
+    options: ["I identify as a protected veteran", "I am not a protected veteran", "I do not wish to self-identify"],
+    widget: "select",
+    host: "careers.quillmont.example",
+    updated_at: "2026-12-01T10:00:00Z",
+  };
+  const SHIFT = { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings", updated_at: "2026-12-02T10:00:00Z" };
+
+  it("shows the question, the answer and (folded away) its choices; no topic groups", async () => {
+    get.mockResolvedValue([VETERAN, SHIFT]);
+    wrap(<SavedAnswersCard />);
+    const list = await screen.findByRole("list", { name: "My answers" });
+    // Newest first, in one list.
+    const rows = within(list).getAllByRole("textbox");
+    expect(rows.map((r) => r.getAttribute("aria-label"))).toEqual(["Answer to Which shift do you prefer?", "Answer to Veteran status"]);
+    expect(screen.getByLabelText("Answer to Veteran status")).toHaveValue("I am not a protected veteran");
+    expect(screen.getByText("Your own answer: used on every site that asks this")).toBeInTheDocument();
+    expect(screen.queryByText(/Work eligibility|Categories|Other \(/)).not.toBeInTheDocument();
+    // Folded away until asked for.
+    const summary = screen.getByText("Chosen from 3 choices on careers.quillmont.example");
+    expect(summary.closest("details")).not.toHaveAttribute("open");
+    const choices = screen.getByRole("list", { name: "Choices for Veteran status", hidden: true });
+    expect(within(choices).getAllByRole("button", { hidden: true }).map((b) => b.textContent)).toEqual(VETERAN.options);
+    // An answer that was typed has no choices to show.
+    expect(screen.queryByRole("list", { name: "Choices for Which shift do you prefer?", hidden: true })).not.toBeInTheDocument();
+  });
+
+  it("a tap on another choice saves it as the answer; delete still works", async () => {
+    get.mockResolvedValue([VETERAN]);
+    put.mockReset().mockResolvedValue([VETERAN]);
+    wrap(<SavedAnswersCard />);
+    await userEvent.click(await screen.findByText(/Chosen from 3 choices/));
+    await userEvent.click(screen.getByRole("button", { name: "I do not wish to self-identify" }));
+    expect(put).toHaveBeenCalledWith("/v1/users/me/custom-answers", {
+      answers: [{ question_key: "@sensitive_veteran", question_text: "Veteran status", answer: "I do not wish to self-identify" }],
+    });
+    await userEvent.click(screen.getByRole("button", { name: "Delete the answer to Veteran status" }));
+    expect(del).toHaveBeenCalledWith("/v1/users/me/custom-answers/%40sensitive_veteran");
+  });
+});
+
 describe("Saved answers save on leave (spec 044)", () => {
   const ANSWERS = [
     { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings" },
