@@ -1,16 +1,18 @@
 """Quick-card suggestions (spec 060 B): POST /v1/answers/suggest.
 
-A suggestion is only ever the user's own earlier answer. Tested here: a
-grounded suggestion passes; an answer that isn't one of the page's choices is
-dropped; one citing an item the AI was never given is dropped; a typed box
-gets the kept answer word for word or nothing; a Yes never becomes a No;
-personal questions and personal kept answers never reach the AI (asserted on
-the prompt); off / over the cap / a failure is an empty answer, never an
-error; the request's bounds. Every AI answer here is a fake: nothing reaches
-NVIDIA. Invented questions and answers.
+The AI only compares the WORDING of questions: the page's new questions and
+the questions the user answered before. Tested here: no kept answer, choice
+or profile value is ever in the prompt (a property test over a fixture of
+answers, and the reviewer's leaked examples by name); personal questions —
+the page's and the user's earlier ones — are never sent; a match counts only
+when it names a question that was asked and an earlier question that was
+listed; no answer comes back; off / over the cap / a failure is an empty
+answer, never an error; the request's bounds. Every AI answer here is a fake:
+nothing reaches NVIDIA. Invented questions and answers.
 """
 
 import json
+import random
 
 import httpx
 import pytest
@@ -25,7 +27,7 @@ from app.models.application_profile import ApplicationProfile
 from app.models.custom_answer import CustomAnswer
 from app.services import ai_boost, allowance
 from app.services import answer_suggest as svc
-from app.services.answer_suggest import Asked, Item, Pick
+from app.services.answer_suggest import Asked, Kept, Match
 
 URL = "/v1/answers/suggest"
 
@@ -52,6 +54,7 @@ class FakeAsk:
 
     @property
     def prompt(self) -> str:
+        """Everything sent: the rules and the questions."""
         return "\n".join(m["content"] for _, ms in self.calls for m in ms)
 
     @property
@@ -93,39 +96,44 @@ async def _keep(db, user_id, key, question, answer, options=None, source=None):
     await db.commit()
 
 
-async def _everyday(db, user_id):
-    """Three everyday kept answers; sorted by key they are A1, A2, A3."""
-    await _keep(
-        db,
-        user_id,
+# Three everyday kept answers; sorted by key they are k1, k2, k3. Every answer
+# and choice is a made-up word no question holds, so one in a prompt shows.
+EVERYDAY = [
+    (
         "are you willing to travel",
         "Are you willing to travel?",
-        "Yes",
-        ["Yes", "No"],
-    )
-    await _keep(
-        db,
-        user_id,
+        "Zeta-yes",
+        ["Zeta-yes", "Zeta-no"],
+    ),
+    (
         "do you have a forklift certificate",
         "Do you have a forklift certificate?",
-        "No",
-        ["Yes", "No"],
-    )
-    await _keep(
-        db,
-        user_id,
-        "which shift do you prefer",
-        "Which shift do you prefer?",
-        "Day shift",
-    )
+        "Zeta-none",
+        ["Zeta-have", "Zeta-none"],
+    ),
+    ("which shift do you prefer", "Which shift do you prefer?", "Zeta-days", None),
+]
+EVERYDAY_SENT = (
+    "Earlier questions:\n"
+    "k1: Are you willing to travel?\n"
+    "k2: Do you have a forklift certificate?\n"
+    "k3: Which shift do you prefer?\n"
+    "\n"
+    "New questions:\n"
+)
+
+
+async def _everyday(db, user_id):
+    for key, question, answer, options in EVERYDAY:
+        await _keep(db, user_id, key, question, answer, options)
 
 
 def _q(id_, question, options=(), widget="radio"):
     return {"id": id_, "question": question, "options": list(options), "widget": widget}
 
 
-def _pick(id_, source, answer, confidence="high"):
-    return {"id": id_, "source": source, "answer": answer, "confidence": confidence}
+def _m(id_, ref):
+    return {"id": id_, "ref": ref}
 
 
 # --------------------------------------------------------------------------- #
@@ -133,72 +141,68 @@ def _pick(id_, source, answer, confidence="high"):
 # --------------------------------------------------------------------------- #
 async def test_off_is_an_empty_answer_and_no_call(client, db_session, test_user, fake):
     await _everyday(db_session, test_user.id)
-    f = fake({"picks": [_pick("q1", "A1", "Yes")]})
+    f = fake({"matches": [_m("q1", "k1")]})
     res = await client.post(URL, json={"questions": [_q("f1", "Willing to travel?")]})
     assert res.status_code == 200
     assert res.json() == {"available": False, "reason": "off", "suggestions": []}
     assert f.calls == []
 
 
-async def test_grounded_suggestion_passes(client, db_session, on, fake):
+async def test_a_match_names_the_earlier_question_and_no_answer(
+    client, db_session, on, fake
+):
     await _everyday(db_session, on.id)
-    f = fake(
-        {
-            "picks": [
-                _pick("q1", "A1", "yes"),  # the page's choice, any case
-                _pick("q2", "A3", "Day shift"),
-            ]
-        }
-    )
+    f = fake({"matches": [_m("q1", "k1"), _m("Q2", "K3")]})
     res = await client.post(
         URL,
         json={
             "host": "jobs.example.com",
             "questions": [
-                _q("f7", "Can you travel for work?", ["Yes", "No"]),
+                _q("f7", "Can you travel for work?", ["Sure", "Never"]),
                 _q("f9", "Preferred shift", widget="text"),
             ],
         },
     )
     body = res.json()
-    assert body["available"] is True and body["reason"] is None
-    assert body["suggestions"] == [
-        {
-            "id": "f7",
-            "answer": "Yes",
-            "from_question": "Are you willing to travel?",
-            "from_answer": "Yes",
-            "source": "answer",
-            "confidence": "high",
-        },
-        {
-            "id": "f9",
-            "answer": "Day shift",
-            "from_question": "Which shift do you prefer?",
-            "from_answer": "Day shift",
-            "source": "answer",
-            "confidence": "high",
-        },
-    ]
-    # One call for the whole step; the page's ids and host never reach the AI.
+    assert body == {
+        "available": True,
+        "reason": None,
+        "suggestions": [
+            {
+                "id": "f7",
+                "from_ref": "are you willing to travel",
+                "from_question": "Are you willing to travel?",
+            },
+            {
+                "id": "f9",
+                "from_ref": "which shift do you prefer",
+                "from_question": "Which shift do you prefer?",
+            },
+        ],
+    }
+    assert "Zeta" not in json.dumps(body)  # no answer comes back
+    # One call for the whole step. The exact text sent, all of it:
     assert [h for h, _ in f.calls] == ["suggest"]
-    assert "f7" not in f.sent and "jobs.example.com" not in f.sent
-    assert "q1: Can you travel for work? | choices: Yes ; No" in f.sent
-    assert "A1. Q: Are you willing to travel? | A: Yes | choices: Yes ; No" in f.sent
+    assert f.sent == (
+        EVERYDAY_SENT + "q1: Can you travel for work?\nq2: Preferred shift"
+    )
+    # No answer, no choice (the user's or the page's), no id, no site.
+    for never in ("Zeta", "Sure", "Never", "f7", "f9", "jobs.example.com"):
+        assert never not in f.prompt, never
 
 
-async def test_hallucinated_option_and_missing_item_are_dropped(
+async def test_a_match_must_name_a_question_asked_and_one_listed(
     client, db_session, on, fake
 ):
     await _everyday(db_session, on.id)
     fake(
         {
-            "picks": [
-                _pick("q1", "A1", "Sometimes"),  # not one of the page's choices
-                _pick("q2", "A9", "Yes"),  # an item the AI was never given
-                _pick("q3", "A3", "Day shifts, mostly"),  # reworded: typed box
-                _pick("q9", "A1", "Yes"),  # a question never asked
-                _pick("q4", "none", "Yes"),  # no item at all
+            "matches": [
+                _m("q1", "k9"),  # an earlier question never listed
+                _m("q9", "k1"),  # a question never asked
+                _m("q2", "none"),
+                _m("q3", "k2"),
+                _m("q3", "k1"),  # a second match for the same question
             ]
         }
     )
@@ -206,19 +210,24 @@ async def test_hallucinated_option_and_missing_item_are_dropped(
         URL,
         json={
             "questions": [
-                _q("a", "Can you travel for work?", ["Yes", "No"]),
-                _q("b", "Do you hold a forklift card?", ["Yes", "No"]),
-                _q("c", "Preferred shift", widget="text"),
-                _q("d", "Can you work weekends?", ["Yes", "No"]),
+                _q("a", "Can you travel for work?"),
+                _q("b", "Can you work weekends?"),
+                _q("c", "Got a forklift certificate?"),
             ]
         },
     )
-    assert res.json() == {"available": True, "reason": None, "suggestions": []}
+    assert res.json()["suggestions"] == [
+        {
+            "id": "c",
+            "from_ref": "do you have a forklift certificate",
+            "from_question": "Do you have a forklift certificate?",
+        }
+    ]
 
 
 async def test_personal_questions_never_reach_the_ai(client, db_session, on, fake):
     await _everyday(db_session, on.id)
-    f = fake({"picks": [_pick("q1", "A1", "Yes")]})
+    f = fake({"matches": [_m("q1", "k1")]})
     res = await client.post(
         URL,
         json={
@@ -237,24 +246,13 @@ async def test_personal_questions_never_reach_the_ai(client, db_session, on, fak
         },
     )
     assert [s["id"] for s in res.json()["suggestions"]] == ["ok"]
-    for word in (
-        "veteran",
-        "sponsorship",
-        "salary",
-        "Social Security",
-        "verification code",
-        "Signature",
-        "Male",
-        "$20",
-    ):
-        assert word.lower() not in f.sent.lower(), word
-    # Only the everyday one was asked, as q1.
-    assert "q1: Can you travel for work?" in f.sent and "q2:" not in f.sent
+    # Only the everyday one was asked, as q1: nothing else of the page's.
+    assert f.sent == EVERYDAY_SENT + "q1: Can you travel for work?"
 
 
 async def test_only_personal_questions_make_no_call(client, db_session, on, fake):
     await _everyday(db_session, on.id)
-    f = fake({"picks": []})
+    f = fake({"matches": []})
     res = await client.post(
         URL, json={"questions": [_q("v", "Veteran status", ["Yes", "No"])]}
     )
@@ -262,21 +260,67 @@ async def test_only_personal_questions_make_no_call(client, db_session, on, fake
     assert f.calls == []
 
 
-async def test_personal_kept_answers_never_reach_the_ai(client, db_session, on, fake):
+# The reviewer's leaked examples, and more of the kind: the user's own earlier
+# questions that must never be listed, however they were keyed.
+PERSONAL_KEPT = [
+    "How much are you looking to make?",
+    "Have you served in the Army, Navy or another uniformed service?",
+    "What are your pronouns?",
+    "Have you ever pleaded guilty to or been convicted of a crime?",
+    "Do you hold a green card?",
+    "Are you fully vaccinated?",
+    "Last 4 digits of your SSN",
+    "What year were you born?",
+    "What is your nationality?",
+    "Are you a permanent resident?",
+    "Are you currently on probation?",
+    "What is your current CTC?",
+    "What is your expected remuneration?",
+    "What income do you need?",
+    "Do you have a competing offer?",
+    "What hourly rate do you want?",
+    "Passport number",
+    "Driver's license number",
+    "How old are you?",
+    "Do you smoke?",
+    "Can you pass a drug test?",
+    "Do you have any medical conditions?",
+    "What is your faith?",
+    "Are you a union member?",
+    "Are you married?",
+    "Do you have children?",
+    "Are you pregnant?",
+    "What is your ethnicity?",
+    "Do you identify as Caucasian?",
+    "Are you of African descent?",
+    "Are you Native or Indigenous?",
+    "Are you a person of colour?",
+    "Are you Hispanic or Latino?",
+    "What is your gender?",
+    "What is your sexual orientation?",
+    "Do you need an accommodation?",
+    "Do you have a disability?",
+]
+
+
+async def test_personal_kept_questions_and_no_answer_ever_reach_the_ai(
+    client, db_session, on, fake
+):
     await _everyday(db_session, on.id)
     uid = on.id
-    await _keep(db_session, uid, "@sensitive_veteran", "Veteran status", "Zeta-vet")
-    await _keep(db_session, uid, "@own:do you need a visa", "Need a visa?", "Zeta-own")
-    await _keep(db_session, uid, "@requires_sponsorship", "Sponsorship", "Zeta-legal")
-    await _keep(db_session, uid, "@authorized_to_work", "Authorized?", "Zeta-auth")
-    await _keep(db_session, uid, "@desired_salary", "Expected pay", "Zeta-pay")
-    await _keep(db_session, uid, "what pay do you expect", "Pay?", "Zeta-pay2")
+    for i, question in enumerate(PERSONAL_KEPT):
+        await _keep(db_session, uid, f"plain key {i}", question, f"Zeta-p{i}")
+    # Never listed by their key, whatever their words.
+    await _keep(db_session, uid, "@sensitive_veteran", "Status one", "Zeta-vet")
+    await _keep(db_session, uid, "@own:work on site", "Work on site?", "Zeta-own")
+    await _keep(db_session, uid, "@requires_sponsorship", "Status two", "Zeta-leg")
+    await _keep(db_session, uid, "@authorized_to_work", "Status three", "Zeta-auth")
+    await _keep(db_session, uid, "@how_heard", "Where from?", "Zeta-heard")
+    await _keep(db_session, uid, "@m:lift_weight#50", "Lift boxes?", "Zeta-lift")
     await _keep(db_session, uid, "acme.example|shift", "Shift here?", "Zeta-site")
     await _keep(db_session, uid, "essay|why us", "Why us?", "Zeta-essay")
-    await _keep(db_session, uid, "long one", "Tell us more", "Zeta-long " * 40)
+    await _keep(db_session, uid, "tell us more", "Tell us more", "Zeta-long " * 40)
     await _keep(db_session, uid, "enter the code", "Enter the code", "Zeta-code")
-    await _keep(db_session, uid, "do you have a disability", "Disability?", "Zeta-dis")
-    await _keep(db_session, uid, "ever convicted", "Ever convicted?", "Zeta-crime")
     db_session.add(
         ApplicationProfile(
             user_id=uid,
@@ -288,27 +332,68 @@ async def test_personal_kept_answers_never_reach_the_ai(client, db_session, on, 
             state="OR",
             authorized_to_work=True,
             requires_sponsorship=False,
-            over_18=True,
-            citizen=True,
-            desired_salary=71234,
             willing_to_relocate=False,
+            desired_salary=71234,
+            notice_period="Zeta-notice",
             sensitive_answers={"gender": {"on": True, "choices": ["Zeta-gender"]}},
         )
     )
     await db_session.commit()
-    f = fake({"picks": []})
+    f = fake({"matches": []})
     await client.post(URL, json={"questions": [_q("a", "Can you travel?", ["Yes"])]})
     assert f.calls
-    assert "Zeta" not in f.sent
-    for private in ("Robin", "Vale", "555-010", "Fern Road", "71234", "Authorized"):
-        assert private not in f.sent, private
-    # The everyday facts are there.
-    assert "P1. Willing to relocate: No" in f.sent
-    assert "City: Maplewood" in f.sent
+    # Exactly the three everyday questions: nothing else of the user's.
+    assert f.sent == EVERYDAY_SENT + "q1: Can you travel?"
+    for question in PERSONAL_KEPT:
+        assert question not in f.prompt, question
+    # No answer of any kind, no profile value.
+    for private in ("Zeta", "Robin", "Vale", "555-010", "Fern", "Maplewood", "71234"):
+        assert private not in f.prompt, private
+
+
+@pytest.mark.parametrize("seed", range(5))
+async def test_no_kept_answer_value_is_ever_in_the_prompt(
+    client, db_session, on, fake, seed
+):
+    """Property: whatever is kept, no answer and no choice is in the prompt."""
+    rng = random.Random(seed)
+    topics = ["weekends", "nights", "travel", "a van", "spreadsheets", "a forklift"]
+    values = []
+    for i in range(30):
+        answer = f"ans{seed}x{i}-{rng.randrange(10**6)}"
+        options = [f"opt{seed}x{i}-{n}" for n in range(rng.randrange(0, 4))]
+        values += [answer, *options]
+        prefix = rng.choice(["", "", "@", "essay|", "site.example|", "@own:"])
+        topic = rng.choice(topics)
+        await _keep(
+            db_session,
+            on.id,
+            f"{prefix}question {seed} {i} about {topic}",
+            f"Question {i}: how do you feel about {topic}?",
+            answer,
+            options or None,
+        )
+    f = fake({"matches": []})
+    await client.post(
+        URL,
+        json={
+            "questions": [
+                _q("a", "Can you travel?", ["pageopt-one", "pageopt-two"]),
+                _q("b", "Do you drive a van?"),
+            ]
+        },
+    )
+    assert f.calls
+    for value in [*values, "pageopt"]:
+        assert value not in f.prompt, value
+    # And every line about the user is one of their questions, word for word.
+    earlier = f.sent.split("\n\nNew questions:\n")[0].splitlines()[1:]
+    assert earlier
+    assert all(line.split(": ", 1)[1].startswith("Question ") for line in earlier)
 
 
 async def test_nothing_kept_means_no_call(client, on, fake):
-    f = fake({"picks": [_pick("q1", "A1", "Yes")]})
+    f = fake({"matches": [_m("q1", "k1")]})
     res = await client.post(URL, json={"questions": [_q("a", "Can you travel?")]})
     assert res.json() == {
         "available": True,
@@ -344,7 +429,7 @@ async def test_a_failure_is_an_empty_answer(client, db_session, on, fake):
     ],
 )
 async def test_request_bounds(client, on, fake, body):
-    f = fake({"picks": []})
+    f = fake({"matches": []})
     assert (await client.post(URL, json=body)).status_code == 422
     assert f.calls == []
 
@@ -376,12 +461,17 @@ async def test_one_call_cached_then_over_the_cap(
     client, db_session, on, real_door, monkeypatch
 ):
     await _everyday(db_session, on.id)
-    calls = real_door({"picks": [_pick("q1", "A1", "Yes")]})
+    calls = real_door({"matches": [_m("q1", "k1")]})
     body = {"questions": [_q("a", "Can you travel for work?", ["Yes", "No"])]}
     first = (await client.post(URL, json=body)).json()
     again = (await client.post(URL, json=body)).json()
-    assert first == again and [s["answer"] for s in first["suggestions"]] == ["Yes"]
+    assert first == again
+    assert [s["from_ref"] for s in first["suggestions"]] == [
+        "are you willing to travel"
+    ]
     assert len(calls) == 1  # the same step again: from the cache
+    # What really went over the wire holds no answer either.
+    assert "Zeta" not in json.dumps(calls[0])
     # Over today's cap: an empty answer, no call, no error.
     monkeypatch.setitem(allowance.DEFAULTS, "boost_suggest", 1)
     await db_session.execute(delete(AiCache))
@@ -403,73 +493,54 @@ def test_the_allowance_is_60_a_day():
 
 
 # --------------------------------------------------------------------------- #
-# The safety net, rule by rule (pure)
+# Pure
 # --------------------------------------------------------------------------- #
-ITEMS = {
-    "A1": Item("A1", "answer", "Are you willing to travel?", "Yes", ("Yes", "No")),
-    "A2": Item("A2", "answer", "Which shift do you prefer?", "Day shift"),
-    "P1": Item("P1", "profile", "Willing to relocate", "No"),
-}
-ASKED = {
-    "q1": Asked("f1", "Travel OK?", ("Yes, up to 25%", "No")),
-    "q2": Asked("f2", "Preferred shift"),
-    "q3": Asked("f3", "Open to moving?", ("Yes", "No")),
-}
-
-
-def _kept(*picks):
-    return svc.keep_picks([Pick(**p) for p in picks], ASKED, ITEMS)
-
-
-def test_a_choice_must_be_the_pages_own():
-    assert _kept(_pick("q1", "A1", "Yes")) == []  # the page has no plain "Yes"
-    (s,) = _kept(_pick("q1", "A1", "  yes, UP to 25% "))
-    assert s.answer == "Yes, up to 25%" and s.id == "f1"
-    # Worded differently from the kept answer: never "high".
-    assert s.confidence == "medium"
-
-
-def test_a_yes_never_becomes_a_no():
-    assert _kept(_pick("q1", "A1", "No")) == []
-    assert _kept(_pick("q3", "P1", "Yes")) == []
-    (s,) = _kept(_pick("q3", "P1", "No"))
-    assert s.source == "profile" and s.from_question == "Willing to relocate"
-    assert s.confidence == "high"
-
-
-def test_typed_boxes_get_the_kept_answer_word_for_word():
-    assert _kept(_pick("q2", "A2", "Day shift, or nights")) == []
-    assert _kept(_pick("q2", "A1", "Day shift")) == []  # not what A1 says
-    (s,) = _kept(_pick("q2", "A2", "day  SHIFT"))
-    assert s.answer == "Day shift"  # the user's own words, as kept
-
-
-def test_the_ai_never_grants_itself_high():
-    (s,) = _kept(_pick("q2", "A2", "Day shift", "certain"))
-    assert s.confidence == "medium"
-
-
-def test_one_suggestion_a_question_the_first_that_passes():
-    out = _kept(
-        _pick("q3", "A9", "Yes"), _pick("q3", "P1", "No"), _pick("q3", "A1", "Yes")
+def test_keep_matches():
+    asked = {"q1": Asked("f1", "Travel OK?"), "q2": Asked("f2", "Preferred shift")}
+    kept = {"k1": Kept("k1", "willing to travel", "Are you willing to travel?")}
+    out = svc.keep_matches(
+        [
+            Match(id="q2", ref="k7"),
+            Match(id="q1", ref=" K1 "),
+            Match(id="q1", ref="k1"),
+            Match(id="q5", ref="k1"),
+        ],
+        asked,
+        kept,
     )
-    assert [(s.id, s.answer) for s in out] == [("f3", "No")]
+    assert [(s.id, s.from_ref, s.from_question) for s in out] == [
+        ("f1", "willing to travel", "Are you willing to travel?")
+    ]
+
+
+def test_the_prompt_is_only_questions():
+    asked = [Asked("box-17", "Can you travel?", ("Opt-a", "Opt-b"), "select")]
+    kept = [Kept("k1", "key one", "Are you willing to travel?")]
+    system, user = svc.build_messages(asked, kept)
+    assert user["content"] == (
+        "Earlier questions:\nk1: Are you willing to travel?\n\n"
+        "New questions:\nq1: Can you travel?"
+    )
+    assert "Do not answer any question" in system["content"]
+    for never in ("box-17", "Opt-a", "key one", "select"):
+        assert never not in system["content"] + user["content"]
+
+
+@pytest.mark.parametrize("question", PERSONAL_KEPT)
+def test_personal_questions_are_never_sent(question):
+    assert svc.never_sent(question)
 
 
 @pytest.mark.parametrize(
     "question,options",
     [
         ("Are you a protected veteran?", ()),
-        ("Do you have a disability?", ()),
-        ("Gender", ()),
         ("Are you legally authorized to work in the country?", ()),
         ("Will you now or in the future require sponsorship?", ()),
         ("Have you ever been convicted of a felony?", ()),
         ("Desired salary", ()),
-        ("What is your expected hourly rate?", ()),
         ("How much did you earn in your last job?", ()),
         ("Social Security Number", ()),
-        ("Driver's license number", ()),
         ("Employee ID number", ()),
         ("Password", ()),
         ("Enter the 6-digit code sent to your phone", ()),
@@ -483,11 +554,12 @@ def test_one_suggestion_a_question_the_first_that_passes():
         ("Date of birth", ()),
         ("Please select", ("Male", "Female", "Non-binary")),
         ("Choose one", ("$40,000 - $50,000", "$50,000 - $60,000")),
+        ("Pick one", ("Yes", "I prefer not to say")),
         ("", ()),
     ],
 )
-def test_never_suggested(question, options):
-    assert svc.never_suggested(question, options)
+def test_never_sent(question, options):
+    assert svc.never_sent(question, options)
 
 
 @pytest.mark.parametrize(
@@ -495,11 +567,12 @@ def test_never_suggested(question, options):
     [
         ("Can you travel for work?", ("Yes", "No")),
         ("Which shift do you prefer?", ("Day", "Night")),
-        ("How did you hear about this job?", ("Job board", "A friend")),
         ("When can you start?", ()),
         ("Are you willing to relocate?", ("Yes", "No")),
         ("Do you have a forklift certificate?", ("Yes", "No")),
+        ("How many years have you used spreadsheets?", ()),
+        ("Do you have customer service experience?", ()),
     ],
 )
-def test_everyday_questions_may_be_suggested(question, options):
-    assert not svc.never_suggested(question, options)
+def test_everyday_questions_may_be_sent(question, options):
+    assert not svc.never_sent(question, options)

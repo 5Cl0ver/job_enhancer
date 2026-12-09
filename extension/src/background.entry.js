@@ -15,6 +15,7 @@ import { createAutofillCopy } from "./background/autofillCopy.js";
 import { createFillPresence } from "./background/fillPresence.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
+import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
@@ -682,7 +683,10 @@ const fillStepKey = (tabId) => `je_fill_step:${tabId}`;
 /** tab → the saved job its last fill was for: {saved_job_id, job_confidence}. */
 const fillJobs = new Map();
 // Quick-card suggestions (spec 060 B): only while the user's Smart boost is
-// on, only questions that aren't personal, once a step; any failure is silence.
+// on, only questions that aren't personal, once a step; any failure is
+// silence. Only the wording of questions is sent; the app answers with which
+// earlier question of the user's asks the same, and the hint is built here
+// from their own copy of their answers (classify/suggestHint.js).
 const suggester = createSuggester({
   isOn: async () => (await chrome.storage.local.get("je_autofill")).je_autofill?.smart_boost === true,
   post: async (body) => {
@@ -3011,7 +3015,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "getFillSession") {
         sendResponse({ ok: true, ...(await getFillSession(msg.tabId)) });
       } else if (msg.type === "fillAction") {
-        // From the side panel, to the frame that owns the field.
+        // From the side panel, to the frame that owns the field — and only
+        // from it (spec 060 B): a page never asks for a write, a card's or any other.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
         // Too old to fill (spec 060): no action that writes into the page.
         if (WRITE_ACTIONS.has(msg.action) && (await fillBlocked())) {
           sendResponse({ ok: false, reason: "update" });
@@ -3033,7 +3042,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           host = new URL(tabUrl).hostname;
         } catch {}
-        sendResponse({ ok: true, ...(await suggester.ask(msg.tabId, msg.questions || [], host)) });
+        const out = await suggester.ask(msg.tabId, msg.questions || [], host);
+        const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
+        sendResponse({ ok: true, on: out.on, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
       } else if (msg.type === "aiMapFields") {
         sendResponse({ ok: true, ...(await aiMapFields(msg.fields || [])) });
       } else if (msg.type === "getWorkHistory") {

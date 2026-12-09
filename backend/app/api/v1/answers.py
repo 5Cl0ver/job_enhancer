@@ -1,15 +1,15 @@
 """Quick-card suggestions for Job Catcher (spec 060 B).
 
 POST /v1/answers/suggest: the questions a fill left for the user → for each,
-at most one suggestion taken from the user's OWN kept answers and everyday
-profile facts, with the earlier question it came from. Built on Smart boost
-(the person's switch, the caps, the cache, personal details stripped). It
-answers ``{available: false, reason, suggestions: []}`` (never an error) when
-the switch is off, a cap is hit or the AI fails: the cards work without it.
-The rules are in ``services/answer_suggest``.
+the user's own EARLIER QUESTION that asks the same thing, if any (its key
+and its wording). No answer is returned and none is ever sent to the AI:
+only the wording of questions is compared. Job Catcher looks the answer up
+in its own copy. Built on Smart boost (the person's switch, the caps, the
+cache, personal details stripped). It answers ``{available: false, reason,
+suggestions: []}`` (never an error) when the switch is off, a cap is hit or
+the AI fails: the cards work without it. The rules are in
+``services/answer_suggest``.
 """
-
-from typing import Literal
 
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field, field_validator
@@ -30,6 +30,8 @@ class QuestionIn(BaseModel):
     model_config = {"extra": "forbid"}
 
     # Job Catcher's own short id for the box: handed back, never sent to the AI.
+    # `options`: the box's choices, read only to tell a personal question
+    # (a list of genders under "Please select"): never sent to the AI either.
     id: str = Field(min_length=1, max_length=64)
     question: str = Field(min_length=1, max_length=svc.QUESTION_CHARS)
     options: list[str] = Field(default_factory=list, max_length=svc.MAX_OPTIONS)
@@ -46,28 +48,25 @@ class QuestionIn(BaseModel):
 class SuggestIn(BaseModel):
     model_config = {"extra": "forbid"}
 
-    # The site the questions are on. Not used for the suggestion and never
-    # sent to the AI: a question means the same on every site.
+    # The site the questions are on. Not used and never sent to the AI: a
+    # question means the same on every site.
     host: str | None = Field(default=None, max_length=255)
     questions: list[QuestionIn] = Field(min_length=1, max_length=svc.MAX_QUESTIONS)
 
 
 class SuggestionOut(BaseModel):
     id: str
-    answer: str
-    # The user's earlier question (or the profile fact) it came from, and
-    # what they answered then.
+    # The user's earlier question that asks the same: its key in their kept
+    # answers (Job Catcher looks the answer up itself) and its wording.
+    from_ref: str
     from_question: str
-    from_answer: str
-    source: Literal["answer", "profile"]
-    confidence: Literal["high", "medium"]
 
 
 class SuggestOut(BaseModel):
     available: bool
     # Why nothing (or nothing more): "off", "unavailable" (a cap or a
-    # failure), "nothing_known" (no kept answers yet), "private" (every
-    # question was personal: none was sent).
+    # failure), "nothing_known" (no earlier questions to compare with),
+    # "private" (every question was personal: none was sent).
     reason: str | None = None
     suggestions: list[SuggestionOut] = Field(default_factory=list)
 
@@ -92,14 +91,7 @@ async def suggest_answers(
         available=out.available,
         reason=out.reason,
         suggestions=[
-            SuggestionOut(
-                id=s.id,
-                answer=s.answer,
-                from_question=s.from_question,
-                from_answer=s.from_answer,
-                source=s.source,
-                confidence=s.confidence,
-            )
+            SuggestionOut(id=s.id, from_ref=s.from_ref, from_question=s.from_question)
             for s in out.suggestions
         ],
     )

@@ -1,9 +1,11 @@
 // Spec 060 (PR B): quick cards. The questions a fill leaves for the user
-// show one card at a time in the panel; a hint (the user's own kept answer)
-// or a suggestion (from the app, taken from their own answers) only marks a
-// choice; one tap fills the box, it is read back, and the answer is kept so
-// the next visit fills by itself. Nothing is written before a tap. Real
-// Chromium, the real panel, the lab, the fake server. Invented applicant only.
+// show one card at a time in the panel; a hint (the user's own kept answer —
+// found by the rules, or, with Smart boost on, by the app matching this
+// question's WORDING to an earlier question's) only marks a choice; one tap
+// fills the box, it is read back, and the answer is kept so the next visit
+// fills by itself. Nothing is written before a tap; no answer is ever sent
+// to the app's AI. Real Chromium, the real panel, the lab, the fake server.
+// Invented applicant only.
 import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
@@ -25,16 +27,27 @@ test.afterAll(async () => {
   await api?.close();
 });
 
-const VETERAN = { question_key: "@sensitive_veteran", question_text: "Are you a protected veteran?", answer: "I am not a protected veteran", options: ["I am a protected veteran", "I am not a protected veteran"] };
 const SUGGEST = "/v1/answers/suggest";
-const SCHEDULE = "What is your preferred work schedule?";
+// The page's questions (test/lab/quick-060.html)…
+const SHIFT = "Which shift would you prefer?";
 const TRAVEL = "Can you travel between our two warehouses?";
 const TRUCK = "Do you own a hand truck?";
+// …and what the user answered before, on other sites, worded another way.
+const KEPT = [
+  // No choice on this page means it: its card says so.
+  { question_key: "@sensitive_veteran", question_text: "Are you a protected veteran?", answer: "I am not a protected veteran", options: ["I am a protected veteran", "I am not a protected veteran"] },
+  // The same words, filler aside: the rules offer these by themselves.
+  { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings" },
+  { question_key: "could you travel between our two warehouses", question_text: "Could you travel between our two warehouses?", answer: "Yes", options: ["Yes", "No"] },
+  // Too far apart in words for the rules: only the app's matching finds it.
+  { question_key: "have you got your own hand truck", question_text: "Have you got your own hand truck?", answer: "Yes", options: ["Yes", "No"] },
+];
+const TRUCK_MATCH = { from_ref: "have you got your own hand truck", from_question: "Have you got your own hand truck?" };
 
 test.beforeEach(async () => {
   api.reset();
   api.clearCalls();
-  api.state.answers = [VETERAN, { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings" }];
+  api.state.answers = KEPT.map((a) => ({ ...a }));
   api.state.taught = [];
   api.state.promoted = true;
   api.state.smartBoost = false;
@@ -102,52 +115,71 @@ test("a kept answer no choice matches: its card shows it, one tap fills the righ
   await Promise.all([again.page.close(), again.panel.close()]);
 });
 
-test("Smart boost off: the cards still work (a tap, a typed answer), the app is never asked, and one quiet line says how to get suggestions", async () => {
+test("Smart boost off: the cards still work (a similar question's answer one tap away, a typed answer), the app is never asked, and one quiet line says how to get suggestions", async () => {
   const { page, panel } = await open();
   await fill(page, panel);
-  const card = await cardFor(panel, TRUCK);
-  await card.getByRole("button", { name: /Yes/ }).click();
-  await expect(page.locator("#car")).toHaveValue("Yes");
-  const typed = await cardFor(panel, SCHEDULE);
+  // A new question no rule places: one quiet line, while it is open.
+  await expect(panel.getByTestId("quick-boost-off")).toContainText("Turn on Smart boost");
+  // A near wording of a kept question: offered from memory, with the old question shown.
+  const travel = await cardFor(panel, TRAVEL);
+  await expect(travel.getByTestId("quick-hint")).toHaveText("From your answer to “Could you travel between our two warehouses?”");
+  await expect(travel.locator("[data-suggested]")).toHaveText(/Yes/);
+  await empty(page);
+  await travel.locator("[data-suggested]").click();
+  await expect(page.locator("#travel")).toHaveValue("Yes");
+  // Another answer than the one offered, typed.
+  const typed = await cardFor(panel, SHIFT);
   await typed.getByRole("textbox").fill("Weekdays");
   await typed.getByRole("textbox").press("Enter");
   await expect(page.locator("#schedule")).toHaveValue("Weekdays");
   await expect.poll(() => api.state.answers.some((a) => a.answer === "Weekdays"), { timeout: 8000 }).toBe(true);
-  await expect(panel.getByTestId("quick-boost-off")).toContainText("Turn on Smart boost");
   expect(api.calls(SUGGEST)).toHaveLength(0);
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("Smart boost on: a suggestion from an earlier answer marks the card, nothing is filled until the tap, personal questions are never sent", async () => {
+test("Smart boost on: the app matches a new question to an earlier one by wording; the answer comes from this computer, marks the card, and nothing is filled until the tap", async () => {
   api.state.smartBoost = true;
-  api.state.suggestions = { [SCHEDULE]: { answer: "Mornings", from_question: "Which shift do you prefer?" } };
+  api.state.suggestions = { [TRUCK]: TRUCK_MATCH };
   api.state.bundleVersion++;
   const { page, panel } = await open();
   await fill(page, panel);
-  const card = await cardFor(panel, SCHEDULE);
-  await expect(card.getByTestId("quick-hint")).toHaveText("Suggested from your answer to “Which shift do you prefer?”", { timeout: 8000 });
+  const card = await cardFor(panel, TRUCK);
+  await expect(card.getByTestId("quick-hint")).toHaveText("Suggested from your answer to “Have you got your own hand truck?”", { timeout: 8000 });
+  await expect(card.locator("[data-suggested]")).toHaveText(/Yes/);
   // Shown, never written.
   await empty(page);
-  await card.getByTestId("quick-use").click();
-  await expect(page.locator("#schedule")).toHaveValue("Mornings");
-  await expect(panel.getByTestId("quick-card")).not.toContainText(SCHEDULE);
-  // One request for the step, and the veteran question was not in it.
+  // Different words: never part of "Use all" by itself (the two near wordings are).
+  await expect(panel.getByTestId("quick-use-all")).toHaveText(/Use all 2 suggestions/);
+  await card.locator("[data-suggested]").click();
+  await expect(page.locator("#car")).toHaveValue("Yes");
+  await expect(panel.getByTestId("quick-card")).not.toContainText(TRUCK);
+  // One request for the step: only the question nothing here answered — never
+  // the veteran question, never one a hint already covers, and no answer.
   const calls = api.calls(SUGGEST);
   expect(calls).toHaveLength(1);
-  expect(calls[0].body.questions.map((q) => q.question).sort()).toEqual([TRAVEL, TRUCK, SCHEDULE].sort());
-  expect(JSON.stringify(calls[0].body)).not.toMatch(/veteran/i);
+  expect(calls[0].body.questions.map((q) => q.question)).toEqual([TRUCK]);
+  const sent = JSON.stringify(calls[0].body);
+  expect(sent).not.toMatch(/veteran/i);
+  expect(sent).not.toContain("Mornings");
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("Use all fills only the cards with a sure suggestion, after one look", async () => {
+test("a match the rules don't believe is no suggestion at all", async () => {
   api.state.smartBoost = true;
-  api.state.suggestions = {
-    [SCHEDULE]: { answer: "Mornings", from_question: "Which shift do you prefer?" },
-    [TRAVEL]: { answer: "Yes", from_question: "Are you willing to travel?" },
-    // Not sure: marked on its card, never part of "Use all".
-    [TRUCK]: { answer: "No", from_question: "Do you own a forklift?", confidence: "medium" },
-  };
+  // The fake "AI" says the hand-truck question is the pallet-jack one: another subject.
+  api.state.answers.push({ question_key: "do you own a pallet jack", question_text: "Do you own a pallet jack?", answer: "No", options: ["Yes", "No"] });
+  api.state.suggestions = { [TRUCK]: { from_ref: "do you own a pallet jack", from_question: "Do you own a pallet jack?" } };
   api.state.bundleVersion++;
+  const { page, panel } = await open();
+  await fill(page, panel);
+  const card = await cardFor(panel, TRUCK);
+  await expect.poll(() => api.calls(SUGGEST).length, { timeout: 8000 }).toBe(1);
+  await expect(card.getByTestId("quick-hint")).toHaveCount(0);
+  await expect(card.locator("[data-suggested]")).toHaveCount(0);
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("Use all fills only the cards whose hint is the same question in other words, after one look", async () => {
   const { page, panel } = await open();
   await fill(page, panel);
   await expect(panel.getByTestId("quick-use-all")).toHaveText(/Use all 2 suggestions/, { timeout: 8000 });
@@ -163,8 +195,6 @@ test("Use all fills only the cards with a sure suggestion, after one look", asyn
   await expect(page.locator("#car")).toHaveValue("");
   await expect(page.locator("#vet")).toHaveValue("");
   await expect(panel.getByTestId("quick-count")).toHaveText("1 of 2");
-  const truck = await cardFor(panel, TRUCK);
-  await expect(truck.locator("[data-suggested]")).toHaveText(/No/);
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -192,13 +222,21 @@ test("too old to fill: a card's tap is refused like any other write, and says Up
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("keys: a number picks that choice, → skips", async () => {
+test("keys: a number picks that choice, → skips; a key pressed outside the deck does nothing", async () => {
   const { page, panel } = await open();
   await fill(page, panel);
   await cardFor(panel, TRAVEL);
-  await panel.locator("body").press("ArrowRight");
+  // With nothing of the deck in focus: no card is answered or skipped.
+  await panel.locator("body").click({ position: { x: 2, y: 2 } });
+  await panel.keyboard.press("1");
+  await panel.keyboard.press("ArrowRight");
+  await expect(panel.getByTestId("quick-card")).toContainText(TRAVEL);
+  await expect(page.locator("#travel")).toHaveValue("");
+  // With the focus on the deck.
+  await panel.getByTestId("quick-skip").focus();
+  await panel.keyboard.press("ArrowRight");
   await expect(panel.getByTestId("quick-card")).toContainText(TRUCK);
-  await panel.locator("body").press("2");
+  await panel.keyboard.press("2");
   await expect(page.locator("#car")).toHaveValue("No");
   await Promise.all([page.close(), panel.close()]);
 });

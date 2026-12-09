@@ -808,10 +808,11 @@ export function createSession(deps) {
         // Quick cards (spec 060 B). `personal`: never sent for an AI suggestion (said
         // either way: a page reader too old to say is never asked about). `own_ok`:
         // a personal question with choices — the user's own tap on a card answers it
-        // (that very choice) and is kept as theirs. `hint`: their earlier answer.
+        // (that very choice) and is kept as theirs. `hint`: their earlier answer (`same`: a near
+        // wording that says the same words — the only kind "Use all" may take).
         personal: personalQuestion(field),
         ...(LIST_KINDS.has(field.kind) && ownQuestionKey(field) ? { own_ok: true } : {}),
-        ...(hint?.answer && !secretField(field) ? { hint: { how: hint.how === "kept" ? "kept" : "near", answer: String(hint.answer).slice(0, 300), ...(hint.question ? { question: String(hint.question).slice(0, 200) } : {}) } } : {}),
+        ...(hint?.answer && !secretField(field) ? { hint: { how: hint.how === "kept" ? "kept" : "near", answer: String(hint.answer).slice(0, 300), ...(hint.question ? { question: String(hint.question).slice(0, 200) } : {}), ...(hint.how !== "kept" && hint.same ? { same: true } : {}) } } : {}),
       },
     });
     if (reason !== "sensitive") mark(field, "need");

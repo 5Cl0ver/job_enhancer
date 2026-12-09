@@ -718,7 +718,7 @@ function decide(field, copy) {
   }
   if (kind === "education_level" && (copy.values?.degree || []).length) return { values: copy.values.degree, source: "profile", key: "degree" };
   // A near wording's answer is only offered — with the question it answered, for the quick card's hint (spec 060 B).
-  const offer = learned?.tier === "offer" ? { offer: learned.answer, hint: { how: "near", answer: String(learned.answer), question: String(learned.question_text || "") } } : {};
+  const offer = learned?.tier === "offer" ? { offer: learned.answer, hint: { how: "near", answer: String(learned.answer), question: String(learned.question_text || ""), same: sameWords(String(field.key || "").split(" "), String(learned.question_key || "").split(" ")) } } : {};
   if (key) return { skip: "no_data", key, ...offer };
   // A phone extension the profile has no place for: an optional one is left
   // empty quietly, never "Needs you" (spec 053).

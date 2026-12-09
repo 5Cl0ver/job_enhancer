@@ -61,7 +61,7 @@ export interface FillNeed {
   /** A personal question with choices: the user's own tap on its card answers it and is kept as theirs. */
   own_ok?: boolean;
   /** The user's own earlier answer, shown on the card: to this question ("kept": no choice here matched it) or to a similar one ("near"). */
-  hint?: { how: "kept" | "near"; answer: string; question?: string };
+  hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {

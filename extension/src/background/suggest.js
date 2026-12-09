@@ -1,17 +1,23 @@
 // Quick-card suggestions (spec 060 B): the questions a fill left for the
-// user → the app's `POST /v1/answers/suggest`, which answers only from the
-// user's own kept answers. PURE (no chrome.*; the fetch, the switch and the
-// clock are handed in): unit-tested in test/quick-cards-060b.spec.js.
+// user → the app's `POST /v1/answers/suggest`, which only says which of the
+// user's EARLIER QUESTIONS asks the same thing. No answer is sent and none
+// comes back: the hint is built here from the user's own copy
+// (autofill/classify/suggestHint.js). PURE (no chrome.*; the fetch, the
+// switch and the wait are handed in): unit-tested in
+// test/quick-cards-060b.spec.js.
 //
 // Rules kept here, whatever the panel sends:
 // - a personal question is never sent: only one the page reader marked
 //   `personal: false`, and never one whose words or choices look personal
 //   (`looksPersonal`, the same words as the app's own guard);
 // - Smart boost off ⇒ no request at all;
-// - one request for a step: asks made close together are sent once
-//   (debounce), and a question asked before on this tab is never asked again
-//   (answered or not) — answering a card never causes a new request;
-// - a failure, a cap or "off" is silence: no suggestions, never an error.
+// - asks made close together are sent once (debounce); a question asked
+//   before on this tab is never asked again, answered or not — answering a
+//   card never causes a new request; at most 20 questions a request, the
+//   first 20 not asked yet;
+// - a failure, a cap or "off" is silence: no suggestions, never an error. A
+//   request that didn't get through (offline, the app asleep) is tried once
+//   more, with the next step's questions; a cap or "off" never is.
 // A suggestion is only ever shown on a card. Nothing here writes to a page.
 
 export const SUGGEST_MAX = 20;
@@ -22,19 +28,31 @@ export const DEBOUNCE_MS = 400;
 // Questions remembered for one tab (asked once each).
 const HELD_MAX = 300;
 
-// Words that make a question personal, by themselves: self-identification,
-// legal facts, health, pay, an agreement, a code, a signature, an ID number.
-const PERSONAL =
-  /veteran|military|armed forces|disab(led|ilit)|handicap|gender|\bsex\b|\brace\b|racial|ethnic|hispanic|latin[ox]|pronouns?|orientation|transgender|marital|religio|pregnan|birth|\bage\b|\b(18|21)\b|citizen|visa\b|sponsor|immigration|authori[sz]|legally|right to work|eligib\w* to work|work permit|clearance|criminal|convict|felon|misdemeanou?r|arrest|offen[cs]e|drug|background check|salary|compensation|\bpay\b|\bwages?\b|\brate\b|\bearn|\bbonus\b|\$\s?\d|password|passcode|\bpin\b|\bcode\b|\botp\b|\bssn\b|social security|passport|licen[cs]e (number|no)|\b(id|identification|account|routing|tax|employee|badge)\s*(number|no\.?|#)|bank|card number|signature|\bsign(ed|ing)?\b|initials|\bi (agree|accept|consent|certify|acknowledge|attest|authori[sz]e|understand|have read)|terms|consent|accommodat|medical|health|diagnos|injur/i;
-const PERSONAL_CHOICES = /\b(male|female|non-?binary|transgender|man|woman|hispanic|latin[ox]|white|black|asian|veteran|disabled|disabilit\w*)\b|\b(decline|prefer not|do not wish|don'?t wish|choose not) to\b|\$/i;
+// Words that make a question personal, by themselves (the app's `_NEVER`,
+// backend/app/services/answer_suggest.py — kept in step): self-identification,
+// family, faith, age, legal standing, health, pay, secrets, IDs, signatures,
+// agreements. Wide on purpose: a question held back only costs a suggestion.
+const PERSONAL = new RegExp(
+  [
+    "veteran|military|armed forces|\\bserv(e|ed|ing|ice member)\\b|uniformed|\\barmy\\b|\\bnavy\\b|air force|marines?\\b|coast guard|national guard",
+    "disab(led|ilit)|handicap|gender|\\bsex\\b|sexual|orientation|lgbt|transgender|pronoun|\\bidentify\\b|self[- ]?identif|\\brace\\b|racial|ethnic|caucasian|african|\\bnative\\b|indigenous|colou?r\\b|hispanic|latin[oax]|\\basian\\b|\\bwhite\\b|\\bblack\\b",
+    "marital|married|\\bsingle\\b|spouse|children|\\bkids?\\b|dependents?|pregnan|faith|religio|\\bunion\\b|\\bborn\\b|birth|\\bage\\b|\\bold\\b|\\b(18|21)\\b|\\bminor\\b",
+    "citizen|nationalit|resident|residency|green card|visa\\b|sponsor|immigra|authori[sz]|legally|right to work|eligib|work permit|clearance|criminal|convict|guilty|felon|misdemeanou?r|arrest|offen[cs]e|incarcerat|probation|parole|\\bcourt\\b|background check",
+    "medical|health|vaccin|immuni[sz]|smok|tobacco|\\bdrugs?\\b|alcohol|accommodat|injur|illness|impairment|limitations?|restrictions?|conditions?\\b|medication|surger|doctor|physician|diagnos|therap|allerg|respirator",
+    "salary|\\bpay\\b|\\bpaid\\b|compensation|remuneration|income|\\bctc\\b|looking to make|\\bearn|\\boffers?\\b|\\brate\\b|\\bwages?\\b|\\bbonus\\b|\\bequity\\b|\\$",
+    "\\bsocial\\b|\\bssn\\b|passport|licen[cs]e (number|no)|\\bnumber\\b|\\b(id|identification)\\b|\\baccount\\b|\\bbank\\b|routing|\\btax\\b|\\bcard\\b|password|passcode|\\bpin\\b|\\bcode\\b|\\botp\\b|signature|\\bsign(ed|ing)?\\b|\\binitials?\\b|today'?s date|current date|date (signed|of sign)|^\\W*date\\W*$",
+    "\\bi (agree|accept|consent|certify|acknowledge|attest|understand|have read)\\b|\\bterms\\b|\\bconsent\\b|\\breferences?\\b|terminat|\\bfired\\b|\\bdismissed\\b",
+  ].join("|"),
+  "i",
+);
+const PERSONAL_CHOICES = /\b(male|female|non-?binary|man|woman)\b|\b(decline|prefer not|do not wish|don'?t wish|choose not) to\b/i;
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
 /** Do a question's words (or its choices) look personal? When unsure: yes. */
 export function looksPersonal(question, options = []) {
   const q = clean(question);
-  if (!q || /^\W*date\W*$/i.test(q)) return true;
-  if (PERSONAL.test(q)) return true;
+  if (!q || PERSONAL.test(q)) return true;
   const listed = (options || []).map(clean).join(" / ");
   return !!listed && (PERSONAL.test(listed) || PERSONAL_CHOICES.test(listed));
 }
@@ -43,10 +61,10 @@ export function looksPersonal(question, options = []) {
 export const questionKey = (q) => `${clean(q.question).toLowerCase()}|${(q.options || []).map((o) => clean(o).toLowerCase()).join("¦")}`;
 
 /**
- * The questions that may be sent, as the app takes them. Dropped: one not
- * marked `personal: false`, one that looks personal, one with a choice too
- * long to send whole (an answer must be a choice exactly), anything past
- * SUGGEST_MAX. The same question twice is sent once.
+ * The questions that may be sent, in the page's order. Dropped: one not
+ * marked `personal: false`, one that looks personal, one too long. The same
+ * question twice is listed once. (Its choices are kept for the hint and for
+ * the app's own personal-question check; the app never passes them on.)
  * @param {Array<{id: string, question: string, options?: string[], widget?: string, personal?: boolean}>} questions
  */
 export function askable(questions) {
@@ -63,33 +81,28 @@ export function askable(questions) {
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(q);
-    if (out.length >= SUGGEST_MAX) break;
   }
   return out;
 }
 
-/** One suggestion as the panel takes it, or null when it isn't one. */
-function cleanSuggestion(s, q) {
-  const answer = clean(s?.answer);
-  if (!answer || answer.length > QUESTION_CHARS) return null;
-  // A question with choices: only one of its choices, as written (the app checks too).
-  if (q.options.length && !q.options.includes(answer)) return null;
-  return {
-    answer,
-    from_question: clean(s.from_question).slice(0, 200),
-    from_answer: clean(s.from_answer).slice(0, 200),
-    source: s.source === "profile" ? "profile" : "answer",
-    confidence: s.confidence === "high" ? "high" : "medium",
-  };
+/** One match as it is kept: the earlier question's key and wording, or null. */
+function cleanMatch(s) {
+  const from_ref = String(s?.from_ref ?? "").slice(0, 255);
+  return from_ref ? { from_ref, from_question: clean(s.from_question).slice(0, 200) } : null;
 }
+
+// Asked, and the request didn't get through: may go once more, with new questions.
+const AGAIN = Symbol("again");
 
 /**
  * @param {{isOn: () => Promise<boolean>,
  *          post: (body: object) => Promise<{available?: boolean, reason?: string, suggestions?: object[]} | null>,
  *          wait?: (ms: number) => Promise<void>, debounceMs?: number}} deps
+ *   post: the app's answer; null (or a throw) when the request didn't get
+ *   through — offline, the app asleep, a server error.
  */
 export function createSuggester({ isOn, post, wait = (ms) => new Promise((r) => setTimeout(r, ms)), debounceMs = DEBOUNCE_MS }) {
-  /** tabId → {held: Map<questionKey, suggestion|null>, turn: number, sending: Promise|null} */
+  /** tabId → {held: Map<questionKey, match | null | AGAIN>, turn: number, sending: Promise|null} */
   const tabs = new Map();
   const tabOf = (tabId) => {
     if (!tabs.has(tabId)) tabs.set(tabId, { held: new Map(), turn: 0, sending: null });
@@ -97,41 +110,58 @@ export function createSuggester({ isOn, post, wait = (ms) => new Promise((r) => 
   };
 
   /**
-   * Suggestions for these questions: `{on, suggestions: {[id]: suggestion}}`.
+   * The app's matches for these questions:
+   * `{on, asked: question[], matches: {[id]: {from_ref, from_question}}}`.
    * Never throws. `on: false` when Smart boost is off (nothing was sent).
    */
   async function ask(tabId, questions, host = "") {
+    const list = askable(questions);
     try {
-      if (!(await isOn())) return { on: false, suggestions: {} };
-      const list = askable(questions);
+      if (!(await isOn())) return { on: false, asked: list, matches: {} };
       const tab = tabOf(tabId);
       const answerFor = () => {
-        const suggestions = {};
+        const matches = {};
         for (const q of list) {
-          const s = tab.held.get(questionKey(q));
-          if (s) suggestions[q.id] = s;
+          const m = tab.held.get(questionKey(q));
+          if (m && m !== AGAIN) matches[q.id] = m;
         }
-        return { on: true, suggestions };
+        return { on: true, asked: list, matches };
       };
-      if (!list.some((q) => !tab.held.has(questionKey(q)))) return answerFor();
+      const unasked = () => list.filter((q) => !tab.held.has(questionKey(q)));
+      if (!unasked().length) return answerFor();
       // Asks made close together are sent once: only the latest goes on.
       const turn = ++tab.turn;
       await wait(debounceMs);
       if (turn !== tab.turn) return answerFor();
       // One request at a time for a tab: what it brings back may answer this ask.
       while (tab.sending) await tab.sending.catch(() => {});
-      const fresh = list.filter((q) => !tab.held.has(questionKey(q)));
+      const fresh = unasked();
       if (!fresh.length) return answerFor();
-      // Asked once, whatever comes back (a failure too: silence, never a retry storm).
-      for (const q of fresh) tab.held.set(questionKey(q), null);
+      // The first 20 not asked yet; then, if there is room, the ones whose
+      // request didn't get through last time (once more, never a third time).
+      const again = list.filter((q) => tab.held.get(questionKey(q)) === AGAIN);
+      const sending = [...fresh, ...again].slice(0, SUGGEST_MAX);
+      const retried = new Set(again.map(questionKey));
+      for (const q of sending) tab.held.set(questionKey(q), null);
       while (tab.held.size > HELD_MAX) tab.held.delete(tab.held.keys().next().value);
       tab.sending = (async () => {
-        const body = await post({ ...(host ? { host: String(host).slice(0, 255) } : {}), questions: fresh }).catch(() => null);
-        if (body?.available === false && body.reason === "off") return false;
-        const byId = new Map(fresh.map((q) => [q.id, q]));
-        for (const s of Array.isArray(body?.suggestions) ? body.suggestions : []) {
+        const body = await Promise.resolve()
+          .then(() => post({ ...(host ? { host: String(host).slice(0, 255) } : {}), questions: sending }))
+          .catch(() => null);
+        if (!body || typeof body !== "object") {
+          // Didn't get through: asked once more later — unless this was that time.
+          for (const q of sending) if (!retried.has(questionKey(q))) tab.held.set(questionKey(q), AGAIN);
+          return true;
+        }
+        if (body.available === false && body.reason === "off") {
+          // The switch is off after all: nothing was asked.
+          for (const q of sending) tab.held.delete(questionKey(q));
+          return false;
+        }
+        const byId = new Map(sending.map((q) => [q.id, q]));
+        for (const s of Array.isArray(body.suggestions) ? body.suggestions : []) {
           const q = byId.get(String(s?.id ?? ""));
-          const kept = q ? cleanSuggestion(s, q) : null;
+          const kept = q ? cleanMatch(s) : null;
           if (kept) tab.held.set(questionKey(q), kept);
         }
         return true;
@@ -139,9 +169,9 @@ export function createSuggester({ isOn, post, wait = (ms) => new Promise((r) => 
       const on = await tab.sending.finally(() => {
         tab.sending = null;
       });
-      return on ? answerFor() : { on: false, suggestions: {} };
+      return on ? answerFor() : { on: false, asked: list, matches: {} };
     } catch {
-      return { on: true, suggestions: {} };
+      return { on: true, asked: list, matches: {} };
     }
   }
 

@@ -5,7 +5,8 @@
 // the next application fills it by itself.
 //
 // A hint ("You answered “…” before", your answer to a similar question, or
-// — with Smart boost on — a suggestion taken from your own answers) only
+// — with Smart boost on — your answer to the earlier question the app's AI
+// matched this one to; only the wording of questions is ever sent) only
 // MARKS a choice. Nothing is written to the page without a tap, nothing is
 // ever submitted, and it all works with no AI. Shown in the panel only.
 import * as React from "react";
@@ -157,9 +158,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     const onKey = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement | null;
       const typing = !!t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || t.isContentEditable);
-      // Only with the focus on the deck (or nowhere): a key pressed on another
-      // part of the panel never answers a card.
-      const here = !t || t === document.body || !!deckRef.current?.contains(t);
+      // Only with the focus inside the deck: a key pressed anywhere else in
+      // the panel (or with nothing in focus) never answers a card.
+      const here = !!t && !!deckRef.current?.contains(t);
       if (!here || busy !== null || all !== "closed") return;
       const a = keyAction(e, card, typing, buttons);
       if (!a) return;
@@ -277,7 +278,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
 
           {card.hint && (
             <p className="break-words text-xs text-muted-foreground" data-testid="quick-hint">
-              {hintLine(card.hint)}
+              {hintLine(card.hint, !!card.pick)}
               {card.hint.how === "kept" && card.choices.length > 0 && !card.pick && ": none of these choices says exactly that. Tap the one that means it."}
             </p>
           )}
@@ -317,7 +318,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       )}
       {all !== "closed" && (
         <div className="flex flex-col gap-1.5 rounded-md border p-2 text-xs" data-testid="quick-all-review">
-          <p className="font-medium">These {sure.length} go in, each from an answer you gave before:</p>
+          <p className="font-medium">These {sure.length} go in, each your own answer to the same question, worded another way:</p>
           <ul className="flex flex-col gap-1">
             {sure.map((c) => (
               <li key={c.key} className="break-words">

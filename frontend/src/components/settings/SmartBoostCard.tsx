@@ -45,11 +45,11 @@ export function SmartBoostCard() {
             Smart boost
           </Label>
           <p className="text-xs text-muted-foreground">
-            Small AI suggestions you tap to accept. Your résumé, the job text and, for Job
-            Catcher's quick answers, your saved everyday answers and the questions on the page
-            are sent to NVIDIA to do this, without your name, email, phone or address. Never
-            your personal answers (veteran status, disability, gender, race, work authorization,
-            health, pay).
+            Small AI suggestions you tap to accept. Your résumé and the job text are sent to
+            NVIDIA to do this, without your name, email, phone or address. For Job Catcher's
+            quick answers: Only the wording of questions is sent — the new question on the page
+            and the questions you've answered before — never your answers, your profile or
+            anything personal. Personal, legal, pay and health questions are never sent.
           </p>
           {!data.available && (
             <p className="text-xs text-muted-foreground">Not set up on this server yet.</p>

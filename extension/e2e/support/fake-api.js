@@ -84,7 +84,7 @@ export async function startFakeApi() {
     // Is the app's free AI writing on (spec 041)? Off, as it is live.
     aiWriting: false,
     // Quick-card suggestions (spec 060 B): the user's Smart boost switch, and
-    // what the fake gives back per question: {answer, from_question, from_answer, confidence}.
+    // the earlier question the fake matches a page question to: {from_ref, from_question}.
     smartBoost: false,
     suggestions: {},
     promoted: false, // one-site answers already made answers for every site (spec 020)
@@ -191,7 +191,7 @@ export async function startFakeApi() {
       const suggestions = [];
       for (const q of b?.questions || []) {
         const s = state.suggestions[q.question];
-        if (s) suggestions.push({ id: q.id, source: "answer", confidence: "high", from_answer: s.answer, ...s });
+        if (s) suggestions.push({ id: q.id, from_ref: s.from_ref, from_question: s.from_question });
       }
       return { body: { available: true, reason: null, suggestions } };
     },

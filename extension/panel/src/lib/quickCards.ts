@@ -39,21 +39,28 @@ export const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship
 /** The kinds of question whose choices show as taps. */
 export const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 
-/** A suggestion from the app (`/v1/answers/suggest`), as the background hands it over. */
+/**
+ * A suggestion, as the background hands it over. The app only said which
+ * earlier question of the user's asks the same (it never sees an answer);
+ * the answer, the choice to mark and `sure` were worked out on this
+ * computer from the user's own copy (src/autofill/classify/suggestHint.js).
+ */
 export interface AiSuggestion {
+  /** What the user answered to the earlier question. */
   answer: string;
+  /** The choice that means it (the strict mapper), or the text to offer; null: say the answer only, the user taps. */
+  pick: string | null;
   from_question: string;
-  from_answer: string;
-  source: "answer" | "profile";
-  confidence: "high" | "medium";
+  /** Both wordings say the same words, nothing clashes, and `pick` is a strict match. Never the AI's word. */
+  sure: boolean;
 }
 
 /**
  * What a card shows under its choices. `how`: "kept" — the user's own answer
  * to this question, which no choice here matched; "near" — their answer to a
- * similar question; "ai" — a suggestion taken from their answer to `question`.
- * `sure`: confident enough for "Use all" (only ever an AI suggestion that is
- * word for word what they answered before).
+ * similar question; "ai" — their answer to the earlier question the app's AI
+ * matched this one to. `sure`: may be part of "Use all" — decided by rules
+ * alone (the same words asked, a strict match of the answer), never by the AI.
  */
 export interface CardHint {
   how: "kept" | "near" | "ai";
@@ -114,8 +121,8 @@ export function sameChoice(choices: readonly string[], answer: string): string |
 
 /**
  * The cards, in Need you's order. A local hint (the user's own kept answer)
- * comes before an AI suggestion; a suggestion for a question with choices
- * counts only when it is one of them.
+ * comes before a suggestion; a suggestion marks a choice only when the
+ * strict mapper found it among this card's.
  */
 export function buildCards(needs: readonly FillNeed[], ai: Record<string, AiSuggestion> = {}): Card[] {
   const cards: Card[] = [];
@@ -129,14 +136,14 @@ export function buildCards(needs: readonly FillNeed[], ai: Record<string, AiSugg
     const local = need.hint?.answer ? need.hint : null;
     const s = !local && mode === "answer" && need.personal === false ? ai[key] : undefined;
     if (local) {
-      hint = { how: local.how === "kept" ? "kept" : "near", answer: local.answer, ...(local.question ? { question: local.question } : {}) };
       pick = choices.length ? sameChoice(choices, local.answer) : mode === "profile" ? null : local.answer;
+      // Sure: a near wording that says the same words, and the very answer (that choice, or the text).
+      const sure = local.how === "near" && !!local.same && !!pick && mode === "answer";
+      hint = { how: local.how === "kept" ? "kept" : "near", answer: local.answer, ...(local.question ? { question: local.question } : {}), ...(sure ? { sure } : {}) };
     } else if (s?.answer) {
-      const choice = choices.length ? sameChoice(choices, s.answer) : s.answer;
-      if (choice) {
-        hint = { how: "ai", answer: choice, question: s.from_question, sure: s.confidence === "high" };
-        pick = choice;
-      }
+      // The choice the strict mapper found — only when it really is one of this card's.
+      pick = choices.length ? (s.pick && choices.includes(s.pick) ? s.pick : null) : s.answer;
+      hint = { how: "ai", answer: s.answer, question: s.from_question, ...(s.sure && pick ? { sure: true } : {}) };
     }
     cards.push({ key, need, mode, choices, hint, pick });
   }
@@ -145,12 +152,17 @@ export function buildCards(needs: readonly FillNeed[], ai: Record<string, AiSugg
 
 const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 
-/** The small line under a card's choices, in plain words. */
-export function hintLine(hint: CardHint): string {
+/**
+ * The small line under a card's choices, in plain words. `marked`: one of
+ * the choices is marked (or the text is offered); else the answer is said
+ * and the user taps the choice that means it.
+ */
+export function hintLine(hint: CardHint, marked = true): string {
   const q = hint.question ? cut(hint.question, 90) : "";
-  if (hint.how === "kept") return `You answered “${cut(hint.answer, 80)}” before`;
-  if (hint.how === "ai") return q ? `Suggested from your answer to “${q}”` : "Suggested from your profile";
-  return q ? `From your answer to “${q}”` : `You answered “${cut(hint.answer, 80)}” to a similar question`;
+  const a = cut(hint.answer, 80);
+  if (hint.how === "kept") return `You answered “${a}” before`;
+  if (hint.how === "ai") return marked ? `Suggested from your answer to “${q}”` : `You answered “${a}” to “${q}”: tap the choice that means it`;
+  return q ? `From your answer to “${q}”` : `You answered “${a}” to a similar question`;
 }
 
 /** Where a tap's answer came from, for the fill record: a suggestion, the user's earlier answer, or just theirs. */
@@ -159,7 +171,7 @@ export function viaOf(card: Card, value: string): "ai" | "hint" | undefined {
   return card.hint.how === "ai" ? "ai" : "hint";
 }
 
-/** What "Use all" may fill: only cards whose suggestion is sure, each with the one answer it marks. */
+/** What "Use all" may fill: only cards whose hint is sure (by rules, never the AI's word), each with the one answer it marks. */
 export function sureCards(cards: readonly Card[]): Card[] {
   return cards.filter((c) => !!c.hint?.sure && !!c.pick);
 }
@@ -197,9 +209,9 @@ export function deckReducer(state: DeckState, action: DeckAction): DeckState {
   return keys[index] === state.key && index === state.index ? state : { key: keys[index], index };
 }
 
-/** A key pressed on the deck: 1-9 pick a choice button, → skips. Never while typing in a box. */
-export function keyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean }, card: Card | null, typing: boolean, buttons: number): { type: "pick"; value: string } | { type: "skip" } | null {
-  if (!card || typing || e.ctrlKey || e.metaKey || e.altKey) return null;
+/** A key pressed on the deck: 1-9 pick a choice button, → skips. Never while typing in a box, never a key held down. */
+export function keyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean; repeat?: boolean }, card: Card | null, typing: boolean, buttons: number): { type: "pick"; value: string } | { type: "skip" } | null {
+  if (!card || typing || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return null;
   if (e.key === "ArrowRight") return { type: "skip" };
   if (/^[1-9]$/.test(e.key)) {
     const i = Number(e.key) - 1;
