@@ -257,6 +257,12 @@ class ApplicationProfileSchema(BaseModel):
     model_config = {"from_attributes": True}
 
 
+# A kept answer's choices (spec 060), bounded like Job Catcher bounds them
+# (extension/src/autofill/classify/optionMatch.js).
+ANSWER_OPTIONS_MAX = 40
+ANSWER_OPTION_CHARS = 120
+
+
 class CustomAnswerSchema(BaseModel):
     """One learned answer to a question the profile vault can't map."""
 
@@ -271,8 +277,41 @@ class CustomAnswerSchema(BaseModel):
     # "claude": learned from an answer Claude gave (spec 029). Read-only: a
     # save from the user makes the answer theirs.
     source: str | None = None
+    # Spec 060: the choices the answer was picked from (at most 40, 120
+    # characters each), the kind of box, the site, and how often the same
+    # question got the same answer (read-only).
+    options: list[str] | None = None
+    widget: str | None = Field(default=None, max_length=20)
+    host: str | None = Field(default=None, max_length=255)
+    seen_count: int = 1
+
+    @field_validator("options", mode="before")
+    @classmethod
+    def _bounded_options(cls, v: object) -> object:
+        """Real choices only, bounded: never a wall of text in the answer memory."""
+        if v is None:
+            return None
+        if not isinstance(v, list) or len(v) > 400:
+            raise ValueError("options must be a short list of choices")
+        out: list[str] = []
+        for item in v:
+            text = " ".join(str(item).split())[:ANSWER_OPTION_CHARS]
+            if text and text not in out:
+                out.append(text)
+            if len(out) >= ANSWER_OPTIONS_MAX:
+                break
+        return out or None
 
     model_config = {"from_attributes": True}
+
+
+class CustomAnswerIn(CustomAnswerSchema):
+    """One answer as Job Catcher (or the app) sends it."""
+
+    # Job Catcher filled this box from the kept answer and the user left it
+    # as it was (spec 060): the answer is seen once more — never created,
+    # never changed, and whose it is (``source``) stays as it was.
+    confirmed: bool = False
 
 
 class CustomAnswersUsed(BaseModel):
@@ -284,7 +323,7 @@ class CustomAnswersUsed(BaseModel):
 class CustomAnswersUpsert(BaseModel):
     """Bulk save of answers the user just taught us (learn-as-you-go)."""
 
-    answers: list[CustomAnswerSchema] = Field(default_factory=list, max_length=200)
+    answers: list[CustomAnswerIn] = Field(default_factory=list, max_length=200)
 
 
 class ProfileFillResult(BaseModel):
