@@ -47,7 +47,8 @@ const A_LIST = ["I identify as one or more of the classifications of protected v
 test("answered by hand where Job Catcher never filled: kept with its choices, and filled on the next site's other wording", async () => {
   // Site A: no Fill press, ever. The user answers and presses Next.
   const a = await ext.context.newPage();
-  await a.goto(lab.url("/lab/kept-060-a.html"));
+  // (An apply address: answers are kept without a fill only where the page clearly is an application.)
+  await a.goto(lab.url("/lab/apply/kept-060-a.html"));
   await a.locator("#first").click();
   await a.keyboard.type(PERSON.profile.first_name);
   await a.locator('#vet input[value="n"]').click();
@@ -107,4 +108,21 @@ test("no choice means the same: Need you says why, with the answer and the choic
   await expect(panel.getByTestId("need-note").filter({ hasText: "I am not a protected veteran" })).toBeVisible();
   await expect(panel.getByTestId("need-choices")).toContainText("I am a veteran · I am not a veteran");
   await Promise.all([c.close(), panel.close()]);
+});
+
+test("a contact form (a name and an email box, not an application) never filled: nothing is kept", async () => {
+  const c = await ext.context.newPage();
+  await c.goto(lab.url("/lab/contact-060.html"));
+  await c.locator("#first").click();
+  await c.keyboard.type(PERSON.profile.first_name);
+  await c.locator("#topic").focus();
+  await c.keyboard.press("ArrowDown");
+  await expect(c.locator("#topic")).toHaveValue("An order");
+  await c.locator("#message").click();
+  await c.keyboard.type("Where is my parcel?");
+  await c.locator("#send").click();
+  await c.waitForTimeout(1500);
+  expect(api.calls("/v1/users/me/custom-answers").filter((x) => x.method === "PUT")).toEqual([]);
+  expect(api.state.answers).toEqual([]);
+  await c.close();
 });

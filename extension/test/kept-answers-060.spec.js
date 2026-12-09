@@ -122,30 +122,31 @@ describe("only the user's own answer, never an inferred one", () => {
     expect(d.values).toBeUndefined();
   });
 
-  it("sponsorship and work authorization: the profile's fact wins; with none, the user's own answer, by the one plain choice that says it", () => {
+  it("sponsorship and work authorization: the profile's fact wins; with none, the user's own answer to that very question, by the one plain choice that says it", () => {
     const q = "Will you now or in the future require sponsorship for employment visa status?";
-    expect(ownQuestionKey(field(q, ["Yes", "No"], { kind: "radio" }))).toBe("@requires_sponsorship");
-    const mine = { question_key: "@requires_sponsorship", question_text: q, answer: "No", options: ["Yes", "No"] };
+    const key = ownKey(normalizeQuestion(q));
+    expect(ownQuestionKey(field(q, ["Yes", "No"], { kind: "radio" }))).toBe(key);
+    const mine = { question_key: key, question_text: q, answer: "No", options: ["Yes", "No"] };
     const box = field(q, ["Yes", "No"], { kind: "radio" });
     expect(resolve(box, copy([mine]))).toMatchObject({ values: ["No"], source: "learned" });
-    // Another wording of the same fact, with other choices: the one that says No.
-    const other = field("Do you require visa sponsorship?", ["Yes, I require sponsorship", "No, I do not require sponsorship"], { kind: "radio" });
-    expect(resolve(other, copy([mine]))).toMatchObject({ values: ["No, I do not require sponsorship"], source: "learned" });
-    // Two choices that say No: the user's.
-    expect(resolve(field("Do you require visa sponsorship?", ["Yes", "No, I am a citizen", "No, I hold a green card"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
+    // The same question with other choices: the one that says No; two that say No: the user's.
+    expect(resolve(field(q, ["Yes, I require sponsorship", "No, I do not require sponsorship"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["No, I do not require sponsorship"], source: "learned" });
+    expect(resolve(field(q, ["Yes", "No, I am a citizen", "No, I hold a green card"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
     // The profile's fact always wins over what a box once held.
     const needs = profileValues({ requires_sponsorship: true, country: "United States" }, "wren@example.com");
     expect(resolve(box, copy([mine], needs))).toMatchObject({ values: ["Yes"], source: "profile" });
-    // The question the other way round is another question: never answered from it.
+    // Another wording, or the question the other way round, is another question.
+    expect(resolve(field("Do you require visa sponsorship?", ["Yes", "No"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
     expect(resolve(field("Are you able to work without sponsorship?", ["Yes", "No"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
     // Claude's answer is never used for it.
     expect(resolve(box, copy([{ ...mine, source: "claude" }])).values).toBeUndefined();
   });
 
-  it("work authorization answered about one country is never used for another", () => {
+  it("an answer kept under the kind (pointed at and saved before 060) is the user's own, for the same country only", () => {
     const us = "Are you legally authorized to work in the United States?";
     const mine = { question_key: "@authorized_to_work", question_text: us, answer: "Yes", options: ["Yes", "No"] };
     expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["Yes"] });
+    expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([{ ...mine, source: "claude" }])).values).toBeUndefined();
     expect(resolve(field("Are you legally authorized to work in Canada?", ["Yes", "No"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
     // A question that names no country is about the profile's: another country's answer never fills it.
     const abroad = profileValues({ country: "Canada" }, "wren@example.com");
@@ -217,11 +218,11 @@ describe("capture: every answered question, on a page Job Catcher never filled",
     expect(s.typedAnswers()).toEqual([]);
   });
 
-  it("a drawn list (no change event to trust): kept only when it changed after the user acted", () => {
+  it("a drawn list (no change event to trust): kept only when it changed after the user pressed it", () => {
     const html = (shown) => `<label id="l">Veteran status</label><button id="vet" aria-haspopup="listbox" aria-labelledby="l">${shown}</button>`;
     const build = (acted) => {
       const doc = page(html("Select One"));
-      const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true, userEdited: () => false, userActedSince: () => acted });
+      const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true, userEdited: () => false, userTouchedSince: () => acted });
       s.scan();
       doc.getElementById("vet").textContent = "I am not a protected veteran";
       return s.typedAnswers();

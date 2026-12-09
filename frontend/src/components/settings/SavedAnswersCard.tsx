@@ -51,6 +51,15 @@ function scopeOf(key: string): { label: string; tone: string } | null {
 }
 
 /**
+ * A personal answer (spec 060): what you chose yourself for veteran status,
+ * disability, gender, race, work authorization, sponsorship, health. A
+ * one-tap change or delete of one of these always offers Undo.
+ */
+function isPersonal(key: string): boolean {
+  return key.startsWith("@sensitive_") || key.startsWith("@own:") || key === "@authorized_to_work" || key === "@requires_sponsorship";
+}
+
+/**
  * "My answers" (spec 060): every question you answered on an application,
  * one plain list — the question, your answer, and (folded away) the choices
  * you picked it from. Job Catcher fills each on every later application that
@@ -77,6 +86,26 @@ export function SavedAnswersCard({
   const [sort, setSort] = useState<"recent" | "used" | "az">("recent");
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [savedKey, setSavedKey] = useState<string | null>(null);
+  // The last one-tap change to a personal answer: put back with Undo.
+  const [undo, setUndo] = useState<{ was: CustomAnswer; did: "Changed" | "Deleted" } | null>(null);
+  const putBack = () => {
+    if (!undo) return;
+    const { was } = undo;
+    setUndo(null);
+    setEdits((e) => {
+      const { [was.question_key]: _drop, ...rest } = e;
+      return rest;
+    });
+    // As it was, with the choices it was picked from.
+    save.mutate({
+      question_key: was.question_key,
+      question_text: was.question_text,
+      answer: was.answer,
+      ...(was.options?.length ? { options: was.options } : {}),
+      ...(was.widget ? { widget: was.widget } : {}),
+      ...(was.host ? { host: was.host } : {}),
+    });
+  };
 
   // Over ALL answers (not affected by the search).
   const insights = useMemo(() => {
@@ -202,6 +231,22 @@ export function SavedAnswersCard({
               </select>
             </div>
 
+            {/* A personal answer changed or deleted with one tap (spec 060): never silently. */}
+            {undo && (
+              <div
+                role="status"
+                aria-label="Undo your last change"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/40 bg-primary/5 px-3 py-2 text-sm"
+              >
+                <span className="min-w-0 break-words">
+                  {undo.did} your answer to “{undo.was.question_text}”.
+                </span>
+                <Button size="sm" variant="outline" className="pointer-coarse:h-11" onClick={putBack}>
+                  Undo
+                </Button>
+              </div>
+            )}
+
             {filtered.length === 0 ? (
               <p className="py-6 text-center text-sm text-muted-foreground">
                 No answers match “{q}”.
@@ -229,7 +274,10 @@ export function SavedAnswersCard({
                           className="-mr-1 -mt-1 h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive pointer-coarse:h-11 pointer-coarse:w-11"
                           aria-label={`Delete the answer to ${a.question_text}`}
                           title="Delete"
-                          onClick={() => del.mutate(a.question_key)}
+                          onClick={() => {
+                            if (isPersonal(a.question_key)) setUndo({ was: a, did: "Deleted" });
+                            del.mutate(a.question_key);
+                          }}
                           disabled={del.isPending}
                         >
                           <Trash2 className="h-4 w-4" />
@@ -276,6 +324,7 @@ export function SavedAnswersCard({
                                     aria-pressed={picked}
                                     onClick={() => {
                                       setEdits((prev) => ({ ...prev, [a.question_key]: o }));
+                                      if (isPersonal(a.question_key) && o !== a.answer) setUndo({ was: a, did: "Changed" });
                                       onSave(a, o);
                                     }}
                                     className={cn(

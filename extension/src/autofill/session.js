@@ -318,19 +318,14 @@ const TRUSTED_KINDS = new Set(["text", "textarea", "select", "radio", "checkbox_
 // from (spec 060), so another site's wording of the same choice is found.
 const LIST_KINDS = new Set(["select", "radio", "buttons", "combobox"]);
 
-// The legal facts a question is read as by kind, whatever its wording
-// (profileKeys.js): the user's own answer is kept under the kind, and used
-// only where the profile has none (spec 060). A question asked the other
-// way round ("…without sponsorship?") is another key: never turned around.
-const OWN_LEGAL_KINDS = new Set(["authorized_to_work", "requires_sponsorship"]);
-
 /**
  * A personal question whose answer is only ever the user's own (spec 060):
  * the key their own choice is kept under, or null. Self-identification
  * (veteran, disability, gender, race, Hispanic or Latino) by what it asks,
- * for any wording ("@sensitive_veteran"); work authorization and
- * sponsorship by their kind ("@authorized_to_work"); any other legal fact,
- * a conviction, health, an accommodation by the very question ("@own:…").
+ * for any wording ("@sensitive_veteran"); work authorization, sponsorship,
+ * any other legal fact, a conviction, health, an accommodation by the very
+ * question ("@own:…") — "Do you currently require sponsorship?" is never
+ * "Will you now or in the future…?".
  * Only a box with choices: never typed text, a tick or a "select all" list.
  */
 export function ownQuestionKey(field) {
@@ -341,7 +336,6 @@ export function ownQuestionKey(field) {
   }
   if (guard || !LIST_KINDS.has(field.kind) || !field.key || field.key.length < 3) return null;
   const profileKey = profileKeyFor(field);
-  if (OWN_LEGAL_KINDS.has(profileKey)) return `@${profileKey}`;
   const personal = LEGAL_KEYS.has(profileKey) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question);
   return personal ? ownKey(field.key) : null;
 }
@@ -1847,7 +1841,8 @@ export function createSession(deps) {
    * only when the user made it themselves on this page: a trusted change in
    * a plain list or radio; in a drawn list (no change event the page can
    * trust), a choice that wasn't there when the box was first seen, made
-   * after the user pressed or typed something, and not Job Catcher's. What
+   * after the user pressed that list or one of its choices, and not Job
+   * Catcher's. What
    * Job Catcher filled and the user left alone is never taken for theirs —
    * only counted as seen again when it came from their own kept answer.
    */
@@ -1868,8 +1863,13 @@ export function createSession(deps) {
     const trusted = els.some((el) => userEdited(el));
     if (!trusted) {
       if (TRUSTED_KINDS.has(field.kind) || !deps.userEdited) return null;
+      // A drawn list: changed since it was first seen, and the user pressed
+      // (or used the keys in) this very list or one of its choices since —
+      // never a press elsewhere (Next), never a value the site put back.
       const first = firstSeen.get(byKey(field));
-      if (!first || loose(first.value) === loose(answer) || !(deps.userActedSince?.(first.at) ?? false)) return null;
+      if (!first || loose(first.value) === loose(answer)) return null;
+      const touch = deps.userTouchedSince;
+      if (!touch || ![...els, field.mark].filter(Boolean).some((el) => touch(el, first.at))) return null;
     }
     return { question_key: key, question_text: field.question.slice(0, 500), answer, own: true, ...listOf(field) };
   }

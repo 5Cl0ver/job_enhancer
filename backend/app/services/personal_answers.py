@@ -8,7 +8,9 @@ next application that asks gets the same answer. Those rows live in the
 answer memory (``custom_answers``) under their own keys:
 
 - ``@sensitive_<kind>``: a self-identification answer, by what it asks;
-- ``@own:<question>``: the user's answer to that very question.
+- ``@own:<question>``: the user's answer to that very question;
+- ``@authorized_to_work`` / ``@requires_sponsorship``: a legal answer kept
+  for that kind of box (pointed at and saved in Job Catcher).
 
 They go to the user's own Job Catcher (the autofill bundle) and their own
 "My answers" page, and nowhere else: the master profile Claude reads and the
@@ -23,11 +25,14 @@ from collections.abc import Iterable
 from typing import Protocol, TypeVar
 
 _PREFIXES = ("@own:", "@sensitive_")
+# Legal answers kept by the kind of box: personal too.
+_LEGAL_KEYS = frozenset({"@authorized_to_work", "@requires_sponsorship"})
 
 
 def is_personal_key(question_key: str | None) -> bool:
     """Is this the key of one of the user's own personal answers?"""
-    return str(question_key or "").startswith(_PREFIXES)
+    key = str(question_key or "")
+    return key.startswith(_PREFIXES) or key in _LEGAL_KEYS
 
 
 class _Answer(Protocol):

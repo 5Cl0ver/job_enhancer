@@ -223,7 +223,29 @@ async def test_personal_answers_never_reach_claude_or_an_ai(
     assert len((await client.get(URL)).json()) == 3
 
     assert is_personal_key("@sensitive_veteran") and is_personal_key("@own:x")
-    for key in ("@how_heard", "@m:lift_weight#50lb", "veteran status", "", None):
+    # A legal answer kept for a kind of box is personal too.
+    legal = [
+        {
+            "question_key": key,
+            "question_text": f"Legal question {i} for Claude never to see",
+            "answer": "No",
+        }
+        for i, key in enumerate(("@requires_sponsorship", "@authorized_to_work"))
+    ]
+    await client.put(URL, json={"answers": legal})
+    assert "for Claude never to see" not in await master_profile.profile_text(
+        db_session, test_user
+    )
+    for key in ("@requires_sponsorship", "@authorized_to_work"):
+        assert is_personal_key(key)
+    for key in (
+        "@how_heard",
+        "@m:lift_weight#50lb",
+        "@authorized_to_work_elsewhere",
+        "veteran status",
+        "",
+        None,
+    ):
         assert not is_personal_key(key)
     rows = [type("A", (), {"question_key": k})() for k in ("@own:x", "shift")]
     assert [a.question_key for a in without_personal(rows)] == ["shift"]

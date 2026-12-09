@@ -59,23 +59,45 @@ export function isDecline(text) {
 
 // ---- What a choice means, for the lists where wording differs most ----------
 
+// A "not" (or "non", "never", "no", "without") the patterns below don't know
+// how to read: the meaning is unknown, never the positive one ("I have never
+// had a disability" is not "had a disability").
+const ANY_NEGATION = /\b(not|non|never|no|without|do not|cannot)\b|\b\w+n['’]t\b/;
+
+// "I identify as a veteran", "I am a veteran", "I served…": says veteran, whatever comes after.
+const AFFIRMS_VETERAN = /\b(identify as|am|was|i['’]m) (a |an )?(u\.?s\.? )?(military )?veteran\b|\bi (have )?served\b|^\s*veteran\b/;
+const NOT_PROTECTED = /\b(not|non)[\s-]?(a |an )?protected\b/;
+const NOT_VETERAN = /\b(not|never been) (a |an )?(u\.?s\.? )?(military )?veteran\b|\bnon-?veteran\b|\bnever served\b|\b(did|have|has) not serve\w*\b|\bno military\b|^\s*no\b(?! longer\b)/;
+
 /** What a veteran-status answer means: protected, not protected (either way), not a veteran, a veteran not protected, a veteran (unsaid), or "". */
 export function veteranMeaning(text) {
   const t = String(text || "").toLowerCase();
   if (DECLINE.test(t)) return "decline";
-  if (/\bbut not (a )?protected\b|\bveteran,? (but )?not (a )?protected\b/.test(t)) return "veteran_not_protected";
-  if (/\bnot (a )?protected veteran\b|\bnot a protected\b/.test(t)) return "not_protected";
-  if (/\bnot a veteran\b|\bnon-?veteran\b|\bnever served\b|\bno military\b|^\s*no\b/.test(t)) return "not_veteran";
+  // A veteran who says they are not a protected one ("I identify as a
+  // veteran, just not a protected veteran"): its own meaning, never the
+  // "not a protected veteran" a non-veteran picks.
+  const unprotected = NOT_PROTECTED.exec(t);
+  if (unprotected) {
+    const before = t.slice(0, unprotected.index);
+    if (AFFIRMS_VETERAN.test(before) && !NOT_VETERAN.test(before)) return "veteran_not_protected";
+    return "not_protected";
+  }
+  if (NOT_VETERAN.test(t)) return "not_veteran";
+  if (ANY_NEGATION.test(t)) return "";
   if (/\bprotected veteran|\bclassifications? of protected\b|\bidentify as (one or more|a protected)\b/.test(t)) return "protected";
   if (/\bveteran\b|^\s*yes\b/.test(t)) return "veteran";
   return "";
 }
 
+const NO_DISABILITY =
+  /\b(do not|don['’]?t|does not|did not) (currently |now )?have (a |any )?disabilit|\b(have|has) (not|never) had (a |any )?disabilit|\bnever had (a |any )?disabilit|\bno disabilit|\bwithout (a |any )?disabilit|\bnot disabled\b|\bnon-?disabled\b|^\s*no\b(?! longer\b)/;
+
 /** What a disability answer means: has one, has none, or "". */
 export function disabilityMeaning(text) {
   const t = String(text || "").toLowerCase();
   if (DECLINE.test(t)) return "decline";
-  if (/\b(do not|don['’]?t|does not) have a disability\b|\bno disability\b|\bnot disabled\b|^\s*no\b/.test(t)) return "has_not";
+  if (NO_DISABILITY.test(t)) return "has_not";
+  if (ANY_NEGATION.test(t)) return "";
   if (/\b(have|had) a disability\b|\bdisabled\b|^\s*yes\b/.test(t)) return "has";
   return "";
 }
@@ -150,6 +172,24 @@ function statementPair(labels, idx) {
   return na ? { yes: b, no: a } : { yes: a, no: b };
 }
 
+// A Yes or No that isn't a plain one: "No, but…", "No longer employed", "No preference", "Yes, unless…", "N/A".
+const HEDGED = /\b(but|however|longer|preference|unless|except|n a)\b/;
+
+// Words that make a longer choice another answer: "Bachelor's Degree in
+// progress", "Some High School", "Full-time only", "…with…", "…but…", "…not…".
+const ANOTHER_ANSWER = /^(in|progress|some|only|with|without|but|not|no|partial|partially|incomplete|except|unless|pending|expected)$/;
+
+/**
+ * Does one wording add words that make it another answer than the other?
+ * A qualifier above, or the other's own word turned around ("Agree to
+ * disagree" for "Agree").
+ */
+function addsAnotherAnswer(aWords, bWords) {
+  const extra = [...aWords.filter((w) => !bWords.includes(w)), ...bWords.filter((w) => !aWords.includes(w))];
+  const all = [...aWords, ...bWords].filter((w) => w.length >= 4);
+  return extra.some((w) => ANOTHER_ANSWER.test(w) || all.some((o) => o !== w && new RegExp(`^(dis|un|non|in|im|ir|il|not)${o}$`).test(w)));
+}
+
 // Said in so many words: "Yes", "No, I do not…" (never read from "I am…").
 const startsYesNo = (s) => /^\W*(yes|no)\b/i.test(String(s ?? ""));
 
@@ -201,6 +241,9 @@ export function mapKeptAnswer(kept, page) {
     const want = says(answer, kept?.question || "");
     if (want) {
       const meant = (m) => usable.filter((i) => says(labels[i], page?.question || "") === m);
+      // "Not a protected veteran" is said by a non-veteran and by a veteran
+      // who isn't protected: a list that tells the two apart is the user's.
+      if (want === "not_protected" && (meant("not_veteran").length || meant("veteran_not_protected").length)) return null;
       const same = meant(want);
       if (same.length) return hit(one(same), "meaning");
       return IMPLIES[want] ? hit(one(meant(IMPLIES[want])), "meaning") : null;
@@ -225,8 +268,15 @@ export function mapKeptAnswer(kept, page) {
   // 4) Yes / No, never across.
   const want = keptYesNo(kept || {});
   if (want) {
-    const explicit = open.filter((i) => yesNo(labels[i]));
-    if (explicit.length) return hit(one(explicit.filter((i) => yesNo(labels[i]) === want && qualifierOf(labels[i]) === how)), "yes_no");
+    // Choices that say Yes / No in so many words: the one that says the same —
+    // bare, or with a plain restatement ("No, I do not"); never one that adds
+    // a "but" ("No, but I will in the future") or is another answer
+    // altogether ("No longer employed", "No preference").
+    const explicit = open.filter((i) => startsYesNo(labels[i]));
+    if (explicit.length) {
+      const same = explicit.filter((i) => yesNo(labels[i]) === want && qualifierOf(labels[i]) === how);
+      return same.length === 1 && !HEDGED.test(clean(labels[same[0]])) ? hit(same[0], "yes_no") : null;
+    }
     // A statement and its "not": for a plain Yes / No, or an answer that is that statement.
     const pair = how ? null : statementPair(labels, open);
     const about = pair && (startsYesNo(answer) || wordOverlap(stripNegation(answer).split(" "), stripNegation(labels[pair.yes]).split(" ")) >= 0.6);
@@ -237,7 +287,13 @@ export function mapKeptAnswer(kept, page) {
 
   // 5) One choice that is clearly it. Never one that differs by a "not", a number or a country.
   const words = mine.split(" ").filter(Boolean);
-  const near = open.filter((i) => fits(i) && !pivotConflict(words, core(labels[i]).split(" ").filter(Boolean)) && !pivotConflict(clean(answer).split(" "), clean(labels[i]).split(" ")));
+  const near = open.filter(
+    (i) =>
+      fits(i) &&
+      !pivotConflict(words, core(labels[i]).split(" ").filter(Boolean)) &&
+      !pivotConflict(clean(answer).split(" "), clean(labels[i]).split(" ")) &&
+      !addsAnotherAnswer(words, core(labels[i]).split(" ").filter(Boolean)),
+  );
   const boundary = (long, short) => short.length >= 3 && long.startsWith(short) && (long.length === short.length || long[short.length] === " ");
   const starts = near.filter((i) => boundary(clean(labels[i]), clean(answer)) || boundary(clean(answer), clean(labels[i])));
   if (starts.length) return hit(one(starts), "close");

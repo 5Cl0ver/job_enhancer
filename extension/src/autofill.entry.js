@@ -22,7 +22,7 @@ import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
 import { bareUrl, snapshotHtml } from "./autofill/recording.js";
 import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
-import { companyKnown, siteKey } from "./autofill/hosts.js";
+import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
 import { AI_IN_AUTOFILL } from "./autofill/flags.js";
@@ -163,12 +163,30 @@ function reallyChanged(el) {
   return !beforeUser.has(el) || now !== beforeUser.get(el);
 }
 
-// When the user last pressed or typed anything on this page (spec 060): a
-// drawn list's choice is theirs only when made after they did.
-let userActedAt = 0;
+// When the user last pressed (or used the keys in) each drawn list or one of
+// its choices (spec 060): such a list's choice is theirs only when made
+// after they did — never for a press elsewhere on the page (its Next).
+const touchedAt = new WeakMap();
+const CHOICE_PART = 'button, [role="combobox"], [role="radio"], [role="option"], [role="menuitemradio"]';
+function noteTouch(e) {
+  const target = e.composedPath?.()[0] || e.target;
+  const now = Date.now();
+  const part = target?.closest?.(CHOICE_PART);
+  if (part) touchedAt.set(part, now);
+  // A choice in a list drawn elsewhere on the page: the list's own box.
+  const list = target?.closest?.('[role="listbox"], [role="menu"]');
+  if (!list) return;
+  const owner =
+    (list.id && document.querySelector(`[aria-controls="${CSS.escape(list.id)}"], [aria-owns="${CSS.escape(list.id)}"]`)) ||
+    (() => {
+      const open = document.querySelectorAll('[aria-expanded="true"]');
+      return open.length === 1 ? open[0] : null; // only when it's the one list open
+    })();
+  if (owner) touchedAt.set(owner, now);
+}
 function startTouch(e) {
   if (!e.isTrusted || writingNow()) return;
-  userActedAt = Date.now();
+  noteTouch(e);
   const el = controlOf(e);
   if (el && !beforeUser.has(el)) beforeUser.set(el, shownValue(el));
 }
@@ -258,7 +276,7 @@ const session = createSession({
   // Workday's résumé rows (jobs, schools, languages…) are filled by sections/.
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
-  userActedSince: (at) => userActedAt >= at,
+  userTouchedSince: (el, at) => (touchedAt.get(el) || 0) >= at,
   scope: openModal,
   // Each file box tried, kept for the tab (spec 037): never attached twice.
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
@@ -693,11 +711,12 @@ let noticedProfile = "";
 function notice() {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
-  // Only on an application (its questions, on an application's own address
-  // too) — never a checkout or any other form that merely looks similar.
-  // Not only where Job Catcher filled (spec 060): an application answered by
-  // hand teaches it just the same.
-  if (!presenceNow().app) return;
+  // Only on an application — never a checkout or any other form that merely
+  // looks similar. Where Job Catcher filled, as before; where it never did
+  // (spec 060: an application answered by hand teaches it just the same),
+  // only on a page that clearly is one: an applicant system or an apply
+  // address (hosts.js learnsHere).
+  if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
   const answers = session.typedAnswers(lastCopy?.values || null);
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {

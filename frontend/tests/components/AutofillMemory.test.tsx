@@ -119,6 +119,42 @@ describe("My answers: one plain list, with the choices each was picked from (spe
     await userEvent.click(screen.getByRole("button", { name: "Delete the answer to Veteran status" }));
     expect(del).toHaveBeenCalledWith("/v1/users/me/custom-answers/%40sensitive_veteran");
   });
+
+  it("a personal answer changed or deleted with one tap can be put back: Undo", async () => {
+    get.mockResolvedValue([VETERAN]);
+    put.mockReset().mockResolvedValue([VETERAN]);
+    wrap(<SavedAnswersCard />);
+    await userEvent.click(await screen.findByText(/Chosen from 3 choices/));
+    await userEvent.click(screen.getByRole("button", { name: "I do not wish to self-identify" }));
+    const changed = await screen.findByRole("status", { name: "Undo your last change" });
+    expect(changed).toHaveTextContent("Changed your answer to “Veteran status”.");
+    await userEvent.click(within(changed).getByRole("button", { name: "Undo" }));
+    // The answer as it was, with the choices it was picked from.
+    expect(put).toHaveBeenLastCalledWith("/v1/users/me/custom-answers", {
+      answers: [{ question_key: "@sensitive_veteran", question_text: "Veteran status", answer: VETERAN.answer, options: VETERAN.options, widget: "select", host: VETERAN.host }],
+    });
+    expect(screen.queryByRole("status", { name: "Undo your last change" })).not.toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole("button", { name: "Delete the answer to Veteran status" }));
+    const deleted = await screen.findByRole("status", { name: "Undo your last change" });
+    expect(deleted).toHaveTextContent("Deleted your answer to “Veteran status”.");
+    await userEvent.click(within(deleted).getByRole("button", { name: "Undo" }));
+    expect(put).toHaveBeenCalledTimes(3);
+    expect(put).toHaveBeenLastCalledWith("/v1/users/me/custom-answers", {
+      answers: [expect.objectContaining({ question_key: "@sensitive_veteran", answer: VETERAN.answer, options: VETERAN.options })],
+    });
+  });
+
+  it("an everyday answer has no Undo banner (its box says Saved)", async () => {
+    const SHIFT_LIST = { ...SHIFT, options: ["Mornings", "Evenings"] };
+    get.mockResolvedValue([SHIFT_LIST]);
+    put.mockReset().mockResolvedValue([SHIFT_LIST]);
+    wrap(<SavedAnswersCard />);
+    await userEvent.click(await screen.findByText(/Chosen from 2 choices/));
+    await userEvent.click(screen.getByRole("button", { name: "Evenings" }));
+    expect(put).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status", { name: "Undo your last change" })).not.toBeInTheDocument();
+  });
 });
 
 describe("Saved answers save on leave (spec 044)", () => {
