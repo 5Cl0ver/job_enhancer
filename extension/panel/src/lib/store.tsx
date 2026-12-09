@@ -51,6 +51,8 @@ export interface FillNeed {
   key?: string;
   /** Why it was left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
   note?: string;
+  /** A self-identification box: answered on the page, never from the panel (spec 060). */
+  only_you?: boolean;
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {

@@ -210,7 +210,11 @@ describe("learning that carries (FR-013..FR-015)", () => {
     const id = s.report().need_you[0].id;
     const r = await s.fix(id, "Internet - LinkedIn");
     expect(r.saved).toEqual(["@how_heard"]);
-    expect(send).toHaveBeenCalledWith({ type: "saveCustomAnswers", answers: [{ question_key: "@how_heard", question_text: "How did you hear about us?", answer: "LinkedIn" }] });
+    // (Kept with the list it was picked from, spec 060.)
+    expect(send).toHaveBeenCalledWith({
+      type: "saveCustomAnswers",
+      answers: [{ question_key: "@how_heard", question_text: "How did you hear about us?", answer: "LinkedIn", options: ["Internet - LinkedIn", "Referral"], widget: "select" }],
+    });
     // Remember says it already has it.
     expect(s.rememberable([])).toEqual([expect.objectContaining({ question_key: "@how_heard", known: true })]);
     send.mockClear();

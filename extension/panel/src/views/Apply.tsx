@@ -36,7 +36,8 @@ const SOURCE: Record<string, { label: string; tone: string }> = {
   history: { label: "Job history · check", tone: "bg-violet-500/15 text-violet-700 dark:text-violet-300" },
 };
 
-const WHY: Record<string, string> = {
+/** Why a box is left for the user, in plain words (exported for its test). */
+export const WHY: Record<string, string> = {
   // A code the site sent, a password, a PIN… (spec 055): its note says which.
   secret: "Only you type this, on the page",
   sensitive: "Only you answer this",
@@ -48,6 +49,8 @@ const WHY: Record<string, string> = {
   essay: "Written answer: yours to write",
   no_data: "Not in your profile yet",
   no_option: "None of its choices matched",
+  // A kept answer, and no choice here that means it (spec 060): its note says which answer.
+  no_option_match: "None of the choices matched your saved answer",
   rejected: "The page didn't take it",
   didnt_stick: "The page emptied it after it was filled",
   unknown: "New question",
@@ -1249,7 +1252,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   // "Not in your profile yet" (spec 034): type it once here, it's saved to
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
-  const canAnswer = !addable && need.reason !== "secret" && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
+  // (`only_you`: a self-identification box, answered on the page — its choices are listed, spec 060.)
+  const canAnswer = !addable && !need.only_you && need.reason !== "secret" && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;

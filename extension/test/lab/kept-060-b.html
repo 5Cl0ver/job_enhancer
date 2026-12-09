@@ -1,0 +1,20 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 060: site B asks site A's questions
+     with its own choices. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Quillmont</title></head>
+  <body>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="vet">Are you a protected veteran?</label>
+        <select id="vet"><option value="">Please select</option><option>Yes, I am a protected veteran</option><option>No, I am not a protected veteran</option><option>I choose not to disclose</option></select></p>
+      <p><label for="shift">Which shift do you prefer?</label>
+        <select id="shift"><option value="">Please select</option><option>EVENING</option><option>MORNING</option></select></p>
+      <p><label for="gender">Gender</label>
+        <select id="gender"><option value="">Please select</option><option>Man</option><option>Woman</option></select></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

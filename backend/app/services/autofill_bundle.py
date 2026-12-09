@@ -27,7 +27,7 @@ from app.services.effective_settings import years_from_history
 from app.services.resume_reader import has_page_break_words
 from app.services.secret_answers import is_secret_answer
 
-BUNDLE_SHAPE = "053"
+BUNDLE_SHAPE = "060"
 
 
 def _junk(answer: object) -> bool:
@@ -129,6 +129,12 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 "question_key": a.question_key,
                 "question_text": a.question_text,
                 "answer": a.answer,
+                # Spec 060, only when there is something to say: the list it
+                # was chosen from (Job Catcher maps it to another site's
+                # choices) and whose answer it is ("claude": never used for a
+                # personal question).
+                **({"options": a.options} if a.options else {}),
+                **({"source": a.source} if a.source else {}),
             }
             for a in answers
             # Never a one-time code, password, PIN, card or SSN, even one an
