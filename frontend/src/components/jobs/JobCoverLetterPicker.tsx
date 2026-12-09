@@ -32,8 +32,15 @@ const day = (iso: string) => localDay(iso);
 /** "Cover letter - Northwind Labs.pdf": the name it's shown and downloaded under. */
 export const letterFileName = (company?: string | null) => pdfName("Cover letter", company);
 
-/** "For this job · Nov 25", or the job it was written for. */
+/** "For this job · Nov 25", or the job it was written for. An uploaded
+ * letter goes by its own file name (spec 060). */
 function labelOf(letter: CoverLetterItem, jobListingId: string) {
+  if (letter.file_name) return `${letter.file_name} · ${day(letter.created_at)}`;
+  return jobLabel(letter, jobListingId);
+}
+
+/** The job a letter is for, and its day (never the file name). */
+function jobLabel(letter: CoverLetterItem, jobListingId: string) {
   if (letter.job_listing_id === jobListingId) return `For this job · ${day(letter.created_at)}`;
   return `${letter.company || letter.job_title || "Another job"} · ${day(letter.created_at)}`;
 }
@@ -325,7 +332,7 @@ export function JobCoverLetterPicker({
   const filename = picked?.file_name || letterFileName(own ? company || picked?.company : picked?.company);
   const verb = uploaded ? "Uploaded" : "Written";
   const sub =
-    picked && (own ? `${verb} ${day(picked.created_at)}` : `${verb} for ${labelOf(picked, jobListingId)}`);
+    picked && (own ? `${verb} ${day(picked.created_at)}` : `${verb} for ${jobLabel(picked, jobListingId)}`);
 
   return (
     <section className={cn("space-y-3", !bare && "rounded-lg border p-4")}>

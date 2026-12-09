@@ -407,7 +407,11 @@ export function FindingCard({
         onError: (e) => toast.error(errorText(e, "Couldn't change that job.")),
       },
     );
-  const keep = (anyway = false) =>
+  // Kept: off the list at once (spec 060), not after the server answers and
+  // the list loads again; back if the save fails.
+  const [kept, setKept] = useState(false);
+  const keep = (anyway = false) => {
+    setKept(true);
     save.mutate(
       anyway ? { findingId: f.id, anyway: true } : { findingId: f.id },
       {
@@ -419,9 +423,13 @@ export function FindingCard({
                 ? `Saved to My Jobs › ${r.folder.name}. The full posting is added when you open it.`
                 : `Saved to My Jobs › ${r.folder.name}`,
           ),
-        onError: (e) => toast.error(errorText(e, "Couldn't save that job.")),
+        onError: (e) => {
+          setKept(false);
+          toast.error(errorText(e, "Couldn't save that job."));
+        },
       },
     );
+  };
   const canKeep = f.status === "new" && (f.can_save || f.can_save_anyway);
   // On a phone a new job swipes: right keeps it, left skips it.
   const swipe = useSwipe({
@@ -429,6 +437,9 @@ export function FindingCard({
     onRight: canKeep ? () => keep(!f.can_save) : undefined,
     onLeft: () => passOrUndo(false),
   });
+
+  // Still mounted (so the save's answer is heard), just not shown.
+  if (kept && f.status === "new") return null;
 
   return (
     <li

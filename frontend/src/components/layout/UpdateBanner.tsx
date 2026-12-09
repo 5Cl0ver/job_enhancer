@@ -3,6 +3,7 @@ import { Link, useLocation } from "react-router-dom";
 import { Download, RefreshCw, X } from "lucide-react";
 import { useJobCatcherHere, useJobCatcherInstalls, useJobCatcherRelease } from "@/hooks/useJobCatcher";
 import { useIsPhone } from "@/hooks/useIsPhone";
+import { Button } from "@/components/ui/button";
 import { downloadUrlFor, isOlder, outdatedJobCatcher } from "@/lib/jobCatcher";
 
 const HIDE_KEY = "je_jc_update_hidden";
@@ -31,7 +32,8 @@ function hideForADay(latest: string) {
  * Catcher (any computer seen in the last 30 days, and the one in this very
  * browser, asked directly: spec 040) is older than the newest release. A zip install can't be updated by Chrome itself;
  * a Chrome Web Store copy can, so for one the banner only says so (spec 057).
- * "Download <version>" gets that version's zip (spec 052, on a computer);
+ * "Download <version>" gets that version's zip (spec 052, on a computer), a
+ * real button with the 3 short steps under it (spec 060);
  * "How to update" goes to the steps on the Job Catcher page; "Hide for a day"
  * hides it for this release.
  */
@@ -89,12 +91,11 @@ export function UpdateBanner() {
       </span>
       <span className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
         {!phone && (
-          <a
-            href={release?.download_url || downloadUrlFor(behind.latest)}
-            className="inline-flex min-h-11 items-center font-medium text-primary underline underline-offset-2 md:min-h-0"
-          >
-            Download {behind.latest}
-          </a>
+          <Button asChild size="sm" className="min-h-11 gap-1.5 md:min-h-8">
+            <a href={release?.download_url || downloadUrlFor(behind.latest)}>
+              <Download className="h-3.5 w-3.5" aria-hidden /> Download {behind.latest}
+            </a>
+          </Button>
         )}
         <Link
           to="/me/job-catcher#update-ready"
@@ -110,6 +111,12 @@ export function UpdateBanner() {
           <X className="h-3.5 w-3.5" aria-hidden /> Hide for a day
         </button>
       </span>
+      {/* The whole update, right here (spec 060): no hunting for the steps. */}
+      <ol className="flex w-full list-decimal flex-col gap-x-6 gap-y-0.5 pl-9 text-xs text-muted-foreground md:flex-row md:flex-wrap">
+        <li>{phone ? `On your computer, download ${behind.latest}.` : `Download ${behind.latest}.`}</li>
+        <li>Unzip it over your Job Catcher folder (replace files).</li>
+        <li>Open chrome://extensions and press Reload on Job Catcher.</li>
+      </ol>
     </div>
   );
 }
