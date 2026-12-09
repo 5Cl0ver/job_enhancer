@@ -3,13 +3,14 @@
  *   • Apply for me — builds your résumé, fills every step, you press Submit
  *   • Open the posting myself — Job Catcher helps when you press Autofill
  *   • Apply with my AI — only when an AI is connected
- * An application already going: the button opens it. A job made from an
+ * An application already going: the button opens it. A job you applied to
+ * says Applied, and Apply becomes a quiet "Apply again" (spec 060). A job made from an
  * email has no posting: the button opens the email. Only one way to apply
  * (a job you haven't saved): the button does it straight away.
  */
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { ExternalLink, Loader2, Sparkles, Zap } from "lucide-react";
+import { Check, ExternalLink, Loader2, Sparkles, Zap } from "lucide-react";
 import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
 import { ApplyWithClaudeDialog } from "@/components/apply/ApplyWithClaudeButton";
 import { ApplyButton, useOpenPosting, webUrl } from "@/components/jobs/ApplyButton";
@@ -17,6 +18,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useJobApplyRuns, useOpenApply } from "@/hooks/useApply";
 import { useOnboarding } from "@/hooks/useOnboarding";
+import { usePipelineStages } from "@/hooks/useTracker";
 import { isOpenApply } from "@/lib/apply";
 import { cn } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
@@ -109,6 +111,11 @@ export function ApplyChooser({
   const { data: runs = [] } = useJobApplyRuns(lazy ? undefined : savedJob?.id);
   // Read from the cache the banner keeps fresh: no request, no timer per card.
   const { data: openRun } = useOpenApply(false);
+  const { data: stages } = usePipelineStages();
+  const appliedStage = stages?.find((s) => s.name === "Applied");
+  // Applied already (spec 060): Apply stops being the main action.
+  const applied =
+    !!savedJob && (!!savedJob.applied_at || (!!appliedStage && savedJob.pipeline_stage_id === appliedStage.id));
   const [choosing, setChoosing] = useState(false);
   const [myAi, setMyAi] = useState(false);
   const [blocked, setBlocked] = useState(false);
@@ -137,9 +144,20 @@ export function ApplyChooser({
 
   return (
     <>
-      <Button className={cn("h-11 gap-1.5 text-base font-semibold", className)} onClick={press} disabled={forMe.pending}>
+      {applied && !going && showApplied && (
+        <span className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+          <Check className="h-4 w-4" aria-hidden />
+          Applied
+        </span>
+      )}
+      <Button
+        variant={applied && !going ? "outline" : "default"}
+        className={cn("h-11 gap-1.5 text-base font-semibold", className)}
+        onClick={press}
+        disabled={forMe.pending}
+      >
         {forMe.pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-        {going ? "Continue applying" : "Apply"}
+        {going ? "Continue applying" : applied ? "Apply again" : "Apply"}
       </Button>
       {posting.extras}
       {forMe.failed && (
