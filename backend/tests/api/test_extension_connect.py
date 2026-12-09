@@ -328,7 +328,13 @@ async def test_hello_records_the_version_and_the_update_note(
         "browser": "Chrome 142",
     }
     r = await client.post("/v1/extension/hello", json=body)
-    assert r.json() == {"latest": "0.35.0", "update_available": True, "is_owner": False}
+    assert r.json() == {
+        "latest": "0.35.0",
+        "update_available": True,
+        "is_owner": False,
+        # No minimum set: no install is kept from filling (spec 060).
+        "min_fill_version": None,
+    }
     r = await client.post("/v1/extension/hello", json=body | {"version": "0.35.0"})
     assert r.json()["update_available"] is False
 

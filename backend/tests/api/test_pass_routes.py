@@ -57,6 +57,9 @@ PASS_ROUTES = {
     ("GET", "/v1/ai/resumes"),
     ("GET", "/v1/ai/resumes/active/file"),
     ("POST", "/v1/ai/prompt"),
+    # What happened to every box on a Fill press: ids and counts, never a
+    # value (spec 060).
+    ("POST", "/v1/extension/fill-records"),
     ("POST", "/v1/ai/autofill-map"),
     ("POST", "/v1/ai/work-history"),
     ("POST", "/v1/ai/documents/manual"),

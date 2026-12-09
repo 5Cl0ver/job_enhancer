@@ -61,6 +61,13 @@ def is_older(have: str | None, latest: str | None) -> bool:
     return bool(a and b and a < b)
 
 
+def min_fill_version() -> str | None:
+    """The oldest version still allowed to fill (spec 060), or None for no
+    block. A setting that isn't a version is no block: never a lock-out by typo."""
+    v = (settings.min_fill_version or "").strip()
+    return v if version_tuple(v) else None
+
+
 async def _fetch() -> dict[str, Any] | None:
     headers = {"Accept": "application/vnd.github+json"}
     if settings.github_token:

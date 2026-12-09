@@ -8,6 +8,8 @@
   approves it in the app by its code.
 - ``ExtensionInstall``: a Job Catcher that said hello: its version and browser,
   for the "update available" note and the Getting started checklist.
+- ``ExtensionInstallVersion``: every version an install has run, with when it
+  was first seen (spec 060): the install's row keeps only the current one.
 """
 
 import uuid
@@ -99,5 +101,32 @@ class ExtensionInstall(Base):
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )
     last_seen_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+class ExtensionInstallVersion(Base):
+    __tablename__ = "extension_install_versions"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "install_id",
+            "version",
+            name="uq_extension_install_versions_install_version",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, default=uuid.uuid4
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    install_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    version: Mapped[str] = mapped_column(String(32), nullable=False)
+    first_seen_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

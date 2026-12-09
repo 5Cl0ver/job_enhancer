@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     # the unauthenticated limit. Never give it write access.
     github_token: str = ""
 
+    # OPTIONAL: the oldest Job Catcher version still allowed to fill (spec
+    # 060), such as "0.65.0". An older install refuses to fill and says
+    # "Update Job Catcher to fill". Empty = no block.
+    min_fill_version: str = ""
+
     # Morning summary (spec 046 E). All OPTIONAL: each channel is off while
     # its settings are empty, and the in-app "Today" card always works.
     # - notify_secret: signs unsubscribe and one-tap keep links (any long

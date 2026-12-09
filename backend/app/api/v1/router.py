@@ -18,6 +18,7 @@ from app.api.v1 import (
     collections,
     email,
     extension,
+    fill_records,
     jobs,
     letter_builder,
     looking_for,
@@ -95,6 +96,10 @@ api_router.include_router(
 )
 api_router.include_router(autofill.router, prefix="/autofill", tags=["Autofill"])
 api_router.include_router(extension.router, prefix="/extension", tags=["Job Catcher"])
+# Fill records (spec 060): what happened to every box on a Fill press.
+api_router.include_router(
+    fill_records.router, prefix="/extension", tags=["Job Catcher"]
+)
 api_router.include_router(onboarding.router, tags=["Onboarding"])
 api_router.include_router(usage.router, tags=["Usage"])
 api_router.include_router(apply.router, prefix="/apply", tags=["Apply with Claude"])

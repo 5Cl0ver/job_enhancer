@@ -41,6 +41,7 @@ from app.services import actions, cover_letters, master_profile, onboarding, sco
 from app.services import apply_runs as apply_svc
 from app.services import bug_reports as bug_svc
 from app.services import collections as col_svc
+from app.services import fill_records as fill_svc
 from app.services import saved_jobs as sj_svc
 from app.services import scout_runs as scout_svc
 from app.services import tracker as tracker_svc
@@ -1183,6 +1184,72 @@ def _bug_out(d: dict[str, Any]) -> dict[str, Any]:
         ],
         "note": DATA_NOTE,
     }
+
+
+@mcp.tool
+async def fill_history(
+    since: str | None = None, system: str | None = None, version: str | None = None
+) -> dict:
+    """How Job Catcher's fills really went on the user's own applications
+    (read-only): the last 30 days by default. Totals, then per applicant
+    system and per Job Catcher version: how many boxes it had an answer for,
+    how many held that answer once the page settled (verified), how many did
+    not stick, how many the site flagged invalid, how many were left for the
+    user and how many the user changed afterwards. verified_rate is verified
+    over answer_known (null while nothing was written). since: an ISO date or
+    time. system: workday, greenhouse, generic and so on. version: one Job
+    Catcher version such as 0.65.0. Records hold ids and counts only: never
+    what was typed, a question or a label."""
+    when = None
+    if since:
+        try:
+            when = datetime.fromisoformat(since.strip().replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise ValueError("since must be an ISO date, such as 2026-12-01.") from exc
+    async with _session_user() as (db, user):
+        out = await fill_svc.history(
+            db,
+            user.id,
+            since=when,
+            system=(system or "").strip().lower() or None,
+            version=(version or "").strip() or None,
+            limit=20,
+        )
+        return {
+            "since": _iso(out["since"]),
+            "summary": out["summary"],
+            "recent": [
+                {
+                    "at": _iso(r.created_at),
+                    "version": r.version,
+                    "system": r.system,
+                    "host": r.host,
+                    "step_index": r.step_index,
+                    "step_kind": r.step_kind,
+                    "trigger": r.trigger,
+                    "answer_known": r.answer_known,
+                    "verified": r.verified,
+                    "did_not_stick": r.did_not_stick,
+                    "invalid": r.invalid,
+                    "left_for_user": r.left_for_user,
+                    "left_unsure": r.left_unsure,
+                    "changed_by_user": r.changed_by_user,
+                    # What went wrong, by meaning id: never a value.
+                    "not_verified": [
+                        {
+                            "meaning": b.meaning,
+                            "widget": b.widget,
+                            "source": b.source,
+                            "outcome": b.outcome,
+                            "reason_code": b.reason_code,
+                        }
+                        for b in r.boxes
+                        if b.outcome != "verified"
+                    ][:40],
+                }
+                for r in out["records"]
+            ],
+        }
 
 
 @mcp.tool

@@ -42,12 +42,14 @@ class LatestOut(BaseModel):
     published_at: str | None
     sha256: str | None
     download_url: str
+    # The oldest version still allowed to fill (spec 060); None = no block.
+    min_fill_version: str | None = None
 
 
 @router.get("/latest", response_model=LatestOut)
 async def latest() -> dict:
     """The newest Job Catcher release (public, cached)."""
-    return await releases.latest()
+    return await releases.latest() | {"min_fill_version": releases.min_fill_version()}
 
 
 class HelloIn(BaseModel):
@@ -62,6 +64,8 @@ class HelloOut(BaseModel):
     # The app's owner: their Job Catcher shows "Report a problem here" (spec
     # 032). The server checks again on every report.
     is_owner: bool = False
+    # The oldest version still allowed to fill (spec 060); None = no block.
+    min_fill_version: str | None = None
 
 
 @router.post("/hello", response_model=HelloOut)
@@ -80,6 +84,7 @@ async def hello(
         latest=info["version"],
         update_available=releases.is_older(data.version, info["version"]),
         is_owner=user.role == "admin",
+        min_fill_version=releases.min_fill_version(),
     )
 
 

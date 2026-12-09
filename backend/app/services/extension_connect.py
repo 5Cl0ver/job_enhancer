@@ -22,11 +22,13 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.extension import (
     ExtensionConnectRequest,
     ExtensionInstall,
+    ExtensionInstallVersion,
     ExtensionToken,
 )
 from app.models.user import User
@@ -359,6 +361,29 @@ async def hello(
         row.version = version
         row.browser = browser or row.browser
         row.last_seen_at = now
+    # Every version this install has run, once each (spec 060): the row
+    # above keeps only the current one.
+    seen = await db.scalar(
+        select(ExtensionInstallVersion.id).where(
+            ExtensionInstallVersion.user_id == user_id,
+            ExtensionInstallVersion.install_id == install_id,
+            ExtensionInstallVersion.version == version,
+        )
+    )
+    if seen is None:
+        try:
+            # Two hellos at once: the second finds the row already there.
+            async with db.begin_nested():
+                db.add(
+                    ExtensionInstallVersion(
+                        user_id=user_id,
+                        install_id=install_id,
+                        version=version,
+                        first_seen_at=now,
+                    )
+                )
+        except IntegrityError:
+            pass
     if token and token.startswith(TOKEN_PREFIX):
         await db.execute(
             update(ExtensionToken)
