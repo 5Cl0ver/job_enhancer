@@ -122,16 +122,25 @@ async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
     return sum(1 for status, _ in chosen.values() if status == "new")
 
 
-async def _copied(db: AsyncSession, user_id: uuid.UUID, keys: set[str]) -> set[str]:
+async def _copied(
+    db: AsyncSession, user_id: uuid.UUID, keys: set[str]
+) -> dict[str, tuple[int | None, int | None, str | None]]:
+    """The postings that have a page copy, each with the pay its newest copy
+    lists (min, max, period): the pay a kept job gets (spec 060)."""
     if not keys:
-        return set()
-    return set(
-        await db.scalars(
-            select(ScoutCapture.url_key)
-            .where(ScoutCapture.user_id == user_id, ScoutCapture.url_key.in_(keys))
-            .distinct()
+        return {}
+    rows = await db.execute(
+        select(
+            ScoutCapture.url_key,
+            ScoutCapture.salary_min,
+            ScoutCapture.salary_max,
+            ScoutCapture.salary_period,
         )
+        .where(ScoutCapture.user_id == user_id, ScoutCapture.url_key.in_(keys))
+        .order_by(ScoutCapture.captured_at)
     )
+    # Oldest first, so the newest copy's pay is the one kept.
+    return {key: (low, high, period) for key, low, high, period in rows}
 
 
 async def last_run_id(db: AsyncSession, user_id: uuid.UUID) -> uuid.UUID | None:
@@ -267,8 +276,9 @@ def _page(items: list[dict], limit: int, offset: int, status: str, sort: str) ->
     return {"items": page, "counts": counts, "next": offset + limit if more else None}
 
 
-def _item(f: ScoutFinding, c: dict, listing_id, copied: set[str]) -> dict:
+def _item(f: ScoutFinding, c: dict, listing_id, copied: dict[str, tuple]) -> dict:
     min_fit = int(c.get("min_fit", 6))
+    low, high, period = copied.get(f.url_key) or (None, None, None)
     return {
         "id": f.id,
         "run_id": f.run_id,
@@ -282,6 +292,9 @@ def _item(f: ScoutFinding, c: dict, listing_id, copied: set[str]) -> dict:
         "level": f.level,
         "years_asked": f.years_asked,
         "posted": f.posted,
+        "salary_min": low,
+        "salary_max": high,
+        "salary_period": period if (low or high) else None,
         "url": f.url,
         "fit": f.fit_score,
         "claude_fit": f.claude_fit,
