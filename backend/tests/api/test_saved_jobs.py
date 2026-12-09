@@ -119,6 +119,52 @@ async def test_manual_resave_updates_edited_description(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_manual_save_goes_into_the_chosen_folder_and_a_resave_never_moves_it(
+    client: AsyncClient,
+):
+    """Job Catcher's "Save to: <folder>" (spec 060): a new job lands in the
+    folder sent with it; saving the same job again (the same posting, or the
+    same title and company from another address) keeps it where it is,
+    whatever folder that save names. A folder that isn't the user's is a 404."""
+    first = (await client.post("/v1/collections/", json={"name": "Apply next"})).json()
+    other = (await client.post("/v1/collections/", json={"name": "Maybe"})).json()
+    base = {
+        "url": "https://example.com/folders/1",
+        "title": "Dock Coordinator",
+        "company": "Tidewell Freight",
+        "location": "Harborview, OR",
+    }
+    saved = await client.post(
+        "/v1/saved-jobs/manual", json={**base, "collection_id": first["id"]}
+    )
+    assert saved.status_code == 201
+    assert saved.json()["collection_id"] == first["id"]
+
+    again = await client.post(
+        "/v1/saved-jobs/manual", json={**base, "collection_id": other["id"]}
+    )
+    assert again.json()["id"] == saved.json()["id"]
+    assert again.json()["collection_id"] == first["id"]
+    elsewhere = await client.post(
+        "/v1/saved-jobs/manual",
+        json={**base, "url": "https://example.com/folders/1-copy"},
+    )
+    assert elsewhere.json()["id"] == saved.json()["id"]
+    assert elsewhere.json()["collection_id"] == first["id"]
+
+    gone = await client.post(
+        "/v1/saved-jobs/manual",
+        json={
+            **base,
+            "url": "https://example.com/folders/2",
+            "title": "Yard Planner",
+            "collection_id": str(uuid.uuid4()),
+        },
+    )
+    assert gone.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_manual_add_stores_rich_fields(client: AsyncClient):
     """Description / salary / job_type captured by the extension are persisted."""
     r = await client.post(

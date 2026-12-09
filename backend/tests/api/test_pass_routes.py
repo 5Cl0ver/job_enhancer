@@ -31,6 +31,8 @@ PASS_ROUTES = {
     ("GET", "/v1/saved-jobs/"),
     ("GET", "/v1/saved-jobs/summary"),
     ("POST", "/v1/saved-jobs/manual"),
+    # The folders the save card's "Save to" lists (spec 060): read only.
+    ("GET", "/v1/collections/"),
     ("POST", "/v1/saved-jobs/check"),
     ("POST", "/v1/saved-jobs/backfill"),
     ("POST", "/v1/saved-jobs/mark-applied"),
@@ -193,6 +195,12 @@ async def test_a_pass_works_on_job_catcher_routes(
     assert (
         await anon_client.get("/v1/saved-jobs/summary", headers=auth)
     ).status_code == 200
+    # The folders are read with a pass ("Save to", spec 060), never changed.
+    assert (await anon_client.get("/v1/collections/", headers=auth)).status_code == 200
+    made = await anon_client.post(
+        "/v1/collections/", json={"name": "Apply next"}, headers=auth
+    )
+    assert made.status_code == 401
     r = await anon_client.patch(
         "/v1/users/me/claude-project",
         json={"claude_project_url": "https://claude.ai/project/abc"},

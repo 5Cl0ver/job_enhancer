@@ -168,6 +168,30 @@ test("Use all fills only the cards with a sure suggestion, after one look", asyn
   await Promise.all([page.close(), panel.close()]);
 });
 
+test("too old to fill: a card's tap is refused like any other write, and says Update", async () => {
+  const { page, panel } = await open();
+  await fill(page, panel);
+  const card = await cardFor(panel, TRUCK);
+  // The app raises its minimum while the cards are on show.
+  await ext.worker.evaluate(() => chrome.storage.local.set({ je_min_fill: "99.0.0" }));
+  try {
+    await card.getByRole("button", { name: /Yes/ }).click();
+    await expect(panel.getByTestId("quick-error")).toContainText("Update Job Catcher to fill");
+    await expect(page.locator("#car")).toHaveValue("");
+    const tabId = await ext.tabIdOf(page);
+    for (const msg of [
+      { type: "fillAction", tabId, frameId: 0, action: "fix", id: "any", value: "Yes", own: true, via: "ai" },
+      { type: "addToProfile", tabId, frameId: 0, id: "any", key: "willing_to_relocate", value: "Yes" },
+    ]) {
+      expect(await ext.bg(msg)).toMatchObject({ ok: false, reason: "update" });
+    }
+    await empty(page);
+  } finally {
+    await ext.worker.evaluate(() => chrome.storage.local.remove("je_min_fill"));
+  }
+  await Promise.all([page.close(), panel.close()]);
+});
+
 test("keys: a number picks that choice, → skips", async () => {
   const { page, panel } = await open();
   await fill(page, panel);

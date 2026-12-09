@@ -65,6 +65,8 @@ export async function startFakeApi() {
     // The saved-jobs list the panel shows (GET /v1/saved-jobs/summary).
     jobs: [],
     jobsVersion: 1,
+    // The user's folders (GET /v1/collections/): [{id, name}]. A save names one with collection_id.
+    collections: [],
     claudeProjectUrl: "",
     documents: [], // what the panel saved or generated
     syncs: [], // Indeed applications the panel synced
@@ -255,7 +257,10 @@ export async function startFakeApi() {
         needs_details: false,
       },
     }),
+    "GET /v1/collections/": () => ({ body: state.collections.map((c, i) => ({ sort_order: i, is_default: false, ...c })) }),
     "POST /v1/saved-jobs/manual": (b) => {
+      // Only into one of the user's own folders, as the app answers.
+      if (b?.collection_id && !state.collections.some((c) => c.id === b.collection_id)) return { status: 404, body: { detail: "Collection not found" } };
       state.saved.push({ title: b?.title, company: b?.company, url: b?.url });
       const n = state.jobs.length + 1;
       state.jobs.unshift({
@@ -266,6 +271,7 @@ export async function startFakeApi() {
         location: b?.location,
         url: b?.url,
         applied_at: null,
+        collection_id: b?.collection_id ?? null,
       });
       state.jobsVersion++;
       // The saved listing as the app keeps it: here, the page's own workplace

@@ -1348,7 +1348,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
               setAddError("");
               const r = await send({ type: "addToProfile", tabId: tab.id, frameId: need.frameId, id: need.id, key: need.key, value: v });
               if (!r?.ok) {
-                setAddError(r?.error || "Couldn't save it. Try again.");
+                setAddError(r?.reason === "update" ? UPDATE_TO_FILL : r?.error || "Couldn't save it. Try again.");
                 return true; // the message below says what to do
               }
               setAdding(false);

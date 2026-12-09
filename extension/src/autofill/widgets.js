@@ -8,7 +8,7 @@
 // browser lab covers the rest (e2e/autofill-*.spec.js).
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
-import { PROMPT_BOX, comboBox, textOf } from "./scan.js";
+import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
 import { secretField } from "./classify/secrets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1047,28 +1047,35 @@ export function visibleOptions(field, before = null) {
   const { scopes, owned } = optionScopes(field);
   const seen = new Set();
   const out = [];
+  const take = (o, own) => {
+    // A search prompt's chosen items (Workday's chips are role="option"
+    // too, spec 055) are no list's options: never "a list still open".
+    if (o.closest('[data-automation-id="selectedItemList"]')) return;
+    // Ant Design's screen-reader copies of its options are never the ones
+    // clicked; a list on its way out (its closing animation) is closed.
+    const rc = o.closest(RC_OPTION);
+    const popup = o.closest(RC_POPUP);
+    if (popup && (!rc || CLOSING.test(popup.className || ""))) return;
+    // One option drawn as li > promptOption > promptLeafNode counts once.
+    const top = rc || o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
+    if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || /-item-option-disabled\b/.test(top.className || "")) return;
+    if (before?.has(top) && !own) return;
+    if (!shown(top)) return; // a closed menu's options
+    seen.add(top);
+    // Click the innermost part that listens: Workday's leaf node, else its option body.
+    const leaf = top.matches('[data-automation-id="promptLeafNode"]') ? top : top.querySelector('[data-automation-id="promptLeafNode"]');
+    const body = leaf || top.querySelector('[data-automation-id="promptOption"]') || top;
+    const label = (top.getAttribute("data-automation-label") || textOf(body)).trim();
+    if (label && !isPlaceholderOption(label)) out.push({ el: top, label, click: body });
+  };
   for (const scope of scopes) {
-    for (const o of scope.querySelectorAll(OPTION)) {
-      // A search prompt's chosen items (Workday's chips are role="option"
-      // too, spec 055) are no list's options: never "a list still open".
-      if (o.closest('[data-automation-id="selectedItemList"]')) continue;
-      // Ant Design's screen-reader copies of its options are never the ones
-      // clicked; a list on its way out (its closing animation) is closed.
-      const rc = o.closest(RC_OPTION);
-      const popup = o.closest(RC_POPUP);
-      if (popup && (!rc || CLOSING.test(popup.className || ""))) continue;
-      // One option drawn as li > promptOption > promptLeafNode counts once.
-      const top = rc || o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
-      if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || /-item-option-disabled\b/.test(top.className || "")) continue;
-      if (before?.has(top) && !owned) continue;
-      if (!shown(top)) continue; // a closed menu's options
-      seen.add(top);
-      // Click the innermost part that listens: Workday's leaf node, else its option body.
-      const leaf = top.matches('[data-automation-id="promptLeafNode"]') ? top : top.querySelector('[data-automation-id="promptLeafNode"]');
-      const body = leaf || top.querySelector('[data-automation-id="promptOption"]') || top;
-      const label = (top.getAttribute("data-automation-label") || textOf(body)).trim();
-      if (label && !isPlaceholderOption(label)) out.push({ el: top, label, click: body });
-    }
+    for (const o of scope.querySelectorAll(OPTION)) take(o, owned);
+  }
+  // A list drawn inside a shadow root (spec 060 D) may move its pane into
+  // another component while open: its options are then wherever on the page
+  // options show that didn't before, inside shadow roots too.
+  if (!out.length && !owned && isListTrigger(field.el)) {
+    for (const o of allElements(field.el.ownerDocument)) if (o.matches(OPTION)) take(o, false);
   }
   return out;
 }
@@ -1186,6 +1193,11 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   openCombo(field);
   ours.set(el, before);
   let opts = await waitForOptions(field, typed ? 600 : wait, before);
+  // A list drawn inside a shadow root that a click didn't open (spec 060 D): the key a person would press.
+  if (!opts.length && isListTrigger(el) && el.getAttribute("aria-expanded") !== "true") {
+    key(el, "ArrowDown");
+    opts = await waitForOptions(field, 800, before);
+  }
   // A box you search in shows only a few of its options at first: only an
   // exact match counts there ("+1" is never the first "+1" in view, spec 041).
   const search = typed && !field.pick && !el.readOnly;
@@ -1726,6 +1738,16 @@ const NO_CHOICE = /^[\s—–-]*(not specified|make a selection|select( one| an 
 // real option like "Not Specified" a person may have chosen.
 const DRAWN_NO_CHOICE = /^[\s—–-]*(make a selection|select( one| an option)?|choose( one| an option)?|please (select|choose)( one)?)?[\s—–.-]*$/i;
 
+// A drawn list's "nothing chosen yet" words, in a part of their own.
+const PLACEHOLDER_PART = '[part~="placeholder"], [id*="placeholder" i], [class*="placeholder" i]';
+
+/** What a shadow-root list shows as chosen (spec 060 D): its box's words, never its placeholder's. */
+function chosenText(el) {
+  const copy = el.cloneNode(true);
+  for (const p of copy.querySelectorAll(PLACEHOLDER_PART)) p.remove();
+  return textOf(copy);
+}
+
 /** What the page shows in a field right now ("" when empty). */
 export function readField(field) {
   const el = field.el;
@@ -1760,7 +1782,7 @@ export function readField(field) {
       return el.files?.[0]?.name || "";
     case "combobox": {
       if (el.tagName !== "INPUT") {
-        const t = textOf(el);
+        const t = isListTrigger(el) ? chosenText(el) : textOf(el);
         return isPlaceholderOption(t) || DRAWN_NO_CHOICE.test(t) ? "" : t;
       }
       // react-select & co keep the choice in a "single value" element next to

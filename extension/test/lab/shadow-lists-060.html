@@ -1,0 +1,141 @@
+<!doctype html>
+<!-- Lab page (invented company): dropdowns drawn by web components inside
+     OPEN shadow roots, the way some applicant systems build theirs (spec 060).
+     The box a person presses is a div with role="button" and aria-expanded
+     inside the component's shadow root; its choices are custom elements with
+     role="option" in a pane that is hidden until the box is pressed.
+       - "State / Territory": the list sits inside a second, outer component
+         that carries the question (label-text + aria-labelledby).
+       - "Country": named by a <label for> the component's own id; its pane is
+         moved into another component's shadow root while open (a "portal").
+       - "Preferred shift": named only by the component's aria-label.
+     ?missing=1  the State list has no Oregon.
+     ?stuck=1    the State list never opens. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply: Dock Coordinator at Tidewell Freight</title>
+    <style>
+      body { font-family: sans-serif; max-width: 520px; margin: 24px auto; }
+      .row { margin: 12px 0; }
+      label { display: block; margin-bottom: 4px; }
+    </style>
+  </head>
+  <body>
+    <h1>Dock Coordinator</h1>
+    <form onsubmit="return false">
+      <div class="row"><label for="first">First name</label><input id="first" autocomplete="given-name" /></div>
+      <div class="row"><label for="last">Last name</label><input id="last" autocomplete="family-name" /></div>
+      <div class="row"><label for="email">Email</label><input id="email" type="email" autocomplete="email" /></div>
+      <div class="row"><label for="city">City</label><input id="city" /></div>
+      <div class="row">
+        <div><label id="state-label">State / Territory<span class="req">*</span></label></div>
+        <div><lab-list-field id="addr_state" label-text="State / Territory" aria-labelledby="state-label" required="true"></lab-list-field></div>
+      </div>
+      <div class="row">
+        <label for="addr_country">Country</label>
+        <lab-select id="addr_country" portal placeholder="Choose an option"></lab-select>
+      </div>
+      <div class="row">
+        <lab-select id="shift" aria-label="Preferred shift" placeholder="Select a shift"></lab-select>
+      </div>
+    </form>
+    <lab-portal></lab-portal>
+    <script>
+      const params = new URLSearchParams(location.search);
+      const STATES = [["CA", "CA - California"], ["ID", "ID - Idaho"], ["OR", "OR - Oregon"], ["WA", "WA - Washington"], ["WV", "WV - West Virginia"]]
+        .filter(([code]) => !(params.has("missing") && code === "OR"));
+      const LISTS = {
+        addr_state: STATES,
+        addr_country: [["CA", "Canada"], ["MX", "Mexico"], ["US", "United States"]],
+        shift: [["d", "Day"], ["s", "Swing"], ["n", "Night"]],
+      };
+
+      customElements.define("lab-option", class extends HTMLElement {
+        constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = '<div id="content"><slot></slot></div>'; }
+      });
+      customElements.define("lab-pane", class extends HTMLElement {
+        constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML =
+          '<style>:host{display:block;border:1px solid #888;max-height:160px;overflow:auto}:host(.pane-hidden){display:none}</style><div class="supporting"><slot name="supporting-content"></slot></div><slot></slot>'; }
+      });
+      customElements.define("lab-portal", class extends HTMLElement {
+        constructor() { super(); this.attachShadow({ mode: "open" }).innerHTML = "<div id=\"layer\"></div>"; }
+      });
+
+      customElements.define("lab-select", class extends HTMLElement {
+        connectedCallback() {
+          if (this.shadowRoot) return;
+          const root = this.attachShadow({ mode: "open" });
+          const items = LISTS[this.getAttribute("list") || this.id] || [];
+          root.innerHTML = `
+            <style>.trigger{border:1px solid #555;padding:6px;min-height:20px;cursor:pointer}</style>
+            <div part="label-container"><label id="label"><slot name="custom-label"></slot></label></div>
+            <div class="combo">
+              <div class="trigger" role="button" part="frame" tabindex="0" aria-expanded="false" aria-disabled="false" aria-labelledby="label selected-label select-placeholder">
+                <span id="select-placeholder" class="selected-label-placeholder" part="placeholder">${this.getAttribute("placeholder") || "Select..."}</span>
+              </div>
+              <lab-pane class="pane-hidden">
+                <div slot="supporting-content"><input id="select-filter-input" type="text" role="combobox" aria-controls="listbox" aria-expanded="true" aria-label="Enter text to filter your options" placeholder="Filter..." autocomplete="off" /></div>
+                <div class="list"><div role="listbox" id="listbox" tabindex="-1">
+                  <lab-option role="option" aria-selected="false" aria-label="" value=""></lab-option>
+                  ${items.map(([v, t]) => `<lab-option role="option" aria-selected="false" aria-label="${t}" value="${v}">${t}</lab-option>`).join("")}
+                </div></div>
+              </lab-pane>
+            </div>`;
+          this.value = "";
+          const trigger = root.querySelector(".trigger");
+          const pane = root.querySelector("lab-pane");
+          const combo = root.querySelector(".combo");
+          const stuck = params.has("stuck") && (this.getAttribute("list") || this.id) === "addr_state";
+          const open = () => {
+            if (stuck) return;
+            if (this.hasAttribute("portal")) document.querySelector("lab-portal").shadowRoot.getElementById("layer").append(pane);
+            pane.classList.remove("pane-hidden");
+            trigger.setAttribute("aria-expanded", "true");
+          };
+          const close = () => {
+            pane.classList.add("pane-hidden");
+            if (pane.parentNode !== combo) combo.append(pane);
+            trigger.setAttribute("aria-expanded", "false");
+          };
+          trigger.addEventListener("click", () => (trigger.getAttribute("aria-expanded") === "true" ? close() : open()));
+          trigger.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+          pane.addEventListener("click", (e) => {
+            const opt = e.target.closest?.("lab-option");
+            if (!opt) return;
+            for (const o of pane.querySelectorAll("lab-option")) o.setAttribute("aria-selected", String(o === opt));
+            this.value = opt.getAttribute("value");
+            trigger.querySelector("#select-placeholder")?.remove();
+            trigger.querySelector("#selected-label")?.remove();
+            const shown = document.createElement("span");
+            shown.id = "selected-label";
+            shown.textContent = opt.textContent;
+            trigger.prepend(shown);
+            close();
+            this.dispatchEvent(new CustomEvent("change", { bubbles: true, composed: true }));
+          });
+          // A press anywhere else closes it.
+          document.addEventListener("click", (e) => { if (!e.composedPath().includes(trigger) && !e.composedPath().includes(pane)) close(); });
+        }
+      });
+
+      customElements.define("lab-list-field", class extends HTMLElement {
+        connectedCallback() {
+          if (this.shadowRoot) return;
+          this.attachShadow({ mode: "open" }).innerHTML = `<lab-select list="${this.id}" aria-describedby="description" placeholder="Select state"></lab-select>`;
+        }
+        get value() { return this.shadowRoot.querySelector("lab-select").value; }
+      });
+
+      window.__formData = () => ({
+        first: document.getElementById("first").value,
+        state: document.getElementById("addr_state").value,
+        country: document.getElementById("addr_country").value,
+        shift: document.getElementById("shift").value,
+      });
+      // How many lists are open right now (never 2).
+      window.__open = () => [document.getElementById("addr_state").shadowRoot.querySelector("lab-select"), document.getElementById("addr_country"), document.getElementById("shift")]
+        .filter((s) => s.shadowRoot.querySelector(".trigger").getAttribute("aria-expanded") === "true").length;
+    </script>
+  </body>
+</html>
