@@ -354,13 +354,13 @@
  },
  "learning": {
   "rewordings": 20,
-  "filled_right": 16,
+  "filled_right": 17,
   "offered": 2,
-  "left": 1,
+  "left": 0,
   "look_alikes": 123,
   "look_alikes_left": 123,
   "missing": 0,
   "wrong": 0,
-  "pct_filled": 80
+  "pct_filled": 85
  }
 }

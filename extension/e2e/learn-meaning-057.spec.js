@@ -70,8 +70,8 @@ test("answered by hand on site A: site B's other wording of it is filled; anothe
   expect(api.state.answers.map((x) => `${x.question_key}=${x.answer}`).sort()).toEqual(["@m:lift_weight#50lb=Yes", "@m:physical_requirements=Yes", "@m:willing_travel#25%=Yes"]);
   expect(api.state.taught.map((t) => t.profile_key)).toEqual(["phone"]);
   await expect(b.locator('#lift input[value="Yes"]')).toBeChecked();
-  // Its choices say more than a bare Yes ("Yes, I can travel"): left for the user, saying why (spec 060).
-  await expect(b.locator("#travel")).toHaveValue("");
+  // (Its Yes only restates the question, spec 060: "Yes, I can travel".)
+  await expect(b.locator("#travel")).toHaveValue("Yes, I can travel");
   await expect(b.locator('#ada input[value="Yes"]')).toBeChecked();
   // 75 pounds is another question: never 50's answer.
   await expect(b.locator('#lift75 input[value="Yes"]')).not.toBeChecked();

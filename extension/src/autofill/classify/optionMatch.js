@@ -24,8 +24,11 @@
 //     T2 "prefer not to say": both the answer and the choice decline, whole
 //        label, and the page has exactly one such choice.
 //     T3 a bare Yes / No: the choice that is "Yes" / "No", bare or followed
-//        only by words that restate it ("No, I do not"); any other word
-//        after it ("Yes, with sponsorship", "No longer…") is another answer.
+//        only by words that restate it ("No, I do not") or the question's
+//        own words ("No, I will not require sponsorship"); any other word
+//        after it ("Yes, with sponsorship", "No longer…", "…in the future")
+//        is another answer, and the list's other Yes / No must read as
+//        plainly.
 //   No starts-with, no shared-words, no "close enough".
 import { isPlaceholderOption } from "./answers.js";
 
@@ -95,11 +98,35 @@ export function isDecline(text, { sensitive = false } = {}) {
 // Words that only restate a Yes or a No ("No, I do not", "Yes, I am").
 const RESTATES = new Set(["i", "am", "do", "does", "did", "have", "has", "will", "would", "can", "not", "nt", "dont", "doesnt", "didnt", "wont", "cant", "havent", "a", "the", "it", "so"]);
 
-/** "yes" / "no" for a label that is a bare Yes or No (or one only restated), else null. */
-export function bareYesNo(text) {
+// Words that never follow a plain Yes or No, whatever the question says.
+const NEVER_PLAIN = new Set(["but", "however", "except", "unless", "only"]);
+const NEGATIONS = new Set(["not", "nt", "no", "never", "without", "cannot", "dont", "doesnt", "didnt", "wont", "cant", "havent", "hasnt", "isnt", "arent", "wouldnt"]);
+// Word endings apart: "requires" is "require", "authorized" is "authorize".
+const stem = (w) => (w.length > 4 ? w.replace(/(ing|ed|es|s)$/, "") : w).replace(/e$/, "");
+
+/**
+ * "yes" / "no" for a label that is a plain Yes or No, else null: bare, or
+ * followed only by words that restate it ("No, I do not") — or, with the
+ * `question` it answers, by the question's own words ("No, I will not
+ * require sponsorship" under "Will you … require sponsorship?"). Any word
+ * the question doesn't say ("in the future", "with sponsorship", "Saturdays")
+ * makes it another answer; so does a "but", "only", "unless"; a "not" under
+ * a Yes; and a No that restates the question without a "not".
+ */
+export function bareYesNo(text, question = "") {
   const [first, ...tail] = words(text).split(" ");
   if (first !== "yes" && first !== "no") return null;
-  return tail.every((t) => RESTATES.has(t)) ? first : null;
+  if (tail.some((t) => NEVER_PLAIN.has(t))) return null;
+  const negations = tail.filter((t) => NEGATIONS.has(t)).length;
+  const said = tail.filter((t) => !RESTATES.has(t) && !NEGATIONS.has(t));
+  if (said.length) {
+    const asked = new Set(words(question).split(" ").filter(Boolean).map(stem));
+    if (!said.every((t) => asked.has(stem(t)))) return null;
+    // "No, I require sponsorship", "No preference": no "not", so not a plain No.
+    if (first === "no" && negations !== 1) return null;
+  }
+  if (first === "yes" && negations) return null;
+  return first;
 }
 
 // ---- Self-identification lists: every choice read, whole label -------------------
@@ -256,10 +283,16 @@ export function mapKeptAnswer(kept, page) {
   // T2) Declining, both ways, and the page's only such choice.
   const declining = usable.filter((i) => isDecline(labels[i]));
   if (isDecline(answer)) return hit(one(declining), "decline");
-  // T3) A bare Yes / No.
+  // T3) A bare Yes / No: the one choice that is it, bare or only restating
+  // the question — where the list's other Yes / No reads as plainly too.
   const want = bareYesNo(answer);
   if (!want) return null;
-  return hit(one(usable.filter((i) => !declining.includes(i) && bareYesNo(labels[i]) === want)), "yes_no");
+  const said = usable.filter((i) => !declining.includes(i) && /^(yes|no)\b/.test(words(labels[i])));
+  const read = said.map((i) => bareYesNo(labels[i], page?.question || ""));
+  if (read.some((r) => !r)) return null;
+  const other = want === "yes" ? "no" : "yes";
+  if (read.filter((r) => r === other).length !== 1) return null;
+  return hit(one(said.filter((_, k) => read[k] === want)), "yes_no");
 }
 
 /** For a list whose choices show only when opened: (choices) → index or -1. */
