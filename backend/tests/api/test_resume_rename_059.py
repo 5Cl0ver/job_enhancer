@@ -67,3 +67,23 @@ async def test_only_your_own(client, db_session):
         f"/v1/ai/resumes/{uuid.uuid4()}/name", json={"filename": "x"}
     )
     assert missing.status_code == 404
+
+
+async def test_job_catcher_fetches_a_renamed_resume_again(
+    client, db_session, test_user
+):
+    from app.services import autofill_bundle
+
+    r = await _resume(db_session, test_user)
+    uid, email = test_user.id, test_user.email
+    before = await autofill_bundle.bundle_version(db_session, uid, email)
+    stamp = (await autofill_bundle.build_bundle(db_session, uid, email))["resume"][
+        "updated_at"
+    ]
+    await client.put(f"/v1/ai/resumes/{r.id}/name", json={"filename": "Avery Quill CV"})
+    db_session.expire_all()
+    after = await autofill_bundle.bundle_version(db_session, uid, email)
+    bundle = await autofill_bundle.build_bundle(db_session, uid, email)
+    assert after != before
+    assert bundle["resume"]["updated_at"] != stamp
+    assert bundle["resume"]["filename"] == "Avery Quill CV.pdf"
