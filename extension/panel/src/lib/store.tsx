@@ -54,8 +54,14 @@ export interface FillNeed {
   key?: string;
   /** Why it was left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
   note?: string;
-  /** A self-identification box: answered on the page, never from the panel (spec 060). */
+  /** A self-identification box: answered on the page, never from the panel's list (spec 060). */
   only_you?: boolean;
+  /** Quick cards (spec 060 B). A personal question: never sent for an AI suggestion. Not said (an older page reader): never sent either. */
+  personal?: boolean;
+  /** A personal question with choices: the user's own tap on its card answers it and is kept as theirs. */
+  own_ok?: boolean;
+  /** The user's own earlier answer, shown on the card: to this question ("kept": no choice here matched it) or to a similar one ("near"). */
+  hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {

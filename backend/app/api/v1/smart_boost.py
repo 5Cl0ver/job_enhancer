@@ -29,7 +29,7 @@ class SmartBoostIn(BaseModel):
 class SmartBoostOut(BaseModel):
     on: bool
     consented_at: datetime | None
-    # Each helper's calls left today: titles, look, answer, reword.
+    # Each helper's calls left today: titles, look, answer, reword, suggest.
     caps_left: dict[str, int]
     # False when the server has no AI key: the switch is shown greyed.
     available: bool

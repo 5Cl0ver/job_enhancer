@@ -40,6 +40,18 @@ test.beforeEach(async () => {
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill", "je_latest", "je_min_fill", "je_hello_at", "je_version_at", "je_fill_records"]));
 });
 
+// A closed tab's fill record is sent a moment after the tab is gone. Let it
+// land before the next test empties the fake server, so one test's late
+// record is never counted as the next one's. (A record the test left waiting
+// on purpose — the server refusing — is cleared by beforeEach: not waited for.)
+test.afterEach(async () => {
+  const waiting = () => ext.worker.evaluate(async () => ((await chrome.storage.local.get("je_fill_records")).je_fill_records || []).length);
+  await expect
+    .poll(waiting, { timeout: 5_000 })
+    .toBe(0)
+    .catch(() => {});
+});
+
 async function panelFor(page) {
   const p = await ext.context.newPage();
   await p.setViewportSize({ width: 380, height: 900 });

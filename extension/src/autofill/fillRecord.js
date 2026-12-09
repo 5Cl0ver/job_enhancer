@@ -58,6 +58,13 @@ export function sourceOf(source, kind = "") {
   return SOURCES.includes(source) ? source : "none";
 }
 
+/**
+ * Where an answer given in the panel came from (spec 060 B): a quick card's
+ * AI suggestion ("ai"), the user's own earlier answer shown as its hint
+ * ("learned"), else nothing of Job Catcher's ("none": the user's own).
+ */
+export const panelSource = (via) => (via === "ai" ? "ai" : via === "hint" ? "learned" : "none");
+
 // Why a box was left, as an outcome: never Job Catcher's to answer; tried and
 // not taken; something there to check; else nothing to put in it.
 const RISKY = new Set(["secret", "sensitive", "pay_range", "consent", "other_person"]);

@@ -14,6 +14,8 @@ import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { createFillPresence } from "./background/fillPresence.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
+import { createSuggester } from "./background/suggest.js";
+import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
 import { BOT_ALARM, createBotRunner } from "./bot/runner.js";
@@ -680,6 +682,30 @@ const heldKey = (tabId) => `je_held:${tabId}`;
 const fillStepKey = (tabId) => `je_fill_step:${tabId}`;
 /** tab → the saved job its last fill was for: {saved_job_id, job_confidence}. */
 const fillJobs = new Map();
+// Quick-card suggestions (spec 060 B): only while the user's Smart boost is
+// on, only questions that aren't personal, once a step; any failure is
+// silence. Only the wording of questions is sent; the app answers with which
+// earlier question of the user's asks the same, and the hint is built here
+// from their own copy of their answers (classify/suggestHint.js).
+const suggester = createSuggester({
+  isOn: async () => (await chrome.storage.local.get("je_autofill")).je_autofill?.smart_boost === true,
+  post: async (body) => {
+    const token = await getValidToken();
+    if (!token) return null;
+    const res = await fetch(`${cfg.API_BASE}/v1/answers/suggest`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    return res.ok ? await res.json().catch(() => null) : null;
+  },
+});
+chrome.tabs.onRemoved.addListener((tabId) => suggester.forget(tabId));
+chrome.storage.onChanged.addListener((changes, area) => {
+  // Signed out, or another account: nothing asked before is kept.
+  if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) suggester.forget(null);
+});
+
 const fillRecords = createFillRecords({
   store: {
     get: async () => (await chrome.storage.local.get(FILL_RECORDS_KEY))[FILL_RECORDS_KEY] || [],
@@ -2602,6 +2628,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const key = String(msg.key || "");
         const raw = String(msg.value ?? "").trim().slice(0, 300);
         const value = LEARNABLE_PROFILE.has(key) && raw ? profileValue(key, raw) : null;
+        // Too old to fill (spec 060): this press writes into the page too, so
+        // it is refused whole — nothing saved, nothing filled (a quick card's
+        // profile answer, 060 B, like any other write).
+        if (await fillBlocked()) {
+          sendResponse({ ok: false, reason: "update" });
+          return;
+        }
         if (value === null || value === "") {
           sendResponse({ ok: false, error: "That doesn't look right for this box. Check it and try again." });
         } else {
@@ -2982,7 +3015,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "getFillSession") {
         sendResponse({ ok: true, ...(await getFillSession(msg.tabId)) });
       } else if (msg.type === "fillAction") {
-        // From the side panel, to the frame that owns the field.
+        // From the side panel, to the frame that owns the field — and only
+        // from it (spec 060 B): a page never asks for a write, a card's or any other.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
         // Too old to fill (spec 060): no action that writes into the page.
         if (WRITE_ACTIONS.has(msg.action) && (await fillBlocked())) {
           sendResponse({ ok: false, reason: "update" });
@@ -2990,9 +3028,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await chrome.tabs
-          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}) }, opts)
+          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}) }, opts)
           .catch(() => null);
         sendResponse({ ok: !!out, ...(out || {}) });
+      } else if (msg.type === "suggestAnswers") {
+        // The quick cards' (spec 060 B): only the panel asks.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const tabUrl = (await chrome.tabs.get(msg.tabId).catch(() => null))?.url || "";
+        let host = "";
+        try {
+          host = new URL(tabUrl).hostname;
+        } catch {}
+        const out = await suggester.ask(msg.tabId, msg.questions || [], host);
+        const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
+        sendResponse({ ok: true, on: out.on, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
       } else if (msg.type === "aiMapFields") {
         sendResponse({ ok: true, ...(await aiMapFields(msg.fields || [])) });
       } else if (msg.type === "getWorkHistory") {

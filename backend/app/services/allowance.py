@@ -27,8 +27,15 @@ from app.models.user import User
 logger = logging.getLogger(__name__)
 
 PACIFIC = ZoneInfo("America/Los_Angeles")
-# Smart boost's four helpers (spec 049 US9), each capped per person a day.
-BOOST_KINDS = ("boost_titles", "boost_look", "boost_answer", "boost_reword")
+# Smart boost's helpers (spec 049 US9; quick-card suggestions, spec 060 B),
+# each capped per person a day.
+BOOST_KINDS = (
+    "boost_titles",
+    "boost_look",
+    "boost_answer",
+    "boost_reword",
+    "boost_suggest",
+)
 DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
 # Every Smart boost call (anyone's) also spends one of the app's day, so one
 # person can't drain the shared free AI credits (user_id NULL row).
@@ -50,6 +57,8 @@ DEFAULTS: dict[str, int] = {
     "boost_look": 10,
     "boost_answer": 20,
     "boost_reword": 30,
+    # One call covers a whole step's open questions (≤20).
+    "boost_suggest": 60,
     BOOST_APP: 500,
 }
 MAX_VALUE = 10_000
@@ -63,6 +72,7 @@ _NAMES = {
     "boost_look": ("Smart boost second looks", []),
     "boost_answer": ("Smart boost answer drafts", []),
     "boost_reword": ("Smart boost rewords", []),
+    "boost_suggest": ("Smart boost answer suggestions", []),
 }
 
 

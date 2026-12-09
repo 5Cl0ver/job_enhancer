@@ -1,9 +1,9 @@
 """Smart boost: the one door to the optional AI (spec 049 US9, FR-013..FR-019).
 
 Every Smart boost helper (title ideas, a second look, answer drafts, bullet
-rewords) asks through ``ask`` and nothing else. It returns a validated
-answer or None, and None is always fine: the caller shows its rules-only
-result and no error. In order, a call:
+rewords, quick-card suggestions) asks through ``ask`` and nothing else. It
+returns a validated answer or None, and None is always fine: the caller
+shows its rules-only result and no error. In order, a call:
 
 1. stops at once when the person's switch is off or no key is set (zero
    calls, nothing spent);
@@ -62,6 +62,8 @@ HELPERS = {
     "look": "boost_look",
     "answer": "boost_answer",
     "reword": "boost_reword",
+    # Quick-card suggestions from the user's own answers (spec 060 B).
+    "suggest": "boost_suggest",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"

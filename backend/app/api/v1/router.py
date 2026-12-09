@@ -9,6 +9,7 @@ from app.api.v1 import (
     admin_bugs,
     ai,
     analytics,
+    answers,
     apply,
     attention,
     autofill,
@@ -72,6 +73,8 @@ api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(smart_boost.router, prefix="/me", tags=["Smart boost"])
 api_router.include_router(looking_for.router, prefix="/users", tags=["Users"])
 api_router.include_router(boost.router, prefix="/boost", tags=["Smart boost"])
+# Quick-card suggestions from the user's own answers (spec 060 B).
+api_router.include_router(answers.router, prefix="/answers", tags=["Smart boost"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 api_router.include_router(
     admin_bugs.router, prefix="/admin/bugs", tags=["Bugs & ideas"]

@@ -55,6 +55,7 @@ class AllowancesIn(BaseModel):
     boost_look: StrictInt | None = Field(None, ge=0, le=10_000)
     boost_answer: StrictInt | None = Field(None, ge=0, le=10_000)
     boost_reword: StrictInt | None = Field(None, ge=0, le=10_000)
+    boost_suggest: StrictInt | None = Field(None, ge=0, le=10_000)
     boost_app_day: StrictInt | None = Field(None, ge=0, le=10_000)
 
 

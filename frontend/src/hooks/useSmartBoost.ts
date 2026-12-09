@@ -9,7 +9,7 @@ export interface SmartBoost {
   on: boolean;
   consented_at: string | null;
   /** Each helper's suggestions left today. */
-  caps_left: Record<"titles" | "look" | "answer" | "reword", number>;
+  caps_left: Record<"titles" | "look" | "answer" | "reword" | "suggest", number>;
   /** False when the server has no AI set up: the switch is greyed. */
   available: boolean;
 }

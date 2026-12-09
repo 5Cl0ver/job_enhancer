@@ -15,7 +15,7 @@ import { workdayFormDates } from "./sections/workday.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
-import { gate } from "./classify/precedence.js";
+import { gate, isMoneyBox } from "./classify/precedence.js";
 import { isJunk, meaningOf, questionKind } from "./classify/kinds.js";
 
 // A question the profile answers that is also kept by meaning (spec 044): how heard.
@@ -150,7 +150,7 @@ function profileSays(field, key, copy) {
 }
 
 import { asWriter, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, writeField } from "./widgets.js";
-import { leftOutcome, meaningId, sourceOf, widgetOf } from "./fillRecord.js";
+import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
@@ -347,6 +347,19 @@ export function ownQuestionKey(field) {
   const profileKey = profileKeyFor(field);
   const personal = LEGAL_KEYS.has(profileKey) || LEGAL_QUESTION.test(field.question) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question);
   return personal ? ownKey(field.key) : null;
+}
+
+/**
+ * A personal question (spec 060 B): its words never go to an AI for a
+ * suggestion — self-identification, an agreement, a code or password, a
+ * legal fact, health, pay, a private number. (A hint from the user's own
+ * kept answers is fine: that never leaves their Job Catcher.)
+ */
+export function personalQuestion(field) {
+  if (fieldGuard(field) || secretField(field) || ownQuestionKey(field)) return true;
+  const key = profileKeyFor(field);
+  const q = String(field.question || "");
+  return LEGAL_KEYS.has(key) || COMPANY_KEYS.has(key) || isMoneyBox(field) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, field.kind) || isHealthQuestion(q) || isCompanySpecific(q);
 }
 
 // Nothing to put in these: an optional one is left empty quietly (spec 041).
@@ -764,8 +777,9 @@ export function createSession(deps) {
   }
 
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
-   * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052). */
-  function leave(field, reason, saved, key, note) {
+   * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052).
+   * `hint`: the user's own earlier answer the quick card shows ({how: "kept" | "near", answer, question}, spec 060 B). */
+  function leave(field, reason, saved, key, note, hint) {
     // A reason this list doesn't know is still listed (spec 060): the panel
     // says "left for you" in plain words, never nothing. Only what is left
     // on purpose with nothing to say stays out (and a file box that is
@@ -789,8 +803,16 @@ export function createSession(deps) {
         ...(saved ? { saved } : {}),
         ...(key && reason === "no_data" ? { key } : {}),
         ...(note ? { note: String(note).slice(0, 200) } : {}),
-        // A self-identification box (spec 060): answered on the page, never from the panel.
+        // A self-identification box (spec 060): answered on the page, never from the panel's list.
         ...(reason === "no_option_match" && fieldGuard(field) === "sensitive" ? { only_you: true } : {}),
+        // Quick cards (spec 060 B). `personal`: never sent for an AI suggestion (said
+        // either way: a page reader too old to say is never asked about). `own_ok`:
+        // a personal question with choices — the user's own tap on a card answers it
+        // (that very choice) and is kept as theirs. `hint`: their earlier answer (`same`: a near
+        // wording that says the same words — the only kind "Use all" may take).
+        personal: personalQuestion(field),
+        ...(LIST_KINDS.has(field.kind) && ownQuestionKey(field) ? { own_ok: true } : {}),
+        ...(hint?.answer && !secretField(field) ? { hint: { how: hint.how === "kept" ? "kept" : "near", answer: String(hint.answer).slice(0, 300), ...(hint.question ? { question: String(hint.question).slice(0, 200) } : {}), ...(hint.how !== "kept" && hint.same ? { same: true } : {}) } } : {}),
       },
     });
     if (reason !== "sensitive") mark(field, "need");
@@ -1030,7 +1052,7 @@ export function createSession(deps) {
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
         const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
-        leave(field, d.skip, saved, d.key, d.note);
+        leave(field, d.skip, saved, d.key, d.note, d.hint);
         return;
       }
       if (ONCE_KEYS.has(d.key)) {
@@ -1076,7 +1098,7 @@ export function createSession(deps) {
       // and seen again when the user leaves it as it is.
       if (res.ok && d.learnKey && filled.has(field.id)) filled.get(field.id).learnKey = d.learnKey;
       // A kept answer and no choice that means it (a list drawn only when opened too): said so.
-      if (!res.ok && d.kept && res.reason === "no_option") leave(field, "no_option_match", undefined, d.key, noMatchNote(d.kept));
+      if (!res.ok && d.kept && res.reason === "no_option") leave(field, "no_option_match", undefined, d.key, noMatchNote(d.kept), { how: "kept", answer: d.kept, question: d.keptQuestion });
       else if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
     }
 
@@ -1518,7 +1540,8 @@ export function createSession(deps) {
     };
     for (const x of filled.values()) {
       const f = x.field;
-      if (x.panel) add(f, "none", x.panel.outcome, x.panel.reason);
+      // Answered in the panel: from an AI suggestion ("ai"), the user's earlier answer ("learned"), or just theirs.
+      if (x.panel) add(f, panelSource(x.panel.via), x.panel.outcome, x.panel.reason);
       else if (x.overUser || (f.kind !== "file" && f.el && userEdited(f.el) && !holds(f, read(f), x.entry.value))) add(f, x.entry.source, "changed_by_user", "");
       else add(f, x.entry.source, x.outcome || "verified", x.reason || "");
     }
@@ -1711,14 +1734,23 @@ export function createSession(deps) {
    * Change one field to the user's choice (the panel's Fix, a Needs-you
    * answer). `remember` (on unless the user turned "Save for next time"
    * off): the answer is kept, so it fills next time (spec 044).
+   * Quick cards (spec 060 B). `own`: the user tapped a choice of a personal
+   * question (self-identification, a legal fact, health) on its card — that
+   * very choice goes in (never a near one) and is kept as their own answer.
+   * `via`: the tap took a suggestion ("ai") or their earlier answer ("hint"),
+   * for the fill record. The answer comes back with `verify` when the site
+   * changed it or flags it once the page settled.
    */
-  async function fix(id, value, { remember = true, exact = false } = {}) {
+  async function fix(id, value, { remember = true, exact = false, own = false, via = "" } = {}) {
     const field = find(id);
     if (!field) return { ok: false };
     // A code the site sent, a password…: only ever typed on the page (spec 055).
     if (secretField(field)) return { ok: false, reason: "secret" };
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
     delete field.pick;
+    // A personal question answered on its card: only a box with choices, only that very choice.
+    const ownKeyHere = own && LIST_KINDS.has(field.kind) ? ownQuestionKey(field) : null;
+    if (ownKeyHere) exact = true;
     // Typed by the user ("Type it", spec 050): only a choice saying exactly
     // that (case and spaces aside), never a near one.
     if (exact && CHOICE_KINDS_EXACT.has(field.kind)) {
@@ -1728,17 +1760,28 @@ export function createSession(deps) {
     }
     const had = filled.get(id);
     const snap = had?.snap || snapshot(field);
-    const res = await writeField(field, [value]);
+    // The user's own tap on a self-identification choice: the writer may pick
+    // it, for this write only (like a sensitive answer they turned on).
+    field.sensitiveOk = !!ownKeyHere;
+    let res;
+    try {
+      res = await writeField(field, [value]);
+    } finally {
+      field.sensitiveOk = false;
+      if (ownKeyHere) delete field.pick;
+    }
     // No choice like it (0.55.1): the choices the list showed go back with the
     // answer, so the user can pick one.
     if (!res.ok) return { ...res, options: optionLabels(field) };
     const source = had?.entry.source === "profile" ? "profile" : "learned";
+    // Where a card's answer came from (spec 060 B), for the fill record only.
+    const from = via === "ai" || via === "hint" ? { via } : {};
     filled.set(id, {
       field,
       snap,
       entry: { ...entryFor(field, source, res.actual, snap), fixed: true },
       // The fill record (spec 060): the user changed Job Catcher's answer, or answered a box it had left.
-      ...(had && !had.panel ? { overUser: true } : { panel: had?.panel || { outcome: "left_no_answer", reason: "answered_in_panel" } }),
+      ...(had && !had.panel ? { overUser: true } : { panel: had?.panel || { outcome: "left_no_answer", reason: "answered_in_panel", ...from } }),
       ...(res.changed ? { siteChanged: true } : {}),
     });
     needYou.delete(id);
@@ -1750,9 +1793,13 @@ export function createSession(deps) {
     if (MUST_HOLD.has(field.kind) && String(res.actual ?? "").trim() && !hasValue(field) && !userEdited(field.el)) {
       return { ok: false, reason: "didnt_stick", actual: "", options: optionLabels(field) };
     }
-    if (!remember) return res;
+    // What the re-check found (spec 060 B): the card says it plainly and stays.
+    const checkedEntry = filled.get(id)?.entry;
+    if (checkedEntry?.verify) res = { ...res, verify: checkedEntry.verify, check_note: checkedEntry.check_note || "" };
+    // An answer the site says isn't valid is never kept for next time.
+    if (!remember || res.verify === "invalid") return res;
     // An answer picked from a list is kept with that list (spec 060).
-    const answers = fixAnswers(field, String(res.actual || value)).map((a) => (LIST_KINDS.has(field.kind) ? { ...a, ...listOf(field) } : a));
+    const answers = ownKeyHere ? ownFixAnswers(field, ownKeyHere, String(res.actual || value)) : fixAnswers(field, String(res.actual || value)).map((a) => (LIST_KINDS.has(field.kind) ? { ...a, ...listOf(field) } : a));
     if (answers.length) {
       const r = await send({ type: "saveCustomAnswers", answers }).catch(() => null);
       if (r?.ok) {
@@ -1774,6 +1821,25 @@ export function createSession(deps) {
    */
   function fixAnswers(field, actual) {
     return keptAnswers(field, actual, siteKey(doc.location?.href || ""));
+  }
+
+  /**
+   * What the user's own tap on a personal question's card keeps (spec 060
+   * B), with the list it was chosen from: a legal fact or a health answer
+   * under the very question ("@own:…"); a self-identification status under
+   * what it asks ("@sensitive_veteran", like a choice made on the page) AND
+   * under the very question, so this wording fills again whatever another
+   * site's list taught since. Never a placeholder, junk, or a choice that
+   * isn't a status ("Army").
+   */
+  function ownFixAnswers(field, key, actual) {
+    const answer = String(actual || "").trim();
+    if (!answer || answer.length > 300 || isPlaceholderOption(answer) || isJunk(answer) || isJunk(field.question)) return [];
+    const status = /^@sensitive_(\w+)$/.exec(key)?.[1];
+    if (status && !readsAsKind(status, answer, field.question)) return [];
+    const one = { question_text: field.question.slice(0, 500), answer, ...listOf(field) };
+    const exactKeyHere = field.key && field.key.length >= 3 ? ownKey(field.key) : "";
+    return [...new Set([key, exactKeyHere].filter(Boolean))].map((question_key) => ({ question_key, ...one }));
   }
 
   /**

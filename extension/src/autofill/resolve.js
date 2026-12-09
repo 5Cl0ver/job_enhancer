@@ -717,7 +717,8 @@ function decide(field, copy) {
     if (names.length) return { values: [names.join(", ")], source: "profile", key: "languages" };
   }
   if (kind === "education_level" && (copy.values?.degree || []).length) return { values: copy.values.degree, source: "profile", key: "degree" };
-  const offer = learned?.tier === "offer" ? { offer: learned.answer } : {};
+  // A near wording's answer is only offered — with the question it answered, for the quick card's hint (spec 060 B).
+  const offer = learned?.tier === "offer" ? { offer: learned.answer, hint: { how: "near", answer: String(learned.answer), question: String(learned.question_text || ""), same: sameWords(String(field.key || "").split(" "), String(learned.question_key || "").split(" ")) } } : {};
   if (key) return { skip: "no_data", key, ...offer };
   // A phone extension the profile has no place for: an optional one is left
   // empty quietly, never "Needs you" (spec 053).
@@ -823,11 +824,13 @@ export const OWN_SENSITIVE = new Set(["gender", "hispanic", "race", "veteran", "
 export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
   const from = { answer: kept.answer, options: kept.options || [], question: kept.question_text || "" };
   const page = { question: field.question, kind };
-  const base = { source: "learned", learnKey: kept.question_key, kept: String(kept.answer), ...more };
+  // (`keptQuestion`: the question it was the answer to, for the quick card's hint — spec 060 B.)
+  const base = { source: "learned", learnKey: kept.question_key, kept: String(kept.answer), keptQuestion: String(kept.question_text || ""), ...more };
   const options = (field.options || []).filter((o) => o?.label);
   if (!options.length) return { values: [kept.answer], ...base, ...(field.kind === "combobox" ? { pick: keptPick(from, page) } : {}) };
   const m = mapKeptAnswer(from, { ...page, options });
-  return m ? { values: [m.label], ...base } : { skip: "no_option_match", note: noMatchNote(kept.answer), ...(more.key ? { key: more.key } : {}) };
+  // No choice means it: the user's, with the kept answer as the card's hint ("You answered “…” before").
+  return m ? { values: [m.label], ...base } : { skip: "no_option_match", note: noMatchNote(kept.answer), ...(more.key ? { key: more.key } : {}), hint: { how: "kept", answer: String(kept.answer), question: String(kept.question_text || "") } };
 }
 
 // A question that mentions the topic but asks something else: about someone
@@ -871,6 +874,14 @@ export function ownSensitiveKind(field) {
 function ownSensitive(field, copy) {
   const kind = ownSensitiveKind(field);
   if (!kind) return null;
+  // Their own answer to this very question (answered on a quick card, spec
+  // 060 B) comes first, when this list still has that choice: another site's
+  // wording of the status never un-teaches this one.
+  const here = ownAnswer(field, copy);
+  if (here && String(here.answer ?? "").trim()) {
+    const same = keptChoice(field, here, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+    if (!same.skip) return same;
+  }
   const key = ownSensitiveKey(kind);
   const kept = (copy.answers || []).find((a) => a.question_key === key && isUsersOwn(a) && String(a.answer ?? "").trim());
   if (!kept) return null;

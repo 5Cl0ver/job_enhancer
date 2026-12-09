@@ -19,6 +19,7 @@ const FIELDS: { key: keyof Allowances; label: string }[] = [
   { key: "boost_look", label: "Smart boost second looks a day" },
   { key: "boost_answer", label: "Smart boost answer drafts a day" },
   { key: "boost_reword", label: "Smart boost rewords a day" },
+  { key: "boost_suggest", label: "Smart boost answer suggestions a day" },
   { key: "boost_app_day", label: "Smart boost a day (everyone)" },
 ];
 
