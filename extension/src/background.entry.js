@@ -26,6 +26,8 @@ import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
+import { keptOptions } from "./autofill/classify/optionMatch.js";
+import { saveInChunks } from "./background/answerSaves.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
@@ -927,7 +929,23 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
     const have = (copy?.taught || []).some((t) => t.site === site && t.profile_key === a.fact && sameBox(t.fingerprint, a.fingerprint));
     if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact });
   }
+  // Where the answer was given (spec 060): the page's host, shown in My answers.
+  const host = String(site || "").split("/")[0].slice(0, 255);
+  const choices = (a) => ({
+    ...(Array.isArray(a.options) && a.options.length ? { options: keptOptions(a.options) } : {}),
+    ...(a.widget ? { widget: String(a.widget).slice(0, 20) } : {}),
+    ...(host ? { host } : {}),
+  });
   const items = [];
+  // A kept answer Job Catcher filled that the user left as it is (spec 060):
+  // seen again. Never a new answer, never a change to it or to whose it is —
+  // and only one that is still kept.
+  const confirmed = [];
+  for (const a of answers) {
+    const kept = a?.confirm ? (copy?.answers || []).find((k) => k.question_key === a.confirm) : null;
+    if (!kept || secretAnswer(kept)) continue;
+    confirmed.push({ question_key: kept.question_key, question_text: kept.question_text || String(a.question_text || "").slice(0, 500), answer: kept.answer, confirmed: true });
+  }
   for (const a of answers) {
     if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
     // One company's answer where the company can't be told apart (Indeed's
@@ -943,20 +961,27 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
       site,
       // What it was before: Undo puts it back (never deletes an older answer).
       previous: before.get(key) ?? null,
+      // The list it was chosen from, the kind of box, where (spec 060).
+      more: choices(a),
     });
   }
+  if (!items.length && !confirmed.length) return;
+  const out = await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
   if (!items.length) return;
-  const out = await saveCustomAnswers(items.map(({ question_key, question_text, answer }) => ({ question_key, question_text, answer })));
   if (out.error) {
-    // Not saved (signed out, the app asleep): kept for the panel's "Remember".
+    // Not saved (signed out, the app asleep): kept for the panel's "Remember"
+    // — only the piece that failed, when the rest went through.
+    const unsaved = out.failed ? items.filter((x) => out.failed.includes(x.question_key)) : items;
     await updatePending(tabId, (held) => {
-      for (const x of items) {
+      for (const x of unsaved) {
         held.answers = held.answers.filter((y) => y.question_key !== x.question_key);
         held.answers.push({ question_key: x.question_key, question_text: x.question_text, answer: x.answer });
       }
       held.answers = held.answers.slice(-40);
     });
-    return;
+    if (!out.partly) return;
+    // The pieces that went through are saved: listed and used as usual.
+    items.splice(0, items.length, ...items.filter((x) => !unsaved.includes(x)));
   }
   autofill.refresh();
   await updateSaved(tabId, (list) => [
@@ -1517,14 +1542,23 @@ async function saveCustomAnswers(answers) {
   answers = kept;
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
-  const res = await fetch(`${cfg.API_BASE}/v1/users/me/custom-answers`, {
-    method: "PUT",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ answers }),
+  // In pieces (spec 060): the app refuses a save of more than 200 answers
+  // whole; a long application's answers go 100 at a time, in order, and a
+  // piece that fails is the only one not saved (`failed`).
+  let kept_now = 0; // how many answers the app holds after the last piece
+  const { failed } = await saveInChunks(answers, async (chunk) => {
+    const res = await fetch(`${cfg.API_BASE}/v1/users/me/custom-answers`, {
+      method: "PUT",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ answers: chunk }),
+    });
+    if (!res.ok) return false;
+    const saved = await res.json().catch(() => []);
+    kept_now = Array.isArray(saved) ? saved.length : 0;
+    return true;
   });
-  if (!res.ok) return { error: "Couldn't save answers" };
-  const saved = await res.json().catch(() => []);
-  return { saved: Array.isArray(saved) ? saved.length : 0 };
+  if (failed.length) return { error: "Couldn't save answers", failed: failed.map((a) => a.question_key), ...(failed.length < answers.length ? { partly: true } : {}) };
+  return { saved: kept_now };
 }
 
 // Bump usage insights for remembered answers autofill just reused. Best-effort —

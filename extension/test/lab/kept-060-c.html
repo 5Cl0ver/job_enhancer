@@ -1,0 +1,16 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 060: site C's veteran list has no
+     choice that means "not a protected veteran" (a veteran may be
+     unprotected): left for the user, saying why. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Harborlane</title></head>
+  <body>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="vet">Veteran status</label>
+        <select id="vet"><option value="">Please select</option><option>I am a veteran</option><option>I am not a veteran</option></select></p>
+    </form>
+  </body>
+</html>

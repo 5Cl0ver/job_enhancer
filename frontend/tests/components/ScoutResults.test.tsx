@@ -192,9 +192,11 @@ describe("Scout Results", () => {
       within(row).getByRole("button", { name: "Keep" }),
     );
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {});
-    await userEvent.click(within(row).getByRole("button", { name: "Skip" }));
+    // The kept one has left the list (spec 060): pass on another.
+    const other = screen.getByText("Senior Systems Engineer").closest("li")!;
+    await userEvent.click(within(other).getByRole("button", { name: "Skip" }));
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/pass", {}),
+      expect(post).toHaveBeenCalledWith("/v1/scout/findings/c/pass", {}),
     );
   });
 
@@ -226,12 +228,13 @@ describe("Scout Results", () => {
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {}),
     );
-    // Left: skipped.
-    fireEvent.pointerDown(row, { clientX: 300 });
-    fireEvent.pointerMove(row, { clientX: 100 });
-    fireEvent.pointerUp(row, { clientX: 100 });
+    // Left: skipped (another job: the kept one has left the list, spec 060).
+    const other = screen.getByText("Senior Systems Engineer").closest("li")!;
+    fireEvent.pointerDown(other, { clientX: 300 });
+    fireEvent.pointerMove(other, { clientX: 100 });
+    fireEvent.pointerUp(other, { clientX: 100 });
     await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/pass", {}),
+      expect(post).toHaveBeenCalledWith("/v1/scout/findings/c/pass", {}),
     );
   });
 
@@ -245,6 +248,33 @@ describe("Scout Results", () => {
     fireEvent.pointerUp(row, { clientX: 300 });
     expect(post).not.toHaveBeenCalled();
     expect(screen.queryByText(/Swipe a job right/)).toBeNull();
+  });
+
+  it("Keep takes the job off the list at once, before the server answers (spec 060)", async () => {
+    // A slow server: the save hasn't answered yet.
+    let answer!: (v: unknown) => void;
+    post.mockReturnValue(new Promise((r) => (answer = r)));
+    const success = vi.spyOn(toast, "success");
+    show();
+    const row = (await screen.findByText("Systems Administrator")).closest("li")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Keep" }));
+    expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {});
+    expect(screen.queryByText("Systems Administrator")).toBeNull();
+    // The others stay, and it still says where it went once it's saved.
+    expect(screen.getByText("IT Support Specialist")).toBeInTheDocument();
+    answer({ finding_id: "a", saved_job_id: "s1", already: false, folder: { id: "c1", name: "IT Admin" } });
+    await waitFor(() => expect(success).toHaveBeenCalledWith("Saved to My Jobs › IT Admin"));
+  });
+
+  it("a Keep that fails puts the job back and says so", async () => {
+    post.mockRejectedValue(new Error("Couldn't save that job."));
+    const error = vi.spyOn(toast, "error");
+    // The list after the failure still has it (nothing was saved).
+    show();
+    const row = (await screen.findByText("Systems Administrator")).closest("li")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Keep" }));
+    await waitFor(() => expect(error).toHaveBeenCalled());
+    expect(await screen.findByText("Systems Administrator")).toBeInTheDocument();
   });
 
   it("saves a job whose page wasn't copied with Save anyway", async () => {

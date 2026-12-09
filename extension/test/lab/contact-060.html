@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- Lab page (invented shop), spec 060: a contact form with a name and an
+     email box — not an application. Job Catcher never filled here, so
+     nothing typed or chosen on it is ever kept. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Contact us - Fernwick Goods</title></head>
+  <body>
+    <h1>Contact us</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="topic">What is your question about?</label>
+        <select id="topic"><option value="">Select…</option><option>An order</option><option>A return</option></select></p>
+      <p><label for="message">Message</label><textarea id="message"></textarea></p>
+      <button type="button" id="send">Send</button>
+    </form>
+  </body>
+</html>

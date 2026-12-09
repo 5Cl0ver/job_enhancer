@@ -225,7 +225,12 @@ export function matchOption(answer, options, { strict = false } = {}) {
     return hits.length === 1 ? hits[0] : -1;
   }
 
-  let i = labels.findIndex((l, k) => usable(k) && l === want);
+  // The very same label first, signs and all ("> 5 years" is never "< 5
+  // years", which read alike once punctuation is dropped, spec 060).
+  const raw = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  let i = options.findIndex((o, k) => usable(k) && raw(o.label) === raw(answer));
+  if (i >= 0) return i;
+  i = labels.findIndex((l, k) => usable(k) && l === want);
   if (i >= 0) return i;
   i = options.findIndex((o, k) => usable(k) && clean(o.value) === want);
   if (i >= 0) return i;
@@ -334,3 +339,22 @@ export function answerKey(scope, site, questionKey) {
   const key = scope === "essay" ? `essay|${base}` : scope === "site" ? `${site}|${base}` : base;
   return key.slice(0, 255);
 }
+
+/**
+ * The key the user's OWN answer to a personal question is kept under (spec
+ * 060): work authorization, sponsorship, a conviction, health, an
+ * accommodation — "@own:<the question>". Found again only by the very same
+ * question (never a near wording, a kind or a meaning), on any site.
+ */
+export function ownKey(questionKey) {
+  return answerKey("all", "", `@own:${String(questionKey || "")}`);
+}
+
+/** The keys of the user's own self-identification answers ("@sensitive_veteran"…, spec 060). */
+export const ownSensitiveKey = (kind) => `@sensitive_${kind}`;
+
+/** Is this a key of the user's own personal answers (never shown to an AI, never matched loosely)? */
+export const isOwnKey = (key) => /^@(own:|sensitive_)/.test(String(key ?? ""));
+
+/** A kept answer that is the user's own: never one Claude or an AI gave (spec 029's `source`). */
+export const isUsersOwn = (answer) => !answer?.source || answer.source === "you";

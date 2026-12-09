@@ -190,6 +190,18 @@ export function applicantHost(url) {
   return APPLICANT_HOSTS.find((h) => h.host.test(u.hostname) && (!h.path || h.path.test(u.pathname))) || null;
 }
 
+/**
+ * Are the answers on this page kept as the user moves on (spec 060)? Only on
+ * a page that looks like an application; and where Job Catcher hasn't filled
+ * anything, only one that clearly is one — an applicant system or an apply
+ * address — never a contact form or a checkout that merely has a name and
+ * an email box.
+ * @param {{app: boolean, usedHere: boolean, url: string}} page
+ */
+export function learnsHere({ app, usedHere, url }) {
+  return !!app && (!!usedHere || isApplyUrl(url));
+}
+
 /** An address that is an application form: an applicant system, or a path with "apply". */
 export function isApplyUrl(url) {
   if (applicantHost(url)) return true;

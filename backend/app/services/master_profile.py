@@ -24,6 +24,7 @@ from app.services.effective_settings import (
     where_words,
     years_from_history,
 )
+from app.services.personal_answers import without_personal
 from app.services.secret_answers import without_secrets
 
 MAX_FACTS = 200
@@ -62,8 +63,14 @@ async def profile_text(db: AsyncSession, user: User) -> str:
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
     # Never a one-time code, password… an older Job Catcher stored (spec 055).
-    answers = without_secrets(
-        await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
+    # Never the user's own self-identification, health or legal answers
+    # (spec 060): those go to their own Job Catcher only.
+    answers = without_personal(
+        without_secrets(
+            await db.scalars(
+                select(CustomAnswer).where(CustomAnswer.user_id == user.id)
+            )
+        )
     )
     resume = await master_resume(db, user.id)
     told = await facts(db, user.id)

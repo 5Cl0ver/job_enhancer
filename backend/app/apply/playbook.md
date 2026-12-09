@@ -48,9 +48,12 @@ Skip this step when the brief says `resume_picked: true`.
 Skip this step when the brief says `resume_picked: true`: the user chose their résumé, so go straight to step 4.
 
 Write a résumé built from the master profile and aimed at this job, then call `save_resume`.
-- **2 pages at most.**
-  - Keep EVERY real job, school and certification, with its real title and dates. Never drop an employer.
-  - Cut what doesn't matter for this job: skills it doesn't use, bullets about unrelated work, long lists. Two to five strong bullets per job, the most relevant first.
+- **2 pages at most. Fill the two pages** rather than trimming to one: the master profile is the full record of what the user has done, and a short résumé undersells them.
+  - Keep EVERY real job, school and finished certification, with its real title and dates. Never drop an employer.
+  - Keep every strong achievement that fits this job, in the job where they did it. Go through the master résumé bullet by bullet before you cut: a bullet goes only when it has nothing to do with this job, repeats another, or there is truly no room.
+  - Cut what doesn't matter for this job: skills it doesn't use, bullets about unrelated work, long lists. A job that fits gets as many bullets as it has strong, relevant achievements; an old or unrelated one gets one or two.
+  - A certification still in progress goes on only when this job asks for it or is in its field; otherwise leave it off.
+- **Lead with impact.** The most relevant, strongest achievements come first in each job, and each bullet says what changed: the result, the scale, who it served.
 - **Tailor the content, never the facts.** Rewrite the title line, the summary and the bullets so what this job asks for stands out. Use the listing's own words where they are true. Add what the user confirmed in their answers, in the job where they did it.
 - **Never invent anything.** No employers, titles, dates, degrees, numbers or tools that the master profile and the answers don't give. If a number isn't known, don't make one up.
 - **No bloat.** No "References available", no objective statement, no first-person pronouns, no repeated bullets, no filler adjectives. No "Core areas" boxes on a job's résumé (they confuse applicant tracking systems).

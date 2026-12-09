@@ -14,7 +14,7 @@ self-managed model as the rest of their data.
 import uuid
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -49,6 +49,13 @@ class CustomAnswer(Base):
     # Where it came from (spec 029): "claude" = an answer Claude gave in Apply
     # with Claude that the user approved; null = the user's own.
     source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    # Spec 060: the list the answer was chosen from (so another site's wording
+    # of the same choice is found), the kind of box, the site it was answered
+    # on, and how many times the same question got the same answer.
+    options: Mapped[list[str] | None] = mapped_column(JSON, nullable=True)
+    widget: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    seen_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="1")
 
     def __repr__(self) -> str:
         return f"<CustomAnswer user_id={self.user_id} key={self.question_key!r}>"

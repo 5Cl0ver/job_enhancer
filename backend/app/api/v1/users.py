@@ -211,8 +211,17 @@ async def upsert_custom_answers(
             select(CustomAnswer).where(CustomAnswer.user_id == user.id)
         )
     }
+    seen_again: list[str] = []
     for item in answers:
         row = existing.get(item.question_key)
+        if item.confirmed:
+            # Filled by Job Catcher from this kept answer and left as it was
+            # (spec 060): seen once more. Never a new row, never a change to
+            # the answer, its choices or whose it is.
+            if row is not None:
+                seen_again.append(item.question_key)
+            continue
+        same = row is not None and _same_answer(row.answer, item.answer)
         if row is None:
             row = CustomAnswer(user_id=user.id, question_key=item.question_key)
             db.add(row)
@@ -220,10 +229,45 @@ async def upsert_custom_answers(
         row.question_text = item.question_text
         row.answer = item.answer
         row.source = None  # saved by the user: theirs now, not Claude's
-    await apply_learn.unforget(db, user.id, [a.question_key for a in answers])
+        # The list it was chosen from (spec 060). Sent: that list. Not sent
+        # (typed in the app): the old list stays only while the answer is
+        # still one of its choices.
+        if item.options is not None:
+            row.options = item.options
+        elif not same and not any(
+            _same_answer(o, item.answer) for o in (row.options or [])
+        ):
+            row.options = None
+        if item.widget is not None:
+            row.widget = item.widget
+        if item.host is not None:
+            row.host = item.host
+        row.seen_count = (row.seen_count or 1) + 1 if same else 1
+    if seen_again:
+        await db.execute(
+            update(CustomAnswer)
+            .where(
+                CustomAnswer.user_id == user.id,
+                CustomAnswer.question_key.in_(seen_again),
+            )
+            .values(
+                seen_count=CustomAnswer.seen_count + 1,
+                updated_at=CustomAnswer.updated_at,  # not an edit
+            )
+        )
+    kept = [a.question_key for a in answers if not a.confirmed]
+    await apply_learn.unforget(db, user.id, kept)
     await db.commit()
     rows = await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
     return [CustomAnswerSchema.model_validate(r) for r in without_secrets(rows)]
+
+
+def _same_answer(a: str | None, b: str | None) -> bool:
+    """The same answer, case and spacing aside."""
+    return (
+        " ".join(str(a or "").split()).casefold()
+        == " ".join(str(b or "").split()).casefold()
+    )
 
 
 @router.post("/me/custom-answers/used", status_code=204)
@@ -513,6 +557,11 @@ async def export_data(
                 "updated_at": _dt(a.updated_at),
                 "last_used_at": _dt(a.last_used_at),
                 "source": a.source,
+                # Spec 060: the choices it was picked from, and where.
+                "options": a.options,
+                "widget": a.widget,
+                "host": a.host,
+                "seen_count": a.seen_count,
             }
             for a in custom_answers
         ],

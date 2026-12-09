@@ -1,7 +1,9 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
-import { answerKey, closestAnswer, isCompanySpecific, matchOption, sameWords, yesNo } from "./classify/answers.js";
+import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
+import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
+import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
@@ -226,15 +228,29 @@ export function learnKeyFor(field, site) {
  * never matched here: they're offered.
  */
 export function learnedFor(field, copy, profileKey = profileKeyFor(field)) {
-  // Health, a disability, an accommodation, a limit: never from memory (spec 057 J3 review).
-  if (isHealthQuestion(field.question)) return null;
-  // Choices that ask about an accommodation or help ("Yes, with accommodation"): never from memory.
-  if (askingHelp(field)) return null;
+  // Health, a disability, an accommodation, a limit: never from memory by
+  // meaning or a near wording (spec 057 J3 review) — only the user's own
+  // answer to this very question (spec 060).
+  // Choices that ask about an accommodation or help ("Yes, with accommodation"): the same.
+  if (isHealthQuestion(field.question) || askingHelp(field)) return ownAnswer(field, copy);
   const found = learnedAny(field, copy, profileKey);
   // A Yes or No in a box you type in (spec 057 J3 review): only this very
   // question's answer fills it; one by meaning or a near wording is offered.
   if (found && found.tier !== "site" && found.tier !== "exact" && !profileKey && ["text", "textarea", "editable"].includes(field.kind) && /^(yes|no)$/i.test(String(found.answer ?? "").trim())) return { ...found, tier: "offer" };
   return found;
+}
+
+/**
+ * The user's OWN answer to this very question (spec 060): what they chose
+ * themselves for a personal question (work authorization, sponsorship,
+ * health, an accommodation) on any site. Never an answer Claude or an AI
+ * gave; never another wording.
+ */
+export function ownAnswer(field, copy) {
+  if (!field?.key) return null;
+  const key = ownKey(field.key);
+  const mine = withoutSecrets(copy.answers).find((a) => a.question_key === key && isUsersOwn(a));
+  return mine ? { ...mine, tier: "exact" } : null;
 }
 
 function learnedAny(field, copy, profileKey) {
@@ -246,6 +262,15 @@ function learnedAny(field, copy, profileKey) {
       (copy.host && copy.host !== copy.site ? find(answerKey("site", copy.host, field.key)) : null)
     : null;
   if (own) return { ...own, tier: "site" };
+  // The user's own answer to this very personal question (spec 060).
+  const mine = ownAnswer(field, copy);
+  if (mine) return mine;
+  // A legal fact (work authorization, sponsorship, citizenship…): only the
+  // profile's, this site's own answer or the user's own answer to this very
+  // question (above) — never an answer kept for the kind of box or for
+  // another wording ("currently require sponsorship" is not "now or in the
+  // future", spec 060 review).
+  if (LEGAL_KEYS.has(profileKey)) return null;
   if (isCompanySpecific(field.question) || COMPANY_KEYS.has(profileKey)) return null;
   // The answer for this kind of box, or this kind of question (spec 044).
   const kind = profileKey ? "" : questionKind(field.question, field.kind);
@@ -491,14 +516,14 @@ function tiesAnswer(field, copy) {
   const own = copy.site
     ? find(answerKey("site", copy.site, field.key)) || (copy.host && copy.host !== copy.site ? find(answerKey("site", copy.host, field.key)) : null)
     : null;
-  if (own) return { values: [own.answer], source: "learned", learnKey: own.question_key };
+  if (own) return keptChoice(field, own);
   const former = formerEmployerAnswer(field.question, copy);
   // "…or any of its subsidiaries" (spec 057): a No from the résumé can't see a
   // sister company under another name — "check this".
   const family = former === "No" && formerEmployerQuestion(field.question)?.family ? { check: FAMILY_CHECK } : {};
   if (former) return { values: [former], source: "history", key: "former_employer", ...family };
   const same = field.key ? find(field.key) : null;
-  if (same && yesNo(same.answer) === "no") return { values: [same.answer], source: "learned", learnKey: same.question_key };
+  if (same && yesNo(same.answer) === "no") return keptChoice(field, same);
   return { skip: "unknown", note: TIES_NOTE, ...(same ? { offer: same.answer } : {}) };
 }
 
@@ -517,7 +542,7 @@ function yearsAnswer(field, copy) {
   if (subject == null) return null;
   const learned = learnedFor(field, copy, null);
   if (learned && (learned.tier === "site" || learned.tier === "exact" || (learned.tier === "key" && !subject))) {
-    return { values: [learned.answer], source: "learned", learnKey: learned.question_key };
+    return CHOICE_KINDS.has(field.kind) && !typedBox(field) ? keptChoice(field, learned) : { values: [learned.answer], source: "learned", learnKey: learned.question_key };
   }
   const total = yearsValue(copy.years);
   if (!subject && total != null) {
@@ -564,6 +589,10 @@ function decide(field, copy) {
     // the site offers; otherwise theirs to answer, as always.
     const mine = sensitiveAnswer(field, copy);
     if (mine) return mine;
+    // What the user chose themselves on an earlier application (spec 060):
+    // the one choice here that means the same, or theirs with why.
+    const own = guard === "sensitive" ? ownSensitive(field, copy) : null;
+    if (own) return own;
     // "Willing to take a drug test?", "Do you have a valid driver's
     // license?": a Yes/No question, never a signature or a number (spec 044).
     const standing = standingChoice(field, copy);
@@ -581,7 +610,8 @@ function decide(field, copy) {
   // Two questions in one ("willing to travel and relocate?", spec 057 J3 review): the user's.
   if (field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind)) return { skip: "unknown", note: COMPOUND_NOTE };
   // Its choices ask about an accommodation or help, and only memory would answer it: the user's, with why.
-  if (askingHelp(field) && !profileKeyFor(field) && learnedAny(field, copy, null)) return { skip: "unknown", note: HELP_CHOICES_NOTE };
+  // (The user's own answer to this very question is theirs to reuse, spec 060.)
+  if (askingHelp(field) && !profileKeyFor(field) && !ownAnswer(field, copy) && learnedAny(field, copy, null)) return { skip: "unknown", note: HELP_CHOICES_NOTE };
   if (field.kind === "file") {
     // The job's cover letter goes only in a box that clearly is for it (spec
     // 031); none = the box is left for the user (or Claude).
@@ -627,6 +657,10 @@ function decide(field, copy) {
   // A learned answer, with its OWN other wordings ("Washington" → "WA") so a
   // dropdown still finds it — never the profile's old value (spec 020 review).
   const use = (l) => {
+    // A question the profile has no box for, answered from a list before
+    // (spec 060): the one choice here that means the same, never a near guess.
+    // The user's own answer to a personal question too (a legal fact's box): strictly.
+    if ((!key || isOwnKey(l.question_key)) && CHOICE_KINDS.has(field.kind) && !typedBox(field)) return keptChoice(field, l);
     let values = key ? valueForms(key, l.answer) : [l.answer];
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
     return { values, source: "learned", learnKey: l.question_key, ...(key ? { key } : {}) };
@@ -774,6 +808,75 @@ export function staleAnswer(field, copy, key, values) {
 
 const CHOICE_BOXES = new Set(["radio", "select", "combobox", "buttons"]);
 
+/** Self-identification the user's own choice is kept for (spec 060); a text-message opt-in is an agreement, never kept. */
+export const OWN_SENSITIVE = new Set(["gender", "hispanic", "race", "veteran", "disability"]);
+
+/**
+ * A kept answer in a box with choices (spec 060): the one choice that means
+ * the same (classify/optionMatch.js), else the box is the user's with why
+ * ("None of the choices matched your saved answer"). A list drawn only when
+ * opened is picked the same way once it shows.
+ * @param {object} field
+ * @param {{answer: string, question_key: string, question_text?: string, options?: string[]}} kept
+ * @param {{kind?: string, more?: object}} [how] the sensitive kind, and what else the decision carries
+ */
+export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
+  const from = { answer: kept.answer, options: kept.options || [], question: kept.question_text || "" };
+  const page = { question: field.question, kind };
+  const base = { source: "learned", learnKey: kept.question_key, kept: String(kept.answer), ...more };
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) return { values: [kept.answer], ...base, ...(field.kind === "combobox" ? { pick: keptPick(from, page) } : {}) };
+  const m = mapKeptAnswer(from, { ...page, options });
+  return m ? { values: [m.label], ...base } : { skip: "no_option_match", note: noMatchNote(kept.answer), ...(more.key ? { key: more.key } : {}) };
+}
+
+// A question that mentions the topic but asks something else: about someone
+// else ("Are you a military spouse?"), a detail (branch, discharge, dates),
+// a need ("Do you require an accommodation for a disability?"). Its answer
+// is never kept as the user's status, and their status never answers it.
+// Only a short question is read this way: a form's own long notice (the
+// CC-305's "…reasonable accommodation…", a veteran form's "…within three
+// years of discharge…") says these words and still asks for the status —
+// there the choices decide, by meaning alone.
+const STATUS_ASK_MAX = 140;
+const SOMEONE_ELSE = /\bspouses?\b|\bpartners?\b|\bdependents?\b|\bfamily\b|\brelat(ed|ives?)\b|\bcaregivers?\b|\bemergency\b|\bcontacts?\b|\bchild(ren)?\b|\banyone\b|\bmanagers?\b|\bsupervisors?\b|\bemployed here\b/i;
+const OFF_TOPIC = /\bprevent\w*|\bperform\w*|\bessential functions?\b|\baccommodat\w*|\bbenefits?\b|\binsurance\b|\binjur\w*|\bprograms?\b|\btraining\b/i;
+const NOT_STATUS = {
+  veteran: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bcurrently serving\\b|\\bactive duty\\b|\\breserves?\\b|\\breservists?\\b|\\bbranch\\b|\\bdischarge\\w*|\\brank\\b|\\bdates?\\b|\\byears?\\b|\\bwhen\\b`, "i"),
+  disability: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bassist\\w*|\\brequire\\w*|\\bneed\\w*\\b|\\bdescribe\\b|\\bspecify\\b|\\btype of\\b|\\bnature of\\b|\\bever been\\b`, "i"),
+  gender: SOMEONE_ELSE,
+  race: SOMEONE_ELSE,
+  hispanic: SOMEONE_ELSE,
+};
+
+/**
+ * Which self-identification status this box asks the user for (spec 060):
+ * "veteran" | "disability" | "gender" | "race" | "hispanic", or "". Only a
+ * box with choices; never a question that only mentions the topic.
+ */
+export function ownSensitiveKind(field) {
+  if (!CHOICE_BOXES.has(field?.kind)) return "";
+  const kind = sensitiveKind(field);
+  if (!OWN_SENSITIVE.has(kind)) return "";
+  const q = String(field.question || "");
+  return q.length <= STATUS_ASK_MAX && NOT_STATUS[kind]?.test(q) ? "" : kind;
+}
+
+/**
+ * A self-identification question (veteran, disability, gender, race,
+ * Hispanic or Latino) the user answered themselves before (spec 060): their
+ * own choice, mapped to this list. Never one Claude or an AI gave; never a
+ * box you type in, a tick or a "select all" list. Null: nothing kept.
+ */
+function ownSensitive(field, copy) {
+  const kind = ownSensitiveKind(field);
+  if (!kind) return null;
+  const key = ownSensitiveKey(kind);
+  const kept = (copy.answers || []).find((a) => a.question_key === key && isUsersOwn(a) && String(a.answer ?? "").trim());
+  if (!kept) return null;
+  return keptChoice(field, kept, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
+}
+
 /**
  * A sensitive question the user answers by themselves (spec 044): the first
  * of their ordered choices the site offers. "Decline" only when it's one of
@@ -831,26 +934,8 @@ export function sensitivePick(choices, options, kind = "") {
   return -1;
 }
 
-/** What a veteran-status answer means: protected, not protected (either way), not a veteran, a veteran not protected, a veteran (unsaid), or "". */
-export function veteranMeaning(text) {
-  const t = String(text || "").toLowerCase();
-  if (DECLINE.test(t)) return "decline";
-  if (/\bbut not (a )?protected\b|\bveteran,? (but )?not (a )?protected\b/.test(t)) return "veteran_not_protected";
-  if (/\bnot (a )?protected veteran\b|\bnot a protected\b/.test(t)) return "not_protected";
-  if (/\bnot a veteran\b|\bnon-?veteran\b|\bnever served\b|\bno military\b|^\s*no\b/.test(t)) return "not_veteran";
-  if (/\bprotected veteran|\bclassifications? of protected\b|\bidentify as (one or more|a protected)\b/.test(t)) return "protected";
-  if (/\bveteran\b|^\s*yes\b/.test(t)) return "veteran";
-  return "";
-}
-
-/** What a disability answer means: has one, has none, or "". */
-export function disabilityMeaning(text) {
-  const t = String(text || "").toLowerCase();
-  if (DECLINE.test(t)) return "decline";
-  if (/\b(do not|don['’]?t|does not) have a disability\b|\bno disability\b|\bnot disabled\b|^\s*no\b/.test(t)) return "has_not";
-  if (/\b(have|had) a disability\b|\bdisabled\b|^\s*yes\b/.test(t)) return "has";
-  return "";
-}
+// (What a veteran / disability choice means, for the profile's own choices: classify/sensitiveMeaning.js.)
+export { disabilityMeaning, veteranMeaning };
 
 const MEANINGS = { veteran: veteranMeaning, disability: disabilityMeaning };
 
@@ -883,5 +968,5 @@ function standingChoice(field, copy) {
   if (askingHelp(field)) return { skip: "unknown", key: kind, note: HELP_CHOICES_NOTE };
   const standing = (copy.answers || []).find((a) => a.question_key === `@${kind}`);
   if (!standing) return { skip: "unknown", key: kind };
-  return { values: [standing.answer], source: "learned", learnKey: standing.question_key };
+  return keptChoice(field, standing);
 }

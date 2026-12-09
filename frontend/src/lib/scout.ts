@@ -5,6 +5,8 @@
  * search for, what to skip, and which resume to apply with.
  */
 
+import { formatSalary } from "@/lib/utils";
+
 export interface SkipRules {
   /** Skip jobs requiring a degree with no "or equivalent experience". */
   degree_only: boolean;
@@ -532,6 +534,10 @@ export interface FindingItem {
   level: string | null;
   years_asked: number | null;
   posted: string | null;
+  /** The pay on the page copy (spec 060): what a kept job gets. */
+  salary_min?: number | null;
+  salary_max?: number | null;
+  salary_period?: "yearly" | "hourly" | null;
   url: string;
   fit: number;
   claude_fit: number | null;
@@ -580,9 +586,11 @@ export interface FindingFilters {
   sort: "fit" | "newest";
 }
 
-/** "Mid · 3+ yrs · Springfield, IL · 2 days ago" */
+/** "Mid · 3+ yrs · Springfield, IL · $81,000 – $92,000 · 2 days ago": the
+ * pay is the page copy's, the same the saved job shows (spec 060). */
 export function findingFacts(
-  f: Pick<FindingItem, "level" | "years_asked" | "location" | "posted">,
+  f: Pick<FindingItem, "level" | "years_asked" | "location" | "posted"> &
+    Partial<Pick<FindingItem, "salary_min" | "salary_max" | "salary_period">>,
 ): string {
   const level = f.level
     ? `${f.level.charAt(0).toUpperCase()}${f.level.slice(1)}`
@@ -591,6 +599,7 @@ export function findingFacts(
     level,
     f.years_asked != null ? `${f.years_asked}+ yrs` : null,
     f.location,
+    formatSalary(f.salary_min, f.salary_max, null, f.salary_period),
     f.posted,
   ]
     .filter(Boolean)

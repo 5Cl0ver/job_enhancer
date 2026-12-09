@@ -452,6 +452,11 @@ class FindingItem(BaseModel):
     level: str | None = None
     years_asked: int | None = None
     posted: str | None = None
+    # The pay on the page copy (spec 060): what a kept job gets. None when
+    # the page listed none, whatever the AI's note says.
+    salary_min: int | None = None
+    salary_max: int | None = None
+    salary_period: str | None = None
     url: str
     fit: int
     claude_fit: int | None = None

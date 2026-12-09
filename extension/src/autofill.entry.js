@@ -22,7 +22,7 @@ import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
 import { bareUrl, snapshotHtml } from "./autofill/recording.js";
 import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
-import { companyKnown, siteKey } from "./autofill/hosts.js";
+import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
@@ -164,8 +164,30 @@ function reallyChanged(el) {
   return !beforeUser.has(el) || now !== beforeUser.get(el);
 }
 
+// When the user last pressed (or used the keys in) each drawn list or one of
+// its choices (spec 060): such a list's choice is theirs only when made
+// after they did — never for a press elsewhere on the page (its Next).
+const touchedAt = new WeakMap();
+const CHOICE_PART = 'button, [role="combobox"], [role="radio"], [role="option"], [role="menuitemradio"]';
+function noteTouch(e) {
+  const target = e.composedPath?.()[0] || e.target;
+  const now = Date.now();
+  const part = target?.closest?.(CHOICE_PART);
+  if (part) touchedAt.set(part, now);
+  // A choice in a list drawn elsewhere on the page: the list's own box.
+  const list = target?.closest?.('[role="listbox"], [role="menu"]');
+  if (!list) return;
+  const owner =
+    (list.id && document.querySelector(`[aria-controls="${CSS.escape(list.id)}"], [aria-owns="${CSS.escape(list.id)}"]`)) ||
+    (() => {
+      const open = document.querySelectorAll('[aria-expanded="true"]');
+      return open.length === 1 ? open[0] : null; // only when it's the one list open
+    })();
+  if (owner) touchedAt.set(owner, now);
+}
 function startTouch(e) {
   if (!e.isTrusted || writingNow()) return;
+  noteTouch(e);
   const el = controlOf(e);
   if (el && !beforeUser.has(el)) beforeUser.set(el, shownValue(el));
 }
@@ -255,6 +277,7 @@ const session = createSession({
   // Workday's résumé rows (jobs, schools, languages…) are filled by sections/.
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
+  userTouchedSince: (el, at) => (touchedAt.get(el) || 0) >= at,
   scope: openModal,
   // Each file box tried, kept for the tab (spec 037): never attached twice.
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
@@ -709,6 +732,9 @@ async function fill(auto, nonce = null) {
   await settled();
   report();
   lastStep = step;
+  // The kept answers this fill put in (and that held): counted as used (spec 060).
+  const used = session.usedAnswers();
+  if (used.length) send({ type: "markAnswersUsed", question_keys: used.slice(0, 200) });
   if (AI_IN_AUTOFILL && leftovers.length) {
     const n = Math.min(leftovers.length, 40);
     const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
@@ -768,6 +794,9 @@ async function superAutofill() {
 // When the user moves on (Next, Continue, Submit, leaving the page), what they
 // typed into questions the app didn't know — and profile answers it didn't have
 // — is offered in the side panel to remember. Nothing is saved without a press.
+// Spec 060: every answered question on an application is kept as they move
+// on, whether or not Job Catcher filled anything there — an answer given
+// once fills every later application that asks it.
 
 // The whole label, exactly: "Save job", "Apply filters", "Next job" don't count.
 const ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
@@ -780,9 +809,12 @@ let noticedProfile = "";
 function notice() {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
-  // Only on an application the user is filling with Job Catcher — never a
-  // checkout or any other form that merely looks similar.
-  if (!usedHere || !presenceNow().app) return;
+  // Only on an application — never a checkout or any other form that merely
+  // looks similar. Where Job Catcher filled, as before; where it never did
+  // (spec 060: an application answered by hand teaches it just the same),
+  // only on a page that clearly is one: an applicant system or an apply
+  // address (hosts.js learnsHere).
+  if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
   const answers = session.typedAnswers(lastCopy?.values || null);
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
