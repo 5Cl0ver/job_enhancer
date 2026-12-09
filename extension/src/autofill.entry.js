@@ -896,8 +896,9 @@ try {
         if (msg.action === "fix") {
           // A Needs-you answer is kept for next time unless the user said no (spec 044).
           // `exact`: typed by the user ("Type it"): only a choice saying exactly that (spec 050).
-          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true });
-          return { ok: r.ok, saved: r.saved || [] };
+          // `own` / `via`: a quick card's tap (spec 060 B); `verify`: what the re-check found.
+          const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true, own: msg.own === true, via: msg.via === "ai" || msg.via === "hint" ? msg.via : "" });
+          return { ok: r.ok, saved: r.saved || [], ...(r.reason ? { reason: r.reason } : {}), ...(r.verify ? { verify: r.verify, check_note: r.check_note || "" } : {}) };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
         if (msg.action === "undo") return await session.undoDetail(msg.id || null);

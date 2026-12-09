@@ -27,7 +27,13 @@ from app.models.resume import Resume
 from app.models.taught_field import TaughtField
 from app.models.user import User
 from app.schemas.resume import CoverLetterFileOut
-from app.services import apply_resume, cover_letters, resume_blocks, resume_history
+from app.services import (
+    ai_boost,
+    apply_resume,
+    cover_letters,
+    resume_blocks,
+    resume_history,
+)
 from app.services import autofill_bundle as svc
 from app.services.extension_connect import TOKEN_PREFIX
 from app.utils.content_disposition import file_headers
@@ -51,10 +57,19 @@ async def get_bundle(
     # Is the app's free AI writing on (spec 041)? Job Catcher's Write tab
     # never offers it while it's paused. Sent every time: it's no data.
     ai = settings.ai_writing_on
+    # Is this person's Smart boost on (spec 060 B)? Job Catcher asks for
+    # quick-card suggestions only then. Sent every time, like the line above.
+    boost = ai_boost.is_on(user)
     if version and version == current:
-        return {"changed": False, "version": current, "ai_writing": ai}
+        return {
+            "changed": False,
+            "version": current,
+            "ai_writing": ai,
+            "smart_boost": boost,
+        }
     bundle = await svc.build_bundle(db, user.id, user.email or "")
     bundle["ai_writing"] = ai
+    bundle["smart_boost"] = boost
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)

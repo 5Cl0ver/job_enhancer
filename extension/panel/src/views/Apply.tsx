@@ -25,6 +25,8 @@ import { UPDATE_TO_FILL } from "@/lib/update";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS } from "@/lib/quickCards";
+import { QuickCards } from "@/views/QuickCards";
 import { Trouble } from "@/views/Trouble";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
@@ -275,6 +277,10 @@ export function Apply({
 
       {/* The box the user is in on the page (spec 057 J3). */}
       {fill.focus && <FocusCard key={`${fill.focus.frameId}:${fill.focus.field?.id}:${fill.focus.at}`} focus={fill.focus} />}
+
+      {/* Quick answers (spec 060 B): the open questions one card at a time —
+          the same rows as Need you below, answered with one tap. */}
+      <QuickCards needs={needsFirst(needYou)} filling={filling} />
 
       {/* Three lists (spec 057 J3): Filled · Check these · Need you. A row's
           question (or its locate button) jumps to its box on the page. */}
@@ -1245,11 +1251,6 @@ function CheckRow({ item }: { item: FillCheck }) {
   );
 }
 
-// The kinds of question whose choices show as taps.
-const CHOICE_KINDS = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
-
-// Profile answers "Add to profile" can save (the profile's own fields).
-const BOOL_PROFILE = new Set(["authorized_to_work", "requires_sponsorship", "willing_to_relocate", "over_18", "citizen", "based_in_country"]);
 
 /**
  * `letterJob`: the saved job this fill used (the page's own, or the one the
@@ -1510,30 +1511,6 @@ function SuggestionRow({ suggestion }: { suggestion: FillSuggestion }) {
   );
 }
 
-const PROFILE_LABELS: Record<string, string> = {
-  first_name: "First name",
-  middle_name: "Middle name",
-  preferred_name: "Preferred name",
-  last_name: "Last name",
-  phone: "Phone",
-  address_line1: "Address",
-  address_line2: "Address line 2",
-  city: "City",
-  state: "State",
-  postal_code: "ZIP / postal code",
-  country: "Country",
-  linkedin_url: "LinkedIn",
-  github_url: "GitHub",
-  portfolio_url: "Website",
-  authorized_to_work: "Authorized to work",
-  requires_sponsorship: "Needs sponsorship",
-  willing_to_relocate: "Willing to relocate",
-  desired_salary: "Desired salary",
-  notice_period: "Notice / start",
-  over_18: "18 or older",
-  citizen: "Citizen of your country",
-  based_in_country: "Live in your country",
-};
 const show = (v: string | number | boolean) => (v === true ? "Yes" : v === false ? "No" : String(v));
 
 /** What the user typed as they moved on: remember it (their press) or not. */

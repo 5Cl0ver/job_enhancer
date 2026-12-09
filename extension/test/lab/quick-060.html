@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- Lab page (invented company), spec 060 B: questions a fill leaves for the
+     user, answered on the panel's quick cards. A veteran list with no choice
+     that means the kept answer; a typed question and two lists nothing
+     answers by rule. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Larkhollow</title></head>
+  <body>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="vet">Veteran status</label>
+        <select id="vet"><option value="">Please select</option><option>I am a veteran</option><option>I am not a veteran</option></select></p>
+      <p><label for="schedule">What is your preferred work schedule?</label><input id="schedule"></p>
+      <p><label for="travel">Can you travel between our two warehouses?</label>
+        <select id="travel"><option value="">Please select</option><option>Yes</option><option>No</option></select></p>
+      <p><label for="car">Do you own a hand truck?</label>
+        <select id="car"><option value="">Please select</option><option>Yes</option><option>No</option></select></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

@@ -98,8 +98,10 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       if (gen !== generation) return false; // signed out meanwhile
       // Is the app's free AI writing on (spec 041)? Said every time.
       const aiWriting = b.ai_writing === true;
+      // Is this person's Smart boost on (spec 060 B)? Quick-card suggestions are asked for only then.
+      const smartBoost = b.smart_boost === true;
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -120,6 +122,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
           resume: b.resume || null,
           promoted: !!b.promoted,
           ai_writing: aiWriting,
+          smart_boost: smartBoost,
         },
       });
       if (b.resume) await fetchResume(headers, b.resume, gen).catch(() => {});

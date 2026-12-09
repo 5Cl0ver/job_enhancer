@@ -81,6 +81,10 @@ export async function startFakeApi() {
     coverLetters: {},
     // Is the app's free AI writing on (spec 041)? Off, as it is live.
     aiWriting: false,
+    // Quick-card suggestions (spec 060 B): the user's Smart boost switch, and
+    // what the fake gives back per question: {answer, from_question, from_answer, confidence}.
+    smartBoost: false,
+    suggestions: {},
     promoted: false, // one-site answers already made answers for every site (spec 020)
     // Job Catcher Connect (spec 019): the request under way, how long it lasts,
     // the newest version, the hellos received, the id the /connect page asks.
@@ -180,16 +184,26 @@ export async function startFakeApi() {
       }
       return { body: { mappings, confidence } };
     },
+    "POST /v1/answers/suggest": (b) => {
+      if (!state.smartBoost) return { body: { available: false, reason: "off", suggestions: [] } };
+      const suggestions = [];
+      for (const q of b?.questions || []) {
+        const s = state.suggestions[q.question];
+        if (s) suggestions.push({ id: q.id, source: "answer", confidence: "high", from_answer: s.answer, ...s });
+      }
+      return { body: { available: true, reason: null, suggestions } };
+    },
     "GET /v1/autofill/bundle": (_b, req) => {
       const version = `b${state.bundleVersion}`;
       if (new URL(req.url, "http://x").searchParams.get("version") === version) {
-        return { body: { changed: false, version, ai_writing: state.aiWriting } };
+        return { body: { changed: false, version, ai_writing: state.aiWriting, smart_boost: state.smartBoost } };
       }
       return {
         body: {
           changed: true,
           version,
           ai_writing: state.aiWriting,
+          smart_boost: state.smartBoost,
           email: state.email,
           profile: state.profile,
           answers: state.answers,

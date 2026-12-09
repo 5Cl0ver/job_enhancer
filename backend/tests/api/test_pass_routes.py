@@ -57,6 +57,8 @@ PASS_ROUTES = {
     ("GET", "/v1/ai/resumes"),
     ("GET", "/v1/ai/resumes/active/file"),
     ("POST", "/v1/ai/prompt"),
+    # Quick-card suggestions from the user's own answers (spec 060 B).
+    ("POST", "/v1/answers/suggest"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),
