@@ -96,7 +96,7 @@ describe("only the user's own answer, never an inferred one", () => {
     const notice = "Voluntary Self-Identification of Disability. We are required to ask applicants whether they have a disability, and to provide reasonable accommodation to those who need one. Please check one of the boxes below:";
     const CC305 = ["Yes, I have a disability, or have had one in the past", "No, I do not have a disability and have not had one in the past", "I do not want to answer"];
     expect(ownQuestionKey(field(notice, CC305, { kind: "radio" }))).toBe("@sensitive_disability");
-    expect(resolve(field(notice, CC305, { kind: "radio" }), copy([disability]))).toMatchObject({ values: [CC305[1]] });
+    expect(resolve(field(notice, CC305, { kind: "radio" }), copy([{ ...disability, answer: CC305[1], options: CC305 }]))).toMatchObject({ values: [CC305[1]] });
   });
 
   it("health: the user's own answer to the very same question, never another wording", () => {
@@ -129,9 +129,10 @@ describe("only the user's own answer, never an inferred one", () => {
     const mine = { question_key: key, question_text: q, answer: "No", options: ["Yes", "No"] };
     const box = field(q, ["Yes", "No"], { kind: "radio" });
     expect(resolve(box, copy([mine]))).toMatchObject({ values: ["No"], source: "learned" });
-    // The same question with other choices: the one that says No; two that say No: the user's.
-    expect(resolve(field(q, ["Yes, I require sponsorship", "No, I do not require sponsorship"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["No, I do not require sponsorship"], source: "learned" });
-    expect(resolve(field(q, ["Yes", "No, I am a citizen", "No, I hold a green card"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
+    // The same question with other choices: a No only restated is it; a No that says more is the user's.
+    expect(resolve(field(q, ["Yes, I will", "No, I will not"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["No, I will not"], source: "learned" });
+    for (const list of [["Yes", "No, I will in the future"], ["Yes", "No (not now, but I will in the future)"], ["Yes", "No, I am a citizen", "No, I hold a green card"]])
+      expect(resolve(field(q, list, { kind: "radio" }), copy([mine])), list.join(" | ")).toMatchObject({ skip: "no_option_match" });
     // The profile's fact always wins over what a box once held.
     const needs = profileValues({ requires_sponsorship: true, country: "United States" }, "wren@example.com");
     expect(resolve(box, copy([mine], needs))).toMatchObject({ values: ["Yes"], source: "profile" });
@@ -142,15 +143,22 @@ describe("only the user's own answer, never an inferred one", () => {
     expect(resolve(box, copy([{ ...mine, source: "claude" }])).values).toBeUndefined();
   });
 
-  it("an answer kept under the kind (pointed at and saved before 060) is the user's own, for the same country only", () => {
+  it("an answer kept for the kind of box (before 060) never fills a legal question: only the profile or that very question's own answer", () => {
     const us = "Are you legally authorized to work in the United States?";
-    const mine = { question_key: "@authorized_to_work", question_text: us, answer: "Yes", options: ["Yes", "No"] };
-    expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["Yes"] });
-    expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([{ ...mine, source: "claude" }])).values).toBeUndefined();
-    expect(resolve(field("Are you legally authorized to work in Canada?", ["Yes", "No"], { kind: "radio" }), copy([mine])).values).toBeUndefined();
-    // A question that names no country is about the profile's: another country's answer never fills it.
-    const abroad = profileValues({ country: "Canada" }, "wren@example.com");
-    expect(resolve(field("Are you legally authorized to work in the country where this job is located?", ["Yes", "No"], { kind: "radio" }), copy([mine], abroad)).values).toBeUndefined();
+    for (const source of [undefined, "you", "claude"]) {
+      const kind = { question_key: "@authorized_to_work", question_text: us, answer: "Yes", options: ["Yes", "No"], source };
+      expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([kind])).values).toBeUndefined();
+      const sponsor = { question_key: "@requires_sponsorship", question_text: "Do you currently require sponsorship?", answer: "No", options: ["Yes", "No"], source };
+      expect(resolve(field("Will you now or in the future require sponsorship for employment visa status?", ["Yes", "No"], { kind: "radio" }), copy([sponsor])).values).toBeUndefined();
+    }
+    // The profile's fact still fills it.
+    const allowed = profileValues({ authorized_to_work: true, country: "United States" }, "wren@example.com");
+    expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([], allowed))).toMatchObject({ values: ["Yes"], source: "profile" });
+    // The user's own Yes to that very question never becomes "Yes, with sponsorship".
+    const mine = { question_key: ownKey(normalizeQuestion(us)), question_text: us, answer: "Yes", options: ["Yes", "No"] };
+    expect(resolve(field(us, ["Yes", "No"], { kind: "radio" }), copy([mine]))).toMatchObject({ values: ["Yes"], source: "learned" });
+    for (const list of [["Yes, with sponsorship", "No"], ["Yes, I will require sponsorship", "No"], ["Yes (requires sponsorship)", "No"]])
+      expect(resolve(field(us, list, { kind: "radio" }), copy([mine])), list[0]).toMatchObject({ skip: "no_option_match" });
   });
 
   it("any other legal fact: the user's own answer to that very question only", () => {
@@ -164,8 +172,16 @@ describe("only the user's own answer, never an inferred one", () => {
   it("any other kept answer in a list: its one matching choice, else left saying why (never a near guess)", () => {
     const q = "Which shift do you prefer?";
     const kept = { question_key: normalizeQuestion(q), question_text: q, answer: "Morning", options: ["Morning", "Evening"] };
-    expect(resolve(field(q, ["Morning (6am-2pm)", "Evening (2pm-10pm)"]), copy([kept]))).toMatchObject({ values: ["Morning (6am-2pm)"], learnKey: kept.question_key });
+    expect(resolve(field(q, ["EVENING", "MORNING"]), copy([kept]))).toMatchObject({ values: ["MORNING"], learnKey: kept.question_key });
+    // Another wording of a choice is never guessed at.
+    expect(resolve(field(q, ["Morning (6am-2pm)", "Evening (2pm-10pm)"]), copy([kept]))).toMatchObject({ skip: "no_option_match" });
     expect(resolve(field(q, ["Morning weekdays", "Morning weekends"]), copy([kept]))).toMatchObject({ skip: "no_option_match" });
+    // "> 5 years" is never "< 5 years"; a list's hidden values never decide.
+    const yrs = "How long have you used forklifts?";
+    const over = { question_key: normalizeQuestion(yrs), question_text: yrs, answer: "> 5 years", options: ["< 5 years", "> 5 years"] };
+    expect(resolve(field(yrs, ["< 5 years", "> 5 years"]), copy([over]))).toMatchObject({ values: ["> 5 years"] });
+    const count = { question_key: normalizeQuestion(yrs), question_text: yrs, answer: "3", options: ["1", "2", "3"] };
+    expect(resolve({ ...field(yrs, []), options: [{ label: "0-1", value: "1" }, { label: "5-10", value: "3" }] }, copy([count]))).toMatchObject({ skip: "no_option_match" });
   });
 });
 
@@ -234,20 +250,24 @@ describe("capture: every answered question, on a page Job Catcher never filled",
 });
 
 describe("the fill on the next site", () => {
-  const B_PAGE = select("vet2", "Veteran status", ["Please select", "Protected veteran", "Not a protected veteran", "Prefer not to say"]) + select("shift2", "Which shift do you prefer?", ["Select...", "Morning (6am-2pm)", "Evening (2pm-10pm)"]);
+  const B_PAGE = select("vet2", "Veteran status", ["Please select", "Protected veteran", "Not a protected veteran", "Prefer not to say"]) + select("shift2", "Which shift do you prefer?", ["Select...", "EVENING", "MORNING"]) + select("yrs2", "How long have you used forklifts?", ["Select...", "< 5 years", "> 5 years"]);
   const SHIFT = { question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Morning", options: ["Morning", "Evening"] };
 
   it("fills the matching choices, counts the kept answers as used, and sees them again when left as they are", async () => {
     const doc = page(B_PAGE, "https://jobs.harborlane.example/apply/7");
     const s = createSession({ doc, send: async () => ({ ok: true }), visible: () => true, userEdited: () => false });
-    await s.fillKnown({ values: VALUES, answers: [VETERAN, SHIFT], taught: [] });
+    const OVER = { question_key: "how long have you used forklifts", question_text: "How long have you used forklifts?", answer: "> 5 years", options: ["< 5 years", "> 5 years"] };
+    await s.fillKnown({ values: VALUES, answers: [VETERAN, SHIFT, OVER], taught: [] });
     expect(doc.getElementById("vet2").selectedOptions[0].textContent).toBe("Not a protected veteran");
-    expect(doc.getElementById("shift2").selectedOptions[0].textContent).toBe("Morning (6am-2pm)");
-    expect(s.usedAnswers().sort()).toEqual(["@sensitive_veteran", "which shift do you prefer"]);
+    expect(doc.getElementById("shift2").selectedOptions[0].textContent).toBe("MORNING");
+    // The writer picks the very label: "> 5 years", never the "< 5 years" above it.
+    expect(doc.getElementById("yrs2").selectedOptions[0].textContent).toBe("> 5 years");
+    expect(s.usedAnswers().sort()).toEqual(["@sensitive_veteran", "how long have you used forklifts", "which shift do you prefer"]);
     // Left as Job Catcher filled them: seen again (never a new answer, never anyone else's).
     expect(s.typedAnswers()).toEqual([
       { confirm: "@sensitive_veteran", question_text: "Veteran status" },
       { confirm: "which shift do you prefer", question_text: "Which shift do you prefer?" },
+      { confirm: "how long have you used forklifts", question_text: "How long have you used forklifts?" },
     ]);
   });
 

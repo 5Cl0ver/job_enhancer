@@ -158,13 +158,14 @@ describe("spec 020 correctness review", () => {
 
 describe("spec 020 correctness re-review", () => {
   it("a learned answer never brings back the profile's old value for a choice", () => {
-    // With no profile value, the learned wording is used as it is.
+    // A legal fact is the profile's (or the user's own answer to that very
+    // question): one kept for the kind of box is never used (spec 060).
     const sponsor = resolve(field("Are you authorized to work in the US?"), {
       answers: [{ question_key: "@authorized_to_work", answer: "No, I will need sponsorship" }],
       values: { authorized_to_work: [] },
       site: "x",
     });
-    expect(sponsor.values).toEqual(["No, I will need sponsorship"]);
+    expect(sponsor.values).toBeUndefined();
     // One that contradicts the profile's legal fact: the profile fills (spec 036, 044).
     const against = resolve(field("Are you authorized to work in the US?"), {
       answers: [{ question_key: "@authorized_to_work", answer: "No, I will need sponsorship" }],

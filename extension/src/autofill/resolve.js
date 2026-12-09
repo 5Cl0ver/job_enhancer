@@ -1,16 +1,17 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
-import { answerKey, closestAnswer, isCompanySpecific, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
-import { MEANING_KINDS, disabilityMeaning, keptPick, mapKeptAnswer, noMatchNote, veteranMeaning } from "./classify/optionMatch.js";
+import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
+import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
+import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
-import { countriesIn, isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
+import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
 import { heardPick, statusPick } from "./classify/meaningLibrary.js";
-import { cleanQuestion, yesTick } from "./classify/question.js";
+import { yesTick } from "./classify/question.js";
 import { isCompoundQuestion, isHealthQuestion, meaningKeyFor } from "./classify/learnMeaning.js";
 
 const COMPOUND_NOTE = "It asks two things at once: yours to answer.";
@@ -252,22 +253,6 @@ export function ownAnswer(field, copy) {
   return mine ? { ...mine, tier: "exact" } : null;
 }
 
-/**
- * Are two questions about the same countries? One that names none is about
- * the profile's country — the United States when the profile names none (the
- * rule precedence.js's gate keeps for the profile's own legal facts).
- */
-function sameCountries(a, b, profileCountry) {
-  const home = countriesIn(String(profileCountry || ""))[0] || "united states";
-  const of = (q) => {
-    const named = countriesIn(cleanQuestion(String(q || "")));
-    return named.length ? named : [home];
-  };
-  const x = of(a);
-  const y = of(b);
-  return x.length === y.length && x.every((c) => y.includes(c));
-}
-
 function learnedAny(field, copy, profileKey) {
   // A code (or password…) kept by an older version is never used (spec 055).
   const answers = withoutSecrets(copy.answers);
@@ -280,16 +265,17 @@ function learnedAny(field, copy, profileKey) {
   // The user's own answer to this very personal question (spec 060).
   const mine = ownAnswer(field, copy);
   if (mine) return mine;
+  // A legal fact (work authorization, sponsorship, citizenship…): only the
+  // profile's, this site's own answer or the user's own answer to this very
+  // question (above) — never an answer kept for the kind of box or for
+  // another wording ("currently require sponsorship" is not "now or in the
+  // future", spec 060 review).
+  if (LEGAL_KEYS.has(profileKey)) return null;
   if (isCompanySpecific(field.question) || COMPANY_KEYS.has(profileKey)) return null;
   // The answer for this kind of box, or this kind of question (spec 044).
   const kind = profileKey ? "" : questionKind(field.question, field.kind);
   if (profileKey || kind) {
     const byKey = find(`@${profileKey || kind}`);
-    // A legal fact (work authorization, sponsorship) kept from a box (spec
-    // 060): only the user's own answer, and only for a question about the
-    // same country as the one they answered — never one Claude gave, never
-    // a Yes about the United States for a question about Canada.
-    if (byKey && LEGAL_KEYS.has(profileKey) && !(isUsersOwn(byKey) && sameCountries(byKey.question_text, field.question, (copy.values?.country || [])[0]))) return null;
     if (byKey) return { ...byKey, tier: "key" };
   }
   // The same question by meaning, answered on any site (spec 057 J3).
@@ -673,7 +659,8 @@ function decide(field, copy) {
   const use = (l) => {
     // A question the profile has no box for, answered from a list before
     // (spec 060): the one choice here that means the same, never a near guess.
-    if (!key && CHOICE_KINDS.has(field.kind) && !typedBox(field)) return keptChoice(field, l);
+    // The user's own answer to a personal question too (a legal fact's box): strictly.
+    if ((!key || isOwnKey(l.question_key)) && CHOICE_KINDS.has(field.kind) && !typedBox(field)) return keptChoice(field, l);
     let values = key ? valueForms(key, l.answer) : [l.answer];
     if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
     return { values, source: "learned", learnKey: l.question_key, ...(key ? { key } : {}) };
@@ -852,9 +839,14 @@ export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
 // years of discharge…") says these words and still asks for the status —
 // there the choices decide, by meaning alone.
 const STATUS_ASK_MAX = 140;
+const SOMEONE_ELSE = /\bspouses?\b|\bpartners?\b|\bdependents?\b|\bfamily\b|\brelat(ed|ives?)\b|\bcaregivers?\b|\bemergency\b|\bcontacts?\b|\bchild(ren)?\b|\banyone\b|\bmanagers?\b|\bsupervisors?\b|\bemployed here\b/i;
+const OFF_TOPIC = /\bprevent\w*|\bperform\w*|\bessential functions?\b|\baccommodat\w*|\bbenefits?\b|\binsurance\b|\binjur\w*|\bprograms?\b|\btraining\b/i;
 const NOT_STATUS = {
-  veteran: /\bspouses?\b|\bdependents?\b|\bfamily\b|\brelatives?\b|\bcaregivers?\b|\bbranch\b|\bdischarge\w*|\brank\b|\bdates?\b|\byears?\b|\bwhen\b/i,
-  disability: /\baccommodat\w*|\bassist\w*|\brequire\w*|\bneed\w*\b|\bdescribe\b|\bspecify\b|\btype of\b|\bnature of\b/i,
+  veteran: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bcurrently serving\\b|\\bactive duty\\b|\\breserves?\\b|\\breservists?\\b|\\bbranch\\b|\\bdischarge\\w*|\\brank\\b|\\bdates?\\b|\\byears?\\b|\\bwhen\\b`, "i"),
+  disability: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bassist\\w*|\\brequire\\w*|\\bneed\\w*\\b|\\bdescribe\\b|\\bspecify\\b|\\btype of\\b|\\bnature of\\b|\\bever been\\b`, "i"),
+  gender: SOMEONE_ELSE,
+  race: SOMEONE_ELSE,
+  hispanic: SOMEONE_ELSE,
 };
 
 /**
@@ -882,7 +874,7 @@ function ownSensitive(field, copy) {
   const key = ownSensitiveKey(kind);
   const kept = (copy.answers || []).find((a) => a.question_key === key && isUsersOwn(a) && String(a.answer ?? "").trim());
   if (!kept) return null;
-  return keptChoice(field, kept, { kind: MEANING_KINDS.includes(kind) ? kind : "", more: { key: `sensitive_${kind}`, sensitive: true } });
+  return keptChoice(field, kept, { kind, more: { key: `sensitive_${kind}`, sensitive: true } });
 }
 
 /**
@@ -942,7 +934,7 @@ export function sensitivePick(choices, options, kind = "") {
   return -1;
 }
 
-// (What a veteran / disability choice means: classify/optionMatch.js.)
+// (What a veteran / disability choice means, for the profile's own choices: classify/sensitiveMeaning.js.)
 export { disabilityMeaning, veteranMeaning };
 
 const MEANINGS = { veteran: veteranMeaning, disability: disabilityMeaning };

@@ -75,7 +75,7 @@ test("answered by hand where Job Catcher never filled: kept with its choices, an
   await panel.getByRole("button", { name: /Autofill this page/ }).click();
   await expect(b.locator("#first")).toHaveValue(PERSON.profile.first_name, { timeout: 8000 });
   await expect(b.locator("#vet")).toHaveValue("No, I am not a protected veteran");
-  await expect(b.locator("#shift")).toHaveValue("Morning (6am-2pm)");
+  await expect(b.locator("#shift")).toHaveValue("MORNING");
   await expect(b.locator("#gender")).toHaveValue(""); // nothing kept for it: the user's
   // The kept answers it used are counted.
   await expect.poll(() => api.calls("/v1/users/me/custom-answers/used").length, { timeout: 8000 }).toBeGreaterThan(0);

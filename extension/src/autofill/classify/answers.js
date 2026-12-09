@@ -225,7 +225,12 @@ export function matchOption(answer, options, { strict = false } = {}) {
     return hits.length === 1 ? hits[0] : -1;
   }
 
-  let i = labels.findIndex((l, k) => usable(k) && l === want);
+  // The very same label first, signs and all ("> 5 years" is never "< 5
+  // years", which read alike once punctuation is dropped, spec 060).
+  const raw = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  let i = options.findIndex((o, k) => usable(k) && raw(o.label) === raw(answer));
+  if (i >= 0) return i;
+  i = labels.findIndex((l, k) => usable(k) && l === want);
   if (i >= 0) return i;
   i = options.findIndex((o, k) => usable(k) && clean(o.value) === want);
   if (i >= 0) return i;

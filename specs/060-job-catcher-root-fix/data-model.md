@@ -50,6 +50,6 @@ State: `changed_by_user` replaces the original outcome if the user edits a box J
 Keys of the user's own personal answers (never matched by a near wording; never given to Claude or an AI model — `services/personal_answers.py`):
 - `@sensitive_veteran` · `@sensitive_disability` · `@sensitive_gender` · `@sensitive_race` · `@sensitive_hispanic`: self-identification, by what the question asks.
 - `@own:<normalized question>`: work authorization, sponsorship, any other legal fact, a conviction, a health or accommodation question — that very question only ("currently require sponsorship" is never "now or in the future").
-- `@authorized_to_work` · `@requires_sponsorship` (existing kind keys, from pointing at a box): not written by capture; used only when the user's own, where the profile has no fact, for the same country. Personal too.
+- `@authorized_to_work` · `@requires_sponsorship` (existing kind keys, from pointing at a box): not written by capture and never used to fill a legal question (only the profile's fact or an `@own:` row is). Personal too.
 
 `source`: null = the user's own (the plan's "you"); `claude` = an answer Claude gave. Personal questions are only ever filled from the user's own.

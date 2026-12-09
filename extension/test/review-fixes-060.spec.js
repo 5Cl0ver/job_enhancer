@@ -5,7 +5,9 @@
 // Invented answers only.
 import { describe, expect, it } from "vitest";
 import { Window } from "happy-dom";
-import { disabilityMeaning, mapKeptAnswer, readsAsKind, veteranMeaning } from "../src/autofill/classify/optionMatch.js";
+import { mapKeptAnswer, readsAsKind } from "../src/autofill/classify/optionMatch.js";
+// (How the profile's own sensitive choices are read: the kept-answer mapper has its own, stricter reading.)
+import { disabilityMeaning, veteranMeaning } from "../src/autofill/classify/sensitiveMeaning.js";
 import { normalizeQuestion, ownKey } from "../src/autofill/classify/answers.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { learnsHere } from "../src/autofill/hosts.js";
@@ -35,10 +37,13 @@ describe("B1: a veteran who is not protected is not 'not a protected veteran'", 
     expect(pick(NOT_PROTECTED, ["I am a protected veteran", "I am a veteran but I am not a protected veteran", "Decline"], vet)).toBeNull();
   });
 
-  it("a list with both 'not a veteran' and 'not a protected veteran': a kept 'not protected' is left; 'not a veteran' finds its own", () => {
+  it("a list with both 'not a veteran' and 'not a protected veteran': each finds only its own", () => {
     const both = ["I am a protected veteran", "I am not a protected veteran", "I am not a veteran"];
-    expect(pick(NOT_PROTECTED, both, vet)).toBeNull();
+    expect(pick(NOT_PROTECTED, both, vet)).toBe("I am not a protected veteran");
     expect(pick({ answer: "I am not a veteran" }, both, vet)).toBe("I am not a veteran");
+    // With only one of them on the list, the other answer is never taken for it.
+    expect(pick(NOT_PROTECTED, ["I am a veteran", "I am not a veteran"], vet)).toBeNull();
+    expect(pick({ answer: "I am not a veteran" }, ["I am a protected veteran", "I am not a protected veteran"], vet)).toBeNull();
   });
 });
 
@@ -55,10 +60,12 @@ describe("B2: a 'not' the meanings don't know is unknown, never the opposite", (
   it("disability", () => {
     for (const a of ["I have never had a disability", "I do not currently have a disability", "I have not had a disability", "Non-disabled"]) {
       expect(disabilityMeaning(a), a).toBe("has_not");
-      expect(pick({ answer: a }, CC305, dis), a).toBe(CC305[1]);
+      // Never the Yes; the No only where the mapper is sure it says the same.
+      expect([null, CC305[1]], a).toContain(pick({ answer: a }, CC305, dis));
       expect(pick({ answer: a }, [CC305[0], CC305[2]], dis), a).toBeNull();
     }
-    expect(pick({ answer: CC305[0] }, ["Disabled", "Non-disabled"], dis)).toBe("Disabled");
+    expect(pick({ answer: "I have never had a disability" }, CC305, dis)).toBe(CC305[1]);
+    expect(pick({ answer: "I am disabled" }, ["Disabled", "Non-disabled"], dis)).toBe("Disabled");
     expect(pick({ answer: CC305[0] }, ["Non-disabled", "Prefer not to say"], dis)).toBeNull();
     // A "not" it can't read: unknown, never "has".
     expect(disabilityMeaning("Not sure whether I have a disability")).toBe("");
@@ -81,8 +88,9 @@ describe("S2: a bare Yes / No and a starts-with match, strictly", () => {
     expect(pick({ answer: "High School" }, ["Some High School", "College"])).toBeNull();
     expect(pick({ answer: "Agree" }, ["Agree to disagree", "Neutral"])).toBeNull();
     expect(pick({ answer: "Full-time" }, ["Full-time only", "Part-time"])).toBeNull();
-    // A plain longer wording still is the answer.
-    expect(pick({ answer: "Bachelor's" }, ["Bachelor's Degree", "Master's Degree"])).toBe("Bachelor's Degree");
+    // No longer wording at all is taken for the answer: only the same label.
+    expect(pick({ answer: "Bachelor's" }, ["Bachelor's Degree", "Master's Degree"])).toBeNull();
+    expect(pick({ answer: "Bachelor's Degree" }, ["bachelor’s degree", "Master's Degree"])).toBe("bachelor’s degree");
   });
 });
 
