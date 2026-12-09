@@ -251,6 +251,57 @@ async def test_history_is_the_users_own_newest_first_with_rates(
 
 
 @pytest.mark.asyncio
+async def test_history_reads_only_what_it_shows(
+    client: AsyncClient, db_session: AsyncSession, test_user: User
+):
+    """The totals are the database's sums over everything; only `limit`
+    records are read, none with its boxes; `since` never reaches past 90 days."""
+    now = datetime.now(UTC)
+    for i, days in enumerate([1, 2, 3, 80, 200]):
+        db_session.add(
+            FillRecord(
+                user_id=test_user.id,
+                install_id="install-abc123",
+                client_record_id=f"rec-old-{i:05d}",
+                version="0.65.0",
+                system="workday",
+                host="acme.example",
+                verified=10,
+                answer_known=10,
+                created_at=now - timedelta(days=days),
+            )
+        )
+    await db_session.commit()
+    await client.post(URL, json=_record())  # one with boxes
+
+    statements: list[str] = []
+    from sqlalchemy import event
+
+    engine = db_session.bind.sync_engine
+
+    def seen(conn, cursor, statement, *a):
+        statements.append(statement)
+
+    event.listen(engine, "before_cursor_execute", seen)
+    try:
+        far = (now - timedelta(days=365)).isoformat()
+        out = (await client.get(URL, params={"since": far, "limit": 2})).json()
+    finally:
+        event.remove(engine, "before_cursor_execute", seen)
+    assert len(out["records"]) == 2
+    # 80 days back counts, 200 never does: 5 records, 4 * 10 + 2 verified.
+    totals = out["summary"]["totals"]
+    assert (totals["records"], totals["verified"]) == (5, 42)
+    assert out["summary"]["by_system"][0]["records"] == 5
+    assert datetime.fromisoformat(out["since"]) >= now - timedelta(days=91)
+    fills = [s for s in statements if "fill_" in s]
+    assert not any("fill_box_outcomes" in s for s in fills)
+    assert any("LIMIT" in s.upper() for s in fills)
+    assert sum("SUM(" in s.upper() for s in fills) == 3
+    assert sum("GROUP BY" in s.upper() for s in fills) == 2
+
+
+@pytest.mark.asyncio
 async def test_signed_out_is_refused(anon_client: AsyncClient):
     assert (await anon_client.post(URL, json=_record())).status_code in (401, 403)
     assert (await anon_client.get(URL)).status_code in (401, 403)
@@ -359,6 +410,15 @@ async def test_min_fill_version_is_told_on_hello_and_latest(
     latest = (await anon_client.get("/v1/extension/latest")).json()
     assert latest["min_fill_version"] == "0.64.0"
     assert latest["version"] == "0.65.0"
+
+    # A minimum above the newest release is held to it: the newest always fills.
+    monkeypatch.setattr(settings, "min_fill_version", "0.99.0")
+    assert (await client.post("/v1/extension/hello", json=body)).json()[
+        "min_fill_version"
+    ] == "0.65.0"
+    assert (await anon_client.get("/v1/extension/latest")).json()[
+        "min_fill_version"
+    ] == "0.65.0"
 
     # A setting that isn't a version never locks anyone out.
     monkeypatch.setattr(settings, "min_fill_version", "soon")

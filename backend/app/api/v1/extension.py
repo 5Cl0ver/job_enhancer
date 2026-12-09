@@ -49,7 +49,8 @@ class LatestOut(BaseModel):
 @router.get("/latest", response_model=LatestOut)
 async def latest() -> dict:
     """The newest Job Catcher release (public, cached)."""
-    return await releases.latest() | {"min_fill_version": releases.min_fill_version()}
+    info = await releases.latest()
+    return info | {"min_fill_version": releases.min_fill_version(info["version"])}
 
 
 class HelloIn(BaseModel):
@@ -84,7 +85,7 @@ async def hello(
         latest=info["version"],
         update_available=releases.is_older(data.version, info["version"]),
         is_owner=user.role == "admin",
-        min_fill_version=releases.min_fill_version(),
+        min_fill_version=releases.min_fill_version(info["version"]),
     )
 
 

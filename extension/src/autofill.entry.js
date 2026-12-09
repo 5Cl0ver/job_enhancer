@@ -271,6 +271,7 @@ const steps = createStepWatch({
     // The step was left: its fill record is done, as it last was (spec 060).
     syncRecord({ final: true });
     stepSeq++;
+    sayStep();
     session.newStep();
     lastReported = "";
     lastReport = { filled: 0, need: 0, already: 0 };
@@ -476,6 +477,11 @@ let stepSeq = 0;
 /** The open record: {id, trigger, duration_ms, seen, step, flags, boxes, said}. */
 let record = null;
 
+/** The page's own step (the top frame's): every frame's record of it is numbered as that one step. */
+function sayStep() {
+  if (TOP && isCurrent()) send({ type: "fillStep", load: LOAD_ID, seq: stepSeq });
+}
+
 function openRecord({ auto, startedAt, seen, flags }) {
   record = { id: newRecordId(), trigger: auto ? "next_step" : "press", duration_ms: Date.now() - startedAt, seen: seen || 0, step: stepNow(), flags, boxes: [], said: "" };
   syncRecord();
@@ -518,7 +524,8 @@ function syncRecord({ final = false } = {}) {
 async function loadCopy({ auto = false, nonce = null } = {}) {
   const res = await send({ type: "getAutofillCopy", ...(auto ? { auto: true } : {}), ...(nonce ? { nonce } : {}) });
   // This Job Catcher is too old to fill (spec 060): nothing is filled.
-  if (res?.outdated) return { outdated: true };
+  // (`unreachable` too: every caller that has no copy to read stops there.)
+  if (res?.outdated) return { outdated: true, unreachable: true };
   if (!res?.signedIn) return { signedOut: true };
   if (!res.copy) return { unreachable: true };
   const fileOf = (f, fallback) => {
@@ -1041,6 +1048,7 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
   let values = answer ? [answer] : [];
   if (profile_key) {
     const copy = (lastCopyAt === location.href && lastCopy) || (await loadCopy());
+    if (copy.outdated) return { ok: false, reason: "update" };
     if (copy.signedOut || copy.unreachable) return { ok: false, reason: copy.signedOut ? "signed_out" : "asleep" };
     values = copy.values[profile_key] || [];
   }
@@ -1207,6 +1215,7 @@ function start() {
   });
   watchForAdvance();
   watchFocus();
+  sayStep();
   check();
   // A frame holding a box the user taught here counts as a form, however small.
   send({ type: "taughtHere", site: siteKey(location.href), host: location.hostname }).then((r) => {

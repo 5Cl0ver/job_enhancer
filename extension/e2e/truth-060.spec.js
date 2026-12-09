@@ -243,6 +243,23 @@ test("older than the minimum: Fill refuses everywhere and the panel says Update 
   expect(direct).toMatchObject({ ok: false, outdated: true });
   for (const id of ["first", "last", "email", "phone", "street", "zip"]) await expect(page.locator(`#${id}`)).toHaveValue("");
   expect(api.state.fillRecords).toEqual([]);
+  // A Fix (or any panel press that writes) is refused the same way…
+  expect(await ext.bg({ type: "fillAction", tabId, frameId: 0, action: "fix", id: "any", value: "x" })).toMatchObject({ ok: false, reason: "update" });
+  // …and so is pointing at a box: its question still shows (the page's
+  // reader never trips over the missing copy), and the answer says why not.
+  await panel.getByRole("button", { name: "Teach a box", exact: true }).click();
+  await expect(panel.getByTestId("pointing")).toBeVisible();
+  const box = await page.locator("#phone").boundingBox();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 3 });
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  const ask = panel.getByTestId("what-goes-here");
+  await expect(ask).toBeVisible({ timeout: 5000 });
+  await ask.getByLabel("The answer").fill("555-010-0000");
+  await ask.getByRole("button", { name: /Always use this|Use this/ }).first().click();
+  await expect(ask.getByText(/Update Job Catcher to fill/)).toBeVisible();
+  await expect(page.locator("#phone")).toHaveValue("");
+  expect(api.state.taught).toEqual([]);
+  await panel.getByRole("button", { name: "Stop pointing" }).click();
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/truth-060-must-update.png` });
 
   // The minimum is lifted: it fills again.

@@ -29,28 +29,49 @@ export const HOLD_MS = 20 * 60_000;
  *   install: () => Promise<{install_id: string, version: string}>,
  *   jobFor?: (tabId: number) => Promise<{saved_job_id: string|null, job_confidence: string}|null>,
  *   owner?: () => Promise<string>,
+ *   steps?: {get: (tabId: number) => Promise<object|null>, set: (tabId: number, v: object) => Promise<void>, remove: (tabId: number) => Promise<void>},
  *   now?: () => number,
  * }} deps
+ *   steps: where each tab's step count is kept (chrome.storage.session, so
+ *   it survives the worker sleeping); in memory when not given (tests).
  *   owner: the account signed in now ("" when none). A record is only ever
  *   sent under the account that made it: another account's waits for its own.
  *   post: "sent" (kept by the server, or already there), "refused" (it will
  *   never take this one: dropped) or "later" (offline, asleep, signed out).
  */
-export function createFillRecords({ store, post, install, jobFor = async () => null, owner = async () => "", now = Date.now }) {
+export function createFillRecords({ store, post, install, jobFor = async () => null, owner = async () => "", steps = memorySteps(), now = Date.now }) {
   // One change at a time: frames reporting together never lose each other's record.
   let chain = Promise.resolve();
   const queued = (fn) => (chain = chain.catch(() => {}).then(fn));
-  /** tab → {host, load, seq, index}: which step of the application a record is (kept while the worker lives). */
-  const steps = new Map();
   /** Records already sent or refused (while the worker lives): a late copy is never sent again. The server keeps one per id anyway. */
   const done = new Set();
 
-  function stepIndex(tabId, host, load, seq) {
-    const at = steps.get(tabId);
-    const key = `${load}:${seq}`;
-    if (!at || at.host !== host) steps.set(tabId, { host, key, index: 0 });
-    else if (at.key !== key) Object.assign(at, { key, index: Math.min(at.index + 1, 200) });
-    return steps.get(tabId).index;
+  /**
+   * The step the tab's page (its top frame) is on, said by that frame when
+   * it loads and each time its step changes: every frame's record of that
+   * step counts as the one step.
+   */
+  function topStep(tabId, { load = "", seq = 0 } = {}) {
+    return queued(async () => {
+      const at = (await steps.get(tabId)) || {};
+      await steps.set(tabId, { ...at, top: `${load}:${Number(seq) || 0}` });
+    });
+  }
+
+  /**
+   * Which step of the application a record is: 0 for the first step filled
+   * on a site in this tab, one more for each later step. A step is the
+   * page's own (the top frame's), so a form in a frame and the page around
+   * it are one step, and a second press on a step keeps its number. A frame
+   * whose page never said its step counts by its own.
+   */
+  async function stepIndex(tabId, host, own) {
+    const at = (await steps.get(tabId)) || {};
+    const key = at.top || own;
+    let index = 0;
+    if (at.host === host && at.key !== undefined) index = at.key === key ? at.index : Math.min(at.index + 1, 200);
+    await steps.set(tabId, { ...at, host, key, index });
+    return index;
   }
 
   /**
@@ -68,7 +89,7 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
       const job = had ? null : await jobFor(tabId).catch(() => null);
       const body = had
         ? { ...had.body, ...clean, step_index: had.body.step_index }
-        : withInstall({ ...clean, step_index: stepIndex(tabId, clean.host, String(load), Number(seq) || 0) }, { ...(mine || {}), ...(job || {}) });
+        : withInstall({ ...clean, step_index: await stepIndex(tabId, clean.host, `${load}:${Number(seq) || 0}`) }, { ...(mine || {}), ...(job || {}) });
       if (!body) return false;
       const next = list.filter((r) => r.id !== clean.client_record_id);
       const who = had ? had.who || "" : await owner().catch(() => "");
@@ -83,8 +104,8 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
 
   /** The tab closed (or left for another page): its records are done. */
   function tabDone(tabId) {
-    steps.delete(tabId);
     return queued(async () => {
+      await steps.remove(tabId);
       const list = await store.get();
       if (!list.some((r) => r.tabId === tabId && !r.final)) return false;
       await store.set(list.map((r) => (r.tabId === tabId ? { ...r, final: true } : r)));
@@ -105,7 +126,14 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
         // Made under another account: never sent under this one.
         if ((r.who || "") !== me) continue;
         const out = await post(r.body).catch(() => "later");
-        if (out === "later") break;
+        if (out === "later") {
+          // Not now (offline, asleep, a server error): it goes to the back
+          // of the line, so one record that keeps failing never holds the
+          // others up — and this try ends here.
+          const rest = (await store.get()).filter((x) => x.id !== r.id);
+          await store.set([...rest, r]);
+          break;
+        }
         if (out === "sent") sent++;
         done.add(r.id);
         if (done.size > 500) done.clear();
@@ -116,5 +144,15 @@ export function createFillRecords({ store, post, install, jobFor = async () => n
     });
   }
 
-  return { keep, tabDone, flush };
+  return { keep, topStep, tabDone, flush };
+}
+
+/** Step counts kept in memory (tests; the background keeps them in chrome.storage.session). */
+function memorySteps() {
+  const map = new Map();
+  return {
+    get: async (tabId) => map.get(tabId) || null,
+    set: async (tabId, v) => void map.set(tabId, v),
+    remove: async (tabId) => void map.delete(tabId),
+  };
 }

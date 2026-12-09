@@ -21,6 +21,7 @@ import { TAP_MAX, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
 import { appUrl, send } from "@/lib/chrome";
+import { UPDATE_TO_FILL } from "@/lib/update";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
@@ -219,7 +220,7 @@ export function Apply({
         )}
         {mustUpdate && (
           <span className="text-xs text-destructive" data-testid="fill-needs-update">
-            Update Job Catcher to fill. The steps are at the top of this panel.
+            {UPDATE_TO_FILL}
           </span>
         )}
         {signup && (
@@ -862,7 +863,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     const r = (await send({ type: "focusAction", tabId: tab.id, action, answer: text.trim() })) as { ok?: boolean; reason?: string; remembered?: boolean } | null;
     setBusy("");
     if (action === "dismiss") return;
-    if (!r?.ok) setError(r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
+    if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
   const label = focus.field?.label || "This box";

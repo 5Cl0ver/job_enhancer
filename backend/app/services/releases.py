@@ -61,11 +61,17 @@ def is_older(have: str | None, latest: str | None) -> bool:
     return bool(a and b and a < b)
 
 
-def min_fill_version() -> str | None:
+def min_fill_version(latest: str | None = None) -> str | None:
     """The oldest version still allowed to fill (spec 060), or None for no
-    block. A setting that isn't a version is no block: never a lock-out by typo."""
+    block. A setting that isn't a version is no block, and one above the
+    newest release (``latest``) is held to it: never a lock-out by typo, and
+    the newest Job Catcher can always fill."""
     v = (settings.min_fill_version or "").strip()
-    return v if version_tuple(v) else None
+    if not version_tuple(v):
+        return None
+    if version_tuple(latest) and version_tuple(v) > version_tuple(latest):
+        return latest
+    return v
 
 
 async def _fetch() -> dict[str, Any] | None:

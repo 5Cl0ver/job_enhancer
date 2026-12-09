@@ -201,7 +201,7 @@ describe("sent once, when the step is left (never sent and then corrected)", () 
     expect(await q.flush()).toBe(1);
   });
 
-  it("at most 50 wait: the oldest go first", async () => {
+  it("at most 50 wait: the newest are kept", async () => {
     const { q, queue } = setup({ answers: Array(200).fill("later") });
     const ids = [];
     for (let i = 0; i < QUEUE_MAX + 5; i++) {
@@ -211,7 +211,56 @@ describe("sent once, when the step is left (never sent and then corrected)", () 
     }
     await q.flush();
     expect(queue()).toHaveLength(QUEUE_MAX);
-    expect(queue()[0].id).toBe(ids[5]);
+    const waiting = new Set(queue().map((r) => r.id));
+    expect(ids.slice(-10).every((id) => waiting.has(id))).toBe(true);
+  });
+
+  it("one number per step of the page: a form in a frame and the page around it are one step", async () => {
+    const { q, queue } = setup({ answers: Array(20).fill("later") });
+    const at = () => raw({ host: "acme.example" });
+    // The page says its step; its own record and its frame's (another copy, its own count) are that step.
+    await q.topStep(7, { load: "TOP", seq: 0 });
+    await q.keep(7, 0, msg(at(), { load: "TOP", seq: 0 }));
+    await q.keep(7, 3, msg(at(), { load: "FRAME", seq: 0 }));
+    // The next step, in place: the frame's record comes first this time.
+    await q.topStep(7, { load: "TOP", seq: 1 });
+    await q.keep(7, 3, msg(at(), { load: "FRAME2", seq: 0 }));
+    await q.keep(7, 0, msg(at(), { load: "TOP", seq: 1 }));
+    expect(queue().map((r) => r.body.step_index)).toEqual([0, 0, 1, 1]);
+  });
+
+  it("the step count survives the worker sleeping (it is kept in storage, not in memory)", async () => {
+    const kept = new Map();
+    const steps = { get: async (t) => kept.get(t) || null, set: async (t, v) => void kept.set(t, v), remove: async (t) => void kept.delete(t) };
+    let list = [];
+    const make = () =>
+      createFillRecords({
+        store: { get: async () => list, set: async (next) => void (list = next) },
+        post: async () => "later",
+        install: async () => ({ install_id: "install-abc123", version: "0.65.0" }),
+        steps,
+      });
+    const first = make();
+    await first.topStep(7, { load: "L1", seq: 0 });
+    await first.keep(7, 0, msg(raw({ host: "acme.example" }), { load: "L1", seq: 0 }));
+    // The worker slept and woke: a new instance, the same storage.
+    const second = make();
+    await second.topStep(7, { load: "L1", seq: 1 });
+    await second.keep(7, 0, msg(raw({ host: "acme.example" }), { load: "L1", seq: 1 }));
+    expect(list.map((r) => r.body.step_index)).toEqual([0, 1]);
+    await second.tabDone(7);
+    expect(kept.has(7)).toBe(false);
+  });
+
+  it("a record that keeps failing never holds the others up: it goes to the back of the line", async () => {
+    const { q, posted, queue } = setup({ answers: ["later", "later", "sent", "later"] });
+    const a = raw();
+    const b = raw();
+    await q.keep(7, 0, msg(a, { final: true })); // a: later
+    await q.keep(8, 0, msg(b, { final: true })); // a again: later, and b moves ahead of it
+    await q.flush(); // b: sent (never stuck behind a); a: later
+    expect(queue().map((r) => r.id)).toEqual([a.client_record_id]);
+    expect(posted.map((p) => p.client_record_id)).toEqual([a.client_record_id, a.client_record_id, b.client_record_id, a.client_record_id]);
   });
 
   it("steps are numbered per tab and site: a second press on a step keeps its number", async () => {

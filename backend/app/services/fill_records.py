@@ -7,9 +7,10 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import noload, selectinload
 
 from app.models.fill_record import FillBoxOutcome, FillRecord
 from app.models.saved_job import SavedJob
@@ -27,6 +28,8 @@ OUTCOMES = (
 MAX_BOXES = 300
 LIST_MAX = 200
 DEFAULT_DAYS = 30
+# History never reaches further back than this, whatever is asked.
+MAX_DAYS = 90
 
 # Job Catcher had an answer and wrote it: what the fill rate is measured over.
 _WROTE = ("verified", "did_not_stick", "invalid", "changed_by_user")
@@ -132,32 +135,42 @@ async def history(
     system: str | None = None,
     version: str | None = None,
     limit: int = 100,
+    with_boxes: bool = False,
 ) -> dict[str, Any]:
-    """The user's records since ``since`` (30 days by default), newest first,
-    with totals and the fill rate per system and per version. The rate is
-    verified boxes over boxes Job Catcher had an answer for."""
-    since = _aware(since) if since else default_since()
-    q = select(FillRecord).where(
-        FillRecord.user_id == user_id, FillRecord.created_at >= since
-    )
+    """The user's records since ``since`` (30 days by default, never more
+    than 90 days back), newest first, with totals and the fill rate per
+    system and per version. The rate is verified boxes over boxes Job Catcher
+    had an answer for. The totals are summed by the database; only ``limit``
+    records are read, and their boxes only when ``with_boxes`` asks."""
+    oldest = datetime.now(UTC) - timedelta(days=MAX_DAYS)
+    since = max(_aware(since), oldest) if since else default_since()
+    where = [FillRecord.user_id == user_id, FillRecord.created_at >= since]
     if system:
-        q = q.where(FillRecord.system == system)
+        where.append(FillRecord.system == system)
     if version:
-        q = q.where(FillRecord.version == version)
+        where.append(FillRecord.version == version)
     rows = list(
         (
             await db.scalars(
-                q.order_by(FillRecord.created_at.desc(), FillRecord.id.desc())
+                select(FillRecord)
+                .where(*where)
+                .options(
+                    selectinload(FillRecord.boxes)
+                    if with_boxes
+                    else noload(FillRecord.boxes)
+                )
+                .order_by(FillRecord.created_at.desc(), FillRecord.id.desc())
+                .limit(max(1, min(limit, LIST_MAX)))
             )
         ).all()
     )
     return {
         "since": since,
-        "records": rows[: max(1, min(limit, LIST_MAX))],
+        "records": rows,
         "summary": {
-            "totals": _rollup(rows),
-            "by_system": _grouped(rows, "system"),
-            "by_version": _grouped(rows, "version"),
+            "totals": (await _rollups(db, where))[0],
+            "by_system": await _rollups(db, where, FillRecord.system),
+            "by_version": await _rollups(db, where, FillRecord.version),
         },
     }
 
@@ -174,19 +187,25 @@ _SUMS = (
 )
 
 
-def _rollup(rows: list[FillRecord]) -> dict[str, Any]:
-    out: dict[str, Any] = {"records": len(rows)}
-    for name in _SUMS:
-        out[name] = sum(getattr(r, name) for r in rows)
-    known = out["answer_known"]
-    # None while nothing was written: never a made-up 0% or 100%.
-    out["verified_rate"] = round(out["verified"] / known, 3) if known else None
-    return out
-
-
-def _grouped(rows: list[FillRecord], attr: str) -> list[dict[str, Any]]:
-    groups: dict[str, list[FillRecord]] = {}
-    for r in rows:
-        groups.setdefault(getattr(r, attr), []).append(r)
-    out = [{attr: key} | _rollup(group) for key, group in groups.items()]
-    return sorted(out, key=lambda g: (-g["records"], g[attr]))
+async def _rollups(
+    db: AsyncSession, where: list[Any], by: Any = None
+) -> list[dict[str, Any]]:
+    """Counts summed in SQL: one row for everything, or one per ``by`` value
+    (most records first)."""
+    sums = [func.coalesce(func.sum(getattr(FillRecord, n)), 0).label(n) for n in _SUMS]
+    q = select(func.count(FillRecord.id).label("records"), *sums).where(*where)
+    if by is not None:
+        q = q.add_columns(by.label("key")).group_by(by)
+    out = []
+    for row in (await db.execute(q)).mappings():
+        item: dict[str, Any] = {} if by is None else {by.key: row["key"]}
+        item["records"] = int(row["records"])
+        for name in _SUMS:
+            item[name] = int(row[name])
+        known = item["answer_known"]
+        # None while nothing was written: never a made-up 0% or 100%.
+        item["verified_rate"] = round(item["verified"] / known, 3) if known else None
+        out.append(item)
+    if by is None:
+        return out
+    return sorted(out, key=lambda g: (-g["records"], g[by.key]))

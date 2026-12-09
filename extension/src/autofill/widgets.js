@@ -235,14 +235,41 @@ function cutTo(value, max) {
 /** A choice's shown words are this very choice's: case and spaces aside, nothing else. */
 export const sameChoice = (actual, label) => tidy(actual) !== "" && tidy(actual).toLowerCase() === tidy(label).toLowerCase();
 
+/**
+ * Can a person see this node? Not hidden (itself or by a parent), not
+ * `display: none`, `visibility: hidden` or fully see-through. The browser's
+ * own check where it has one; the computed style otherwise.
+ */
+function onShow(n) {
+  if (n.closest?.('[hidden], [aria-hidden="true"]')) return false;
+  if (typeof n.checkVisibility === "function") {
+    try {
+      if (!n.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return false;
+    } catch {
+      /* an older browser's checkVisibility: the styles below */
+    }
+  }
+  // (Also where checkVisibility is missing or knows less: the styles themselves.)
+  const view = n.ownerDocument?.defaultView;
+  for (let p = n; p && p.nodeType === 1; p = p.parentElement) {
+    // (Its own style attribute when the document has no window to compute one.)
+    const s = view?.getComputedStyle?.(p) || p.style;
+    if (s && (s.display === "none" || s.visibility === "hidden" || s.opacity === "0")) return false;
+  }
+  return true;
+}
+
+// Boxes made of several choices: their group (a fieldset, a radiogroup) is theirs alone.
+const GROUP_KINDS = new Set(["radio", "buttons", "checkbox_list", "checkbox"]);
+const CONTROLS_IN = "input:not([type=hidden]), select, textarea, [role=combobox], [contenteditable=true]";
+
 /** The message on show among the elements `ids` name ("" when none). */
 function errorText(el, ids, { anyText }) {
   const doc = el.ownerDocument;
   const root = el.getRootNode?.() || doc;
   for (const id of String(ids || "").split(/\s+/).filter(Boolean)) {
     const n = root.getElementById?.(id) || doc.getElementById(id);
-    if (!n || (n.getClientRects && n.getClientRects().length === 0 && n.checkVisibility?.() === false)) continue;
-    if (n.hidden || n.getAttribute("aria-hidden") === "true") continue;
+    if (!n || !onShow(n)) continue;
     const text = tidy(n.textContent);
     if (!text) continue;
     const marked = n.getAttribute("role") === "alert" || /error|invalid/i.test(`${n.id} ${n.getAttribute("class") || ""}`);
@@ -253,17 +280,23 @@ function errorText(el, ids, { anyText }) {
 
 /**
  * Does the site flag this box as not valid (spec 060)? `aria-invalid="true"`
- * on the box, one of its choices or its group; or an error message on show
- * that the page ties to it (aria-errormessage; aria-describedby when the
- * text it points at is marked as an error). The site's own message comes
- * back with it, cut to 120 characters ("" when it shows none).
+ * on the box, one of its choices or — for a box made of choices (radios,
+ * buttons, a checkbox list) — its group; or an error message on show that
+ * the page ties to it (aria-errormessage; aria-describedby when the text it
+ * points at is marked as an error). A typed box or a list inside a fieldset
+ * is never blamed for a flag on the fieldset (that may be another box's),
+ * nor for one on a wrapper it shares with other boxes. The site's own
+ * message comes back with it, cut to 120 characters ("" when it shows none).
  * @returns {{invalid: boolean, message: string}}
  */
 export function siteInvalid(field) {
   const el = field?.el;
   if (!el?.getAttribute) return { invalid: false, message: "" };
-  const group = el.closest?.('[role="radiogroup"], [role="group"], fieldset') || null;
-  const boxes = [...new Set([el, ...(field.options || []).map((o) => o.el), field.mark, group])].filter((n) => n?.getAttribute);
+  const choices = GROUP_KINDS.has(field.kind);
+  const group = choices ? el.closest?.('[role="radiogroup"], [role="group"], fieldset') || null : null;
+  // Its own wrapper only: one holding other boxes too says nothing about this one.
+  const mark = field.mark && (choices || field.mark.querySelectorAll?.(CONTROLS_IN).length <= 1) ? field.mark : null;
+  const boxes = [...new Set([el, ...(field.options || []).map((o) => o.el), mark, group])].filter((n) => n?.getAttribute);
   const flagged = boxes.some((n) => n.getAttribute("aria-invalid") === "true");
   let message = "";
   for (const n of boxes) {

@@ -88,7 +88,9 @@ class FillRecord(Base):
         back_populates="record",
         cascade="all, delete-orphan",
         order_by="FillBoxOutcome.position",
-        lazy="selectin",
+        # Never loaded by itself: a list of records reads no boxes
+        # (services/fill_records asks with selectinload when it needs them).
+        lazy="raise",
     )
 
     def __repr__(self) -> str:

@@ -1214,6 +1214,7 @@ async def fill_history(
             system=(system or "").strip().lower() or None,
             version=(version or "").strip() or None,
             limit=20,
+            with_boxes=True,
         )
         return {
             "since": _iso(out["since"]),

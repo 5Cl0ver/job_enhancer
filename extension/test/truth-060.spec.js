@@ -119,12 +119,49 @@ describe("what the site itself says is wrong with a box", () => {
         <div role="radiogroup" aria-invalid="true"><input type="radio" id="d" name="r"></div>
         <input id="e">
       </form>`);
-    const f = (id) => ({ el: doc.getElementById(id), kind: "text" });
+    const f = (id, kind = "text") => ({ el: doc.getElementById(id), kind });
     expect(siteInvalid(f("a"))).toEqual({ invalid: true, message: "" });
     expect(siteInvalid(f("b")).invalid).toBe(false);
-    expect(siteInvalid(f("c")).invalid).toBe(true);
-    expect(siteInvalid(f("d")).invalid).toBe(true);
+    // A group's flag is its choices' (radios, buttons, a checkbox list)…
+    expect(siteInvalid(f("d", "radio")).invalid).toBe(true);
+    expect(siteInvalid(f("c", "checkbox_list")).invalid).toBe(true);
     expect(siteInvalid(f("e")).invalid).toBe(false);
+  });
+
+  it("a typed box or a list inside a flagged fieldset is never blamed for another box's flag", () => {
+    const doc = parse(`
+      <form>
+        <fieldset aria-invalid="true" aria-describedby="addr-err">
+          <legend>Address</legend>
+          <div id="wrap"><input id="street"><input id="zip"></div>
+          <select id="state"><option>Oregon</option></select>
+          <span id="addr-err" role="alert">Enter a postal code.</span>
+        </fieldset>
+        <div id="own" aria-invalid="true"><input id="solo"></div>
+      </form>`);
+    const f = (id, kind, mark) => ({ el: doc.getElementById(id), kind, ...(mark ? { mark: doc.getElementById(mark) } : {}) });
+    expect(siteInvalid(f("street", "text")).invalid).toBe(false);
+    expect(siteInvalid(f("state", "select")).invalid).toBe(false);
+    // A wrapper it shares with another box says nothing about this one…
+    doc.getElementById("wrap").setAttribute("aria-invalid", "true");
+    expect(siteInvalid(f("street", "text", "wrap")).invalid).toBe(false);
+    // …its own wrapper does.
+    expect(siteInvalid(f("solo", "text", "own")).invalid).toBe(true);
+  });
+
+  it("an error message nobody can see is no message", () => {
+    const doc = parse(`
+      <form>
+        <input id="a" aria-describedby="a-err"><span id="a-err" role="alert" style="display: none">Old error.</span>
+        <input id="b" aria-describedby="b-err"><span id="b-err" role="alert" style="visibility: hidden">Old error.</span>
+        <input id="c" aria-describedby="c-err"><span id="c-err" role="alert" style="opacity: 0">Old error.</span>
+        <input id="d" aria-errormessage="d-err"><div style="display: none"><span id="d-err">Old error.</span></div>
+        <input id="e" aria-errormessage="e-err"><div aria-hidden="true"><span id="e-err">Old error.</span></div>
+        <input id="f" aria-describedby="f-err"><span id="f-err" role="alert">Enter a number.</span>
+      </form>`);
+    const f = (id) => ({ el: doc.getElementById(id), kind: "text" });
+    for (const id of ["a", "b", "c", "d", "e"]) expect(siteInvalid(f(id)), id).toEqual({ invalid: false, message: "" });
+    expect(siteInvalid(f("f"))).toEqual({ invalid: true, message: "Enter a number." });
   });
 
   it("an error message the page ties to the box comes back with it, cut to 120 characters; help text never counts", () => {
