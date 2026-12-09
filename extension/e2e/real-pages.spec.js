@@ -82,7 +82,8 @@ test("Save this page for testing: a filled real page is saved with nothing perso
   expect(again.boxes.map((l) => l.split(" | ")[0])).toEqual(first.boxes.map((l) => l.split(" | ")[0]));
 });
 
-test.describe.configure({ timeout: 120_000 });
+// Every page is filled, then left to settle and re-read (spec 060): a few minutes for them all.
+test.describe.configure({ timeout: 300_000 });
 
 test("public real pages: box-by-box, compared with the baseline", async () => {
   const pages = publicPages();
