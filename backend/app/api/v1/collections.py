@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.middleware.auth import get_current_user
+from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.user import User
 from app.schemas.collection import CollectionCreate, CollectionSchema, CollectionUpdate
 from app.services import collections as svc
@@ -16,9 +16,11 @@ router = APIRouter()
 
 @router.get("/", response_model=list[CollectionSchema])
 async def list_collections(
-    user: User = Depends(get_current_user),
+    user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> list[CollectionSchema]:
+    """The user's folders. Job Catcher's save card lists them too ("Save to",
+    spec 060), so its pass may read them; every change stays app-only."""
     rows = await svc.list_collections(db, user.id)
     return [CollectionSchema.model_validate(r) for r in rows]
 

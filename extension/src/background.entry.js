@@ -24,6 +24,7 @@ import { capture } from "./background/pagePhoto.js";
 import { fromStore } from "./background/installType.js";
 import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
+import { createSaveFolder, withFolder } from "./background/saveFolder.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
@@ -439,15 +440,27 @@ async function retryRevoke() {
 // A sign-out that couldn't reach the server: try again whenever we start.
 retryRevoke().catch(() => {});
 
-async function saveJob(job) {
+// "Save to: <folder>" (spec 060 D): the user's folders, and the one chosen last.
+const saveFolder = createSaveFolder({ getToken: () => getValidToken(), fetch: (...a) => wakeFetch(...a), apiBase: cfg.API_BASE });
+
+/** `folder`: the save card's choice ("" = no folder); none given = the folder chosen last. */
+async function saveJob(job, folder) {
   const token = await getValidToken();
   if (!token) throw new Error("NOT_SIGNED_IN");
-  const res = await fetch(`${cfg.API_BASE}/v1/saved-jobs/manual`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    // origin: the app labels the job "Job Catcher" in My Jobs.
-    body: JSON.stringify({ ...job, origin: "extension" }),
-  });
+  const into = typeof folder === "string" ? folder : await saveFolder.chosen().catch(() => "");
+  const post = (to) =>
+    fetch(`${cfg.API_BASE}/v1/saved-jobs/manual`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      // origin: the app labels the job "Job Catcher" in My Jobs.
+      body: JSON.stringify(withFolder(job, to)),
+    });
+  let res = await post(into);
+  // The folder is gone (deleted in the app): saved as before folders, and forgotten.
+  if (res.status === 404 && into) {
+    await saveFolder.forget().catch(() => {});
+    res = await post("");
+  }
   if (res.status === 401) {
     await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh"]);
     throw new Error("NOT_SIGNED_IN");
@@ -2286,6 +2299,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await revokePass();
         await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE]);
         await autofill.wipe();
+        await saveFolder.forget().catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === "checkSaved") {
         sendResponse({ ok: true, ...(await checkSaved(msg.job)) });
@@ -2518,6 +2532,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await autoSaveProfile(sender.tab.id, msg.fields || {});
         }
         sendResponse({ ok: true });
+      } else if (msg.type === "listFolders") {
+        sendResponse(await saveFolder.list());
       } else if (msg.type === "fixSavedJob") {
         sendResponse(await fixSavedJob(msg.id, msg.patch));
       } else if (msg.type === "editSavedAnswer") {
@@ -3090,7 +3106,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "saveJob") {
         let saved;
         try {
-          saved = await saveJob(msg.job);
+          saved = await saveJob(msg.job, msg.folder);
         } catch (e) {
           // A real failure (not "already saved", not signed out): the owner hears.
           // The page saved from (a Save button), else the posting's own address (the panel).
