@@ -304,6 +304,11 @@ class TestReportJob:
         assert "1 job is waiting" in fin["next"]
         async with maker() as db:
             assert (await db.scalars(select(SavedJob))).all() == []
+            # Late calls count for a few minutes after finishing (spec 059);
+            # after that the run is closed.
+            run = await db.get(ScoutRun, run_id)
+            run.finished_at = run.finished_at - timedelta(minutes=10)
+            await db.commit()
         with pytest.raises(ValueError, match="done"):
             await mcp_mod.report_job(str(run_id), JOB_URL, 8, "", "")
 

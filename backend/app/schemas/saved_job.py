@@ -23,7 +23,8 @@ class ManualJobCreate(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
     title: str = Field(min_length=1, max_length=500)
     company: str = Field(min_length=1, max_length=255)
-    location: str = Field(default="Not specified", max_length=255)
+    # A posting can list dozens of places (spec 059): read whole, then fitted.
+    location: str = Field(default="Not specified", max_length=5000)
     is_remote: bool = False
     # The page's own workplace field, as Job Catcher read it (spec 055):
     # "Work Pattern: Hybrid", LinkedIn's "On-site" pill. Anything else: none.
@@ -51,7 +52,9 @@ class ManualJobCreate(BaseModel):
             self.company = site_names.without_careers_site(self.company, self.url)
         # The posting's own place and text, without page-read errors (053):
         # cleaned here too so the job's repeat check reads the clean place.
-        self.location = job_facts.clean_location(self.title, self.location)[:255]
+        self.location = job_facts.fit_location(
+            job_facts.clean_location(self.title, self.location)
+        )
         self.description = job_facts.clean_description(self.description)
         if self.origin == "extension":
             # Read off a page: the posting's own stated pay wins over the
@@ -100,9 +103,19 @@ class JobSavedCheck(BaseModel):
 
     title: str = Field(min_length=1, max_length=500)
     company: str = Field(default="", max_length=255)
-    location: str = Field(default="", max_length=255)
+    location: str = Field(default="", max_length=5000)
     # The page's link: matches a job saved before its page was read (spec 015).
     url: str = Field(default="", max_length=2000)
+
+    @model_validator(mode="after")
+    def _place_as_saved(self) -> "JobSavedCheck":
+        # The place exactly as a save of this page keeps it (spec 059), so a
+        # job with a long list of places is found again.
+        if self.location:
+            self.location = job_facts.fit_location(
+                job_facts.clean_location(self.title, self.location)
+            )
+        return self
 
 
 class JobSavedResult(BaseModel):
@@ -125,7 +138,7 @@ class AppliedJobCreate(BaseModel):
     url: str = Field(min_length=8, max_length=2000)
     title: str = Field(min_length=1, max_length=500)
     company: str = Field(min_length=1, max_length=255)
-    location: str = Field(default="Not specified", max_length=255)
+    location: str = Field(default="Not specified", max_length=5000)
 
     @field_validator("url")
     @classmethod
@@ -138,6 +151,11 @@ class AppliedJobCreate(BaseModel):
     @classmethod
     def _trim(cls, v: object) -> object:
         return v.strip() if isinstance(v, str) else v
+
+    @field_validator("location")
+    @classmethod
+    def _fit(cls, v: str) -> str:
+        return job_facts.fit_location(v)
 
 
 class MarkAppliedRequest(BaseModel):
@@ -168,11 +186,16 @@ class ApplicationSyncItem(BaseModel):
 
     title: str = Field(min_length=1, max_length=500)
     company: str = Field(default="", max_length=255)
-    location: str = Field(default="Not specified", max_length=255)
+    location: str = Field(default="Not specified", max_length=5000)
     # The job's link if the board exposed one; used as the listing URL on import.
     url: str | None = Field(default=None, max_length=2000)
     stage: str = Field(default="Applied", max_length=100)
     applied_at: datetime | None = None
+
+    @field_validator("location")
+    @classmethod
+    def _fit(cls, v: str) -> str:
+        return job_facts.fit_location(v)
 
 
 class ApplicationSyncRequest(BaseModel):

@@ -1214,11 +1214,24 @@ async def record_capture(db: AsyncSession, user_id: uuid.UUID, data: CaptureIn) 
 # --------------------------------------------------------------------------- #
 # Claude's side (through the connector)
 # --------------------------------------------------------------------------- #
+# How long after Claude finished a run its last calls still count: a job it
+# reported, or a second "finish", sent just after the first finish.
+LATE_GRACE = timedelta(minutes=5)
+
+
 async def _run_for_agent(
-    db: AsyncSession, user_id: uuid.UUID, run_id: str | None, *, start: bool = False
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    run_id: str | None,
+    *,
+    start: bool = False,
+    late_ok: bool = False,
 ) -> ScoutRun:
     """The run a tool call is about. Only get_scout_brief (start=True) moves a
-    queued run to running; the other tools never pick up a run by themselves."""
+    queued run to running; the other tools never pick up a run by themselves.
+    ``late_ok``: a run Claude finished in the last few minutes still takes the
+    call (a job reported just after finishing is kept, not refused). A run the
+    user stopped never does."""
     if run_id:
         try:
             rid = uuid.UUID(str(run_id))
@@ -1237,6 +1250,8 @@ async def _run_for_agent(
                 "No Scout run is waiting. Ask the user to press Start in the app "
                 "(Find Jobs → Claude Scout), then call get_scout_brief again."
             )
+    if late_ok and run.status == RUN_DONE and _finished_just_now(run):
+        return run
     if run.status in (RUN_DONE, RUN_STOPPED):
         raise ValueError(
             f"This run is {run.status}. Stop here; the user can start another "
@@ -1249,6 +1264,15 @@ async def _run_for_agent(
         run.started_at = _now()
         await db.flush()
     return run
+
+
+def _finished_just_now(run: ScoutRun) -> bool:
+    finished = run.finished_at
+    if finished is None:
+        return False
+    if finished.tzinfo is None:  # SQLite hands back naive times
+        finished = finished.replace(tzinfo=UTC)
+    return _now() - finished <= LATE_GRACE
 
 
 async def _kept_count(db: AsyncSession, run_id: uuid.UUID) -> int:
@@ -2253,7 +2277,7 @@ async def report_job(
     resume_type: str = "",
     facts: dict | None = None,
 ) -> dict:
-    run = await _run_for_agent(db, user_id, run_id)
+    run = await _run_for_agent(db, user_id, run_id, late_ok=True)
     if not 0 <= int(fit_score) <= 10:
         raise ValueError("fit_score must be 0-10.")
     facts = clean_facts(facts)
@@ -2513,10 +2537,14 @@ def _apply_facts(finding: ScoutFinding, facts: dict) -> None:
 async def finish_run(
     db: AsyncSession, user_id: uuid.UUID, run_id: str | None, note: str = ""
 ) -> dict:
-    run = await _run_for_agent(db, user_id, run_id)
-    run.status = RUN_DONE
-    run.finished_at = _now()
-    run.note = (note or "").strip()[:500] or None
+    run = await _run_for_agent(db, user_id, run_id, late_ok=True)
+    if run.status != RUN_DONE:
+        run.status = RUN_DONE
+        run.finished_at = _now()
+        run.note = (note or "").strip()[:500] or None
+    elif (note or "").strip():
+        # Finished again just after: the newer end note is the one to show.
+        run.note = (note or "").strip()[:500]
     await db.flush()
     counts = (await _counts(db, [run.id])).get(run.id, {})
     waiting = await db.scalar(

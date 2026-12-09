@@ -938,6 +938,7 @@ async def save_manual_job(
         listing = await db.scalar(
             select(JobListing).where(JobListing.content_hash == content_hash)
         )
+    made = None
     if listing is None:
         listing = JobListing(
             id=uuid.uuid4(),
@@ -958,9 +959,16 @@ async def save_manual_job(
             title_normalized=title_norm,
             company_normalized=company_norm,
         )
-        db.add(listing)
-        await db.flush()
-    else:
+        made = await _add_listing(db, listing)
+        if made is None:
+            # The same job saved twice at once (two presses, two tabs): the
+            # other save made its listing first. Use that one.
+            listing = await db.scalar(
+                select(JobListing).where(JobListing.content_hash == content_hash)
+            )
+            if listing is None:
+                raise HTTPException(status_code=409, detail="Try saving again")
+    if made is None:
         # An explicit, user-reviewed save from the capture card: honor the
         # details the user typed/fixed. BUT job_listings is a SHARED pool, so we
         # only edit the row when it's a manual entry that no one else has saved —
@@ -993,16 +1001,45 @@ async def save_manual_job(
     if existing:
         return existing
 
-    return await save_job(
-        db,
-        user_id,
-        SavedJobCreate(
-            job_listing_id=listing.id,
-            collection_id=data.collection_id,
-            notes=data.notes,
-        ),
-        origin=origin or data.origin,
+    try:
+        async with db.begin_nested():
+            return await save_job(
+                db,
+                user_id,
+                SavedJobCreate(
+                    job_listing_id=listing.id,
+                    collection_id=data.collection_id,
+                    notes=data.notes,
+                ),
+                origin=origin or data.origin,
+            )
+    except HTTPException as e:
+        if e.status_code != 409:
+            raise
+    # Saved by the other of two saves at once: that save is this one.
+    existing = await db.scalar(
+        select(SavedJob)
+        .options(selectinload(SavedJob.job_listing))
+        .where(SavedJob.user_id == user_id, SavedJob.job_listing_id == listing.id)
     )
+    if existing is None:
+        raise HTTPException(status_code=409, detail="Job already saved")
+    return existing
+
+
+async def _add_listing(db: AsyncSession, listing: JobListing) -> JobListing | None:
+    """Add a new listing; none when one with its content hash got there first
+    (another save of the same job at the same moment)."""
+    try:
+        async with db.begin_nested():
+            db.add(listing)
+            await db.flush()
+    except IntegrityError as e:
+        orig = str(getattr(e, "orig", e)).lower()
+        if "content_hash" not in orig:
+            raise
+        return None
+    return listing
 
 
 async def scout_fits(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, ScoutFit]:
