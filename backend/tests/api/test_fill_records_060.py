@@ -430,7 +430,7 @@ async def test_min_fill_version_is_told_on_hello_and_latest(
 
 # ---- The migration -----------------------------------------------------------
 
-PREV, HEAD = "e058c3d4e5f6", "c060t1r2u3t4"
+PREV, HEAD = "f060a1b2c3d4", "c060t1r2u3t4"
 NEW_TABLES = {"fill_records", "fill_box_outcomes", "extension_install_versions"}
 
 

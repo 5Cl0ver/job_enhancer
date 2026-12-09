@@ -1,7 +1,7 @@
 """Fill records and install version history (spec 060 C, "Truth")
 
 Revision ID: c060t1r2u3t4
-Revises: e058c3d4e5f6
+Revises: f060a1b2c3d4
 Create Date: 2026-12-08
 
 - fill_records: one row per Fill press of one step: which system, which
@@ -21,7 +21,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "c060t1r2u3t4"
-down_revision = "e058c3d4e5f6"
+down_revision = "f060a1b2c3d4"
 branch_labels = None
 depends_on = None
 
