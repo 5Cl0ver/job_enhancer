@@ -72,7 +72,12 @@ async def test_the_bundle_says_whether_ai_writing_is_on(
     monkeypatch.setattr(settings, "ai_writing_on", True)
     again = (await client.get(f"/v1/autofill/bundle?version={first['version']}")).json()
     # Unchanged data, and still it says (a switch never changes the version).
-    assert again == {"changed": False, "version": first["version"], "ai_writing": True}
+    assert again == {
+        "changed": False,
+        "version": first["version"],
+        "ai_writing": True,
+        "smart_boost": False,
+    }
 
 
 @pytest.mark.asyncio
