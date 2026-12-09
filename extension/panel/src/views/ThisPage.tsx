@@ -2,7 +2,7 @@
 // action per kind of page: fill an application, save a posting, sync Indeed.
 import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
-import { Alert, Badge, Button, Card, Field, Input, Muted, SectionTitle, Select, Textarea } from "@/ui";
+import { Alert, Badge, Button, Card, Field, Input, Label, Muted, SectionTitle, Select, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, samePosting, type SavedJob } from "@/lib/context";
 import { appUrl, send } from "@/lib/chrome";
 import { usePageJob } from "@/lib/pageJob";
@@ -13,6 +13,7 @@ import { expandMore } from "../../../src/extract/expand.js";
 import { tidyPageJob } from "../../../src/extract/index.js";
 import { isGoogleSearch } from "../../../src/extract/google.js";
 import { payLine } from "@/lib/pay";
+import { useSaveFolders, type Folder } from "@/lib/folders";
 import { draftFrom, payloadFrom, workplaceOfRead, workplaceSays, workplaceShown, type Draft, type ReadJob, type Workplace } from "@/lib/saveJob";
 import { workdayAddress } from "../../../src/autofill/track.js";
 import { Apply, JobLinks } from "@/views/Apply";
@@ -456,6 +457,8 @@ function SaveJob({
   const [open, setOpen] = React.useState(!compact);
   const [savedLink, setSavedLink] = React.useState<string | null>(null);
   const [savedCard, setSavedCard] = React.useState<SavedDetails | null>(null);
+  // "Save to: <folder>" (spec 060 D): the folder chosen last, until another is chosen.
+  const folder = useSaveFolders();
 
   // The same posting saved before (spec 056): the app updates that job.
   const again = draft ? saved.jobs.find((j) => samePosting(j, draft.url)) || null : null;
@@ -508,12 +511,15 @@ function SaveJob({
     };
     const updating = saved.jobs.some((j) => samePosting(j, draft.url));
     setSaving(true);
-    const res = await send({ type: "saveJob", job: payloadFrom(draft) });
+    // The folder shown in the picker; with no picker (folders not read), the background's own choice.
+    const res = await send({ type: "saveJob", job: payloadFrom(draft), ...(folder.folders.length ? { folder: folder.chosen } : {}) });
     setSaving(false);
     if (res?.ok || res?.error === "Already in your tracker") {
+      // Said only when the app put it there (a job saved before stays where it was).
+      const into = folder.name && res?.saved?.collection_id === folder.chosen ? ` · In ${folder.name}` : "";
       setNote({
         tone: "success",
-        text: res?.ok ? `${updating ? "Updated" : "Saved"}: ${draft.title.trim()} at ${draft.company.trim()}` : "Already in My Jobs.",
+        text: res?.ok ? `${updating ? "Updated" : "Saved"}: ${draft.title.trim()} at ${draft.company.trim()}${into}` : "Already in My Jobs.",
       });
       setDraft(null);
       // Its page in the app, where every detail can be changed.
@@ -556,18 +562,22 @@ function SaveJob({
 
   if (compact && !open && !draft) {
     return (
-      <Button
-        variant="link"
-        size="sm"
-        className="self-start"
-        onClick={() => {
-          setOpen(true);
-          void read();
-        }}
-      >
-        <Save />
-        {match ? (samePosting(match, tab.url) ? "Update this job from the page" : "Save this page as a new job") : "Not saved yet? Save this job"}
-      </Button>
+      <div className="flex flex-col gap-1.5">
+        {/* One press saves: where it goes is chosen before it (spec 060 D). A job saved before stays in its folder. */}
+        {!(match && samePosting(match, tab.url)) && <FolderPicker folders={folder.folders} value={folder.chosen} onChange={folder.choose} />}
+        <Button
+          variant="link"
+          size="sm"
+          className="self-start"
+          onClick={() => {
+            setOpen(true);
+            void read();
+          }}
+        >
+          <Save />
+          {match ? (samePosting(match, tab.url) ? "Update this job from the page" : "Save this page as a new job") : "Not saved yet? Save this job"}
+        </Button>
+      </div>
     );
   }
 
@@ -579,6 +589,7 @@ function SaveJob({
             <SectionTitle>Save this job</SectionTitle>
             <Muted>Saves the posting on {site} to My Jobs in one press. You can change any detail after.</Muted>
           </div>
+          <FolderPicker folders={folder.folders} value={folder.chosen} onChange={folder.choose} disabled={reading || saving} />
           <Button onClick={read} busy={reading || saving} variant={compact ? "outline" : "default"} className="w-full">
             {!reading && !saving && <Save />}
             {reading ? "Reading the page…" : saving ? "Saving…" : "Save this job"}
@@ -642,6 +653,8 @@ function SaveJob({
           <Field label="Description">
             {(id) => <Textarea id={id} rows={6} value={draft.description} onChange={(e) => set("description", e.target.value)} />}
           </Field>
+          {/* A job saved before stays in its folder: no choice to make. */}
+          {!again && <FolderPicker folders={folder.folders} value={folder.chosen} onChange={folder.choose} disabled={saving} />}
           <div className="flex gap-2">
             <Button onClick={() => save()} busy={saving} variant={dup ? "secondary" : "default"} className="flex-1">
               {!saving && <Save />}
@@ -663,6 +676,27 @@ function SaveJob({
         </Button>
       )}
     </Card>
+  );
+}
+
+/** "Save to: <folder>" (spec 060 D): My Jobs with no folder, or one of the user's folders. Nothing when there are none. */
+function FolderPicker({ folders, value, onChange, disabled }: { folders: Folder[]; value: string; onChange: (id: string) => void; disabled?: boolean }) {
+  const id = React.useId();
+  if (!folders.length) return null;
+  return (
+    <div className="flex items-center gap-2" data-testid="save-folder">
+      <Label htmlFor={id} className="shrink-0">
+        Save to
+      </Label>
+      <Select id={id} className="min-w-0 flex-1" value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)}>
+        <option value="">My Jobs (no folder)</option>
+        {folders.map((f) => (
+          <option key={f.id} value={f.id}>
+            {f.name}
+          </option>
+        ))}
+      </Select>
+    </div>
   );
 }
 
