@@ -154,8 +154,8 @@ function Done() {
           </Link>
         </Button>
         <Button asChild size="lg" variant="outline" className="gap-2">
-          <Link to="/jobs">
-            <Briefcase className="h-4 w-4" aria-hidden /> My jobs
+          <Link to="/today">
+            <Briefcase className="h-4 w-4" aria-hidden /> Today
           </Link>
         </Button>
       </div>

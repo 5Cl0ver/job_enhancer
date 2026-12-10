@@ -36,7 +36,7 @@ const TABS: { view: Exclude<FindView, "claude">; label: string }[] = [
 ];
 
 const segment =
-  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-3 text-sm font-medium transition-colors sm:flex-none";
+  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors sm:flex-none";
 
 export function FindPage({ view }: { view: FindView }) {
   const { data: attention } = useAttention();
@@ -48,7 +48,7 @@ export function FindPage({ view }: { view: FindView }) {
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="max-md:hidden">
           <h1 className="text-2xl font-bold tracking-tight">Find</h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-base text-muted-foreground md:text-lg">
             Your bots, your saved searches and one list of what they found.
           </p>
         </div>
@@ -62,7 +62,7 @@ export function FindPage({ view }: { view: FindView }) {
 
       <TodayCard />
 
-      <nav aria-label="Find views" className="flex w-full gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+      <nav aria-label="Find views" className="flex w-full gap-1 rounded-full bg-muted p-1 sm:w-fit">
         {TABS.map((t) => {
           const current = view === t.view;
           return (
@@ -73,7 +73,7 @@ export function FindPage({ view }: { view: FindView }) {
               className={cn(
                 segment,
                 current
-                  ? "bg-background text-foreground shadow-sm"
+                  ? "bg-card text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >
@@ -162,7 +162,7 @@ function ClaudeSearches() {
           finds lands in Results; nothing comes back twice.
         </p>
       </div>
-      <div role="group" aria-label="Claude's pages" className="flex gap-1 rounded-lg bg-muted p-1 sm:w-fit">
+      <div role="group" aria-label="Claude's pages" className="flex gap-1 rounded-full bg-muted p-1 sm:w-fit">
         {(["start", "rules"] as const).map((v) => {
           const current = (v === "rules") === rules;
           return (
@@ -174,7 +174,7 @@ function ClaudeSearches() {
               className={cn(
                 segment,
                 current
-                  ? "bg-background text-foreground shadow-sm"
+                  ? "bg-card text-foreground"
                   : "text-muted-foreground hover:text-foreground",
               )}
             >

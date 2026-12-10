@@ -37,12 +37,13 @@ function renderBar(
 
 const bar = () => screen.getByRole("navigation", { name: "Main" });
 
-describe("phone tab bar (spec 049 F)", () => {
-  it("is Today · Find · Ask · Inbox · Me, in that order", () => {
+describe("phone tab bar (spec 049 F, 061)", () => {
+  it("is Today · Jobs · Find · Inbox · Me, in that order", () => {
     renderBar();
     const slots = [...bar().querySelectorAll("a, button")].map((el) => el.textContent);
-    expect(slots).toEqual(["Today", "Find", "Ask", "Inbox", "Me"]);
-    expect(within(bar()).getByRole("link", { name: "Today" })).toHaveAttribute("href", "/jobs");
+    expect(slots).toEqual(["Today", "Jobs", "Find", "Inbox", "Me"]);
+    expect(within(bar()).getByRole("link", { name: "Today" })).toHaveAttribute("href", "/today");
+    expect(within(bar()).getByRole("link", { name: "Jobs" })).toHaveAttribute("href", "/jobs");
     expect(within(bar()).getByRole("link", { name: "Find" })).toHaveAttribute("href", "/find");
     expect(within(bar()).getByRole("link", { name: "Inbox" })).toHaveAttribute("href", "/email-updates");
     expect(within(bar()).getByRole("link", { name: "Me" })).toHaveAttribute("href", "/me");
@@ -76,7 +77,8 @@ describe("phone tab bar (spec 049 F)", () => {
       ),
     );
     renderBar();
-    const ask = await within(bar()).findByRole("button", { name: "Ask (2 waiting for your OK)" });
+    // Ask sits in the top bar now (spec 061), on every page.
+    const ask = await within(screen.getByRole("banner")).findByRole("button", { name: "Ask (2 waiting for your OK)" });
     expect(ask).toHaveTextContent("2");
     pending.mockReset();
     pending.mockResolvedValue([]);
@@ -92,10 +94,10 @@ describe("phone tab bar (spec 049 F)", () => {
 
   it("Me stays lit on its parts and on Admin", () => {
     const { unmount } = renderBar({}, "/me/account");
-    expect(within(bar()).getByRole("link", { name: "Me" })).toHaveClass("text-primary");
+    expect(within(bar()).getByRole("link", { name: "Me" })).toHaveClass("text-foreground");
     unmount();
     renderBar({ isAdmin: true }, "/admin");
-    expect(within(bar()).getByRole("link", { name: "Me" })).toHaveClass("text-primary");
+    expect(within(bar()).getByRole("link", { name: "Me" })).toHaveClass("text-foreground");
   });
 
   it("no More: nothing is hidden behind it", () => {
@@ -105,12 +107,15 @@ describe("phone tab bar (spec 049 F)", () => {
 });
 
 describe("phone top bar", () => {
-  it("names the page; Today on My Jobs", () => {
+  it("names the page: Today, My Jobs, Inbox", () => {
     const { unmount } = renderBar({}, "/email-updates");
     expect(screen.getByRole("banner")).toHaveTextContent("Inbox");
     unmount();
-    renderBar({}, "/jobs");
+    const again = renderBar({}, "/today");
     expect(screen.getByRole("banner")).toHaveTextContent("Today");
+    again.unmount();
+    renderBar({}, "/jobs");
+    expect(screen.getByRole("banner")).toHaveTextContent("My Jobs");
   });
 
   it("Find's views are top level; a bot's pages have a way back (spec 049)", () => {

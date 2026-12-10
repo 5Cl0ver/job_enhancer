@@ -234,7 +234,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
             </span>
           )}
           {dx < -30 && (
-            <span className="absolute right-3 top-3 rounded bg-muted-foreground px-2 py-0.5 text-xs font-bold text-white">
+            <span className="absolute right-3 top-3 rounded bg-muted-foreground px-2 py-0.5 text-xs font-bold text-background">
               SKIP
             </span>
           )}

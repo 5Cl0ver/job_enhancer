@@ -23,9 +23,11 @@ test.describe("Phone layout", () => {
   });
 
   test("opens on Today with a five-slot bottom bar (spec 049 F)", async ({ page }) => {
-    await expect(page).toHaveURL(/\/jobs/);
+    await expect(page).toHaveURL(/\/today/);
     const bar = page.getByRole("navigation", { name: "Main" });
-    await expect(bar.locator("a, button")).toHaveText([/Today/, /Find/, /Ask/, /Inbox/, /Me/]);
+    await expect(bar.locator("a, button")).toHaveText([/Today/, /Jobs/, /Find/, /Inbox/, /Me/]);
+    // Ask moved to the top bar (spec 061).
+    await expect(page.getByRole("banner").getByRole("button", { name: /Ask/ })).toBeVisible();
   });
 
   test("Email updates is one tap from anywhere", async ({ page }) => {

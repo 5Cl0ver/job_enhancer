@@ -54,7 +54,7 @@ export function TitleIdeas({
           <h2 className="text-sm font-medium">Titles you&rsquo;d be good at</h2>
           {hasTitles && setup.resume && (
             <p className="text-xs text-muted-foreground">
-              From {setup.resume.master ? "your master résumé" : "your résumé"} ({setup.resume.filename}). Tap to add.
+              From {setup.resume.master ? "your Main résumé" : "your résumé"} ({setup.resume.filename}). Tap to add.
             </p>
           )}
         </div>

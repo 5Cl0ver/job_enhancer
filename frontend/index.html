@@ -5,13 +5,21 @@
     <!-- viewport-fit=cover makes env(safe-area-inset-*) real on iPhones. -->
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <!-- Set to the app's own theme by the script below and by theme-provider. -->
-    <meta name="theme-color" content="#0b0b12" />
+    <meta name="theme-color" content="#121214" />
     <!-- Add to Home Screen: opens full screen, without the browser's bars. -->
     <link rel="manifest" href="/manifest.webmanifest" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="Jobs" />
+    <!-- Page titles are set in Instrument Serif (spec 061); Geist, the
+         body font, is bundled by @fontsource in src/main.tsx. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&display=swap"
+    />
     <title>Job Enhancer</title>
     <meta
       name="description"
@@ -32,7 +40,7 @@
           document.documentElement.classList.toggle("dark", dark);
           document
             .querySelector('meta[name="theme-color"]')
-            .setAttribute("content", dark ? "#0b0b12" : "#fafafc");
+            .setAttribute("content", dark ? "#121214" : "#f4f1ea");
         } catch (e) {}
       })();
     </script>

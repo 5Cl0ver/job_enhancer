@@ -132,10 +132,10 @@ describe("Apply for me: files built for the job (049 C)", () => {
     expect(screen.queryByText(/\*\*Tools/)).not.toBeInTheDocument();
   });
 
-  it("Use my master résumé instead sends the master's id, and can be undone", async () => {
+  it("Use my Main résumé instead sends the master's id, and can be undone", async () => {
     serve(RUN);
     renderRun();
-    await userEvent.click(await screen.findByRole("button", { name: "Use my master résumé instead" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Use my Main résumé instead" }));
     expect(screen.getByText("Quinn Harlow.pdf")).toBeInTheDocument();
     expect(screen.queryByText("Built for this job: match 54% → 78%")).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("radio", { name: "No letter" }));

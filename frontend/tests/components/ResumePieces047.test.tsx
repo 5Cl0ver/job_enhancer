@@ -95,7 +95,7 @@ describe("ResumePiecesCard (047 A)", () => {
   it("asks for a master résumé first", async () => {
     data = { master: null, stale: false, pieces: [] };
     renderIt();
-    expect(await screen.findByText("Add your master résumé above first.")).toBeInTheDocument();
+    expect(await screen.findByText("Add your Main résumé above first.")).toBeInTheDocument();
   });
 
   it("groups pieces by section and locks the facts", async () => {
@@ -162,7 +162,7 @@ describe("ResumePiecesCard (047 A)", () => {
   it("offers to read a changed master again", async () => {
     data = { ...sample(), stale: true };
     renderIt();
-    expect(await screen.findByText("Your master résumé changed.")).toBeInTheDocument();
+    expect(await screen.findByText("Your Main résumé changed.")).toBeInTheDocument();
     await userEvent.setup().click(screen.getByRole("button", { name: "Read it again" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/resume-pieces/import", {}));
   });

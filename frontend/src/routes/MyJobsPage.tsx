@@ -7,7 +7,6 @@ import { TopBarActions } from "@/components/layout/PhoneNav";
 import { KanbanBoard } from "@/components/tracker/KanbanBoard";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { cn } from "@/lib/utils";
-import { TodayCard } from "@/components/today/TodayCard";
 
 type View = "list" | "board";
 
@@ -52,7 +51,8 @@ function ViewToggle({
 }
 
 /**
- * My Jobs — the merged Saved + Tracker page. Same jobs, two views:
+ * My Jobs — the merged Saved + Tracker page. Today has its own page now
+ * (spec 061, routes/TodayPage.tsx). Same jobs, two views:
  *   • List  — your saved library (a computer: folders + cards; a phone: rows)
  *   • Board — the kanban pipeline (drag between stages)
  * One nav item, one place. `?view=board` deep-links the board.
@@ -103,11 +103,9 @@ export default function MyJobsPage() {
           )}
         >
           <div className="space-y-1">
-            <h1 className="text-2xl font-bold tracking-tight">Today &amp; My Jobs</h1>
+            <h1>My Jobs</h1>
             {view === "list" && (
-              <p className="text-sm text-muted-foreground">
-                New finds, what needs you, and every job you saved.
-              </p>
+              <p className="text-base text-muted-foreground md:text-lg">Every job you saved, by stage and folder.</p>
             )}
           </div>
 
@@ -118,13 +116,6 @@ export default function MyJobsPage() {
         </div>
       )}
 
-      {view === "list" && (
-        <div className="mb-4 space-y-4">
-          {/* The one Today (spec 049): getting started, waiting OKs, new
-              finds, what needs you, follow-ups. Only when there's news. */}
-          <TodayCard />
-        </div>
-      )}
       {view === "board" ? <KanbanBoard /> : phone ? <PhoneJobList /> : <SavedJobsBody />}
     </div>
   );

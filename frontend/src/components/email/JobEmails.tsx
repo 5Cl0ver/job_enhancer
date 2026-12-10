@@ -28,7 +28,7 @@ function effect(ev: DetectedEvent): string | null {
       ? `Moved this job to ${ev.target_stage} automatically`
       : `You moved this job to ${ev.target_stage}`;
   }
-  if (ev.status === "pending") return "Waiting for you on Email updates";
+  if (ev.status === "pending") return "Waiting for you in Inbox";
   if (ev.status === "noted") {
     // Kept on the job; the card didn't need to move (spec 027).
     return ev.current_stage

@@ -16,6 +16,6 @@ export async function signIn(page: Page) {
   await page.getByLabel("Email").fill(E2E_EMAIL!);
   await page.getByLabel("Password").fill(E2E_PASSWORD!);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  // Both open on Today & My Jobs (spec 049).
-  await expect(page).toHaveURL(/\/jobs/, { timeout: 15_000 });
+  // Both open on Today (spec 061).
+  await expect(page).toHaveURL(/\/today/, { timeout: 15_000 });
 }

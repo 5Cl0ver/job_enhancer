@@ -117,7 +117,7 @@ describe("New bot knows you", () => {
   it("shows title ideas with why, from the master résumé", async () => {
     wrap(<BotEditor />);
     const ideas = await screen.findByRole("region", { name: "Titles you'd be good at" });
-    expect(ideas).toHaveTextContent("From your master résumé (dana.pdf)");
+    expect(ideas).toHaveTextContent("From your Main résumé (dana.pdf)");
     expect(screen.getByRole("button", { name: /Charge Nurse/ })).toHaveTextContent(
       "Same work as your Registered Nurse",
     );

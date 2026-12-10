@@ -24,7 +24,7 @@ type ThemeContextValue = {
 };
 
 // The page background in each theme (index.html sets the same before first paint).
-const THEME_COLOR = { light: "#fafafc", dark: "#0b0b12" } as const;
+const THEME_COLOR = { light: "#f4f1ea", dark: "#121214" } as const;
 
 const ThemeContext = createContext<ThemeContextValue | undefined>(undefined);
 

@@ -20,12 +20,13 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="flex flex-wrap items-start justify-between gap-3">
+    <div className="flex flex-wrap items-end justify-between gap-3">
       <div className="min-w-0 space-y-1">
-        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight max-md:sr-only">
+        {/* The serif title (spec 061) comes from the global h1 rule. */}
+        <h1 className="flex items-center gap-2 max-md:sr-only">
           {title} {help && <InfoBubble topic={help} />}
         </h1>
-        <p className="text-sm text-muted-foreground">{purpose}</p>
+        <p className="text-base text-muted-foreground md:text-lg">{purpose}</p>
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -44,7 +45,7 @@ export function PageSection({
 }) {
   return (
     <section id={id} aria-label={title} className="scroll-mt-16 space-y-3">
-      <h2 className="text-sm font-semibold text-muted-foreground">{title}</h2>
+      <h2 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-quiet">{title}</h2>
       {children}
     </section>
   );
@@ -55,14 +56,14 @@ export function PageSection({
 export function MoreSection({ id, children }: { id?: string; children: React.ReactNode }) {
   const { hash } = useLocation();
   return (
-    <details id={id} open={!!id && hash === `#${id}` ? true : undefined} className="group scroll-mt-16 rounded-xl border bg-card">
+    <details id={id} open={!!id && hash === `#${id}` ? true : undefined} className="group scroll-mt-16 rounded-card border bg-card">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
         More
         <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">
           ›
         </span>
       </summary>
-      <div className="space-y-3 border-t p-4">{children}</div>
+      <div className="space-y-3 border-t border-divider p-4">{children}</div>
     </details>
   );
 }
