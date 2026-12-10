@@ -599,7 +599,14 @@ async def test_switch_is_off_by_default(client):
     body = r.json()
     assert body["on"] is False and body["consented_at"] is None
     assert body["available"] is True
-    assert set(body["caps_left"]) == {"titles", "look", "answer", "reword", "suggest", "letter"}
+    assert set(body["caps_left"]) == {
+        "titles",
+        "look",
+        "answer",
+        "reword",
+        "suggest",
+        "letter",
+    }
 
 
 async def test_turning_on_records_consent_and_off_stops_calls(
