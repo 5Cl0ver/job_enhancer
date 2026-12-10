@@ -130,8 +130,9 @@ _FILLER_WORDS = {
 
 def _search_words(q: str) -> list[str]:
     """The words typed, lowercased: "IT help desk" → ["it", "help", "desk"].
-    Keeps "c++", "c#", ".net" and "node.js"; drops filler."""
-    words = [w.rstrip(".") for w in re.split(r"[^\w+#.]+", q.lower())]
+    Keeps "c++", "c#", ".net", "node.js", "r&d" and "women's" whole; drops
+    filler."""
+    words = [w.strip("&'’").rstrip(".") for w in re.split(r"[^\w+#.&'’]+", q.lower())]
     return [w for w in words if w and w not in _FILLER_WORDS]
 
 
@@ -140,7 +141,7 @@ def _spaced(column: Any) -> Any:
     spaces, so a short word is matched whole ("QA" in "QA Engineer (Remote)",
     never in "Aquatics"; "OR" in "Portland, OR, US")."""
     text = func.lower(column)
-    for mark in "/,-()|:.":
+    for mark in "/,-()|:.\n\r\t":
         text = func.replace(text, mark, " ")
     return " " + text + " "
 
@@ -213,17 +214,21 @@ def _place_parts(location: str) -> tuple[list[str], str | None]:
 def _place_clause(location: str) -> "ColumnElement[bool]":
     """Jobs in the place typed: the city's words, and the state as a whole
     word ("Portland, OR", "Portland, OR, US", "Portland OR") or by name
-    ("Portland, Oregon"). A place without a state: as typed."""
+    ("Portland, Oregon"). Written just as it's stored ("Washington, D.C."):
+    always found."""
     from sqlalchemy import and_, or_
 
+    as_typed = JobListing.location.ilike(f"%{location.strip()}%")
     city, abbr = _place_parts(location)
     if abbr is None:
-        return JobListing.location.ilike(f"%{location.strip()}%")
+        return as_typed
     state = or_(
         _spaced(JobListing.location).like(f"% {abbr} %"),
         *(JobListing.location.ilike(f"%{name}%") for name in _states()[0][abbr]),
     )
-    return and_(state, *(JobListing.location.ilike(f"%{w}%") for w in city))
+    parsed = and_(state, *(JobListing.location.ilike(f"%{w}%") for w in city))
+    # A bare "OR" as typed is in "Portland, ME": only the state counts.
+    return parsed if location.strip().lower() == abbr else or_(as_typed, parsed)
 
 
 def _experience_clause(experience: str) -> "ColumnElement[bool]":

@@ -110,6 +110,39 @@ async def test_a_place_without_a_state_is_matched_as_typed(
     assert await _titles(client, "analyst", "Portland") == {"Analyst"}
 
 
+@pytest.mark.parametrize(
+    ("typed", "title"),
+    [
+        ("women's health", "Women's Health Nurse"),
+        ("McDonald's crew", "McDonald's Crew Member"),
+        ("R&D engineer", "R&D Engineer"),
+        ("AT&T", "AT&T Retail Associate"),
+    ],
+)
+async def test_an_apostrophe_or_ampersand_is_part_of_the_word(
+    client: AsyncClient, db_session: AsyncSession, typed, title
+):
+    await _job(db_session, title, "Austin, TX")
+    await _job(db_session, "Line Cook", "Austin, TX")
+    assert await _titles(client, typed) == {title}
+
+
+async def test_a_short_word_at_the_end_of_a_line(
+    client: AsyncClient, db_session: AsyncSession
+):
+    await _job(
+        db_session, "Support Analyst", "Austin, TX", "Help desk work in\nIT\nand more."
+    )
+    assert await _titles(client, "IT support") == {"Support Analyst"}
+
+
+async def test_a_place_typed_like_it_is_stored(
+    client: AsyncClient, db_session: AsyncSession
+):
+    await _job(db_session, "Analyst", "Washington, D.C.")
+    assert await _titles(client, "analyst", "Washington, D.C.") == {"Analyst"}
+
+
 async def test_every_word_not_the_exact_phrase(
     client: AsyncClient, db_session: AsyncSession
 ):
