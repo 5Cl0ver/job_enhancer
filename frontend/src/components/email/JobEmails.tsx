@@ -174,7 +174,10 @@ export function JobEmails({
       items.push({ label: `Open in ${mailName(link)}`, onSelect: () => window.open(link, "_blank", "noopener") });
     }
     if (canChangeJob(ev)) {
-      items.push({ label: "Wrong job? Change", onSelect: () => setChanging(ev.id) });
+      items.push({
+        label: changing === ev.id ? "Close Wrong job? Change" : "Wrong job? Change",
+        onSelect: () => setChanging((c) => (c === ev.id ? null : ev.id)),
+      });
       items.push({ label: "Not this job", onSelect: () => notThisJob(ev), disabled: putOn.isPending });
     }
     return items;
@@ -233,11 +236,16 @@ export function JobEmails({
                         <Button size="sm" variant="outline" onClick={() => setOpen(ev.id)}>
                           View email
                         </Button>
-                        <ActionMenu label={`More for this email`} items={emailMenu(ev)} />
+                        {emailMenu(ev).length > 0 && (
+                          <ActionMenu label="More for this email" items={emailMenu(ev)} />
+                        )}
                       </div>
                       {changing === ev.id && (
                         <div className="w-full basis-full">
                           <ChangeJob ev={ev} onDone={() => setChanging(null)} />
+                          <Button size="sm" variant="ghost" className="mt-1" onClick={() => setChanging(null)}>
+                            Cancel
+                          </Button>
                         </div>
                       )}
                     </li>

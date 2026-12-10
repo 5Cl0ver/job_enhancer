@@ -50,3 +50,14 @@ describe("email actions during a check", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("the wait never sticks", () => {
+  it("clears its message when the connection drops mid-wait", async () => {
+    const { toast } = await import("sonner");
+    fetchMock.mockResolvedValueOnce(running()).mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const done = api.post("/v1/email/events/e1/dismiss", {}).catch((e) => e);
+    await vi.runAllTimersAsync();
+    expect(await done).toBeInstanceOf(TypeError);
+    expect(toast.dismiss).toHaveBeenCalled();
+  });
+});

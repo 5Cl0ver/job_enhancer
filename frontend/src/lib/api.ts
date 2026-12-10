@@ -91,14 +91,23 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
   // An email action pressed while an email check runs: the server says wait.
   // Wait for the check (under a minute) and do it then, instead of an error.
   if (res.status === 409 && init.method === "POST" && path.startsWith("/v1/email/")) {
-    for (let i = 0; i < CHECK_WAIT_TRIES; i++) {
-      const text = await res.clone().text().catch(() => "");
-      if (!text.includes(CHECK_RUNNING)) break;
-      toast.loading("Waiting for the email check to finish…", { id: CHECK_TOAST });
-      await new Promise((r) => setTimeout(r, CHECK_WAIT_MS));
-      res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    try {
+      for (let i = 0; i < CHECK_WAIT_TRIES; i++) {
+        const text = await res.clone().text().catch(() => "");
+        if (!text.includes(CHECK_RUNNING)) break;
+        toast.loading("Waiting for the email check to finish…", { id: CHECK_TOAST });
+        await new Promise((r) => setTimeout(r, CHECK_WAIT_MS));
+        // The sign-in may have been renewed meanwhile: send the current one.
+        const now = await getAccessToken();
+        res = await fetch(`${API_BASE}${path}`, {
+          ...init,
+          headers: now ? { ...headers, Authorization: `Bearer ${now}` } : headers,
+        });
+      }
+    } finally {
+      toast.dismiss(CHECK_TOAST);
     }
-    toast.dismiss(CHECK_TOAST);
+    if (res.status === 401) toSignIn();
   }
 
   if (!res.ok) {
