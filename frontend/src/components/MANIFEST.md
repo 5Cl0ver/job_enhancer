@@ -28,7 +28,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `find/FindBots.tsx` | Find → Bots: your bots, "Claude searches for me" as a bot card, saved searches as bot cards (Make it a bot), Make your first bot |
 | `find/SavedSearchResults.tsx` | Saved searches' new jobs inside Find's one Results list (Save, Mark these seen) |
 | `today/TodayCard.tsx` | Today on Find: Getting started, waiting OKs, new finds (Keep), needs you, follow-ups |
-| `today/NeedsYou.tsx` | Today's Needs you (spec 061 US2): one row per thing, one sentence + one button: email updates that move a job (Move to … / Ignore, with Undo), the open application, site checks, the rest of Inbox, follow-ups due; `useTodayNeeds` also gives the greeting's count |
+| `today/NeedsYou.tsx` | Today's Needs you (spec 061 US2): one row per thing, one sentence + one button: email updates that move a job (Move to … / Wrong?, with Undo), the open application, site checks, the rest of Inbox, follow-ups due; `useTodayNeeds` also gives the greeting's count |
 | `today/NewForYou.tsx` | Today's New for you (spec 061): the bots' top finds as cards with fit %, why, Save / Skip (Undo) |
 | `today/TodayParts.tsx` | Today's Getting started strip (folded until opened), stage counts (furthest in ink) and My Jobs · recently moved |
 
@@ -94,7 +94,8 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | File | Purpose |
 |---|---|
 | `JobEmails.tsx` | "Emails about this job": why a job is in its stage. Each email says what it was and what it did to the card, with **View email** (quick read here) and **Open in Yahoo Mail / Gmail** (the message itself). On the job page, the board's job dialog; says so when a job has none |
-| `email/UpdateRow.tsx` | One row on Email updates (spec 058 E2): "Interview · <title> at <company>", what it waits for, the email date, at most 3 buttons (Move to … / Wrong job / Clear, Pick job, Open job, Undo; in Done: Move back to New). Tap to open: what the email says, the card, why, View email, Open job; a question picks its job, an unsure one adds a new job, a looked-at one goes on a picked job ("It's about my job"). Handling one moves it to Done with Undo in the note. `JobEmails` shows a job's emails in sections (Interviews & next steps, Decisions, Your application, Messages from people, Other), "Latest: …", New, and marks them seen; board cards show "New email" |
+| `email/WrongEmail.tsx` | "Wrong?" (spec 068): the one button on every email update (Inbox, the checks, All updates, Today, a job's emails) for when the app got it wrong. Its dialog says what each choice does before it is pressed: "It's about a different job" (pick a saved job: "It goes on Support Lead at Bluefin. That job moves to Interview") or "Ignore it" ("No job moves. It goes to Inbox › All updates › Done."). The calls are in `hooks/useWrongEmail.ts` |
+| `email/UpdateRow.tsx` | One row on Email updates (spec 058 E2): "Interview · <title> at <company>", what it waits for, the email date, at most 3 buttons (Move to … / Wrong? / Clear, Pick job, Open job, Undo; in Done: Move back to New). Tap to open: what the email says, the card, why, View email, Open job; a question picks its job, an unsure one adds a new job, a looked-at one goes on a picked job ("It's about my job"). Handling one moves it to Done with Undo in the note. `JobEmails` shows a job's emails in sections (Interviews & next steps, Decisions, Your application, Messages from people, Other), "Latest: …", New, and marks them seen; board cards show "New email" |
 | `EmailViewer.tsx` | One email, fetched read-only when opened and shown as plain text, with the link to the message in the user's own mail and a search fallback |
 
 ## `jobs/`

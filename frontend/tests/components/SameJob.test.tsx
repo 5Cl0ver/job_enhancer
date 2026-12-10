@@ -1,5 +1,5 @@
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { Toaster, toast } from "sonner";
@@ -203,7 +203,8 @@ describe("an update about a job the app couldn't place", () => {
       await within(dialog).findByRole("button", { name: /Workflow Platform Engineer/ }),
     );
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/link", { saved_job_id: "real" });
-    const note = (await screen.findByText("Put on Workflow Platform Engineer")).closest("li")!;
+    // What happened, in a toast with Undo (068).
+    const note = (await screen.findByText("Put on Workflow Platform Engineer, now in Interview.")).closest("li")!;
 
     // Undo lists the update again, to link elsewhere or add as a new job.
     await user.click(within(note).getByRole("button", { name: "Undo" }));
@@ -246,18 +247,27 @@ describe("an update the app placed by its company", () => {
     current_stage: "Applied",
   };
 
-  it("waiting: Move to Interview, or Not this job", async () => {
+  it("waiting: Move to Interview, or Wrong? › Ignore, sent once Show me is pressed", async () => {
     const user = userEvent.setup();
     emailPage([{ ...PLACED, status: "pending", category: "important" } as DetectedEvent]);
     expect(
       await screen.findByRole("button", { name: "Move to Interview" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Not this job" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
-    expect(await screen.findByText(/Taken off that job/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Wrong?" })[0]);
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    expect(
+      await screen.findByText(
+        "Ignored. Workflow Platform Engineer stays in Applied. It's in Inbox › All updates › Done.",
+      ),
+    ).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Show me →" }));
+    // Taken off the guessed job first (so it isn't guessed again), then set aside.
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/dismiss", {}));
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/ev1/unlink", "/v1/email/events/ev1/dismiss"]);
   });
 
-  it("moved by itself: Wrong job puts it back and asks again", async () => {
+  it("moved by itself: Wrong? › Ignore puts the job back and sets the email aside", async () => {
     const user = userEvent.setup();
     emailPage([
       {
@@ -269,10 +279,15 @@ describe("an update the app placed by its company", () => {
     ]);
     // Under the check that found it (062), with what happened to its job.
     expect(await screen.findByText(/Moved by itself/)).toBeInTheDocument();
-    // A guessed job: Undo would leave the email stuck, so only Wrong job.
+    // A guessed job: Undo would leave the email stuck, so only Wrong?.
     expect(screen.queryByRole("button", { name: "Undo move" })).not.toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Wrong job" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
-    expect(await screen.findByText(/Pick the right job/)).toBeInTheDocument();
+    await user.click(screen.getAllByRole("button", { name: "Wrong?" })[0]);
+    const ignore = await screen.findByRole("button", { name: /^Ignore it/ });
+    expect(ignore).toHaveTextContent("Workflow Platform Engineer goes back where it was.");
+    await user.click(ignore);
+    await user.click(await screen.findByRole("button", { name: "Show me →" }));
+    // Taken off the guessed job, then set aside.
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/dismiss", {}));
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/ev1/unlink", "/v1/email/events/ev1/dismiss"]);
   });
 });

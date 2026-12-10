@@ -4,16 +4,13 @@
  * says what the email was and what it did to the job, opens the email here
  * for a quick read, or opens it in the user's own mail to use its links.
  */
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Mail } from "lucide-react";
-import { toast } from "sonner";
 import {
-  canChangeJob,
+  useHiddenEmails,
   useJobEmails,
   useMarkJobEmailsSeen,
-  usePutOnJob,
-  useUndoPutOn,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { groupBySection, isNew, latestLine } from "@/lib/emailSections";
@@ -24,7 +21,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { ActionMenu, type ActionMenuItem } from "@/components/kit";
 import { EmailViewer } from "@/components/email/EmailViewer";
-import { ChangeJob } from "@/components/email/InboxChecks";
+import { WrongButton } from "@/components/email/WrongEmail";
 
 /** The email's day and time ("Yesterday, 4:02 PM"), or when the app found it. */
 export function emailDateTime(ev: Pick<DetectedEvent, "email_date" | "created_at">): string {
@@ -64,11 +61,14 @@ export function JobEmails({
   sayWhenNone?: boolean;
 }) {
   const {
-    data: emails,
+    data: allEmails,
     isError,
     refetch,
     isFetching,
   } = useJobEmails(jobListingId);
+  // Emails "Wrong?" is hiding while its toast waits for Undo (068).
+  const hidden = useHiddenEmails();
+  const emails = useMemo(() => allEmails?.filter((e) => !hidden.includes(e.id)), [allEmails, hidden]);
   const [open, setOpen] = useState<string | null>(null);
   const [all, setAll] = useState<Record<string, boolean>>({});
   // What was new stays marked New for this visit, even after the app hears
@@ -78,25 +78,6 @@ export function JobEmails({
     ids: new Set(),
   });
   const { mutate: markSeen } = useMarkJobEmailsSeen();
-  const putOn = usePutOnJob();
-  const undoPutOn = useUndoPutOn();
-  const [changing, setChanging] = useState<string | null>(null);
-  // "Not this job": set aside and remembered (never put back on this job),
-  // the same as "None of my jobs" in Inbox; Undo puts it back exactly.
-  const notThisJob = (ev: DetectedEvent) =>
-    putOn.mutate(
-      { id: ev.id, savedJobId: null },
-      {
-        onSuccess: () =>
-          toast.success("Taken off this job", {
-            action: {
-              label: "Undo",
-              onClick: () => undoPutOn.mutate(ev, { onError: () => toast.error("Couldn't undo that. Try again.") }),
-            },
-          }),
-        onError: () => toast.error("Couldn't take it off. Try again."),
-      },
-    );
   const posted = useRef(new Set<string>());
   useEffect(() => {
     if (!emails || isFetching) return;
@@ -166,19 +147,12 @@ export function JobEmails({
       </p>
     );
   }
-  // The rarer things, out of the way: open it in your mail, or fix its job.
+  // The rarer thing, out of the way: open it in your mail.
   const emailMenu = (ev: DetectedEvent): ActionMenuItem[] => {
     const items: ActionMenuItem[] = [];
     if (ev.mail_link) {
       const link = ev.mail_link;
       items.push({ label: `Open in ${mailName(link)}`, onSelect: () => window.open(link, "_blank", "noopener") });
-    }
-    if (canChangeJob(ev)) {
-      items.push({
-        label: changing === ev.id ? "Close Wrong job? Change" : "Wrong job? Change",
-        onSelect: () => setChanging((c) => (c === ev.id ? null : ev.id)),
-      });
-      items.push({ label: "Not this job", onSelect: () => notThisJob(ev), disabled: putOn.isPending });
     }
     return items;
   };
@@ -236,18 +210,11 @@ export function JobEmails({
                         <Button size="sm" variant="outline" onClick={() => setOpen(ev.id)}>
                           View email
                         </Button>
+                        <WrongButton ev={ev} size="sm" />
                         {emailMenu(ev).length > 0 && (
                           <ActionMenu label="More for this email" items={emailMenu(ev)} />
                         )}
                       </div>
-                      {changing === ev.id && (
-                        <div className="w-full basis-full">
-                          <ChangeJob ev={ev} onDone={() => setChanging(null)} />
-                          <Button size="sm" variant="ghost" className="mt-1" onClick={() => setChanging(null)}>
-                            Cancel
-                          </Button>
-                        </div>
-                      )}
                     </li>
                   );
                 })}

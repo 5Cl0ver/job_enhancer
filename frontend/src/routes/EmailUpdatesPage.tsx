@@ -7,7 +7,8 @@
  *   How this works ˅   what a check does, and Move jobs automatically
  *   NEEDS YOU · 2      one card per update: who, which job, one sentence,
  *                      one main + one quiet action, Show email
- *   Moved Platform Engineer to Interview · Undo   (for 8 seconds)
+ *   (after acting: a toast, "Moved Platform Engineer to Interview." with
+ *   Undo and Show me)
  *   YOUR EMAIL CHECKS  every check under its date and time (spec 062): what
  *                      it read, each email it found with when it came and
  *                      what happened to its job, Move to… and Undo move
@@ -16,7 +17,7 @@
  * Nothing needs you: "All caught up · checked 9:14 AM". The route stays
  * /email-updates; `?view=all` opens All updates.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import {
@@ -24,6 +25,7 @@ import {
   useEmailAccount,
   useEmailProviders,
   useEmailUpdates,
+  useHiddenEmails,
   useScanRun,
   type DetectedEvent,
   type EmailAccount,
@@ -35,6 +37,7 @@ import { inboxSections } from "@/lib/inboxSections";
 import { dateTimeText } from "@/lib/inboxChecks";
 import { Page, Section } from "@/components/kit";
 import { InboxRow, type InboxResult } from "@/components/email/InboxRow";
+import { useDoneToast } from "@/hooks/useWrongEmail";
 import { InboxHistory } from "@/components/email/InboxHistory";
 import { InboxChecks } from "@/components/email/InboxChecks";
 import {
@@ -47,11 +50,7 @@ import {
 import { ErrorState } from "@/components/common/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { getAccessToken, sendOnExit } from "@/lib/api";
 import { cn } from "@/lib/utils";
-
-/** How long a result line (with Undo) stands in for the row. */
-const RESULT_MS = 8_000;
 
 export default function EmailUpdatesPage() {
   const [params, setParams] = useSearchParams();
@@ -202,9 +201,12 @@ function InboxNow({
     return { rows, checkOf };
   }, [groups]);
 
-  const { results, add, undo } = useResults();
-  const folded = new Set(results.map((r) => r.id));
-  const { needs } = inboxSections(rows.filter((ev) => !folded.has(ev.id)));
+  // What an action did: one toast with Undo and Show me (068).
+  const doneToast = useDoneToast();
+  const add = (r: InboxResult) => doneToast(r);
+  // Emails "Wrong?" is hiding while its toast waits for Undo.
+  const hidden = useHiddenEmails();
+  const { needs } = inboxSections(rows.filter((ev) => !hidden.includes(ev.id)));
 
   const row = (ev: DetectedEvent, quiet = false) => (
     <InboxRow
@@ -239,7 +241,6 @@ function InboxNow({
           <ul className="flex flex-col gap-3" aria-label="Needs you">
             {needs.map((ev) => row(ev))}
           </ul>
-          <Results results={results} onUndo={undo} />
         </Section>
       ) : (
         <div className="flex flex-col gap-3">
@@ -252,7 +253,6 @@ function InboxNow({
               )}
             </span>
           </p>
-          <Results results={results} onUndo={undo} />
         </div>
       )}
 
@@ -280,121 +280,5 @@ function InboxNow({
         </button>
       </div>
     </div>
-  );
-}
-
-/** Result lines with Undo, each for RESULT_MS. A waiting action happens when
- * its line goes, or when the page closes; Undo means it never happens. A tab
- * closed (or put away on a phone) inside the Undo time still sends it, as a
- * keepalive request (as useUndoRemove does). */
-interface Pending {
-  commit: () => void;
-  exitPath?: string;
-  token: string | null;
-}
-
-function useResults() {
-  const [results, setResults] = useState<InboxResult[]>([]);
-  const timers = useRef(new Map<string, number>());
-  const pending = useRef(new Map<string, Pending>());
-
-  const finish = useCallback((id: string, run: boolean) => {
-    const t = timers.current.get(id);
-    if (t) window.clearTimeout(t);
-    timers.current.delete(id);
-    const p = pending.current.get(id);
-    pending.current.delete(id);
-    if (run) p?.commit();
-    setResults((rs) => rs.filter((r) => r.id !== id));
-  }, []);
-
-  const add = useCallback(
-    (r: InboxResult) => {
-      if (r.commit) {
-        const p: Pending = { commit: r.commit, exitPath: r.exitPath, token: null };
-        pending.current.set(r.id, p);
-        // Read now: a closing tab has no time to wait for it.
-        void Promise.resolve()
-          .then(() => getAccessToken())
-          .then((t) => {
-            p.token = t;
-          })
-          .catch(() => {});
-      }
-      setResults((rs) => [...rs.filter((x) => x.id !== r.id), r]);
-      const old = timers.current.get(r.id);
-      if (old) window.clearTimeout(old);
-      timers.current.set(
-        r.id,
-        window.setTimeout(() => finish(r.id, true), RESULT_MS),
-      );
-    },
-    [finish],
-  );
-
-  const undo = useCallback(
-    (r: InboxResult) => {
-      r.undo?.();
-      finish(r.id, false);
-    },
-    [finish],
-  );
-
-  useEffect(() => {
-    const t = timers.current;
-    const p = pending.current;
-    // The tab is going away: send what's waiting now, once.
-    const onExit = () => {
-      const gone = [...p.keys()];
-      for (const id of gone) {
-        const w = p.get(id)!;
-        p.delete(id);
-        window.clearTimeout(t.get(id));
-        t.delete(id);
-        if (w.exitPath) sendOnExit(w.exitPath, "POST", w.token);
-        else w.commit();
-      }
-      if (gone.length) setResults((rs) => rs.filter((r) => !gone.includes(r.id)));
-    };
-    const onHidden = () => {
-      if (document.visibilityState === "hidden") onExit();
-    };
-    window.addEventListener("pagehide", onExit);
-    document.addEventListener("visibilitychange", onHidden);
-    return () => {
-      window.removeEventListener("pagehide", onExit);
-      document.removeEventListener("visibilitychange", onHidden);
-      // Leaving the page (not the tab) doesn't lose a waiting "Not this job".
-      for (const id of t.keys()) window.clearTimeout(t.get(id));
-      for (const w of p.values()) w.commit();
-      p.clear();
-    };
-  }, []);
-
-  return { results, add, undo };
-}
-
-function Results({ results, onUndo }: { results: InboxResult[]; onUndo: (r: InboxResult) => void }) {
-  if (results.length === 0) return null;
-  return (
-    <ul className="flex flex-col gap-2" aria-label="Just done" aria-live="polite">
-      {results.map((r) => (
-        <li
-          key={r.id}
-          className="flex min-h-13 items-center gap-3 rounded-xl bg-primary px-4 py-2 text-[15px] text-primary-foreground"
-        >
-          <span className="min-w-0 flex-1">{r.text}</span>
-          {(r.undo || r.commit) && (
-            <button
-              type="button"
-              onClick={() => onUndo(r)}
-              className="-mr-2 min-h-11 shrink-0 rounded-md px-2 font-semibold text-new hover:underline"
-            >
-              Undo
-            </button>
-          )}
-        </li>
-      ))}
-    </ul>
   );
 }

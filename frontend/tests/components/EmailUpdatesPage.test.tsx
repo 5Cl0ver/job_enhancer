@@ -210,14 +210,18 @@ describe("one list in time order", () => {
     expect(screen.getByRole("button", { name: /View email/ })).toBeInTheDocument();
   });
 
-  it("keeps the actions: move the card, wrong job; Other has Put it there", async () => {
+  it("keeps the actions: move the job, Wrong?; Other has Put it there", async () => {
     const user = userEvent.setup();
     page(ALL);
     const row = (await screen.findByText(/^Rejection · Platform Engineer/)).closest("li")!;
     await user.click(within(row).getByRole("button", { name: "Move to Rejected" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/t1/apply", {});
-    await user.click(within(row).getByRole("button", { name: "Wrong job" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/events/t1/dismiss", {});
+    // Wrong? says what each choice does, and sends nothing until the toast goes (068).
+    await user.click(within(row).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/t1/dismiss", {});
+    await user.click(await screen.findByRole("button", { name: "Show me →" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/t1/dismiss", {}));
     // It still waits for you: no Clear that would park it (066).
     expect(within(row).queryByRole("button", { name: "Clear" })).toBeNull();
 

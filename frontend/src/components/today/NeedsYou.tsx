@@ -14,18 +14,25 @@ import { toast } from "sonner";
 import { ConfirmTray, usePendingCount } from "@/components/ask/ConfirmTray";
 import { RowList, Row, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { NEEDS_YOU_KEY, useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
+import { useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
 import { useToday } from "@/hooks/useBots";
-import { MOVED_SINCE, useDetectedEvents, useReviewEvent, type DetectedEvent } from "@/hooks/useEmailAccount";
+import {
+  MOVED_SINCE,
+  useDetectedEvents,
+  useHiddenEmails,
+  useReviewEvent,
+  type DetectedEvent,
+} from "@/hooks/useEmailAccount";
+import { useDoneToast } from "@/hooks/useWrongEmail";
 import { useProfile } from "@/hooks/useProfile";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { DEFAULT_FOLLOW_UP_DAYS, followUpsDue, type FollowUp } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
 import { emailSentence } from "@/lib/today";
-import { api, ApiError } from "@/lib/api";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ApiError } from "@/lib/api";
 import { EmailViewer } from "@/components/email/EmailViewer";
+import { WrongButton } from "@/components/email/WrongEmail";
 
 /** Email updates shown as their own rows (the rest: one row to Inbox). */
 const MOVE_ROWS = 3;
@@ -40,27 +47,19 @@ export function isMoveUpdate(ev: DetectedEvent): boolean {
   return ev.status === "pending" && !!ev.saved_job_id && !!ev.target_stage && !ev.stage_missing && !ev.cleared_at;
 }
 
-/** Emails "Not right" is setting aside (waiting for Undo): kept in the query
- * cache so they stay hidden however often the page or its rows remount. */
-const ASIDE_KEY = ["today-setting-aside"] as const;
-
-function useSettingAside(): string[] {
-  const { data = [] } = useQuery<string[]>({
-    queryKey: ASIDE_KEY,
-    queryFn: () => [],
-    initialData: [],
-    staleTime: Infinity,
-    gcTime: Infinity,
-  });
-  return data;
-}
+/** The statuses the server counts under Needs you. */
+const NEEDS: string[] = ["pending", "needs_review", "unsaved", "noted"];
 
 /** Every row Needs you shows, and how many things need you in all. */
 export function useTodayNeeds() {
   const { data: needs, isLoading } = useNeedsYou();
   const { data: allEvents = [] } = useDetectedEvents();
-  const aside = useSettingAside();
-  const events = useMemo(() => allEvents.filter((e) => !aside.includes(e.id)), [allEvents, aside]);
+  // Emails "Wrong?" is hiding while its toast waits for Undo (068).
+  const hidden = useHiddenEmails();
+  const events = useMemo(() => allEvents.filter((e) => !hidden.includes(e.id)), [allEvents, hidden]);
+  // Only hidden ones the server counts as needing you (its NEEDS set) come
+  // off its count.
+  const asideCount = allEvents.filter((e) => hidden.includes(e.id) && NEEDS.includes(e.status)).length;
   const { data: today } = useToday();
   const { data: saved = [] } = useSavedJobs();
   const { data: stages = [] } = usePipelineStages();
@@ -77,10 +76,10 @@ export function useTodayNeeds() {
       if (item.kind === "confirm") continue;
       if (item.kind === "results" && findsShown) continue;
       let title = item.title;
-      if (item.kind === "email" && (moves.length || aside.length)) {
+      if (item.kind === "email" && (moves.length || asideCount)) {
         // The ones above (and any being set aside) are part of this count:
         // only the rest gets a row.
-        const rest = (item.count ?? 0) - moves.length - aside.length;
+        const rest = (item.count ?? 0) - moves.length - asideCount;
         if (rest <= 0) continue;
         title = `${rest} more email ${rest === 1 ? "update" : "updates"}`;
       }
@@ -93,7 +92,7 @@ export function useTodayNeeds() {
     );
     for (const f of follows) out.push({ key: `follow-${f.job.id}`, kind: "follow", follow: f });
     return out;
-  }, [events, aside.length, needs, today, saved, stages, profile?.follow_up_days]);
+  }, [events, asideCount, needs, today, saved, stages, profile?.follow_up_days]);
 
   return { rows, count: rows.length + pending, pending, loading: isLoading };
 }
@@ -130,78 +129,28 @@ function NeedsIcon({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** How long "Not right" waits for Undo before it sets the email aside. */
-const UNDO_MS = 6_000;
-
 function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
   const review = useReviewEvent();
-  const qc = useQueryClient();
+  const doneToast = useDoneToast();
   const [viewing, setViewing] = useState(false);
   const { title, detail } = emailSentence(event);
   const stage = event.target_stage ?? "";
-  const aside = (on: boolean) =>
-    qc.setQueryData<string[]>(ASIDE_KEY, (ids = []) =>
-      on ? [...ids.filter((i) => i !== event.id), event.id] : ids.filter((i) => i !== event.id),
-    );
-  // Not right (the app misread it, or it isn't this job): nothing moves. The
-  // toast decides: when it closes without Undo the email is sent, so a
-  // paused toast (hovered, or the tab hidden) never sends it early. One the
-  // app (or you) put on this job goes back to be placed again, as "Not this
-  // job" does in Inbox; anything else is set aside.
-  const placed = event.match_evidence === "likely_job" || event.match_evidence === "user_link";
-  const notRight = () => {
-    aside(true);
-    let done = false;
-    const refresh = () =>
-      Promise.all(
-        [["email-events"], ["email-new"], ["email-unseen"], ["job-emails"], NEEDS_YOU_KEY, ["notify-today"]].map(
-          (key) => qc.invalidateQueries({ queryKey: key }),
-        ),
-      );
-    const send = () => {
-      if (done) return;
-      done = true;
-      void api
-        .post(`/v1/email/events/${event.id}/${placed ? "unlink" : "dismiss"}`, {})
-        // Once the lists know, it's no longer "being set aside": the count
-        // of what's left must not take it off twice.
-        .then(() => refresh().finally(() => aside(false)))
-        .catch(() => {
-          aside(false);
-          void refresh();
-          toast.error(placed ? "Couldn't send it back. Try again." : "Couldn't set it aside. Try again.");
-        });
-    };
-    toast.success(placed ? "Taken off that job. Inbox will ask which job it is" : "Set aside, no job moved. It's under Inbox › All updates › Done", {
-      duration: UNDO_MS,
-      onAutoClose: send,
-      onDismiss: send,
-      action: {
-        label: "Undo",
-        onClick: () => {
-          done = true;
-          aside(false);
-        },
-      },
-    });
-  };
   const act = (action: "apply") =>
     review.mutate(
       { id: event.id, action },
       {
         onSuccess: () => {
-          toast.success(`Moved to ${stage}`, {
-            action: {
-              label: "Undo",
-              onClick: () =>
-                review.mutate(
-                  { id: event.id, action: "undo" },
-                  {
-                    onSuccess: (out) => void (out?.moved_since && toast(MOVED_SINCE)),
-                    onError: () => toast.error("Couldn't undo that. Try again."),
-                  },
-                ),
-            },
+          doneToast({
+            text: `Moved ${event.title || "the job"} to ${stage}.`,
+            undo: () =>
+              review.mutate(
+                { id: event.id, action: "undo" },
+                {
+                  onSuccess: (out) => void (out?.moved_since && toast(MOVED_SINCE)),
+                  onError: () => toast.error("Couldn't undo that. Try again."),
+                },
+              ),
+            show: event.job_listing_id ? `/jobs/${event.job_listing_id}` : undefined,
           });
         },
         // The server's own words ("already at or past that stage").
@@ -232,9 +181,7 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
       }
       trailing={
         <>
-          <Button variant="ghost" disabled={review.isPending} onClick={notRight}>
-            Not right
-          </Button>
+          <WrongButton ev={event} />
           <Button variant={first ? "default" : "outline"} disabled={review.isPending} onClick={() => act("apply")}>
             {review.isPending && <Loader2 className="animate-spin" aria-hidden />}
             Move to {stage}

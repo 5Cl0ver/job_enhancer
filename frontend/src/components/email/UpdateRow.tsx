@@ -49,6 +49,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { JobPicker } from "@/components/jobs/SameJob";
 import { EmailViewer } from "@/components/email/EmailViewer";
+import { WrongButton } from "@/components/email/WrongEmail";
 import { cn } from "@/lib/utils";
 
 const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
@@ -94,7 +95,6 @@ export function UpdateRow({
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [picking, setPicking] = useState(false);
-  const [another, setAnother] = useState(false);
   const [adding, setAdding] = useState(false);
   const [company, setCompany] = useState(ev.company ?? "");
   const [title, setTitle] = useState(ev.title ?? "");
@@ -198,19 +198,6 @@ export function UpdateRow({
         },
       },
     );
-  /** "Another job…" on a question: any saved job, like the candidates. */
-  const answerWith = (savedJobId: string) =>
-    answer.mutate(
-      { id: ev.id, savedJobId },
-      {
-        onSuccess: (d) => {
-          setAnother(false);
-          toast(`Moved to ${d.target_stage ?? "its stage"}.`, {
-            action: { label: "Undo", onClick: () => undoMove(ev.id) },
-          });
-        },
-      },
-    );
   const addNew = () => {
     if (!company.trim() || !title.trim()) {
       setOpen(true);
@@ -233,6 +220,8 @@ export function UpdateRow({
       Clear
     </Button>
   );
+  // The one way to say the app got it wrong (068).
+  const wrongBtn = <WrongButton key="wrong-email" ev={ev} size="sm" variant="ghost" className={BTN} />;
   const spin = busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />;
 
   let actions: React.ReactNode[];
@@ -271,6 +260,7 @@ export function UpdateRow({
       >
         <Link2 className="h-3.5 w-3.5" aria-hidden /> Pick job
       </Button>,
+      wrongBtn,
     ];
   } else if (state === "unsure") {
     actions = [
@@ -301,23 +291,18 @@ export function UpdateRow({
         {review.isPending && spin}
         {label}
       </Button>,
-      <Button key="wrong" size="sm" variant="outline" className={BTN} disabled={busy} onClick={wrongJob}>
-        Wrong job
-      </Button>,
+      wrongBtn,
     ];
   } else if (state === "moved") {
     actions = [
       openJob,
-      <Button
-        key="undo"
-        size="sm"
-        variant="outline"
-        className={BTN}
-        disabled={busy}
-        onClick={() => (guessed ? wrongJob() : undoMove(ev.id))}
-      >
-        {guessed ? "Wrong job" : "Undo"}
-      </Button>,
+      // A guessed job: Wrong? is the way back, not Undo.
+      !guessed && (
+        <Button key="undo" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => undoMove(ev.id)}>
+          Undo
+        </Button>
+      ),
+      wrongBtn,
       clearBtn,
     ];
   } else if (state === "other" && ev.status === "skipped") {
@@ -439,21 +424,7 @@ export function UpdateRow({
                   </Button>
                 ) : null,
               )}
-              <Button
-                size="sm"
-                variant="outline"
-                className={BTN}
-                disabled={busy}
-                onClick={() => {
-                  answer.reset();
-                  setAnother(true);
-                }}
-              >
-                Another job…
-              </Button>
-              <Button size="sm" variant="ghost" className={BTN} disabled={busy} onClick={wrongJob}>
-                None of these
-              </Button>
+              {wrongBtn}
             </div>
           )}
 
@@ -524,16 +495,6 @@ export function UpdateRow({
             It&apos;s not saved: add it as a new job
           </Button>
         }
-      />
-      <JobPicker
-        source={{ event: ev.id }}
-        open={another && state === "question"}
-        onOpenChange={setAnother}
-        title="Which job is this about?"
-        description="Pick the job this email is about. The job moves forward to match the email."
-        onPick={(o) => answerWith(o.saved_job_id)}
-        busy={busy}
-        error={answer.isError ? errorText(answer.error) : null}
       />
       <EmailViewer
         eventId={viewing ? ev.id : null}

@@ -7,6 +7,7 @@ optimistic updates where useful.
 | File | Exported hooks | Backend endpoint(s) |
 |---|---|---|
 | `useJobs.ts` | `useJobSearch`, `useJob` | `GET /v1/jobs` |
+| `useWrongEmail.ts` | `useWrongEmail` (words for each "Wrong?" choice, and making it: hide at once, one toast with Undo / Show me, send when it closes), `sendWrong` (the calls by the email's status), `useDoneToast` | `/v1/email/events/{id}/dismiss`, `/undo`, `/unlink`, `/link`, `/resolve`, `/apply`, `/put-on` |
 | `useJobLinks.ts` | `useLinkOptions`, `useLinkJob`, `useUnlinkJob`, `useLinkEvent` | `/v1/saved-jobs/{id}/link*`, `/v1/email/events/{id}/link*` |
 | `useSavedJobs.ts` | `useCollections`, `useCreateCollection`, `useDeleteCollection`, `useSavedJobs`, `useSavedJobId`, `useSaveJob`, `useJobSource` (where a job came from), `useRenameJob`, `useUpdateSavedJob`, `useUnsaveJob` | `/v1/collections`, `/v1/saved-jobs` |
 | `useSaveWithUndo.ts` | `useSaveWithUndo` (one Save everywhere: Saving…, "Saved to My Jobs › folder" with Open and Undo, 409 → "Already in My Jobs"), `savedToast`, `savedText` (spec 066) | `/v1/saved-jobs` |
