@@ -115,10 +115,11 @@ export function outcomeOf(ev: DetectedEvent): { text: string; tone: OutcomeTone 
     case "handled":
       if (ev.status === "applied")
         return { text: path ? `You moved it: ${path}${now}` : "You put it on this job", tone: "moved" };
-      // Undo keeps where the card went back to.
-      if (ev.status === "dismissed" && from)
-        return { text: `Move undone · back in ${from}`, tone: "none" };
-      return { text: "You set it aside · no job moved", tone: "none" };
+      // Set aside, or a move you undid: say where the job is now, which is true for both.
+      return {
+        text: ev.current_stage ? `Set aside · the job is in ${ev.current_stage}` : "Set aside · no job moved",
+        tone: "none",
+      };
     case "question":
     case "unsure":
       return { text: "Not sure which job · waiting for you under Needs you", tone: "needs" };

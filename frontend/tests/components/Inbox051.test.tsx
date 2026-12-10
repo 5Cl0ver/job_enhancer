@@ -197,6 +197,18 @@ describe("Inbox (051 US2)", () => {
     expect(yesterday).toHaveTextContent("Read 40 emails · nothing new about your jobs");
   });
 
+  it("never says a check found nothing when its emails are just too old for the page", async () => {
+    renderInbox([], [RUN]);
+    const today = await screen.findByRole("region", { name: /Email check, Today, 9:14/ });
+    expect(today).toHaveTextContent("Read 120 emails · 5 about your jobs");
+    expect(today).toHaveTextContent("too old for this page");
+    expect(within(today).getByRole("link", { name: "See them in All updates" })).toHaveAttribute(
+      "href",
+      "/email-updates?view=all",
+    );
+    expect(today).not.toHaveTextContent("No job moved");
+  });
+
   it("Move to… puts the job in any stage, and Undo move puts it back", async () => {
     const user = userEvent.setup();
     renderInbox([{ ...MOVED_1, scan_run_id: "run1", previous_stage: "Applied", current_stage: "Interview" }], [RUN]);

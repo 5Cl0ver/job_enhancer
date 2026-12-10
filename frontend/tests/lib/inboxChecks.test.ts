@@ -70,10 +70,11 @@ describe("outcomeOf", () => {
 
   it("tells a move you made, an undone move, and what waits for you", () => {
     expect(outcomeOf(ev("a", { status: "applied" })).text).toBe("You moved it: Applied → Interview");
-    expect(outcomeOf(ev("a", { status: "dismissed" })).text).toBe("Move undone · back in Applied");
-    expect(outcomeOf(ev("a", { status: "dismissed", previous_stage: null })).text).toBe(
-      "You set it aside · no job moved",
+    // Set aside (or undone): never claims a move that may not have happened.
+    expect(outcomeOf(ev("a", { status: "dismissed", current_stage: "Applied" })).text).toBe(
+      "Set aside · the job is in Applied",
     );
+    expect(outcomeOf(ev("a", { status: "dismissed", current_stage: null })).text).toBe("Set aside · no job moved");
     expect(outcomeOf(ev("a", { status: "pending" }))).toEqual({
       text: "Waiting for you: move to Interview? (under Needs you)",
       tone: "needs",

@@ -22,6 +22,7 @@ import {
   mergePages,
   useClearUpdates,
   useEmailUpdates,
+  useKeepOnJob,
   useReviewEvent,
   useScanRuns,
   type DetectedEvent,
@@ -51,6 +52,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmailViewer } from "@/components/email/EmailViewer";
+import { KeepPicker } from "@/components/email/UpdateRow";
 import { cn } from "@/lib/utils";
 
 const FIRST = 5;
@@ -66,9 +68,15 @@ export function InboxChecks() {
     [runs.data, fresh.data, done.data],
   );
   // Only as many checks as asked for; the emails before them stay in All updates.
-  const shown = checks.filter((c) => c.check).slice(0, limit);
+  const withCheck = checks.filter((c) => c.check);
+  const shown = withCheck.slice(0, limit);
   const earlier = checks.find((c) => !c.check);
-  const more = checks.filter((c) => c.check).length > limit || (runs.data?.length ?? 0) >= limit;
+  const more = withCheck.length > limit || (runs.data?.length ?? 0) >= limit;
+  // New updates in checks not shown yet: say so, so none hide.
+  const olderNew = withCheck
+    .slice(limit)
+    .flatMap((c) => c.events)
+    .filter((e) => !e.cleared_at).length;
 
   if (runs.isLoading || fresh.isLoading)
     return (
@@ -84,7 +92,7 @@ export function InboxChecks() {
         {shown.map((c, i) => (
           <CheckCard key={c.check!.id} check={c} open={i === 0} />
         ))}
-        {more && limit < MOST ? (
+        {more && limit < MOST && (
           <Button
             variant="outline"
             className="h-11 w-full"
@@ -92,11 +100,10 @@ export function InboxChecks() {
             onClick={() => setLimit((l) => Math.min(MOST, l + FIRST))}
           >
             {runs.isFetching && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-            Show older checks
+            Show older checks{olderNew > 0 ? ` · ${olderNew} new in them` : ""}
           </Button>
-        ) : (
-          earlier && shown.length < MOST && <CheckCard check={earlier} open={shown.length === 0} />
         )}
+        {earlier && <CheckCard check={earlier} open={shown.length === 0} />}
       </div>
     </Section>
   );
@@ -142,7 +149,16 @@ function CheckCard({ check, open: startOpen }: { check: Check; open: boolean }) 
         <div className="flex flex-col border-t border-divider">
           {main.length === 0 && other.length === 0 && (
             <p className="px-4 py-3 text-sm text-muted-foreground">
-              Nothing about your jobs in this check. No job moved.
+              {c && (c.found ?? 0) > 0 ? (
+                <>
+                  This check&apos;s emails are too old for this page.{" "}
+                  <Link to="/email-updates?view=all" className="font-medium underline">
+                    See them in All updates
+                  </Link>
+                </>
+              ) : (
+                "Nothing about your jobs in this check. No job moved."
+              )}
             </p>
           )}
           {unseen.length > 0 && (
@@ -155,7 +171,18 @@ function CheckCard({ check, open: startOpen }: { check: Check; open: boolean }) 
                 size="sm"
                 className="h-11 md:h-8"
                 disabled={clear.isPending}
-                onClick={() => clear.mutate({ pick: { ids: unseen } })}
+                onClick={() => {
+                  const ids = unseen;
+                  clear.mutate(
+                    { pick: { ids } },
+                    {
+                      onSuccess: () =>
+                        toast.success("Marked as seen", {
+                          action: { label: "Undo", onClick: () => clear.mutate({ pick: { ids }, back: true }) },
+                        }),
+                    },
+                  );
+                }}
               >
                 Mark as seen
               </Button>
@@ -196,6 +223,8 @@ const TONE: Record<OutcomeTone, { icon: React.ReactNode; className: string }> = 
  * what you can change. */
 export function CheckRow({ ev }: { ev: DetectedEvent }) {
   const [viewing, setViewing] = useState(false);
+  const [keeping, setKeeping] = useState(false);
+  const keep = useKeepOnJob();
   const review = useReviewEvent();
   const outcome = outcomeOf(ev);
   const tone = TONE[outcome.tone];
@@ -259,7 +288,7 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
       </p>
       <div className="flex flex-wrap items-center gap-2">
         {ev.saved_job_id && outcome.tone !== "needs" && <MoveToStage savedJobId={ev.saved_job_id} name={name} current={ev.current_stage ?? null} />}
-        {canUndo && (
+        {canUndo && !placed && (
           <Button
             variant="secondary"
             size="sm"
@@ -284,6 +313,11 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
             Wrong job
           </Button>
         )}
+        {ev.status === "skipped" && (
+          <Button variant="secondary" size="sm" className="h-11 md:h-9" onClick={() => setKeeping((k) => !k)}>
+            It&apos;s about my job
+          </Button>
+        )}
         <button
           type="button"
           onClick={() => setViewing(true)}
@@ -292,6 +326,23 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
           Show email
         </button>
       </div>
+      {keeping && ev.status === "skipped" && (
+        <KeepPicker
+          busy={keep.isPending}
+          onPick={(savedJobId) =>
+            keep.mutate(
+              { id: ev.id, savedJobId },
+              {
+                onSuccess: () => {
+                  setKeeping(false);
+                  toast.success("Put on your job");
+                },
+                onError: () => toast.error("Couldn't put it on that job. Try again."),
+              },
+            )
+          }
+        />
+      )}
       <EmailViewer
         eventId={viewing ? ev.id : null}
         mailLink={ev.mail_link}
