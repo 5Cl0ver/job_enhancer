@@ -10,6 +10,7 @@ import { join } from "node:path";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { ROOT, launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 const JOB = "https://northwind.wd5.myworkdayjobs.com/en-US/External/job/Portland-OR/Applications-Developer-II_JR-1001";
 const PAGES = {
@@ -108,6 +109,7 @@ test("previously employed: No from a job history without the company; Address an
   await expect.poll(async () => (await needs(page))["Postal Code"]).toBe("no_data");
 
   // "Not in your profile yet" → Add to profile → saved and filled.
+  await openList(panel, /^Need you/);
   const row = panel.getByRole("listitem").filter({ hasText: "Postal Code" });
   await expect(row.getByText("Not in your profile yet")).toBeVisible();
   await row.getByRole("button", { name: "Add to profile" }).click();
@@ -155,6 +157,7 @@ test("Application Questions: only the agreement and the required unknown boxes a
   await expect(next.locator("#secondary")).toBeChecked();
   await expect(next.locator("#board")).not.toBeChecked();
   await expect(next.locator("#attest")).not.toBeChecked();
+  await openList(panel, /^Need you/);
   const board = panel.getByRole("listitem").filter({ hasText: "I serve on a board of directors" });
   await board.getByRole("button", { name: "Use saved answer" }).click(); // the user's tap
   await expect(next.locator("#board")).toBeChecked();

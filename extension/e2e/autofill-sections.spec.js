@@ -8,6 +8,7 @@ import { test, expect } from "@playwright/test";
 import { startFakeApi } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -254,6 +255,7 @@ test("Workday's required Degree, empty, nothing on the résumé for it: Needs yo
   api.state.history = { ...HISTORY, work: [], education: [], skills: [] };
   api.state.bundleVersion++;
   const { page, panel } = await workdayWithPanel("degreeError");
+  await openList(panel, /^Need you/);
   const degree = panel.getByRole("listitem").filter({ hasText: "Education 1 · Degree" });
   await expect(degree).toContainText("The page says this is required");
   const taps = degree.getByRole("group", { name: /^Choices for/ });
@@ -279,6 +281,7 @@ test("Workday Degree no wording fits and two could (BA, BS): left for you as tap
   await expect(panel.getByTestId("fill-status")).toHaveText(/Done/, { timeout: 60000 });
   // Never a guess between two bachelor's choices.
   await expect(page.locator("#e1-degree")).toHaveText("Select One");
+  await openList(panel, /^Need you/);
   const degree = panel.getByRole("listitem").filter({ hasText: "Education 1 · Degree" });
   const taps = degree.getByRole("group", { name: /^Choices for/ });
   await expect(taps.getByRole("button")).toHaveText(["BA", "BS", "MS"]);

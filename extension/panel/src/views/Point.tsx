@@ -69,7 +69,7 @@ export function Point({ pick }: { pick: Pick }) {
   if (pick.state === "pointing") {
     return (
       <Card className="flex flex-col gap-2 border-primary/50" data-testid="pointing">
-        <span className="flex items-center gap-2 text-[11px] font-semibold uppercase tracking-wide text-primary">
+        <span className="flex items-center gap-2 text-[13px] text-quiet">
           <MousePointerClick className="size-4" aria-hidden /> Pointing
         </span>
         <SectionTitle>Click the box on the page</SectionTitle>
@@ -145,7 +145,7 @@ function WhatGoesHere({ pick, onDone }: { pick: Pick; onDone: () => void }) {
     <Card className="flex flex-col gap-3 border-primary/50" data-testid="what-goes-here">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">What goes here?</span>
+          <span className="text-[13px] text-quiet">What goes here?</span>
           <SectionTitle className="truncate">{label}</SectionTitle>
           <Muted>on {pick.site}</Muted>
         </div>

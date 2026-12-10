@@ -6,6 +6,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -51,9 +52,10 @@ test("the panel lists every field it filled and what's left for you", async () =
   const { page, panel } = await filledWithPanel();
   await expect(panel.getByText(/filled/).first()).toBeVisible();
   await expect(panel.getByText("Need you")).toBeVisible();
+  await openList(panel, /^Need you/);
   await expect(panel.getByRole("listitem").filter({ hasText: "How did you hear about this job?" })).toBeVisible();
   await expect(panel.getByRole("listitem").filter({ hasText: "Gender" })).toContainText("Only you answer this");
-  await panel.getByRole("button", { name: /filled from your profile/ }).click();
+  await openList(panel, /^Filled and checked/);
   const first = panel.getByRole("listitem").filter({ hasText: "First name" });
   await expect(first).toContainText("Wren");
   await expect(first).toContainText("Profile");
@@ -71,6 +73,7 @@ test("buttons keep their place (spec 044): above the lists, voluntary questions 
   const { page, panel } = await filledWithPanel();
   const needs = panel.getByRole("heading", { name: /Need you/ });
   await expect(needs).toBeVisible();
+  await openList(panel, /^Need you/);
   // Remember and Undo all sit above the lists, so answering never moves them.
   const remember = panel.getByRole("button", { name: "Remember what I typed" });
   expect((await remember.boundingBox()).y).toBeLessThan((await needs.boundingBox()).y);
@@ -91,7 +94,7 @@ test("buttons keep their place (spec 044): above the lists, voluntary questions 
 
 test("Fix changes the page — a search dropdown included — and Undo puts it back", async () => {
   const { page, panel, form } = await filledWithPanel();
-  await panel.getByRole("button", { name: /filled from your profile/ }).click();
+  await openList(panel, /^Filled and checked/);
 
   const auth = panel.getByRole("listitem").filter({ hasText: "legally authorized" });
   await auth.getByRole("button", { name: /^Fix/ }).click();
@@ -117,6 +120,7 @@ test("Undo all restores every field it can", async () => {
 
 test("answering a question from the panel fills the page and is remembered", async () => {
   const { page, panel, form } = await filledWithPanel();
+  await openList(panel, /^Need you/);
   const q = panel.getByRole("listitem").filter({ hasText: "How did you hear about this job?" });
   await q.getByRole("button", { name: "Answer" }).click();
   await q.getByRole("textbox").fill("A friend at Quillstone");

@@ -29,15 +29,10 @@ const ICONS: Record<View, typeof ScanSearch> = {
 const NAV = PANEL_TABS.map((t) => ({ ...t, Icon: ICONS[t.view] }));
 
 export function Logo({ className }: { className?: string }) {
+  // The brand mark (spec 061): an ink tile with a lime dot (paper in the dark theme).
   return (
-    <span
-      aria-hidden
-      className={cn(
-        "grid size-7 place-items-center rounded-lg bg-primary text-primary-foreground shadow-sm",
-        className,
-      )}
-    >
-      <BriefcaseBusiness className="size-4" />
+    <span aria-hidden className={cn("grid size-[26px] shrink-0 place-items-center rounded-[7px] bg-foreground", className)}>
+      <span className="size-[9px] rounded-[3px] bg-new" />
     </span>
   );
 }
@@ -62,15 +57,15 @@ export function UpdateCard({ version, latest, mustUpdate = false }: { version: s
       role="status"
       aria-label="Update Job Catcher"
       data-testid="update-banner"
-      className={cn("flex flex-col gap-2 border-b px-3 py-1.5 text-xs", mustUpdate ? "border-destructive/40 bg-destructive/10" : "border-amber-500/40 bg-amber-500/10")}
+      className={cn("flex flex-col gap-2 px-4 py-1.5 text-[13px]", mustUpdate ? "bg-problem-soft" : "bg-needs-soft")}
     >
       {mustUpdate && (
-        <p className="text-sm font-semibold" data-testid="must-update">
+        <p className="pt-1 text-sm font-semibold text-problem" data-testid="must-update">
           Update Job Catcher to fill
         </p>
       )}
       <div className="flex min-h-8 items-center gap-2">
-        <Download className="size-3.5 shrink-0 text-amber-700 dark:text-amber-300" aria-hidden />
+        <Download className={cn("size-3.5 shrink-0", mustUpdate ? "text-problem" : "text-needs")} aria-hidden />
         <p className="min-w-0 flex-1" data-testid="update-line">
           {version ? `You're on ${version}` : "This Job Catcher is out of date"}
           {latest ? ` — newest is ${latest}` : ""}
@@ -138,12 +133,17 @@ export function App() {
 
   return (
     <div className="flex h-dvh flex-col">
-      <header className="flex items-center gap-2 border-b px-3 py-2.5">
+      <header className="flex items-center gap-2.5 px-4 pt-4 pb-2">
         <Logo />
-        <span className="font-semibold tracking-tight">Job Catcher</span>
-        <Button variant="ghost" size="sm" className="ml-auto" onClick={openApp} title="Open Job Enhancer">
+        <span className="text-[15px] font-semibold tracking-tight">Job Catcher</span>
+        {/* The version, and whether it's the newest: the line under says how to update. */}
+        {auth.version && (
+          <span className="ml-auto truncate text-[13px] text-quiet" data-testid="version-status">
+            {auth.version} · {auth.latest || auth.mustUpdate ? "update ready" : "up to date"}
+          </span>
+        )}
+        <Button variant="ghost" size="icon-sm" className={cn("-mr-2 text-quiet", !auth.version && "ml-auto")} onClick={openApp} aria-label="Open app" title="Open Job Enhancer">
           <ExternalLink />
-          Open app
         </Button>
       </header>
       {updateLine}
@@ -151,7 +151,7 @@ export function App() {
 
       {/* Every view stays mounted and is only hidden, so work in progress (a
           letter just written, a job being checked) survives switching views. */}
-      <main className="flex-1 overflow-y-auto px-3 py-3">
+      <main className="flex-1 overflow-y-auto px-4 pt-2 pb-4">
         <div hidden={view !== "page"} className="flex flex-col gap-3">
           {/* Apply for me (spec 045): where the app's run is, first. */}
           <AppRunCard />
@@ -180,19 +180,19 @@ export function App() {
         </div>
       </main>
 
-      <nav aria-label="Job Catcher" className="grid grid-cols-4 border-t bg-background">
+      <nav aria-label="Job Catcher" className="grid grid-cols-4 border-t border-divider bg-background px-2 pt-1 pb-1.5">
         {NAV.map(({ view: v, label, Icon }) => (
           <button
             key={v}
             type="button"
             aria-current={view === v ? "page" : undefined}
             onClick={() => setView(v)}
-            className={cn(
-              "flex cursor-pointer flex-col items-center gap-0.5 py-2 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
-              view === v ? "text-primary" : "text-muted-foreground hover:text-foreground",
-            )}
+            className="flex cursor-pointer flex-col items-center gap-0.5 rounded-lg py-1 text-[11px] font-medium text-quiet transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring aria-[current=page]:text-foreground"
           >
-            <Icon className="size-[18px]" aria-hidden />
+            {/* The tab you're on: a lime pill behind its icon. */}
+            <span className={cn("grid h-7 w-12 place-items-center rounded-full transition-colors", view === v && "bg-new text-new-foreground")}>
+              <Icon className="size-[18px]" aria-hidden />
+            </span>
             {label}
           </button>
         ))}

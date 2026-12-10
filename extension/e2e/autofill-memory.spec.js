@@ -6,6 +6,7 @@ import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -99,6 +100,7 @@ test("answers are saved as you move on: everyday ones everywhere, this company's
   await expect(other.locator("#why")).toHaveValue("");
   const p2 = await ext.context.newPage();
   await p2.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(other)}`);
+  await openList(p2, /^Need you/);
   await p2.getByRole("button", { name: "Use saved answer" }).click();
   await expect(other.locator("#why")).toHaveValue(/Brightfold's mission/);
   await Promise.all([page.close(), panel.close(), other.close(), p2.close()]);

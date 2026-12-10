@@ -161,7 +161,7 @@ export function hintLine(hint: CardHint, marked = true): string {
   const q = hint.question ? cut(hint.question, 90) : "";
   const a = cut(hint.answer, 80);
   if (hint.how === "kept") return `You answered “${a}” before`;
-  if (hint.how === "ai") return marked ? `Suggested from your answer to “${q}”` : `You answered “${a}” to “${q}”: tap the choice that means it`;
+  if (hint.how === "ai") return marked ? `It matched this to your answer to “${q}”.` : `You answered “${a}” to “${q}”: tap the choice that means it`;
   return q ? `From your answer to “${q}”` : `You answered “${a}” to a similar question`;
 }
 

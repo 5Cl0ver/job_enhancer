@@ -144,7 +144,7 @@ test("Smart boost on: the app matches a new question to an earlier one by wordin
   const { page, panel } = await open();
   await fill(page, panel);
   const card = await cardFor(panel, TRUCK);
-  await expect(card.getByTestId("quick-hint")).toHaveText("Suggested from your answer to “Have you got your own hand truck?”", { timeout: 8000 });
+  await expect(card.getByTestId("quick-hint")).toHaveText("It matched this to your answer to “Have you got your own hand truck?”.", { timeout: 8000 });
   await expect(card.locator("[data-suggested]")).toHaveText(/Yes/);
   // Shown, never written.
   await empty(page);

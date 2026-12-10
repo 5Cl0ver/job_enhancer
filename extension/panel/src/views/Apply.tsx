@@ -25,18 +25,18 @@ import { UPDATE_TO_FILL } from "@/lib/update";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
-import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS } from "@/lib/quickCards";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards } from "@/lib/quickCards";
 import { QuickCards } from "@/views/QuickCards";
 import { Trouble } from "@/views/Trouble";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
-  profile: { label: "Profile", tone: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" },
-  learned: { label: "Remembered", tone: "bg-sky-500/15 text-sky-700 dark:text-sky-300" },
-  ai: { label: "AI · check", tone: "bg-violet-500/15 text-violet-700 dark:text-violet-300" },
+  profile: { label: "Profile", tone: "bg-done-soft text-done" },
+  learned: { label: "Remembered", tone: "bg-info-soft text-info" },
+  ai: { label: "AI · check", tone: "bg-boost-soft text-boost" },
   // An answer worked out from the job history (spec 034): shown to check, like the AI's.
-  history: { label: "Job history · check", tone: "bg-violet-500/15 text-violet-700 dark:text-violet-300" },
+  history: { label: "Job history · check", tone: "bg-boost-soft text-boost" },
 };
 
 /** Why a box is left for the user, in plain words (exported for its test). */
@@ -90,7 +90,6 @@ export function Apply({
   const mustUpdate = !!auth.mustUpdate;
   const [busy, setBusy] = React.useState(false);
   const [marking, setMarking] = React.useState(false);
-  const [showFilled, setShowFilled] = React.useState(false);
 
   const { entries, suggestions, already, check } = fill;
   // "Workday didn't have these: …" (spec 050) is a note, not a question for
@@ -192,15 +191,55 @@ export function Apply({
   const submitState = fill.submitState;
   const canMark = match ? !match.applied : !fill.tracked;
 
+  // The headline (spec 061): "31 of 33 filled", from what was read back.
+  // Filled: what holds on the page (Job Catcher's, or already right); the
+  // rest is what's left: Need you, suggestions, boxes the page holds differently.
+  const filledNow = entries.filter((e) => !e.verify).length + already.length;
+  const totalNow = entries.length + already.length + needYou.length + suggestions.length + check.length;
+  const headline = filling ? (review ? "Checking…" : "Filling…") : totalNow > 0 ? `${filledNow} of ${totalNow} filled` : review ? "Check this page" : "Ready to fill";
+  const title = match ? match.title : isApplication ? "Application in progress" : "Fill it from your profile";
+  const where = match ? match.company : isApplication ? `Applying on ${site}` : `A form on ${site}`;
+
+  // The three lines (spec 061): Filled starts folded. Check these starts
+  // open unless the quick-card deck is up; Need you starts folded only when
+  // the deck holds every one of its questions (an essay, an agreement, a
+  // file are answered on the page: those keep the list open).
+  const carded = React.useMemo(() => buildCards(needYou).length, [needYou]);
+  const [folded, setFolded] = React.useState<Record<string, boolean>>({});
+  React.useEffect(() => setFolded({}), [tab.url]);
+  const isOpen = (k: "filled" | "check" | "need") => folded[k] ?? (k === "filled" ? false : k === "check" ? carded === 0 : carded < needYou.length);
+  const toggle = (k: "filled" | "check" | "need") => setFolded((f) => ({ ...f, [k]: !isOpen(k) }));
+  // Every one to look over is Smart boost's (or the job history's) answer: say so.
+  const boostOnly = checkCount > 0 && toCheck.length === checkCount && toCheck.every((e) => e.source === "ai" || e.source === "history");
+
   return (
     <div className="flex flex-col gap-3">
-      <Card className="flex flex-col gap-3">
-        <div className="flex flex-col gap-0.5">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">
-            {isApplication ? `Applying on ${site}` : `A form on ${site}`}
-          </span>
-          <SectionTitle>{match ? match.title : isApplication ? "Application in progress" : "Fill it from your profile"}</SectionTitle>
-          {isApplication && <Muted>{match ? match.company : "Save the job below so it's tracked."}</Muted>}
+      <section className="flex flex-col gap-3 pt-1" aria-label="Fill this page">
+        <div className="flex min-w-0 flex-col gap-1">
+          <div className="flex min-w-0 items-baseline gap-1 text-[13px] text-quiet">
+            <span className="max-w-[45%] shrink-0 truncate" title={where}>
+              {where} ·
+            </span>
+            <h2 className="min-w-0 truncate font-normal" title={title}>
+              {title}
+            </h2>
+          </div>
+          <p className="font-display text-[36px] leading-[1.05] font-normal" data-testid="fill-headline" aria-live="polite">
+            {headline}
+          </p>
+          {totalNow > 0 && (
+            <div
+              role="progressbar"
+              aria-label="Filled"
+              aria-valuemin={0}
+              aria-valuemax={totalNow}
+              aria-valuenow={filledNow}
+              className="mt-2 h-1.5 overflow-hidden rounded-full bg-muted"
+            >
+              <div className="h-full rounded-full bg-foreground transition-[width] duration-500 dark:bg-new" style={{ width: `${Math.round((filledNow / totalNow) * 100)}%` }} />
+            </div>
+          )}
+          {isApplication && !match && <Muted className="pt-1">Save the job below so it's tracked.</Muted>}
           {match && <JobLinks match={match} onNotThis={onNotThis} />}
         </div>
         {offered && useJob ? (
@@ -218,7 +257,7 @@ export function Apply({
             {moved && <span className="text-xs text-destructive">The page changed. Choose again for this page.</span>}
           </div>
         ) : (
-          <Button onClick={() => autofill(null)} busy={filling} disabled={filling || mustUpdate} className="w-full">
+          <Button onClick={() => autofill(null)} busy={filling} disabled={filling || mustUpdate} variant={entries.length && !filling ? "outline" : "default"} className="w-full">
             {!filling && <Zap />}
             {filling ? (review ? "Checking…" : "Filling…") : review ? "Check against my profile" : entries.length ? "Fill again" : "Autofill this page"}
           </Button>
@@ -238,27 +277,16 @@ export function Apply({
           </div>
         )}
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
-        <ShortcutHint />
         {/* The choice above says whose files: no second line about it. */}
         {!(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />}
-        {!filling && entries.length + needYou.length + already.length > 0 && (
-          <p className="text-xs" aria-live="polite">
-            <b className="text-emerald-700 dark:text-emerald-300">{entries.length} filled</b>
-            {checkCount > 0 && <span className="text-violet-700 dark:text-violet-300"> · {checkCount} to check</span>}
-            {needYou.length > 0 && <span className="text-amber-700 dark:text-amber-300"> · {needYou.length} for you</span>}
-            {already.length > 0 && <span className="text-muted-foreground"> · {already.length} already filled</span>}
-            <span className="text-muted-foreground"> · nothing was submitted</span>
-          </p>
-        )}
-        <SuperAutofill tabId={tab.id} />
-      </Card>
+      </section>
 
       {/* Above the lists, so they shrinking as you answer never moves these
           buttons from under the cursor (spec 044). */}
       {(entries.length > 0 || needYou.length > 0) && (
         <div className="flex flex-wrap items-center gap-2">
           {entries.some((e) => e.can_undo) && (
-            <Button variant="outline" size="sm" onClick={undoAll}>
+            <Button variant="ghost" size="sm" className="-ml-3" onClick={undoAll}>
               <Undo2 />
               Undo all
             </Button>
@@ -272,72 +300,63 @@ export function Apply({
         </div>
       )}
 
-      <SavedNow />
-      <Learned />
+      {/* Quick answers (spec 060 B): the open questions one card at a time —
+          the same rows as Need you below, answered with one tap. The hero
+          of the panel (spec 061). */}
+      <QuickCards needs={needsFirst(needYou)} filling={filling} />
 
       {/* The box the user is in on the page (spec 057 J3). */}
       {fill.focus && <FocusCard key={`${fill.focus.frameId}:${fill.focus.field?.id}:${fill.focus.at}`} focus={fill.focus} />}
 
-      {/* Quick answers (spec 060 B): the open questions one card at a time —
-          the same rows as Need you below, answered with one tap. */}
-      <QuickCards needs={needsFirst(needYou)} filling={filling} />
-
       {/* Three lists (spec 057 J3): Filled · Check these · Need you. A row's
           question (or its locate button) jumps to its box on the page. */}
-      {sure.length + already.length > 0 && (
-        <Card className="p-0">
-          <button
-            type="button"
-            aria-expanded={showFilled}
-            onClick={() => setShowFilled((v) => !v)}
-            className="flex w-full cursor-pointer items-center gap-2 px-4 py-3 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded-xl"
-          >
-            <CheckCircle2 className="size-4 text-emerald-600 dark:text-emerald-400" aria-hidden />
-            <span className="flex-1">
-              <span className="block text-xs font-semibold uppercase tracking-wide text-emerald-700 dark:text-emerald-300">Filled ({sure.length + already.length})</span>
-              <span className="block text-xs text-muted-foreground">
-                {sure.length ? `${sure.length} filled from your profile and answers` : ""}
-                {sure.length && already.length ? " · " : ""}
-                {already.length ? `${already.length} already filled` : ""}
-              </span>
-            </span>
-            <ChevronDown className={cn("size-4 text-muted-foreground transition-transform", showFilled && "rotate-180")} aria-hidden />
-          </button>
-          {showFilled && (
-            <ul className="divide-y border-t">
+      {sure.length + already.length + checkCount + needYou.length > 0 && (
+        <div className="flex flex-col">
+          {sure.length + already.length > 0 && (
+            <Section
+              title="Filled and checked"
+              count={sure.length + already.length}
+              dot="bg-done"
+              open={isOpen("filled")}
+              onToggle={() => toggle("filled")}
+              detail={[sure.length ? `${sure.length} from your profile and answers` : "", already.length ? `${already.length} already right` : ""].filter(Boolean).join(" · ")}
+            >
               {sure.map((e) => (
                 <EntryRow key={`${e.frameId}:${e.id}`} entry={e} />
               ))}
               {already.map((a) => (
                 <AlreadyRow key={`${a.frameId}:${a.id}`} item={a} />
               ))}
-            </ul>
+            </Section>
           )}
-        </Card>
+
+          {checkCount > 0 && (
+            <Section title={boostOnly ? "Smart boost answered · look over" : "Check these"} count={checkCount} dot="bg-boost" open={isOpen("check")} onToggle={() => toggle("check")}>
+              {check.filter((c) => !c.readonly && c.want).length > 1 && <UseAllRow items={check.filter((c) => !c.readonly && c.want)} />}
+              {check.map((c) => (
+                <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
+              ))}
+              {suggestions.map((g) => (
+                <SuggestionRow key={`${g.frameId}:${g.id}`} suggestion={g} />
+              ))}
+              {toCheck.map((e) => (
+                <EntryRow key={`${e.frameId}:${e.id}`} entry={e} />
+              ))}
+            </Section>
+          )}
+
+          {needYou.length > 0 && (
+            <Section title="Need you" count={needYou.length} dot="bg-needs" open={isOpen("need")} onToggle={() => toggle("need")}>
+              {needsFirst(needYou).map((n) => (
+                <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
+              ))}
+            </Section>
+          )}
+        </div>
       )}
 
-      {checkCount > 0 && (
-        <Section title="Check these" count={checkCount} tone="text-violet-700 dark:text-violet-300">
-          {check.filter((c) => !c.readonly && c.want).length > 1 && <UseAllRow items={check.filter((c) => !c.readonly && c.want)} />}
-          {check.map((c) => (
-            <CheckRow key={`${c.frameId}:${c.id}`} item={c} />
-          ))}
-          {suggestions.map((g) => (
-            <SuggestionRow key={`${g.frameId}:${g.id}`} suggestion={g} />
-          ))}
-          {toCheck.map((e) => (
-            <EntryRow key={`${e.frameId}:${e.id}`} entry={e} />
-          ))}
-        </Section>
-      )}
-
-      {needYou.length > 0 && (
-        <Section title="Need you" count={needYou.length} tone="text-amber-700 dark:text-amber-300">
-          {needsFirst(needYou).map((n) => (
-            <NeedRow key={`${n.frameId}:${n.id}`} need={n} letterJob={fillJob} again={again} onLetter={fillJob ? () => onWrite(fillJob.job_listing_id, true) : undefined} />
-          ))}
-        </Section>
-      )}
+      <SavedNow />
+      <Learned />
 
       {notOffered.length > 0 && (
         <div data-testid="not-offered" className="flex flex-col gap-2">
@@ -384,13 +403,16 @@ export function Apply({
         )}
       </div>
       {markError && <Alert tone="error">{markError}</Alert>}
-      <Muted>
-        {autoTracked
-          ? "Autofill never submits. When you submit, the job moves to Applied by itself."
-          : "Autofill never submits. When the site says your application was sent, the job moves to Applied by itself."}
+      <div className="flex flex-col gap-1 border-t border-divider pt-3">
+        <SuperAutofill tabId={tab.id} />
+        <ShortcutHint />
+      </div>
+      <p className="text-[13px] leading-relaxed text-quiet" data-testid="never-submits">
+        <span className="text-muted-foreground">You press Submit on the site yourself. Job Catcher never does.</span>{" "}
+        {autoTracked ? "When you submit, the job moves to Applied by itself." : "When the site says your application was sent, the job moves to Applied by itself."}
         {/* Only while the button is there to press (spec 052). */}
         {canMark && " If it doesn't, press Mark applied."}
-      </Muted>
+      </p>
     </div>
   );
 }
@@ -532,8 +554,8 @@ function StatusLine({
       data-testid="fill-status"
       className={cn(
         "flex items-center gap-2 text-xs",
-        tone === "ok" && "text-emerald-700 dark:text-emerald-300",
-        tone === "warn" && "text-amber-700 dark:text-amber-300",
+        tone === "ok" && "text-done",
+        tone === "warn" && "text-needs",
         tone === "info" && "text-muted-foreground",
       )}
     >
@@ -541,7 +563,7 @@ function StatusLine({
         aria-hidden
         className={cn(
           "size-2 shrink-0 rounded-full",
-          tone === "ok" ? "bg-emerald-500" : tone === "warn" ? "bg-amber-500" : "bg-primary",
+          tone === "ok" ? "bg-done" : tone === "warn" ? "bg-needs" : "bg-primary",
           working && "animate-pulse",
         )}
       />
@@ -751,7 +773,7 @@ function SavedNow() {
   return (
     <Card className="flex flex-col gap-2" data-testid="saved-now">
       <div className="flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-sm font-medium text-emerald-700 dark:text-emerald-300">
+        <span className="flex items-center gap-2 text-sm font-medium text-done">
           <CheckCircle2 className="size-4" aria-hidden /> Saved {list.length} answer{list.length === 1 ? "" : "s"}
         </span>
         <Button variant="ghost" size="sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
@@ -880,7 +902,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     <Card className="flex flex-col gap-2 border-primary/50" data-testid="focus-card">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">This box</span>
+          <span className="text-[13px] text-quiet">This box</span>
           <p className="break-words font-medium">{label}</p>
         </div>
       </div>
@@ -930,7 +952,7 @@ function FocusCard({ focus }: { focus: Focus }) {
             </Button>
           </div>
           {focus.done && (
-            <p className="text-xs text-emerald-700 dark:text-emerald-300" data-testid="focus-done">
+            <p className="text-xs text-done" data-testid="focus-done">
               {focus.done === "remembered" ? "Filled, and kept: every site asking this gets it." : "Filled."}
             </p>
           )}
@@ -942,14 +964,48 @@ function FocusCard({ focus }: { focus: Focus }) {
   );
 }
 
-function Section({ title, count, tone, children }: { title: string; count: number; tone: string; children: React.ReactNode }) {
+/**
+ * One of the three lines under the deck (spec 061): a dot in the list's
+ * meaning colour, its name and count; a tap opens its rows underneath.
+ */
+function Section({
+  title,
+  count,
+  dot,
+  open,
+  onToggle,
+  detail,
+  children,
+}: {
+  title: string;
+  count: number;
+  dot: string;
+  open: boolean;
+  onToggle: () => void;
+  detail?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <Card className="p-0">
-      <h3 className={cn("px-4 pt-3 pb-1 text-xs font-semibold uppercase tracking-wide", tone)}>
-        {title} ({count})
+    <section className="flex flex-col">
+      <h3>
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-label={`${title} (${count})`}
+          onClick={onToggle}
+          className="flex min-h-11 w-full cursor-pointer items-center gap-2.5 rounded-lg text-left text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <span aria-hidden className={cn("size-2 shrink-0 rounded-full", dot)} />
+          <span className="min-w-0 flex-1 truncate">
+            {title}
+            {detail && open && <span className="text-quiet"> · {detail}</span>}
+          </span>
+          <span className="font-semibold tabular-nums text-foreground">{count}</span>
+          <ChevronDown className={cn("size-4 shrink-0 text-quiet transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
       </h3>
-      <ul className="divide-y">{children}</ul>
-    </Card>
+      {open && <ul className="mb-2 divide-y divide-divider rounded-card bg-card ring-1 ring-foreground/10">{children}</ul>}
+    </section>
   );
 }
 
@@ -1062,7 +1118,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
       {/* A choice Undo can't take back (none was chosen before), or one it
           tried and couldn't: said, so the user changes it on the page (spec 052). */}
       {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind))) && (
-        <p className="mt-1 text-[11px] text-amber-700 dark:text-amber-300" data-testid="cant-undo">
+        <p className="mt-1 text-[11px] text-needs" data-testid="cant-undo">
           {undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.
         </p>
       )}

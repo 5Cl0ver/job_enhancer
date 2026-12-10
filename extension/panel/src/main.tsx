@@ -1,5 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+// Geist and Instrument Serif ship inside the extension (OFL): no font is fetched from the web.
+import "@fontsource-variable/geist/wght.css";
+import "@fontsource/instrument-serif/latin-400.css";
 import "./theme.css";
 import { App } from "./App";
 import { PanelProvider } from "./lib/store";

@@ -410,7 +410,7 @@ describe("cards", () => {
     const [c] = buildCards([need({})], { "0:f1": ai() });
     expect(c).toMatchObject({ pick: "Yes", hint: { how: "ai", answer: "Yes", question: "Willing to work weekends?" } });
     expect(c.hint.sure).toBeUndefined();
-    expect(hintLine(c.hint, true)).toBe("Suggested from your answer to “Willing to work weekends?”");
+    expect(hintLine(c.hint, true)).toBe("It matched this to your answer to “Willing to work weekends?”.");
     expect(viaOf(c, "Yes")).toBe("ai");
     // No choice means the kept answer (or the one named isn't on this card): said, the user taps.
     for (const s of [ai({ answer: "Most weeks", pick: null }), ai({ answer: "Most weeks", pick: "Maybe" })]) {

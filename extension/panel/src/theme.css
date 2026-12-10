@@ -3,7 +3,7 @@
  * if they ever differ, so the extension always looks like the app. */
 @import "tailwindcss";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:is(.dark *):not(.light, .light *));
 
 @theme inline {
   --color-background: var(--background);
@@ -81,7 +81,10 @@
   --radius-card: 1rem;
 }
 
-:root {
+/* `.light` (spec 061): a part that keeps the light look inside the dark theme
+   (the quick-card deck is paper in both). */
+:root,
+.light {
   --background: #f4f1ea;
   --foreground: #16161a;
   --card: #ffffff;

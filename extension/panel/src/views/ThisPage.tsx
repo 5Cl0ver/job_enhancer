@@ -75,7 +75,7 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
       {/* Linked to a saved job and no form to fill: say which, with its links. */}
       {!place.top && !apply && match && (
         <Card className="flex flex-col gap-1">
-          <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">In My Jobs</span>
+          <span className="text-[13px] text-quiet">In My Jobs</span>
           <SectionTitle>{match.title}</SectionTitle>
           <Muted>{match.company}</Muted>
           <JobLinks match={match} onNotThis={notThisJob} />
@@ -198,7 +198,7 @@ function WhichJob({
   };
   return (
     <Card className="flex flex-col gap-2" aria-live="polite" data-testid="which-job">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">Which job is this?</span>
+      <span className="text-[13px] text-quiet">Which job is this?</span>
       <Muted>Your résumé and letter go in once you say. Never another job's.</Muted>
       {choices.length === 1 ? (
         <div className="flex flex-col gap-1.5" role="group" aria-labelledby="which-job-one">
@@ -369,7 +369,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
   const line = job ? [job.company, job.location].filter(Boolean).join(" · ") : "";
   return (
     <Card className="flex flex-col gap-2" data-testid="workday-job">
-      <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">
+      <span className="text-[13px] text-quiet">
         {apply ? "This application · not in My Jobs" : "Workday job"}
       </span>
       {state === "reading" || !job ? (
@@ -378,7 +378,7 @@ function WorkdayJob({ apply, onSaved }: { apply: boolean; onSaved: (id: string) 
         <>
           <SectionTitle>{job.title}</SectionTitle>
           {line && <Muted>{line}</Muted>}
-          {job.guessed && <Muted className="text-amber-700 dark:text-amber-300">Read from the page's heading: check this before you save.</Muted>}
+          {job.guessed && <Muted className="text-needs">Read from the page's heading: check this before you save.</Muted>}
           <div className="flex gap-2">
             {apply ? (
               <Button className="flex-1" busy={busy === "save"} onClick={() => save("save")}>
@@ -869,7 +869,7 @@ function IndeedSync() {
   return (
     <Card className="flex flex-col gap-3">
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">Indeed · My jobs</span>
+        <span className="text-[13px] text-quiet">Indeed · My jobs</span>
         <SectionTitle>Sync your applications</SectionTitle>
         <Muted>Brings each application's status into My Jobs. You check the list first.</Muted>
       </div>

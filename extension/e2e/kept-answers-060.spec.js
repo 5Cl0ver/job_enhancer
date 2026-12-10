@@ -8,6 +8,7 @@ import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -104,6 +105,7 @@ test("no choice means the same: Need you says why, with the answer and the choic
   await panel.getByRole("button", { name: /Autofill this page/ }).click();
   await expect(c.locator("#first")).toHaveValue(PERSON.profile.first_name, { timeout: 8000 });
   await expect(c.locator("#vet")).toHaveValue("");
+  await openList(panel, /^Need you/);
   await expect(panel.getByText("None of the choices matched your saved answer", { exact: true })).toBeVisible();
   await expect(panel.getByTestId("need-note").filter({ hasText: "I am not a protected veteran" })).toBeVisible();
   await expect(panel.getByTestId("need-choices")).toContainText("I am a veteran · I am not a veteran");

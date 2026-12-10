@@ -17,6 +17,8 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
   const [read, setRead] = React.useState<string>("");
   const [copied, setCopied] = React.useState<"" | "ok" | "failed">("");
   const [text, setText] = React.useState("");
+  // After a fill that went well, the way out is one quiet line until asked for (spec 061).
+  const [open, setOpen] = React.useState(!quiet);
   if (tabId == null) return null;
 
   async function readAgain() {
@@ -36,7 +38,13 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
 
   return (
     <div className="flex flex-col gap-2" data-testid="trouble">
-      {quiet && <p className="text-[11px] text-muted-foreground">Something not filled?</p>}
+      {quiet && (
+        <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="-my-2 min-h-11 cursor-pointer self-start text-xs text-quiet underline decoration-border underline-offset-4 hover:text-foreground">
+          Something not filled?
+        </button>
+      )}
+      {open && (
+      <>
       <div className="flex flex-wrap gap-2">
         <Button variant="outline" size="sm" busy={reading} onClick={readAgain}>
           {!reading && <RefreshCw />}
@@ -66,6 +74,8 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
       )}
       {copied === "failed" && <Textarea readOnly value={text} rows={6} aria-label="What Job Catcher saw" />}
       <SavePage tabId={tabId} />
+      </>
+      )}
     </div>
   );
 }

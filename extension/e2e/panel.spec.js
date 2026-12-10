@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { startFakeApi } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { FIXTURES, ROOT, launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -235,11 +236,12 @@ test("My jobs: Mark applied keeps its Undo through a search, and is still sent w
 
 test("applying: the panel knows the job, fills the page, and marks it applied", async () => {
   const { tab, panel, errors } = await panelFor(APPLY_URL);
-  await expect(panel.getByText("Applying on Vellacor")).toBeVisible();
+  await expect(panel.getByText("Vellacor Robotics ·", { exact: true })).toBeVisible();
   await expect(panel.getByRole("heading", { name: "Help Desk Analyst" })).toBeVisible();
   await panel.getByRole("button", { name: "Autofill this page" }).click();
   await expect(tab.locator("#first")).toHaveValue("Wren", { timeout: 10000 });
-  await expect(panel.getByText("nothing was submitted", { exact: false })).toBeVisible();
+  await expect(panel.getByTestId("fill-headline")).toHaveText(/^\d+ of \d+ filled$/);
+  await expect(panel.getByTestId("never-submits")).toContainText("Job Catcher never does.");
   await panel.getByRole("button", { name: /mark applied/ }).click();
   await expect(panel.getByText("Tracked as applied")).toBeVisible();
   expect(errors).toEqual([]);

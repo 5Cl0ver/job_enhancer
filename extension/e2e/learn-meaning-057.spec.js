@@ -8,6 +8,7 @@ import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -79,7 +80,7 @@ test("answered by hand on site A: site B's other wording of it is filled; anothe
   // The phone box was taught for site A only.
   await expect(b.locator("#reach")).toHaveValue("");
   // The three lists.
-  await expect(panel.getByText(/^Filled \(\d+\)$/)).toBeVisible();
+  await expect(panel.getByRole("heading", { name: /^Filled and checked \(\d+\)$/ })).toBeVisible();
   await expect(panel.getByRole("heading", { name: /^Need you/ })).toBeVisible();
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/learn-b-panel.png`, fullPage: true });
 
