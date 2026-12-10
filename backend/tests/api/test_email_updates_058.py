@@ -533,6 +533,10 @@ async def test_each_update_says_where_its_job_came_from_and_each_check_its_count
     assert moved["previous_stage"] == "Applied"
     assert moved["applied_at"] is not None
     assert events[str(rows["waiting"].id)]["previous_stage"] is None
-    scan = next(g["scan"] for g in body["groups"] if g["scan"] and g["scan"]["id"] == str(new.id))
+    scan = next(
+        g["scan"]
+        for g in body["groups"]
+        if g["scan"] and g["scan"]["id"] == str(new.id)
+    )
     assert (scan["read_count"], scan["found"], scan["moved"]) == (120, 3, 1)
     assert scan["state"] == "done" and scan["finished_at"] is not None
