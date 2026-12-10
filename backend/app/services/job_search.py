@@ -10,10 +10,12 @@ See docs/job-data-architecture.md for the ingestion-vs-search design.
 
 import asyncio
 import logging
+import re
 import time
 import uuid
 from contextlib import suppress
 from datetime import UTC, datetime
+from functools import cache
 from typing import Any
 
 import httpx
@@ -27,6 +29,7 @@ from app.models.user import User
 from app.schemas.job import JobListingSchema, JobSearchResponse, PaginatedMeta
 from app.services import allowance
 from app.services.dedup import is_duplicate, job_content_hash, normalize
+from app.services.scout_rules.text import table
 from app.services.sources import get_sources
 from app.services.sources.base import web_url
 
@@ -104,6 +107,130 @@ _SENIOR_MARKERS = [
 _JUNIOR_MARKERS = ["junior", "jr.", "jr ", "entry", "intern", "graduate", "trainee"]
 
 
+# What was typed (new-user UX test 2026-12-09: "IT help desk" in "Portland
+# OR" found none of the 48 Portland jobs, stored as "Portland, OR"): every
+# word, in any order, and a place however either side writes it.
+
+# Words that say nothing about the job ("manager OF operations").
+_FILLER_WORDS = {
+    "a",
+    "an",
+    "and",
+    "at",
+    "for",
+    "in",
+    "of",
+    "on",
+    "or",
+    "the",
+    "to",
+    "&",
+}
+
+
+def _search_words(q: str) -> list[str]:
+    """The words typed, lowercased: "IT help desk" → ["it", "help", "desk"].
+    Keeps "c++", "c#", ".net", "node.js", "r&d" and "women's" whole; drops
+    filler."""
+    words = [w.strip("&'’").rstrip(".") for w in re.split(r"[^\w+#.&'’]+", q.lower())]
+    return [w for w in words if w and w not in _FILLER_WORDS]
+
+
+def _spaced(column: Any) -> Any:
+    """A column as " words between spaces ", lowercased, punctuation as
+    spaces, so a short word is matched whole ("QA" in "QA Engineer (Remote)",
+    never in "Aquatics"; "OR" in "Portland, OR, US")."""
+    text = func.lower(column)
+    for mark in "/,-()|:.\n\r\t":
+        text = func.replace(text, mark, " ")
+    return " " + text + " "
+
+
+def _word_in(column: Any, word: str) -> "ColumnElement[bool]":
+    """A word of one or two letters ("IT", "QA", "HR") whole; longer ones
+    anywhere ("desk" in "Helpdesk")."""
+    if len(word) <= 2:
+        return _spaced(column).like(f"% {word} %")
+    return column.ilike(f"%{word}%")
+
+
+def _words_clause(q: str) -> "ColumnElement[bool]":
+    """Every word typed is in the title or description, in any order: "IT help
+    desk" finds "Help Desk Technician (IT)"."""
+    from sqlalchemy import and_
+
+    words = _search_words(q)
+    if not words:  # only filler: the phrase as typed
+        return JobListing.title.ilike(f"%{q}%") | JobListing.description.ilike(f"%{q}%")
+    return and_(
+        *(
+            _word_in(JobListing.title, w) | _word_in(JobListing.description, w)
+            for w in words
+        )
+    )
+
+
+def title_first(q: str) -> Any:
+    """0 when every word typed is in the title, else 1: those jobs first."""
+    from sqlalchemy import and_, case
+
+    words = _search_words(q)
+    if not words:
+        return case((JobListing.title.ilike(f"%{q}%"), 0), else_=1)
+    return case((and_(*(_word_in(JobListing.title, w) for w in words)), 0), else_=1)
+
+
+@cache
+def _states() -> tuple[dict[str, tuple[str, ...]], dict[str, str]]:
+    """State and province abbreviations ("or") with their names ("oregon"),
+    and each name with its abbreviation, from the bots' place table (US,
+    Canada, Australia)."""
+    data = table("regions.json")
+    names: dict[str, list[str]] = {}
+    for country in data["abbreviations"]:
+        for abbr, said in data["states"].get(country, {}).items():
+            names.setdefault(abbr.lower(), []).extend(said)
+    by_name = {name: abbr for abbr, said in names.items() for name in said}
+    return {abbr: tuple(said) for abbr, said in names.items()}, by_name
+
+
+def _place_parts(location: str) -> tuple[list[str], str | None]:
+    """A place as typed → its city words and its state's abbreviation, when
+    it ends in one: "Portland OR", "Portland, OR 97201" and "Portland,
+    Oregon" are all (["portland"], "or"). No state named: (words, None)."""
+    words = [w for w in re.split(r"[^\w]+", location.lower()) if w]
+    while words and words[-1].isdigit():  # a ZIP code
+        words.pop()
+    abbrs, by_name = _states()
+    for n in range(min(4, len(words)), 0, -1):
+        name = " ".join(words[-n:])
+        if name in by_name:
+            return words[:-n], by_name[name]
+    if words and words[-1] in abbrs:
+        return words[:-1], words[-1]
+    return words, None
+
+
+def _place_clause(location: str) -> "ColumnElement[bool]":
+    """Jobs in the place typed: the city's words, and the state as a whole
+    word ("Portland, OR", "Portland, OR, US", "Portland OR") or by name
+    ("Portland, Oregon"). Written just as it's stored ("Washington, D.C."):
+    always found."""
+    from sqlalchemy import and_, or_
+
+    as_typed = JobListing.location.ilike(f"%{location.strip()}%")
+    city, abbr = _place_parts(location)
+    if abbr is None:
+        return as_typed
+    state = or_(
+        _spaced(JobListing.location).like(f"% {abbr} %"),
+        *(JobListing.location.ilike(f"%{name}%") for name in _states()[0][abbr]),
+    )
+    parsed = and_(state, *(JobListing.location.ilike(f"%{w}%") for w in city))
+    # A bare "OR" as typed is in "Portland, ME": only the state counts.
+    return parsed if location.strip().lower() == abbr else or_(as_typed, parsed)
+
+
 def _experience_clause(experience: str) -> "ColumnElement[bool]":
     """SQLAlchemy filter clause for entry/mid/senior title classification."""
     from sqlalchemy import and_, not_, or_
@@ -132,11 +259,9 @@ def build_listing_query(
     stmt = select(JobListing).where(JobListing.is_expired.is_(False))
 
     if q:
-        stmt = stmt.where(
-            JobListing.title.ilike(f"%{q}%") | JobListing.description.ilike(f"%{q}%")
-        )
+        stmt = stmt.where(_words_clause(q))
     if location:
-        stmt = stmt.where(JobListing.location.ilike(f"%{location}%"))
+        stmt = stmt.where(_place_clause(location))
     if remote_only:
         stmt = stmt.where(JobListing.is_remote.is_(True))
     if salary_min is not None:
@@ -203,7 +328,8 @@ async def _query_page(
     page: int,
     page_size: int,
 ) -> JobSearchResponse:
-    """Filtered, paginated read from the shared pool (newest first)."""
+    """Filtered, paginated read from the shared pool: jobs with every word in
+    the title first, then newest first."""
     stmt = build_listing_query(
         q=q,
         location=location,
@@ -219,7 +345,7 @@ async def _query_page(
 
     offset = (page - 1) * page_size
     stmt = (
-        stmt.order_by(JobListing.posted_at.desc().nullslast())
+        stmt.order_by(title_first(q), JobListing.posted_at.desc().nullslast())
         .offset(offset)
         .limit(page_size)
     )
@@ -295,10 +421,12 @@ async def aggregate_and_deduplicate(
         page,
         page_size,
     )
+    spent: str | None = None
     if refresh and user is not None:
         # Refresh live: one of this person's live searches today (spec 019).
         try:
-            await allowance.spend(db, user, "live_search")
+            user_id = user.id
+            spent = await allowance.spend(db, user, "live_search")
         except allowance.AllowanceExceeded as over:
             result.live = False
             result.note = (
@@ -328,7 +456,7 @@ async def aggregate_and_deduplicate(
         await _ingest_live(db, q, location, page, page_size, sources, None)
     else:
         return result
-    return await _query_page(
+    fresh = await _query_page(
         db,
         q,
         location,
@@ -340,6 +468,15 @@ async def aggregate_and_deduplicate(
         page,
         page_size,
     )
+    if spent is not None and fresh.meta.total == 0:
+        # Nothing live either: the live search is given back, and said so
+        # (new-user UX test 2026-12-09).
+        await allowance.refund(db, user_id, "live_search", spent)
+        fresh.note = (
+            "The job sites had nothing for this search either, so it didn't use "
+            "one of your live searches. Try fewer words or a wider place."
+        )
+    return fresh
 
 
 # ---------------------------------------------------------------------------

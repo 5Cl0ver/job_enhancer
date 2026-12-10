@@ -1,6 +1,7 @@
 """Fair use over HTTP and the owner's view (spec 019 part C). Invented data."""
 
 import json
+import uuid
 from datetime import UTC, datetime, timedelta
 from unittest.mock import AsyncMock, patch
 
@@ -12,9 +13,11 @@ from sqlalchemy.orm.attributes import set_committed_value
 
 from app.middleware.auth import touch_active
 from app.models.extension import ExtensionInstall
+from app.models.job_listing import JobListing
 from app.models.usage import AppSetting, UsageCounter
 from app.models.user import User
 from app.services import allowance, job_search, releases
+from app.services.dedup import job_content_hash, normalize
 
 pytestmark = pytest.mark.asyncio
 
@@ -113,6 +116,25 @@ async def test_over_live_searches_falls_back_to_the_pool(
 ):
     await _set(db_session, live_search=1)
     fetched = []
+    # A live search that finds jobs is spent; one that finds none is given
+    # back (tests/api/test_search_matching.py).
+    tn, cn, ln = normalize("Data Analyst"), normalize("Acme"), normalize("Remote")
+    db_session.add(
+        JobListing(
+            id=uuid.uuid4(),
+            external_id="manual:analyst",
+            source="manual",
+            title="Data Analyst",
+            company="Acme",
+            location="Remote",
+            is_remote=True,
+            apply_url="https://example.com/job",
+            content_hash=job_content_hash(tn, cn, ln),
+            title_normalized=tn,
+            company_normalized=cn,
+        )
+    )
+    await db_session.flush()
 
     async def fake_ingest(db, q, location, page, page_size, sources, user=None):
         fetched.append(q)
