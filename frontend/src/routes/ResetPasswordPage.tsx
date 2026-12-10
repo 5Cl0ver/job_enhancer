@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { OUTSIDE_TITLE, OutsideFrame } from "@/components/layout/BrandMark";
 import { Link, useNavigate } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -82,10 +83,10 @@ export default function ResetPasswordPage({ retryMs = RETRY_MS }: { retryMs?: nu
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+    <OutsideFrame>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-center text-xl">Choose a new password</CardTitle>
+          <CardTitle className={OUTSIDE_TITLE}>Choose a new password</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {ready === "checking" && (
@@ -148,6 +149,6 @@ export default function ResetPasswordPage({ retryMs = RETRY_MS }: { retryMs?: nu
           )}
         </CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }

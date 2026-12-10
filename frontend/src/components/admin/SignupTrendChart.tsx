@@ -27,16 +27,16 @@ export function SignupTrendChart({ data }: SignupTrendChartProps) {
   return (
     <ResponsiveContainer width="100%" height={180}>
       <LineChart data={chartData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--divider)" vertical={false} />
         <XAxis
           dataKey="date"
-          tick={{ fontSize: 10 }}
+          tick={{ fontSize: 10, fill: "var(--quiet)" }}
           tickLine={false}
           axisLine={false}
           interval={4}
         />
         <YAxis
-          tick={{ fontSize: 10 }}
+          tick={{ fontSize: 10, fill: "var(--quiet)" }}
           tickLine={false}
           axisLine={false}
           allowDecimals={false}
@@ -44,6 +44,9 @@ export function SignupTrendChart({ data }: SignupTrendChartProps) {
         <Tooltip
           contentStyle={{
             borderRadius: "8px",
+            border: "1px solid var(--border)",
+            background: "var(--card)",
+            color: "var(--card-foreground)",
             fontSize: "12px",
           }}
         />
@@ -51,9 +54,10 @@ export function SignupTrendChart({ data }: SignupTrendChartProps) {
           type="monotone"
           dataKey="signups"
           name="Signups"
-          stroke="hsl(var(--primary))"
+          stroke="var(--primary)"
           strokeWidth={2}
           dot={false}
+          isAnimationActive={false}
         />
       </LineChart>
     </ResponsiveContainer>

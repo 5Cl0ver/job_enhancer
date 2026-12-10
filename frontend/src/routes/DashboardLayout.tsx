@@ -1,4 +1,5 @@
 import { Link, Outlet, useLocation } from "react-router-dom";
+import { BrandMark } from "@/components/layout/BrandMark";
 import { LogOut } from "lucide-react";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { OfflineBanner } from "@/components/layout/OfflineBanner";
@@ -52,13 +53,8 @@ function Frame() {
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar — hidden on phones in favour of the bars. */}
         <aside className="sticky top-0 hidden h-screen w-58 shrink-0 flex-col gap-1 overflow-y-auto border-r px-4 py-7 md:flex">
-          <div className="flex items-center gap-2.5 px-3 pb-7">
-            {/* The mark: an ink square with a lime spot (spec 061). */}
-            <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink dark:ring-1 dark:ring-border">
-              <span className="h-2.5 w-2.5 rounded-[3px] bg-new" />
-            </span>
-            <span className="text-base font-bold tracking-tight">Job Enhancer</span>
-          </div>
+          {/* The mark: an ink square with a lime spot (spec 061). */}
+          <BrandMark className="px-3 pb-7" />
           {/* The areas (spec 061): Today · My Jobs · Find · Inbox · Me.
               An area stays lit on its inner pages (a bot is in Find,
               Settings is in Me). */}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { OUTSIDE_TITLE, OutsideFrame } from "@/components/layout/BrandMark";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -79,13 +80,13 @@ export default function OAuthConsent() {
   const scopes = details?.scopes ?? (details?.scope ? details.scope.split(" ") : []);
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
+    <OutsideFrame>
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary/10">
             <ShieldCheck className="h-6 w-6 text-primary" />
           </div>
-          <CardTitle className="text-lg">Connect {clientName} to Job Enhancer</CardTitle>
+          <CardTitle className={OUTSIDE_TITLE}>Connect {clientName} to Job Enhancer</CardTitle>
           <CardDescription>
             {clientName} is asking to access your Job Enhancer account.
           </CardDescription>
@@ -157,6 +158,6 @@ export default function OAuthConsent() {
           )}
         </CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }

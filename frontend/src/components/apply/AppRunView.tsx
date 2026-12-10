@@ -18,8 +18,8 @@ function Card({ title, children, tone }: { title: string; children: React.ReactN
       className={cn(
         "space-y-3 rounded-lg border p-4",
         tone === "you" && "border-primary/50 bg-primary/5",
-        tone === "done" && "border-emerald-500/40 bg-emerald-500/5",
-        tone === "warn" && "border-amber-500/50 bg-amber-500/5",
+        tone === "done" && "border-done/40 bg-done-soft",
+        tone === "warn" && "border-needs/50 bg-needs-soft",
       )}
     >
       <h2 className="text-base font-semibold">{title}</h2>
@@ -38,7 +38,7 @@ function Stepper({ run }: { run: ApplyRun }) {
         const now = i === at && !sent;
         return (
           <li key={s.key} aria-current={now ? "step" : undefined} className="space-y-1">
-            <span className={cn("block h-1.5 rounded-full bg-muted", done && "bg-emerald-500", now && "bg-primary")} />
+            <span className={cn("block h-1.5 rounded-full bg-muted", done && "bg-done", now && "bg-primary")} />
             <span className={cn("block truncate text-xs", now ? "font-medium" : "text-muted-foreground")}>{s.label}</span>
           </li>
         );
@@ -122,10 +122,11 @@ export function AppRunView({ run, reconnecting }: { run: ApplyRun; reconnecting?
   const opened = !!run.files?.ok_at;
 
   return (
-    <div className="container mx-auto max-w-2xl space-y-4 md:px-4 md:py-6">
+    <div className="mx-auto w-full max-w-3xl space-y-4">
       <Link
         to={`/jobs/${run.job.listing_id}`}
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
+        // On a phone the top bar has the way back.
+        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-md:hidden"
       >
         <ArrowLeft className="h-4 w-4" aria-hidden /> Back to the job
       </Link>
@@ -137,7 +138,7 @@ export function AppRunView({ run, reconnecting }: { run: ApplyRun; reconnecting?
           <p className="mt-1 flex items-center gap-1.5 text-sm font-medium" aria-live="polite">
             {open && !waiting && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
             {open && waiting && <Hand className="h-3.5 w-3.5 text-primary" aria-hidden />}
-            {run.status === "sent" && <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden />}
+            {run.status === "sent" && <CheckCircle2 className="h-4 w-4 text-done" aria-hidden />}
             {statusLine(run)}
           </p>
         </div>

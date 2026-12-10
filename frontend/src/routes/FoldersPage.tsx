@@ -38,7 +38,7 @@ export default function FoldersPage() {
         </Link>
       }
       // The phone's top bar already says Folders.
-      className="max-md:[&>header_h1]:hidden"
+      barTitle
     >
       <div className="flex gap-2">
         <NewFolderButton className="flex-1 md:flex-none" />

@@ -205,12 +205,12 @@ export default function KitPage() {
       eyebrow="Spec 061"
       action={<Button onClick={() => toast("The one main button")}>Main action</Button>}
     >
-      <div id="kit" className="grid gap-6 xl:grid-cols-2">
+      <div id="kit" className="grid grid-cols-1 gap-6 xl:grid-cols-2">
         {(["light", "dark"] as const).map((theme) => (
           <div
             key={theme}
             data-testid={`kit-${theme}`}
-            className={cn(theme, "rounded-card border bg-background p-5 text-foreground md:p-8")}
+            className={cn(theme, "min-w-0 rounded-card border bg-background p-5 text-foreground md:p-8")}
           >
             <p className="mb-6 font-display text-3xl">{theme === "light" ? "Light" : "Dark"}</p>
             <Sample />

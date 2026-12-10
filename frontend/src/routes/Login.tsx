@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { OUTSIDE_TITLE, OutsideFrame } from "@/components/layout/BrandMark";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { Loader2, MailCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -100,11 +101,11 @@ export function Login() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+    <OutsideFrame>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-center text-xl">
-            {mode === "signin" ? "Sign in to Job Enhancer" : "Create your account"}
+          <CardTitle className={OUTSIDE_TITLE}>
+            {mode === "signin" ? "Welcome back" : "Create your account"}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -192,7 +193,7 @@ export function Login() {
           </p>
         </CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }
 
@@ -216,7 +217,7 @@ function CheckInbox({ email, onSignIn }: { email: string; onSignIn: () => void }
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+    <OutsideFrame>
       <Card className="w-full max-w-sm">
         <CardContent className="flex flex-col items-center gap-4 pt-8 text-center">
           <span className="flex h-14 w-14 items-center justify-center rounded-full bg-new text-new-foreground">
@@ -249,6 +250,6 @@ function CheckInbox({ email, onSignIn }: { email: string; onSignIn: () => void }
           </div>
         </CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }

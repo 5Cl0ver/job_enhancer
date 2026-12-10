@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Check, Loader2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section } from "@/components/kit";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useAllowances, useSaveAllowances } from "@/hooks/useAdmin";
@@ -42,15 +42,12 @@ export function AllowancesCard() {
   const valid = Object.values(form).every((v) => /^\d{1,5}$/.test(v) && Number(v) <= 10_000);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Allowances</CardTitle>
-        <CardDescription>
+    <Section label="Allowances">
+      <div className="space-y-4 rounded-card border bg-card p-4 md:p-6">
+        <p className="text-sm text-muted-foreground">
           How much of the shared free services each person gets a day (resets at midnight
           Pacific). You're never limited.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-4">
+        </p>
         <div className="grid gap-3 sm:grid-cols-2">
           {FIELDS.map((f) => (
             <div key={f.key} className="space-y-1.5">
@@ -84,7 +81,7 @@ export function AllowancesCard() {
           {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : null}
           {saved ? "Saved" : "Save"}
         </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </Section>
   );
 }

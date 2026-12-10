@@ -27,16 +27,16 @@ export function ActivityChart({ data }: ActivityChartProps) {
   return (
     <ResponsiveContainer width="100%" height={200}>
       <BarChart data={chartData} margin={{ top: 0, right: 0, left: -20, bottom: 0 }}>
-        <CartesianGrid strokeDasharray="3 3" className="stroke-muted" />
+        <CartesianGrid strokeDasharray="3 3" stroke="var(--divider)" vertical={false} />
         <XAxis
           dataKey="week"
-          tick={{ fontSize: 11 }}
+          tick={{ fontSize: 11, fill: "var(--quiet)" }}
           tickLine={false}
           axisLine={false}
           className="text-muted-foreground"
         />
         <YAxis
-          tick={{ fontSize: 11 }}
+          tick={{ fontSize: 11, fill: "var(--quiet)" }}
           tickLine={false}
           axisLine={false}
           allowDecimals={false}
@@ -45,17 +45,17 @@ export function ActivityChart({ data }: ActivityChartProps) {
         <Tooltip
           contentStyle={{
             borderRadius: "8px",
-            border: "1px solid hsl(var(--border))",
-            background: "hsl(var(--card))",
-            color: "hsl(var(--card-foreground))",
+            border: "1px solid var(--border)",
+            background: "var(--card)",
+            color: "var(--card-foreground)",
             fontSize: "12px",
           }}
-          cursor={{ fill: "hsl(var(--muted))" }}
+          cursor={{ fill: "var(--muted)" }}
         />
         <Bar
           dataKey="applications"
           name="Applications"
-          fill="hsl(var(--primary))"
+          fill="var(--primary)"
           radius={[4, 4, 0, 0]}
         />
       </BarChart>
