@@ -158,7 +158,7 @@ function ResearchColumn({ jobs }: { jobs: SavedJob[] }) {
     <div
       ref={setNodeRef}
       className={cn(
-        "flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-needs-soft transition-colors sm:w-72",
+        "flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-muted/40 transition-colors sm:w-72",
         isOver && "ring-2 ring-needs/70",
       )}
     >
