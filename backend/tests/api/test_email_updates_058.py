@@ -540,3 +540,62 @@ async def test_each_update_says_where_its_job_came_from_and_each_check_its_count
     )
     assert (scan["read_count"], scan["found"], scan["moved"]) == (120, 3, 1)
     assert scan["state"] == "done" and scan["finished_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_put_an_email_on_the_right_job_or_on_none(
+    client, db_session, test_user, enc_key
+):
+    """064: a recruiter email the app tied to the wrong job goes on the right
+    one, or on none; it never moves a card, and the wrong job is remembered."""
+    _, _, (vell, brig), rows = await _setup(client, db_session, test_user)
+    noted = rows["noted"]  # on Vellacor
+    r = await client.post(
+        f"/v1/email/events/{noted.id}/put-on", json={"saved_job_id": str(brig.id)}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["saved_job_id"] == str(brig.id) and body["status"] == "noted"
+    await db_session.refresh(noted)
+    assert str(vell.id) in (noted.not_jobs or [])
+
+    r = await client.post(f"/v1/email/events/{noted.id}/put-on", json={})
+    assert r.status_code == 200
+    # Set aside, not "looked at": a scan doesn't read it again and put it back.
+    assert r.json()["saved_job_id"] is None and r.json()["status"] == "dismissed"
+    await db_session.refresh(noted)
+    from app.services.email_scan import _Seen
+
+    seen = _Seen([noted])
+    assert noted.logical_key is None or noted.logical_key in seen.keys
+    assert (noted.folder, noted.uidvalidity, noted.message_uid) in seen.locations
+
+    # An alert nobody tied: put on a job, then Undo puts it back exactly.
+    alert = rows["alert"]
+    before = {
+        "status": alert.status,
+        "saved_job_id": None,
+        "skip_reason": alert.skip_reason,
+        "match_evidence": alert.match_evidence,
+        "seen_at": None,
+        "cleared_at": None,
+    }
+    r = await client.post(
+        f"/v1/email/events/{alert.id}/put-on", json={"saved_job_id": str(vell.id)}
+    )
+    assert r.status_code == 200 and r.json()["status"] == "noted"
+    r = await client.post(f"/v1/email/events/{alert.id}/put-on/undo", json=before)
+    assert r.status_code == 200, r.text
+    await db_session.refresh(alert)
+    assert alert.status == "skipped" and alert.skip_reason == "job_alert"
+    assert alert.saved_job_id is None and alert.cleared_at is None
+    # Undo never marks the job it took the email off as "not this job".
+    assert str(vell.id) not in (alert.not_jobs or [])
+
+    # A move or a waiting update: use Undo / Not this job instead.
+    for key in ("moved", "waiting"):
+        r = await client.post(
+            f"/v1/email/events/{rows[key].id}/put-on",
+            json={"saved_job_id": str(brig.id)},
+        )
+        assert r.status_code == 409

@@ -22,7 +22,9 @@ import {
   mergePages,
   useClearUpdates,
   useEmailUpdates,
-  useKeepOnJob,
+  canChangeJob,
+  usePutOnJob,
+  useUndoPutOn,
   useReviewEvent,
   useScanRuns,
   type DetectedEvent,
@@ -52,7 +54,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmailViewer } from "@/components/email/EmailViewer";
-import { KeepPicker } from "@/components/email/UpdateRow";
+import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { cn } from "@/lib/utils";
 
 const FIRST = 5;
@@ -223,8 +225,7 @@ const TONE: Record<OutcomeTone, { icon: React.ReactNode; className: string }> = 
  * what you can change. */
 export function CheckRow({ ev }: { ev: DetectedEvent }) {
   const [viewing, setViewing] = useState(false);
-  const [keeping, setKeeping] = useState(false);
-  const keep = useKeepOnJob();
+  const [changing, setChanging] = useState(false);
   const review = useReviewEvent();
   const outcome = outcomeOf(ev);
   const tone = TONE[outcome.tone];
@@ -313,9 +314,15 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
             Wrong job
           </Button>
         )}
-        {ev.status === "skipped" && (
-          <Button variant="secondary" size="sm" className="h-11 md:h-9" onClick={() => setKeeping((k) => !k)}>
-            It&apos;s about my job
+        {canChangeJob(ev) && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="h-11 md:h-9"
+            aria-expanded={changing}
+            onClick={() => setChanging((c) => !c)}
+          >
+            {ev.saved_job_id ? "Wrong job? Change" : "Put on a job"}
           </Button>
         )}
         <button
@@ -326,23 +333,7 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
           Show email
         </button>
       </div>
-      {keeping && ev.status === "skipped" && (
-        <KeepPicker
-          busy={keep.isPending}
-          onPick={(savedJobId) =>
-            keep.mutate(
-              { id: ev.id, savedJobId },
-              {
-                onSuccess: () => {
-                  setKeeping(false);
-                  toast.success("Put on your job");
-                },
-                onError: () => toast.error("Couldn't put it on that job. Try again."),
-              },
-            )
-          }
-        />
-      )}
+      {changing && <ChangeJob ev={ev} onDone={() => setChanging(false)} />}
       <EmailViewer
         eventId={viewing ? ev.id : null}
         mailLink={ev.mail_link}
@@ -407,5 +398,65 @@ export function MoveToStage({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
+  );
+}
+
+/** "Wrong job? Change": put the email on the job it is really about, or on
+ * none of them, with Undo (spec 064). It never moves a job. */
+export function ChangeJob({ ev, onDone }: { ev: DetectedEvent; onDone: () => void }) {
+  const { data: saved = [] } = useSavedJobs();
+  const put = usePutOnJob();
+  const undo = useUndoPutOn();
+  const before = ev.saved_job_id;
+  const [jobId, setJobId] = useState(before ?? "");
+  const choose = () => {
+    const to = jobId === "none" || jobId === "" ? null : jobId;
+    const job = saved.find((sj) => sj.id === to);
+    put.mutate(
+      { id: ev.id, savedJobId: to },
+      {
+        onSuccess: () => {
+          onDone();
+          toast.success(job ? `Put on ${job.job_listing.title}` : "Taken off your jobs", {
+            action: {
+              label: "Undo",
+              // The email exactly as it was, not a second change.
+              onClick: () => undo.mutate(ev, { onError: () => toast.error("Couldn't undo that. Try again.") }),
+            },
+          });
+        },
+        onError: () => toast.error("Couldn't change that. Try again."),
+      },
+    );
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-lg bg-secondary p-3 sm:flex-row sm:items-center">
+      <select
+        aria-label="Which of your jobs is this email about?"
+        className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base md:h-9 md:text-sm"
+        value={jobId}
+        onChange={(e) => setJobId(e.target.value)}
+      >
+        {!before && <option value="">Pick the job…</option>}
+        {saved
+          .filter((sj) => !sj.is_archived)
+          .map((sj) => (
+            <option key={sj.id} value={sj.id}>
+              {sj.job_listing.title} · {sj.job_listing.company}
+              {sj.id === before ? " (now)" : ""}
+            </option>
+          ))}
+        {before && <option value="none">None of my jobs</option>}
+      </select>
+      <Button
+        size="sm"
+        className="h-11 md:h-9"
+        disabled={put.isPending || jobId === "" || jobId === before}
+        onClick={choose}
+      >
+        {put.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+        Save
+      </Button>
+    </div>
   );
 }

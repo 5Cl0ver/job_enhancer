@@ -97,6 +97,9 @@ export function buildChecks(runs: ScanRun[], groups: UpdatesGroup[]): Check[] {
   return out;
 }
 
+/** "Help Desk Analyst" (the job's title), for "on your … job". */
+const jobOf = (ev: DetectedEvent) => ev.title || ev.company || "saved";
+
 export type OutcomeTone = "moved" | "needs" | "kept" | "none";
 
 /** What happened to an email's job, in one line, and how it reads. */
@@ -132,14 +135,26 @@ export function outcomeOf(ev: DetectedEvent): { text: string; tone: OutcomeTone 
       if (ev.event_type === "action")
         return { text: "They need more from you · finish the application · no job moved", tone: "needs" };
       return {
-        text: ev.current_stage ? `Kept on this job · it stays in ${ev.current_stage}` : "Kept on this job",
+        text: ev.current_stage
+          ? `On your ${jobOf(ev)} job · it stays in ${ev.current_stage}`
+          : `On your ${jobOf(ev)} job`,
         tone: "kept",
       };
-    default:
-      if (ev.event_type === "recruiter") return { text: "A recruiter · no job changed", tone: "none" };
-      if (ev.skip_reason === "job_alert" || ev.skip_reason === "digest")
-        return { text: "A job alert · no job changed", tone: "none" };
-      return { text: "No job changed", tone: "none" };
+    default: {
+      // Say plainly whether it sits on one of your jobs (064).
+      const what =
+        ev.event_type === "recruiter"
+          ? "A recruiter"
+          : ev.skip_reason === "job_alert" || ev.skip_reason === "digest"
+            ? "A job alert"
+            : "An email";
+      if (ev.saved_job_id)
+        return {
+          text: `${what} · on your ${jobOf(ev)} job${ev.current_stage ? `, still in ${ev.current_stage}` : ""} · nothing moved`,
+          tone: "none",
+        };
+      return { text: `${what} · not on any of your jobs · nothing moved`, tone: "none" };
+    }
   }
 }
 

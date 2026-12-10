@@ -81,15 +81,18 @@ describe("outcomeOf", () => {
     });
     expect(outcomeOf(ev("a", { status: "needs_review" })).tone).toBe("needs");
     expect(outcomeOf(ev("a", { status: "noted", current_stage: "Applied" })).text).toBe(
-      "Kept on this job · it stays in Applied",
+      "On your Frontend Developer job · it stays in Applied",
     );
   });
 
   it("puts emails that changed nothing under other emails", () => {
-    const alert = ev("b", { status: "skipped", skip_reason: "job_alert" });
-    const recruiter = ev("c", { status: "contact", event_type: "recruiter" });
-    expect(outcomeOf(alert).text).toBe("A job alert · no job changed");
-    expect(outcomeOf(recruiter).text).toBe("A recruiter · no job changed");
+    const alert = ev("b", { status: "skipped", skip_reason: "job_alert", saved_job_id: null });
+    const recruiter = ev("c", { status: "contact", event_type: "recruiter", current_stage: "Interview" });
+    // Says plainly whether it sits on one of your jobs (064).
+    expect(outcomeOf(alert).text).toBe("A job alert · not on any of your jobs · nothing moved");
+    expect(outcomeOf(recruiter).text).toBe(
+      "A recruiter · on your Frontend Developer job, still in Interview · nothing moved",
+    );
     const { main, other } = splitCheck([ev("a"), alert, recruiter]);
     expect(main.map((e) => e.id)).toEqual(["a"]);
     expect(other.map((e) => e.id)).toEqual(["b", "c"]);

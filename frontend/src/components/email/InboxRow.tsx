@@ -33,6 +33,7 @@ import { Button } from "@/components/ui/button";
 import { JobPicker } from "@/components/jobs/SameJob";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { KeepPicker } from "@/components/email/UpdateRow";
+import { ChangeJob } from "@/components/email/InboxChecks";
 import { cn } from "@/lib/utils";
 
 /** What an action left behind: one line with Undo, standing in for the row. */
@@ -81,6 +82,7 @@ export function InboxRow({
   const [viewing, setViewing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [keeping, setKeeping] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [company, setCompany] = useState(ev.company ?? "");
   const [title, setTitle] = useState(ev.title ?? "");
@@ -334,6 +336,8 @@ export function InboxRow({
   // The app read the email wrong ("it's not a rejection"): set it aside, nothing moves.
   if (state === "waiting" || state === "question" || state === "unsure")
     menu.push({ label: "It says something else", onSelect: wrongReading, disabled: busy });
+  // On the wrong job: put it on the right one, or none (064).
+  if (state === "noted") menu.push({ label: "Wrong job? Change", onSelect: () => setChanging(true) });
   if (jobLink && state !== "noted") menu.push({ label: "Open job", onSelect: () => navigate(jobLink) });
   if (state !== "noted" && !(state === "other" && ev.status !== "skipped"))
     menu.push({ label: "Clear from Inbox", onSelect: doClear, disabled: busy });
@@ -389,6 +393,7 @@ export function InboxRow({
       )}
 
       {keeping && ev.status === "skipped" && <KeepPicker busy={busy} onPick={putOn} />}
+      {changing && state === "noted" && <ChangeJob ev={ev} onDone={() => setChanging(false)} />}
 
       {adding && state === "unsure" && (
         <div className="space-y-2">

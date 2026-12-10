@@ -189,6 +189,23 @@ class JobEmailsSeenIn(BaseModel):
     job_listing_id: uuid.UUID
 
 
+class PutOnRequest(BaseModel):
+    """Which saved job an email is really about, or None for none of them."""
+
+    saved_job_id: uuid.UUID | None = None
+
+
+class PutOnUndoRequest(BaseModel):
+    """The email as it was before "Wrong job? Change", to put it back."""
+
+    status: str
+    saved_job_id: uuid.UUID | None = None
+    skip_reason: str | None = None
+    match_evidence: str | None = None
+    seen_at: datetime | None = None
+    cleared_at: datetime | None = None
+
+
 class KeepEventRequest(BaseModel):
     """ "This is about my job": put a looked-at email on a saved job."""
 
