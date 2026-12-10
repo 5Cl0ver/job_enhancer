@@ -1,7 +1,7 @@
 /**
  * Today (spec 061, US2): what needs you first. A greeting with one line of
  * what's new, then Needs you (one sentence, one button each), the jobs by
- * stage, New for you from your bots, and My Jobs · recently moved. Getting
+ * stage, Next to apply (newest saved, not applied), New for you from your bots, and My Jobs · recently moved. Getting
  * started is one strip at the top until it's done.
  */
 import { Link } from "react-router-dom";
@@ -10,7 +10,7 @@ import { Page } from "@/components/kit";
 import { TopBarActions } from "@/components/layout/PhoneNav";
 import { NeedsYou, useTodayNeeds } from "@/components/today/NeedsYou";
 import { NewForYou } from "@/components/today/NewForYou";
-import { RecentlyMoved, StageCounts, StartStrip } from "@/components/today/TodayParts";
+import { NextToApply, RecentlyMoved, StageCounts, StartStrip } from "@/components/today/TodayParts";
 import { Button } from "@/components/ui/button";
 import { useToday } from "@/hooks/useBots";
 import { useIsPhone } from "@/hooks/useIsPhone";
@@ -54,6 +54,7 @@ export default function TodayPage() {
       <StartStrip />
       <NeedsYou rows={needs.rows} pending={needs.pending} />
       <StageCounts />
+      <NextToApply />
       <NewForYou />
       <RecentlyMoved />
     </Page>

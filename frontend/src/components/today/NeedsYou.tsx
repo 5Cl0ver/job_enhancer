@@ -7,14 +7,14 @@
  *   • follow-ups due (lib/checkIn);
  *   • requests from your AI waiting for your OK (ConfirmTray).
  */
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, Clock, Inbox, Loader2, Mail, PenLine, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmTray, usePendingCount } from "@/components/ask/ConfirmTray";
 import { RowList, Row, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
+import { NEEDS_YOU_KEY, useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
 import { useToday } from "@/hooks/useBots";
 import { useDetectedEvents, useReviewEvent, type DetectedEvent } from "@/hooks/useEmailAccount";
 import { useProfile } from "@/hooks/useProfile";
@@ -23,6 +23,9 @@ import { usePipelineStages } from "@/hooks/useTracker";
 import { DEFAULT_FOLLOW_UP_DAYS, followUpsDue, type FollowUp } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
 import { emailSentence } from "@/lib/today";
+import { api } from "@/lib/api";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { EmailViewer } from "@/components/email/EmailViewer";
 
 /** Email updates shown as their own rows (the rest: one row to Inbox). */
 const MOVE_ROWS = 3;
@@ -37,10 +40,27 @@ export function isMoveUpdate(ev: DetectedEvent): boolean {
   return ev.status === "pending" && !!ev.saved_job_id && !!ev.target_stage && !ev.stage_missing && !ev.cleared_at;
 }
 
+/** Emails "Not right" is setting aside (waiting for Undo): kept in the query
+ * cache so they stay hidden however often the page or its rows remount. */
+const ASIDE_KEY = ["today-setting-aside"] as const;
+
+function useSettingAside(): string[] {
+  const { data = [] } = useQuery<string[]>({
+    queryKey: ASIDE_KEY,
+    queryFn: () => [],
+    initialData: [],
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  return data;
+}
+
 /** Every row Needs you shows, and how many things need you in all. */
 export function useTodayNeeds() {
   const { data: needs, isLoading } = useNeedsYou();
-  const { data: events = [] } = useDetectedEvents();
+  const { data: allEvents = [] } = useDetectedEvents();
+  const aside = useSettingAside();
+  const events = useMemo(() => allEvents.filter((e) => !aside.includes(e.id)), [allEvents, aside]);
   const { data: today } = useToday();
   const { data: saved = [] } = useSavedJobs();
   const { data: stages = [] } = usePipelineStages();
@@ -57,9 +77,10 @@ export function useTodayNeeds() {
       if (item.kind === "confirm") continue;
       if (item.kind === "results" && findsShown) continue;
       let title = item.title;
-      if (item.kind === "email" && moves.length) {
-        // The ones above are part of this count: only the rest gets a row.
-        const rest = (item.count ?? 0) - moves.length;
+      if (item.kind === "email" && (moves.length || aside.length)) {
+        // The ones above (and any being set aside) are part of this count:
+        // only the rest gets a row.
+        const rest = (item.count ?? 0) - moves.length - aside.length;
         if (rest <= 0) continue;
         title = `${rest} more email ${rest === 1 ? "update" : "updates"}`;
       }
@@ -72,7 +93,7 @@ export function useTodayNeeds() {
     );
     for (const f of follows) out.push({ key: `follow-${f.job.id}`, kind: "follow", follow: f });
     return out;
-  }, [events, needs, today, saved, stages, profile?.follow_up_days]);
+  }, [events, aside.length, needs, today, saved, stages, profile?.follow_up_days]);
 
   return { rows, count: rows.length + pending, pending, loading: isLoading };
 }
@@ -109,20 +130,57 @@ function NeedsIcon({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** How long "Not right" waits for Undo before it sets the email aside. */
+const UNDO_MS = 6_000;
+
 function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
   const review = useReviewEvent();
+  const qc = useQueryClient();
+  const [viewing, setViewing] = useState(false);
   const { title, detail } = emailSentence(event);
   const stage = event.target_stage ?? "";
-  const act = (action: "apply" | "dismiss") =>
+  const aside = (on: boolean) =>
+    qc.setQueryData<string[]>(ASIDE_KEY, (ids = []) =>
+      on ? [...ids.filter((i) => i !== event.id), event.id] : ids.filter((i) => i !== event.id),
+    );
+  // Not right (the app misread it, or it isn't this job): nothing moves. The
+  // toast decides: when it closes without Undo the email is set aside, so a
+  // paused toast (hovered, or the tab hidden) never sends it early.
+  const notRight = () => {
+    aside(true);
+    let done = false;
+    const send = () => {
+      if (done) return;
+      done = true;
+      void api
+        .post(`/v1/email/events/${event.id}/dismiss`, {})
+        .catch(() => {
+          aside(false);
+          toast.error("Couldn't set it aside. Try again.");
+        })
+        .finally(() => {
+          for (const key of [["email-events"], ["email-new"], ["email-unseen"], ["job-emails"], NEEDS_YOU_KEY, ["notify-today"]])
+            qc.invalidateQueries({ queryKey: key });
+        });
+    };
+    toast.success("Set aside. No job moved", {
+      duration: UNDO_MS,
+      onAutoClose: send,
+      onDismiss: send,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          done = true;
+          aside(false);
+        },
+      },
+    });
+  };
+  const act = (action: "apply") =>
     review.mutate(
       { id: event.id, action },
       {
         onSuccess: () => {
-          // The server undoes a move only; Ignore is final, as in Inbox.
-          if (action === "dismiss") {
-            toast.success("Left as it is");
-            return;
-          }
           toast.success(`Moved to ${stage}`, {
             action: {
               label: "Undo",
@@ -141,11 +199,28 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
     <Row
       icon={<NeedsIcon>{event.event_type === "interview" ? <CalendarDays aria-hidden /> : <Mail aria-hidden />}</NeedsIcon>}
       title={<span className="whitespace-normal">{title}</span>}
-      detail={detail}
+      detail={
+        <>
+          {detail}{" "}
+          <button
+            type="button"
+            onClick={() => setViewing(true)}
+            className="font-medium text-foreground underline underline-offset-2"
+          >
+            Show email
+          </button>
+          <EmailViewer
+            eventId={viewing ? event.id : null}
+            mailLink={event.mail_link}
+            searchLink={event.mail_search_link}
+            onClose={() => setViewing(false)}
+          />
+        </>
+      }
       trailing={
         <>
-          <Button variant="ghost" disabled={review.isPending} onClick={() => act("dismiss")}>
-            Ignore
+          <Button variant="ghost" disabled={review.isPending} onClick={notRight}>
+            Not right
           </Button>
           <Button variant={first ? "default" : "outline"} disabled={review.isPending} onClick={() => act("apply")}>
             {review.isPending && <Loader2 className="animate-spin" aria-hidden />}

@@ -4,6 +4,7 @@
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
+import { act } from "react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -190,7 +191,7 @@ describe("Today", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/apply", {}));
   });
 
-  it("Move to … can be undone; Ignore has no Undo (the server can't undo a dismissed one)", async () => {
+  it("Move to … can be undone; Not right waits for Undo and moves nothing (065)", async () => {
     api["/v1/email/events"] = [
       {
         id: "e1",
@@ -210,10 +211,34 @@ describe("Today", () => {
     post.mockResolvedValue({});
     const user = userEvent.setup();
     const view = wrap(<TodayPage />);
-    await user.click(await screen.findByRole("button", { name: "Ignore" }));
+    // Each card says when the email came, and can show it before you decide.
+    expect(await screen.findByText(/· found .*Move it to Interview\?/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Show email" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Not right" }));
+    await waitFor(() => expect(toasts.some((t) => t.text === "Set aside. No job moved")).toBe(true));
+    // Nothing is sent while Undo is offered; Undo brings the card back.
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
+    expect(screen.queryByRole("button", { name: "Move to Interview" })).toBeNull();
+    const undo = toasts.find((t) => t.text === "Set aside. No job moved")?.opts?.action as { onClick: () => void };
+    const opts = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as {
+      onDismiss: () => void;
+      onAutoClose: () => void;
+    };
+    act(() => undo.onClick());
+    expect(await screen.findByRole("button", { name: "Move to Interview" })).toBeInTheDocument();
+    // Closing the toast after Undo sends nothing.
+    act(() => opts.onDismiss());
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
+    // Not right again, and the toast closes by itself: now it's set aside, once.
+    toasts.length = 0;
+    await user.click(screen.getByRole("button", { name: "Not right" }));
+    const again = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as { onAutoClose: () => void; onDismiss: () => void };
+    act(() => {
+      again.onAutoClose();
+      again.onDismiss();
+    });
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
-    await waitFor(() => expect(toasts.some((t) => t.text === "Left as it is")).toBe(true));
-    expect(toasts.find((t) => t.text === "Left as it is")?.opts?.action).toBeUndefined();
+    expect(post.mock.calls.filter((c) => c[0] === "/v1/email/events/e1/dismiss")).toHaveLength(1);
     view.unmount();
     toasts.length = 0;
     wrap(<TodayPage />);
