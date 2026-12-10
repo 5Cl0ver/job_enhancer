@@ -1,31 +1,46 @@
 /**
- * "Connect Email" — the Settings card for email auto-status.
+ * Email (Me → Email, spec 051 US5): connect an inbox the simple way.
  *
- * Flow: type your email → we detect your provider and show the exact
- * app-password steps → connect (password encrypted at rest) → scan the inbox →
- * review what it found on the Email Updates page (/email-updates). Cards move by
- * themselves only for emails that name the job exactly (switchable here); every
- * other move waits for your click, and any move can be undone. Email Updates
- * shows the same inbox controls at its top (InboxBar).
+ * Connecting starts with a picker (Gmail, Yahoo / AOL, iCloud, Other email,
+ * and, said honestly, Outlook / Hotmail and Proton). Picking one shows that
+ * provider's own numbered app-password steps with the direct link, then the
+ * address and app-password fields. The picker comes from the server's one
+ * provider list (GET /v1/email/providers). The password is encrypted at rest.
+ *
+ * Connected: the address, Check now, whether jobs move by themselves, and the
+ * way to the Inbox. The Inbox page's header uses CheckNowButton and
+ * ScanStatus from here.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowUpRight, Check, History, Loader2, Mail, MoreHorizontal, RefreshCw } from "lucide-react";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  ChevronRight,
+  History,
+  Loader2,
+  Mail,
+  MoreHorizontal,
+  RefreshCw,
+  Settings,
+} from "lucide-react";
 import { ApiError } from "@/lib/api";
 import {
   useConnectEmail,
   useDisconnectEmail,
   useEmailAccount,
+  useEmailProviders,
   useEmailSettings,
   useScanRun,
   runIsActive,
   LOOK_BACK_DAYS,
   type EmailAccount,
+  type ProviderInfo,
 } from "@/hooks/useEmailAccount";
 import { scanLine, updatesText } from "@/lib/emailUpdates";
 import { useAttention } from "@/hooks/useAttention";
-import { Alert, AlertDescription } from "@/components/ui/alert";
-import { Badge } from "@/components/ui/badge";
+import { StatusChip } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -33,102 +48,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { cn } from "@/lib/utils";
 
-// Per-provider setup guidance. Detection runs in the browser (by email domain)
-// so the right steps appear instantly as you type — no backend round-trip.
-interface Guide {
-  key: string;
-  label: string;
-  domains: string[];
-  steps: string;
-  link?: string;
-  linkText?: string;
-  needsHost?: boolean; // show IMAP host/port fields (Proton / unknown hosts)
-}
-
-const PROVIDERS: Guide[] = [
-  {
-    key: "yahoo",
-    label: "Yahoo Mail",
-    domains: ["yahoo.com", "ymail.com", "rocketmail.com"],
-    steps:
-      "Yahoo → Account Security → Generate app password (2-step verification must be on). Name it “Job Enhancer” and paste the 16-character code below.",
-    link: "https://login.yahoo.com/account/security",
-    linkText: "Open Yahoo Account Security",
-  },
-  {
-    key: "gmail",
-    label: "Gmail",
-    domains: ["gmail.com", "googlemail.com"],
-    steps:
-      "One-click Google sign-in is coming soon. For now: turn on 2-Step Verification, then create an App Password (pick “Mail”) and paste the 16-character code below.",
-    link: "https://myaccount.google.com/apppasswords",
-    linkText: "Create a Google App Password",
-  },
-  {
-    key: "outlook",
-    label: "Outlook / Hotmail",
-    domains: ["outlook.com", "hotmail.com", "live.com", "msn.com"],
-    steps:
-      "One-click Microsoft sign-in is coming soon. For now: turn on two-step verification, create an app password in your Microsoft account security settings, and paste it below.",
-    link: "https://account.live.com/proofs/AppPassword",
-    linkText: "Create a Microsoft App Password",
-  },
-  {
-    key: "icloud",
-    label: "iCloud Mail",
-    domains: ["icloud.com", "me.com", "mac.com"],
-    steps:
-      "Apple ID → Sign-In and Security → App-Specific Passwords → generate one, then paste it below.",
-    link: "https://appleid.apple.com",
-    linkText: "Open Apple ID",
-  },
-  {
-    key: "aol",
-    label: "AOL Mail",
-    domains: ["aol.com"],
-    steps:
-      "AOL → Account Security → Generate app password, then paste the code below.",
-    link: "https://login.aol.com/account/security",
-    linkText: "Open AOL Account Security",
-  },
-  {
-    key: "proton",
-    label: "Proton Mail",
-    domains: ["proton.me", "protonmail.com", "pm.me"],
-    steps:
-      "Proton has no direct IMAP access. Auto-forward job emails to an inbox we can read, or run Proton Bridge and enter its IMAP host below.",
-    needsHost: true,
-  },
-];
-
-const GENERIC: Guide = {
-  key: "generic",
-  label: "Other (IMAP)",
-  domains: [],
-  steps:
-    "Create an app password in your email provider’s security settings, then enter your IMAP host, port, and the password below.",
-  needsHost: true,
-};
-
-/** Detect the provider guide from an email address, entirely client-side. */
-function detectGuide(email: string): Guide | null {
-  const at = email.indexOf("@");
-  if (at < 0) return null;
-  const domain = email.slice(at + 1).trim().toLowerCase();
-  if (!domain.includes(".")) return null;
-  return PROVIDERS.find((p) => p.domains.includes(domain)) ?? GENERIC;
-}
+/** Can this provider connect with an app password today? */
+const canConnect = (p: Pick<ProviderInfo, "connect_method">) => p.connect_method === "app_password";
 
 export function EmailConnectCard() {
   const { data: account, isLoading } = useEmailAccount();
@@ -138,29 +66,26 @@ export function EmailConnectCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
-          <Mail className="h-4 w-4" />
-          Connect Email <Badge variant="secondary">Auto-status</Badge>
+          <Mail className="h-4 w-4" aria-hidden />
+          Email
         </CardTitle>
         <CardDescription>
-          Let Job Enhancer read your inbox to spot application updates and move
-          your tracker cards for you. Read-only: cards move by themselves only when the
-          app is sure which job an email is about, everything else waits for your
-          click, and every move can be undone.
+          The app reads your email for updates about your jobs and shows them in your Inbox. Read-only: a job
+          moves by itself only when the app is sure which job an email is about, everything else waits for you,
+          and every move can be undone.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         {isLoading ? (
           <div className="flex items-center gap-2 text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin" /> Loading…
+            <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…
           </div>
         ) : account && !reconnecting ? (
-          <ConnectedView
-            account={account}
-            onReconnect={() => setReconnecting(true)}
-          />
+          <ConnectedView account={account} onReconnect={() => setReconnecting(true)} />
         ) : (
           <ConnectForm
             initialEmail={account?.email_address ?? ""}
+            initialProvider={account?.provider}
             onDone={() => setReconnecting(false)}
           />
         )}
@@ -169,42 +94,184 @@ export function EmailConnectCard() {
   );
 }
 
-function ConnectForm({
-  initialEmail,
+/** Pick a provider, then its steps and the fields. */
+export function ConnectForm({
+  initialEmail = "",
+  initialProvider,
   onDone,
 }: {
+  initialEmail?: string;
+  initialProvider?: string;
+  onDone?: () => void;
+}) {
+  const providers = useEmailProviders();
+  // AOL sits under "Yahoo / AOL" in the picker.
+  const [pickedKey, setPickedKey] = useState<string | null>(
+    initialProvider === "aol" ? "yahoo" : (initialProvider ?? null),
+  );
+  const picked = providers.data?.find((p) => p.provider === pickedKey) ?? null;
+
+  if (providers.isLoading)
+    return (
+      <div className="space-y-2" aria-busy aria-label="Loading email providers">
+        {[0, 1, 2].map((i) => (
+          <Skeleton key={i} className="h-14 w-full rounded-lg" />
+        ))}
+      </div>
+    );
+  if (providers.isError || !providers.data)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Couldn&apos;t load the list of emails.{" "}
+        <button type="button" className="font-medium underline" onClick={() => providers.refetch()}>
+          Try again
+        </button>
+      </p>
+    );
+
+  if (!picked)
+    return (
+      <div className="space-y-2">
+        <p className="text-sm font-medium">Which email do you use?</p>
+        <ul
+          className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider"
+          aria-label="Email providers"
+        >
+          {providers.data.map((p) => (
+            <li key={p.provider}>
+              <button
+                type="button"
+                onClick={() => setPickedKey(p.provider)}
+                className="flex min-h-14 w-full items-center gap-3 px-4 py-2 text-left transition-colors hover:bg-accent/60"
+              >
+                <span
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-secondary text-sm font-semibold"
+                  aria-hidden
+                >
+                  {p.name.charAt(0)}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-medium">{p.name}</span>
+                  {!canConnect(p) && (
+                    <span className="block text-sm text-muted-foreground">
+                      {p.connect_method === "forward" ? "Forward to an email you connect" : "Not yet"}
+                    </span>
+                  )}
+                </span>
+                <ChevronRight className="h-4 w-4 shrink-0 text-quiet" aria-hidden />
+              </button>
+            </li>
+          ))}
+        </ul>
+        {onDone && initialEmail && (
+          <Button variant="ghost" onClick={onDone}>
+            Cancel
+          </Button>
+        )}
+      </div>
+    );
+
+  return (
+    <ProviderSteps
+      key={picked.provider}
+      provider={picked}
+      initialEmail={initialEmail}
+      onBack={() => setPickedKey(null)}
+      onDone={onDone}
+    />
+  );
+}
+
+function ProviderSteps({
+  provider,
+  initialEmail,
+  onBack,
+  onDone,
+}: {
+  provider: ProviderInfo;
   initialEmail: string;
-  onDone: () => void;
+  onBack: () => void;
+  onDone?: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
   const [host, setHost] = useState("");
   const [port, setPort] = useState("");
   const connect = useConnectEmail();
+  const needsHost = provider.needs_host ?? false;
 
-  const guide = detectGuide(email);
-  const needsHost = guide?.needsHost ?? false;
+  const back = (
+    <button
+      type="button"
+      onClick={onBack}
+      className="-ml-1 inline-flex min-h-11 items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground md:min-h-8"
+    >
+      <ArrowLeft className="h-4 w-4" aria-hidden /> Pick another email
+    </button>
+  );
 
-  const handleConnect = () => {
+  // Outlook and Proton: an honest line and the alternative, never a form
+  // that would fail.
+  if (!canConnect(provider))
+    return (
+      <div className="space-y-3" role="region" aria-label={provider.name}>
+        {back}
+        <p className="text-lg font-semibold">{provider.name}</p>
+        <p className="rounded-lg bg-secondary px-4 py-3 text-sm">{provider.note}</p>
+      </div>
+    );
+
+  const ready =
+    /.+@.+\..+/.test(email) &&
+    password.trim().length > 0 &&
+    (!needsHost || host.trim().length > 0) &&
+    !connect.isPending;
+  const submit = () =>
     connect.mutate(
       {
         email_address: email.trim(),
         app_password: password.trim(),
         imap_host: needsHost && host.trim() ? host.trim() : undefined,
-        imap_port: port ? Number(port) : undefined,
+        imap_port: needsHost && port ? Number(port) : undefined,
+        provider: provider.provider,
       },
-      { onSuccess: onDone },
+      { onSuccess: () => onDone?.() },
     );
-  };
-
-  const canConnect =
-    /.+@.+\..+/.test(email) &&
-    password.trim().length > 0 &&
-    (!needsHost || host.trim().length > 0) &&
-    !connect.isPending;
 
   return (
-    <div className="space-y-3">
+    <form
+      className="space-y-4"
+      aria-label={provider.name}
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (ready) submit();
+      }}
+    >
+      {back}
+      <p className="text-lg font-semibold">{provider.name}</p>
+      <ol className="space-y-2.5" aria-label={`${provider.name} steps`}>
+        {provider.steps.map((step, i) => (
+          <li key={step} className="flex gap-3 text-sm">
+            <span
+              className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-semibold text-primary-foreground"
+              aria-hidden
+            >
+              {i + 1}
+            </span>
+            <span className="pt-0.5">{step}</span>
+          </li>
+        ))}
+      </ol>
+      {provider.app_password_url && (
+        <Button asChild variant="outline" className="h-11 gap-1.5 md:h-9">
+          <a href={provider.app_password_url} target="_blank" rel="noreferrer">
+            {provider.link_text ?? "Make an app password"}
+            <ArrowUpRight className="h-4 w-4" aria-hidden />
+          </a>
+        </Button>
+      )}
+      {provider.note && <p className="text-sm text-muted-foreground">{provider.note}</p>}
+
       <div className="space-y-1.5">
         <Label htmlFor="email-addr">Email address</Label>
         <Input
@@ -212,49 +279,23 @@ function ConnectForm({
           type="email"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
-          placeholder="you@yahoo.com"
+          placeholder="you@example.com"
           autoComplete="email"
           spellCheck={false}
+          className="h-11 md:h-9"
         />
       </div>
-
-      {guide ? (
-        <Alert>
-          <AlertDescription className="space-y-1.5 text-xs">
-            <div>
-              <strong>{guide.label}</strong> — {guide.steps}
-            </div>
-            {guide.link && (
-              <a
-                href={guide.link}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-block font-medium text-primary underline"
-              >
-                {guide.linkText} ↗
-              </a>
-            )}
-          </AlertDescription>
-        </Alert>
-      ) : (
-        <p className="text-xs text-muted-foreground">
-          Works with <strong>Yahoo</strong>, <strong>Gmail</strong>,{" "}
-          <strong>Outlook/Hotmail</strong>, <strong>iCloud</strong>,{" "}
-          <strong>AOL</strong> — or any IMAP host. Type your email above and the
-          exact setup steps for your provider appear here.
-        </p>
-      )}
-
       {needsHost && (
         <div className="grid grid-cols-3 gap-2">
           <div className="col-span-2 space-y-1.5">
-            <Label htmlFor="imap-host">IMAP host</Label>
+            <Label htmlFor="imap-host">IMAP server</Label>
             <Input
               id="imap-host"
               value={host}
               onChange={(e) => setHost(e.target.value)}
               placeholder="imap.example.com"
               spellCheck={false}
+              className="h-11 md:h-9"
             />
           </div>
           <div className="space-y-1.5">
@@ -265,11 +306,11 @@ function ConnectForm({
               onChange={(e) => setPort(e.target.value)}
               placeholder="993"
               inputMode="numeric"
+              className="h-11 md:h-9"
             />
           </div>
         </div>
       )}
-
       <div className="space-y-1.5">
         <Label htmlFor="app-pw">App password</Label>
         <Input
@@ -277,91 +318,75 @@ function ConnectForm({
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="16-character app password"
+          placeholder="Not your normal password"
           autoComplete="off"
           spellCheck={false}
+          className="h-11 md:h-9"
         />
-        <p className="text-xs text-muted-foreground">
-          Stored encrypted. Use a revocable app password — never your main
-          password.
-        </p>
+        <p className="text-xs text-muted-foreground">Stored encrypted. You can delete the app password any time.</p>
       </div>
 
       {connect.isError && (
-        <p className="text-xs text-destructive">
+        <p role="alert" className="text-sm text-problem">
           {connect.error instanceof ApiError
             ? connect.error.message
-            : "Couldn’t connect. Check the address and app password."}
+            : "Couldn't connect. Check the address and app password."}
         </p>
       )}
 
       <div className="flex gap-2">
-        <Button onClick={handleConnect} disabled={!canConnect} className="gap-1.5">
-          {connect.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+        <Button type="submit" disabled={!ready} className="h-11 gap-1.5 md:h-9">
+          {connect.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           Connect
         </Button>
-        {initialEmail && (
-          <Button variant="ghost" onClick={onDone}>
+        {onDone && initialEmail && (
+          <Button type="button" variant="ghost" className="h-11 md:h-9" onClick={onDone}>
             Cancel
           </Button>
         )}
       </div>
-    </div>
+    </form>
   );
 }
 
-function ConnectedView({
-  account,
-  onReconnect,
-}: {
-  account: EmailAccount;
-  onReconnect: () => void;
-}) {
+function ConnectedView({ account, onReconnect }: { account: EmailAccount; onReconnect: () => void }) {
   const check = useScanRun();
   const disconnect = useDisconnectEmail();
-  const lastScan = account.last_scan_at
-    ? new Date(account.last_scan_at).toLocaleString()
-    : "never";
+  const lastScan = account.last_scan_at ? new Date(account.last_scan_at).toLocaleString() : "never";
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="truncate text-sm font-medium">
-              {account.email_address}
-            </span>
+            <span className="truncate text-sm font-medium">{account.email_address}</span>
             {account.status === "error" ? (
-              <Badge variant="destructive">Reconnect needed</Badge>
+              <StatusChip tone="problem">Reconnect needed</StatusChip>
             ) : (
-              <Badge variant="secondary" className="gap-1">
-                <Check className="h-3 w-3" /> Connected
-              </Badge>
+              <StatusChip tone="done">
+                <Check className="h-3 w-3" aria-hidden /> Connected
+              </StatusChip>
             )}
           </div>
           <p className="text-xs text-muted-foreground">Last checked: {lastScan}</p>
         </div>
-        <div className="flex shrink-0 gap-2">
-          <CheckEmailButton check={check} size="sm" />
-        </div>
+        <CheckNowButton check={check} />
       </div>
 
-      {account.status === "error" && account.last_error && (
-        <Alert variant="destructive">
-          <AlertDescription className="text-xs">
-            {account.last_error}{" "}
-            <button className="font-medium underline" onClick={onReconnect}>
-              Reconnect
-            </button>
-          </AlertDescription>
-        </Alert>
+      {account.status === "error" && (
+        <p className="rounded-lg bg-problem-soft px-3 py-2 text-sm text-problem">
+          <LoginHelp account={account} />{" "}
+          <button type="button" className="font-medium underline" onClick={onReconnect}>
+            Reconnect
+          </button>
+        </p>
       )}
 
       <ScanStatus check={check} provider={account.provider} />
 
       <AutoMoveSwitch account={account} />
 
-      <EmailUpdatesLink />
+      <InboxLink />
 
       <div className="flex justify-end border-t pt-3">
         <Button
@@ -371,59 +396,73 @@ function ConnectedView({
           disabled={disconnect.isPending}
           className="text-muted-foreground"
         >
-          Disconnect inbox
+          Disconnect email
         </Button>
       </div>
     </div>
   );
 }
 
-type Check = ReturnType<typeof useScanRun>;
+/** Why the email needs reconnecting, in the provider's own plain words when
+ * the mail server turned the app password down (Gmail says why). */
+export function LoginHelp({ account }: { account: Pick<EmailAccount, "provider" | "last_error"> }) {
+  const { data: providers } = useEmailProviders();
+  const help = providers?.find((p) => p.provider === account.provider)?.login_help;
+  const loginFailed = /login failed/i.test(account.last_error ?? "");
+  return <>{loginFailed && help ? help : account.last_error || "Your email needs reconnecting."}</>;
+}
 
-/** ONE button for the inbox (spec 058): "Check email" reads what's new; the
- * "⋯" menu holds the slower "Look further back". The server runs either by
- * itself, so leaving the page is fine. */
-function CheckEmailButton({ check, size }: { check: Check; size?: "sm" }) {
+type CheckState = ReturnType<typeof useScanRun>;
+
+/** ONE button for the inbox (spec 051, 058): "Check now" reads what's new;
+ * its ⋯ menu holds the slower look back and Email settings. The server runs
+ * either by itself, so leaving the page is fine. */
+export function CheckNowButton({ check, className }: { check: CheckState; className?: string }) {
   const busy = runIsActive(check.run) || check.start.isPending;
   return (
-    <div className="flex shrink-0 items-center gap-1">
+    <div className={cn("flex shrink-0 items-center", className)}>
       <Button
-        size={size}
+        variant="outline"
         onClick={() => check.start.mutate("scan")}
         disabled={busy}
-        className="gap-1.5 pointer-coarse:h-11"
+        className="h-11 gap-1.5 rounded-r-none border-r-0 md:h-9"
       >
         {busy ? (
           <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
         ) : (
           <RefreshCw className="h-4 w-4" aria-hidden />
         )}
-        {busy ? "Checking…" : "Check email"}
+        {busy ? "Checking…" : "Check now"}
       </Button>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button
-            variant="ghost"
+            variant="outline"
             size="icon"
-            disabled={busy}
             aria-label="More ways to check"
-            className="h-9 w-9 pointer-coarse:h-11 pointer-coarse:w-11"
+            className="h-11 w-11 rounded-l-none md:h-9 md:w-9"
           >
             <MoreHorizontal className="h-4 w-4" aria-hidden />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="end" className="max-w-72">
           <DropdownMenuItem
+            disabled={busy}
             className="flex-col items-start gap-0.5 py-2 pointer-coarse:min-h-11"
             onSelect={() => check.start.mutate("look_back")}
           >
             <span className="flex items-center gap-1.5 font-medium">
               <History className="h-4 w-4 shrink-0" aria-hidden />
-              Look further back ({LOOK_BACK_DAYS} days)
+              Look back {LOOK_BACK_DAYS} days
             </span>
             <span className="text-xs text-muted-foreground">
-              Slower. Finds emails an older version missed. Never moves a card.
+              Slower. Finds emails an older version missed. Never moves a job.
             </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="pointer-coarse:min-h-11">
+            <Link to="/me/email">
+              <Settings className="h-4 w-4" aria-hidden /> Email settings
+            </Link>
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -432,82 +471,40 @@ function CheckEmailButton({ check, size }: { check: Check; size?: "sm" }) {
 }
 
 /** What the check is doing now, or how it ended — one plain line. */
-function ScanStatus({ check, provider }: { check: Check; provider: string }) {
+export function ScanStatus({ check, provider }: { check: CheckState; provider: string }) {
+  const { data: providers } = useEmailProviders();
   if (check.start.isError) {
     const e = check.start.error;
     return (
-      <p className="text-xs text-destructive" aria-live="polite">
+      <p className="text-sm text-problem" aria-live="polite">
         {e instanceof ApiError ? e.message : "Couldn't start the check. Try again."}
       </p>
     );
   }
   const line = scanLine(check.run, provider);
   if (!line) return null;
-  const color =
-    line.tone === "error" || line.tone === "wait"
-      ? "text-destructive"
-      : "text-muted-foreground";
+  const help =
+    check.run?.stop_reason === "login_failed"
+      ? providers?.find((p) => p.provider === provider)?.login_help
+      : null;
+  const bad = line.tone === "error" || line.tone === "wait";
   return (
-    <p className={`flex items-center gap-1.5 text-xs ${color}`} aria-live="polite">
+    <p
+      className={cn("flex items-center gap-1.5 text-sm", bad ? "text-problem" : "text-muted-foreground")}
+      aria-live="polite"
+    >
       {(line.tone === "busy" || line.tone === "paused") && (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
       )}
       <span>
-        {line.text}
+        {help ?? line.text}
         {line.tone === "busy" && " · you can leave this page"}
       </span>
     </p>
   );
 }
 
-/** The inbox controls at the top of Email updates: scan the whole inbox, when
- * it last checked, and whether cards move by themselves. Not connected yet:
- * the full connect card. */
-export function InboxBar() {
-  const { data: account, isLoading } = useEmailAccount();
-  const check = useScanRun();
-  if (isLoading) return null;
-  if (!account)
-    return (
-      <div className="mb-8">
-        <EmailConnectCard />
-      </div>
-    );
-  const last = account.last_scan_at
-    ? new Date(account.last_scan_at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })
-    : "never";
-  return (
-    <section className="mb-6 space-y-3 rounded-lg border bg-card p-3 sm:p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="min-w-0">
-          <p className="flex items-center gap-2 text-sm font-medium">
-            <Mail className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-            <span className="truncate">{account.email_address}</span>
-          </p>
-          <p className="text-xs text-muted-foreground">
-            Last checked {last} ·{" "}
-            <Link to="/me/email" className="underline underline-offset-2">
-              Email settings
-            </Link>
-          </p>
-        </div>
-        <CheckEmailButton check={check} />
-      </div>
-      {account.status === "error" && (
-        <p className="text-xs text-destructive">
-          {account.last_error || "Your inbox needs reconnecting."}{" "}
-          <Link to="/me/email" className="font-medium underline">
-            Reconnect
-          </Link>
-        </p>
-      )}
-      <ScanStatus check={check} provider={account.provider} />
-      <AutoMoveSwitch account={account} />
-    </section>
-  );
-}
-
-/** On: an email the app is sure about moves its card by itself. */
+/** On: an email the app is sure about moves its job by itself. */
 function AutoMoveSwitch({ account }: { account: EmailAccount }) {
   const settings = useEmailSettings();
   const on = account.auto_move ?? true;
@@ -515,17 +512,12 @@ function AutoMoveSwitch({ account }: { account: EmailAccount }) {
     <div className="flex items-center justify-between gap-3 border-t pt-3">
       <span className="min-w-0">
         <Label htmlFor="auto-move" className="text-sm font-medium">
-          Move cards automatically
+          Move jobs automatically
         </Label>
         <span className="block text-xs text-muted-foreground">
-          Only when the app is sure which job an email is about. You can undo any
-          move.
+          Only when the app is sure which job an email is about. You can undo any move.
         </span>
-        {settings.isError && (
-          <span className="block text-xs text-destructive">
-            Couldn't save that. Try again.
-          </span>
-        )}
+        {settings.isError && <span className="block text-xs text-problem">Couldn&apos;t save that. Try again.</span>}
       </span>
       <Switch
         id="auto-move"
@@ -537,9 +529,9 @@ function AutoMoveSwitch({ account }: { account: EmailAccount }) {
   );
 }
 
-/** Where detected updates are reviewed now: one link with the one New count
- * (the same as the Inbox badge; spec 058). */
-function EmailUpdatesLink() {
+/** Where updates are answered: one link with the one New count (the same as
+ * the Inbox badge; spec 058). */
+function InboxLink() {
   const { data: attention } = useAttention();
   const fresh = attention?.email_review ?? 0;
   return (
@@ -548,7 +540,7 @@ function EmailUpdatesLink() {
       className="flex items-center justify-between gap-3 rounded-md border p-3 text-sm hover:bg-muted/40"
     >
       <span>
-        <span className="font-medium">Email updates</span>
+        <span className="font-medium">Inbox</span>
         <span className="block text-xs text-muted-foreground">
           {fresh === 0 ? "Nothing new." : `${updatesText(fresh)} new`}
         </span>

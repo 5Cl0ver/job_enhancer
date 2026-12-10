@@ -13,14 +13,23 @@ from pydantic import BaseModel, EmailStr, Field
 
 
 class ProviderInfoOut(BaseModel):
-    """How to connect a given email address — drives the Settings UI."""
+    """How to connect one email provider: a row of the connect picker, with
+    its own numbered steps (``services/email_providers.py`` is the list)."""
 
     provider: str
-    label: str
-    connect_method: str  # app_password | oauth | forward
+    name: str  # shown in the picker ("Gmail")
+    label: str  # the same; kept for older clients
+    connect_method: str  # app_password | oauth | forward | not_yet
     imap_host: str
     imap_port: int
     guide: str
+    order: int
+    steps: list[str]
+    app_password_url: str | None = None
+    link_text: str | None = None
+    note: str | None = None
+    login_help: str | None = None
+    needs_host: bool = False
 
 
 class EmailConnectRequest(BaseModel):
@@ -32,6 +41,9 @@ class EmailConnectRequest(BaseModel):
     # detected provider preset.
     imap_host: str | None = Field(default=None, max_length=255)
     imap_port: int | None = Field(default=None, ge=1, le=65535)
+    # The provider picked in the connect picker ("gmail"), for an address on
+    # its own domain. A known domain (hotmail.com…) still decides.
+    provider: str | None = Field(default=None, max_length=32)
 
 
 class EmailAccountOut(BaseModel):

@@ -240,7 +240,7 @@ export function RunReview({
       <div className="flex flex-col gap-2 rounded-b-lg border-t bg-card px-3 py-2.5 max-md:sticky max-md:bottom-[calc(3.5rem+env(safe-area-inset-bottom))] sm:flex-row sm:items-center sm:justify-between">
         {/* One line even on a phone, so the bar stays short over the list. */}
         <div className="flex min-w-0 items-center gap-2">
-          <span className="shrink-0 text-sm text-muted-foreground">Save into</span>
+          <span className="shrink-0 text-sm text-muted-foreground">Folder</span>
           <FolderSelect
             value={where}
             onChange={setWhere}

@@ -22,11 +22,15 @@ export function ActionMenu({
   label,
   items,
   className,
+  onCloseAutoFocus,
 }: {
   /** What the menu is for, read out by screen readers ("Folder options"). */
   label: string;
   items: ActionMenuItem[];
   className?: string;
+  /** Called as the menu closes; preventDefault() keeps focus where an item
+   * put it (a rename box) instead of going back to ⋯. */
+  onCloseAutoFocus?: (e: Event) => void;
 }) {
   return (
     <DropdownMenu>
@@ -39,7 +43,7 @@ export function ActionMenu({
       >
         <MoreHorizontal className="h-5 w-5" aria-hidden />
       </DropdownMenuTrigger>
-      <DropdownMenuContent align="end">
+      <DropdownMenuContent align="end" onCloseAutoFocus={onCloseAutoFocus}>
         {items.map((item) => (
           <DropdownMenuItem
             key={item.label}

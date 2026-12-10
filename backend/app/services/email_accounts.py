@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.email_account import AUTH_APP_PASSWORD, STATUS_CONNECTED, EmailAccount
 from app.schemas.email_account import EmailConnectRequest
-from app.services.email_providers import FORWARD, detect_provider
+from app.services.email_providers import CANT_CONNECT, provider_for_connect
 from app.services.email_scan_runs import RULES_VERSION
 from app.utils import crypto
 
@@ -35,17 +35,15 @@ async def connect_account(
             detail="Email connections are not enabled on this server.",
         )
 
-    preset = detect_provider(data.email_address)
+    preset = provider_for_connect(str(data.email_address), data.provider)
     host = data.imap_host or preset.imap_host
     port = data.imap_port or preset.imap_port
 
-    if preset.connect_method == FORWARD and not data.imap_host:
+    if preset.connect_method in CANT_CONNECT and not data.imap_host:
+        # The picker explains these; a direct call gets the same honest line.
         raise HTTPException(
             status_code=400,
-            detail=(
-                f"{preset.label} has no direct IMAP access. Use email "
-                "forwarding instead, or enter a custom IMAP host."
-            ),
+            detail=preset.note or f"{preset.label} can't connect yet.",
         )
     if not host:
         raise HTTPException(
@@ -53,7 +51,11 @@ async def connect_account(
             detail="An IMAP host is required for this provider.",
         )
 
-    secret = crypto.encrypt(data.app_password)
+    password = data.app_password
+    if preset.provider == "gmail":
+        # Google shows its app password in four groups of four letters.
+        password = "".join(password.split())
+    secret = crypto.encrypt(password)
 
     account = await get_account(db, user_id)
     if account is None:

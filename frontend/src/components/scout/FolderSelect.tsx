@@ -45,7 +45,7 @@ export function FolderSelect({
   onChange,
   ownLabel,
   ownId,
-  label = "Save into",
+  label = "Folder",
 }: {
   value: Where;
   onChange: (where: Where) => void;

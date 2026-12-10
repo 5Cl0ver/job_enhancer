@@ -244,7 +244,7 @@ describe("the review after a Scout search", () => {
     renderStart();
     await screen.findByRole("region", { name: "Pick what to keep" });
     await user.click(box(/Keep IT Administrator/));
-    await user.click(screen.getByRole("combobox", { name: "Save into" }));
+    await user.click(screen.getByRole("combobox", { name: "Folder" }));
     await user.click(await screen.findByRole("option", { name: "New folder…" }));
     const save = screen.getByRole("button", { name: "Save 1 to My Jobs" });
     expect(save).toBeDisabled();

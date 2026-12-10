@@ -95,6 +95,8 @@ export function SavedJobsBody() {
   // Picking jobs to move into a folder in one go (spec 049 F).
   const { selecting, setSelecting, picked, toggle, pickAll } = useSelection();
   const [moveOpen, setMoveOpen] = useState(false);
+  // One job's own "Move to folder" (spec 051 US4).
+  const [moveOne, setMoveOne] = useState<SavedJob | null>(null);
 
   const [typed, setTyped] = useState<JobFilters>(NO_FILTERS);
   const filters = useMemo(() => ({ ...typed, origin }), [typed, origin]);
@@ -253,7 +255,7 @@ export function SavedJobsBody() {
               <p className="text-xs text-muted-foreground">
                 Showing {filtered.length} of {savedJobs.length}
                 {!selecting && collections && collections.length > 0 && (
-                  <span className="hidden md:inline"> · Drag a job onto a folder, or Select to move many</span>
+                  <span className="hidden md:inline"> · Drag a job onto a folder, or pick many to move</span>
                 )}
               </p>
               <Button
@@ -353,6 +355,7 @@ export function SavedJobsBody() {
                     onOpenEmail={() => setEmailFor(sj.id)}
                     onSave={() => undo.removeWithUndo(sj.id, "Job removed")}
                     folders={selectedCollection ? undefined : collections}
+                    onMoveToFolder={() => setMoveOne(sj)}
                   />
                 </div>
                 ),
@@ -387,6 +390,7 @@ export function SavedJobsBody() {
         jobs={savedJobs.filter((sj) => picked.has(sj.id))}
         onMoved={() => setSelecting(false)}
       />
+      <MoveToDialog open={!!moveOne} onOpenChange={(o) => !o && setMoveOne(null)} jobs={moveOne ? [moveOne] : []} />
 
       {openJob && (
         <JobDetailDialog

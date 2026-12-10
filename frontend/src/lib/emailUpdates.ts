@@ -84,10 +84,10 @@ export function question(ev: DetectedEvent): string {
   }
 }
 
-/** What applying the update does to the card, in plain words. */
+/** What applying the update does to the job, in plain words. */
 export function effect(ev: DetectedEvent): string | null {
   if (!ev.target_stage) return null;
-  return `Moves the card to ${ev.target_stage}.`;
+  return `Moves the job to ${ev.target_stage}.`;
 }
 
 const REASONS: Record<string, string> = {
@@ -246,8 +246,8 @@ export function scanLine(
       lookBack ? `Looked back ${run.window_days ?? 30} days ${when}` : `Done ${when}`,
       count(run.found, "update"),
     ];
-    if (run.moved) parts.push(`moved ${count(run.moved, "card")}`);
-    if (lookBack) parts.push("no card moved");
+    if (run.moved) parts.push(`moved ${count(run.moved, "job")}`);
+    if (lookBack) parts.push("no job moved");
     return { text: parts.join(" · "), tone: "done" };
   }
   if (run.stop_reason === "login_failed")
@@ -394,7 +394,7 @@ export function rowStatus(ev: DetectedEvent): string {
       return "Not sure which job";
     case "waiting":
       if (ev.target_stage && ev.current_stage === ev.target_stage)
-        return `Card already in ${ev.target_stage}`;
+        return `Job already in ${ev.target_stage}`;
       return ev.target_stage ? `Waiting: move to ${ev.target_stage}?` : "Waiting for you";
     case "moved":
       return ev.target_stage ? `Moved to ${ev.target_stage}` : "Moved for you";

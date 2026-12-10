@@ -736,7 +736,7 @@ function MissionForm({
           missionId={mission?.broad ? mission.id : null}
         />
       )}
-      <Field label="Save into">
+      <Field label="Folder">
         <FolderSelect
           value={where}
           onChange={setWhere}

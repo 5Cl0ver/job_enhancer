@@ -239,7 +239,7 @@ describe("Claude Scout start", () => {
     await user.click(await screen.findByRole("button", { name: /New search/ }));
     const form = await screen.findByRole("dialog");
     // Pre-filled: its own collection, named after the resume type, and it asks.
-    const into = within(form).getByRole("combobox", { name: "Save into" });
+    const into = within(form).getByRole("combobox", { name: "Folder" });
     expect(into).toHaveTextContent("A folder named “IT Admin”");
     const ask = within(form).getByRole("switch", {
       name: "Save good fits without asking",
@@ -346,7 +346,7 @@ describe("Claude Scout start", () => {
       within(form).getByText(/Claude reads your resume and picks/),
     ).toBeInTheDocument();
     expect(
-      within(form).getByRole("combobox", { name: "Save into" }),
+      within(form).getByRole("combobox", { name: "Folder" }),
     ).toHaveTextContent("A folder named “Claude's picks”");
     // Step in: one title never searched, one word to skip (Enter adds it).
     await user.type(

@@ -309,7 +309,7 @@ describe("Folders", () => {
     const list = await screen.findByRole("list", { name: "Your folders" });
     await waitFor(() => expect(within(list).getByRole("link", { name: /Dream jobs/ })).toHaveTextContent("1 job"));
     expect(within(list).getByRole("link", { name: /Saved/ })).toHaveTextContent("1 job");
-    expect(screen.getByRole("link", { name: "Select jobs" })).toHaveAttribute("href", "/jobs?select=1");
+    expect(screen.getByRole("link", { name: "Pick jobs to move" })).toHaveAttribute("href", "/jobs?select=1");
 
     await user.click(screen.getByRole("button", { name: "New folder" }));
     const box = await screen.findByRole("dialog");
@@ -329,24 +329,25 @@ describe("Folders", () => {
     expect(within(box).getByRole("button", { name: "Create" })).toBeDisabled();
   });
 
-  it("renames a folder", async () => {
+  it("renames a folder in place, from its ⋯ menu (always there)", async () => {
     const user = userEvent.setup();
     wrap(<FoldersPage />, "/jobs/folders");
-    await user.click(await screen.findByRole("button", { name: "Rename Dream jobs" }));
-    const box = await screen.findByRole("dialog");
-    const name = within(box).getByLabelText("Name");
+    await user.click(await screen.findByRole("button", { name: "Dream jobs options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const name = await screen.findByLabelText("New name for Dream jobs");
     expect(name).toHaveValue("Dream jobs");
     await user.clear(name);
-    await user.type(name, "Top picks");
-    await user.click(within(box).getByRole("button", { name: "Rename" }));
+    await user.type(name, "Top picks{Enter}");
     await waitFor(() => expect(patch).toHaveBeenCalledWith("/v1/collections/c2", { name: "Top picks" }));
   });
 
   it("deletes a folder only once Undo has gone", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     wrap(<FoldersPage />, "/jobs/folders");
-    fireEvent.click(await screen.findByRole("button", { name: "Delete Dream jobs" }));
-    await waitFor(() => expect(screen.queryByRole("button", { name: "Delete Dream jobs" })).toBeNull());
+    await user.click(await screen.findByRole("button", { name: "Dream jobs options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete folder (jobs stay)" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Dream jobs options" })).toBeNull());
     expect(toastFn).toHaveBeenCalledWith("Deleted Dream jobs. Its jobs stay in My Jobs.", expect.anything());
     expect(del).not.toHaveBeenCalled();
     await act(async () => {
@@ -357,12 +358,14 @@ describe("Folders", () => {
 
   it("Undo keeps the folder: it's never deleted", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     wrap(<FoldersPage />, "/jobs/folders");
-    fireEvent.click(await screen.findByRole("button", { name: "Delete Dream jobs" }));
+    await user.click(await screen.findByRole("button", { name: "Dream jobs options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Delete folder (jobs stay)" }));
     const [, opts] = toastFn.mock.calls[0] as [string, { action: { label: string; onClick: () => void } }];
     expect(opts.action.label).toBe("Undo");
     act(() => opts.action.onClick());
-    expect(await screen.findByRole("button", { name: "Delete Dream jobs" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Dream jobs options" })).toBeInTheDocument();
     await act(async () => {
       vi.advanceTimersByTime(UNDO_MS + 50);
     });
@@ -370,14 +373,16 @@ describe("Folders", () => {
   });
 
   it("the default folder can't be deleted", async () => {
+    const user = userEvent.setup();
     wrap(<FoldersPage />, "/jobs/folders");
-    await screen.findByRole("button", { name: "Rename Saved" });
-    expect(screen.queryByRole("button", { name: "Delete Saved" })).toBeNull();
+    await user.click(await screen.findByRole("button", { name: "Saved options" }));
+    expect(await screen.findByRole("menuitem", { name: "Rename" })).toBeInTheDocument();
+    expect(screen.queryByRole("menuitem", { name: /Delete/ })).toBeNull();
   });
 });
 
-describe("Select → Move to… (bulk move)", () => {
-  it("on a phone: pick jobs, Move to…, a folder — one call, with Undo back where each was", async () => {
+describe("Select → Move to folder (bulk move)", () => {
+  it("on a phone: pick jobs, Move to folder, a folder — one call, with Undo back where each was", async () => {
     post.mockResolvedValue({ moved: 2 });
     const user = userEvent.setup();
     wrap(<PhoneJobList />, "/jobs?select=1");
@@ -385,8 +390,8 @@ describe("Select → Move to… (bulk move)", () => {
     await user.click(screen.getByRole("checkbox", { name: /IT Technician/ }));
     const bar = screen.getByRole("region", { name: "Picked jobs" });
     expect(bar).toHaveTextContent("2 jobs picked");
-    await user.click(within(bar).getByRole("button", { name: "Move to…" }));
-    const sheet = await screen.findByRole("dialog", { name: "Move to…" });
+    await user.click(within(bar).getByRole("button", { name: "Move to folder" }));
+    const sheet = await screen.findByRole("dialog", { name: "Move to folder" });
     await user.click(within(sheet).getByRole("button", { name: "Dream jobs" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/saved-jobs/move", { saved_job_ids: ["1", "2"], collection_id: "c2" }),
@@ -410,7 +415,7 @@ describe("Select → Move to… (bulk move)", () => {
     await screen.findByRole("checkbox", { name: /Field Technician/ });
     await user.click(screen.getByRole("button", { name: "Pick all 3" }));
     expect(screen.getByRole("region", { name: "Picked jobs" })).toHaveTextContent("3 jobs picked");
-    await user.click(screen.getByRole("button", { name: "Move to…" }));
+    await user.click(screen.getByRole("button", { name: "Move to folder" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Dream jobs" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/saved-jobs/move", { saved_job_ids: ["1", "2"], collection_id: "c2" }),
@@ -423,14 +428,14 @@ describe("Select → Move to… (bulk move)", () => {
     expect(row).toHaveTextContent("Dream jobs");
   });
 
-  it("on a computer: Select, pick a card, Move to… a folder", async () => {
+  it("on a computer: Select, pick a job, Move to folder", async () => {
     post.mockResolvedValue({ moved: 1 });
     const user = userEvent.setup();
     wrap(<SavedJobsBody />, "/jobs");
     await screen.findAllByText("IT Technician");
     await user.click(screen.getByRole("button", { name: "Select" }));
     await user.click(await screen.findByRole("checkbox", { name: /IT Technician/ }));
-    await user.click(screen.getByRole("button", { name: "Move to…" }));
+    await user.click(screen.getByRole("button", { name: "Move to folder" }));
     await user.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Dream jobs" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/saved-jobs/move", { saved_job_ids: ["2"], collection_id: "c2" }),

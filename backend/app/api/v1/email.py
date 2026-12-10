@@ -68,7 +68,7 @@ from app.services import (
 )
 from app.services.email_classify import UNSURE
 from app.services.email_job_names import clean_role, is_sender_person
-from app.services.email_providers import detect_provider
+from app.services.email_providers import detect_provider, picker
 from app.services.email_scan import (
     IMPORTANT_EVENTS,
     email_id_of,
@@ -175,6 +175,17 @@ def category_of(e: DetectedEvent) -> str:
     if e.status == STATUS_CONTACT:
         return "contact"
     return "hidden"
+
+
+@router.get("/providers", response_model=list[ProviderInfoOut])
+async def list_providers(
+    response: Response,
+    user: User = Depends(get_current_user),
+) -> list[ProviderInfoOut]:
+    """The connect picker: every provider in order, each with its own steps.
+    Public facts only (nothing about the user), so it can be cached."""
+    response.headers["Cache-Control"] = "private, max-age=3600"
+    return [ProviderInfoOut(**p.as_dict()) for p in picker()]
 
 
 @router.get("/provider", response_model=ProviderInfoOut)

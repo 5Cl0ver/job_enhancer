@@ -9,7 +9,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { BookmarkX, Check, Mail, Search, SlidersHorizontal, X } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
-import { FolderTag, MoveToDialog, SelectBar } from "@/components/jobs/Folders";
+import { FolderChip, FolderTag, MoveToDialog, SelectBar } from "@/components/jobs/Folders";
 import { useSelection } from "@/hooks/useFolders";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
@@ -89,6 +89,53 @@ type Kept = { typed: JobFilters; scrollY: number };
 const keptIn = (state: unknown): Kept | null =>
   (state as { jobsBack?: Kept } | null)?.jobsBack ?? null;
 
+/** How long a press on a row starts picking (spec 051 US4). */
+const LONG_PRESS_MS = 500;
+
+/**
+ * Press and hold a row to start picking jobs. A finger that moves (a scroll)
+ * cancels it; once it fires, the tap that ends the press doesn't open the job.
+ */
+function useLongPress(onLong: () => void) {
+  const timer = useRef<number | null>(null);
+  const fired = useRef(false);
+  const at = useRef({ x: 0, y: 0 });
+  const stop = () => {
+    if (timer.current !== null) window.clearTimeout(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+  return {
+    onPointerDown: (e: React.PointerEvent) => {
+      fired.current = false;
+      at.current = { x: e.clientX, y: e.clientY };
+      stop();
+      timer.current = window.setTimeout(() => {
+        timer.current = null;
+        fired.current = true;
+        navigator.vibrate?.(10);
+        onLong();
+      }, LONG_PRESS_MS);
+    },
+    onPointerMove: (e: React.PointerEvent) => {
+      if (Math.hypot(e.clientX - at.current.x, e.clientY - at.current.y) > 10) stop();
+    },
+    onPointerUp: stop,
+    onPointerCancel: stop,
+    onPointerLeave: stop,
+    onContextMenu: (e: React.MouseEvent) => {
+      // The phone's own long-press menu (copy link…) would cover the pick.
+      if (fired.current || timer.current !== null) e.preventDefault();
+    },
+    onClick: (e: React.MouseEvent) => {
+      if (fired.current) {
+        e.preventDefault();
+        fired.current = false;
+      }
+    },
+  };
+}
+
 function JobRow({
   savedJob,
   stageName,
@@ -96,6 +143,7 @@ function JobRow({
   onOpen,
   folders,
   picking,
+  onLongPress,
 }: {
   savedJob: SavedJob;
   stageName: string | null;
@@ -106,7 +154,10 @@ function JobRow({
   folders?: Collection[];
   /** Picking jobs to move (spec 049 F): a tap picks the row instead. */
   picking?: { picked: boolean; onToggle: () => void };
+  /** Press and hold: start picking with this job (spec 051 US4). */
+  onLongPress: () => void;
 }) {
+  const press = useLongPress(onLongPress);
   const j = savedJob.job_listing;
   const where = [j.company, ...whereParts(j)].filter(Boolean).join(" · ");
   const when = savedWhen(savedJob);
@@ -134,7 +185,8 @@ function JobRow({
       </div>
     </>
   );
-  const rowClass = "-mx-4 flex min-h-16 items-center gap-3 px-4 py-2.5 active:bg-accent";
+  const rowClass =
+    "-mx-4 flex min-h-16 select-none items-center gap-3 px-4 py-2.5 [-webkit-touch-callout:none] active:bg-accent";
   return (
     <li>
       {picking ? (
@@ -150,7 +202,15 @@ function JobRow({
           <RowEnd savedJob={savedJob} stageName={stageName} hasEmail={hasEmail} when={when} />
         </button>
       ) : (
-        <Link to={`/jobs/${j.id}`} onClick={onOpen} className={rowClass}>
+        <Link
+          to={`/jobs/${j.id}`}
+          {...press}
+          onClick={(e) => {
+            press.onClick(e);
+            if (!e.defaultPrevented) onOpen();
+          }}
+          className={rowClass}
+        >
           {body}
           <RowEnd savedJob={savedJob} stageName={stageName} hasEmail={hasEmail} when={when} />
         </Link>
@@ -208,6 +268,7 @@ export function PhoneJobList() {
   // A link to a collection that's gone shows everything, not an empty page.
   const folder =
     asked && (!collectionsQuery.data || collections.some((c) => c.id === asked)) ? asked : null;
+  const inFolder = folder ? collections.find((c) => c.id === folder) : undefined;
   const jobsQuery = useSavedJobs({ collectionId: folder ?? undefined });
   const { data: stages = [] } = usePipelineStages();
   const { data: emails } = useJobEmailLatest();
@@ -277,9 +338,17 @@ export function PhoneJobList() {
 
   return (
     <div className={cn(selecting && "pb-16")}>
-      {/* My Jobs under Today: pick jobs to move, and the folders. */}
-      <div className="mb-1 flex items-center gap-1">
-        <h2 className="flex-1 text-base font-semibold">My Jobs</h2>
+      {/* The folder you're in (spec 051 US4), pick jobs to move, and the
+          folders. */}
+      <div className="mb-1 flex min-w-0 items-center gap-1">
+        {inFolder ? (
+          <div className="min-w-0 flex-1">
+            <h2 className="sr-only">My Jobs in {inFolder.name}</h2>
+            <FolderChip name={inFolder.name} onClear={() => setFolder(null)} />
+          </div>
+        ) : (
+          <h2 className="flex-1 text-base font-semibold">All jobs</h2>
+        )}
         <Button
           variant="ghost"
           className="h-11 px-3 font-semibold text-primary"
@@ -398,6 +467,10 @@ export function PhoneJobList() {
                 onOpen={keepPlace}
                 folders={folder ? undefined : collections}
                 picking={selecting ? { picked: picked.has(sj.id), onToggle: () => toggle(sj.id) } : undefined}
+                onLongPress={() => {
+                  setSelecting(true);
+                  toggle(sj.id);
+                }}
                 // The stage is in the chip above when one is chosen.
                 stageName={
                   active === ALL ? (stageNames.get(sj.pipeline_stage_id ?? "") ?? null) : null

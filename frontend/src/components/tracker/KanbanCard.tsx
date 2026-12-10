@@ -1,6 +1,7 @@
 import { useRef, useState } from "react";
 import { useDraggable } from "@dnd-kit/core";
-import { Check, Mail, MailCheck, MoreHorizontal, Search } from "lucide-react";
+import { Check, Folder, Mail, MailCheck, MoreHorizontal, Search } from "lucide-react";
+import { MoveToDialog } from "@/components/jobs/Folders";
 import { formatDistanceToNow, differenceInDays } from "date-fns";
 import {
   DropdownMenu,
@@ -212,6 +213,7 @@ export function KanbanCard({
     setOpen(true);
   };
   const [emailOpen, setEmailOpen] = useState(false);
+  const [moving, setMoving] = useState(false);
   const toggleFlag = useToggleResearchFlag();
   // Distinguish a click from a drag: only open the detail if the pointer barely
   // moved (a drag moves ≥5px and is handled by dnd-kit instead).
@@ -271,6 +273,10 @@ export function KanbanCard({
         >
           <Search className="h-3.5 w-3.5" aria-hidden />
           {flagged_for_research ? "Remove from Reach out" : "Add to Reach out"}
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => window.setTimeout(() => setMoving(true), 0)}>
+          <Folder className="h-3.5 w-3.5" aria-hidden />
+          Move to folder
         </DropdownMenuItem>
         {/* After the menu has closed, so the two don't fight over focus. */}
         <DropdownMenuItem onSelect={() => window.setTimeout(openDetails, 0)}>
@@ -335,6 +341,7 @@ export function KanbanCard({
       )}
 
       {everOpened && <JobDetailDialog savedJob={savedJob} open={open} onOpenChange={setOpen} />}
+      {moving && <MoveToDialog open onOpenChange={setMoving} jobs={[savedJob]} />}
     </>
   );
 }

@@ -1,25 +1,23 @@
 /**
- * Folders (spec 049 F, US6): every folder with how many jobs are in it. New
- * folder, Rename, Delete (with Undo), and "Select jobs" to pick jobs in My
+ * Folders (spec 049 F, 051 US4): every folder with how many jobs are in it.
+ * New folder, a ⋯ menu on each (always there: Rename in place, Delete with
+ * Undo; the jobs stay in My Jobs), and "Pick jobs to move" to pick jobs in My
  * Jobs and move them in one go. The same on a phone and a computer.
  */
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
-import { ArrowLeft, Folder, Pencil, Trash2 } from "lucide-react";
+import { ArrowLeft, Folder } from "lucide-react";
 import { EmptyState } from "@/components/common/EmptyState";
-import { PageHeader } from "@/components/common/PageHeader";
-import { NewFolderButton, RenameFolderDialog } from "@/components/jobs/Folders";
+import { Page } from "@/components/kit";
+import { FolderMenu, InlineFolderName, NewFolderButton } from "@/components/jobs/Folders";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { useDeleteFolder } from "@/hooks/useFolders";
 import { useCollections, useSavedJobs } from "@/hooks/useSavedJobs";
-import type { Collection } from "@/types/api";
 
 export default function FoldersPage() {
   const { data: folders = [], isLoading } = useCollections();
   const { data: jobs = [] } = useSavedJobs();
-  const deleteFolder = useDeleteFolder();
-  const [renaming, setRenaming] = useState<Collection | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
   const counts = useMemo(() => {
     const m = new Map<string, number>();
     for (const j of jobs) if (j.collection_id) m.set(j.collection_id, (m.get(j.collection_id) ?? 0) + 1);
@@ -27,24 +25,31 @@ export default function FoldersPage() {
   }, [jobs]);
 
   return (
-    <div className="container mx-auto flex max-w-2xl flex-col gap-4 md:px-4 md:py-6">
-      <Link
-        to="/jobs"
-        className="inline-flex min-h-11 items-center gap-1 self-start text-sm text-muted-foreground hover:text-foreground max-md:hidden"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden /> My Jobs
-      </Link>
-      <PageHeader title="Folders" purpose="Group your jobs. Pick many and move them in one go." />
+    <Page
+      title="Folders"
+      subtitle="Group your jobs. Pick many and move them in one go."
+      width="read"
+      eyebrow={
+        <Link
+          to="/jobs"
+          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground max-md:hidden"
+        >
+          <ArrowLeft className="h-4 w-4" aria-hidden /> My Jobs
+        </Link>
+      }
+      // The phone's top bar already says Folders.
+      className="max-md:[&>header_h1]:hidden"
+    >
       <div className="flex gap-2">
         <NewFolderButton className="flex-1 md:flex-none" />
         <Button asChild variant="outline" className="h-11 flex-1 md:h-9 md:flex-none">
-          <Link to="/jobs?select=1">Select jobs</Link>
+          <Link to="/jobs?select=1">Pick jobs to move</Link>
         </Button>
       </div>
       {isLoading ? (
         <div className="space-y-2">
           {Array.from({ length: 3 }, (_, i) => (
-            <Skeleton key={i} className="h-16 rounded-xl" />
+            <Skeleton key={i} className="h-16 rounded-card" />
           ))}
         </div>
       ) : folders.length === 0 ? (
@@ -52,41 +57,31 @@ export default function FoldersPage() {
           Make one with New folder, then pick jobs to put in it.
         </EmptyState>
       ) : (
-        <ul className="space-y-2" aria-label="Your folders">
+        <ul
+          className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider"
+          aria-label="Your folders"
+        >
           {folders.map((f) => {
             const n = counts.get(f.id) ?? 0;
             return (
-              <li key={f.id} className="flex min-h-16 items-center gap-2 rounded-xl border bg-card pl-4 pr-1">
-                <Link to={`/jobs?folder=${f.id}`} className="flex min-h-14 min-w-0 flex-1 flex-col justify-center">
-                  <span className="truncate font-semibold">{f.name}</span>
-                  <span className="text-sm text-muted-foreground">
-                    {n} {n === 1 ? "job" : "jobs"}
-                  </span>
-                </Link>
-                <Button
-                  variant="ghost"
-                  className="h-11 w-11 p-0"
-                  aria-label={`Rename ${f.name}`}
-                  onClick={() => setRenaming(f)}
-                >
-                  <Pencil className="h-4 w-4" aria-hidden />
-                </Button>
-                {!f.is_default && (
-                  <Button
-                    variant="ghost"
-                    className="h-11 w-11 p-0 text-muted-foreground hover:text-destructive"
-                    aria-label={`Delete ${f.name}`}
-                    onClick={() => deleteFolder(f)}
-                  >
-                    <Trash2 className="h-4 w-4" aria-hidden />
-                  </Button>
+              <li key={f.id} className="flex min-h-16 items-center gap-3 pl-4 pr-2 md:pl-6">
+                <Folder className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                {renaming === f.id ? (
+                  <InlineFolderName folder={f} onDone={() => setRenaming(null)} className="py-2" />
+                ) : (
+                  <Link to={`/jobs?folder=${f.id}`} className="flex min-h-14 min-w-0 flex-1 flex-col justify-center">
+                    <span className="truncate font-semibold">{f.name}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {n} {n === 1 ? "job" : "jobs"}
+                    </span>
+                  </Link>
                 )}
+                <FolderMenu folder={f} onRename={() => setRenaming(f.id)} />
               </li>
             );
           })}
         </ul>
       )}
-      <RenameFolderDialog folder={renaming} onOpenChange={(o) => !o && setRenaming(null)} />
-    </div>
+    </Page>
   );
 }

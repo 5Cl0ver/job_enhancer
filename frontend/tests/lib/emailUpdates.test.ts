@@ -221,11 +221,11 @@ describe("scanLine", () => {
     const done = run({ state: "done", finished_at: "2026-12-07T09:14:00Z", found: 6 });
     expect(scanLine(done, "yahoo", at)?.text).toBe("Done 9:14 · 6 updates");
     expect(scanLine({ ...done, found: 1, moved: 2 }, "yahoo", at)?.text).toBe(
-      "Done 9:14 · 1 update · moved 2 cards",
+      "Done 9:14 · 1 update · moved 2 jobs",
     );
     expect(
       scanLine({ ...done, kind: "look_back", window_days: 30 }, "yahoo", at)?.text,
-    ).toBe("Looked back 30 days 9:14 · 6 updates · no card moved");
+    ).toBe("Looked back 30 days 9:14 · 6 updates · no job moved");
   });
 
   it("names the wait the mail server asked for", () => {
@@ -319,7 +319,7 @@ describe("Email updates as New / Done (spec 058 E2)", () => {
     expect(rowTitle(base)).toBe("Rejection · Platform Engineer at Vellacor");
     expect(rowTitle({ ...base, company: null, title: null })).toBe("Rejection · Your application");
     expect(rowStatus(base)).toBe("Waiting: move to Rejected?");
-    expect(rowStatus({ ...base, current_stage: "Rejected" })).toBe("Card already in Rejected");
+    expect(rowStatus({ ...base, current_stage: "Rejected" })).toBe("Job already in Rejected");
     expect(rowStatus({ ...base, status: "auto_applied" })).toBe("Moved to Rejected");
     expect(rowState({ status: "contact" })).toBe("other");
     const { main, other } = splitOther([

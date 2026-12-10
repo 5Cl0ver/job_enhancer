@@ -1,11 +1,14 @@
 import { useSearchParams } from "react-router-dom";
 import { LayoutList, Columns3 } from "lucide-react";
 import { AddJobDialog } from "@/components/jobs/AddJobDialog";
+import { FolderChip } from "@/components/jobs/Folders";
 import { PhoneJobList } from "@/components/jobs/PhoneJobList";
 import { SavedJobsBody } from "@/components/jobs/SavedJobsBody";
 import { TopBarActions } from "@/components/layout/PhoneNav";
 import { KanbanBoard } from "@/components/tracker/KanbanBoard";
 import { useIsPhone } from "@/hooks/useIsPhone";
+import { useJobsParams } from "@/hooks/useJobsParams";
+import { useCollections } from "@/hooks/useSavedJobs";
 import { cn } from "@/lib/utils";
 
 type View = "list" | "board";
@@ -63,6 +66,10 @@ export default function MyJobsPage() {
   // `/jobs?folder=…` from the board's job pop-up really leaves the board.
   const view: View = params.get("view") === "board" ? "board" : "list";
   const phone = useIsPhone();
+  // The folder you're in, said next to the title (spec 051 US4).
+  const { folder, setFolder } = useJobsParams();
+  const { data: folders } = useCollections();
+  const inFolder = view === "list" ? folders?.find((f) => f.id === folder) : undefined;
 
   const choose = (v: View) => {
     // Keep the rest of the address (?folder=, ?origin=): only the view changes.
@@ -102,8 +109,11 @@ export default function MyJobsPage() {
             view === "board" ? "mb-3" : "mb-6",
           )}
         >
-          <div className="space-y-1">
-            <h1>My Jobs</h1>
+          <div className="min-w-0 space-y-1">
+            <div className="flex min-w-0 flex-wrap items-center gap-3">
+              <h1>My Jobs</h1>
+              {inFolder && <FolderChip name={inFolder.name} onClear={() => setFolder(null)} />}
+            </div>
             {view === "list" && (
               <p className="text-base text-muted-foreground md:text-lg">Every job you saved, by stage and folder.</p>
             )}

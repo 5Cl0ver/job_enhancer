@@ -1,8 +1,8 @@
 /**
- * One email update on the Email updates page (spec 058 E2): its kind, the job
+ * One email update in Inbox › All updates (spec 058 E2): its kind, the job
  * and the email's date on one line, what it's waiting for under it, and at
  * most three buttons. Tap the line to open it: what the email says, where the
- * card is, why the app decided, the email itself, and the job. Every earlier
+ * job is, why the app decided, the email itself, and the job. Every earlier
  * action is still here (pick the job, add it as a new job, apply the update,
  * got it, undo, wrong job, put it there, view the email); handling an update
  * moves it to Done, with Undo in the note that follows.
@@ -51,12 +51,12 @@ import { EmailViewer } from "@/components/email/EmailViewer";
 import { cn } from "@/lib/utils";
 
 const LOOK: Record<string, { icon: LucideIcon; tone: string }> = {
-  interview: { icon: CalendarCheck, tone: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" },
-  assessment: { icon: ClipboardList, tone: "bg-amber-500/10 text-amber-600 dark:text-amber-400" },
-  offer: { icon: Gift, tone: "bg-teal-500/10 text-teal-600 dark:text-teal-400" },
-  rejected: { icon: XCircle, tone: "bg-rose-500/10 text-rose-600 dark:text-rose-400" },
-  applied: { icon: MailCheck, tone: "bg-blue-500/10 text-blue-600 dark:text-blue-400" },
-  recruiter: { icon: MessageSquare, tone: "bg-violet-500/10 text-violet-600 dark:text-violet-400" },
+  interview: { icon: CalendarCheck, tone: "bg-done-soft text-done" },
+  assessment: { icon: ClipboardList, tone: "bg-needs-soft text-needs" },
+  offer: { icon: Gift, tone: "bg-done-soft text-done" },
+  rejected: { icon: XCircle, tone: "bg-problem-soft text-problem" },
+  applied: { icon: MailCheck, tone: "bg-info-soft text-info" },
+  recruiter: { icon: MessageSquare, tone: "bg-boost-soft text-boost" },
 };
 const FALLBACK = { icon: Briefcase, tone: "bg-muted text-muted-foreground" };
 
@@ -305,7 +305,7 @@ export function UpdateRow({
   }
 
   return (
-    <li className={cn("rounded-lg border bg-card", state === "question" && !done && "border-amber-500/40")}>
+    <li className={cn("rounded-lg border bg-card", state === "question" && !done && "border-needs/40")}>
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -345,7 +345,7 @@ export function UpdateRow({
             {ev.target_stage && ev.saved_job_id && (
               <span className="text-muted-foreground">
                 {" "}
-                Card: {ev.current_stage ?? "not on the board yet"} → {ev.target_stage}.
+                Job: {ev.current_stage ?? "no stage yet"} → {ev.target_stage}.
               </span>
             )}
           </p>
@@ -355,7 +355,7 @@ export function UpdateRow({
           )}
           {reason(ev) && <p className="text-xs text-muted-foreground">{reason(ev)}</p>}
           {ev.stage_missing && (
-            <p className="text-xs text-amber-600 dark:text-amber-400">
+            <p className="text-xs text-needs">
               Your “{ev.target_stage}” stage no longer exists, so this can&apos;t be applied.
             </p>
           )}
@@ -459,7 +459,7 @@ export function UpdateRow({
         open={picking && state === "unsure"}
         onOpenChange={setPicking}
         title="Which job is this about?"
-        description="Pick the job this email is about. Its card moves forward to match the email, and later emails from this sender go there by themselves."
+        description="Pick the job this email is about. The job moves forward to match the email, and later emails from this sender go there by themselves."
         onPick={(o) => linkTo(o.saved_job_id)}
         busy={busy}
         error={link.isError ? errorText(link.error) : null}
@@ -487,7 +487,7 @@ export function UpdateRow({
 }
 
 /** "It's about my job": put a looked-at email on the saved job you pick. */
-function KeepPicker({ busy, onPick }: { busy: boolean; onPick: (savedJobId: string) => void }) {
+export function KeepPicker({ busy, onPick }: { busy: boolean; onPick: (savedJobId: string) => void }) {
   const { data: saved = [] } = useSavedJobs();
   const [jobId, setJobId] = useState("");
   return (

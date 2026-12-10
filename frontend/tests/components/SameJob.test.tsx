@@ -195,20 +195,20 @@ describe("an update about a job the app couldn't place", () => {
   it("has one main choice: pick the job", async () => {
     const user = userEvent.setup();
     emailPage([UNSAVED]);
-    expect(await screen.findByText(/Not sure which job/)).toBeInTheDocument();
-    await user.click(await screen.findByRole("button", { name: /Pick job/ }));
+    expect(await screen.findByText(/isn't one of your saved jobs yet\. Which job is it\?/)).toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "Pick the job" }));
     const dialog = await screen.findByRole("dialog");
     expect(get).toHaveBeenCalledWith("/v1/email/events/ev1/link-options");
     await user.click(
       await within(dialog).findByRole("button", { name: /Workflow Platform Engineer/ }),
     );
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/link", { saved_job_id: "real" });
-    const note = (await screen.findByText("Put on Workflow Platform Engineer.")).closest("li")!;
+    const note = (await screen.findByText("Put on Workflow Platform Engineer")).closest("li")!;
 
     // Undo lists the update again, to link elsewhere or add as a new job.
     await user.click(within(note).getByRole("button", { name: "Undo" }));
     expect(post).toHaveBeenLastCalledWith("/v1/email/events/ev1/unlink", {});
-    expect(await screen.findByRole("button", { name: /Pick job/ })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Pick the job" })).toBeInTheDocument();
   });
 
   it("can be added as a new job instead", async () => {
@@ -224,7 +224,7 @@ describe("an update about a job the app couldn't place", () => {
   it("asks for the names when the email didn't say them", async () => {
     const user = userEvent.setup();
     emailPage([UNSAVED]);
-    await user.click(await screen.findByRole("button", { name: /Pick job/ }));
+    await user.click(await screen.findByRole("button", { name: "Pick the job" }));
     const dialog = await screen.findByRole("dialog");
     await user.click(
       within(dialog).getByRole("button", { name: /not saved: add it as a new job/ }),
@@ -246,13 +246,13 @@ describe("an update the app placed by its company", () => {
     current_stage: "Applied",
   };
 
-  it("waiting: Move to Interview, or Wrong job", async () => {
+  it("waiting: Move to Interview, or Not this job", async () => {
     const user = userEvent.setup();
     emailPage([{ ...PLACED, status: "pending", category: "important" } as DetectedEvent]);
     expect(
       await screen.findByRole("button", { name: "Move to Interview" }),
     ).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Wrong job" }));
+    await user.click(screen.getByRole("button", { name: "Not this job" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
     expect(await screen.findByText(/Sent back/)).toBeInTheDocument();
   });
@@ -267,7 +267,8 @@ describe("an update the app placed by its company", () => {
         current_stage: "Interview",
       } as DetectedEvent,
     ]);
-    await user.click(await screen.findByRole("button", { name: /Department of Harbor/ }));
+    // Under Done for you (folded).
+    await user.click(await screen.findByRole("button", { name: /Done for you \(1\)/ }));
     await user.click(screen.getByRole("button", { name: "Wrong job" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
     expect(await screen.findByText(/Pick the right job/)).toBeInTheDocument();

@@ -1,6 +1,6 @@
 /**
- * "Check email" (spec 058): one button starts a check the server runs by
- * itself; the page only asks how it's going, and "Look further back" lives in
+ * "Check now" (spec 058, 051): one button starts a check the server runs by
+ * itself; the page only asks how it's going, and "Look back 30 days" lives in
  * the "⋯" menu. Invented account only.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -31,7 +31,19 @@ vi.mock("@/lib/api", () => ({
   API_BASE: "http://localhost:8000",
 }));
 
-import { InboxBar } from "@/components/settings/EmailConnectCard";
+import { CheckNowButton, ScanStatus } from "@/components/settings/EmailConnectCard";
+import { useScanRun } from "@/hooks/useEmailAccount";
+
+/** The Inbox header's check controls: Check now (⋯) and its status line. */
+function InboxBar() {
+  const check = useScanRun();
+  return (
+    <>
+      <CheckNowButton check={check} />
+      <ScanStatus check={check} provider="yahoo" />
+    </>
+  );
+}
 
 const ACCOUNT = {
   id: "a1",
@@ -93,7 +105,7 @@ describe("Check email", () => {
   it("starts a check on the server and shows its progress", async () => {
     post.mockResolvedValue(RUN);
     renderBar();
-    fireEvent.click(await screen.findByRole("button", { name: /check email/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /check now/i }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/scan", { kind: "scan" }));
     expect(await screen.findByText(/Checking… 340 read · 4 found/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /checking/i })).toBeDisabled();
@@ -113,9 +125,9 @@ describe("Check email", () => {
     renderBar();
     await userEvent.click(await screen.findByRole("button", { name: /more ways to check/i }));
     expect(
-      await screen.findByText(/Slower. Finds emails an older version missed. Never moves a card./),
+      await screen.findByText(/Slower. Finds emails an older version missed. Never moves a job./),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByText(/Look further back \(30 days\)/));
+    await userEvent.click(screen.getByText(/Look back 30 days/));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/email/scan", { kind: "look_back", days: 30 }),
     );

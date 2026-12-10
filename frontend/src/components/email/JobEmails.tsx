@@ -1,7 +1,7 @@
 /**
  * "Emails about this job": every detected email tied to a saved job, newest
  * first. This is the answer to "why is this job in Phone Screen?": each line
- * says what the email was and what it did to the card, opens the email here
+ * says what the email was and what it did to the job, opens the email here
  * for a quick read, or opens it in the user's own mail to use its links.
  */
 import { useEffect, useRef, useState } from "react";
@@ -20,7 +20,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmailViewer } from "@/components/email/EmailViewer";
 
-/** What the email did to the job's card. */
+/** What the email did to the job. */
 function effect(ev: DetectedEvent): string | null {
   const moved = ev.status === "applied" || ev.status === "auto_applied";
   if (moved && ev.target_stage) {
@@ -127,13 +127,12 @@ export function JobEmails({
           className,
         )}
       >
-        No email is linked to this job, so its stage was set by hand. Expecting
-        one?{" "}
+        No emails yet. When one comes about this job, it shows here.{" "}
         <Link
           to="/email-updates"
           className="font-medium text-primary underline underline-offset-2"
         >
-          Scan your inbox
+          Open Inbox
         </Link>
       </p>
     );
