@@ -27,7 +27,10 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 |------|---------|
 | `find/FindBots.tsx` | Find → Bots: your bots, "Claude searches for me" as a bot card, saved searches as bot cards (Make it a bot), Make your first bot |
 | `find/SavedSearchResults.tsx` | Saved searches' new jobs inside Find's one Results list (Save, Mark these seen) |
-| `today/TodayCard.tsx` | The one Today on My Jobs and Find: Getting started, waiting OKs, new finds (Keep), needs you, follow-ups |
+| `today/TodayCard.tsx` | Today on Find: Getting started, waiting OKs, new finds (Keep), needs you, follow-ups |
+| `today/NeedsYou.tsx` | Today's Needs you (spec 061 US2): one row per thing, one sentence + one button: email updates that move a job (Move to … / Ignore, with Undo), the open application, site checks, the rest of Inbox, follow-ups due; `useTodayNeeds` also gives the greeting's count |
+| `today/NewForYou.tsx` | Today's New for you (spec 061): the bots' top finds as cards with fit %, why, Save / Skip (Undo) |
+| `today/TodayParts.tsx` | Today's Getting started strip (folded until opened), stage counts (furthest in ink) and My Jobs · recently moved |
 
 ## `scout/` — Claude Scout ("Claude searches for me" on Find)
 
@@ -114,7 +117,12 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `LetterBuilderSheet.tsx` | "Build my letter" (spec 047 C, no AI): your best hook and story for the job, a greeting with the company (or the name you type), your close and name; swap or leave out each part; live word count; friendly warnings; Approve makes it the job's letter. Opened from `JobCoverLetterPicker` (job page and application page) |
 | `StagePicker.tsx` | A saved job's stage as a coloured pill you can change (the board's move, from the job page; pinned at the bottom on a phone) |
 | `PhoneJobList.tsx` | My Jobs list on a phone: rows (about ten a screen), stage chips with counts (remembered per device), search, filters in a bottom sheet, 30 rows at a time |
-| `JobDetail.tsx` | A job's page body (spec 049 F): header, ONE Apply (`ApplyChooser`; pinned bar with the stage on a phone), Status, Files, Why it fits (`MatchScore`), Description folded, More |
+| `JobDetail.tsx` | A job's page body (spec 061 US3): company line + serif title, Move to folder, ONE main button (`OpenApplication`), the ⋯ menu (Apply for me, Apply with my AI, Remove job); stage bar, Sending with this job, Do you have these?, About the job (folded); Job Catcher + What happened beside them; More for this job |
+| `OpenApplication.tsx` | `useOpenApplication`: "Open application" opens the posting only (never fills or starts a run); Continue applying when one is going; the other ways to apply as ⋯ menu items |
+| `StageBar.tsx` | Saved → Applied/Applying → Interview → Offer from the real stage (`stageSteps`, pure), the stage picker, the follow-up line |
+| `JobFileTiles.tsx` | Sending with this job: résumé tile (fit %, View / Change → `JobResumePicker` / Tailor → `ResumeBuilderSheet`) and cover-letter tile (View / Change → `JobCoverLetterPicker`, or Write a draft → `LetterBuilderSheet` / Upload one); opens a builder for `?build=resume|letter` |
+| `SkillChips.tsx` | Do you have these? as chips: on the résumé ticked, unknown ones tap → Have it / A little / No (same answers as `SkillCards`) |
+| `JobSide.tsx` | `JobCatcherCard` (the newest fill sitting on this job's site, from fill records; hidden without one) and `WhatHappened` (the job's timeline + `JobEmails flat`) |
 | `SaveButton.tsx` | Optimistic save/unsave toggle |
 | `SaveSearchButton.tsx` | Save current search criteria (FR-024) |
 | `CollectionSidebar.tsx` | My Jobs' folders on a computer: filter, drop a job on one, New folder, Rename / Delete (with Undo) on hover, Manage → Folders. `Folders.tsx` (spec 049 F): `NewFolderButton`, `RenameFolderDialog`, `MoveToDialog`, `SelectBar` (N picked · Pick all · Move to…), `FolderTag` (a job's folder on its card/row) |

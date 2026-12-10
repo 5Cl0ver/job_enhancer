@@ -1,0 +1,88 @@
+/**
+ * The job page's one main button (spec 061, US3): "Open application" opens
+ * the posting in a new tab, and nothing more: it never starts Job Catcher
+ * filling or Apply for me (the owner's call on the mockup). Job Catcher
+ * fills only when you press it on the page.
+ *
+ * The other ways to apply stay one tap away in the page's ⋯ menu: Apply
+ * for me, and Apply with my AI once an AI is connected. An application
+ * already going turns the button into Continue applying. A job you applied
+ * to keeps the button, quieter (spec 060). A job made from an email opens
+ * the email; a job with no posting link offers to add one.
+ */
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { ArrowUpRight, Loader2 } from "lucide-react";
+import { useAiConnected } from "@/components/apply/ApplyChooser";
+import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
+import { ApplyWithClaudeDialog } from "@/components/apply/ApplyWithClaudeButton";
+import type { ActionMenuItem } from "@/components/kit";
+import { ApplyButton, useOpenPosting, webUrl } from "@/components/jobs/ApplyButton";
+import { AddPostingLink } from "@/components/jobs/RenameJob";
+import { Button } from "@/components/ui/button";
+import { useJobApplyRuns } from "@/hooks/useApply";
+import { usePipelineStages } from "@/hooks/useTracker";
+import { isOpenApply } from "@/lib/apply";
+import type { JobListing, SavedJob } from "@/types/api";
+
+export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | undefined) {
+  const navigate = useNavigate();
+  const aiConnected = useAiConnected();
+  const posting = useOpenPosting(job);
+  const forMe = useApplyForMe(savedJob?.id ?? "", { lookup: false });
+  const { data: runs = [] } = useJobApplyRuns(savedJob?.id);
+  const { data: stages } = usePipelineStages();
+  const [myAi, setMyAi] = useState(false);
+  const [blocked, setBlocked] = useState(false);
+  const appliedStage = stages?.find((s) => s.name === "Applied");
+  const applied =
+    !!savedJob && (!!savedJob.applied_at || (!!appliedStage && savedJob.pipeline_stage_id === appliedStage.id));
+  const going = runs.find(isOpenApply);
+  const fromEmail = savedJob?.origin === "email";
+  const href = webUrl(job.apply_url);
+
+  let main: React.ReactNode;
+  if (fromEmail) main = <ApplyButton job={job} fromEmail />;
+  else if (going)
+    main = <Button onClick={() => navigate(`/apply/${going.id}`)}>Continue applying</Button>;
+  else if (!href) main = <AddPostingLink savedJob={savedJob} />;
+  else
+    main = (
+      <Button
+        variant={applied ? "outline" : "default"}
+        disabled={forMe.pending}
+        onClick={() => setBlocked(!posting.open())}
+      >
+        {forMe.pending && <Loader2 className="animate-spin" aria-hidden />}
+        Open application
+        <ArrowUpRight aria-hidden />
+      </Button>
+    );
+
+  const menuItems: ActionMenuItem[] = [];
+  if (savedJob && href && !fromEmail && !going) {
+    menuItems.push({ label: applied ? "Apply again for me" : "Apply for me", onSelect: forMe.go });
+    if (aiConnected) menuItems.push({ label: "Apply with my AI", onSelect: () => setMyAi(true) });
+  }
+
+  const extras = (
+    <>
+      {posting.extras}
+      {forMe.failed && (
+        <span role="alert" className="text-sm text-problem">
+          Couldn&apos;t start. Try again.
+        </span>
+      )}
+      {blocked && href && (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="text-sm font-medium underline">
+          Your browser stopped the new tab. Open the posting
+        </a>
+      )}
+      {forMe.dialog}
+      {savedJob && aiConnected && (
+        <ApplyWithClaudeDialog savedJobId={savedJob.id} open={myAi} onOpenChange={setMyAi} />
+      )}
+    </>
+  );
+  return { main, menuItems, extras, applied };
+}

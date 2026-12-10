@@ -1,20 +1,19 @@
-import { Building2, MapPin, DollarSign, Clock, Wifi, ArrowLeft, Trash2 } from "lucide-react";
+import { useState } from "react";
+import { ArrowLeft, ChevronDown } from "lucide-react";
 import { Link } from "react-router-dom";
 import { formatDistanceToNow, format } from "date-fns";
-import { ApplyChooser } from "@/components/apply/ApplyChooser";
-import { MatchScore } from "@/components/jobs/MatchScore";
-import { AddPostingLink } from "@/components/jobs/RenameJob";
+import { MoveToDialog } from "@/components/jobs/Folders";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
-import { MoreSection } from "@/components/common/PageHeader";
-import { Badge } from "@/components/ui/badge";
+import { useOpenApplication } from "@/components/jobs/OpenApplication";
+import { ActionMenu, type ActionMenuItem } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { useIsPhone } from "@/hooks/useIsPhone";
 import { cleanDescription, cn, formatSalary, payFrom } from "@/lib/utils";
 import { WORKPLACE_LABEL, placeLine, workplaceOf } from "@/lib/workplace";
 import type { JobListing, SavedJob } from "@/types/api";
 
 interface JobDetailProps {
   job: JobListing;
+  /** Save a job that isn't saved; on a saved one, Remove (in the ⋯ menu). */
   onSave?: () => void;
   isSaved?: boolean;
   /** My Jobs isn't read yet: whether it's saved isn't known, so neither
@@ -22,58 +21,81 @@ interface JobDetailProps {
   savedLoading?: boolean;
   /** My Jobs couldn't be read: say so, with Retry, in Save's place. */
   onSavedRetry?: () => void;
-  /** The saved job's stage control: in Status on a computer, in the bar
-   * pinned to the bottom on a phone. */
-  stage?: React.ReactNode;
-  /** The saved job, when it is one: says where it came from by the title. */
+  /** The saved job, when it is one. */
   savedJob?: SavedJob | null;
-  /** Status: where the job stands, its emails, the follow-up. */
-  status?: React.ReactNode;
-  /** Files: the résumé and letter for this job, and Build. */
-  files?: React.ReactNode;
-  /** Everything else (where it's from, rename, write to the company…), folded. */
+  /** Something to check first (a name read from an email), above the rest. */
+  notice?: React.ReactNode;
+  /** Where the job stands: the stage bar. */
+  stage?: React.ReactNode;
+  /** Sending with this job: the résumé and cover-letter tiles. */
+  sending?: React.ReactNode;
+  /** Do you have these? */
+  skills?: React.ReactNode;
+  /** The right-hand column: Job Catcher and What happened. */
+  aside?: React.ReactNode;
+  /** Everything used less often, folded under "More for this job". */
   more?: React.ReactNode;
+  /** More choices for the ⋯ menu. */
+  menuItems?: ActionMenuItem[];
 }
 
-function Part({ title, children }: { title: string; children: React.ReactNode }) {
+/** The posting's own text (spec 061): the start of it, then all of it on
+ * a tap. Open from the start on a job you haven't saved. */
+function About({ text, open: startOpen }: { text: string | null; open: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  // Folded: its first paragraph (clamped if that alone is long).
+  const first = text?.split(/\n\s*\n/)[0]?.trim() ?? "";
+  const long = !!text && (first.length < text.trim().length || first.length > 420);
   return (
-    <section aria-label={title} className="space-y-3 rounded-xl border bg-card p-4">
-      <h2 className="text-sm font-semibold">{title}</h2>
-      {children}
+    <section aria-label="About the job" className="flex flex-col gap-3 rounded-card border bg-card p-5 md:p-6">
+      <h2 className="text-lg font-semibold">About the job</h2>
+      {text ? (
+        <>
+          <div
+            className={cn(
+              "whitespace-pre-wrap break-words text-base leading-relaxed text-foreground/85",
+              long && !open && "line-clamp-4",
+            )}
+          >
+            {long && !open ? first : text}
+          </div>
+          {long && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((o) => !o)}
+              className="inline-flex min-h-11 items-center gap-1 self-start text-sm font-medium underline-offset-4 hover:underline md:min-h-0"
+            >
+              {open ? "Show less" : "Read the whole posting"}
+              <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden />
+            </button>
+          )}
+        </>
+      ) : (
+        <p className="text-base text-muted-foreground">No description here. Open the posting for the details.</p>
+      )}
     </section>
   );
 }
 
-/** The posting's own text, folded under its name (spec 049 F). Open from the
- * start on a job you haven't saved: there's little else to read. */
-function Description({ text, open }: { text: string | null; open: boolean }) {
+/** "More for this job": the things used less often, one tap away. */
+function More({ children }: { children: React.ReactNode }) {
   return (
-    <details open={open || undefined} className="group rounded-xl border bg-card">
-      <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        Description
-        <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">
-          ›
-        </span>
+    <details className="group">
+      <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 text-sm font-semibold text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
+        More for this job
+        <ChevronDown className="h-4 w-4 transition-transform group-open:rotate-180" aria-hidden />
       </summary>
-      <div className="border-t p-4">
-        {text ? (
-          <div className="whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">
-            {text}
-          </div>
-        ) : (
-          <p className="text-sm italic text-muted-foreground">
-            No description here. Open the posting for the details.
-          </p>
-        )}
-      </div>
+      <div className="flex flex-col gap-4 pt-2">{children}</div>
     </details>
   );
 }
 
 /**
- * One job's page (spec 049 F): the header, ONE Apply button (pinned to the
- * bottom on a phone) that asks how to apply, then Status, Files, Why it fits
- * and the description folded; anything else under More.
+ * One job's page (spec 061, US3): the company line and title, Move to
+ * folder and the one main button, Open application; the stage bar; then
+ * what you're sending with it, the skills check and the posting, with Job
+ * Catcher and what happened beside them. Anything else under More.
  */
 export function JobDetail({
   job,
@@ -81,154 +103,138 @@ export function JobDetail({
   isSaved = false,
   savedLoading = false,
   onSavedRetry,
-  stage,
   savedJob,
-  status,
-  files,
+  notice,
+  stage,
+  sending,
+  skills,
+  aside,
   more,
+  menuItems = [],
 }: JobDetailProps) {
-  const phone = useIsPhone();
+  const apply = useOpenApplication(job, savedJob);
+  const [moving, setMoving] = useState(false);
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
   const place = workplaceOf(job);
-  const postedAgo = job.posted_at
-    ? formatDistanceToNow(new Date(job.posted_at), { addSuffix: true })
-    : null;
-  const postedDate = job.posted_at
-    ? format(new Date(job.posted_at), "MMM d, yyyy")
-    : null;
+  const postedAgo = job.posted_at ? formatDistanceToNow(new Date(job.posted_at), { addSuffix: true }) : null;
+  const postedDate = job.posted_at ? format(new Date(job.posted_at), "MMM d, yyyy") : null;
+  const saved = isSaved && !!savedJob;
 
-  const saveButton =
-    onSave &&
-    !savedLoading &&
-    (isSaved ? (
-      <Button
-        variant="ghost"
-        onClick={onSave}
-        className="h-11 text-muted-foreground hover:bg-destructive/10 hover:text-destructive md:h-9"
-      >
-        <Trash2 className="mr-1.5 h-4 w-4" aria-hidden />
-        Remove
-      </Button>
-    ) : (
-      <Button variant="outline" className="h-11 md:h-9" onClick={onSave}>
-        Save job
-      </Button>
-    ));
+  const items: ActionMenuItem[] = [...apply.menuItems, ...menuItems];
+  if (isSaved && onSave) items.push({ label: "Remove job", destructive: true, onSelect: onSave });
+
+  const meta = [
+    <span key="co" className="font-medium text-foreground">
+      {job.company}
+    </span>,
+    <span key="where" className="min-w-0 break-words">
+      {placeLine(job)}
+    </span>,
+    place && <span key="wp">{WORKPLACE_LABEL[place]}</span>,
+    salary && (
+      <span key="pay">
+        {salary}
+        {job.salary_source && (
+          <span title={job.pay_said ? `The posting says: ${job.pay_said}` : undefined}>
+            {" "}
+            · {payFrom(job.salary_source)}
+          </span>
+        )}
+      </span>
+    ),
+    postedAgo && (
+      <span key="posted" title={postedDate ?? undefined}>
+        {postedAgo}
+      </span>
+    ),
+    job.job_type && (
+      <span key="type" className="capitalize">
+        {job.job_type.replace("_", "-").toLowerCase()}
+      </span>
+    ),
+  ].filter(Boolean);
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      {/* Back link (a phone has the back arrow in its top bar instead) */}
+    <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 md:gap-7">
+      {/* A phone has the back arrow in its top bar. */}
       <Link
         to="/jobs"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-md:hidden"
+        className="inline-flex items-center gap-1 self-start text-sm text-quiet hover:text-foreground max-md:hidden"
       >
-        <ArrowLeft className="h-3.5 w-3.5" />
-        Back to My Jobs
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+        My Jobs
       </Link>
 
-      {/* Header */}
-      <div className="space-y-3">
-        <div className="flex items-start justify-between gap-4">
-          <h1 className="min-w-0 break-words text-2xl font-bold leading-tight">{job.title}</h1>
-          {savedJob ? (
-            <OriginLabel savedJob={savedJob} className="mt-1.5 max-w-[45%] shrink-0" />
-          ) : savedLoading ? null : (
-            <Badge variant="outline" className="shrink-0 capitalize">
-              {job.source}
-            </Badge>
-          )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Building2 className="h-4 w-4" />
-            {job.company}
-          </span>
-          <span className="flex min-w-0 items-center gap-1 break-words">
-            <MapPin className="h-4 w-4 shrink-0" />
-            {placeLine(job)}
-          </span>
-          {place && (
-            <span className={cn("flex items-center gap-1", place === "remote" && "text-green-600")}>
-              {place === "remote" && <Wifi className="h-4 w-4" aria-hidden />}
-              {WORKPLACE_LABEL[place]}
+      <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
+        <div className="flex min-w-0 flex-[1_1_30rem] flex-col gap-3">
+          <div className="flex min-w-0 items-start gap-2.5 text-[15px] text-muted-foreground">
+            <span
+              aria-hidden
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-foreground text-sm font-bold text-background"
+            >
+              {(job.company || "?").trim().charAt(0).toUpperCase()}
             </span>
-          )}
-          {salary && (
-            <span className="flex items-center gap-1">
-              <DollarSign className="h-4 w-4" />
-              {salary}
-              {job.salary_source && (
-                <span title={job.pay_said ? `The posting says: ${job.pay_said}` : undefined}>
-                  · {payFrom(job.salary_source)}
+            <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 pt-1">
+              {meta.map((m, i) => (
+                <span key={i} className="contents">
+                  {i > 0 && <span aria-hidden>·</span>}
+                  {m}
                 </span>
-              )}
-            </span>
-          )}
-          {postedAgo && (
-            <span className="flex items-center gap-1" title={postedDate ?? undefined}>
-              <Clock className="h-4 w-4" />
-              {postedAgo}
-            </span>
-          )}
-          {job.job_type && (
-            <Badge variant="secondary" className="capitalize">
-              {job.job_type.replace("_", "-").toLowerCase()}
-            </Badge>
+              ))}
+            </p>
+          </div>
+          <h1 className="break-words">{job.title}</h1>
+          {savedJob ? (
+            <OriginLabel savedJob={savedJob} className="text-sm text-quiet" />
+          ) : savedLoading ? null : (
+            <span className="text-sm capitalize text-quiet">{job.source}</span>
           )}
         </div>
-      </div>
-
-      {/* The one Apply (a computer: here; a phone: the pinned bar below). */}
-      <div className="flex flex-wrap items-center gap-2">
-        {!phone && (
-          <ApplyChooser
-            job={job}
-            savedJob={savedJob}
-            className="min-w-40"
-            noLink={<AddPostingLink savedJob={savedJob} />}
-          />
-        )}
-        {saveButton}
-        {onSavedRetry && (
-          <p role="alert" className="flex items-center gap-1 text-sm text-destructive">
-            Couldn't check My Jobs.
-            <Button variant="link" className="h-11 px-1 md:h-9" onClick={onSavedRetry}>
-              Retry
+        <div className="flex flex-wrap items-center gap-2.5">
+          {saved ? (
+            <Button variant="outline" className="max-md:flex-1" onClick={() => setMoving(true)}>
+              Move to folder
             </Button>
-          </p>
-        )}
-      </div>
-
-      {isSaved && status && (
-        <Part title="Status">
-          {!phone && stage && <div className="flex items-center gap-2">{stage}</div>}
-          {status}
-        </Part>
-      )}
-      {isSaved && files && <Part title="Files">{files}</Part>}
-
-      {/* How well your résumé covers this job's named skills. */}
-      <MatchScore jobId={job.id} />
-
-      <Description text={job.description ? cleanDescription(job.description) : null} open={!isSaved} />
-
-      {isSaved && more && <MoreSection>{more}</MoreSection>}
-
-      {/* Phone: the stage and Apply stay in reach, above the tab bar. The page
-          leaves room for this bar (JobDetailPage). */}
-      {phone && (
-        <div className="fixed inset-x-0 bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-30 flex items-center gap-2 border-t bg-background px-4 py-2">
-          {stage}
-          <ApplyChooser
-            job={job}
-            savedJob={savedJob}
-            className="min-w-0 flex-1"
-            showApplied={false}
-            noLink={<AddPostingLink savedJob={savedJob} className="h-11 min-w-0 flex-1" />}
-          />
+          ) : (
+            onSave &&
+            !savedLoading && (
+              <Button variant="outline" onClick={onSave}>
+                Save job
+              </Button>
+            )
+          )}
+          {/* A phone: the main button on its own line, first. */}
+          <span className="contents max-md:flex max-md:basis-full max-md:order-first max-md:[&>*]:flex-1">
+            {apply.main}
+          </span>
+          {items.length > 0 && <ActionMenu label="More for this job" items={items} />}
+          {apply.extras}
         </div>
+      </header>
+
+      {onSavedRetry && (
+        <p role="alert" className="flex items-center gap-1 text-sm text-problem">
+          Couldn't check My Jobs.
+          <Button variant="link" className="h-11 px-1 md:h-9" onClick={onSavedRetry}>
+            Retry
+          </Button>
+        </p>
       )}
+
+      {notice}
+      {saved && stage}
+
+      <div className="flex flex-wrap items-start gap-5">
+        <div className="flex min-w-0 flex-[999_1_34rem] flex-col gap-5">
+          {saved && sending}
+          {skills}
+          <About text={job.description ? cleanDescription(job.description) : null} open={!isSaved} />
+        </div>
+        {saved && aside && <aside className="flex min-w-0 flex-[1_1_18rem] flex-col gap-5">{aside}</aside>}
+      </div>
+      {saved && more && <More>{more}</More>}
+
+      {savedJob && <MoveToDialog open={moving} onOpenChange={setMoving} jobs={[savedJob]} />}
     </div>
   );
 }

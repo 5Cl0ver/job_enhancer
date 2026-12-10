@@ -223,8 +223,8 @@ export function NameCheck({ savedJob }: { savedJob: SavedJob }) {
   if (!savedJob.name_doubtful) return null;
   const j = savedJob.job_listing;
   return (
-    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2.5 text-sm">
-      <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" aria-hidden />
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-card bg-needs-soft px-4 py-3 text-sm">
+      <AlertTriangle className="h-4 w-4 shrink-0 text-needs" aria-hidden />
       <p className="min-w-0 flex-1">
         This name was read from an email and may be wrong.
       </p>
@@ -251,7 +251,7 @@ export function NameCheck({ savedJob }: { savedJob: SavedJob }) {
 export function NameCheckLine({ savedJob }: { savedJob: Pick<SavedJob, "name_doubtful"> }) {
   if (!savedJob.name_doubtful) return null;
   return (
-    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-amber-600 dark:text-amber-400">
+    <p className="mt-1 flex items-center gap-1 text-xs font-medium text-needs">
       <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden />
       Check this job&apos;s name
     </p>

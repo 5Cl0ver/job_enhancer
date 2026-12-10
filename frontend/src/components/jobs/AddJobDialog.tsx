@@ -21,7 +21,14 @@ import { Switch } from "@/components/ui/switch";
  * "Add job manually" (FR-004a) — paste a link from LinkedIn/Indeed/anywhere
  * plus a few details, and it becomes a normal tracked job.
  */
-export function AddJobDialog({ compact = false }: { compact?: boolean }) {
+export function AddJobDialog({
+  compact = false,
+  variant = "default",
+}: {
+  compact?: boolean;
+  /** "outline" where another button is the screen's one ink button (Today). */
+  variant?: "default" | "outline";
+}) {
   const [open, setOpen] = useState(false);
   const [url, setUrl] = useState("");
   const [title, setTitle] = useState("");
@@ -76,7 +83,7 @@ export function AddJobDialog({ compact = false }: { compact?: boolean }) {
             <Plus className="h-5 w-5" aria-hidden />
           </Button>
         ) : (
-          <Button className="gap-2">
+          <Button variant={variant} className="gap-2">
             <Plus className="h-4 w-4" aria-hidden />
             Add job
           </Button>

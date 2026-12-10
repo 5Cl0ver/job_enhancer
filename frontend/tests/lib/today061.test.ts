@@ -1,0 +1,166 @@
+/**
+ * Spec 061 PR B, pure parts: where a job stands, Today's counts and
+ * sentences, the stage bar's steps, and Job Catcher's latest sitting on a
+ * job's site. Invented data.
+ */
+import { describe, expect, it } from "vitest";
+import { latestSitting } from "@/components/jobs/JobSide";
+import { stageSteps } from "@/components/jobs/StageBar";
+import type { FillRecord } from "@/lib/fillHistory";
+import {
+  emailSentence,
+  furthestBucket,
+  greetingLine,
+  recentlyMoved,
+  shortDay,
+  stageBucket,
+  stageCounts,
+} from "@/lib/today";
+
+describe("stageBucket", () => {
+  it("reads a stage by what it means, custom names too", () => {
+    expect(stageBucket("Interested")).toBe("saved");
+    expect(stageBucket("Applied")).toBe("applied");
+    expect(stageBucket("Phone Screen")).toBe("interviewing");
+    expect(stageBucket("Take-Home Assignment")).toBe("interviewing");
+    expect(stageBucket("Final interview")).toBe("interviewing");
+    expect(stageBucket("Offer")).toBe("offer");
+    expect(stageBucket("Rejected")).toBe("closed");
+    expect(stageBucket("Applying")).toBe("saved");
+    // No stage, but applied to: Applied.
+    expect(stageBucket(null, "2026-12-01T10:00:00Z")).toBe("applied");
+  });
+});
+
+describe("stage counts", () => {
+  const names = new Map([
+    ["a", "Interested"],
+    ["b", "Applied"],
+    ["c", "Interview"],
+    ["d", "Rejected"],
+  ]);
+  const job = (stage: string | null, extra = {}) => ({
+    pipeline_stage_id: stage,
+    applied_at: null,
+    is_archived: false,
+    ...extra,
+  });
+  it("counts open jobs per bucket; archived and closed ones don't count", () => {
+    const counts = stageCounts(
+      [job("a"), job("a"), job("b"), job("c"), job("d"), job("a", { is_archived: true }), job(null)],
+      names,
+    );
+    expect(counts).toEqual({ saved: 3, applied: 1, interviewing: 1, offer: 0 });
+  });
+  it("marks the furthest bucket with a job in it", () => {
+    expect(furthestBucket({ saved: 14, applied: 9, interviewing: 2, offer: 0 })).toBe("interviewing");
+    expect(furthestBucket({ saved: 1, applied: 0, interviewing: 0, offer: 0 })).toBe("saved");
+    expect(furthestBucket({ saved: 0, applied: 0, interviewing: 0, offer: 0 })).toBeNull();
+  });
+});
+
+describe("recently moved", () => {
+  it("is newest first, without archived jobs", () => {
+    const rows = recentlyMoved(
+      [
+        { id: "1", is_archived: false, last_stage_change: "2026-12-01T10:00:00Z" },
+        { id: "2", is_archived: true, last_stage_change: "2026-12-09T10:00:00Z" },
+        { id: "3", is_archived: false, last_stage_change: "2026-12-08T10:00:00Z" },
+      ],
+      4,
+    );
+    expect(rows.map((r) => r.id)).toEqual(["3", "1"]);
+  });
+  it("says the day plainly", () => {
+    const now = new Date(2026, 11, 9, 18, 0);
+    expect(shortDay(new Date(2026, 11, 9, 9, 0).toISOString(), now)).toBe("Today");
+    expect(shortDay(new Date(2026, 11, 8, 9, 0).toISOString(), now)).toBe("Yesterday");
+    expect(shortDay(new Date(2026, 10, 2, 9, 0).toISOString(), now)).toMatch(/Nov/);
+  });
+});
+
+describe("Today's words", () => {
+  it("turns an email update into one sentence that asks the move", () => {
+    expect(
+      emailSentence({
+        event_type: "interview",
+        company: "Northwind Labs",
+        title: "Frontend Developer",
+        target_stage: "Interview",
+      }),
+    ).toEqual({
+      title: "Northwind Labs invited you to interview",
+      detail: "Frontend Developer · from their email. Move it to Interview?",
+    });
+  });
+  it("greets with what needs you and what's new", () => {
+    expect(greetingLine(3, 12)).toBe("3 things need you. 12 new jobs since yesterday.");
+    expect(greetingLine(1, 1)).toBe("1 thing needs you. 1 new job since yesterday.");
+    expect(greetingLine(0, 0)).toBe("Nothing needs you right now.");
+  });
+});
+
+describe("the stage bar", () => {
+  const job = { created_at: "2026-12-02T10:00:00Z", applied_at: null, last_stage_change: "2026-12-05T10:00:00Z" };
+  it("a saved job is on its first step", () => {
+    const steps = stageSteps(job, "Interested", false);
+    expect(steps.map((s) => s.state)).toEqual(["now", "later", "later", "later"]);
+    expect(steps[0].label).toMatch(/^Saved · /);
+  });
+  it("an application under way reads Applying, in amber", () => {
+    const steps = stageSteps(job, "Interested", true);
+    expect(steps.map((s) => s.state)).toEqual(["done", "now", "later", "later"]);
+    expect(steps[1]).toMatchObject({ label: "Applying · now", tone: "needs" });
+  });
+  it("a phone screen is on Interview, named as its own stage", () => {
+    const steps = stageSteps({ ...job, applied_at: "2026-12-03T10:00:00Z" }, "Phone Screen", false);
+    expect(steps.map((s) => s.state)).toEqual(["done", "done", "now", "later"]);
+    expect(steps[1].label).toMatch(/^Applied · /);
+    expect(steps[2].label).toMatch(/^Phone Screen · /);
+  });
+  it("a rejection shows in red where it stopped", () => {
+    const steps = stageSteps({ ...job, applied_at: "2026-12-03T10:00:00Z" }, "Rejected", false);
+    expect(steps[1]).toMatchObject({ state: "now", tone: "problem" });
+    expect(steps[1].label).toMatch(/^Rejected · /);
+  });
+});
+
+describe("Job Catcher's latest sitting on a job's site", () => {
+  const rec = (at: string, host: string, verified: number, left: number): FillRecord => ({
+    id: at,
+    created_at: at,
+    version: "0.65.0",
+    system: "workday",
+    host,
+    step_index: 0,
+    step_kind: "form",
+    trigger: "press",
+    answer_known: verified,
+    boxes_seen: verified + left,
+    verified,
+    did_not_stick: 0,
+    invalid: 0,
+    left_unsure: 0,
+    left_for_user: left,
+    changed_by_user: 0,
+  });
+  const now = Date.parse("2026-12-09T18:00:00Z");
+  it("adds up the newest sitting's steps on the same site only", () => {
+    const s = latestSitting(
+      [
+        rec("2026-12-09T16:00:00Z", "brightline.example.com", 20, 0),
+        rec("2026-12-09T16:10:00Z", "brightline.example.com", 11, 2),
+        rec("2026-12-01T10:00:00Z", "brightline.example.com", 5, 5),
+        rec("2026-12-09T16:05:00Z", "other.example.com", 9, 9),
+      ],
+      "https://www.brightline.example.com/jobs/1",
+      now,
+    );
+    expect(s?.counts.verified).toBe(31);
+    expect(s?.counts.left_for_user).toBe(2);
+  });
+  it("says nothing without a recent fill there", () => {
+    expect(latestSitting([rec("2026-11-01T10:00:00Z", "brightline.example.com", 5, 0)], "https://brightline.example.com/x", now)).toBeNull();
+    expect(latestSitting([], "not a link", now)).toBeNull();
+  });
+});
