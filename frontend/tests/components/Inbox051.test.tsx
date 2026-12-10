@@ -1,9 +1,9 @@
 /** The Inbox (spec 051 US2, 061 US8, 062): Needs you first, then every email
  * check under its date and time; one sentence per update with one main and one quiet
- * action; a result line with Undo after acting; "All caught up" when nothing
+ * action; a toast with Undo and Show me after acting; "Wrong?" (068); "All caught up" when nothing
  * needs you. Every company, job and email here is invented. */
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -12,6 +12,13 @@ const get = vi.fn();
 const post = vi.fn();
 const sendOnExit = vi.fn();
 const toastError = vi.fn();
+type ToastOpts = {
+  onAutoClose?: () => void;
+  onDismiss?: () => void;
+  action?: { label: string; onClick: () => void };
+  cancel?: { label: string; onClick: () => void };
+};
+const toastSuccess = vi.fn<(text: string, opts?: ToastOpts) => void>();
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -27,11 +34,26 @@ vi.mock("@/lib/api", () => ({
 }));
 vi.mock("sonner", async (orig) => {
   const real = await orig<typeof import("sonner")>();
-  return { ...real, toast: Object.assign(real.toast, { error: (...a: unknown[]) => toastError(...a) }) };
+  return {
+    ...real,
+    toast: Object.assign(real.toast, {
+      error: (...a: unknown[]) => toastError(...a),
+      success: (text: string, opts?: ToastOpts) => toastSuccess(text, opts),
+    }),
+  };
 });
 
 import EmailUpdatesPage from "@/routes/EmailUpdatesPage";
 import type { DetectedEvent } from "@/hooks/useEmailAccount";
+import { ApiError } from "@/lib/api";
+
+/** The toast said exactly `text`: its options. */
+const toastOf = (text: string): ToastOpts => {
+  const call = toastSuccess.mock.calls.find((c) => c[0] === text);
+  if (!call) throw new Error(`No toast "${text}". Toasts: ${toastSuccess.mock.calls.map((c) => c[0]).join(" | ")}`);
+  return call[1] ?? {};
+};
+const IGNORED = "Ignored. Frontend Developer stays in Applied. It's in Inbox › All updates › Done.";
 
 const at = (day: number, h = 9, m = 14) => new Date(2026, 11, day, h, m).toISOString();
 const NOW = new Date(2026, 11, 7, 15, 0);
@@ -152,6 +174,7 @@ beforeEach(() => {
   post.mockReset();
   sendOnExit.mockReset();
   toastError.mockReset();
+  toastSuccess.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -207,14 +230,17 @@ describe("Inbox (051 US2)", () => {
     expect(row).toHaveTextContent(/Found by the check on Today, 9:14/);
   });
 
-  it("a wrongly read email can be set aside from ⋯ without moving the job", async () => {
+  it("a wrongly read email is ignored with Wrong?, without moving the job", async () => {
     const user = userEvent.setup();
-    const { unmount } = renderInbox([WAITING]);
+    renderInbox([WAITING]);
     const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
-    await user.click(within(row).getByRole("button", { name: /More for Northwind Labs/ }));
-    await user.click(await screen.findByRole("menuitem", { name: "It says something else" }));
-    expect(await screen.findByText("Set aside, no job moved. It's under All updates › Done")).toBeInTheDocument();
-    unmount();
+    await user.click(within(row).getByRole("button", { name: "Wrong?" }));
+    const ignore = await screen.findByRole("button", { name: /^Ignore it/ });
+    // What it does, before it is pressed.
+    expect(ignore).toHaveTextContent("No job moves.");
+    expect(ignore).toHaveTextContent("It goes to Inbox › All updates › Done.");
+    await user.click(ignore);
+    act(() => toastOf(IGNORED).onAutoClose?.());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/w1/apply", {});
   });
@@ -238,7 +264,7 @@ describe("Inbox (051 US2)", () => {
     expect(today).not.toHaveTextContent("No job moved");
   });
 
-  it("an email on the wrong job goes on the right one, or none, with Undo (064)", async () => {
+  it("an email on the wrong job goes on the right one with Wrong?, saying what happens (064, 068)", async () => {
     const user = userEvent.setup();
     const onJob = { ...RECRUITER, saved_job_id: "sj1", current_stage: "Interview", scan_run_id: "run1" };
     renderInbox([onJob as DetectedEvent], [RUN]);
@@ -246,19 +272,38 @@ describe("Inbox (051 US2)", () => {
     get.mockImplementation((path: string) =>
       path.startsWith("/v1/saved-jobs")
         ? Promise.resolve([
-            { id: "sj1", is_archived: false, job_listing: { title: "Frontend Developer", company: "Northwind Labs" } },
-            { id: "sj2", is_archived: false, job_listing: { title: "Support Lead", company: "Bluefin" } },
+            {
+              id: "sj1",
+              job_listing_id: "l1",
+              pipeline_stage_id: "st2",
+              is_archived: false,
+              job_listing: { title: "Frontend Developer", company: "Northwind Labs" },
+            },
+            {
+              id: "sj2",
+              job_listing_id: "l2",
+              pipeline_stage_id: "st1",
+              is_archived: false,
+              job_listing: { title: "Support Lead", company: "Bluefin" },
+            },
           ])
         : inner(path),
     );
     const today = await screen.findByRole("region", { name: /Email check, Today, 9:14/ });
     await user.click(within(today).getByRole("button", { name: /other email/ }));
     expect(today).toHaveTextContent("on your Frontend Developer job, still in Interview");
-    await user.click(within(today).getByRole("button", { name: "Wrong job? Change" }));
-    const pick = await within(today).findByRole("combobox", { name: /Which of your jobs/ });
-    await waitFor(() => expect(within(pick).getAllByRole("option").length).toBeGreaterThan(2));
-    await user.selectOptions(pick, "sj2");
-    await user.click(within(today).getByRole("button", { name: "Save" }));
+    await user.click(within(today).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /different job/ }));
+    const jobs = await screen.findByRole("list", { name: "Your jobs" });
+    // Not the job it's on now.
+    expect(within(jobs).queryByText("Frontend Developer")).toBeNull();
+    await user.click(within(jobs).getByRole("button", { name: /Support Lead/ }));
+    expect(screen.getByText("It goes on Support Lead at Bluefin. Its stage doesn't change.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Put it there" }));
+    const t = toastOf("Put on Support Lead at Bluefin, now in Applied.");
+    expect(t.cancel?.label).toBe("Show me →");
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/r1/put-on", expect.anything());
+    act(() => t.onAutoClose?.());
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/email/events/r1/put-on", { saved_job_id: "sj2" }),
     );
@@ -282,63 +327,65 @@ describe("Inbox (051 US2)", () => {
     const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
     expect(row).toHaveTextContent("They want to schedule an interview. Move this job to Interview?");
     expect(within(row).getByRole("button", { name: "Move to Interview" })).toBeInTheDocument();
-    expect(within(row).getByRole("button", { name: "Not this job" })).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Wrong?" })).toBeInTheDocument();
     expect(within(row).getByRole("button", { name: "Show email" })).toBeInTheDocument();
+    // One way to say it's wrong, not several.
+    expect(within(row).queryByRole("button", { name: /Not this job|None of these|Not right|Wrong job/ })).toBeNull();
     expect(row.textContent).not.toMatch(/card|board|tracker/i);
   });
 
-  it("folds the row into 'Moved … · Undo' after acting, and Undo puts it back", async () => {
+  it("says what happened in a toast with Undo and Show me, and Undo puts it back", async () => {
     const user = userEvent.setup();
     renderInbox([WAITING]);
     const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
     await user.click(within(row).getByRole("button", { name: "Move to Interview" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/w1/apply", {});
-    const done = await screen.findByRole("list", { name: "Just done" });
-    expect(within(done).getByText("Moved Frontend Developer to Interview")).toBeInTheDocument();
-    expect(screen.queryByRole("listitem", { name: "Northwind Labs, Frontend Developer" })).not.toBeInTheDocument();
-    await user.click(within(done).getByRole("button", { name: "Undo" }));
-    expect(post).toHaveBeenLastCalledWith("/v1/email/events/w1/undo", {});
-    await waitFor(() => expect(screen.queryByRole("list", { name: "Just done" })).not.toBeInTheDocument());
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    const t = toastOf("Moved Frontend Developer to Interview.");
+    expect(t.cancel?.label).toBe("Show me →");
+    act(() => t.action?.onClick());
+    await waitFor(() => expect(post).toHaveBeenLastCalledWith("/v1/email/events/w1/undo", {}));
   });
 
-  it("Not this job waits for Undo: undone, nothing is sent; leaving sends it", async () => {
+  it("Wrong? › Ignore waits for the toast: Undo sends nothing; closing it sends it once", async () => {
     const user = userEvent.setup();
-    const { unmount } = renderInbox([WAITING]);
+    renderInbox([WAITING]);
     let row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
-    await user.click(within(row).getByRole("button", { name: "Not this job" }));
-    const done = await screen.findByRole("list", { name: "Just done" });
-    await user.click(within(done).getByRole("button", { name: "Undo" }));
+    await user.click(within(row).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    await waitFor(() =>
+      expect(screen.queryByRole("listitem", { name: "Northwind Labs, Frontend Developer" })).not.toBeInTheDocument(),
+    );
+    const first = toastOf(IGNORED);
+    act(() => {
+      first.action?.onClick();
+      first.onDismiss?.();
+    });
     expect(post).not.toHaveBeenCalled();
 
     row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
-    await user.click(within(row).getByRole("button", { name: "Not this job" }));
-    unmount();
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
-  });
-
-  it("a tab closed inside the Undo time still sets it aside (keepalive), once", async () => {
-    const user = userEvent.setup();
-    const { unmount } = renderInbox([WAITING]);
-    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
-    await user.click(within(row).getByRole("button", { name: "Not this job" }));
-    await screen.findByRole("list", { name: "Just done" });
-    await waitFor(() => {
-      window.dispatchEvent(new Event("pagehide"));
-      expect(sendOnExit).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", "POST", "token");
+    toastSuccess.mockReset();
+    await user.click(within(row).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    const again = toastOf(IGNORED);
+    act(() => {
+      again.onAutoClose?.();
+      again.onDismiss?.();
     });
-    unmount();
-    expect(sendOnExit).toHaveBeenCalledTimes(1);
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {});
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
+    expect(post.mock.calls.filter((c) => c[0] === "/v1/email/events/w1/dismiss")).toHaveLength(1);
   });
 
-  it("says so when setting it aside fails", async () => {
+  it("says the server's words when ignoring fails, and the row comes back", async () => {
     const user = userEvent.setup();
-    const { unmount } = renderInbox([WAITING]);
-    post.mockRejectedValue(new Error("down"));
+    renderInbox([WAITING]);
+    post.mockRejectedValue(new ApiError("Event already applied; undo it instead"));
     const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
-    await user.click(within(row).getByRole("button", { name: "Not this job" }));
-    unmount();
-    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't set it aside. Try again."));
+    await user.click(within(row).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    act(() => toastOf(IGNORED).onAutoClose?.());
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Event already applied; undo it instead"));
+    expect(await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" })).toBeInTheDocument();
   });
 
   it("answers a question with its likely job", async () => {

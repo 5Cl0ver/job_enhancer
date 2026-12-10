@@ -102,24 +102,6 @@ const WAITING: DetectedEvent = {
   created_at: "2026-12-09T08:00:00Z",
 } as DetectedEvent;
 
-const UNDO = {
-  job_id: "s1",
-  stage_before: "st1",
-  stage_after: "st1",
-  events: [
-    {
-      id: "e1",
-      status: "pending",
-      saved_job_id: "s1",
-      match_evidence: "likely_job",
-      previous_stage_id: "st1",
-      applied_at: null,
-      cleared_at: null,
-      not_jobs: null,
-    },
-  ],
-};
-
 describe("one rule for what needs you", () => {
   it("the Inbox's Needs you is the server's count: questions, waiting, unsure and new on a job", () => {
     const all = ["needs_review", "unsaved", "pending", "noted", "auto_applied", "applied", "dismissed", "contact", "hidden", "skipped"];
@@ -137,7 +119,7 @@ describe("one rule for what needs you", () => {
     expect(stillNeedText(2)).toBe("2 still need you, so they stay here.");
   });
 
-  it("Today: once Not right is done, the rest still counts (no update hidden twice)", async () => {
+  it("Today: once Wrong? › Ignore is done, the rest still counts (no update hidden twice)", async () => {
     api["/v1/email/events"] = [WAITING];
     api["/v1/actions/needs-you"] = {
       count: 2,
@@ -156,52 +138,67 @@ describe("one rule for what needs you", () => {
     const user = userEvent.setup();
     wrap(<TodayPage />);
     expect(await screen.findByText("1 more email update")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Not right" }));
-    const opts = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as { onAutoClose: () => void };
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    const opts = toasts.find((t) => t.text.startsWith("Ignored."))?.opts as { onAutoClose: () => void };
     act(() => opts.onAutoClose());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
     // The other update still needs you, and still shows.
     expect(await screen.findByText("1 email update")).toBeInTheDocument();
   });
 
-  it("Today: Not right on a job the app picked sends it back to be placed, like Inbox", async () => {
+  it("Today: Ignore on a job the app picked sets it aside, the same as in Inbox", async () => {
     api["/v1/email/events"] = [{ ...WAITING, match_evidence: "likely_job" }];
     post.mockResolvedValue({});
     const user = userEvent.setup();
     wrap(<TodayPage />);
-    await user.click(await screen.findByRole("button", { name: "Not right" }));
-    const t = toasts.find((x) => x.text === "Taken off that job. Inbox will ask which job it is");
+    await user.click(await screen.findByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    const t = toasts.find((x) => x.text.startsWith("Ignored."));
     expect(t).toBeTruthy();
     act(() => (t!.opts as { onAutoClose: () => void }).onAutoClose());
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/unlink", {}));
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/unlink", {});
   });
 });
 
+const STAGES = [
+  { id: "st1", name: "Applied", sort_order: 1 },
+  { id: "st2", name: "Interview", sort_order: 2 },
+];
+const DATA_ANALYST = {
+  id: "s9",
+  job_listing_id: "l9",
+  pipeline_stage_id: "st1",
+  is_archived: false,
+  job_listing: { title: "Data Analyst", company: "Corvane" },
+};
+
 describe("Inbox rows", () => {
-  it("Not this job, then Undo, puts it back exactly (not a new link)", async () => {
-    post.mockImplementation(async (path: string) =>
-      path.endsWith("/unlink") ? { ...WAITING, status: "unsaved", saved_job_id: null, unlink_undo: UNDO } : {},
-    );
-    const onResult = vi.fn();
+  it("Wrong? › a different job, on a job the app picked: unlink, then link, once the toast closes", async () => {
+    api["/v1/pipeline-stages/"] = STAGES;
+    api["/v1/saved-jobs/"] = [DATA_ANALYST];
+    post.mockResolvedValue({});
     const user = userEvent.setup();
-    wrap(<InboxRow ev={{ ...WAITING, match_evidence: "likely_job" }} onResult={onResult} />);
-    await user.click(screen.getByRole("button", { name: "Not this job" }));
-    await waitFor(() => expect(onResult).toHaveBeenCalled());
-    expect(onResult.mock.calls[0][0].text).toBe("Taken off that job. It's under Needs you, asking which job");
-    act(() => onResult.mock.calls[0][0].undo());
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/unlink/undo", UNDO));
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/link", expect.anything());
+    wrap(<InboxRow ev={{ ...WAITING, match_evidence: "likely_job" }} onResult={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /different job/ }));
+    await user.click(await screen.findByRole("button", { name: /Data Analyst/ }));
+    // What happens, said before it is pressed.
+    expect(screen.getByText("It goes on Data Analyst at Corvane. That job moves to Interview.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Put it there" }));
+    const t = toasts.find((x) => x.text === "Put on Data Analyst at Corvane, now in Interview.");
+    expect(t).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    act(() => (t!.opts as { onAutoClose: () => void }).onAutoClose());
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/link", { saved_job_id: "s9" }));
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/e1/unlink", "/v1/email/events/e1/link"]);
   });
 
-  it("a question can go on another job, the way the suggested ones do", async () => {
-    api["/v1/email/events/q1/link-options"] = [
-      { saved_job_id: "s9", title: "Data Analyst", company: "Corvane", location: null, stage: "Applied", likely: false },
-    ];
-    post.mockImplementation(async (path: string) =>
-      path.endsWith("/apply") ? { ...WAITING, id: "q1", target_stage: "Interview" } : {},
-    );
-    const onResult = vi.fn();
+  it("a question can go on another job through Wrong?, the way the suggested ones do", async () => {
+    api["/v1/pipeline-stages/"] = STAGES;
+    api["/v1/saved-jobs/"] = [DATA_ANALYST];
+    post.mockResolvedValue({});
     const user = userEvent.setup();
     const q = {
       ...WAITING,
@@ -210,13 +207,17 @@ describe("Inbox rows", () => {
       saved_job_id: null,
       candidates: [{ company: "Vellacor", title: "Platform Engineer", job_listing_id: "l2", saved_job_id: "s2" }],
     } as DetectedEvent;
-    wrap(<InboxRow ev={q} onResult={onResult} />);
-    await user.click(screen.getByRole("button", { name: "Another job…" }));
+    wrap(<InboxRow ev={q} onResult={vi.fn()} />);
+    expect(screen.queryByRole("button", { name: "Another job…" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /different job/ }));
     await user.click(await screen.findByRole("button", { name: /Data Analyst/ }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/q1/resolve", { saved_job_id: "s9" }));
+    await user.click(screen.getByRole("button", { name: "Put it there" }));
+    const t = toasts.find((x) => x.text === "Put on Data Analyst at Corvane, now in Interview.");
+    act(() => (t!.opts as { onDismiss: () => void }).onDismiss());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/q1/apply", {}));
-    await waitFor(() => expect(onResult).toHaveBeenCalled());
-    expect(onResult.mock.calls[0][0].text).toBe("Moved Data Analyst to Interview");
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/q1/resolve", "/v1/email/events/q1/apply"]);
+    expect(post).toHaveBeenCalledWith("/v1/email/events/q1/resolve", { saved_job_id: "s9" });
   });
 
   it("an update still waiting for you has no Clear in its menu", async () => {
@@ -228,12 +229,13 @@ describe("Inbox rows", () => {
 });
 
 describe("the job's own emails", () => {
-  it("say the day and time, and Not this job sets it aside (remembered) with Undo", async () => {
+  it("say the day and time, and Wrong? › Ignore takes it off the job once Undo has gone", async () => {
     const noted = {
       ...WAITING,
       id: "n1",
       status: "noted",
       match_evidence: "likely_job",
+      current_stage: "Applied",
       email_date: new Date(Date.now() - 60_000).toISOString(),
     };
     api["/v1/email/job-emails"] = [noted];
@@ -241,16 +243,15 @@ describe("the job's own emails", () => {
     const user = userEvent.setup();
     wrap(<JobEmails jobListingId="l1" />);
     expect(await screen.findByText(/^Today, \d{1,2}:\d{2}/)).toBeInTheDocument();
-    // The rarer actions sit in the email's ⋯ menu (067).
-    await user.click(screen.getByRole("button", { name: "More for this email" }));
-    expect(await screen.findByRole("menuitem", { name: "Wrong job? Change" })).toBeInTheDocument();
-    await user.click(screen.getByRole("menuitem", { name: "Not this job" }));
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    const said = "Ignored. Frontend Developer stays in Applied. It's in Inbox › All updates › Done.";
+    const t = toasts.find((x) => x.text === said);
+    expect(t).toBeTruthy();
+    // Hidden at once; nothing sent yet.
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Wrong?" })).toBeNull());
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/n1/put-on", expect.anything());
+    act(() => (t!.opts as { onAutoClose: () => void }).onAutoClose());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/n1/put-on", { saved_job_id: null }));
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/n1/unkeep", {});
-    const undo = toasts.find((t) => t.text === "Taken off this job")?.opts?.action as { onClick: () => void };
-    act(() => undo.onClick());
-    await waitFor(() =>
-      expect(post).toHaveBeenCalledWith("/v1/email/events/n1/put-on/undo", expect.objectContaining({ status: "noted", saved_job_id: "s1" })),
-    );
   });
 });

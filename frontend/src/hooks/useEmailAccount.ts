@@ -586,38 +586,6 @@ export function useKeepOnJob() {
   });
 }
 
-/** Put an email that moved nothing on the job it is really about, or on
- * none (null) (spec 064). Never moves a card. */
-export function usePutOnJob() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, savedJobId }: { id: string; savedJobId: string | null }) =>
-      api.post<DetectedEvent>(`/v1/email/events/${id}/put-on`, { saved_job_id: savedJobId }),
-    onSuccess: () => refreshEmailLists(qc),
-  });
-}
-
-/** Undo "Wrong job? Change": the email exactly as it was. */
-export function useUndoPutOn() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (ev: DetectedEvent) =>
-      api.post<DetectedEvent>(`/v1/email/events/${ev.id}/put-on/undo`, {
-        status: ev.status,
-        saved_job_id: ev.saved_job_id,
-        skip_reason: ev.skip_reason ?? null,
-        match_evidence: ev.match_evidence ?? null,
-        seen_at: ev.seen_at ?? null,
-        cleared_at: ev.cleared_at ?? null,
-      }),
-    onSuccess: () => refreshEmailLists(qc),
-  });
-}
-
-/** The emails "Change job" works on: ones that never moved a card. */
-export const canChangeJob = (ev: Pick<DetectedEvent, "status">): boolean =>
-  ["contact", "noted", "hidden", "skipped", "dismissed"].includes(ev.status);
-
 /** Undo "Put it there": the email goes back to Looked at, not shown. */
 export function useUnkeep() {
   const qc = useQueryClient();
@@ -756,4 +724,30 @@ export function useReviewEvent() {
       qc.invalidateQueries({ queryKey: ["tracker"] });
     },
   });
+}
+
+/** Emails hidden at once by "Wrong?" while its toast waits for Undo (068).
+ * Kept in the query cache, not in a component, so every list (Inbox, the
+ * checks, Today, a job's emails) leaves them out however often it remounts. */
+export const HIDDEN_EMAILS_KEY = ["emails-hidden"] as const;
+
+/** The ids hidden right now. */
+export function useHiddenEmails(): string[] {
+  const qc = useQueryClient();
+  const { data = [] } = useQuery<string[]>({
+    queryKey: HIDDEN_EMAILS_KEY,
+    // Never a real fetch: a refetch keeps what is there.
+    queryFn: () => qc.getQueryData<string[]>(HIDDEN_EMAILS_KEY) ?? [],
+    initialData: [],
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  return data;
+}
+
+/** Hide an email everywhere (on = true), or show it again. */
+export function setEmailHidden(qc: ReturnType<typeof useQueryClient>, id: string, on: boolean) {
+  qc.setQueryData<string[]>(HIDDEN_EMAILS_KEY, (ids = []) =>
+    on ? [...ids.filter((i) => i !== id), id] : ids.filter((i) => i !== id),
+  );
 }

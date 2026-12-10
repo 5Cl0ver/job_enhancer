@@ -191,7 +191,7 @@ describe("Today", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/apply", {}));
   });
 
-  it("Move to … can be undone; Not right waits for Undo and moves nothing (065)", async () => {
+  it("Move to … can be undone; Wrong? › Ignore waits for Undo and moves nothing (065, 068)", async () => {
     api["/v1/email/events"] = [
       {
         id: "e1",
@@ -214,13 +214,14 @@ describe("Today", () => {
     // Each card says when the email came, and can show it before you decide.
     expect(await screen.findByText(/· found .*Move it to Interview\?/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show email" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Not right" }));
-    await waitFor(() => expect(toasts.some((t) => t.text.startsWith("Set aside, no job moved"))).toBe(true));
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    await waitFor(() => expect(toasts.some((t) => t.text.startsWith("Ignored."))).toBe(true));
     // Nothing is sent while Undo is offered; Undo brings the card back.
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
     expect(screen.queryByRole("button", { name: "Move to Interview" })).toBeNull();
-    const undo = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts?.action as { onClick: () => void };
-    const opts = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as {
+    const undo = toasts.find((t) => t.text.startsWith("Ignored."))?.opts?.action as { onClick: () => void };
+    const opts = toasts.find((t) => t.text.startsWith("Ignored."))?.opts as {
       onDismiss: () => void;
       onAutoClose: () => void;
     };
@@ -229,10 +230,11 @@ describe("Today", () => {
     // Closing the toast after Undo sends nothing.
     act(() => opts.onDismiss());
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
-    // Not right again, and the toast closes by itself: now it's set aside, once.
+    // Ignore again, and the toast closes by itself: now it's set aside, once.
     toasts.length = 0;
-    await user.click(screen.getByRole("button", { name: "Not right" }));
-    const again = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as { onAutoClose: () => void; onDismiss: () => void };
+    await user.click(screen.getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    const again = toasts.find((t) => t.text.startsWith("Ignored."))?.opts as { onAutoClose: () => void; onDismiss: () => void };
     act(() => {
       again.onAutoClose();
       again.onDismiss();
@@ -243,8 +245,12 @@ describe("Today", () => {
     toasts.length = 0;
     wrap(<TodayPage />);
     await user.click(await screen.findByRole("button", { name: "Move to Interview" }));
-    await waitFor(() => expect(toasts.some((t) => t.text === "Moved to Interview")).toBe(true));
-    expect((toasts.find((t) => t.text === "Moved to Interview")?.opts?.action as { label: string }).label).toBe("Undo");
+    const moved = "Moved Frontend Developer to Interview.";
+    await waitFor(() => expect(toasts.some((t) => t.text === moved)).toBe(true));
+    const said = toasts.find((t) => t.text === moved)?.opts as { action: { label: string }; cancel: { label: string } };
+    expect(said.action.label).toBe("Undo");
+    // What happened, and a link to it.
+    expect(said.cancel.label).toBe("Show me →");
   });
 
   it("an application waiting on you goes straight to it", async () => {

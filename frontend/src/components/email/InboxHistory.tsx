@@ -22,6 +22,7 @@ import {
   useClearUpdates,
   stillNeedText,
   useEmailUpdates,
+  useHiddenEmails,
   useScanRun,
   type DetectedEvent,
   type UpdatesGroup,
@@ -99,7 +100,12 @@ export function InboxHistory() {
     useEmailUpdates(state, grouping, prefs.sort, prefs.by);
   const { run } = useScanRun();
   const pages = useMemo(() => data?.pages ?? [], [data]);
-  const groups = useMemo(() => mergePages(pages), [pages]);
+  // Emails "Wrong?" is hiding while its toast waits for Undo (068).
+  const hidden = useHiddenEmails();
+  const groups = useMemo(
+    () => mergePages(pages).map((g) => ({ ...g, events: g.events.filter((e) => !hidden.includes(e.id)) })),
+    [pages, hidden],
+  );
   const newCount = pages[0]?.new_count;
   const months = pages[0]?.months ?? [];
   const done = state === "done";

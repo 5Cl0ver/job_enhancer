@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+import { Toaster } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
@@ -92,12 +93,24 @@ describe("the job's emails (spec 027)", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it("a kept email can go back with Not this job: set aside and remembered (066)", async () => {
-    get.mockResolvedValue([ev("k1", "applied", 20, { match_evidence: "user_link" })]);
+  it("a kept email can be ignored with Wrong?: taken off the job and remembered (066, 068)", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(path.startsWith("/v1/email/job-emails") ? [ev("k1", "applied", 20, { match_evidence: "user_link" })] : []),
+    );
     post.mockResolvedValue(ev("k1", "applied", 20, { status: "dismissed" }));
-    wrap(<JobEmails jobListingId="l1" />);
-    await userEvent.click(await screen.findByRole("button", { name: "More for this email" }));
-    await userEvent.click(await screen.findByRole("menuitem", { name: "Not this job" }));
+    wrap(
+      <>
+        <JobEmails jobListingId="l1" />
+        <Toaster />
+      </>,
+    );
+    await userEvent.click(await screen.findByRole("button", { name: "Wrong?" }));
+    await userEvent.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    expect(await screen.findByText(/^Ignored\. IT Engineer/)).toBeInTheDocument();
+    // Gone from the job's list at once; nothing sent until the toast goes.
+    expect(screen.queryByRole("button", { name: "Wrong?" })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "Show me →" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/email/events/k1/put-on", { saved_job_id: null }),
     );

@@ -22,16 +22,14 @@ import {
   mergePages,
   useClearUpdates,
   useEmailUpdates,
-  canChangeJob,
-  usePutOnJob,
-  useUndoPutOn,
+  useHiddenEmails,
   useReviewEvent,
   useScanRuns,
   undoSaid,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
-import { useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { placedBy, useDoneToast } from "@/hooks/useWrongEmail";
 import {
   buildChecks,
   checkKind,
@@ -55,7 +53,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmailViewer } from "@/components/email/EmailViewer";
-import { useSavedJobs } from "@/hooks/useSavedJobs";
+import { WrongButton } from "@/components/email/WrongEmail";
 import { cn } from "@/lib/utils";
 
 const FIRST = 5;
@@ -66,9 +64,18 @@ export function InboxChecks() {
   const runs = useScanRuns(limit);
   const fresh = useEmailUpdates("new", "scan");
   const done = useEmailUpdates("done", "scan");
+  // Emails "Wrong?" is hiding while its toast waits for Undo (068).
+  const hidden = useHiddenEmails();
   const checks = useMemo(
-    () => buildChecks(runs.data ?? [], [...mergePages(fresh.data?.pages ?? []), ...mergePages(done.data?.pages ?? [])]),
-    [runs.data, fresh.data, done.data],
+    () =>
+      buildChecks(
+        runs.data ?? [],
+        [...mergePages(fresh.data?.pages ?? []), ...mergePages(done.data?.pages ?? [])].map((g) => ({
+          ...g,
+          events: g.events.filter((e) => !hidden.includes(e.id)),
+        })),
+      ),
+    [runs.data, fresh.data, done.data, hidden],
   );
   // Only as many checks as asked for; the emails before them stay in All updates.
   const withCheck = checks.filter((c) => c.check);
@@ -226,34 +233,13 @@ const TONE: Record<OutcomeTone, { icon: React.ReactNode; className: string }> = 
  * what you can change. */
 export function CheckRow({ ev }: { ev: DetectedEvent }) {
   const [viewing, setViewing] = useState(false);
-  const [changing, setChanging] = useState(false);
   const review = useReviewEvent();
   const outcome = outcomeOf(ev);
   const tone = TONE[outcome.tone];
   const canUndo = ev.status === "auto_applied" || ev.status === "applied";
-  // The app (or you) picked the job by its company: it can be the wrong one.
-  const placed = ev.match_evidence === "likely_job" || ev.match_evidence === "user_link";
-  const unlink = useUnlinkEvent();
-  const undoUnlink = useUndoUnlink();
-  const wrongJob = () => {
-    unlink.mutate(
-      { lead: ev.id, repeats: [] },
-      {
-        onSuccess: (r) =>
-          toast.success("Sent back. Pick the right job under Needs you", {
-            action: {
-              label: "Undo",
-              // Exactly as it was (its job, stage and times), not a new link.
-              onClick: () =>
-                undoUnlink.mutate(r.steps, {
-                  onError: () => toast.error("Couldn't undo that. Try again."),
-                }),
-            },
-          }),
-        onError: () => toast.error("Couldn't send it back. Try again."),
-      },
-    );
-  };
+  // The app (or you) picked the job by its company: Wrong? is the way back.
+  const placed = placedBy(ev);
+  const doneToast = useDoneToast();
   const jobLink = ev.job_listing_id ? `/jobs/${ev.job_listing_id}` : null;
   const name = jobName(ev);
   return (
@@ -293,7 +279,7 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
         </span>
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        {ev.saved_job_id && outcome.tone !== "needs" && <MoveToStage savedJobId={ev.saved_job_id} name={name} current={ev.current_stage ?? null} />}
+        {ev.saved_job_id && outcome.tone !== "needs" && <MoveToStage savedJobId={ev.saved_job_id} name={name} current={ev.current_stage ?? null} jobLink={jobLink} />}
         {canUndo && !placed && (
           <Button
             variant="secondary"
@@ -305,7 +291,10 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
                 { id: ev.id, action: "undo" },
                 {
                   onSuccess: (out) =>
-                    toast.success(undoSaid(out, `Put ${name} back${ev.previous_stage ? ` in ${ev.previous_stage}` : ""}`)),
+                    doneToast({
+                      text: undoSaid(out, `Put ${name} back${ev.previous_stage ? ` in ${ev.previous_stage}` : ""}.`),
+                      show: jobLink ?? undefined,
+                    }),
                   onError: () => toast.error("Couldn't undo that. Try again."),
                 },
               )
@@ -315,22 +304,7 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
             Undo move
           </Button>
         )}
-        {canUndo && placed && (
-          <Button variant="ghost" size="sm" className="h-11 md:h-9" disabled={unlink.isPending} onClick={wrongJob}>
-            Wrong job
-          </Button>
-        )}
-        {canChangeJob(ev) && (
-          <Button
-            variant="secondary"
-            size="sm"
-            className="h-11 md:h-9"
-            aria-expanded={changing}
-            onClick={() => setChanging((c) => !c)}
-          >
-            {ev.saved_job_id ? "Wrong job? Change" : "Put on a job"}
-          </Button>
-        )}
+        <WrongButton ev={ev} size="sm" className="h-11 md:h-9" />
         <button
           type="button"
           onClick={() => setViewing(true)}
@@ -339,7 +313,6 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
           Show email
         </button>
       </div>
-      {changing && <ChangeJob ev={ev} onDone={() => setChanging(false)} />}
       <EmailViewer
         eventId={viewing ? ev.id : null}
         mailLink={ev.mail_link}
@@ -355,13 +328,17 @@ export function MoveToStage({
   savedJobId,
   name,
   current,
+  jobLink = null,
 }: {
   savedJobId: string;
   name: string;
   current: string | null;
+  /** Where Show me goes: the job's page. */
+  jobLink?: string | null;
 }) {
   const { data: stages } = usePipelineStages();
   const move = useMoveJobStage();
+  const doneToast = useDoneToast();
   const qc = useQueryClient();
   const sorted = [...(stages ?? [])].sort((a, b) => a.sort_order - b.sort_order);
   const backTo = sorted.find((s) => s.name === current)?.id ?? null;
@@ -375,11 +352,10 @@ export function MoveToStage({
       {
         onSuccess: () => {
           refresh();
-          toast.success(`Moved ${name} to ${stageName}`, {
-            action: {
-              label: "Undo",
-              onClick: () => move.mutate({ savedJobId, stageId: backTo }, { onSuccess: refresh }),
-            },
+          doneToast({
+            text: `Moved ${name} to ${stageName}.`,
+            undo: () => move.mutate({ savedJobId, stageId: backTo }, { onSuccess: refresh }),
+            show: jobLink ?? undefined,
           });
         },
         onError: () => toast.error(`Couldn't move ${name}. Try again.`),
@@ -404,65 +380,5 @@ export function MoveToStage({
         ))}
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-/** "Wrong job? Change": put the email on the job it is really about, or on
- * none of them, with Undo (spec 064). It never moves a job. */
-export function ChangeJob({ ev, onDone }: { ev: DetectedEvent; onDone: () => void }) {
-  const { data: saved = [] } = useSavedJobs();
-  const put = usePutOnJob();
-  const undo = useUndoPutOn();
-  const before = ev.saved_job_id;
-  const [jobId, setJobId] = useState(before ?? "");
-  const choose = () => {
-    const to = jobId === "none" || jobId === "" ? null : jobId;
-    const job = saved.find((sj) => sj.id === to);
-    put.mutate(
-      { id: ev.id, savedJobId: to },
-      {
-        onSuccess: () => {
-          onDone();
-          toast.success(job ? `Put on ${job.job_listing.title}` : "Taken off your jobs", {
-            action: {
-              label: "Undo",
-              // The email exactly as it was, not a second change.
-              onClick: () => undo.mutate(ev, { onError: () => toast.error("Couldn't undo that. Try again.") }),
-            },
-          });
-        },
-        onError: () => toast.error("Couldn't change that. Try again."),
-      },
-    );
-  };
-  return (
-    <div className="flex flex-col gap-2 rounded-lg bg-secondary p-3 sm:flex-row sm:items-center">
-      <select
-        aria-label="Which of your jobs is this email about?"
-        className="h-11 min-w-0 flex-1 rounded-md border border-input bg-background px-3 text-base md:h-9 md:text-sm"
-        value={jobId}
-        onChange={(e) => setJobId(e.target.value)}
-      >
-        {!before && <option value="">Pick the job…</option>}
-        {saved
-          .filter((sj) => !sj.is_archived)
-          .map((sj) => (
-            <option key={sj.id} value={sj.id}>
-              {sj.job_listing.title} · {sj.job_listing.company}
-              {sj.id === before ? " (now)" : ""}
-            </option>
-          ))}
-        {before && <option value="none">None of my jobs</option>}
-      </select>
-      <Button
-        size="sm"
-        className="h-11 md:h-9"
-        disabled={put.isPending || jobId === "" || jobId === before}
-        onClick={choose}
-      >
-        {put.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-        Save
-      </Button>
-    </div>
   );
 }

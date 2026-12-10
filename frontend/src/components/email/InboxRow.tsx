@@ -4,17 +4,15 @@
  * to Interview?"), one main and one quiet action, and Show email. Rarer things
  * (details, open the job, clear it) sit in its ⋯ menu.
  *
- * Acting hands the page a one-line result ("Moved Platform Engineer to
- * Interview · Undo") that stands in for the row for a few seconds. "Not this
- * job" and "None of these" wait those seconds before they happen, so Undo
- * simply doesn't send them.
+ * Acting hands the page what happened ("Moved Platform Engineer to
+ * Interview"), which it shows as a toast with Undo and Show me. When the app
+ * got the email wrong, "Wrong?" (spec 068) says what each choice does first.
  */
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
-import { useQueryClient } from "@tanstack/react-query";
-import { ApiError, api } from "@/lib/api";
+import { ApiError } from "@/lib/api";
 import {
   useAnswerQuestion,
   useClearUpdates,
@@ -23,10 +21,10 @@ import {
   useTrackEvent,
   useUnkeep,
   MOVED_SINCE,
-  undoSaid,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
-import { useLinkEvent, useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { DONE_PATH } from "@/hooks/useWrongEmail";
 import { reason, rowState } from "@/lib/emailUpdates";
 import { askOf, jobName, mainLabel, saidOf, whoOf } from "@/lib/inboxSections";
 import { dateTimeText } from "@/lib/inboxChecks";
@@ -35,18 +33,16 @@ import { Button } from "@/components/ui/button";
 import { JobPicker } from "@/components/jobs/SameJob";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { KeepPicker } from "@/components/email/UpdateRow";
-import { ChangeJob } from "@/components/email/InboxChecks";
+import { WrongButton } from "@/components/email/WrongEmail";
 import { cn } from "@/lib/utils";
 
-/** What an action left behind: one line with Undo, standing in for the row. */
+/** What an action did: said in a toast, with Undo and Show me. */
 export interface InboxResult {
   id: string;
   text: string;
   undo?: () => void;
-  /** Done only once Undo has gone (or the page closes). */
-  commit?: () => void;
-  /** The POST that does `commit`, sent as a keepalive if the tab closes first. */
-  exitPath?: string;
+  /** Where Show me goes. */
+  show?: string;
 }
 
 const BTN = "h-11 md:h-10";
@@ -79,12 +75,10 @@ export function InboxRow({
 }) {
   const state = rowState(ev);
   const navigate = useNavigate();
-  const qc = useQueryClient();
   const [details, setDetails] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [picking, setPicking] = useState(false);
   const [keeping, setKeeping] = useState(false);
-  const [changing, setChanging] = useState(false);
   const [adding, setAdding] = useState(false);
   const [company, setCompany] = useState(ev.company ?? "");
   const [title, setTitle] = useState(ev.title ?? "");
@@ -95,7 +89,6 @@ export function InboxRow({
   const track = useTrackEvent();
   const link = useLinkEvent();
   const unlink = useUnlinkEvent();
-  const undoUnlink = useUndoUnlink();
   const keep = useKeepOnJob();
   const unkeep = useUnkeep();
   const all = [clear, review, answer, track, link, unlink, keep];
@@ -103,7 +96,6 @@ export function InboxRow({
   const failed = all.find((m) => m.isError);
 
   const guessed = ev.match_evidence === "likely_job";
-  const placed = guessed || ev.match_evidence === "user_link";
   const jobLink = ev.job_listing_id ? `/jobs/${ev.job_listing_id}` : null;
   const name = jobName(ev);
   // A job moved on since stays where it is, and says so.
@@ -122,7 +114,8 @@ export function InboxRow({
             ? toast("This still needs you, so it stays here.")
             : onResult({
                 id: ev.id,
-                text: "Cleared from your Inbox",
+                text: "Cleared from your Inbox. It's in Inbox › All updates › Done.",
+                show: DONE_PATH,
                 undo: () => clear.mutate({ pick: { ids: [ev.id] }, back: true }),
               }),
       },
@@ -131,7 +124,10 @@ export function InboxRow({
   const gotItGone = () =>
     review.mutate(
       { id: ev.id, action: "dismiss" },
-      { onSuccess: () => onResult({ id: ev.id, text: "Set aside, no job moved. It's under All updates › Done" }) },
+      {
+        onSuccess: () =>
+          onResult({ id: ev.id, text: "Set aside, no job moved. It's in Inbox › All updates › Done.", show: DONE_PATH }),
+      },
     );
   const apply = () =>
     review.mutate(
@@ -142,63 +138,13 @@ export function InboxRow({
             id: ev.id,
             text:
               ev.target_stage && ev.current_stage !== ev.target_stage
-                ? `Moved ${name} to ${ev.target_stage}`
-                : `Noted on ${name}`,
+                ? `Moved ${name} to ${ev.target_stage}.`
+                : `Noted on ${name}.`,
             undo: undoMove,
+            show: jobLink ?? undefined,
           }),
       },
     );
-  /** Not this job: an app or hand placement goes back to be placed again;
-   * anything else is set aside once Undo has gone. */
-  const notThisJob = () => {
-    if (placed && ev.saved_job_id) {
-      unlink.mutate(
-        { lead: ev.id, repeats: [] },
-        {
-          onSuccess: (r) =>
-            onResult({
-              id: ev.id,
-              text: "Taken off that job. It's under Needs you, asking which job",
-              // Exactly as it was (its job, stage and times), not a new link.
-              undo: () =>
-                undoUnlink.mutate(r.steps, {
-                  onError: () => toast.error("Couldn't undo that. Try again."),
-                }),
-            }),
-        },
-      );
-      return;
-    }
-    onResult({
-      id: ev.id,
-      text: "Set aside, no job moved. It's under All updates › Done",
-      exitPath: `/v1/email/events/${ev.id}/dismiss`,
-      // Straight to the server: by then this row (and its hooks) is gone.
-      commit: () =>
-        void api
-          .post(`/v1/email/events/${ev.id}/dismiss`, {})
-          .catch(() => toast.error("Couldn't set it aside. Try again."))
-          .finally(() => {
-            // As useReviewEvent does, so the Inbox badge follows.
-            for (const key of ["email-events", "email-new", "email-unseen", "job-emails"])
-              qc.invalidateQueries({ queryKey: [key] });
-          }),
-    });
-  };
-  const wrongReading = () =>
-    onResult({
-      id: ev.id,
-      text: "Set aside, no job moved. It's under All updates › Done",
-      exitPath: `/v1/email/events/${ev.id}/dismiss`,
-      commit: () =>
-        void api
-          .post(`/v1/email/events/${ev.id}/dismiss`, {})
-          .catch(() => toast.error("Couldn't set it aside. Try again."))
-          .finally(() => {
-            for (const key of ["email-events", "email-new", "email-unseen", "job-emails"])
-              qc.invalidateQueries({ queryKey: [key] });
-          }),
-    });
   const linkTo = (savedJobId: string) =>
     link.mutate(
       { lead: ev, repeats: [], savedJobId },
@@ -207,23 +153,9 @@ export function InboxRow({
           setPicking(false);
           onResult({
             id: ev.id,
-            text: `Put on ${r.done.title ?? "your job"}`,
+            text: `Put on ${r.done.title ?? "your job"}${r.done.current_stage ? `, now in ${r.done.current_stage}` : ""}.`,
+            show: r.done.job_listing_id ? `/jobs/${r.done.job_listing_id}` : undefined,
             undo: () => unlink.mutate({ lead: r.done.id, repeats: r.repeats }),
-          });
-        },
-      },
-    );
-  /** "Another job…" on a question: any saved job, like the candidates. */
-  const answerWith = (o: { saved_job_id: string; title: string }) =>
-    answer.mutate(
-      { id: ev.id, savedJobId: o.saved_job_id },
-      {
-        onSuccess: (d) => {
-          setPicking(false);
-          onResult({
-            id: ev.id,
-            text: `Moved ${o.title} to ${d.target_stage ?? "its stage"}`,
-            undo: undoMove,
           });
         },
       },
@@ -239,7 +171,8 @@ export function InboxRow({
         onSuccess: (d) =>
           onResult({
             id: ev.id,
-            text: `Added ${title.trim()} to My Jobs${d.target_stage ? ` in ${d.target_stage}` : ""}`,
+            text: `Added ${title.trim()} to My Jobs${d.target_stage ? `, in ${d.target_stage}` : ""}.`,
+            show: d.job_listing_id ? `/jobs/${d.job_listing_id}` : undefined,
           }),
       },
     );
@@ -248,8 +181,13 @@ export function InboxRow({
     keep.mutate(
       { id: ev.id, savedJobId },
       {
-        onSuccess: () =>
-          onResult({ id: ev.id, text: "Put on your job", undo: () => unkeep.mutate(ev.id) }),
+        onSuccess: (d) =>
+          onResult({
+            id: ev.id,
+            text: `Put on ${d.title ?? "your job"}${d.current_stage ? `, now in ${d.current_stage}` : ""}.`,
+            show: d.job_listing_id ? `/jobs/${d.job_listing_id}` : undefined,
+            undo: () => unkeep.mutate(ev.id),
+          }),
       },
     );
 
@@ -268,11 +206,6 @@ export function InboxRow({
         {mainLabel(ev)}
       </Button>
     );
-    second = (
-      <Button variant="secondary" className={BTN} disabled={busy} onClick={notThisJob}>
-        Not this job
-      </Button>
-    );
   } else if (state === "question") {
     const options = (ev.candidates ?? []).filter((c) => c.saved_job_id).slice(0, 4);
     main = options.map((c) => (
@@ -288,8 +221,9 @@ export function InboxRow({
               onSuccess: (d) =>
                 onResult({
                   id: ev.id,
-                  text: `Moved ${c.title} to ${d.target_stage ?? "its stage"}`,
+                  text: `Moved ${c.title} to ${d.target_stage ?? "its stage"}.`,
                   undo: undoMove,
+                  show: c.job_listing_id ? `/jobs/${c.job_listing_id}` : undefined,
                 }),
             },
           )
@@ -298,24 +232,6 @@ export function InboxRow({
         {c.title} · {c.company}
       </Button>
     ));
-    second = (
-      <>
-        <Button
-          variant="secondary"
-          className={BTN}
-          disabled={busy}
-          onClick={() => {
-            answer.reset();
-            setPicking(true);
-          }}
-        >
-          Another job…
-        </Button>
-        <Button variant="ghost" className={BTN} disabled={busy} onClick={notThisJob}>
-          None of these
-        </Button>
-      </>
-    );
   } else if (state === "unsure") {
     main = (
       <Button
@@ -346,21 +262,27 @@ export function InboxRow({
       </Button>
     );
   } else if (state === "moved") {
-    second = (
+    // The app guessed the job: Wrong? is the way back, not Undo.
+    second = !guessed && (
       <Button
         variant="secondary"
         className={BTN}
         disabled={busy}
         onClick={() =>
-          guessed
-            ? notThisJob()
-            : review.mutate(
-                { id: ev.id, action: "undo" },
-                { onSuccess: (out) => onResult({ id: ev.id, text: undoSaid(out, `Put ${name} back where it was`) }) },
-              )
+          review.mutate(
+            { id: ev.id, action: "undo" },
+            {
+              onSuccess: (out) =>
+                onResult({
+                  id: ev.id,
+                  text: out?.moved_since ? MOVED_SINCE : `Put ${name} back${ev.previous_stage ? ` in ${ev.previous_stage}` : " where it was"}.`,
+                  show: jobLink ?? undefined,
+                }),
+            },
+          )
         }
       >
-        {guessed ? "Wrong job" : "Undo"}
+        Undo
       </Button>
     );
   } else if (ev.status === "skipped") {
@@ -380,11 +302,6 @@ export function InboxRow({
   const menu: ActionMenuItem[] = [
     { label: details ? "Hide details" : "Show details", onSelect: () => setDetails((d) => !d) },
   ];
-  // The app read the email wrong ("it's not a rejection"): set it aside, nothing moves.
-  if (state === "waiting" || state === "question" || state === "unsure")
-    menu.push({ label: "It says something else", onSelect: wrongReading, disabled: busy });
-  // On the wrong job: put it on the right one, or none (064).
-  if (state === "noted") menu.push({ label: "Wrong job? Change", onSelect: () => setChanging(true) });
   if (jobLink && state !== "noted") menu.push({ label: "Open job", onSelect: () => navigate(jobLink) });
   // What still waits for your answer can't be cleared: answer it, or set it aside.
   const waits = state === "waiting" || state === "question" || state === "unsure";
@@ -428,21 +345,20 @@ export function InboxRow({
         {saidOf(ev)} <span className="font-semibold">{askOf(ev)}</span>
       </p>
 
-      {(main || second) && (
-        <div
-          className={cn(
-            "flex flex-wrap gap-2",
-            // Two actions share a phone's width; a list of jobs stacks.
-            !quiet && state !== "question" && "max-sm:[&>*:first-child]:flex-1",
-          )}
-        >
-          {main}
-          {second}
-        </div>
-      )}
+      <div
+        className={cn(
+          "flex flex-wrap gap-2",
+          // Two actions share a phone's width; a list of jobs stacks.
+          !quiet && state !== "question" && "max-sm:[&>*:first-child]:flex-1",
+        )}
+      >
+        {main}
+        {second}
+        {/* The one way to say the app got it wrong (068). */}
+        <WrongButton ev={ev} className={BTN} />
+      </div>
 
       {keeping && ev.status === "skipped" && <KeepPicker busy={busy} onPick={putOn} />}
-      {changing && state === "noted" && <ChangeJob ev={ev} onDone={() => setChanging(false)} />}
 
       {adding && state === "unsure" && (
         <div className="space-y-2">
@@ -494,14 +410,14 @@ export function InboxRow({
 
       <JobPicker
         source={{ event: ev.id }}
-        open={picking && (state === "unsure" || state === "question")}
+        open={picking && state === "unsure"}
         onOpenChange={setPicking}
         title="Which job is this about?"
         description="Pick the job this email is about. The job moves forward to match the email, and later emails from this sender go there by themselves."
-        onPick={(o) => (state === "question" ? answerWith(o) : linkTo(o.saved_job_id))}
+        onPick={(o) => linkTo(o.saved_job_id)}
         busy={busy}
         error={
-          link.isError ? errorText(link.error) : answer.isError ? errorText(answer.error) : null
+          link.isError ? errorText(link.error) : null
         }
         footer={
           state === "unsure" && (
