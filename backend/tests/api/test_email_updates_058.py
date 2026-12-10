@@ -540,3 +540,40 @@ async def test_each_update_says_where_its_job_came_from_and_each_check_its_count
     )
     assert (scan["read_count"], scan["found"], scan["moved"]) == (120, 3, 1)
     assert scan["state"] == "done" and scan["finished_at"] is not None
+
+
+@pytest.mark.asyncio
+async def test_put_an_email_on_the_right_job_or_on_none(
+    client, db_session, test_user, enc_key
+):
+    """064: a recruiter email the app tied to the wrong job goes on the right
+    one, or on none; it never moves a card, and the wrong job is remembered."""
+    _, _, (vell, brig), rows = await _setup(client, db_session, test_user)
+    noted = rows["noted"]  # on Vellacor
+    r = await client.post(
+        f"/v1/email/events/{noted.id}/put-on", json={"saved_job_id": str(brig.id)}
+    )
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["saved_job_id"] == str(brig.id) and body["status"] == "noted"
+    await db_session.refresh(noted)
+    assert str(vell.id) in (noted.not_jobs or [])
+
+    r = await client.post(f"/v1/email/events/{noted.id}/put-on", json={})
+    assert r.status_code == 200
+    assert r.json()["saved_job_id"] is None and r.json()["status"] == "skipped"
+
+    # An alert nobody tied: put on a job.
+    alert = rows["alert"]
+    r = await client.post(
+        f"/v1/email/events/{alert.id}/put-on", json={"saved_job_id": str(vell.id)}
+    )
+    assert r.status_code == 200 and r.json()["status"] == "noted"
+
+    # A move or a waiting update: use Undo / Not this job instead.
+    for key in ("moved", "waiting"):
+        r = await client.post(
+            f"/v1/email/events/{rows[key].id}/put-on",
+            json={"saved_job_id": str(brig.id)},
+        )
+        assert r.status_code == 409

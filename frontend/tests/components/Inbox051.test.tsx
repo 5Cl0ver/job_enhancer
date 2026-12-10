@@ -196,7 +196,7 @@ describe("Inbox (051 US2)", () => {
     // The recruiter changed nothing: folded under other emails.
     expect(within(today).queryByText(/A recruiter/)).not.toBeInTheDocument();
     await user.click(within(today).getByRole("button", { name: /1 other email · no job changed/ }));
-    expect(within(today).getByText(/A recruiter · no job changed/)).toBeInTheDocument();
+    expect(within(today).getByText(/A recruiter · not on any of your jobs/)).toBeInTheDocument();
     // A check that found nothing still shows it ran.
     expect(yesterday).toHaveTextContent("Read 40 emails · nothing new about your jobs");
   });
@@ -236,6 +236,32 @@ describe("Inbox (051 US2)", () => {
       "/email-updates?view=all",
     );
     expect(today).not.toHaveTextContent("No job moved");
+  });
+
+  it("an email on the wrong job goes on the right one, or none, with Undo (064)", async () => {
+    const user = userEvent.setup();
+    const onJob = { ...RECRUITER, saved_job_id: "sj1", current_stage: "Interview", scan_run_id: "run1" };
+    renderInbox([onJob as DetectedEvent], [RUN]);
+    const inner = get.getMockImplementation()!;
+    get.mockImplementation((path: string) =>
+      path.startsWith("/v1/saved-jobs")
+        ? Promise.resolve([
+            { id: "sj1", is_archived: false, job_listing: { title: "Frontend Developer", company: "Northwind Labs" } },
+            { id: "sj2", is_archived: false, job_listing: { title: "Support Lead", company: "Bluefin" } },
+          ])
+        : inner(path),
+    );
+    const today = await screen.findByRole("region", { name: /Email check, Today, 9:14/ });
+    await user.click(within(today).getByRole("button", { name: /other email/ }));
+    expect(today).toHaveTextContent("on your Frontend Developer job, still in Interview");
+    await user.click(within(today).getByRole("button", { name: "Wrong job? Change" }));
+    const pick = await within(today).findByRole("combobox", { name: /Which of your jobs/ });
+    await waitFor(() => expect(within(pick).getAllByRole("option").length).toBeGreaterThan(2));
+    await user.selectOptions(pick, "sj2");
+    await user.click(within(today).getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/email/events/r1/put-on", { saved_job_id: "sj2" }),
+    );
   });
 
   it("Move to… puts the job in any stage, and Undo move puts it back", async () => {

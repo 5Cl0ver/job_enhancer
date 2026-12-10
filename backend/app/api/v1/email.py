@@ -46,6 +46,7 @@ from app.schemas.email_account import (
     KeepEventRequest,
     MatchCandidateOut,
     ProviderInfoOut,
+    PutOnRequest,
     ResolveEventRequest,
     ScanRunOut,
     ScanStartIn,
@@ -693,6 +694,29 @@ async def keep_event(
             status_code=409, detail="A scan is running. Try again in a moment."
         )
     ev = await email_review.keep_on_job(db, user.id, event_id, data.saved_job_id)
+    await db.commit()
+    (out,) = await _events_out(db, account.provider if account else "", [ev])
+    return out
+
+
+@router.post("/events/{event_id}/put-on", response_model=DetectedEventOut)
+async def put_event_on_job(
+    event_id: uuid.UUID,
+    data: PutOnRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DetectedEventOut:
+    """Wrong job, or on no job: put an email that moved nothing on the saved
+    job it is really about, or on none (spec 064)."""
+    account = await svc.get_account(db, user.id)
+    if (
+        account is not None
+        and await email_scan_runs.active_run(db, account.id) is not None
+    ):
+        raise HTTPException(
+            status_code=409, detail="A scan is running. Try again in a moment."
+        )
+    ev = await email_review.put_on_job(db, user.id, event_id, data.saved_job_id)
     await db.commit()
     (out,) = await _events_out(db, account.provider if account else "", [ev])
     return out

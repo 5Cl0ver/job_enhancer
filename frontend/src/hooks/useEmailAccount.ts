@@ -562,6 +562,21 @@ export function useKeepOnJob() {
   });
 }
 
+/** Put an email that moved nothing on the job it is really about, or on
+ * none (null) (spec 064). Never moves a card. */
+export function usePutOnJob() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, savedJobId }: { id: string; savedJobId: string | null }) =>
+      api.post<DetectedEvent>(`/v1/email/events/${id}/put-on`, { saved_job_id: savedJobId }),
+    onSuccess: () => refreshEmailLists(qc),
+  });
+}
+
+/** The emails "Change job" works on: ones that never moved a card. */
+export const canChangeJob = (ev: Pick<DetectedEvent, "status">): boolean =>
+  ["contact", "noted", "hidden", "skipped", "dismissed"].includes(ev.status);
+
 /** Undo "Put it there": the email goes back to Looked at, not shown. */
 export function useUnkeep() {
   const qc = useQueryClient();

@@ -577,6 +577,65 @@ async def keep_on_job(
     return ev
 
 
+# Emails that never moved a card: the user can put them on any job, or none.
+PUT_ON_STATUSES = (
+    STATUS_CONTACT,
+    STATUS_NOTED,
+    STATUS_HIDDEN,
+    STATUS_SKIPPED,
+    STATUS_DISMISSED,
+)
+
+
+async def put_on_job(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    event_id: uuid.UUID,
+    saved_job_id: uuid.UUID | None,
+) -> DetectedEvent:
+    """The email is really about this saved job (or, with None, about none of
+    them): fix where it sits (spec 064). Never moves a card; a job it is taken
+    off is remembered, so later scans don't put it back there."""
+    ev = await db.scalar(
+        select(DetectedEvent).where(
+            DetectedEvent.id == event_id, DetectedEvent.user_id == user_id
+        )
+    )
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Email not found")
+    if ev.status not in PUT_ON_STATUSES:
+        raise HTTPException(
+            status_code=409,
+            detail="This email moved a job or waits for you: use Undo or Not this job",
+        )
+    if ev.saved_job_id is not None and ev.saved_job_id != saved_job_id:
+        ev.not_jobs = sorted({*(ev.not_jobs or []), str(ev.saved_job_id)})
+    now = datetime.now(tz=UTC)
+    if saved_job_id is None:
+        ev.saved_job_id = None
+        ev.status = STATUS_SKIPPED
+        ev.skip_reason = "no_saved_job"
+        ev.match_evidence = None
+    else:
+        job = await db.scalar(
+            select(SavedJob).where(
+                SavedJob.id == saved_job_id, SavedJob.user_id == user_id
+            )
+        )
+        if job is None or job.is_archived:
+            raise HTTPException(status_code=404, detail="Saved job not found")
+        ev.saved_job_id = job.id
+        if ev.status in (STATUS_SKIPPED, STATUS_HIDDEN, STATUS_DISMISSED):
+            ev.status = STATUS_NOTED
+        ev.skip_reason = None
+        ev.match_evidence = "user_link"
+        ev.not_jobs = [j for j in ev.not_jobs or [] if j != str(job.id)] or None
+    ev.seen_at = ev.seen_at or now
+    ev.cleared_at = ev.cleared_at or now  # the user just sorted it
+    await db.flush()
+    return ev
+
+
 async def unkeep(
     db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID
 ) -> DetectedEvent:
