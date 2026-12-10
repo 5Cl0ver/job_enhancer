@@ -38,6 +38,7 @@ from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
 from app.services.email_classify import (
+    ACTION,
     ASSESSMENT,
     INTERVIEW,
     OFFER,
@@ -694,7 +695,9 @@ async def detect_events(
                     status=STATUS_CONTACT,
                 )
             )
-        elif job and why in ("reminder", "already_at_or_past_stage"):
+        elif job and (
+            event_type == ACTION or why in ("reminder", "already_at_or_past_stage")
+        ):
             # Clearly about this saved job, no move needed: kept on the job,
             # never thrown away (spec 027).
             result.noted.append(

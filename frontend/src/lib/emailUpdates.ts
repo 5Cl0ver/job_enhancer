@@ -289,6 +289,7 @@ const EMAIL_LABEL: Record<string, string> = {
   rejected: "Rejection email",
   applied: "Confirmation email",
   recruiter: "Recruiter email",
+  action: "Needs-more-from-you email",
 };
 
 /** A few words for an email on a job's card ("Interview email"). */

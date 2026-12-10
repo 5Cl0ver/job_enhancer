@@ -55,6 +55,8 @@ export interface DetectedEvent {
     | "offer"
     | "rejected"
     | "recruiter"
+    /** They need more from you: an application you didn't finish (063). */
+    | "action"
     | "unsure";
   target_stage: string | null;
   /** The target stage was deleted: approving can't move the card. */
