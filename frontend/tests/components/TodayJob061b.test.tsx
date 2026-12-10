@@ -8,7 +8,22 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const { get, post } = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }));
+const { get, post, toasts } = vi.hoisted(() => ({
+  get: vi.fn(),
+  post: vi.fn(),
+  toasts: [] as { text: string; opts?: Record<string, unknown> }[],
+}));
+
+vi.mock("sonner", () => {
+  const toast = Object.assign(
+    (text: string, opts?: Record<string, unknown>) => toasts.push({ text, opts }),
+    {
+      success: (text: string, opts?: Record<string, unknown>) => toasts.push({ text, opts }),
+      error: (text: string, opts?: Record<string, unknown>) => toasts.push({ text, opts }),
+    },
+  );
+  return { toast, Toaster: () => null };
+});
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -85,6 +100,7 @@ function answer(path: string) {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  toasts.length = 0;
   api = {
     "/v1/users/me": { id: "u1", email: "sam@example.test", name: "Sam Rivera", role: "user", follow_up_days: 7 },
     "/v1/pipeline-stages/": STAGES,
@@ -172,6 +188,38 @@ describe("Today", () => {
     expect(screen.queryByText("1 email update")).toBeNull();
     await user.click(screen.getByRole("button", { name: "Move to Interview" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/apply", {}));
+  });
+
+  it("Move to … can be undone; Ignore has no Undo (the server can't undo a dismissed one)", async () => {
+    api["/v1/email/events"] = [
+      {
+        id: "e1",
+        saved_job_id: "s1",
+        job_listing_id: "l1",
+        event_type: "interview",
+        target_stage: "Interview",
+        status: "pending",
+        company: "Northwind Labs",
+        title: "Frontend Developer",
+        from_addr: "jobs@northwind.example",
+        subject: "Interview",
+        mail_link: null,
+        created_at: "2026-12-09T08:00:00Z",
+      },
+    ];
+    post.mockResolvedValue({});
+    const user = userEvent.setup();
+    const view = wrap(<TodayPage />);
+    await user.click(await screen.findByRole("button", { name: "Ignore" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
+    await waitFor(() => expect(toasts.some((t) => t.text === "Left as it is")).toBe(true));
+    expect(toasts.find((t) => t.text === "Left as it is")?.opts?.action).toBeUndefined();
+    view.unmount();
+    toasts.length = 0;
+    wrap(<TodayPage />);
+    await user.click(await screen.findByRole("button", { name: "Move to Interview" }));
+    await waitFor(() => expect(toasts.some((t) => t.text === "Moved to Interview")).toBe(true));
+    expect((toasts.find((t) => t.text === "Moved to Interview")?.opts?.action as { label: string }).label).toBe("Undo");
   });
 
   it("an application waiting on you goes straight to it", async () => {

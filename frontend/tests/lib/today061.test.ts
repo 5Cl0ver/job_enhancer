@@ -4,7 +4,7 @@
  * job's site. Invented data.
  */
 import { describe, expect, it } from "vitest";
-import { latestSitting } from "@/components/jobs/JobSide";
+import { employerHost, latestSitting } from "@/components/jobs/JobSide";
 import { stageSteps } from "@/components/jobs/StageBar";
 import type { FillRecord } from "@/lib/fillHistory";
 import {
@@ -158,6 +158,27 @@ describe("Job Catcher's latest sitting on a job's site", () => {
     );
     expect(s?.counts.verified).toBe(31);
     expect(s?.counts.left_for_user).toBe(2);
+  });
+  it("never on a host many employers share: another company's fills aren't this job's", () => {
+    for (const url of [
+      "https://boards.greenhouse.io/acme/jobs/1",
+      "https://job-boards.greenhouse.io/acme/jobs/1",
+      "https://jobs.lever.co/acme/1",
+      "https://jobs.ashbyhq.com/acme/1",
+      "https://apply.workable.com/acme/j/1",
+      "https://jobs.smartrecruiters.com/Acme/1",
+      "https://www.linkedin.com/jobs/view/1",
+      "https://www.indeed.com/viewjob?jk=1",
+    ]) {
+      const host = new URL(url).hostname.replace(/^www\./, "");
+      expect(latestSitting([rec("2026-12-09T16:00:00Z", host, 20, 0)], url, now)).toBeNull();
+    }
+  });
+  it("on a host that names the employer (Workday's own subdomain, the company's site)", () => {
+    const wd = "https://acme.wd5.myworkdayjobs.com/en-US/careers/job/1";
+    expect(latestSitting([rec("2026-12-09T16:00:00Z", "acme.wd5.myworkdayjobs.com", 7, 1)], wd, now)?.counts.verified).toBe(7);
+    expect(employerHost("https://wd5.myworkdayjobs.com/acme/job/1")).toBeNull();
+    expect(employerHost("https://careers.acme.example.com/jobs/1")).toBe("careers.acme.example.com");
   });
   it("says nothing without a recent fill there", () => {
     expect(latestSitting([rec("2026-11-01T10:00:00Z", "brightline.example.com", 5, 0)], "https://brightline.example.com/x", now)).toBeNull();

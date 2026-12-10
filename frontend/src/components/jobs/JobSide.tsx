@@ -1,6 +1,6 @@
 /**
  * The right-hand side of a job's page (spec 061, US3): the Job Catcher card
- * (only when Job Catcher has filled on this job's site lately) and "What
+ * (only when Job Catcher filled lately on a site that can only be this job's employer's) and "What
  * happened": the job's own story, newest first, then its emails.
  */
 import { Link } from "react-router-dom";
@@ -21,21 +21,74 @@ const RECENT_MS = 14 * 86_400_000;
 /** Fills this close to the newest one are the same sitting (one application's steps). */
 const SITTING_MS = 2 * 3_600_000;
 
-function hostOf(url: string | null | undefined): string | null {
+/** Job sites and application systems many employers share: a fill there
+ * may have been another company's application, so it never speaks for this
+ * job. */
+const SHARED = [
+  "greenhouse.io",
+  "lever.co",
+  "ashbyhq.com",
+  "workable.com",
+  "smartrecruiters.com",
+  "linkedin.com",
+  "indeed.com",
+  "glassdoor.com",
+  "ziprecruiter.com",
+  "monster.com",
+  "dice.com",
+  "jobvite.com",
+  "paylocity.com",
+  "ultipro.com",
+  "ukg.com",
+  "adp.com",
+  "oraclecloud.com",
+  "successfactors.com",
+  "successfactors.eu",
+  "dayforcehcm.com",
+  "rippling.com",
+  "wellfound.com",
+  "builtin.com",
+  "simplyhired.com",
+  "careerbuilder.com",
+  "google.com",
+  "teamtailor.com",
+  "personio.de",
+  "personio.com",
+];
+/** Systems that give each employer its own subdomain ("acme.wd5.myworkdayjobs.com"). */
+const PER_EMPLOYER = ["myworkdayjobs.com", "icims.com", "bamboohr.com", "taleo.net", "breezy.hr", "recruitee.com", "applytojob.com"];
+/** Subdomains that name nobody. */
+const GENERIC = /^(www|jobs|careers|apply|boards|job-boards|wd\d+)$/i;
+
+const onDomain = (host: string, base: string) => host === base || host.endsWith(`.${base}`);
+
+/** The posting's host when it can only be this employer's (its own site, or
+ * its own subdomain of an application system); null when unsure. */
+export function employerHost(url: string | null | undefined): string | null {
+  let host: string;
   try {
-    return url ? new URL(url).hostname.replace(/^www\./, "") : null;
+    host = url ? new URL(url).hostname.toLowerCase().replace(/^www\./, "") : "";
   } catch {
     return null;
   }
+  if (!host) return null;
+  if (SHARED.some((b) => onDomain(host, b))) return null;
+  const system = PER_EMPLOYER.find((b) => onDomain(host, b));
+  if (system) {
+    const labels = host.slice(0, -(system.length + 1)).split(".").filter(Boolean);
+    if (!labels.some((l) => !GENERIC.test(l))) return null;
+  }
+  return host;
 }
 
-/** The newest sitting of fills on this job's site, added up; null with none lately. */
+/** The newest sitting of fills on this job's employer's site, added up;
+ * null with none lately, or when the site is shared by many employers. */
 export function latestSitting(
   records: FillRecord[],
   applyUrl: string | null | undefined,
   now = Date.now(),
 ): { counts: FillCounts; at: string; host: string } | null {
-  const host = hostOf(applyUrl);
+  const host = employerHost(applyUrl);
   if (!host) return null;
   const mine = records
     .filter((r) => r.host.replace(/^www\./, "") === host && now - serverTime(r.created_at) < RECENT_MS)
@@ -74,7 +127,9 @@ export function JobCatcherCard({ job }: { job: JobListing }) {
     >
       <p className="flex items-center gap-2 text-[13px] text-background/70">
         <span aria-hidden className="h-2 w-2 rounded-full bg-new" />
-        Job Catcher · {localDay(sitting.at)}
+        <span className="min-w-0 break-words">
+          Job Catcher on {sitting.host} · {localDay(sitting.at)}
+        </span>
       </p>
       <p className="font-display text-[32px] leading-tight">
         {t.filled} of {total} filled

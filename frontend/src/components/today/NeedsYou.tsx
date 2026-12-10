@@ -117,8 +117,13 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
     review.mutate(
       { id: event.id, action },
       {
-        onSuccess: () =>
-          toast.success(action === "apply" ? `Moved to ${stage}` : "Left as it is", {
+        onSuccess: () => {
+          // The server undoes a move only; Ignore is final, as in Inbox.
+          if (action === "dismiss") {
+            toast.success("Left as it is");
+            return;
+          }
+          toast.success(`Moved to ${stage}`, {
             action: {
               label: "Undo",
               onClick: () =>
@@ -127,7 +132,8 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
                   { onError: () => toast.error("Couldn't undo that. Try again.") },
                 ),
             },
-          }),
+          });
+        },
         onError: () => toast.error("Couldn't do that. Try again."),
       },
     );
