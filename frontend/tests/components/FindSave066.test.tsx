@@ -12,7 +12,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 type Btn = { label: string; onClick: () => void };
 type Opts = { action?: Btn; cancel?: Btn; description?: string; onAutoClose?: () => void; onDismiss?: () => void };
 
-const { get, post, del, toasts, phone } = vi.hoisted(() => ({
+const { get, post, del, toasts, phone, ApiErr } = vi.hoisted(() => ({
+  ApiErr: class ApiErr extends Error {},
   get: vi.fn(),
   post: vi.fn(),
   del: vi.fn(),
@@ -37,7 +38,7 @@ vi.mock("@/lib/api", () => ({
     delete: (...a: unknown[]) => del(...a),
     getBlob: vi.fn(),
   },
-  ApiError: class extends Error {},
+  ApiError: ApiErr,
   getAccessToken: vi.fn().mockResolvedValue("token"),
   sendOnExit: vi.fn(),
   API_BASE: "http://localhost:8000",
@@ -180,6 +181,27 @@ describe("bot results", () => {
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/unsave", {}));
     await act(async () => t.opts.cancel!.onClick());
     expect(screen.getByTestId("where")).toHaveTextContent("/jobs/L9");
+  });
+
+  it("Undo on a job that's in use now says so, and leaves it", async () => {
+    const IN_USE = "It's in use now. Remove it from My Jobs if you want.";
+    post.mockImplementation((path: string) =>
+      path.endsWith("/save")
+        ? Promise.resolve({
+            finding_id: "a",
+            saved_job_id: "S9",
+            already: false,
+            folder: { id: "c1", name: "Network jobs" },
+            job_listing_id: "L9",
+          })
+        : Promise.reject(new ApiErr(JSON.stringify({ detail: IN_USE }))),
+    );
+    show(<ScoutResults />);
+    const row = (await screen.findByText("Help Desk Analyst")).closest("li")!;
+    await userEvent.click(within(row).getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(last("Saved to My Jobs › Network jobs")).toBeDefined());
+    await act(async () => last("Saved to My Jobs › Network jobs")!.opts.action!.onClick());
+    await waitFor(() => expect(last(IN_USE)).toBeDefined());
   });
 
   it("phone: the filters fold behind one Filters button", async () => {

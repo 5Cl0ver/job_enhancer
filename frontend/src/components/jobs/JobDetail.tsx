@@ -94,13 +94,16 @@ function More({ children }: { children: React.ReactNode }) {
 }
 
 /** Back where you came from (Find, an email, My Jobs); "My Jobs" when the
- * page was opened straight from a link, with nowhere to go back to. A phone
- * has the back arrow in its top bar. */
+ * page was opened straight from a link or landed on by a redirect (sign-in,
+ * an old address), where going back would leave the app. React Router keeps
+ * how far into the app's history this is in `idx`, as the phone's top bar
+ * reads it. A phone has the back arrow in its top bar. */
 function BackLink() {
   const navigate = useNavigate();
-  const { key } = useLocation();
+  useLocation(); // read again on every move
   const cls = "inline-flex items-center gap-1 self-start text-sm text-quiet hover:text-foreground max-md:hidden";
-  if (key !== "default")
+  const inApp = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
+  if (inApp)
     return (
       <button type="button" className={cls} onClick={() => navigate(-1)}>
         <ArrowLeft className="h-3.5 w-3.5" aria-hidden />

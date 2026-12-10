@@ -7,6 +7,7 @@ company's careers page listed. Invented companies throughout.
 """
 
 import uuid
+from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -14,11 +15,14 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 import app.mcp_server as mcp_mod
+from app.models.apply import ApplyRun
+from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
 from app.models.scout import ScoutCompany, ScoutFinding, ScoutRun
 from app.schemas.scout import CaptureIn, MissionCreate, TrackCreate
 from app.services import scout_levels as lv
 from app.services import scout_results, scout_runs, scout_tracks
+from app.services.apply_playbook import APPLY_PLAYBOOK_VERSION
 from app.services.scout_runs import clean_facts
 from tests.api.test_scout_tracks import _other_user
 from tests.test_mcp_scout import POSTING
@@ -454,6 +458,75 @@ class TestResults:
         # Only a job saved from here: not one that's new.
         again = await client.post(f"/v1/scout/findings/{pick['id']}/unsave")
         assert again.status_code == 409
+
+    async def test_undo_never_deletes_a_job_you_already_had(
+        self, client: AsyncClient, db_session, test_user
+    ):
+        """The same posting (same link), saved before with the place spelled
+        out: saving the find points at it, and Undo leaves it alone."""
+        await _mixed(db_session, test_user)
+        items = (await client.get("/v1/scout/findings")).json()["items"]
+        pick = next(i for i in items if i["title"] == "Systems Administrator 1")
+        # Saved from its own page meanwhile, the place spelled out.
+        had = await client.post(
+            "/v1/saved-jobs/manual",
+            json={
+                "url": _url(1),
+                "title": "Systems Administrator 1",
+                "company": "Vellacor 1",
+                "location": "Springfield, Illinois",
+            },
+        )
+        assert had.status_code == 201, had.text
+        r = (await client.post(f"/v1/scout/findings/{pick['id']}/save", json={})).json()
+        assert r["already"] is True and r["saved_job_id"] == had.json()["id"]
+        back = await client.post(f"/v1/scout/findings/{pick['id']}/unsave")
+        assert back.status_code == 409
+        mine = (await client.get("/v1/saved-jobs/")).json()
+        assert any(j["id"] == had.json()["id"] for j in mine)
+
+    @pytest.mark.parametrize("touch", ["notes", "applied", "stage", "old", "run"])
+    async def test_undo_never_deletes_a_job_in_use(
+        self, client: AsyncClient, db_session, test_user, touch
+    ):
+        """Undo is for a save just made: a job with notes, an application, a
+        later stage, an Apply for me run, or saved a while ago stays."""
+        await _mixed(db_session, test_user)
+        items = (await client.get("/v1/scout/findings")).json()["items"]
+        pick = next(i for i in items if i["outcome"] == "picked")
+        r = (await client.post(f"/v1/scout/findings/{pick['id']}/save", json={})).json()
+        sj = await db_session.get(SavedJob, uuid.UUID(r["saved_job_id"]))
+        if touch == "notes":
+            sj.notes = "Called them Monday"
+        elif touch == "applied":
+            sj.applied_at = datetime.now(UTC)
+        elif touch == "stage":
+            later = PipelineStage(
+                id=uuid.uuid4(),
+                user_id=test_user.id,
+                name="Later stage 066",
+                sort_order=99,
+            )
+            db_session.add(later)
+            await db_session.flush()
+            sj.pipeline_stage_id = later.id
+        elif touch == "old":
+            sj.created_at = datetime.now(UTC) - timedelta(minutes=11)
+        else:
+            db_session.add(
+                ApplyRun(
+                    id=uuid.uuid4(),
+                    user_id=test_user.id,
+                    saved_job_id=sj.id,
+                    status="waiting",
+                    playbook_version=APPLY_PLAYBOOK_VERSION,
+                )
+            )
+        await db_session.commit()
+        back = await client.post(f"/v1/scout/findings/{pick['id']}/unsave")
+        assert back.status_code == 409
+        assert "in use" in back.json()["detail"]
+        assert await db_session.get(SavedJob, sj.id) is not None
 
     async def test_only_your_own(self, client: AsyncClient, db_session, test_user):
         other = await _other_user(db_session)

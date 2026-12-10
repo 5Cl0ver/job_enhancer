@@ -197,11 +197,22 @@ describe("a saved job's page", () => {
 });
 
 describe("the way back", () => {
+  afterEach(() => window.history.replaceState(null, ""));
+
   it("came from somewhere: Back goes back", async () => {
+    // React Router keeps how far into the app's history this is in `idx`.
+    window.history.replaceState({ idx: 1 }, "");
     page(["/find/results", "/jobs/l1"]);
     const back = await screen.findByRole("button", { name: "Back" });
     await userEvent.click(back);
     expect(screen.getByTestId("where")).toHaveTextContent("/find/results");
+  });
+
+  it("landed here by a redirect (sign-in, an old link): My Jobs, never out of the app", async () => {
+    window.history.replaceState({ idx: 0 }, "");
+    page(["/login", "/jobs/l1"]);
+    expect(await screen.findByRole("link", { name: "My Jobs" })).toHaveAttribute("href", "/jobs");
+    expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
   });
 
   it("opened straight from a link: My Jobs", async () => {
