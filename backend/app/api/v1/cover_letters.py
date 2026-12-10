@@ -15,6 +15,7 @@ POST /cover-letters: save a letter you typed or finished from a draft.
 
 import logging
 import uuid
+from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field
@@ -22,6 +23,7 @@ from slowapi import Limiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.job_listing import JobListing
@@ -42,6 +44,9 @@ from app.utils.rate_limit import rate_limit_key
 logger = logging.getLogger(__name__)
 _limiter = Limiter(key_func=rate_limit_key)
 router = APIRouter()
+
+#: Smart boost's letter drafts: their own daily cap (allowance.DEFAULTS).
+KIND = ai_boost.HELPERS["letter"]
 
 NOT_A_LETTER = "Upload a PDF, a Word (.docx) or a plain-text (.txt) file."
 
@@ -150,42 +155,59 @@ async def draft_letter(
     title, company, posting = await _job_of(db, user, data.saved_job_id)
     name = await cover_letters.signer_name(db, user.id)
     plain = cover_letters.template(name, title, company)
+
+    def template(note: str) -> DraftOut:
+        return DraftOut(text=plain, how="template", note=note)
+
+    # Smart boost's own gates, like every other helper (ai_boost.ask): the
+    # switch (and the server having an AI at all), the server's pause on AI
+    # writing, the switch as saved right now, then today's letter cap and the
+    # app's day, given back when nothing was written.
     if not ai_boost.is_on(user):
-        return DraftOut(
-            text=plain,
-            how="template",
-            note="Smart boost is off, so here's a letter to fill in. Turn on "
-            "Smart boost (or ask your connected AI) to get a draft written for you.",
+        return template(
+            "Smart boost is off, so here's a letter to fill in. Turn on Smart "
+            "boost (or ask your connected AI) to get a draft written for you."
+        )
+    if not settings.ai_writing_on:
+        return template(
+            "AI letter writing is paused on this server for now, so here's a "
+            "letter to fill in. Or ask your connected AI."
         )
     resume = await master_profile.master_resume(db, user.id)
     if data.saved_job_id is None or resume is None or not resume.extracted_text:
         missing = "a job" if data.saved_job_id is None else "your Main résumé"
-        return DraftOut(
-            text=plain,
-            how="template",
-            note=f"Smart boost needs {missing} to write a draft, so here's a "
-            "letter to fill in.",
+        return template(
+            f"Smart boost needs {missing} to write a draft, so here's a letter "
+            "to fill in."
         )
-    names, private = await ai_boost._personal(db, user)
+    me = SimpleNamespace(id=user.id, role=user.role, name=user.name, email=user.email)
+    if not await db.scalar(select(User.smart_boost).where(User.id == me.id)):
+        return template("Smart boost is off, so here's a letter to fill in.")
+    names, private = await ai_boost._personal(db, me)
     resume_text = ai_boost.strip_pii(resume.extracted_text, names, private)
+    period = await allowance.boost_take(db, me, KIND)
+    if period is None:
+        return template(
+            "Smart boost has written today's letters, so here's one to fill in. "
+            "Try again tomorrow."
+        )
     try:
-        async with allowance.spending(db, user, "ai_document"):
-            text, _, _ = await ai_service.generate_cover_letter(
-                resume_text, posting, title, company
-            )
-    except Exception:  # paused, over today's allowance, busy or down
+        text, _, _ = await ai_service.generate_cover_letter(
+            resume_text, posting, title, company
+        )
+    except Exception as exc:  # busy, rate-limited or down
+        # A timeout may still have been done (and paid for): not given back.
+        if not allowance._timed_out(exc):
+            await allowance.boost_refund(db, me.id, KIND, period)
         logger.info("letter draft: Smart boost couldn't write one; template given")
-        return DraftOut(
-            text=plain,
-            how="template",
-            note="Smart boost couldn't write one just now, so here's a letter "
-            "to fill in.",
+        return template(
+            "Smart boost couldn't write one just now, so here's a letter to fill in."
         )
     return DraftOut(
-        text=text.strip(),
+        text=cover_letters.signed(text, name),
         how="smart_boost",
-        note="Smart boost wrote this from the job and your Main résumé. Read it over, "
-        "and add a story of your own later: it makes a letter stand out.",
+        note="Smart boost wrote this from the job and your Main résumé. Read it "
+        "over, and add a story of your own later: it makes a letter stand out.",
     )
 
 

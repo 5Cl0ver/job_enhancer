@@ -23,7 +23,7 @@ const ITEMS: Record<ChecklistKey, { label: string; to: string }> = {
   job_catcher: { label: "Get Job Catcher", to: "/me/job-catcher" },
   first_job: { label: "Save your first job", to: FIND.boards },
   email: { label: "Inbox: connect your email", to: "/me/email" },
-  claude: { label: "Claude", to: "/me/ai" },
+  claude: { label: "Claude", to: "/me/boost#connect" },
 };
 
 /** Whether Getting started still has something to show. */

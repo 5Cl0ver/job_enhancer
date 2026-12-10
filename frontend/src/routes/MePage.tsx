@@ -113,25 +113,31 @@ function MeRow({
   );
 }
 
-/** Smart boost's row: the name opens its page; the switch flips it here. */
+/**
+ * Smart boost's row. Turning it ON happens only on its page, where what is
+ * sent (and to whom) is said first; so off, the row says "Off" and opens
+ * that page. On, the switch here turns it off in one tap.
+ */
 function BoostRow() {
   const { data } = useSmartBoost();
   const set = useSetSmartBoost();
+  if (!data?.on)
+    return (
+      <MeRow
+        to={ME.boost}
+        icon={ICONS.boost}
+        name={ME_NAMES.boost}
+        value={data ? (data.available ? "Off" : "Not set up") : undefined}
+      />
+    );
   return (
     <li className="flex min-h-14 items-center gap-3 pr-4 md:pr-5">
       <Link to={ME.boost} className={cn(ROW, "flex-1 pr-0 md:pr-0")}>
         <IconTile {...ICONS.boost} />
         <span className="min-w-0 flex-1 truncate text-base">{ME_NAMES.boost}</span>
-        {data && !data.available && !data.on && <span className="truncate text-sm text-quiet">Not set up</span>}
       </Link>
-      {data && (
-        <InstantSwitch
-          label="Smart boost"
-          checked={data.on}
-          disabled={!data.available && !data.on}
-          onSave={(on) => set.mutateAsync(on)}
-        />
-      )}
+      <InstantSwitch label="Turn off Smart boost" checked onSave={() => set.mutateAsync(false)} />
+
     </li>
   );
 }

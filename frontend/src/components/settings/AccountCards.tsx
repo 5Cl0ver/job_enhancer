@@ -56,6 +56,9 @@ export function FollowUpDaysCard() {
   const current = profile?.follow_up_days ?? DEFAULT_FOLLOW_UP_DAYS;
   const [shown, setShown] = useState(current);
   const [state, setState] = useState<"idle" | "saved" | "error">("idle");
+  // "Other…": any whole number from 1 to 90, typed, with its own Save.
+  const [other, setOther] = useState<string | null>(null);
+  const typed = other === null ? null : parseFollowUpDays(other);
   useEffect(() => {
     if (!update.isPending) setShown(current);
   }, [current, update.isPending]);
@@ -112,17 +115,54 @@ export function FollowUpDaysCard() {
           <select
             id="follow-up-days"
             className="h-11 rounded-lg border border-input bg-card px-3 text-base md:h-9 md:text-sm"
-            value={shown}
+            value={other !== null ? "other" : shown}
             disabled={update.isPending}
-            onChange={(e) => pick(Number(e.target.value))}
+            onChange={(e) => {
+              if (e.target.value === "other") return setOther("");
+              setOther(null);
+              pick(Number(e.target.value));
+            }}
           >
             {choices.map((d) => (
               <option key={d} value={d}>
                 {d} {d === 1 ? "day" : "days"}
               </option>
             ))}
+            <option value="other">Other…</option>
           </select>
         </span>
+        {other !== null && (
+          <form
+            className="flex w-full flex-wrap items-center gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (typed === null) return;
+              pick(typed);
+              setOther(null);
+            }}
+          >
+            <Label htmlFor="follow-up-other" className="text-sm">
+              Days
+            </Label>
+            <Input
+              id="follow-up-other"
+              inputMode="numeric"
+              autoFocus
+              className="h-11 w-24 md:h-9"
+              value={other}
+              onChange={(e) => setOther(e.target.value)}
+              aria-invalid={other !== "" && typed === null}
+            />
+            <Button type="submit" className="h-11 md:h-9" disabled={typed === null || update.isPending}>
+              Save
+            </Button>
+            {other !== "" && typed === null && (
+              <p role="alert" className="w-full text-xs text-problem">
+                A number from {FOLLOW_UP_MIN} to {FOLLOW_UP_MAX}.
+              </p>
+            )}
+          </form>
+        )}
       </CardContent>
     </Card>
   );

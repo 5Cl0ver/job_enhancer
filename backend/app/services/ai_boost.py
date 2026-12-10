@@ -64,6 +64,8 @@ HELPERS = {
     "reword": "boost_reword",
     # Quick-card suggestions from the user's own answers (spec 060 B).
     "suggest": "boost_suggest",
+    # A first cover letter draft (spec 061, US9): api/v1/cover_letters.
+    "letter": "boost_letter",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"

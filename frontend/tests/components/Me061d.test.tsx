@@ -132,22 +132,23 @@ describe("Me like phone settings (US6)", () => {
     await waitFor(() => expect(link(/^Email/)).toHaveTextContent(/Yahoo · checked 9:14/));
   });
 
-  it("Smart boost switches right in Me, and turns back when it can't save", async () => {
+  it("Smart boost on: the switch in Me turns it off, and turns back when it can't save", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/v1/me/smart-boost"
+          ? { on: true, consented_at: "2026-12-01T10:00:00Z", caps_left: {}, available: true }
+          : path in ROUTES
+            ? ROUTES[path]
+            : [],
+      ),
+    );
     patch.mockRejectedValueOnce(new Error("down"));
     wrap(<MePage />, "/me");
-    const sw = await screen.findByRole("switch", { name: "Smart boost" });
+    const sw = await screen.findByRole("switch", { name: "Turn off Smart boost" });
     await userEvent.click(sw);
-    expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", { on: true });
+    expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", { on: false });
     expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save");
-    expect(sw).toHaveAttribute("aria-checked", "false");
-  });
-
-  it("Smart boost switch says Saved when it saves", async () => {
-    patch.mockResolvedValueOnce({ on: true, consented_at: "2026-12-10T10:00:00Z", caps_left: {}, available: true });
-    wrap(<MePage />, "/me");
-    await userEvent.click(await screen.findByRole("switch", { name: "Smart boost" }));
-    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
-    expect(screen.getByRole("switch", { name: "Smart boost" })).toHaveAttribute("aria-checked", "true");
+    expect(sw).toHaveAttribute("aria-checked", "true");
   });
 
   it.each([

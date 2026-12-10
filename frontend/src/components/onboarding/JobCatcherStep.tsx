@@ -41,7 +41,7 @@ const EXTRAS = [
     icon: Bot,
     title: "Claude",
     text: "Have a Claude account? Connect it and Claude can search job sites and save what it finds.",
-    to: ME.ai,
+    to: `${ME.boost}#connect`,
   },
 ] as const;
 

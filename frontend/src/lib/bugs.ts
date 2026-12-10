@@ -192,7 +192,8 @@ export function sectionForPath(pathname: string, search = ""): BugSection {
     pathname.startsWith("/job-catcher") ||
     pathname.startsWith("/autofill") ||
     pathname.startsWith("/me/job-catcher") ||
-    pathname.startsWith("/me/profile")
+    pathname.startsWith("/me/profile") ||
+    pathname.startsWith("/me/answers")
   )
     return "job_catcher";
   if (pathname.startsWith("/apply/")) return "apply";

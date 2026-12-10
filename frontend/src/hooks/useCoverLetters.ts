@@ -135,4 +135,4 @@ export function useSaveCoverLetter() {
 }
 
 /** A part in [brackets] still to fill in (the server refuses those too). */
-export const hasBlanks = (text: string) => /\[[^\]\n]{2,40}\]/.test(text);
+export const hasBlanks = (text: string) => /\[[^\]\n]{2,}\]/.test(text);

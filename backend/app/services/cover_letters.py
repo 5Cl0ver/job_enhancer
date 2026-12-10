@@ -53,7 +53,7 @@ _BARE_GREETING = re.compile(r"^(greetings|hello|hi|hey)\s*[,.!:;]?$", re.I)
 _STIFF_ANYWHERE = re.compile(
     r"\bI(?:\s+am|['’]m)\s+writing\s+to\s+(express|apply|submit)\b", re.I
 )
-_PLACEHOLDER = re.compile(r"\[[^\]\n]{2,40}\]")
+_PLACEHOLDER = re.compile(r"\[[^\]\n]{2,}\]")
 _MARKUP = re.compile(r"(\*\*|__|`|^#+\s*|^>\s*)")
 _RE_LINE = re.compile(r"^re\s*:", re.I)
 _MONTHS = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
@@ -568,3 +568,17 @@ async def save_own(
     db.add(doc)
     await db.flush()
     return doc
+
+
+# The AI's sign-off blank on its own last line: "[Name]", "[Your Name]",
+# "[Your full name]" (spec 061 review: the model signs that way).
+_NAME_BLANK = re.compile(r"\n[ \t]*\[(?:your\s+)?(?:full\s+)?name\][ \t]*$", re.I)
+
+
+def signed(text: str, name: str) -> str:
+    """The draft with a trailing name blank replaced by the user's name. With
+    no name known it stays, so the blank check asks them to fill it in."""
+    text = (text or "").rstrip()
+    if not name.strip():
+        return text
+    return _NAME_BLANK.sub("\n" + name.strip(), text)
