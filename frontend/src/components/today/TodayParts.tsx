@@ -1,6 +1,6 @@
 /**
  * The smaller parts of Today (spec 061, US2): Getting started as one strip,
- * the stage counts, and My Jobs · recently moved.
+ * the stage counts, Next to apply, and My Jobs · recently moved.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -12,7 +12,18 @@ import { useOnboarding } from "@/hooks/useOnboarding";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { NAMES } from "@/lib/names";
-import { BUCKETS, BUCKET_LABEL, furthestBucket, recentlyMoved, shortDay, stageCounts } from "@/lib/today";
+import {
+  BUCKETS,
+  BUCKET_LABEL,
+  furthestBucket,
+  postedAge,
+  readyToApply,
+  recentlyMoved,
+  shortDay,
+  stageCounts,
+} from "@/lib/today";
+import { dateTimeText } from "@/lib/inboxChecks";
+import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 /** Getting started, folded to one strip until it's done; open it for the list. */
@@ -136,6 +147,71 @@ export function RecentlyMoved() {
           })}
         </RowList>
       )}
+    </Section>
+  );
+}
+
+/** Next to apply (spec 065): your newest saved jobs you haven't applied to,
+ * each with when you saved it, how fresh the posting is, whether its résumé
+ * and letter are ready, and one Apply button to the job (its files sit there). */
+export function NextToApply() {
+  const { data: saved, isLoading } = useSavedJobs();
+  const { data: stages = [] } = usePipelineStages();
+  const { data: resumes = [] } = useResumes({ withMade: true });
+  if (isLoading || !saved) return null;
+  const names = new Map(stages.map((s) => [s.id, s.name]));
+  const rows = readyToApply(saved, names, 5);
+  if (rows.length === 0) return null;
+  const now = new Date();
+  const waiting = readyToApply(saved, names, Infinity).length;
+  return (
+    <Section
+      label="Next to apply"
+      action={
+        waiting > rows.length && (
+          <Link to="/jobs" className="underline-offset-4 hover:underline">
+            All {waiting} not applied yet
+          </Link>
+        )
+      }
+    >
+      <RowList>
+        {rows.map((j) => {
+          const age = postedAge(j.job_listing?.posted_at, now);
+          const resume = !!j.resume_id || resumes.length > 0;
+          const letter = !resume
+            ? "No résumé yet"
+            : j.cover_letter_id
+              ? "Résumé + letter ready"
+              : "Résumé ready · no letter yet";
+          return (
+            <Row
+              key={j.id}
+              title={<span className="whitespace-normal">{j.job_listing?.title ?? "A job"}</span>}
+              detail={
+                <>
+                  {j.job_listing?.company}
+                  {j.scout?.fit_score != null && ` · fit ${Math.round(j.scout.fit_score)}`} · saved{" "}
+                  {dateTimeText(j.created_at, now)}
+                  <span className="block text-xs text-quiet">{letter}</span>
+                </>
+              }
+              trailing={
+                <>
+                  {age && (
+                    <StatusChip tone={age.fresh ? "done" : "neutral"} className="max-sm:order-2">
+                      {age.text}
+                    </StatusChip>
+                  )}
+                  <Button asChild size="sm" className="h-11 md:h-9">
+                    <Link to={`/jobs/${j.job_listing_id}`}>Apply</Link>
+                  </Button>
+                </>
+              }
+            />
+          );
+        })}
+      </RowList>
     </Section>
   );
 }

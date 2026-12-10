@@ -5,6 +5,7 @@
  * tests/lib/today061.test.ts.
  */
 import { serverDate, serverTime } from "@/lib/dates";
+import { dateTimeText } from "@/lib/inboxChecks";
 import type { SavedJob } from "@/types/api";
 
 export type Bucket = "saved" | "applied" | "interviewing" | "offer" | "closed";
@@ -76,6 +77,35 @@ export function recentlyMoved<T extends Pick<SavedJob, "is_archived" | "last_sta
     .slice(0, limit);
 }
 
+/** Next to apply (spec 065): the newest saved jobs not applied to yet, the
+ * freshest postings first among those saved the same day. */
+export function readyToApply<
+  T extends Pick<SavedJob, "is_archived" | "pipeline_stage_id" | "applied_at" | "created_at">,
+>(jobs: T[], stageNames: Map<string, string>, limit = 5): T[] {
+  return jobs
+    .filter(
+      (j) =>
+        !j.is_archived &&
+        stageBucket(j.pipeline_stage_id ? stageNames.get(j.pipeline_stage_id) : null, j.applied_at) === "saved",
+    )
+    .sort((a, b) => (serverTime(b.created_at) || 0) - (serverTime(a.created_at) || 0))
+    .slice(0, limit);
+}
+
+/** How old a posting is, as a nudge: "Posted today", "Posted 3 days ago";
+ * fresh (3 days or less) postings get answered first. */
+export function postedAge(
+  iso: string | null | undefined,
+  now = new Date(),
+): { text: string; fresh: boolean } | null {
+  const d = serverDate(iso);
+  if (!d) return null;
+  const start = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.max(0, Math.round((start(now) - start(d)) / 86_400_000));
+  const text = days === 0 ? "Posted today" : days === 1 ? "Posted yesterday" : `Posted ${days} days ago`;
+  return { text, fresh: days <= 3 };
+}
+
 /** "Today", "Yesterday", "Mon" within the week, else "Dec 2". */
 export function shortDay(iso: string | null | undefined, now = new Date()): string {
   const d = serverDate(iso);
@@ -89,12 +119,17 @@ export function shortDay(iso: string | null | undefined, now = new Date()): stri
 }
 
 /** What an email update says, as one Needs-you sentence. */
-export function emailSentence(ev: {
-  event_type: string;
-  company?: string | null;
-  title?: string | null;
-  target_stage: string | null;
-}): { title: string; detail: string } {
+export function emailSentence(
+  ev: {
+    event_type: string;
+    company?: string | null;
+    title?: string | null;
+    target_stage: string | null;
+    email_date?: string | null;
+    created_at?: string;
+  },
+  now: Date = new Date(),
+): { title: string; detail: string } {
   const who = ev.company?.trim() || "A company";
   const said: Record<string, string> = {
     interview: `${who} invited you to interview`,
@@ -103,13 +138,18 @@ export function emailSentence(ev: {
     rejected: `${who} decided not to go ahead`,
     applied: `${who} got your application`,
     recruiter: `A recruiter wrote about ${who}`,
+    action: `${who} needs more from you`,
   };
   const job = ev.title?.trim() || "One of your jobs";
+  // Always when: "email came Tue, Dec 8, 12:01 PM" (spec 065).
+  const when = ev.email_date
+    ? ` · email came ${dateTimeText(ev.email_date, now)}`
+    : ev.created_at
+      ? ` · found ${dateTimeText(ev.created_at, now)}`
+      : "";
   return {
     title: said[ev.event_type] ?? `News from ${who}`,
-    detail: ev.target_stage
-      ? `${job} · from their email. Move it to ${ev.target_stage}?`
-      : `${job} · from their email.`,
+    detail: ev.target_stage ? `${job}${when}. Move it to ${ev.target_stage}?` : `${job}${when}.`,
   };
 }
 

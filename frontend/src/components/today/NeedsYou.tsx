@@ -7,7 +7,7 @@
  *   • follow-ups due (lib/checkIn);
  *   • requests from your AI waiting for your OK (ConfirmTray).
  */
-import { useMemo } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, Clock, Inbox, Loader2, Mail, PenLine, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
@@ -23,6 +23,9 @@ import { usePipelineStages } from "@/hooks/useTracker";
 import { DEFAULT_FOLLOW_UP_DAYS, followUpsDue, type FollowUp } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
 import { emailSentence } from "@/lib/today";
+import { api } from "@/lib/api";
+import { useQueryClient } from "@tanstack/react-query";
+import { EmailViewer } from "@/components/email/EmailViewer";
 
 /** Email updates shown as their own rows (the rest: one row to Inbox). */
 const MOVE_ROWS = 3;
@@ -109,20 +112,46 @@ function NeedsIcon({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** How long "Not right" waits for Undo before it sets the email aside. */
+const UNDO_MS = 6_000;
+
 function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
   const review = useReviewEvent();
+  const qc = useQueryClient();
+  const [viewing, setViewing] = useState(false);
+  const [hidden, setHidden] = useState(false);
+  const timer = useRef<number | null>(null);
   const { title, detail } = emailSentence(event);
   const stage = event.target_stage ?? "";
-  const act = (action: "apply" | "dismiss") =>
+  // Not right (the app misread it, or it isn't this job): nothing moves. It
+  // waits a few seconds so Undo simply doesn't send it.
+  const notRight = () => {
+    setHidden(true);
+    timer.current = window.setTimeout(() => {
+      void api
+        .post(`/v1/email/events/${event.id}/dismiss`, {})
+        .catch(() => toast.error("Couldn't set it aside. Try again."))
+        .finally(() => {
+          for (const key of ["email-events", "email-new", "email-unseen", "job-emails", "needs-you"])
+            qc.invalidateQueries({ queryKey: [key] });
+        });
+    }, UNDO_MS);
+    toast.success("Set aside. No job moved", {
+      duration: UNDO_MS,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          if (timer.current) window.clearTimeout(timer.current);
+          setHidden(false);
+        },
+      },
+    });
+  };
+  const act = (action: "apply") =>
     review.mutate(
       { id: event.id, action },
       {
         onSuccess: () => {
-          // The server undoes a move only; Ignore is final, as in Inbox.
-          if (action === "dismiss") {
-            toast.success("Left as it is");
-            return;
-          }
           toast.success(`Moved to ${stage}`, {
             action: {
               label: "Undo",
@@ -137,15 +166,33 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
         onError: () => toast.error("Couldn't do that. Try again."),
       },
     );
+  if (hidden) return null;
   return (
     <Row
       icon={<NeedsIcon>{event.event_type === "interview" ? <CalendarDays aria-hidden /> : <Mail aria-hidden />}</NeedsIcon>}
       title={<span className="whitespace-normal">{title}</span>}
-      detail={detail}
+      detail={
+        <>
+          {detail}{" "}
+          <button
+            type="button"
+            onClick={() => setViewing(true)}
+            className="font-medium text-foreground underline underline-offset-2"
+          >
+            Show email
+          </button>
+          <EmailViewer
+            eventId={viewing ? event.id : null}
+            mailLink={event.mail_link}
+            searchLink={event.mail_search_link}
+            onClose={() => setViewing(false)}
+          />
+        </>
+      }
       trailing={
         <>
-          <Button variant="ghost" disabled={review.isPending} onClick={() => act("dismiss")}>
-            Ignore
+          <Button variant="ghost" disabled={review.isPending} onClick={notRight}>
+            Not right
           </Button>
           <Button variant={first ? "default" : "outline"} disabled={review.isPending} onClick={() => act("apply")}>
             {review.isPending && <Loader2 className="animate-spin" aria-hidden />}

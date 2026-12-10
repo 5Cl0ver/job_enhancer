@@ -9,6 +9,8 @@ import { stageSteps } from "@/components/jobs/StageBar";
 import type { FillRecord } from "@/lib/fillHistory";
 import {
   emailSentence,
+  postedAge,
+  readyToApply,
   furthestBucket,
   greetingLine,
   recentlyMoved,
@@ -87,10 +89,11 @@ describe("Today's words", () => {
         company: "Northwind Labs",
         title: "Frontend Developer",
         target_stage: "Interview",
-      }),
+        email_date: new Date(2026, 11, 8, 12, 1).toISOString(),
+      }, new Date(2026, 11, 10, 15, 0)),
     ).toEqual({
       title: "Northwind Labs invited you to interview",
-      detail: "Frontend Developer · from their email. Move it to Interview?",
+      detail: expect.stringMatching(/^Frontend Developer · email came Tue, Dec 8, 12:01.*\. Move it to Interview\?$/),
     });
   });
   it("greets with what needs you and what's new", () => {
@@ -183,5 +186,39 @@ describe("Job Catcher's latest sitting on a job's site", () => {
   it("says nothing without a recent fill there", () => {
     expect(latestSitting([rec("2026-11-01T10:00:00Z", "brightline.example.com", 5, 0)], "https://brightline.example.com/x", now)).toBeNull();
     expect(latestSitting([], "not a link", now)).toBeNull();
+  });
+});
+
+describe("Next to apply (065)", () => {
+  const names = new Map([
+    ["s0", "Interested"],
+    ["s1", "Applied"],
+    ["s2", "Interview"],
+  ]);
+  const job = (id: string, stage: string | null, created: string, extra = {}) => ({
+    id,
+    pipeline_stage_id: stage,
+    applied_at: null,
+    is_archived: false,
+    created_at: created,
+    ...extra,
+  });
+  it("lists the newest saved jobs not applied to, at most 5", () => {
+    const jobs = [
+      job("old", "s0", "2026-12-01T10:00:00Z"),
+      job("applied", "s1", "2026-12-09T10:00:00Z"),
+      job("talking", "s2", "2026-12-09T11:00:00Z"),
+      job("gone", "s0", "2026-12-09T12:00:00Z", { is_archived: true }),
+      job("new", null, "2026-12-09T09:00:00Z"),
+      ...[1, 2, 3, 4].map((n) => job(`n${n}`, "s0", `2026-12-0${n + 1}T10:00:00Z`)),
+    ];
+    expect(readyToApply(jobs, names).map((j) => j.id)).toEqual(["new", "n4", "n3", "n2", "n1"]);
+  });
+  it("says how fresh a posting is", () => {
+    const now = new Date(2026, 11, 10, 15, 0);
+    expect(postedAge(new Date(2026, 11, 10, 8).toISOString(), now)).toEqual({ text: "Posted today", fresh: true });
+    expect(postedAge(new Date(2026, 11, 7, 8).toISOString(), now)).toEqual({ text: "Posted 3 days ago", fresh: true });
+    expect(postedAge(new Date(2026, 11, 1, 8).toISOString(), now)?.fresh).toBe(false);
+    expect(postedAge(null, now)).toBeNull();
   });
 });
