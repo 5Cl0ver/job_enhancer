@@ -504,12 +504,6 @@ _UNFINISHED = re.compile(
     r"|\bincomplete application\b|\bcontinue (?:the|your) application\b",
     re.I,
 )
-# A rejection said in so many words, which an unfinished-application nudge never is.
-_CLEAR_NO = re.compile(
-    r"\bunfortunately\b|\bnot (?:to )?(?:move|moving) forward\b|\bregret to\b|"
-    r"\bdecided to (?:pursue|move forward with) other\b",
-    re.I,
-)
 # "before the position is no longer available / closes": a deadline, not news.
 _BEFORE = re.compile(r"\bbefore\s+(?:the|this|that|it|our)?\s*$", re.I)
 _REMINDER = re.compile(
@@ -718,7 +712,12 @@ def classify(
         return Classification(UNKNOWN, reason="alert")
 
     scores, evidence = _evidence(subject, text)
-    if _UNFINISHED.search(joined) and not _CLEAR_NO.search(joined):
+    if (
+        _UNFINISHED.search(joined)
+        and max((scores.get(e, 0.0) for e in _OUTCOMES), default=0.0) < DECIDE_AT
+    ):
+        # Only when it isn't an invite, offer or no: "To complete your
+        # application, please do the HackerRank" is still an assessment.
         # "Finish your application": they need more from you; nothing moves.
         return Classification(
             ACTION, scores, evidence, relevant=True, reason="unfinished"

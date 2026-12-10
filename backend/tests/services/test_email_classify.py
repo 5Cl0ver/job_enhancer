@@ -1,5 +1,7 @@
 """Unit tests for the email → pipeline-signal classifier and job matcher."""
 
+import pytest
+
 from app.services.email_classify import (
     APPLIED,
     INTERVIEW,
@@ -306,3 +308,43 @@ def test_a_real_rejection_that_mentions_the_application_stays_one():
         "no-reply@ats.example",
     )
     assert v.event == REJECTED
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        (
+            "As the next step to complete your application, please complete a "
+            "HireVue video interview within 5 days.",
+            ("interview", "assessment"),
+        ),
+        (
+            "To complete your application, please complete the HackerRank "
+            "assessment within 7 days.",
+            ("assessment",),
+        ),
+        (
+            "Congratulations! We'd like to schedule a phone interview. Please "
+            "complete your application on our careers site before the interview.",
+            ("interview",),
+        ),
+        (
+            "Because you did not complete your application by the deadline, we "
+            "will not be moving forward with your candidacy.",
+            ("rejected",),
+        ),
+        (
+            "We have moved forward with other candidates. If you have not "
+            "completed your application for other roles, you can continue your "
+            "application in the portal.",
+            ("rejected",),
+        ),
+    ],
+)
+def test_invites_and_rejections_that_mention_finishing_stay_what_they_are(
+    body, expected
+):
+    from app.services.email_classify import classify
+
+    v = classify("Your application at Northwind Co", body, "jobs@northwind.example")
+    assert v.event in expected

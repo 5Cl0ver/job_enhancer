@@ -722,6 +722,7 @@ async def detect_events(
             or low_value
             or contact
             or (job and why in ("reminder", "already_at_or_past_stage"))
+            or (job and event_type == ACTION)
         )
         if not stored and len(result.considered) < _MAX_CONSIDERED:
             # Why it wasn't surfaced: a reminder, a move that would go backward,
