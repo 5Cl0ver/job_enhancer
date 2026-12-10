@@ -9,6 +9,7 @@
  * /bots/new?titles= makes, so nothing picked is lost (spec 066).
  */
 import { useState } from "react";
+import { errorText } from "@/components/scout/errorText";
 import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
 import { type Draft, emptyDraft } from "@/components/bots/BotEditor";
@@ -49,7 +50,8 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
   const createTrack = useCreateTrack();
   const createBot = useCreateBot();
   const qc = useQueryClient();
-  const [botFailed, setBotFailed] = useState(false);
+  // Why the bot couldn't be made, in the server's words ("You have 10 bots…").
+  const [botFailed, setBotFailed] = useState<string | null>(null);
   const [making, setMaking] = useState(false);
   const [titles, setTitles] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
@@ -130,12 +132,12 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
   const next = () =>
     saveThen(async () => {
       if (!titles.length) return onNext();
-      setBotFailed(false);
+      setBotFailed(null);
       setMaking(true);
       try {
         await makeBot();
-      } catch {
-        setBotFailed(true);
+      } catch (e) {
+        setBotFailed(errorText(e, "Couldn't make the bot. Try again."));
         return;
       } finally {
         setMaking(false);
@@ -280,7 +282,7 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
       )}
       {botFailed && (
         <p role="alert" className="text-sm text-destructive">
-          Couldn&rsquo;t make the bot. Try again.
+          {botFailed} Or untick the titles to go on without a bot.
         </p>
       )}
       <Button size="lg" className="self-start" onClick={next} disabled={save.isPending || making}>
