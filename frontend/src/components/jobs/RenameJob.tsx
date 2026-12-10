@@ -175,19 +175,21 @@ export function RenameJob({
 }
 
 /** A small pencil button that opens the form. */
-export function RenameButton({ savedJob }: { savedJob: SavedJob }) {
+export function RenameButton({ savedJob, compact = false }: { savedJob: SavedJob; compact?: boolean }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <Button
         type="button"
         variant="ghost"
-        size="sm"
-        className="gap-1.5 text-muted-foreground"
+        size={compact ? "icon" : "sm"}
+        aria-label={compact ? "Rename this job" : undefined}
+        title={compact ? "Rename this job" : undefined}
+        className={cn("gap-1.5 text-muted-foreground", compact && "h-11 w-11 shrink-0 md:h-8 md:w-8")}
         onClick={() => setOpen(true)}
       >
         <Pencil className="h-3.5 w-3.5" aria-hidden />
-        Rename
+        {!compact && "Rename"}
       </Button>
       <RenameJob savedJob={savedJob} open={open} onOpenChange={setOpen} />
     </>

@@ -215,12 +215,12 @@ describe("Today", () => {
     expect(await screen.findByText(/· found .*Move it to Interview\?/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Show email" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not right" }));
-    await waitFor(() => expect(toasts.some((t) => t.text === "Set aside. No job moved")).toBe(true));
+    await waitFor(() => expect(toasts.some((t) => t.text.startsWith("Set aside, no job moved"))).toBe(true));
     // Nothing is sent while Undo is offered; Undo brings the card back.
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
     expect(screen.queryByRole("button", { name: "Move to Interview" })).toBeNull();
-    const undo = toasts.find((t) => t.text === "Set aside. No job moved")?.opts?.action as { onClick: () => void };
-    const opts = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as {
+    const undo = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts?.action as { onClick: () => void };
+    const opts = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as {
       onDismiss: () => void;
       onAutoClose: () => void;
     };
@@ -232,7 +232,7 @@ describe("Today", () => {
     // Not right again, and the toast closes by itself: now it's set aside, once.
     toasts.length = 0;
     await user.click(screen.getByRole("button", { name: "Not right" }));
-    const again = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as { onAutoClose: () => void; onDismiss: () => void };
+    const again = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as { onAutoClose: () => void; onDismiss: () => void };
     act(() => {
       again.onAutoClose();
       again.onDismiss();

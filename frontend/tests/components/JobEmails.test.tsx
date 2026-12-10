@@ -89,11 +89,14 @@ describe("JobEmails", () => {
     expect(screen.getByText(/Waiting for you in Inbox/)).toBeInTheDocument();
   });
 
-  it("links each email straight to the message in the user's own mail", async () => {
+  it("links each email straight to the message in the user's own mail (in its ⋯ menu)", async () => {
+    const open = vi.spyOn(window, "open").mockReturnValue(null);
+    const user = userEvent.setup();
     renderEmails();
-    const links = await screen.findAllByRole("link", { name: /Open in Yahoo Mail/ });
-    expect(links[0]).toHaveAttribute("href", EXACT);
-    expect(links[0]).toHaveAttribute("target", "_blank");
+    await user.click((await screen.findAllByRole("button", { name: "More for this email" }))[0]);
+    await user.click(await screen.findByRole("menuitem", { name: /Open in Yahoo Mail/ }));
+    expect(open).toHaveBeenCalledWith(EXACT, "_blank", "noopener");
+    open.mockRestore();
   });
 
   it("opens a quick view with the text, the direct link and a search fallback", async () => {

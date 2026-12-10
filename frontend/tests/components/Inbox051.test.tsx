@@ -213,7 +213,7 @@ describe("Inbox (051 US2)", () => {
     const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
     await user.click(within(row).getByRole("button", { name: /More for Northwind Labs/ }));
     await user.click(await screen.findByRole("menuitem", { name: "It says something else" }));
-    expect(await screen.findByText("Set aside. No job moved")).toBeInTheDocument();
+    expect(await screen.findByText("Set aside, no job moved. It's under All updates › Done")).toBeInTheDocument();
     unmount();
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/w1/apply", {});

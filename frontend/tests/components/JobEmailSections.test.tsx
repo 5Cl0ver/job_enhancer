@@ -96,7 +96,8 @@ describe("the job's emails (spec 027)", () => {
     get.mockResolvedValue([ev("k1", "applied", 20, { match_evidence: "user_link" })]);
     post.mockResolvedValue(ev("k1", "applied", 20, { status: "dismissed" }));
     wrap(<JobEmails jobListingId="l1" />);
-    await userEvent.click(await screen.findByRole("button", { name: "Not this job" }));
+    await userEvent.click(await screen.findByRole("button", { name: "More for this email" }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Not this job" }));
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/email/events/k1/put-on", { saved_job_id: null }),
     );
