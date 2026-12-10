@@ -385,7 +385,9 @@ describe("Remove with Undo, everywhere", () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    await user.click(await screen.findByRole("button", { name: /Remove/ }));
+    // Remove sits in the page's ⋯ menu (spec 061).
+    await user.click(await screen.findByRole("button", { name: "More for this job" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Remove job" }));
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/jobs$/);
     const t = toasts.find((x) => x.text === "Job removed");
     expect(t).toBeDefined();

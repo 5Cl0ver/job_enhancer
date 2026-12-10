@@ -37,7 +37,7 @@ export function gettingStartedOpen(data: Onboarding | undefined): data is Onboar
  * person really has, so they tick themselves. Hidden with "I'm all set" (on
  * every device) or once everything required is done; Settings brings it back.
  */
-export function GettingStarted() {
+export function GettingStarted({ listOnly = false }: { listOnly?: boolean } = {}) {
   const { data } = useOnboarding();
   const update = useUpdateOnboarding();
   const navigate = useNavigate();
@@ -48,6 +48,9 @@ export function GettingStarted() {
 
   return (
     <div data-testid="getting-started" className="space-y-2">
+      {/* Today's strip already says how far along it is (spec 061). */}
+      {!listOnly && (
+      <>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="text-sm font-semibold">Getting started</h3>
@@ -86,6 +89,8 @@ export function GettingStarted() {
       >
         <div className="h-full rounded-full bg-primary transition-all" style={{ width: `${pct}%` }} />
       </div>
+      </>
+      )}
       <ul className="flex flex-col">
         {data.items.map((item) => {
           const info = ITEMS[item.key];
@@ -120,6 +125,16 @@ export function GettingStarted() {
           );
         })}
       </ul>
+      {listOnly && (
+        <div className="flex flex-wrap gap-2 pt-1">
+          <Button variant="ghost" size="sm" onClick={() => update.mutate({ checklist_hidden: true })}>
+            I'm all set
+          </Button>
+          <Button variant="ghost" size="sm" onClick={() => navigate("/welcome")}>
+            Open the welcome again
+          </Button>
+        </div>
+      )}
     </div>
   );
 }

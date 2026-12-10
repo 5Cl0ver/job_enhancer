@@ -1,58 +1,61 @@
 /**
- * Today (spec 061): its own place in the menu, beside My Jobs. For now it
- * holds the Today that sat on top of My Jobs (getting started, what needs
- * you, new finds, follow-ups); PR B rebuilds it as Needs you · stage counts ·
- * new jobs · recently moved.
+ * Today (spec 061, US2): what needs you first. A greeting with one line of
+ * what's new, then Needs you (one sentence, one button each), the jobs by
+ * stage, New for you from your bots, and My Jobs · recently moved. Getting
+ * started is one strip at the top until it's done.
  */
 import { Link } from "react-router-dom";
-import { Briefcase } from "lucide-react";
 import { AddJobDialog } from "@/components/jobs/AddJobDialog";
-import { Page, Row, RowList, Section } from "@/components/kit";
+import { Page } from "@/components/kit";
 import { TopBarActions } from "@/components/layout/PhoneNav";
-import { TodayCard } from "@/components/today/TodayCard";
-import { useProfile } from "@/hooks/useProfile";
+import { NeedsYou, useTodayNeeds } from "@/components/today/NeedsYou";
+import { NewForYou } from "@/components/today/NewForYou";
+import { RecentlyMoved, StageCounts, StartStrip } from "@/components/today/TodayParts";
+import { Button } from "@/components/ui/button";
+import { useToday } from "@/hooks/useBots";
 import { useIsPhone } from "@/hooks/useIsPhone";
-
-function greeting(hour: number): string {
-  if (hour < 12) return "Good morning";
-  if (hour < 18) return "Good afternoon";
-  return "Good evening";
-}
+import { useProfile } from "@/hooks/useProfile";
+import { FIND } from "@/lib/find";
+import { greeting, greetingLine } from "@/lib/today";
 
 export default function TodayPage() {
   const { data: profile } = useProfile();
+  const { data: today } = useToday();
+  const needs = useTodayNeeds();
   const phone = useIsPhone();
   const now = new Date();
   const first = profile?.name?.trim().split(/\s+/)[0];
   const date = now.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" });
+  const newJobs = today?.counts?.new ?? 0;
+  const line = needs.loading ? null : greetingLine(needs.count, newJobs);
   return (
     <Page
       eyebrow={date}
       title={`${greeting(now.getHours())}${first ? `, ${first}` : ""}.`}
-      action={phone ? undefined : <AddJobDialog />}
+      subtitle={line}
+      action={
+        phone ? undefined : (
+          <>
+            <AddJobDialog variant="outline" />
+            {(today?.counts?.to_review ?? 0) > 0 && (
+              <Button asChild>
+                <Link to={`${FIND.results}?status=new`}>See new jobs</Link>
+              </Button>
+            )}
+          </>
+        )
+      }
     >
       {phone && (
         <TopBarActions>
           <AddJobDialog compact />
         </TopBarActions>
       )}
-      <TodayCard
-        whenEmpty={
-          <p className="rounded-card border bg-card px-6 py-5 text-base text-muted-foreground">
-            Nothing needs you right now.
-          </p>
-        }
-      />
-      <Section label="My Jobs" action={<Link to="/jobs">All my jobs</Link>}>
-        <RowList>
-          <Row
-            to="/jobs"
-            icon={<Briefcase aria-hidden />}
-            title="Every job you saved"
-            detail="Your list and board, by stage and folder."
-          />
-        </RowList>
-      </Section>
+      <StartStrip />
+      <NeedsYou rows={needs.rows} pending={needs.pending} />
+      <StageCounts />
+      <NewForYou />
+      <RecentlyMoved />
     </Page>
   );
 }

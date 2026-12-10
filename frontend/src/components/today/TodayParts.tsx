@@ -1,0 +1,141 @@
+/**
+ * The smaller parts of Today (spec 061, US2): Getting started as one strip,
+ * the stage counts, and My Jobs · recently moved.
+ */
+import { useState } from "react";
+import { Link } from "react-router-dom";
+import { ChevronDown } from "lucide-react";
+import { RowList, Row, Section, StatusChip } from "@/components/kit";
+import { GettingStarted, gettingStartedOpen } from "@/components/onboarding/GettingStarted";
+import { useResumes } from "@/hooks/useAI";
+import { useOnboarding } from "@/hooks/useOnboarding";
+import { useSavedJobs } from "@/hooks/useSavedJobs";
+import { usePipelineStages } from "@/hooks/useTracker";
+import { NAMES } from "@/lib/names";
+import { BUCKETS, BUCKET_LABEL, furthestBucket, recentlyMoved, shortDay, stageCounts } from "@/lib/today";
+import { cn } from "@/lib/utils";
+
+/** Getting started, folded to one strip until it's done; open it for the list. */
+export function StartStrip() {
+  const { data } = useOnboarding();
+  const [open, setOpen] = useState(false);
+  if (!gettingStartedOpen(data)) return null;
+  const next = data.items.find((i) => i.required && !i.done);
+  const pct = Math.round((data.required_done / data.required_total) * 100);
+  return (
+    <div data-testid="start-strip" className="rounded-card border bg-card">
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen((o) => !o)}
+        className="flex min-h-14 w-full flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-left md:px-6"
+      >
+        <span className="text-base font-semibold">Getting started</span>
+        <span className="text-sm text-muted-foreground">
+          {data.required_done} of {data.required_total} done
+        </span>
+        <span aria-hidden className="h-1.5 min-w-16 flex-1 overflow-hidden rounded-full bg-secondary">
+          <span className="block h-full rounded-full bg-foreground" style={{ width: `${pct}%` }} />
+        </span>
+        <ChevronDown
+          className={cn("h-4 w-4 shrink-0 text-quiet transition-transform", open && "rotate-180")}
+          aria-hidden
+        />
+        <span className="sr-only">{open ? "Hide the list" : `Show the list${next ? `, next: ${next.key}` : ""}`}</span>
+      </button>
+      {open && (
+        <div className="border-t border-divider px-4 py-3 md:px-6">
+          <GettingStarted listOnly />
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Saved · Applied · Interviewing · Offers, the furthest one in ink. */
+export function StageCounts() {
+  const { data: saved, isLoading } = useSavedJobs();
+  const { data: stages = [] } = usePipelineStages();
+  if (isLoading || !saved) return null;
+  const counts = stageCounts(saved, new Map(stages.map((s) => [s.id, s.name])));
+  const mark = furthestBucket(counts);
+  return (
+    <section aria-label="Jobs by stage" className="grid grid-cols-2 gap-3 md:grid-cols-4">
+      {BUCKETS.map((b) => {
+        const ink = b === mark;
+        return (
+          <Link
+            key={b}
+            to="/jobs"
+            className={cn(
+              "flex flex-col gap-1.5 rounded-card p-5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+              ink ? "bg-foreground text-background hover:bg-foreground/90" : "border bg-card hover:bg-accent/60",
+            )}
+          >
+            <span className={cn("text-sm", ink ? "text-background/70" : "text-quiet")}>{BUCKET_LABEL[b]}</span>
+            <span className="font-display text-[44px] leading-none">{counts[b]}</span>
+          </Link>
+        );
+      })}
+    </section>
+  );
+}
+
+/** The jobs that moved last: name, stage, what goes with it, when. */
+export function RecentlyMoved() {
+  const { data: saved, isLoading } = useSavedJobs();
+  const { data: stages = [] } = usePipelineStages();
+  const { data: resumes = [] } = useResumes({ withMade: true });
+  if (isLoading || !saved) return null;
+  const names = new Map(stages.map((s) => [s.id, s.name]));
+  const open = saved.filter((j) => !j.is_archived);
+  const rows = recentlyMoved(open, 4);
+  const now = new Date();
+  return (
+    <Section
+      label="My Jobs · recently moved"
+      action={
+        open.length > 0 && (
+          <Link to="/jobs" className="underline-offset-4 hover:underline">
+            All {open.length} {open.length === 1 ? "job" : "jobs"}
+          </Link>
+        )
+      }
+    >
+      {rows.length === 0 ? (
+        <p className="text-base text-muted-foreground">
+          No jobs yet.{" "}
+          <Link to="/find" className="font-medium text-foreground underline-offset-4 hover:underline">
+            Find one
+          </Link>
+        </p>
+      ) : (
+        <RowList>
+          {rows.map((j) => {
+            const stage = j.pipeline_stage_id ? names.get(j.pipeline_stage_id) : undefined;
+            const file = j.resume_id ? resumes.find((r) => r.id === j.resume_id)?.filename : null;
+            const resume = file?.replace(/\.(pdf|docx?)$/i, "");
+            const files = [resume ?? NAMES.mainResume, j.cover_letter_id ? "Letter" : null].filter(Boolean).join(" · ");
+            return (
+              <Row
+                key={j.id}
+                to={`/jobs/${j.job_listing_id}`}
+                title={j.job_listing?.title ?? "A job"}
+                detail={j.job_listing?.company}
+                trailing={
+                  <>
+                    <StatusChip stage={stage ?? "Saved"} />
+                    <StatusChip tone="neutral" className="max-w-48 truncate max-sm:hidden">
+                      {files}
+                    </StatusChip>
+                    <span className="text-sm text-quiet md:w-20 md:text-right">{shortDay(j.last_stage_change, now)}</span>
+                  </>
+                }
+              />
+            );
+          })}
+        </RowList>
+      )}
+    </Section>
+  );
+}

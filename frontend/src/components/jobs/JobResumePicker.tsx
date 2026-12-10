@@ -21,7 +21,15 @@ import { jobResumeShown, resumeNames } from "@/lib/resumeChoice";
  * 047 B) makes one from your own résumé pieces; a link ending in
  * `?build=resume` (Job Catcher's Write tab) opens it straight away.
  */
-export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
+export function JobResumePicker({
+  jobListingId,
+  skills = true,
+}: {
+  jobListingId: string;
+  /** "Do you have these?" under it; off on the job page, which asks them
+   * in its own section (spec 061). */
+  skills?: boolean;
+}) {
   const { data: saved } = useSavedJobs();
   const { data: all = [] } = useResumes({ withMade: true });
   const { data: tracks = [] } = useTracks();
@@ -170,7 +178,7 @@ export function JobResumePicker({ jobListingId }: { jobListingId: string }) {
         </div>
       )}
       {/* Spec 047 C: this job's skills your résumé doesn't show, asked once. */}
-      <JobSkillCards savedJobId={job.id} />
+      {skills && <JobSkillCards savedJobId={job.id} />}
       {viewer}
       <ResumeBuilderSheet
         savedJobId={job.id}

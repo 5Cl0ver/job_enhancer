@@ -42,9 +42,13 @@ export function JobEmails({
   jobListingId,
   className,
   sayWhenNone = false,
+  flat = false,
 }: {
   jobListingId: string;
   className?: string;
+  /** Inside a card already (the job page's What happened, spec 061): rows
+   * split by hairlines, no box per email, and a one-line empty state. */
+  flat?: boolean;
   /** With no emails, say so (the job's own page) instead of showing nothing. */
   sayWhenNone?: boolean;
 }) {
@@ -107,6 +111,15 @@ export function JobEmails({
   }
   if (emails.length === 0) {
     if (!sayWhenNone) return null;
+    if (flat)
+      return (
+        <p className={cn("text-sm text-quiet", className)}>
+          No emails about this job yet.{" "}
+          <Link to="/email-updates" className="font-medium text-foreground underline-offset-4 hover:underline">
+            Check your inbox
+          </Link>
+        </p>
+      );
     return (
       <p
         className={cn(
@@ -145,7 +158,7 @@ export function JobEmails({
                 {sec.title}{" "}
                 <span className="font-normal">({sec.emails.length})</span>
               </h3>
-              <ul className="space-y-2">
+              <ul className={flat ? "divide-y divide-divider" : "space-y-2"}>
                 {shown.map((ev) => {
                   const did = effect(ev);
                   const isFresh = freshIds.has(ev.id);
@@ -153,8 +166,10 @@ export function JobEmails({
                     <li
                       key={ev.id}
                       className={cn(
-                        "flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4",
-                        isFresh && "border-primary/50",
+                        flat
+                          ? "flex flex-col gap-2 py-3"
+                          : "flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4",
+                        isFresh && !flat && "border-primary/50",
                       )}
                     >
                       <div className="min-w-0">
@@ -171,7 +186,7 @@ export function JobEmails({
                           {did ? ` · ${did}` : ""}
                         </p>
                       </div>
-                      <div className="flex shrink-0 gap-2 max-sm:*:flex-1">
+                      <div className={cn("flex shrink-0 gap-2", flat ? "flex-wrap" : "max-sm:*:flex-1")}>
                         <Button
                           size="sm"
                           variant="outline"

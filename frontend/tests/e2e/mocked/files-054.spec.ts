@@ -56,9 +56,6 @@ function resumeApi(api: MockApi, list: Resume[]) {
 const listed = (page: Page) => page.getByRole("main").getByRole("listitem").filter({ hasText: PDF.name });
 
 /** One of the job page's two file boxes. */
-const fileBox = (page: Page, name: string, other: string) =>
-  page.locator("section").filter({ hasText: name }).filter({ hasNotText: other });
-
 /** Click the box, answer the browser's own file chooser. */
 async function choose(page: Page, box: Locator, file = PDF) {
   const chooser = page.waitForEvent("filechooser");
@@ -231,7 +228,9 @@ test.describe("A job's own files (A2)", () => {
       return r.fulfill({ status: 201, json: { resume_id: made.id, filename: made.filename } });
     });
     await page.goto(`/jobs/${LISTING}`);
-    const section = fileBox(page, "Résumé for this job", "Cover letter for this job");
+    // The résumé tile's Change opens the full picker (spec 061).
+    await page.getByRole("button", { name: "Change" }).first().click();
+    const section = page.getByRole("dialog", { name: "Résumé for this job" });
     await choose(page, section.getByText("Upload a file", { exact: true }));
     await expect(section.getByText(`Uploaded ${PDF.name}.`)).toBeVisible();
     await expect(section.getByRole("group", { name: "This job's résumé" })).toContainText(PDF.name);
@@ -253,12 +252,15 @@ test.describe("A job's own files (A2)", () => {
       return r.fulfill({ status: 201, json: { id, filename: "Pat_Example_Letter.pdf" } });
     });
     await page.goto(`/jobs/${LISTING}`);
-    const section = fileBox(page, "Cover letter for this job", "Résumé for this job");
-    await choose(page, section.getByText("Upload a file", { exact: true }), {
+    // The empty letter tile uploads straight away (spec 061).
+    await choose(page, page.locator("label").filter({ hasText: "Upload one" }), {
       ...PDF,
       name: "Pat_Example_Letter.pdf",
     });
-    await expect(section.getByText("Uploaded Pat_Example_Letter.pdf.")).toBeVisible();
+    // The tile now names it; its Change shows it picked for this job.
+    await expect(page.getByRole("button", { name: "View Pat_Example_Letter.pdf" })).toBeVisible();
+    await page.getByRole("button", { name: "Change" }).nth(1).click();
+    const section = page.getByRole("dialog", { name: "Cover letter for this job" });
     await expect(section.getByRole("combobox", { name: "Cover letter for this job" })).toHaveValue(
       "00000000-0000-4000-8000-000000000050",
     );
@@ -270,7 +272,8 @@ test.describe("A job's own files (A2)", () => {
       r.fulfill({ status: 400, json: { detail: "That file is empty." } }),
     );
     await page.goto(`/jobs/${LISTING}`);
-    const section = fileBox(page, "Résumé for this job", "Cover letter for this job");
+    await page.getByRole("button", { name: "Change" }).first().click();
+    const section = page.getByRole("dialog", { name: "Résumé for this job" });
     await choose(page, section.getByText("Upload a file", { exact: true }));
     await expect(section.getByText("That file is empty.")).toBeVisible();
   });
