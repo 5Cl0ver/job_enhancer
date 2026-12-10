@@ -200,14 +200,15 @@ export function Apply({
   const title = match ? match.title : isApplication ? "Application in progress" : "Fill it from your profile";
   const where = match ? match.company : isApplication ? `Applying on ${site}` : `A form on ${site}`;
 
-  // The three lines (spec 061): Filled starts folded. Check these starts
-  // open unless the quick-card deck is up; Need you starts folded only when
+  // The three lines (spec 061): Filled starts folded. Check these always
+  // starts open: a box the site changed or marked wrong must be seen, deck or
+  // not (061 F review). Need you starts folded only when
   // the deck holds every one of its questions (an essay, an agreement, a
   // file are answered on the page: those keep the list open).
   const carded = React.useMemo(() => buildCards(needYou).length, [needYou]);
   const [folded, setFolded] = React.useState<Record<string, boolean>>({});
   React.useEffect(() => setFolded({}), [tab.url]);
-  const isOpen = (k: "filled" | "check" | "need") => folded[k] ?? (k === "filled" ? false : k === "check" ? carded === 0 : carded < needYou.length);
+  const isOpen = (k: "filled" | "check" | "need") => folded[k] ?? (k === "filled" ? false : k === "check" ? true : carded < needYou.length);
   const toggle = (k: "filled" | "check" | "need") => setFolded((f) => ({ ...f, [k]: !isOpen(k) }));
   // Every one to look over is Smart boost's (or the job history's) answer: say so.
   const boostOnly = checkCount > 0 && toCheck.length === checkCount && toCheck.every((e) => e.source === "ai" || e.source === "history");
