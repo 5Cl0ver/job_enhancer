@@ -7,14 +7,14 @@
  *   • follow-ups due (lib/checkIn);
  *   • requests from your AI waiting for your OK (ConfirmTray).
  */
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { CalendarDays, Clock, Inbox, Loader2, Mail, PenLine, Search, ShieldAlert } from "lucide-react";
 import { toast } from "sonner";
 import { ConfirmTray, usePendingCount } from "@/components/ask/ConfirmTray";
 import { RowList, Row, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
-import { useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
+import { NEEDS_YOU_KEY, useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
 import { useToday } from "@/hooks/useBots";
 import { useDetectedEvents, useReviewEvent, type DetectedEvent } from "@/hooks/useEmailAccount";
 import { useProfile } from "@/hooks/useProfile";
@@ -24,7 +24,7 @@ import { DEFAULT_FOLLOW_UP_DAYS, followUpsDue, type FollowUp } from "@/lib/check
 import { FIND } from "@/lib/find";
 import { emailSentence } from "@/lib/today";
 import { api } from "@/lib/api";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmailViewer } from "@/components/email/EmailViewer";
 
 /** Email updates shown as their own rows (the rest: one row to Inbox). */
@@ -40,10 +40,27 @@ export function isMoveUpdate(ev: DetectedEvent): boolean {
   return ev.status === "pending" && !!ev.saved_job_id && !!ev.target_stage && !ev.stage_missing && !ev.cleared_at;
 }
 
+/** Emails "Not right" is setting aside (waiting for Undo): kept in the query
+ * cache so they stay hidden however often the page or its rows remount. */
+const ASIDE_KEY = ["today-setting-aside"] as const;
+
+function useSettingAside(): string[] {
+  const { data = [] } = useQuery<string[]>({
+    queryKey: ASIDE_KEY,
+    queryFn: () => [],
+    initialData: [],
+    staleTime: Infinity,
+    gcTime: Infinity,
+  });
+  return data;
+}
+
 /** Every row Needs you shows, and how many things need you in all. */
 export function useTodayNeeds() {
   const { data: needs, isLoading } = useNeedsYou();
-  const { data: events = [] } = useDetectedEvents();
+  const { data: allEvents = [] } = useDetectedEvents();
+  const aside = useSettingAside();
+  const events = useMemo(() => allEvents.filter((e) => !aside.includes(e.id)), [allEvents, aside]);
   const { data: today } = useToday();
   const { data: saved = [] } = useSavedJobs();
   const { data: stages = [] } = usePipelineStages();
@@ -60,9 +77,10 @@ export function useTodayNeeds() {
       if (item.kind === "confirm") continue;
       if (item.kind === "results" && findsShown) continue;
       let title = item.title;
-      if (item.kind === "email" && moves.length) {
-        // The ones above are part of this count: only the rest gets a row.
-        const rest = (item.count ?? 0) - moves.length;
+      if (item.kind === "email" && (moves.length || aside.length)) {
+        // The ones above (and any being set aside) are part of this count:
+        // only the rest gets a row.
+        const rest = (item.count ?? 0) - moves.length - aside.length;
         if (rest <= 0) continue;
         title = `${rest} more email ${rest === 1 ? "update" : "updates"}`;
       }
@@ -75,7 +93,7 @@ export function useTodayNeeds() {
     );
     for (const f of follows) out.push({ key: `follow-${f.job.id}`, kind: "follow", follow: f });
     return out;
-  }, [events, needs, today, saved, stages, profile?.follow_up_days]);
+  }, [events, aside.length, needs, today, saved, stages, profile?.follow_up_days]);
 
   return { rows, count: rows.length + pending, pending, loading: isLoading };
 }
@@ -119,30 +137,41 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
   const review = useReviewEvent();
   const qc = useQueryClient();
   const [viewing, setViewing] = useState(false);
-  const [hidden, setHidden] = useState(false);
-  const timer = useRef<number | null>(null);
   const { title, detail } = emailSentence(event);
   const stage = event.target_stage ?? "";
-  // Not right (the app misread it, or it isn't this job): nothing moves. It
-  // waits a few seconds so Undo simply doesn't send it.
+  const aside = (on: boolean) =>
+    qc.setQueryData<string[]>(ASIDE_KEY, (ids = []) =>
+      on ? [...ids.filter((i) => i !== event.id), event.id] : ids.filter((i) => i !== event.id),
+    );
+  // Not right (the app misread it, or it isn't this job): nothing moves. The
+  // toast decides: when it closes without Undo the email is set aside, so a
+  // paused toast (hovered, or the tab hidden) never sends it early.
   const notRight = () => {
-    setHidden(true);
-    timer.current = window.setTimeout(() => {
+    aside(true);
+    let done = false;
+    const send = () => {
+      if (done) return;
+      done = true;
       void api
         .post(`/v1/email/events/${event.id}/dismiss`, {})
-        .catch(() => toast.error("Couldn't set it aside. Try again."))
+        .catch(() => {
+          aside(false);
+          toast.error("Couldn't set it aside. Try again.");
+        })
         .finally(() => {
-          for (const key of ["email-events", "email-new", "email-unseen", "job-emails", "needs-you"])
-            qc.invalidateQueries({ queryKey: [key] });
+          for (const key of [["email-events"], ["email-new"], ["email-unseen"], ["job-emails"], NEEDS_YOU_KEY, ["notify-today"]])
+            qc.invalidateQueries({ queryKey: key });
         });
-    }, UNDO_MS);
+    };
     toast.success("Set aside. No job moved", {
       duration: UNDO_MS,
+      onAutoClose: send,
+      onDismiss: send,
       action: {
         label: "Undo",
         onClick: () => {
-          if (timer.current) window.clearTimeout(timer.current);
-          setHidden(false);
+          done = true;
+          aside(false);
         },
       },
     });
@@ -166,7 +195,6 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
         onError: () => toast.error("Couldn't do that. Try again."),
       },
     );
-  if (hidden) return null;
   return (
     <Row
       icon={<NeedsIcon>{event.event_type === "interview" ? <CalendarDays aria-hidden /> : <Mail aria-hidden />}</NeedsIcon>}

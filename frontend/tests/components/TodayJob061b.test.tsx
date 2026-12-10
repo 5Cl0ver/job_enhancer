@@ -220,9 +220,25 @@ describe("Today", () => {
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
     expect(screen.queryByRole("button", { name: "Move to Interview" })).toBeNull();
     const undo = toasts.find((t) => t.text === "Set aside. No job moved")?.opts?.action as { onClick: () => void };
+    const opts = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as {
+      onDismiss: () => void;
+      onAutoClose: () => void;
+    };
     act(() => undo.onClick());
     expect(await screen.findByRole("button", { name: "Move to Interview" })).toBeInTheDocument();
+    // Closing the toast after Undo sends nothing.
+    act(() => opts.onDismiss());
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {});
+    // Not right again, and the toast closes by itself: now it's set aside, once.
+    toasts.length = 0;
+    await user.click(screen.getByRole("button", { name: "Not right" }));
+    const again = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as { onAutoClose: () => void; onDismiss: () => void };
+    act(() => {
+      again.onAutoClose();
+      again.onDismiss();
+    });
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
+    expect(post.mock.calls.filter((c) => c[0] === "/v1/email/events/e1/dismiss")).toHaveLength(1);
     view.unmount();
     toasts.length = 0;
     wrap(<TodayPage />);

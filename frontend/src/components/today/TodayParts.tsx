@@ -156,9 +156,10 @@ export function RecentlyMoved() {
  * and letter are ready, and one Apply button to the job (its files sit there). */
 export function NextToApply() {
   const { data: saved, isLoading } = useSavedJobs();
-  const { data: stages = [] } = usePipelineStages();
+  const { data: stages, isLoading: stagesLoading } = usePipelineStages();
   const { data: resumes = [] } = useResumes({ withMade: true });
-  if (isLoading || !saved) return null;
+  // Wait for the stage names too: without them every job looks unapplied.
+  if (isLoading || !saved || stagesLoading || !stages) return null;
   const names = new Map(stages.map((s) => [s.id, s.name]));
   const rows = readyToApply(saved, names, 5);
   if (rows.length === 0) return null;
@@ -178,12 +179,9 @@ export function NextToApply() {
       <RowList>
         {rows.map((j) => {
           const age = postedAge(j.job_listing?.posted_at, now);
-          const resume = !!j.resume_id || resumes.length > 0;
-          const letter = !resume
-            ? "No résumé yet"
-            : j.cover_letter_id
-              ? "Résumé + letter ready"
-              : "Résumé ready · no letter yet";
+          // Its own résumé, else your usual one (if you have any).
+          const resume = j.resume_id ? "Its own résumé" : resumes.length > 0 ? "Your usual résumé" : "No résumé yet";
+          const letter = `${resume} · ${j.cover_letter_id ? "letter ready" : "no letter yet"}`;
           return (
             <Row
               key={j.id}
