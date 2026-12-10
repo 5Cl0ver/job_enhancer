@@ -25,7 +25,7 @@ import {
   useFillProfileFromResume,
   type ApplicationProfile,
 } from "@/hooks/useApplicationProfile";
-import { useUpdateOnboarding } from "@/hooks/useOnboarding";
+import { useOnboarding, useUpdateOnboarding } from "@/hooks/useOnboarding";
 import { useResumes } from "@/hooks/useAI";
 import { useWarnBeforeLeave } from "@/hooks/useWarnBeforeLeave";
 import { useSavePart } from "@/components/kit";
@@ -43,6 +43,34 @@ const COMPLETENESS_KEYS: (keyof ApplicationProfile)[] = [
   "willing_to_relocate",
   "desired_salary",
 ];
+
+/** A field's name as the form shows it, for "Filled from your résumé: …". */
+const FIELD_LABEL: Partial<Record<keyof ApplicationProfile, string>> = {
+  first_name: "First name",
+  middle_name: "Middle name",
+  last_name: "Last name",
+  preferred_name: "Name you go by",
+  preferred_last_name: "Last name you go by",
+  email: "Email for applications",
+  phone: "Phone",
+  address_line1: "Address line 1",
+  address_line2: "Address line 2",
+  city: "City",
+  postal_code: "Postal / ZIP code",
+  state: "State",
+  country: "Country",
+  linkedin_url: "LinkedIn URL",
+  github_url: "GitHub URL",
+  portfolio_url: "Portfolio URL",
+};
+
+/** "linkedin_url" → "LinkedIn URL"; a field with no label here reads as words. */
+export function fieldLabel(key: string): string {
+  const label = FIELD_LABEL[key as keyof ApplicationProfile];
+  if (label) return label;
+  const words = key.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
 // Radix Select forbids empty values — tri-state yes/no/unanswered sentinels.
 const UNSET = "unset";
@@ -162,6 +190,10 @@ export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
   const { data: saved, isLoading } = useApplicationProfile();
   const update = useUpdateApplicationProfile();
   const reviewed = useUpdateOnboarding();
+  const { data: onboarding } = useOnboarding();
+  // Getting started's "Check your profile" ticks from here even when nothing
+  // needs changing (Save only shows after a change).
+  const needsReview = onboarding?.items.some((i) => i.key === "profile" && !i.done) ?? false;
   const fillFromResume = useFillProfileFromResume();
   const { data: resumes = [] } = useResumes();
   const hasResume = resumes.some((r) => r.is_active);
@@ -218,8 +250,8 @@ export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
         });
         setFilledMsg(
           result.filled.length
-            ? `Filled from your resume: ${result.filled.join(", ").replace(/_/g, " ")}`
-            : "Nothing new found — your resume doesn't state more than what's already here.",
+            ? `Filled from your résumé: ${result.filled.map(fieldLabel).join(", ")}`
+            : "Nothing new found. Your résumé doesn't say more than what's already here.",
         );
       },
     });
@@ -626,8 +658,19 @@ export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
             ) : (
               <Sparkles className="h-4 w-4" />
             )}
-            {fillFromResume.isPending ? "Reading resume…" : "Fill from resume"}
+            {fillFromResume.isPending ? "Reading résumé…" : "Fill from résumé"}
           </Button>
+          )}
+          {show("contact") && needsReview && !unsaved && (
+            <Button
+              variant="outline"
+              onClick={() => reviewed.mutate({ profile_reviewed: true })}
+              disabled={reviewed.isPending}
+              className="gap-2"
+            >
+              {reviewed.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />}
+              Looks right
+            </Button>
           )}
           {!scoped && unsaved && !update.isPending && (
             <span role="status" className="text-xs font-medium text-needs">
@@ -639,9 +682,14 @@ export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
               Couldn't save. Check the email, and that links start with https://
             </span>
           )}
+          {reviewed.isError && (
+            <span role="alert" className="text-xs text-destructive">
+              Couldn't save. Try again.
+            </span>
+          )}
           {fillFromResume.isError && (
             <span className="text-xs text-destructive">
-              Couldn't read your resume — try again in a minute.
+              Couldn't read your résumé. Try again in a minute.
             </span>
           )}
         </div>
@@ -649,7 +697,7 @@ export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
         {filledMsg && <p className="text-xs text-muted-foreground">{filledMsg}</p>}
         {!hasResume && show("contact") && (
           <p className="text-xs text-muted-foreground">
-            Tip: upload a resume in AI Apply and this can fill itself.
+            Tip: upload a résumé in Me › Résumés and this can fill itself.
           </p>
         )}
       </CardContent>

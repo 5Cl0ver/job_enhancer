@@ -146,7 +146,8 @@ describe("Me", () => {
     const hrefs = (name: string) =>
       within(screen.getByRole("region", { name })).getAllByRole("link").map((a) => a.getAttribute("href"));
     expect(hrefs("About me")).toEqual(["/me/profile", "/me/wants", "/me/answers"]);
-    expect(hrefs("My files")).toEqual(["/me/resumes", "/me/letters", "/ai-apply"]);
+    // Tailored résumé and letter only shows with Smart boost on (066).
+    expect(hrefs("My files")).toEqual(["/me/resumes", "/me/letters"]);
     expect(hrefs("Connected")).toEqual(["/me/job-catcher", "/me/boost", "/me/email"]);
     expect(hrefs("Account")).toEqual(["/me/account", "/analytics"]);
     expect(screen.getAllByRole("button", { name: "Sign out" })).toHaveLength(1);

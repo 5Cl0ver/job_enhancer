@@ -107,7 +107,7 @@ async def test_upload_for_a_resume_type_keeps_the_main_resume(client: AsyncClien
 
 
 @pytest.mark.asyncio
-async def test_generate_document_mocked(ai_on, client: AsyncClient):
+async def test_generate_document_mocked(ai_on, boost_on, client: AsyncClient):
     """Generation returns content + transparency metadata (mocked NVIDIA)."""
     with patch(
         "app.api.v1.ai.resume_parser.parse_resume",
@@ -146,6 +146,30 @@ async def test_generate_document_mocked(ai_on, client: AsyncClient):
     )
     assert edited.status_code == 200
     assert edited.json()["edited_content"] == "My edit"
+
+
+@pytest.mark.asyncio
+async def test_generate_needs_smart_boost_on(ai_on, client: AsyncClient):
+    """With Smart boost off nothing is written or spent: a clear 403."""
+    with patch(
+        "app.api.v1.ai.resume_parser.parse_resume",
+        new=AsyncMock(return_value="Base resume text"),
+    ):
+        resume = (
+            await client.post(
+                "/v1/ai/resumes",
+                files={"file": ("resume.pdf", b"%PDF-1.4 fake", "application/pdf")},
+            )
+        ).json()
+    model = AsyncMock(return_value=("Dear Hiring Manager...", "m", 1))
+    with patch("app.api.v1.ai.ai_service.generate_cover_letter", new=model):
+        response = await client.post(
+            "/v1/ai/generate",
+            json={"resume_id": resume["id"], "document_type": "cover_letter"},
+        )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Turn on Smart boost first"
+    model.assert_not_called()
 
 
 @pytest.mark.asyncio

@@ -79,8 +79,9 @@ export default function AIApplyPage() {
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
           <AlertDescription>
-            {/* Paused (503) or over today's allowance (429): the server's own plain words. */}
-            {[429, 503].includes((generateDoc.error as { status?: number } | null)?.status ?? 0) &&
+            {/* Smart boost off (403), paused (503) or over today's allowance (429):
+                the server's own plain words. */}
+            {[403, 429, 503].includes((generateDoc.error as { status?: number } | null)?.status ?? 0) &&
             generateDoc.error?.message
               ? generateDoc.error.message
               : "AI service is temporarily unavailable. All other features remain accessible."}

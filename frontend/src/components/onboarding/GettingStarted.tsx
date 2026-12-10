@@ -26,6 +26,11 @@ const ITEMS: Record<ChecklistKey, { label: string; to: string }> = {
   claude: { label: "Claude", to: "/me/boost#connect" },
 };
 
+/** An item's name as the list shows it ("Check your profile"). */
+export function checklistLabel(key: ChecklistKey): string {
+  return ITEMS[key]?.label ?? key;
+}
+
 /** Whether Getting started still has something to show. */
 export function gettingStartedOpen(data: Onboarding | undefined): data is Onboarding {
   return !!data && !data.checklist_hidden && data.required_done < data.required_total;

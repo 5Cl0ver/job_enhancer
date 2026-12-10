@@ -353,6 +353,7 @@ function ProviderSteps({
 function ConnectedView({ account, onReconnect }: { account: EmailAccount; onReconnect: () => void }) {
   const check = useScanRun();
   const disconnect = useDisconnectEmail();
+  const [asking, setAsking] = useState(false);
   const lastScan = account.last_scan_at ? new Date(account.last_scan_at).toLocaleString() : "never";
 
   return (
@@ -389,16 +390,42 @@ function ConnectedView({ account, onReconnect }: { account: EmailAccount; onReco
 
       <InboxLink />
 
-      <div className="flex justify-end border-t pt-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={() => disconnect.mutate()}
-          disabled={disconnect.isPending}
-          className="text-muted-foreground"
-        >
-          Disconnect email
-        </Button>
+      <div className="flex flex-col items-end gap-2 border-t pt-3">
+        {asking ? (
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <p className="text-sm">Disconnect? The updates found from your email are deleted too.</p>
+            <Button variant="ghost" size="sm" onClick={() => setAsking(false)} disabled={disconnect.isPending}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              size="sm"
+              onClick={() => disconnect.mutate(undefined, { onSuccess: () => setAsking(false) })}
+              disabled={disconnect.isPending}
+              className="gap-2"
+            >
+              {disconnect.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Disconnect
+            </Button>
+          </div>
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              disconnect.reset();
+              setAsking(true);
+            }}
+            className="text-muted-foreground"
+          >
+            Disconnect email
+          </Button>
+        )}
+        {disconnect.isError && (
+          <p role="alert" className="text-sm text-destructive">
+            Couldn&rsquo;t disconnect. Try again.
+          </p>
+        )}
       </div>
     </div>
   );
