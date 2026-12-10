@@ -142,6 +142,16 @@ async def ai_on(monkeypatch):
     monkeypatch.setattr(settings, "ai_writing_on", True)
 
 
+@pytest_asyncio.fixture
+async def boost_on(monkeypatch, db_session: AsyncSession, test_user: User):
+    """Smart boost on for the test user, with a (fake) AI key on the server."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test")
+    test_user.smart_boost = True
+    await db_session.commit()
+
+
 @pytest.fixture(autouse=True)
 def _no_github_releases():
     """Never ask GitHub for the newest Job Catcher in a test: "none known yet"

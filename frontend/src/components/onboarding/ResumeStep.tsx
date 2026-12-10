@@ -251,8 +251,14 @@ function Review({ resumeId, fresh, onDone }: { resumeId: string; fresh: boolean;
           <>
             We found {jobs} {jobs === 1 ? "job" : "jobs"} and {schools} {schools === 1 ? "school" : "schools"} on your
             résumé. Job Catcher fills job applications with them.{" "}
-            <Link to="/me/profile" className="font-medium text-primary underline underline-offset-2">
-              Check them
+            {/* Jobs and schools live in Me › Résumés; a new tab keeps the Welcome open. */}
+            <Link
+              to="/me/resumes#details"
+              target="_blank"
+              rel="noopener"
+              className="font-medium text-primary underline underline-offset-2"
+            >
+              Check them<span className="sr-only"> (opens in a new tab)</span>
             </Link>
           </>
         )}
@@ -260,6 +266,11 @@ function Review({ resumeId, fresh, onDone }: { resumeId: string; fresh: boolean;
       {save.isError && (
         <p role="alert" className="text-sm text-destructive">
           {save.error.message || "Couldn't save. Check the phone number and try again."}
+        </p>
+      )}
+      {step.isError && !save.isError && (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn&rsquo;t save. Try again.
         </p>
       )}
       <Button onClick={confirm} disabled={save.isPending || step.isPending} className="self-start" size="lg">

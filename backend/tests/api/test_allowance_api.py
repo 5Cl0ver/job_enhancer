@@ -73,7 +73,7 @@ async def test_the_owner_sees_the_shared_month(admin_client: AsyncClient):
 
 
 async def test_over_the_ai_allowance_is_a_friendly_429_and_nothing_spent(
-    ai_on, client: AsyncClient, db_session: AsyncSession
+    ai_on, boost_on, client: AsyncClient, db_session: AsyncSession
 ):
     await _set(db_session, ai_document=1)
     resume_id = await _resume(client)
@@ -93,7 +93,7 @@ async def test_over_the_ai_allowance_is_a_friendly_429_and_nothing_spent(
 
 
 async def test_a_failed_document_is_given_back(
-    ai_on, client: AsyncClient, db_session: AsyncSession
+    ai_on, boost_on, client: AsyncClient, db_session: AsyncSession
 ):
     resume_id = await _resume(client)
     with (

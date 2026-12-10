@@ -10,6 +10,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 
+/** Supabase's "this email isn't confirmed yet" (its code, or its words). */
+function notConfirmed(error: { code?: string; message?: string }): boolean {
+  return error.code === "email_not_confirmed" || /not confirmed/i.test(error.message ?? "");
+}
+
 /** GitHub sign-in shows only where its provider is turned on (050 C). */
 const GITHUB_ON = import.meta.env.VITE_AUTH_GITHUB === "true";
 
@@ -46,6 +51,12 @@ export function Login() {
     try {
       if (mode === "signin") {
         const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+        // Signed up but the link isn't opened yet: the same Check your inbox,
+        // with Send it again, for this email.
+        if (error && notConfirmed(error)) {
+          setSentTo(email);
+          return;
+        }
         if (error) throw error;
         markSignedIn(data.session);
         navigate(next, { replace: true });

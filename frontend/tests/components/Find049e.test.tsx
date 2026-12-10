@@ -321,6 +321,7 @@ describe("Me", () => {
     expect(screen.getByRole("heading", { level: 1, name: "Me" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /^Résumés/ })).toHaveAttribute("href", "/me/resumes");
     expect(screen.getByRole("link", { name: /^Profile/ })).toHaveAttribute("href", "/me/profile");
-    expect(screen.getByRole("link", { name: /Tailored résumé and letter/ })).toHaveAttribute("href", "/ai-apply");
+    // Smart boost is off here, so no Tailored résumé and letter (066).
+    expect(screen.queryByRole("link", { name: /Tailored résumé and letter/ })).toBeNull();
   });
 });

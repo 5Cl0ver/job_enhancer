@@ -45,6 +45,7 @@ from app.schemas.resume import (
     WorkHistoryResponse,
 )
 from app.services import (
+    ai_boost,
     ai_service,
     allowance,
     apply_resume,
@@ -638,6 +639,10 @@ async def generate_document(
         db, user, data.resume_id, data.job_listing_id
     )
     _ai_on()
+    # Smart boost's own switch, like the letter draft (cover_letters.py): with
+    # it off nothing is sent to a model or spent.
+    if not ai_boost.is_on(user):
+        raise HTTPException(status_code=403, detail="Turn on Smart boost first")
 
     # Generate content: one of today's free AI documents (spec 019), given
     # back if writing fails.

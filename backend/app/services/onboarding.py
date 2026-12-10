@@ -83,7 +83,8 @@ async def state(db: AsyncSession, user: User) -> OnboardingOut:
         "job_catcher": await _has(db, ExtensionInstall, user.id),
         "first_job": await _has(db, SavedJob, user.id),
         "email": await _has(db, EmailAccount, user.id),
-        "claude": row.claude_seen_at is not None or bool(user.claude_project_url),
+        # Only the connector's use ticks it; a pasted link alone is not connecting.
+        "claude": row.claude_seen_at is not None,
     }
     items = [ChecklistItem(key=k, done=done[k], required=r) for k, r in ITEMS]
     required = [i for i in items if i.required]

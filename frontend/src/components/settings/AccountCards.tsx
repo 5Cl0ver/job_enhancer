@@ -12,6 +12,7 @@ import { errorText } from "@/components/scout/errorText";
 import { signOutOnPurpose } from "@/lib/session";
 import { useProfile, useUpdateProfile } from "@/hooks/useProfile";
 import { useOnboarding, useUpdateOnboarding } from "@/hooks/useOnboarding";
+import { gettingStartedOpen } from "@/components/onboarding/GettingStarted";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -247,7 +248,9 @@ export function DeleteAccountCard({ email }: { email: string }) {
     onError: (e) => toast.error(errorText(e, "Couldn't delete your account. Try again.")),
   });
 
-  const canDelete = confirmation === email && !deleteAccount.isPending;
+  // A phone capitalizes the first letter and may add a space: both are fine.
+  const canDelete =
+    !!email && confirmation.trim().toLowerCase() === email.toLowerCase() && !deleteAccount.isPending;
 
   return (
     <Card className="border-destructive/50">
@@ -277,10 +280,14 @@ export function DeleteAccountCard({ email }: { email: string }) {
               <Label htmlFor="confirm-email">Type <strong>{email}</strong> to confirm</Label>
               <Input
                 id="confirm-email"
+                type="email"
                 value={confirmation}
                 onChange={(e) => setConfirmation(e.target.value)}
                 placeholder={email}
                 autoComplete="off"
+                autoCapitalize="none"
+                autoCorrect="off"
+                spellCheck={false}
               />
             </div>
             <DialogFooter>
@@ -327,27 +334,23 @@ export function GettingStartedCard() {
               update.mutate(
                 { checklist_hidden: !on },
                 {
-                  onSuccess: () => toast.success(on ? "Getting started is back in Today" : "Getting started hidden"),
+                  onSuccess: (now) =>
+                    toast.success(
+                      !on
+                        ? "Getting started hidden"
+                        : gettingStartedOpen(now)
+                          ? "Getting started is back in Today"
+                          : "Getting started is on. Everything on it is done already.",
+                    ),
                   onError: (e) => toast.error(errorText(e, "Couldn't change that. Try again.")),
                 },
               )
             }
           />
         </label>
-        <Button
-          variant="outline"
-          className="self-start"
-          disabled={update.isPending}
-          onClick={() =>
-            update.mutate(
-              { welcome_done: false },
-              {
-                onSuccess: () => navigate("/welcome"),
-                onError: (e) => toast.error(errorText(e, "Couldn't open the welcome. Try again.")),
-              },
-            )
-          }
-        >
+        {/* Only opens it, like Getting started's own link: a finished Welcome
+            opened again starts at step 1, and stays finished. */}
+        <Button variant="outline" className="self-start" onClick={() => navigate("/welcome")}>
           Show the welcome again
         </Button>
       </CardContent>

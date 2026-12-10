@@ -6,7 +6,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronDown } from "lucide-react";
 import { RowList, Row, Section, StatusChip } from "@/components/kit";
-import { GettingStarted, gettingStartedOpen } from "@/components/onboarding/GettingStarted";
+import { GettingStarted, checklistLabel, gettingStartedOpen } from "@/components/onboarding/GettingStarted";
 import { useResumes } from "@/hooks/useAI";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
@@ -52,7 +52,7 @@ export function StartStrip() {
           className={cn("h-4 w-4 shrink-0 text-quiet transition-transform", open && "rotate-180")}
           aria-hidden
         />
-        <span className="sr-only">{open ? "Hide the list" : `Show the list${next ? `, next: ${next.key}` : ""}`}</span>
+        <span className="sr-only">{open ? "Hide the list" : `Show the list${next ? `, next: ${checklistLabel(next.key)}` : ""}`}</span>
       </button>
       {open && (
         <div className="border-t border-divider px-4 py-3 md:px-6">

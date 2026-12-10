@@ -15,6 +15,7 @@ import { ResumesCard } from "@/components/settings/ResumesCard";
 import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { SkillsCard } from "@/components/settings/SkillsCard";
+import { useSmartBoost } from "@/hooks/useSmartBoost";
 import { ME, ME_NAMES, movedResumePart } from "@/lib/me";
 import { MeShell } from "@/routes/MeSectionPage";
 
@@ -23,6 +24,8 @@ const ROW =
 
 export default function ResumesPage() {
   const { hash } = useLocation();
+  // Tailored résumé and letter is written by Smart boost: shown only with it on.
+  const { data: boost } = useSmartBoost();
   const moved = movedResumePart(hash);
   if (moved) return <Navigate to={moved} replace />;
   return (
@@ -41,6 +44,7 @@ export default function ResumesPage() {
                 <ChevronRight className="h-4 w-4 shrink-0 text-quiet" aria-hidden />
               </Link>
             </li>
+            {boost?.on && (
             <li>
               <Link to="/ai-apply" className={ROW}>
                 <FileText className="h-5 w-5 shrink-0 text-quiet" aria-hidden />
@@ -51,6 +55,7 @@ export default function ResumesPage() {
                 <ChevronRight className="h-4 w-4 shrink-0 text-quiet" aria-hidden />
               </Link>
             </li>
+            )}
           </RowList>
         </PageSection>
         <PageSection id="details" title="What Job Catcher reads">

@@ -4,20 +4,23 @@
  *   Where   near a place, near or remote, or remote only
  *   Pay     the least you'd take
  * Where and pay are saved to What I want (the one place bots, scoring and
- * Claude read them from); only what was changed here is sent. Titles go into
- * a bot (it looks for them every morning), the same way Find's titles do.
+ * Claude read them from); only what was changed here is sent. Titles picked
+ * here become a bot on Next (it looks for them every morning), the same bot
+ * /bots/new?titles= makes, so nothing picked is lost (spec 066).
  */
 import { useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useQueryClient } from "@tanstack/react-query";
 import { Loader2, Plus } from "lucide-react";
+import { type Draft, emptyDraft } from "@/components/bots/BotEditor";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
 import { Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useBotSetup } from "@/hooks/useBots";
+import { useBotSetup, useBots, useCreateBot } from "@/hooks/useBots";
 import { type LookingForInput, type RemoteRule, useLookingFor, useSaveLookingFor } from "@/hooks/useLookingFor";
-import { toggleTitle, type BotPay } from "@/lib/bots";
-import { newBotLink } from "@/lib/boostWords";
+import { useCreateTrack, useTracks } from "@/hooks/useScout";
+import { toggleTitle, type BotInput, type BotPay } from "@/lib/bots";
+import { BOT_TITLES } from "@/lib/boostWords";
 import { cn } from "@/lib/utils";
 
 const REMOTE: [RemoteRule, string][] = [
@@ -41,7 +44,13 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
   const { data: setup, isLoading: setupLoading } = useBotSetup();
   const { data: now, isLoading } = useLookingFor();
   const save = useSaveLookingFor();
-  const navigate = useNavigate();
+  const { data: bots = [] } = useBots();
+  const { data: tracks = [] } = useTracks();
+  const createTrack = useCreateTrack();
+  const createBot = useCreateBot();
+  const qc = useQueryClient();
+  const [botFailed, setBotFailed] = useState(false);
+  const [making, setMaking] = useState(false);
   const [titles, setTitles] = useState<string[]>([]);
   const [typed, setTyped] = useState("");
   // Each stays null until changed here, so nothing else is overwritten.
@@ -85,6 +94,55 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
     save.mutate(c, { onSuccess: after });
   };
 
+  /** The picked titles as a bot, made the way /bots/new?titles= makes one:
+   * a résumé type named after the first title (or the one already called
+   * that), then the bot. Place, remote and pay stay the profile's. A bot
+   * with these same titles already (Back, then Next) isn't made twice. */
+  const makeBot = async () => {
+    const same = (a: string[], b: string[]) =>
+      a.length === b.length && a.every((t) => b.some((x) => x.toLowerCase() === t.toLowerCase()));
+    if (bots.some((b) => same(b.titles, titles))) return;
+    const name = titles[0];
+    const track =
+      tracks.find((t) => t.name.toLowerCase() === name.toLowerCase()) ??
+      (await createTrack.mutateAsync({
+        name,
+        target_titles: titles.slice(0, BOT_TITLES),
+        key_skills: [],
+        skip_rules: { degree_only: false, max_years: null, exclude: [] },
+        min_pay: null,
+        resume_id: null,
+        notes: null,
+        levels: ["entry", "mid"],
+      }));
+    const body: BotInput = {
+      ...emptyDraft(),
+      name: `${name} bot`,
+      resume_track_id: track.id,
+      titles: titles.slice(0, BOT_TITLES),
+    };
+    delete (body as Partial<Draft>).newTrackName;
+    await createBot.mutateAsync(body);
+    // "Make your first bot" in Getting started ticks.
+    qc.invalidateQueries({ queryKey: ["onboarding"] });
+  };
+
+  const next = () =>
+    saveThen(async () => {
+      if (!titles.length) return onNext();
+      setBotFailed(false);
+      setMaking(true);
+      try {
+        await makeBot();
+      } catch {
+        setBotFailed(true);
+        return;
+      } finally {
+        setMaking(false);
+      }
+      onNext();
+    });
+
   const addTyped = () => {
     const t = typed.trim().slice(0, 120);
     if (t && !titles.some((x) => x.toLowerCase() === t.toLowerCase())) setTitles([...titles, t]);
@@ -94,7 +152,8 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
   return (
     <div className="flex flex-col gap-8">
       <p className="text-lg text-muted-foreground">
-        Three quick things, so bots and scores look for the right jobs. Change them any time in Me.
+        Three quick things, so bots and scores look for the right jobs. Change where and pay any time in
+        Me › What I want.
       </p>
 
       <Section label="Titles">
@@ -138,23 +197,12 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
             <Plus aria-hidden /> Add
           </Button>
         </form>
-        {titles.length > 0 && (
-          <p className="text-sm text-muted-foreground">
-            A bot can look for these every morning:{" "}
-            <Link
-              to={newBotLink(titles)}
-              onClick={(e) => {
-                // Where and pay first, so the bot starts from them.
-                e.preventDefault();
-                const to = newBotLink(titles);
-                saveThen(() => navigate(to));
-              }}
-              className="font-medium text-foreground underline underline-offset-2"
-            >
-              Make a bot with these ({titles.length})
-            </Link>
-          </p>
-        )}
+        <p className="text-sm text-muted-foreground">
+          {titles.length > 0
+            ? "Next makes a bot that looks for these every morning. "
+            : "Pick the ones you want and a bot looks for them every morning. "}
+          Change titles any time in Find › My bots.
+        </p>
       </Section>
 
       <Section label="Where">
@@ -230,8 +278,13 @@ export function WantsStep({ onNext }: { onNext: () => void }) {
           Couldn&rsquo;t save. Try again.
         </p>
       )}
-      <Button size="lg" className="self-start" onClick={() => saveThen(onNext)} disabled={save.isPending}>
-        {save.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+      {botFailed && (
+        <p role="alert" className="text-sm text-destructive">
+          Couldn&rsquo;t make the bot. Try again.
+        </p>
+      )}
+      <Button size="lg" className="self-start" onClick={next} disabled={save.isPending || making}>
+        {(save.isPending || making) && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
         Next
       </Button>
     </div>

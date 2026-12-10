@@ -147,12 +147,13 @@ async def test_a_saved_search_also_counts_as_searching(
     assert _done((await client.get("/v1/onboarding")).json())["first_bot"] is True
 
 
-async def test_a_claude_project_link_counts_as_claude(
+async def test_a_claude_project_link_alone_does_not_tick_claude(
     client: AsyncClient, db_session: AsyncSession, test_user: User
 ):
+    """Pasting a link isn't connecting: only the connector's use ticks it."""
     test_user.claude_project_url = "https://claude.ai/project/abc"
     await db_session.commit()
-    assert _done((await client.get("/v1/onboarding")).json())["claude"] is True
+    assert _done((await client.get("/v1/onboarding")).json())["claude"] is False
 
 
 async def test_ai_connected_only_from_recent_connector_use(
@@ -166,7 +167,7 @@ async def test_ai_connected_only_from_recent_connector_use(
     await db_session.commit()
     body = (await client.get("/v1/onboarding")).json()
     assert body["ai_connected"] is False
-    assert _done(body)["claude"] is True
+    assert _done(body)["claude"] is False
 
     row = await db_session.get(UserOnboarding, test_user.id)
     row.claude_seen_at = datetime.now(UTC) - timedelta(days=31)

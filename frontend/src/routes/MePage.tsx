@@ -215,6 +215,8 @@ export default function MePage() {
   const { data: letters } = useCoverLetters();
   const { data: installs } = useJobCatcherInstalls();
   const { data: email } = useEmailAccount();
+  // Tailored résumé and letter is written by Smart boost: shown only with it on.
+  const { data: boost } = useSmartBoost();
   const isAdmin = profile?.role === "admin";
 
   const fullName =
@@ -274,7 +276,7 @@ export default function MePage() {
                 />
               ),
             )}
-            {group.label === "My files" && (
+            {group.label === "My files" && boost?.on && (
               <MeRow
                 to="/ai-apply"
                 icon={{ icon: Bot, tile: "bg-secondary text-foreground" }}
