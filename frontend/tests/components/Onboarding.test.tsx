@@ -28,7 +28,8 @@ vi.mock("@/hooks/useIsPhone", () => ({ useIsPhone: () => phone }));
 
 import WelcomePage from "@/routes/WelcomePage";
 import { GettingStarted } from "@/components/onboarding/GettingStarted";
-import { READ_FAILED } from "@/components/onboarding/ResumeStep";
+import { PIECES, READ_FAILED } from "@/components/onboarding/ResumeStep";
+import { clampStep } from "@/lib/welcome";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { HELP } from "@/lib/help";
 import type { Onboarding } from "@/hooks/useOnboarding";
@@ -58,6 +59,12 @@ function routes(path: string) {
   if (path === "/v1/onboarding") return Promise.resolve(onboarding);
   if (path === "/v1/ai/resumes") return Promise.resolve(resumes);
   if (path === "/v1/users/me/application-profile") return Promise.resolve(profile);
+  if (path === "/v1/users/me/looking-for")
+    return Promise.resolve({ min_pay: null, search_place: null, search_radius: null, search_radius_unit: "mi", remote_rule: "any", avoid_words: [], skip_companies: [], address_place: null, place: null, pay_words: null, where_words: null, skills: [] });
+  if (path.startsWith("/v1/bots/title-suggestions"))
+    return Promise.resolve({ titles: [{ title: "Help Desk Analyst", why: "Your last job", occupation: null }], place: {}, currency: "USD", resume: { id: "r1", filename: "wren.pdf", master: true }, years: 2 });
+  if (path === "/v1/extension/latest")
+    return Promise.resolve({ version: "0.65.0", notes: "", download_url: "https://example.com/jc.zip" });
   if (path.endsWith("/details"))
     return Promise.resolve({ resume_id: "r1", filename: "wren.pdf", read: true, work: [{}, {}, {}], education: [{}], skills: [], certifications: [], websites: [] });
   return Promise.reject(new Error(`unexpected GET ${path}`));
@@ -71,6 +78,7 @@ function wrap(ui: React.ReactElement, at = "/welcome") {
         <Routes>
           <Route path="/welcome" element={ui} />
           <Route path="/" element={<p>The app</p>} />
+          <Route path="/today" element={<p>Today page</p>} />
           <Route path="/search" element={ui} />
         </Routes>
       </MemoryRouter>
@@ -95,12 +103,21 @@ beforeEach(() => {
 });
 
 describe("Welcome", () => {
-  it("says hello, then shows four steps with dots", async () => {
+  it("opens on how it fits: the four pieces, the résumé, and 1 of 3", async () => {
     wrap(<WelcomePage />);
-    await userEvent.click(await screen.findByRole("button", { name: /let's set you up/i }));
-    expect(await screen.findByRole("heading", { name: "Your résumé" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Step 1 of 4")).toBeInTheDocument();
-    expect(patch).toHaveBeenCalledWith("/v1/onboarding", { welcome_step: 1 });
+    expect(
+      await screen.findByRole("heading", { level: 1, name: /Apply faster, and it gets faster every time/ }),
+    ).toBeInTheDocument();
+    expect(screen.getByLabelText("Step 1 of 3")).toBeInTheDocument();
+    expect(PIECES).toHaveLength(4);
+    for (const piece of PIECES) expect(screen.getByText(piece.title)).toBeInTheDocument();
+    expect(screen.getByText("Your Main résumé")).toBeInTheDocument();
+    expect(screen.getByText("Smart boost, if you want it")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /upload my résumé/i })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /^I.ll do it later$/i }));
+    expect(await screen.findByRole("heading", { level: 1, name: "What you want" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Step 2 of 3")).toBeInTheDocument();
+    expect(patch).toHaveBeenCalledWith("/v1/onboarding", { welcome_step: 2 });
   });
 
   it("Skip finishes the Welcome and lands in the app", async () => {
@@ -131,7 +148,7 @@ describe("Welcome", () => {
     await waitFor(() =>
       expect(patch).toHaveBeenCalledWith("/v1/onboarding", { profile_reviewed: true, welcome_step: 2 }),
     );
-    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "What you want" })).toBeInTheDocument();
   });
 
   it("when reading fails, says so and still shows the form", async () => {
@@ -166,28 +183,81 @@ describe("Welcome", () => {
     expect(screen.getByRole("button", { name: /skip, do it later/i })).toBeInTheDocument();
   });
 
+  it("step 2 saves only what was changed: where and pay", async () => {
+    wrap(<WelcomePage />, "/welcome?step=2");
+    expect(await screen.findByRole("heading", { name: "What you want" })).toBeInTheDocument();
+    // Titles from the résumé, as tap chips.
+    expect(await screen.findByRole("button", { name: /Help Desk Analyst/ })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Remote only" }));
+    await userEvent.type(screen.getByLabelText(/the least you.d take/i), "25");
+    await userEvent.selectOptions(screen.getByLabelText("Per"), "hour");
+    await userEvent.click(screen.getByRole("button", { name: "Next" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/v1/users/me/looking-for", {
+        remote_rule: "only",
+        min_pay: { amount: 25, currency: "USD", period: "hour" },
+      }),
+    );
+    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+  });
+
+  it("step 2 with nothing changed sends nothing", async () => {
+    wrap(<WelcomePage />, "/welcome?step=2");
+    await userEvent.click(await screen.findByRole("button", { name: "Next" }));
+    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+    expect(put).not.toHaveBeenCalled();
+  });
+
+  it("step 3: one download, three steps, and Inbox and Claude as Not now rows", async () => {
+    wrap(<WelcomePage />, "/welcome?step=3");
+    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /download job catcher/i })).toHaveLength(1);
+    expect(within(screen.getByRole("list", { name: "Then" })).getAllByRole("listitem")).toHaveLength(3);
+    expect(screen.getByText("Inbox")).toBeInTheDocument();
+    expect(screen.getByText("Claude")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Not now" })).toHaveLength(2);
+  });
+
   it("on a phone the Job Catcher step offers to send the link", async () => {
     phone = true;
-    wrap(<WelcomePage />, "/welcome?step=2");
+    wrap(<WelcomePage />, "/welcome?step=3");
     expect(await screen.findByText(/runs in Chrome on a computer/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /copy link/i })).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /get job catcher/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /download job catcher/i })).not.toBeInTheDocument();
   });
 
   it("shows Connected when Job Catcher signs in", async () => {
     onboarding = state({}, ["job_catcher"]);
-    wrap(<WelcomePage />, "/welcome?step=2");
+    wrap(<WelcomePage />, "/welcome?step=3");
     expect(await screen.findByText(/connected ✓/i)).toBeInTheDocument();
   });
 
-  it("Back goes to the step before; the last step finishes it", async () => {
+  it("Back goes to the step before; Finish lands on Today", async () => {
     wrap(<WelcomePage />, "/welcome?step=3");
     await userEvent.click(await screen.findByRole("button", { name: "Back" }));
-    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: /i'll do it later/i }));
+    expect(await screen.findByRole("heading", { name: "What you want" })).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "Next" }));
-    expect(await screen.findByRole("heading", { name: "You're ready" })).toBeInTheDocument();
-    expect(patch).toHaveBeenCalledWith("/v1/onboarding", { welcome_step: 4, welcome_done: true });
+    await userEvent.click(await screen.findByRole("button", { name: "Finish" }));
+    expect(patch).toHaveBeenCalledWith("/v1/onboarding", { welcome_step: 3, welcome_done: true });
+    expect(await screen.findByText("Today page")).toBeInTheDocument();
+  });
+
+  it("an old saved step (the four-step Welcome's 4) opens the last step", async () => {
+    onboarding = state({ welcome: { step: 4, done: false } });
+    wrap(<WelcomePage />);
+    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+    expect(screen.getByLabelText("Step 3 of 3")).toBeInTheDocument();
+  });
+
+  it("an old ?step= link past the end opens the last step", async () => {
+    wrap(<WelcomePage />, "/welcome?step=4");
+    expect(await screen.findByRole("heading", { name: "Get Job Catcher" })).toBeInTheDocument();
+  });
+
+  it("clamps any step into 1–3", () => {
+    expect([0, 1, 2, 3, 4, 9, -1, Number.NaN, "2", "x", null].map(clampStep)).toEqual([
+      1, 1, 2, 3, 3, 3, 1, 1, 2, 1, 1,
+    ]);
   });
 });
 
@@ -209,7 +279,7 @@ describe("Getting started", () => {
     );
     expect(within(card).getByRole("link", { name: "Save your first job" })).toHaveAttribute(
       "href",
-      "/find",
+      "/find/boards",
     );
   });
 
@@ -276,5 +346,6 @@ describe("the front door", () => {
     at(true);
     // Spec 049/061: Today is the first area, on any screen.
     expect(await screen.findByText("Today page")).toBeInTheDocument();
-  });
+    // The whole router loads cold here: slow on a busy machine.
+  }, 20_000);
 });

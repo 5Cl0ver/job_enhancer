@@ -300,10 +300,8 @@ describe("Bots page", () => {
     expect(within(card).getByRole("list", { name: "Site health" })).toHaveTextContent(
       "Company job lists",
     );
-    // Today sits on top.
-    expect(await screen.findByRole("region", { name: "Today" })).toHaveTextContent(
-      "2 found jobs to look at",
-    );
+    // Today (and Getting started) live on Today now, not on Find (spec 061).
+    expect(screen.queryByRole("region", { name: "Today" })).not.toBeInTheDocument();
   });
 
   it("needs you: the pill and the red reason", async () => {

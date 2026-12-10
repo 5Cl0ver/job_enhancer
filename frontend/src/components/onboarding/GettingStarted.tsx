@@ -21,8 +21,8 @@ const ITEMS: Record<ChecklistKey, { label: string; to: string }> = {
   profile: { label: "Check your profile", to: "/me/profile#profile" },
   first_bot: { label: "Make your first bot", to: "/bots/new" },
   job_catcher: { label: "Get Job Catcher", to: "/me/job-catcher" },
-  first_job: { label: "Save your first job", to: FIND.bots },
-  email: { label: "Email updates", to: "/me/email" },
+  first_job: { label: "Save your first job", to: FIND.boards },
+  email: { label: "Inbox: connect your email", to: "/me/email" },
   claude: { label: "Claude", to: "/me/ai" },
 };
 
@@ -104,7 +104,7 @@ export function GettingStarted() {
                 <span
                   className={cn(
                     "flex h-5 w-5 shrink-0 items-center justify-center rounded-full border",
-                    item.done && "border-green-600 bg-green-600 text-white",
+                    item.done && "border-done bg-done text-background",
                   )}
                   aria-hidden
                 >

@@ -4,8 +4,9 @@ import { useCreateSavedSearch, useSavedSearches } from "@/hooks/useSavedSearches
 import { Button } from "@/components/ui/button";
 
 /**
- * Saves the current search criteria (FR-024). The app re-runs saved
- * searches daily and surfaces new results in the New Matches feed.
+ * "Make this a bot" (spec 061): saves the current search criteria (FR-024).
+ * The app re-runs saved searches daily; they show as bots in My bots and
+ * their new jobs land in Results.
  */
 export function SaveSearchButton() {
   const [searchParams] = useSearchParams();
@@ -47,7 +48,7 @@ export function SaveSearchButton() {
           job_type: jobType,
         })
       }
-      className="gap-1.5"
+      className="h-11 gap-1.5 rounded-full md:h-9"
     >
       {create.isPending ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
@@ -56,7 +57,7 @@ export function SaveSearchButton() {
       ) : (
         <BellPlus className="h-3.5 w-3.5" aria-hidden />
       )}
-      {alreadySaved ? "Search saved" : "Save this search"}
+      {alreadySaved ? "It's a bot" : "Make this a bot"}
     </Button>
   );
 }

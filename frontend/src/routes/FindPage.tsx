@@ -1,10 +1,10 @@
 /**
- * Find (spec 049, US5): the one place to hunt for jobs. Today on top, then
- * four views, each at its own address so links and the back button work:
- *   Bots      /find          your bots, "Claude searches for me", saved searches
- *   Results   /find/results  one list for all of them (Keep / Skip)
- *   History   /find/history  every run
- *   Job boards /find/boards  search the boards yourself
+ * Find (spec 061, US4): search now, or let a bot look every morning. Three
+ * tabs, each at its own address so links and the back button work:
+ *   Search   /find/boards   one big search bar, filter chips, Save on every row
+ *   My bots  /find          your bots and saved searches; their Results list
+ *            /find/results  sits beside them (Bots · Results)
+ *   History  /find/history  every run
  * "Claude searches for me" opens its own start page and rules (/find/claude).
  * Old addresses (/search, /bots, /matches) redirect here (lib/find).
  */
@@ -13,6 +13,7 @@ import { ArrowLeft, Plus } from "lucide-react";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { FindBots } from "@/components/find/FindBots";
 import { TitlesCard } from "@/components/bots/TitlesCard";
+import { Page } from "@/components/kit";
 import { SaveSearchButton } from "@/components/jobs/SaveSearchButton";
 import { SearchBar } from "@/components/jobs/SearchBar";
 import { SearchFilters } from "@/components/jobs/SearchFilters";
@@ -22,84 +23,123 @@ import { ScoutHistory } from "@/components/scout/ScoutHistory";
 import { ScoutInstructions } from "@/components/scout/ScoutInstructions";
 import { ScoutResults } from "@/components/scout/ScoutResults";
 import { ScoutStart } from "@/components/scout/ScoutStart";
-import { TodayCard } from "@/components/today/TodayCard";
 import { Button } from "@/components/ui/button";
 import { useAttention } from "@/hooks/useAttention";
+import { useBots } from "@/hooks/useBots";
 import { FIND, RESUMES_PATH, type FindView } from "@/lib/find";
 import { cn } from "@/lib/utils";
 
-const TABS: { view: Exclude<FindView, "claude">; label: string }[] = [
-  { view: "bots", label: "Bots" },
-  { view: "results", label: "Results" },
-  { view: "history", label: "History" },
-  { view: "boards", label: "Job boards" },
-];
+type Tab = "search" | "bots" | "history";
+
+/** Which tab a view sits under. */
+const TAB_OF: Record<FindView, Tab> = {
+  boards: "search",
+  bots: "bots",
+  results: "bots",
+  claude: "bots",
+  history: "history",
+};
 
 const segment =
-  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 text-sm font-medium transition-colors sm:flex-none";
+  "inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-medium transition-colors sm:flex-none md:min-h-9";
 
-export function FindPage({ view }: { view: FindView }) {
+function Tabs({ view }: { view: FindView }) {
+  const { data: bots } = useBots();
   const { data: attention } = useAttention();
   // Good fits from Claude waiting to be kept (the same count as the nav).
   const waiting = attention?.scout_review ?? 0;
-
+  const tabs: { tab: Tab; to: string; label: string; badge?: number }[] = [
+    { tab: "search", to: FIND.boards, label: "Search" },
+    {
+      tab: "bots",
+      to: FIND.bots,
+      label: bots?.length ? `My bots · ${bots.length}` : "My bots",
+      badge: waiting,
+    },
+    { tab: "history", to: FIND.history, label: "History" },
+  ];
   return (
-    <div className="container mx-auto max-w-5xl space-y-5 md:px-4 md:py-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="max-md:hidden">
-          <h1 className="text-2xl font-bold tracking-tight">Find</h1>
-          <p className="text-base text-muted-foreground md:text-lg">
-            Your bots, your saved searches and one list of what they found.
-          </p>
+    <nav aria-label="Find views" className="flex w-full gap-1 rounded-full bg-secondary p-1 sm:w-fit">
+      {tabs.map((t) => {
+        const current = TAB_OF[view] === t.tab;
+        return (
+          <Link
+            key={t.tab}
+            to={t.to}
+            aria-current={current ? "page" : undefined}
+            className={cn(
+              segment,
+              current ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {t.label}
+            {!!t.badge && <CountBadge count={t.badge} />}
+          </Link>
+        );
+      })}
+    </nav>
+  );
+}
+
+export function FindPage({ view }: { view: FindView }) {
+  return (
+    <Page title="Find" subtitle="Search now, or let a bot look every morning." action={<Tabs view={view} />}>
+      {view === "boards" && <BoardSearch />}
+      {(view === "bots" || view === "results") && <MyBots view={view} />}
+      {view === "history" && <ScoutHistory />}
+      {view === "claude" && <ClaudeSearches />}
+    </Page>
+  );
+}
+
+/** My bots: the bots and saved searches, and one list of what they found. */
+function MyBots({ view }: { view: "bots" | "results" }) {
+  const { data: attention } = useAttention();
+  const waiting = attention?.scout_review ?? 0;
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div role="group" aria-label="My bots" className="flex gap-1 rounded-full bg-secondary p-1">
+          {(
+            [
+              ["bots", FIND.bots, "Bots"],
+              ["results", FIND.results, "Results"],
+            ] as const
+          ).map(([v, to, label]) => (
+            <Link
+              key={v}
+              to={to}
+              aria-current={view === v ? "page" : undefined}
+              className={cn(
+                segment,
+                view === v ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {label}
+              {v === "results" && <CountBadge count={waiting} />}
+            </Link>
+          ))}
         </div>
-        {/* The one main action: right on a computer, full width on a phone. */}
-        <Button asChild className="min-h-11 max-md:w-full max-md:text-base">
+        <Button asChild className="min-h-11 max-md:w-full max-md:text-base md:min-h-10">
           <Link to="/bots/new">
             <Plus aria-hidden /> New bot
           </Link>
         </Button>
       </div>
-
-      <TodayCard />
-
-      <nav aria-label="Find views" className="flex w-full gap-1 rounded-full bg-muted p-1 sm:w-fit">
-        {TABS.map((t) => {
-          const current = view === t.view;
-          return (
-            <Link
-              key={t.view}
-              to={FIND[t.view]}
-              aria-current={current ? "page" : undefined}
-              className={cn(
-                segment,
-                current
-                  ? "bg-card text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {t.label}
-              {t.view === "results" && <CountBadge count={waiting} />}
-            </Link>
-          );
-        })}
-      </nav>
-
-      {view === "bots" && (
+      {view === "bots" ? (
         <>
           <FindBots />
           {/* Titles from your résumé, one tap from a bot (050 F). */}
           <TitlesCard />
         </>
+      ) : (
+        <ScoutResults />
       )}
-      {view === "results" && <ScoutResults />}
-      {view === "history" && <ScoutHistory />}
-      {view === "boards" && <BoardSearch />}
-      {view === "claude" && <ClaudeSearches />}
     </div>
   );
 }
 
-/** Job boards: search across several boards yourself, deduplicated. */
+/** Search: one big bar, filter chips, and Save on every result. */
 function BoardSearch() {
   const [searchParams] = useSearchParams();
   const params = {
@@ -114,16 +154,22 @@ function BoardSearch() {
   };
 
   return (
-    <div className="space-y-6">
-      <p className="text-sm text-muted-foreground">
-        Search several job boards at once, without repeats. Save a search and it checks every day.
-      </p>
-      <SearchBar defaultQuery={params.q ?? ""} defaultLocation={params.location ?? ""} />
-      {params.q && (
-        <div className="flex flex-wrap items-center justify-between gap-3">
+    <div className="flex flex-col gap-5">
+      <SearchBar
+        key={`${params.q ?? ""}|${params.location ?? ""}`}
+        defaultQuery={params.q ?? ""}
+        defaultLocation={params.location ?? ""}
+      />
+      {params.q ? (
+        <div className="flex min-w-0 flex-col items-start gap-2 md:flex-row md:items-center md:justify-between">
           <SearchFilters />
           <SaveSearchButton />
         </div>
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Search several job boards at once, without repeats. Make a search a bot and it looks every
+          morning.
+        </p>
       )}
       <SearchResults searchParams={params} />
     </div>

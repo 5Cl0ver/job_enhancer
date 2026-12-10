@@ -9,9 +9,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { FIND } from "@/lib/find";
+import { cn } from "@/lib/utils";
+
+/** Filters as a row of chips (spec 061): each one a rounded pill. */
+const CHIP =
+  "h-9 w-auto gap-1.5 rounded-full border-border bg-card px-3.5 text-sm max-md:h-11 pointer-coarse:h-11";
 
 // Radix Select forbids empty-string item values — use sentinels.
 const ANY = "any";
@@ -90,25 +93,28 @@ export function SearchFilters() {
   };
 
   return (
-    <div className="flex flex-wrap items-center gap-4">
-      <div className="flex items-center gap-2">
-        <Switch
-          id="remote-only"
-          checked={remoteOnly}
-          onCheckedChange={(checked) =>
-            updateParam("remote_only", checked ? "true" : null)
-          }
-        />
-        <Label htmlFor="remote-only" className="cursor-pointer text-sm">
-          Remote only
-        </Label>
-      </div>
+    // One row of chips; on a phone it scrolls sideways instead of stacking.
+    <div className="-mx-4 flex max-w-[calc(100%+2rem)] items-center gap-2 overflow-x-auto px-4 pb-1 md:mx-0 md:flex-wrap md:overflow-visible md:p-0 [&>*]:shrink-0">
+      <button
+        type="button"
+        aria-label="Remote only"
+        aria-pressed={remoteOnly}
+        onClick={() => updateParam("remote_only", remoteOnly ? null : "true")}
+        className={cn(
+          "inline-flex h-9 items-center rounded-full border px-3.5 text-sm transition-colors max-md:h-11 pointer-coarse:h-11",
+          remoteOnly
+            ? "border-primary bg-primary text-primary-foreground"
+            : "border-border bg-card text-foreground hover:bg-accent",
+        )}
+      >
+        Remote only
+      </button>
 
       <Select
         value={jobType}
         onValueChange={(value) => updateParam("job_type", value)}
       >
-        <SelectTrigger className="w-[140px]" aria-label="Job type">
+        <SelectTrigger className={CHIP} aria-label="Job type">
           <SelectValue placeholder="Job type" />
         </SelectTrigger>
         <SelectContent>
@@ -124,7 +130,7 @@ export function SearchFilters() {
         value={salaryMin}
         onValueChange={(value) => updateParam("salary_min", value)}
       >
-        <SelectTrigger className="w-[140px]" aria-label="Minimum salary">
+        <SelectTrigger className={CHIP} aria-label="Minimum salary">
           <SelectValue placeholder="Min salary" />
         </SelectTrigger>
         <SelectContent>
@@ -140,7 +146,7 @@ export function SearchFilters() {
         value={salaryMax}
         onValueChange={(value) => updateParam("salary_max", value)}
       >
-        <SelectTrigger className="w-[150px]" aria-label="Maximum salary">
+        <SelectTrigger className={CHIP} aria-label="Maximum salary">
           <SelectValue placeholder="Max salary" />
         </SelectTrigger>
         <SelectContent>
@@ -156,7 +162,7 @@ export function SearchFilters() {
         value={experience}
         onValueChange={(value) => updateParam("experience", value)}
       >
-        <SelectTrigger className="w-[140px]" aria-label="Experience level">
+        <SelectTrigger className={CHIP} aria-label="Experience level">
           <SelectValue placeholder="Experience" />
         </SelectTrigger>
         <SelectContent>
@@ -173,7 +179,7 @@ export function SearchFilters() {
           variant="ghost"
           size="sm"
           onClick={clearFilters}
-          className="h-8 text-xs"
+          className="h-9 rounded-full text-sm max-md:h-11"
         >
           Clear filters
           <Badge variant="secondary" className="ml-1">

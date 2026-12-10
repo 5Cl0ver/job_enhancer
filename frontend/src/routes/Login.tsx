@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
-import { Loader2 } from "lucide-react";
+import { Loader2, MailCheck } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { rememberRedirect, safeRedirect } from "@/lib/safeRedirect";
 import { markSignedIn } from "@/lib/session";
@@ -24,7 +24,10 @@ export function Login() {
   );
 
   const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [name, setName] = useState("");
   const [email, setEmail] = useState("");
+  // Signed up, waiting for the confirmation link: the address it went to.
+  const [sentTo, setSentTo] = useState<string | null>(null);
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(
@@ -46,14 +49,24 @@ export function Login() {
         markSignedIn(data.session);
         navigate(next, { replace: true });
       } else {
-        const { data, error } = await supabase.auth.signUp({ email, password });
+        // The name rides along as user_metadata.full_name: the account takes
+        // it as its name on the first sign-in (backend middleware/auth.py).
+        const { data, error } = await supabase.auth.signUp({
+          email,
+          password,
+          options: { data: { full_name: name.trim() } },
+        });
         if (error) throw error;
+        // An email that already has an account comes back with no identities
+        // and no email is sent: say so instead of "check your inbox".
+        if (data.user && data.user.identities?.length === 0) {
+          throw new Error("That email already has an account. Sign in instead.");
+        }
         if (data.session) {
           markSignedIn(data.session);
           navigate(next, { replace: true });
         } else {
-          setInfo("Account created! Check your email to confirm, then sign in.");
-          setMode("signin");
+          setSentTo(email);
         }
       }
     } catch (err) {
@@ -72,6 +85,19 @@ export function Login() {
     });
     if (error) setError(error.message);
   };
+
+  if (sentTo) {
+    return (
+      <CheckInbox
+        email={sentTo}
+        onSignIn={() => {
+          setSentTo(null);
+          setMode("signin");
+          setPassword("");
+        }}
+      />
+    );
+  }
 
   return (
     <div className="flex min-h-screen items-center justify-center bg-background p-4">
@@ -96,6 +122,19 @@ export function Login() {
           )}
 
           <form onSubmit={handleEmailAuth} className="space-y-3">
+            {mode === "signup" && (
+              <div className="space-y-1.5">
+                <Label htmlFor="name">Your name</Label>
+                <Input
+                  id="name"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  required
+                  maxLength={120}
+                  autoComplete="name"
+                />
+              </div>
+            )}
             <div className="space-y-1.5">
               <Label htmlFor="email">Email</Label>
               <Input
@@ -129,7 +168,7 @@ export function Login() {
             )}
 
             {error && <p className="text-sm text-destructive">{error}</p>}
-            {info && <p className="text-sm text-green-600">{info}</p>}
+            {info && <p className="text-sm text-done">{info}</p>}
 
             <Button type="submit" className="w-full gap-2" disabled={loading}>
               {loading && <Loader2 className="h-4 w-4 animate-spin" />}
@@ -151,6 +190,63 @@ export function Login() {
               {mode === "signin" ? "Sign up" : "Sign in"}
             </button>
           </p>
+        </CardContent>
+      </Card>
+    </div>
+  );
+}
+
+/**
+ * After sign-up (spec 061, US5): the account is made, and the link to
+ * confirm it is on its way. Say where it went, and offer to send it again.
+ */
+function CheckInbox({ email, onSignIn }: { email: string; onSignIn: () => void }) {
+  const supabase = createClient();
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
+  const [error, setError] = useState<string | null>(null);
+
+  const resend = async () => {
+    setState("sending");
+    setError(null);
+    const { error } = await supabase.auth.resend({ type: "signup", email });
+    if (error) {
+      setError(error.message);
+      setState("error");
+    } else setState("sent");
+  };
+
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-sm">
+        <CardContent className="flex flex-col items-center gap-4 pt-8 text-center">
+          <span className="flex h-14 w-14 items-center justify-center rounded-full bg-new text-new-foreground">
+            <MailCheck className="h-7 w-7" aria-hidden />
+          </span>
+          <h1>Check your inbox</h1>
+          <p className="text-base text-muted-foreground">
+            We sent a link to <b className="break-words font-semibold text-foreground">{email}</b>. Open it to
+            confirm your account, and you&rsquo;re in.
+          </p>
+          <p className="text-sm text-quiet">Not there in a minute? Look in your spam folder.</p>
+          {state === "sent" && (
+            <p role="status" className="text-sm text-done">
+              Sent again.
+            </p>
+          )}
+          {error && (
+            <p role="alert" className="text-sm text-destructive">
+              {error}
+            </p>
+          )}
+          <div className="flex w-full flex-col gap-2">
+            <Button variant="outline" className="w-full gap-2" onClick={resend} disabled={state === "sending"}>
+              {state === "sending" && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+              Send it again
+            </Button>
+            <Button variant="ghost" className="w-full" onClick={onSignIn}>
+              Confirmed? Sign in
+            </Button>
+          </div>
         </CardContent>
       </Card>
     </div>
