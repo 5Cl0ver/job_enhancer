@@ -4,7 +4,7 @@
  * Invented people, places and companies only.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -132,19 +132,31 @@ function wrap(ui: React.ReactNode, path = "/find") {
 }
 
 describe("Find", () => {
-  it("has one title, one New bot, and its views as links", async () => {
+  it("has one title, three tabs (Search, My bots, History), and New bot in My bots", async () => {
     wrap(<FindPage view="bots" />);
     expect(screen.getByRole("heading", { level: 1, name: "Find" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /New bot/ })).toHaveAttribute("href", "/bots/new");
     const views = screen.getByRole("navigation", { name: "Find views" });
     const links = within(views).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
-      ["Bots", "/find"],
-      ["Results", "/find/results"],
+      ["Search", "/find/boards"],
+      ["My bots", "/find"],
       ["History", "/find/history"],
-      ["Job boards", "/find/boards"],
     ]);
-    expect(within(views).getByRole("link", { name: "Bots" })).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: "My bots" })).toHaveAttribute("aria-current", "page");
+    // Results sits beside the bots, under My bots.
+    const mine = screen.getByRole("group", { name: "My bots" });
+    expect(within(mine).getByRole("link", { name: "Results" })).toHaveAttribute("href", "/find/results");
+    expect(within(mine).getByRole("link", { name: "Bots" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("Results is under My bots", () => {
+    wrap(<FindPage view="results" />, "/find/results");
+    const views = screen.getByRole("navigation", { name: "Find views" });
+    expect(within(views).getByRole("link", { name: "My bots" })).toHaveAttribute("aria-current", "page");
+    expect(
+      within(screen.getByRole("group", { name: "My bots" })).getByRole("link", { name: "Results" }),
+    ).toHaveAttribute("aria-current", "page");
   });
 
   it("bots: Claude searches for me is a bot; a saved search is one too", async () => {
@@ -176,10 +188,11 @@ describe("Find", () => {
       expect(link.className).toContain("min-h-11");
   });
 
-  it("job boards: the search box", () => {
+  it("search: the one search bar", () => {
     wrap(<FindPage view="boards" />, "/find/boards");
     expect(screen.getByText(/Search several job boards at once/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Job boards" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("search")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("aria-current", "page");
   });
 
   it("Claude searches for me: Start and Rules, and the way back to all bots", async () => {
@@ -288,7 +301,7 @@ describe("the one Today", () => {
     expect(screen.getAllByRole("region", { name: "Today" })).toHaveLength(1);
   });
 
-  it("Find shows the same single Today on top", async () => {
+  it("Find no longer shows Today or Getting started (spec 061: they live on Today)", async () => {
     routes["/v1/notify/today"] = {
       headline: "",
       counts: { new: 1, great: 1, filtered: 0 },
@@ -296,7 +309,9 @@ describe("the one Today", () => {
       top: [{ id: "f1", title: "IT Technician", company: "Maplewood Schools", fit: 9, band: "best", source: "lever", why: [] }],
     };
     wrap(<FindPage view="results" />, "/find/results");
-    expect(await screen.findAllByRole("region", { name: "Today" })).toHaveLength(1);
+    await waitFor(() => expect(get).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "Today" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("getting-started")).not.toBeInTheDocument();
   });
 });
 

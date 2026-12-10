@@ -107,7 +107,7 @@ export function UploadNoteLine({ note }: { note: UploadNote | null }) {
       {note.tone === "busy" ? (
         <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />
       ) : (
-        <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />
+        <Check className="h-3.5 w-3.5 shrink-0 text-done" aria-hidden />
       )}
       <span className="break-words">{note.text}</span>
     </p>

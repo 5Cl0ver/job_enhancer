@@ -28,11 +28,11 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
       <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
         {all.length === 0 ? (
           <>
-            No saved searches yet. Search on{" "}
+            No saved searches yet.{" "}
             <Link to={FIND.boards} className="text-primary underline underline-offset-2">
-              Job boards
-            </Link>{" "}
-            and press Save this search — new jobs land here every day.
+              Search
+            </Link>
+            , then press Make this a bot — new jobs land here every day.
           </>
         ) : (
           "Nothing new from your saved searches since you last looked."

@@ -25,8 +25,6 @@ const SKIP = [/^src\/types\//, /^src\/lib\/names\.ts$/];
  */
 const KNOWN: Record<string, number> = {
   "src/components/admin/UserTable.tsx": 1,
-  "src/components/onboarding/ExtrasStep.tsx": 1,
-  "src/components/onboarding/GettingStarted.tsx": 1,
   "src/components/settings/EmailConnectCard.tsx": 1,
   "src/lib/bugs.ts": 1,
   "src/routes/EmailUpdatesPage.tsx": 1,

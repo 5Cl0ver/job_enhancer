@@ -66,7 +66,7 @@ describe("a live search that found nothing", () => {
       return Promise.resolve({});
     });
     renderAt("/find/boards?q=zz", <SearchResults searchParams={{ q: "zz", location: "Portland OR" }} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Search live" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Ask the job sites" }));
     expect(await screen.findByText(note)).toBeInTheDocument();
   });
 });

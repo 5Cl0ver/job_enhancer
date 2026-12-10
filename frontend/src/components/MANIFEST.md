@@ -141,7 +141,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `FileViewer.tsx` | `FileViewerDialog` / `useFileViewer`: one of the user's own files (résumé, document PDF) fetched with the sign-in token and shown in `PdfViewer` (a box on a computer, a tall sheet on a phone); `resumeFile` / `documentFile` paths; `pdfName` (a readable file name, never an id) |
 
 ## `onboarding/` — the Welcome and Getting started (spec 019)
-| `ResumeStep.tsx` upload, read (no AI), check name/phone/city/LinkedIn, "We found N jobs" · `JobCatcherStep.tsx` get it (computer) or send the link (phone), Connected ✓ by itself · `ExtrasStep.tsx` email and Claude, optional · `GettingStarted.tsx` the checklist inside Today, with Make your first bot (I'm all set, Open the welcome again) |
+| `ResumeStep.tsx` step 1: the four pieces on an ink hero, upload, read (no AI), check name/phone/city/LinkedIn, "We found N jobs" · `WantsStep.tsx` step 2: titles, where, pay (saved to What I want) · `JobCatcherStep.tsx` step 3: one download + three steps (computer) or send the link (phone), Connected ✓ by itself, Inbox and Claude optional · `GettingStarted.tsx` the checklist inside Today, with Make your first bot (I'm all set, Open the welcome again) |
 
 ## `ai/` (final phase)
 | File | Purpose |
