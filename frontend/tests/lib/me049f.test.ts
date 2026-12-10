@@ -1,20 +1,20 @@
 // Spec 049 F: where old addresses go, the follow-up line, the Apply chooser's
 // ways and the follow-up days box — the pure rules.
 import { describe, expect, it } from "vitest";
-import { ME, ME_SECTIONS, newMePath } from "@/lib/me";
+import { ME, ME_GROUPS, ME_NAMES, newMePath } from "@/lib/me";
 import { followUpLine } from "@/lib/checkIn";
 import { applyWays } from "@/components/apply/ApplyChooser";
 import { parseFollowUpDays } from "@/components/settings/AccountCards";
 import { ME_PAGES, areaFor, isTopLevel, pageFor, subPageTitle, upFor } from "@/components/layout/nav";
 
-describe("old addresses land in the right part of Me (FR-008)", () => {
+describe("old addresses land on the right page of Me (FR-008, 061 FR-011)", () => {
   it("each Settings part", () => {
     expect(newMePath("/settings")).toBe(ME.account);
-    expect(newMePath("/settings", "", "#appearance")).toBe(ME.account);
+    expect(newMePath("/settings", "", "#appearance")).toBe(`${ME.account}#appearance`);
     expect(newMePath("/settings", "", "#resumes")).toBe(ME.resumes);
     expect(newMePath("/settings", "", "#cover-letters")).toBe(ME.letters);
     expect(newMePath("/settings", "", "#profile")).toBe(ME.profile);
-    expect(newMePath("/settings", "", "#claude")).toBe(ME.ai);
+    expect(newMePath("/settings", "", "#claude")).toBe(ME.boost);
     expect(newMePath("/settings", "", "#email")).toBe(ME.email);
     expect(newMePath("/settings", "", "#export")).toBe(`${ME.account}#export`);
     expect(newMePath("/settings", "", "#report")).toBe(`${ME.account}#report`);
@@ -22,32 +22,40 @@ describe("old addresses land in the right part of Me (FR-008)", () => {
     expect(newMePath("/settings/", "", "#nothing-like-it")).toBe(ME.account);
   });
 
-  it("Autofill memory keeps its search and part; Job Catcher keeps #update", () => {
-    expect(newMePath("/autofill", "?q=phone", "#answers")).toBe("/me/profile?q=phone#answers");
+  it("Autofill memory's parts go to their short pages; a search opens My answers", () => {
+    expect(newMePath("/autofill", "?q=phone", "#answers")).toBe("/me/answers?q=phone#answers");
     expect(newMePath("/autofill")).toBe("/me/profile");
+    expect(newMePath("/autofill", "", "#looking-for")).toBe("/me/wants#looking-for");
+    expect(newMePath("/autofill", "", "#more")).toBe("/me/answers#screening");
+    expect(newMePath("/autofill", "", "#resume")).toBe("/me/resumes#details");
     expect(newMePath("/job-catcher", "", "#update")).toBe("/me/job-catcher#update");
+    expect(newMePath("/me/ai", "", "#boost")).toBe("/me/boost#boost");
   });
 
   it("anything else is left alone", () => {
     expect(newMePath("/jobs", "?folder=a", "")).toBe("/jobs?folder=a");
   });
 
-  it("Me's list: seven parts, each with a page in the nav", () => {
-    expect(ME_SECTIONS.map((s) => s.name)).toEqual([
-      "Profile & answers",
-      "Résumés, types & skills",
-      "Cover letters & stories",
-      "My AI",
-      "Email connection",
+  it("Me's groups: at most four, each page with a page in the nav", () => {
+    expect(ME_GROUPS.map((g) => g.label)).toEqual(["About me", "My files", "Connected", "Account"]);
+    expect(ME_GROUPS.flatMap((g) => g.parts.map((p) => ME_NAMES[p]))).toEqual([
+      "Profile",
+      "What I want",
+      "My answers",
+      "Résumés",
+      "Cover letters",
       "Job Catcher",
+      "Smart boost",
+      "Email",
       "Account",
     ]);
-    for (const s of ME_SECTIONS) {
-      expect(pageFor(s.to)?.label).toBe(s.name);
-      expect(areaFor(s.to)).toBe("/me");
-      expect(isTopLevel(s.to)).toBe(false);
-      expect(subPageTitle(s.to)).toBe(s.name);
-      expect(upFor(s.to)).toBe("/me");
+    for (const part of Object.keys(ME_NAMES) as (keyof typeof ME_NAMES)[]) {
+      const to = ME[part];
+      expect(pageFor(to)?.label).toBe(ME_NAMES[part]);
+      expect(areaFor(to)).toBe("/me");
+      expect(isTopLevel(to)).toBe(false);
+      expect(subPageTitle(to)).toBe(ME_NAMES[part]);
+      expect(upFor(to)).toBe(part === "resumeSkills" ? ME.resumes : "/me");
     }
     for (const p of ME_PAGES) expect(p.up).toBeTruthy();
   });

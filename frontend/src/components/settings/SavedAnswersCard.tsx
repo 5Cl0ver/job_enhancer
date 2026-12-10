@@ -36,17 +36,17 @@ function scopeOf(key: string): { label: string; tone: string } | null {
   // Spec 060: what you chose yourself for a personal question (veteran
   // status, disability, gender, race; work authorization, health…).
   if (key.startsWith("@sensitive_"))
-    return { label: "Your own answer: used on every site that asks this", tone: "text-emerald-600" };
+    return { label: "Your own answer: used on every site that asks this", tone: "text-done" };
   if (key.startsWith("@own:"))
-    return { label: "Your own answer: used wherever this exact question is asked", tone: "text-emerald-600" };
+    return { label: "Your own answer: used wherever this exact question is asked", tone: "text-done" };
   // Spec 057: kept by what the question means, however a site words it.
-  if (key.startsWith("@m:")) return { label: "Every site: this question, however it's worded", tone: "text-emerald-600" };
+  if (key.startsWith("@m:")) return { label: "Every site: this question, however it's worded", tone: "text-done" };
   // Spec 020: what you corrected for a kind of box, used on every site.
   if (key.startsWith("@"))
-    return { label: `Every site: every ${key.slice(1).replace(/_/g, " ")} box`, tone: "text-emerald-600" };
-  if (key.startsWith("essay|")) return { label: "Essay: offered in Job Catcher, never filled by itself", tone: "text-violet-600" };
+    return { label: `Every site: every ${key.slice(1).replace(/_/g, " ")} box`, tone: "text-done" };
+  if (key.startsWith("essay|")) return { label: "Essay: offered in Job Catcher, never filled by itself", tone: "text-boost" };
   const bar = key.indexOf("|");
-  if (bar > 0) return { label: `Only for ${key.slice(0, bar)}`, tone: "text-sky-600" };
+  if (bar > 0) return { label: `Only for ${key.slice(0, bar)}`, tone: "text-info" };
   return null;
 }
 
@@ -285,7 +285,7 @@ export function SavedAnswersCard({
                       </div>
                       {scope && <p className={cn("mb-1.5 text-xs", scope.tone)}>{scope.label}</p>}
                       {a.source === "claude" && (
-                        <p className="mb-1.5 flex items-center gap-1 text-xs text-violet-600 dark:text-violet-400">
+                        <p className="mb-1.5 flex items-center gap-1 text-xs text-boost">
                           <Sparkles className="h-3 w-3" /> From Claude: an answer Claude gave that you
                           sent. Change it or delete it here.
                         </p>
@@ -350,7 +350,7 @@ export function SavedAnswersCard({
                           aria-live="polite"
                         >
                           {justSaved ? (
-                            <span className="flex items-center gap-1 font-medium text-green-700 dark:text-green-400">
+                            <span className="flex items-center gap-1 font-medium text-done">
                               <Check className="h-3.5 w-3.5" /> Saved
                             </span>
                           ) : changed ? (

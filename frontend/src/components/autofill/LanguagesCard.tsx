@@ -8,6 +8,7 @@ import {
   useUpdateApplicationProfile,
   type LanguageEntry,
 } from "@/hooks/useApplicationProfile";
+import { useSavePart } from "@/components/kit";
 
 const ABILITIES = [
   ["overall", "Overall"],
@@ -41,11 +42,20 @@ export function LanguagesCard() {
     setDraft((d) => d.map((l, k) => (k === i ? { ...l, ...patch } : l)));
   };
 
+  // What Save sends: rows with a name, trimmed (an empty new row is nothing).
+  const cleaned = draft.filter((l) => l.language.trim()).map((l) => ({ ...l, language: l.language.trim() }));
   async function onSave() {
     setSaved(false);
-    await save.mutateAsync({ languages: draft.filter((l) => l.language.trim()).map((l) => ({ ...l, language: l.language.trim() })) });
+    await save.mutateAsync({ languages: cleaned });
     setSaved(true);
   }
+  // On Me › Profile: the page's one Save bar saves it (spec 061 FR-012).
+  // Changed means what Save would send differs from what's saved.
+  const scoped = useSavePart({
+    dirty: !!data && JSON.stringify(cleaned) !== JSON.stringify(data.languages ?? []),
+    discard: () => data && setDraft(data.languages ?? []),
+    save: onSave,
+  });
 
   return (
     <Card>
@@ -123,16 +133,18 @@ export function LanguagesCard() {
               <Button type="button" variant="outline" size="sm" disabled={draft.length >= 10} onClick={() => setDraft((d) => [...d, { ...NEW_LANGUAGE }])}>
                 <Plus className="h-4 w-4" /> Add a language
               </Button>
-              <Button type="button" size="sm" onClick={onSave} disabled={save.isPending}>
-                {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                Save languages
-              </Button>
-              {saved && (
+              {!scoped && (
+                <Button type="button" size="sm" onClick={onSave} disabled={save.isPending}>
+                  {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+                  Save languages
+                </Button>
+              )}
+              {!scoped && saved && (
                 <span className="flex items-center gap-1 text-sm text-muted-foreground" role="status">
                   <Check className="h-4 w-4" /> Saved
                 </span>
               )}
-              {save.isError && (
+              {!scoped && save.isError && (
                 <span className="text-sm text-destructive" role="alert">
                   Couldn't save. Check each language has a name, then try again.
                 </span>

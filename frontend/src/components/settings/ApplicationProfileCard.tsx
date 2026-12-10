@@ -28,6 +28,7 @@ import {
 import { useUpdateOnboarding } from "@/hooks/useOnboarding";
 import { useResumes } from "@/hooks/useAI";
 import { useWarnBeforeLeave } from "@/hooks/useWarnBeforeLeave";
+import { useSavePart } from "@/components/kit";
 
 /** Fields counted toward the completeness hint (what autofill can use). */
 const COMPLETENESS_KEYS: (keyof ApplicationProfile)[] = [
@@ -121,6 +122,28 @@ function TriState({
   );
 }
 
+/** Which part of the profile a short Me page shows (spec 061, US6); all of it
+ * when none is given. Each part still saves the whole profile it loaded. */
+export type ProfilePart = "contact" | "pay" | "screening";
+
+const PART_TITLE: Record<ProfilePart, string> = {
+  contact: "Contact and links",
+  pay: "For applications",
+  screening: "Work authorization",
+};
+const PART_LINE: Record<ProfilePart, string> = {
+  contact: "Job Catcher fills these on every application.",
+  pay: "What applications ask about pay and starting.",
+  screening: "Yes or no questions applications ask every time.",
+};
+
+/** How much of the profile is filled in, 0 to 100: Me's "Profile 90% done". */
+export function profileDone(profile: ApplicationProfile | null | undefined): number | null {
+  if (!profile) return null;
+  const filled = COMPLETENESS_KEYS.filter((k) => profile[k] !== null && profile[k] !== "").length;
+  return Math.round((filled / COMPLETENESS_KEYS.length) * 100);
+}
+
 /** What this card saves: Languages and Sensitive answers have their own
  * cards (and Save), so they're never sent back from here. */
 function mineOf(profile: ApplicationProfile): Partial<ApplicationProfile> {
@@ -134,7 +157,8 @@ function mineOf(profile: ApplicationProfile): Partial<ApplicationProfile> {
  * The "profile vault": every answer job applications keep asking for, filled
  * once. This is the data source for the extension's ATS autofill.
  */
-export function ApplicationProfileCard() {
+export function ApplicationProfileCard({ part }: { part?: ProfilePart } = {}) {
+  const show = (p: ProfilePart) => !part || part === p;
   const { data: saved, isLoading } = useApplicationProfile();
   const update = useUpdateApplicationProfile();
   const reviewed = useUpdateOnboarding();
@@ -150,6 +174,26 @@ export function ApplicationProfileCard() {
   // Typed here but not saved (spec 056 D1): said beside Save, asked before a reload.
   const unsaved = !!form && !!saved && JSON.stringify(mineOf(form)) !== JSON.stringify(mineOf(saved));
   useWarnBeforeLeave(unsaved);
+  // On a short Me page: the page's one Save bar saves it (spec 061 FR-012).
+  const scoped = useSavePart({
+    dirty: unsaved,
+    discard: () => {
+      setStartProblem(false);
+      if (saved) setForm(saved);
+    },
+    save: async () => {
+      if (!form) return;
+      if (!phoneOk(form.phone)) throw new Error("That phone number doesn't look real.");
+      if (startRef.current?.validity.badInput) {
+        setStartProblem(true);
+        throw new Error("Finish the start date or clear it.");
+      }
+      const sent = mineOf(form);
+      const stored = await update.mutateAsync(sent);
+      setForm((f) => (f && JSON.stringify(mineOf(f)) === JSON.stringify(sent) ? stored : f));
+      reviewed.mutate({ profile_reviewed: true });
+    },
+  });
 
   // Load the saved profile into local form state once it arrives.
   useEffect(() => {
@@ -232,20 +276,25 @@ export function ApplicationProfileCard() {
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center justify-between text-base">
-          <span className="flex items-center gap-1.5">
+          {/* On a short Me page the section's label already names it. */}
+          <span className={part ? "sr-only" : "flex items-center gap-1.5"}>
             <BriefcaseBusiness className="h-4 w-4" aria-hidden />
-            Application Profile
+            {part ? PART_TITLE[part] : "Application Profile"}
           </span>
-          <span className="text-xs font-normal text-muted-foreground">
-            {filled}/{COMPLETENESS_KEYS.length} filled
-          </span>
+          {show("contact") && (
+            <span className="text-xs font-normal text-muted-foreground">
+              {filled}/{COMPLETENESS_KEYS.length} filled
+            </span>
+          )}
         </CardTitle>
         <CardDescription>
-          Answer these once — applications ask for them every time. This powers
-          one-click form autofill on job applications.
+          {part
+            ? PART_LINE[part]
+            : "Answer these once — applications ask for them every time. This powers one-click form autofill on job applications."}
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        {show("contact") && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="ap-first">First name</Label>
@@ -405,7 +454,9 @@ export function ApplicationProfileCard() {
             </Select>
           </div>
         </div>
+        )}
 
+        {show("contact") && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5 sm:col-span-2">
             <Label htmlFor="ap-linkedin">LinkedIn URL</Label>
@@ -435,7 +486,9 @@ export function ApplicationProfileCard() {
             />
           </div>
         </div>
+        )}
 
+        {show("screening") && (
         <div className="grid gap-3 sm:grid-cols-3">
           <TriState
             id="ap-auth"
@@ -467,8 +520,13 @@ export function ApplicationProfileCard() {
             value={form.based_in_country ?? null}
             onChange={(v) => set("based_in_country", v)}
           />
+          {part === "screening" && (
+            <TriState id="ap-over18" label="18 or older?" value={form.over_18 ?? null} onChange={(v) => set("over_18", v)} />
+          )}
         </div>
+        )}
 
+        {show("pay") && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="ap-salary">Desired salary (yearly USD)</Label>
@@ -537,10 +595,15 @@ export function ApplicationProfileCard() {
               ))}
             </datalist>
           </div>
-          <TriState id="ap-over18" label="18 or older?" value={form.over_18 ?? null} onChange={(v) => set("over_18", v)} />
+          {!part && (
+            <TriState id="ap-over18" label="18 or older?" value={form.over_18 ?? null} onChange={(v) => set("over_18", v)} />
+          )}
         </div>
+        )}
 
+        {(!scoped || show("contact")) && (
         <div className="flex flex-wrap items-center gap-3">
+          {!scoped && (
           <Button onClick={handleSave} disabled={!canSave} className="gap-2">
             {update.isPending ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -549,6 +612,8 @@ export function ApplicationProfileCard() {
             ) : null}
             {update.isPending ? "Saving…" : update.isSuccess && !unsaved ? "Saved" : "Save profile"}
           </Button>
+          )}
+          {show("contact") && (
           <Button
             variant="outline"
             onClick={handleFillFromResume}
@@ -563,12 +628,13 @@ export function ApplicationProfileCard() {
             )}
             {fillFromResume.isPending ? "Reading resume…" : "Fill from resume"}
           </Button>
-          {unsaved && !update.isPending && (
-            <span role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+          )}
+          {!scoped && unsaved && !update.isPending && (
+            <span role="status" className="text-xs font-medium text-needs">
               Not saved yet
             </span>
           )}
-          {update.isError && (
+          {!scoped && update.isError && (
             <span className="text-xs text-destructive">
               Couldn't save. Check the email, and that links start with https://
             </span>
@@ -579,8 +645,9 @@ export function ApplicationProfileCard() {
             </span>
           )}
         </div>
+        )}
         {filledMsg && <p className="text-xs text-muted-foreground">{filledMsg}</p>}
-        {!hasResume && (
+        {!hasResume && show("contact") && (
           <p className="text-xs text-muted-foreground">
             Tip: upload a resume in AI Apply and this can fill itself.
           </p>

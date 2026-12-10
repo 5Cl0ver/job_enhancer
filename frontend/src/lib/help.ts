@@ -54,8 +54,8 @@ export const HELP = {
     title: "Claude searches for me",
     what: "Your own Claude searches job sites for you and brings back jobs that fit your résumé.",
     why: "It reads far more postings than you have time for.",
-    needs: "A Claude account connected to Job Enhancer. Me › My AI shows how.",
-    more: "/me/ai",
+    needs: "A Claude account connected to Job Enhancer. Me › Smart boost shows how.",
+    more: "/me/boost",
   },
   stages: {
     title: "Stages",

@@ -141,21 +141,16 @@ afterEach(() => vi.useRealTimers());
 // ---------------------------------------------------------------- Me
 
 describe("Me", () => {
-  it("lists its seven parts, each opening its own page, and Sign out", async () => {
+  it("is grouped like phone settings, each row opening its own page, and Sign out once", async () => {
     wrap(<MePage />, "/me");
-    const list = screen.getByRole("list", { name: "Me" });
-    const links = within(list).getAllByRole("link").map((a) => a.getAttribute("href"));
-    expect(links).toEqual([
-      "/me/profile",
-      "/me/resumes",
-      "/me/letters",
-      "/me/ai",
-      "/me/email",
-      "/me/job-catcher",
-      "/me/account",
-    ]);
-    expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument();
-    expect(within(list).queryByRole("link", { name: /Admin/ })).toBeNull();
+    const hrefs = (name: string) =>
+      within(screen.getByRole("region", { name })).getAllByRole("link").map((a) => a.getAttribute("href"));
+    expect(hrefs("About me")).toEqual(["/me/profile", "/me/wants", "/me/answers"]);
+    expect(hrefs("My files")).toEqual(["/me/resumes", "/me/letters", "/ai-apply"]);
+    expect(hrefs("Connected")).toEqual(["/me/job-catcher", "/me/boost", "/me/email"]);
+    expect(hrefs("Account")).toEqual(["/me/account", "/analytics"]);
+    expect(screen.getAllByRole("button", { name: "Sign out" })).toHaveLength(1);
+    expect(screen.queryByRole("link", { name: /Admin/ })).toBeNull();
   });
 
   it("shows Admin to the owner (a phone has no other way to it)", async () => {
@@ -169,19 +164,23 @@ describe("Me", () => {
   it.each([
     ["/settings", "/me/account"],
     ["/settings#email", "/me/email"],
-    ["/settings#claude", "/me/ai"],
+    ["/settings#claude", "/me/boost"],
     ["/settings#resumes", "/me/resumes"],
     ["/settings#cover-letters", "/me/letters"],
     ["/settings#delete", "/me/account#delete"],
-    ["/autofill?q=phone", "/me/profile?q=phone"],
+    ["/autofill?q=phone", "/me/answers?q=phone#answers"],
     ["/autofill#profile", "/me/profile#profile"],
+    ["/autofill#looking-for", "/me/wants#looking-for"],
+    ["/autofill#taught", "/me/answers#taught"],
     ["/job-catcher#update", "/me/job-catcher#update"],
+    ["/me/ai#connect", "/me/boost#connect"],
   ])("%s goes to %s", (from, to) => {
     wrap(
       <Routes>
         <Route path="/settings" element={<LegacyMeRedirect />} />
         <Route path="/autofill" element={<LegacyMeRedirect />} />
         <Route path="/job-catcher" element={<LegacyMeRedirect />} />
+        <Route path="/me/ai" element={<LegacyMeRedirect />} />
         <Route path="*" element={<Where />} />
       </Routes>,
       from,
@@ -190,37 +189,23 @@ describe("Me", () => {
   });
 });
 
-describe("Me › Account: follow-up days", () => {
-  it("shows the saved number and saves a new one", async () => {
+describe("Me › Account", () => {
+  it("follow-up days is a choice that saves at once", async () => {
     const user = userEvent.setup();
     wrap(<MeAccountPage />, "/me/account");
-    const box = await screen.findByLabelText("Days");
+    const box = await screen.findByLabelText("Follow up after");
     await waitFor(() => expect(box).toHaveValue("7"));
-    const save = within(box.closest("form")!).getByRole("button", { name: "Save" });
-    expect(save).toBeDisabled();
-    await user.clear(box);
-    await user.type(box, "10");
-    await user.click(save);
+    await user.selectOptions(box, "10");
     await waitFor(() => expect(patch).toHaveBeenCalledWith("/v1/users/me", { follow_up_days: 10 }));
-    expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
   });
 
-  it("says what's allowed and won't save 0", async () => {
-    const user = userEvent.setup();
-    wrap(<MeAccountPage />, "/me/account");
-    const box = await screen.findByLabelText("Days");
-    await user.clear(box);
-    await user.type(box, "0");
-    expect(screen.getByRole("alert")).toHaveTextContent("A number from 1 to 90.");
-    expect(within(box.closest("form")!).getByRole("button", { name: "Save" })).toBeDisabled();
-    expect(patch).not.toHaveBeenCalled();
-  });
-
-  it("export, report a problem and delete are all here", () => {
+  it("export, report a problem and delete are all here; delete comes last", () => {
     wrap(<MeAccountPage />, "/me/account");
     expect(screen.getByRole("button", { name: "Export data" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Report a problem" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete account" })).toBeInTheDocument();
+    const sections = screen.getAllByRole("region");
+    expect(within(sections[sections.length - 1]).getByRole("button", { name: "Delete account" })).toBeInTheDocument();
   });
 });
 

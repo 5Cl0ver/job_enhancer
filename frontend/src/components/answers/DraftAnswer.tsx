@@ -108,12 +108,12 @@ export function DraftAnswer({
         </Button>
       ) : (
         <p className="text-sm text-muted-foreground" data-testid="boost-off">
-          Turn on Smart boost in Me → My AI to draft answers.{" "}
+          Turn on Smart boost in Me to draft answers.{" "}
           <Link
             to={MY_AI}
             className="font-medium text-primary underline underline-offset-2"
           >
-            Open My AI
+            Open Smart boost
           </Link>
         </p>
       )}

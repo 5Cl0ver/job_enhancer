@@ -18,6 +18,7 @@ import {
   useSaveLookingFor,
 } from "@/hooks/useLookingFor";
 import type { BotPay } from "@/lib/bots";
+import { useSavePart } from "@/components/kit";
 
 const PERIODS: BotPay["period"][] = ["hour", "day", "week", "month", "year"];
 const REMOTE: [RemoteRule, string][] = [
@@ -86,6 +87,18 @@ export function LookingForCard() {
   useEffect(() => {
     if (data && !form) setForm(toForm(data));
   }, [data, form]);
+
+  // On Me › What I want: the page's one Save bar saves it (spec 061 FR-012).
+  const dirty =
+    !!form && !!data && JSON.stringify(toInput(form)) !== JSON.stringify(toInput(toForm(data)));
+  const scoped = useSavePart({
+    dirty,
+    discard: () => data && setForm(toForm(data)),
+    save: async () => {
+      if (!form) return;
+      setForm(toForm(await save.mutateAsync(toInput(form))));
+    },
+  });
 
   if (isLoading || !form || !data) {
     return (
@@ -238,10 +251,11 @@ export function LookingForCard() {
 
         {!!data.skills?.length && (
           <p className="text-xs text-muted-foreground">
-            Skills I have: {data.skills.join(", ")} (change them in Settings › Skills I have).
+            Skills I have: {data.skills.join(", ")} (change them in Me › Résumés › Skills I have).
           </p>
         )}
 
+        {!scoped && (
         <div className="flex items-center gap-3">
           <Button
             type="button"
@@ -269,6 +283,7 @@ export function LookingForCard() {
             </span>
           )}
         </div>
+        )}
       </CardContent>
     </Card>
   );

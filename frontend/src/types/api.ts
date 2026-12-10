@@ -142,6 +142,7 @@ export type Allowances = Record<
   | "boost_answer"
   | "boost_reword"
   | "boost_suggest"
+  | "boost_letter"
   | "boost_app_day",
   number
 >;

@@ -25,7 +25,7 @@ describe("old addresses land on the right Find view (FR-008)", () => {
     ["/search", "?tab=scout&view=results&run=r1&status=new&type=t1", "/find/results?run=r1&status=new&type=t1"],
     ["/search", "?tab=scout&view=results", "/find/results"],
     ["/search", "?tab=scout&view=history&run=r1", "/find/history?run=r1"],
-    ["/search", "?tab=scout&view=types", "/me/resumes"],
+    ["/search", "?tab=scout&view=types", "/me/resumes/skills#types"],
     ["/search", "?tab=scout&view=instructions", "/find/claude?view=rules"],
     ["/bots", "", "/find"],
     ["/bots/", "", "/find"],
@@ -93,7 +93,8 @@ describe("navigation (contracts/navigation.md)", () => {
 
   it("page titles are the nav labels; Find's views are top level", () => {
     expect(pageFor("/find/history")?.label).toBe("Find");
-    expect(pageFor("/me/resumes")?.label).toBe("Résumés, types & skills");
+    expect(pageFor("/me/resumes")?.label).toBe("Résumés");
+    expect(pageFor("/me/resumes/skills")?.label).toBe("Pieces, types & skills");
     expect(isTopLevel("/find/boards")).toBe(true);
     expect(isTopLevel("/jobs/1")).toBe(false);
     expect(subPageTitle("/bots/b1/edit")).toBe("Edit bot");

@@ -35,6 +35,8 @@ BOOST_KINDS = (
     "boost_answer",
     "boost_reword",
     "boost_suggest",
+    # A first cover letter draft in Me (spec 061, US9).
+    "boost_letter",
 )
 DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
 # Every Smart boost call (anyone's) also spends one of the app's day, so one
@@ -59,6 +61,8 @@ DEFAULTS: dict[str, int] = {
     "boost_reword": 30,
     # One call covers a whole step's open questions (≤20).
     "boost_suggest": 60,
+    # A whole letter is the biggest Smart boost call: a few a day.
+    "boost_letter": 3,
     BOOST_APP: 500,
 }
 MAX_VALUE = 10_000
@@ -73,6 +77,7 @@ _NAMES = {
     "boost_answer": ("Smart boost answer drafts", []),
     "boost_reword": ("Smart boost rewords", []),
     "boost_suggest": ("Smart boost answer suggestions", []),
+    "boost_letter": ("Smart boost letter drafts", []),
 }
 
 

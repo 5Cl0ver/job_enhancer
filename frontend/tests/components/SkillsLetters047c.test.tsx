@@ -199,7 +199,7 @@ describe("LetterBuilderSheet", () => {
     expect(await screen.findByText("This replaces the job's current letter.")).toBeInTheDocument();
   });
 
-  it("with no stories yet, sends you to add them", async () => {
+  it("with no stories yet, offers a draft without them, or adding them", async () => {
     post.mockResolvedValue(
       letterPreview({
         text: "",
@@ -212,8 +212,9 @@ describe("LetterBuilderSheet", () => {
     wrap(<LetterBuilderSheet savedJobId="sj1" open onClose={vi.fn()} />);
     expect(await screen.findByRole("link", { name: "Add my stories" })).toHaveAttribute(
       "href",
-      "/me/letters",
+      "/me/letters#stories",
     );
+    expect(screen.getByRole("link", { name: "Write a draft" })).toHaveAttribute("href", "/me/letters?draft=sj1#letters");
   });
 });
 

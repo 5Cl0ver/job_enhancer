@@ -17,6 +17,7 @@ from app.api.v1 import (
     bots,
     bugs,
     collections,
+    cover_letters,
     email,
     extension,
     fill_records,
@@ -51,6 +52,9 @@ api_router.include_router(
 )
 api_router.include_router(tracker.router, prefix="/pipeline-stages", tags=["Tracker"])
 api_router.include_router(ai.router, prefix="/ai", tags=["AI"])
+api_router.include_router(
+    cover_letters.router, prefix="/cover-letters", tags=["Cover letters"]
+)
 api_router.include_router(
     resume_pieces.router, prefix="/resume-pieces", tags=["Résumé builder"]
 )

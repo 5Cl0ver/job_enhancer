@@ -53,7 +53,7 @@ _BARE_GREETING = re.compile(r"^(greetings|hello|hi|hey)\s*[,.!:;]?$", re.I)
 _STIFF_ANYWHERE = re.compile(
     r"\bI(?:\s+am|['’]m)\s+writing\s+to\s+(express|apply|submit)\b", re.I
 )
-_PLACEHOLDER = re.compile(r"\[[^\]\n]{2,40}\]")
+_PLACEHOLDER = re.compile(r"\[[^\]\n]{2,}\]")
 _MARKUP = re.compile(r"(\*\*|__|`|^#+\s*|^>\s*)")
 _RE_LINE = re.compile(r"^re\s*:", re.I)
 _MONTHS = r"(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
@@ -489,3 +489,96 @@ async def pdf_of(db: AsyncSession, doc: GeneratedDocument) -> tuple[bytes, str]:
 def mime_of(doc: GeneratedDocument) -> str:
     """The letter's file type: an uploaded file's own, else a drawn PDF."""
     return (doc.file_mime if is_file(doc) else None) or "application/pdf"
+
+
+# --------------------------------------------------------------------------- #
+# A letter from the first day (spec 061, US9): kept in Me, no job needed
+# --------------------------------------------------------------------------- #
+
+#: The plain template when no AI can write a draft: the user fills the parts
+#: in [brackets] (saving refuses while any are left).
+TEMPLATE = (
+    "Hello {company} team,\n\n"
+    "I'd like to apply for the {title} role. [One or two lines on why this job "
+    "and this company, in your own words.]\n\n"
+    "[A short story: a time you did the kind of work this job asks for, what "
+    "you did and how it turned out.]\n\n"
+    "[Two or three skills from your Main résumé that match the posting, and "
+    "where you used them.]\n\n"
+    "Thank you for reading. I'd be glad to talk about how I can help.\n\n"
+    "{name}"
+)
+
+
+def template(name: str, title: str, company: str) -> str:
+    """The fill-in letter, with what is known already put in."""
+    return TEMPLATE.format(
+        company=company.strip() or "[Company]",
+        title=title.strip() or "[job title]",
+        name=name.strip() or "[Your name]",
+    )
+
+
+def has_blanks(text: str) -> bool:
+    """A part in [brackets] still waiting to be filled in."""
+    return bool(_PLACEHOLDER.search(text or ""))
+
+
+async def upload_own(
+    db: AsyncSession,
+    user_id: uuid.UUID,
+    content: bytes,
+    mime: str | None,
+    filename: str | None,
+    text: str,
+) -> GeneratedDocument:
+    """The user's own cover letter, uploaded in Me (spec 061, US9), for no
+    job yet: a PDF or Word file is kept and attached as it is (like a job's
+    upload, spec 042); a plain-text file becomes a written letter, its PDF
+    drawn like any other. Pick which job uses it on the job's page."""
+    doc = GeneratedDocument(
+        user_id=user_id,
+        job_listing_id=None,
+        document_type=KIND,
+        model_used=UPLOAD_MODEL if mime else USER_MODEL,
+        content=text[:MAX_EDIT_CHARS],
+    )
+    if mime:
+        doc.file_data, doc.file_mime, doc.file_name = content, mime, filename
+    db.add(doc)
+    await db.flush()
+    return doc
+
+
+async def save_own(
+    db: AsyncSession, user_id: uuid.UUID, content: str
+) -> GeneratedDocument:
+    """A letter the user typed or finished from a draft in Me (spec 061,
+    US9): their words as they are (``check_edit``), with no [blank] left."""
+    text = check_edit(content.replace("\r\n", "\n"))
+    if has_blanks(text):
+        raise ValueError("Fill in the parts in [brackets] first.")
+    doc = GeneratedDocument(
+        user_id=user_id,
+        job_listing_id=None,
+        document_type=KIND,
+        content=text,
+        model_used=USER_MODEL,
+    )
+    db.add(doc)
+    await db.flush()
+    return doc
+
+
+# The AI's sign-off blank on its own last line: "[Name]", "[Your Name]",
+# "[Your full name]" (spec 061 review: the model signs that way).
+_NAME_BLANK = re.compile(r"\n[ \t]*\[(?:your\s+)?(?:full\s+)?name\][ \t]*$", re.I)
+
+
+def signed(text: str, name: str) -> str:
+    """The draft with a trailing name blank replaced by the user's name. With
+    no name known it stays, so the blank check asks them to fill it in."""
+    text = (text or "").rstrip()
+    if not name.strip():
+        return text
+    return _NAME_BLANK.sub("\n" + name.strip(), text)

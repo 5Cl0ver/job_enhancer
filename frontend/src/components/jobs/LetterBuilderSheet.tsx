@@ -142,12 +142,22 @@ export function LetterBuilderSheet({
           </div>
         ) : nothing && !data.options.hook.length && !data.options.story.length ? (
           <div className="space-y-3 py-6 text-center">
-            <p className="text-sm">Add a hook and a story first. They're short pieces in your own words.</p>
-            <Button asChild size="sm">
-              <Link to="/me/letters" onClick={onClose}>
-                Add my stories
-              </Link>
-            </Button>
+            <p className="text-sm">
+              No stories yet. Write a draft from this job and your Main résumé now, and add a story later: it
+              makes a letter stand out.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2">
+              <Button asChild size="sm">
+                <Link to={`/me/letters?draft=${encodeURIComponent(savedJobId)}#letters`} onClick={onClose}>
+                  Write a draft
+                </Link>
+              </Button>
+              <Button asChild size="sm" variant="outline">
+                <Link to="/me/letters#stories" onClick={onClose}>
+                  Add my stories
+                </Link>
+              </Button>
+            </div>
           </div>
         ) : (
           <>

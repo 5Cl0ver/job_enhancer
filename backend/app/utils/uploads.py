@@ -83,3 +83,24 @@ def check_upload(
     if mime is None:
         raise ValueError("Upload a PDF or a Word (.docx) file.")
     return mime, clean_name(filename, mime, fallback)
+
+
+# Control characters a plain letter never holds (tabs and line breaks are fine).
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+
+
+def plain_text(content: bytes) -> str | None:
+    """A plain-text file's words (spec 061, US9: a cover letter as .txt), or
+    None when the bytes aren't text. UTF-8 (with or without its mark), else
+    Windows' usual encoding; anything holding control characters is refused."""
+    if not content or b"\x00" in content:
+        return None
+    for encoding in ("utf-8-sig", "cp1252"):
+        try:
+            text = content.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+        if _CONTROL.search(text):
+            return None
+        return text.replace("\r\n", "\n").strip() or None
+    return None

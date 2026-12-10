@@ -241,7 +241,7 @@ function TrackCard({ track: t, onEdit }: { track: Track; onEdit: () => void }) {
       )}
       {t.key_skills.length === 0 && (
         <>
-          <p className="text-xs text-amber-600 dark:text-amber-400">
+          <p className="text-xs text-needs">
             No skills listed. Add a few, or Claude scores from your uploaded
             resume only.
           </p>

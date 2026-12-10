@@ -140,8 +140,8 @@ describe("boostWords", () => {
     expect(noTitles.text).toBe(
       "I couldn't read job titles from your main résumé — check Résumé pieces.",
     );
-    expect(noTitles.link.to).toBe("/me/resumes");
-    expect(titleReason("no_ideas", true)?.link.to).toBe("/me/resumes#skills");
+    expect(noTitles.link.to).toBe("/me/resumes/skills#pieces");
+    expect(titleReason("no_ideas", true)?.link.to).toBe("/me/resumes/skills#skills");
   });
 
   it("only says why the AI has no titles when it's worth saying", () => {
@@ -275,7 +275,7 @@ describe("Titles you'd be good at", () => {
     );
     expect(
       within(line).getByRole("link", { name: "Check Résumé pieces" }),
-    ).toHaveAttribute("href", "/me/resumes");
+    ).toHaveAttribute("href", "/me/resumes/skills#pieces");
   });
 
   it("Smart boost on: AI chips show even with no résumé titles", async () => {
@@ -555,11 +555,11 @@ describe("Ask bar: application questions", () => {
     );
     const { preview } = await ask("Why do you want to work here?");
     expect(within(preview).getByTestId("boost-off")).toHaveTextContent(
-      "Turn on Smart boost in Me → My AI to draft answers.",
+      "Turn on Smart boost in Me to draft answers.",
     );
     expect(
-      within(preview).getByRole("link", { name: "Open My AI" }),
-    ).toHaveAttribute("href", "/me/ai#boost");
+      within(preview).getByRole("link", { name: "Open Smart boost" }),
+    ).toHaveAttribute("href", "/me/boost#boost");
     expect(
       await within(preview).findByText(
         "I like caring for people in my own town.",

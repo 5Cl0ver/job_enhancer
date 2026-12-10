@@ -19,9 +19,9 @@
 import { ME } from "@/lib/me";
 
 /** Where your résumé and its pieces are. */
-export const RESUME_PIECES = ME.resumes;
+export const RESUME_PIECES = `${ME.resumeSkills}#pieces`;
 /** Where Smart boost is switched on. */
-export const MY_AI = `${ME.ai}#boost`;
+export const MY_AI = `${ME.boost}#boost`;
 
 export interface ReasonLine {
   text: string;
@@ -37,7 +37,7 @@ export function titleReason(
   if (!hasResume || reason === "no_resume")
     return {
       text: "Add your résumé and you'll get title ideas here.",
-      link: { to: RESUME_PIECES, label: "Add résumé" },
+      link: { to: ME.resumes, label: "Add résumé" },
     };
   if (reason === "no_titles")
     return {
@@ -46,7 +46,7 @@ export function titleReason(
     };
   return {
     text: "Your résumé's titles didn't lead to other titles to suggest. Add skills you have and look again.",
-    link: { to: `${ME.resumes}#skills`, label: "Add skills" },
+    link: { to: `${ME.resumeSkills}#skills`, label: "Add skills" },
   };
 }
 
@@ -98,7 +98,7 @@ export function lookText(out: {
   text: string;
 } {
   if (out.reason === "off")
-    return { ok: false, text: "Turn on Smart boost in Me → My AI first." };
+    return { ok: false, text: "Turn on Smart boost in Me → Smart boost first." };
   if (out.reason === "all_noted")
     return {
       ok: true,

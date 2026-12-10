@@ -18,8 +18,8 @@ export const FIND = {
 
 export type FindView = keyof typeof FIND;
 
-/** Where résumé types are edited now (Me → Résumés). */
-export const RESUMES_PATH = "/me/resumes";
+/** Where résumé types are edited now (Me → Résumés → Pieces, types & skills). */
+export const RESUMES_PATH = "/me/resumes/skills#types";
 
 /** The board search's own words in the address (Find → Job boards). */
 const BOARD_KEYS = [

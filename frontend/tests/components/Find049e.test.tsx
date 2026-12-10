@@ -231,7 +231,7 @@ describe("old addresses redirect (keeping deep links)", () => {
     ["/search?tab=scout", "/find/claude"],
     ["/search?tab=scout&view=results&run=all&status=new", "/find/results?run=all&status=new"],
     ["/search?tab=scout&view=history&run=r1", "/find/history?run=r1"],
-    ["/search?tab=scout&view=types", "/me/resumes"],
+    ["/search?tab=scout&view=types", "/me/resumes/skills#types"],
     ["/search?tab=scout&view=instructions#sites-to-skip", "/find/claude?view=rules#sites-to-skip"],
     ["/bots", "/find"],
     ["/matches", "/find/results?from=saved"],
@@ -319,8 +319,8 @@ describe("Me", () => {
   it("lists where each part about you lives, résumé types included", () => {
     wrap(<MePage />, "/me");
     expect(screen.getByRole("heading", { level: 1, name: "Me" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /Résumés, types & skills/ })).toHaveAttribute("href", "/me/resumes");
-    expect(screen.getByRole("link", { name: /Profile & answers/ })).toHaveAttribute("href", "/me/profile");
+    expect(screen.getByRole("link", { name: /^Résumés/ })).toHaveAttribute("href", "/me/resumes");
+    expect(screen.getByRole("link", { name: /^Profile/ })).toHaveAttribute("href", "/me/profile");
     expect(screen.getByRole("link", { name: /Tailored résumé and letter/ })).toHaveAttribute("href", "/ai-apply");
   });
 });

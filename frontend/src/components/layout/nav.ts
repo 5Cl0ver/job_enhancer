@@ -1,11 +1,12 @@
 import {
   BarChart3,
   Bot,
-  Brain,
   Briefcase,
   FileText,
   Mail,
+  MapPin,
   MailCheck,
+  MessageSquare,
   PenLine,
   Puzzle,
   Search,
@@ -19,7 +20,7 @@ import {
 import { signOutOnPurpose } from "@/lib/session";
 import type { HelpKey } from "@/lib/help";
 import { FIND } from "@/lib/find";
-import { ME } from "@/lib/me";
+import { ME, ME_NAMES } from "@/lib/me";
 
 export type NavItem = {
   to: string;
@@ -58,15 +59,18 @@ export const SIDEBAR: NavItem[] = [
   { to: "/admin", label: "Admin", icon: Shield, adminOnly: true, up: ME.home },
 ];
 
-/** Me's parts (spec 049 F), each a short page under Me. */
+/** Me's pages (spec 049 F, 061 US6), each a short page under Me. */
 export const ME_PAGES: NavItem[] = [
-  { to: ME.profile, label: "Profile & answers", icon: Brain, help: "autofill", up: ME.home },
-  { to: ME.resumes, label: "Résumés, types & skills", icon: FileText, up: ME.home },
-  { to: ME.letters, label: "Cover letters & stories", icon: PenLine, up: ME.home },
-  { to: ME.ai, label: "My AI", icon: Sparkles, help: "settingsClaude", up: ME.home },
-  { to: ME.email, label: "Email connection", icon: Mail, help: "settingsEmail", up: ME.home },
-  { to: ME.jobCatcher, label: "Job Catcher", icon: Puzzle, help: "jobCatcher", up: ME.home },
-  { to: ME.account, label: "Account", icon: Settings, up: ME.home },
+  { to: ME.profile, label: ME_NAMES.profile, icon: UserRound, help: "autofill", up: ME.home },
+  { to: ME.wants, label: ME_NAMES.wants, icon: MapPin, up: ME.home },
+  { to: ME.answers, label: ME_NAMES.answers, icon: MessageSquare, help: "autofill", up: ME.home },
+  { to: ME.resumes, label: ME_NAMES.resumes, icon: FileText, up: ME.home },
+  { to: ME.resumeSkills, label: ME_NAMES.resumeSkills, icon: FileText, up: ME.resumes },
+  { to: ME.letters, label: ME_NAMES.letters, icon: PenLine, up: ME.home },
+  { to: ME.boost, label: ME_NAMES.boost, icon: Sparkles, help: "settingsClaude", up: ME.home },
+  { to: ME.email, label: ME_NAMES.email, icon: Mail, help: "settingsEmail", up: ME.home },
+  { to: ME.jobCatcher, label: ME_NAMES.jobCatcher, icon: Puzzle, help: "jobCatcher", up: ME.home },
+  { to: ME.account, label: ME_NAMES.account, icon: Settings, up: ME.home },
   {
     to: "/ai-apply",
     label: "Tailored résumé and letter",

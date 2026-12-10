@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { useResumes } from "@/hooks/useAI";
 import { useWarnBeforeLeave } from "@/hooks/useWarnBeforeLeave";
+import { useSavePart } from "@/components/kit";
 import { readMonth, readYear, showMonth } from "@/lib/monthYear";
 import {
   useReadResume,
@@ -185,6 +186,27 @@ function DetailsEditor({ resumeId }: { resumeId: string }) {
     JSON.stringify(payload) !==
       JSON.stringify({ work: data.work, education: data.education, skills: data.skills, certifications: data.certifications, websites: data.websites });
   useWarnBeforeLeave(unsaved || Object.keys(problems).length > 0);
+  // On Me › Résumés: the page's one Save bar saves it (spec 061 FR-012).
+  const scoped = useSavePart({
+    dirty: unsaved || Object.keys(problems).length > 0,
+    discard: () => {
+      if (!data) return;
+      setDraft({ work: data.work, education: data.education, skills: data.skills, certifications: data.certifications, websites: data.websites });
+      setSkills(data.skills.join("\n"));
+      setCerts(data.certifications.join("\n"));
+      setSites(data.websites.join("\n"));
+      setBlocked(false);
+      setLayout((n) => n + 1);
+    },
+    save: async () => {
+      if (Object.keys(problems).length) {
+        setBlocked(true);
+        throw new Error("Fix the dates in red first.");
+      }
+      setBlocked(false);
+      await save.mutateAsync(payload);
+    },
+  });
 
   if (isLoading || !data) return <Loader2 className="h-4 w-4 animate-spin text-muted-foreground" aria-label="Loading details" />;
 
@@ -218,7 +240,7 @@ function DetailsEditor({ resumeId }: { resumeId: string }) {
   return (
     <div className="flex flex-col gap-4">
       {!data.read && (
-        <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+        <p className="rounded-md bg-needs-soft p-3 text-sm text-needs">
           This résumé hasn't been read yet. Press Read my résumé, or type your details in.
         </p>
       )}
@@ -313,17 +335,19 @@ function DetailsEditor({ resumeId }: { resumeId: string }) {
         </p>
       )}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" onClick={onSave} disabled={save.isPending}>
-          {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : saved && !unsaved ? <Check className="h-4 w-4" /> : null}
-          {saved && !unsaved ? "Saved" : "Save details"}
-        </Button>
+        {!scoped && (
+          <Button type="button" onClick={onSave} disabled={save.isPending}>
+            {save.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : saved && !unsaved ? <Check className="h-4 w-4" /> : null}
+            {saved && !unsaved ? "Saved" : "Save details"}
+          </Button>
+        )}
         <Button type="button" variant="outline" disabled={reread.isPending} onClick={() => reread.mutate()}>
           {reread.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           Read my résumé
         </Button>
       </div>
-      {unsaved && !save.isPending && (
-        <p role="status" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+      {!scoped && unsaved && !save.isPending && (
+        <p role="status" className="text-xs font-medium text-needs">
           You have changes here that aren't saved yet. Press Save details.
         </p>
       )}

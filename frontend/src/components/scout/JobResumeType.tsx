@@ -2,6 +2,7 @@
  * "Resume type" on a saved job's page: which of the user's resume types (and so
  * which resume) to apply with. Claude Scout sets it; the user can change it.
  */
+import { RESUMES_PATH } from "@/lib/find";
 import { Link } from "react-router-dom";
 import { FileText } from "lucide-react";
 import { useSavedJobs, useUpdateSavedJob } from "@/hooks/useSavedJobs";
@@ -26,7 +27,7 @@ export function JobResumeType({ jobListingId }: { jobListingId: string }) {
   if (tracks.length === 0)
     return (
       <p className="text-sm text-muted-foreground">
-        <Link to="/me/resumes" className="text-primary underline underline-offset-2">
+        <Link to={RESUMES_PATH} className="text-primary underline underline-offset-2">
           Set up résumé types
         </Link>{" "}
         to tag jobs with the résumé you'll apply with.
