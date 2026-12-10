@@ -27,6 +27,7 @@ import {
   useUndoPutOn,
   useReviewEvent,
   useScanRuns,
+  undoSaid,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
@@ -303,7 +304,8 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
               review.mutate(
                 { id: ev.id, action: "undo" },
                 {
-                  onSuccess: () => toast.success(`Put ${name} back${ev.previous_stage ? ` in ${ev.previous_stage}` : ""}`),
+                  onSuccess: (out) =>
+                    toast.success(undoSaid(out, `Put ${name} back${ev.previous_stage ? ` in ${ev.previous_stage}` : ""}`)),
                   onError: () => toast.error("Couldn't undo that. Try again."),
                 },
               )

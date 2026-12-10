@@ -6,7 +6,6 @@
  */
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { toast } from "sonner";
 import { api } from "@/lib/api";
 
 /** One row of the connect picker (spec 051 US5). The server's
@@ -735,15 +734,22 @@ export function useGroupAction() {
 
 type ReviewAction = "apply" | "dismiss" | "undo";
 
+/** What an Undo that left the job alone says: the user moved it on since,
+ * so it stays where they put it (spec 066). */
+export const MOVED_SINCE = "The job has moved since, so it stays where it is.";
+
+/** The words for an Undo's answer: `putBack` when the job went back. */
+export function undoSaid(ev: DetectedEvent | undefined, putBack: string): string {
+  return ev?.moved_since ? MOVED_SINCE : putBack;
+}
+
 /** Approve / dismiss / undo a detected event; refreshes the board on move. */
 export function useReviewEvent() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: ReviewAction }) =>
       api.post<DetectedEvent>(`/v1/email/events/${id}/${action}`, {}),
-    onSuccess: (ev) => {
-      // Undo leaves a job the user moved on since where they put it.
-      if (ev?.moved_since) toast.info("The job has moved since, so it stays where it is.");
+    onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["email-events"] });
       qc.invalidateQueries({ queryKey: ["job-emails"] });
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
