@@ -1,19 +1,18 @@
 /**
  * Find › Search results (spec 061, US4): one row per job, with Details and a
  * Save on every row, so jobs are saved without opening any of them. Save
- * turns into "Saved ✓" and a toast offers Undo. One plain line above the rows
+ * turns into "Saved ✓", a link to the job, and the toast says where it went,
+ * with Open and Undo (spec 066). One plain line above the rows
  * says how many jobs are already in the app and offers to ask the job sites
  * live: free, a few a day, and given back when they find nothing.
  */
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
 import { Bookmark, Check, Loader2, SearchX } from "lucide-react";
-import { toast } from "sonner";
-import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { useJobSearch, useRefreshSearch } from "@/hooks/useJobs";
-import { useSaveJob, useSavedJobs, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { useSaveWithUndo } from "@/hooks/useSaveWithUndo";
 import { useUsage } from "@/hooks/useUsage";
 import { FIND } from "@/lib/find";
 import { formatSalary } from "@/lib/utils";
@@ -81,72 +80,6 @@ function LiveLine({ total, busy, onAsk }: { total: number; busy: boolean; onAsk:
   );
 }
 
-/** Save → "Saved ✓", with Undo in the toast (spec 061, FR-103). */
-function useSaveWithUndo() {
-  const { data: savedJobs } = useSavedJobs();
-  const save = useSaveJob();
-  const unsave = useUnsaveJob();
-  // Saved here, before the list comes back: listing id → saved job id.
-  const [mine, setMine] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
-
-  const savedId = (listingId: string) =>
-    mine[listingId] ??
-    (Array.isArray(savedJobs) ? savedJobs.find((s) => s.job_listing_id === listingId)?.id : null) ??
-    null;
-
-  const mark = (id: string, on: boolean) =>
-    setBusy((b) => {
-      const next = new Set(b);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-
-  const forget = (listingId: string) =>
-    setMine((m) => Object.fromEntries(Object.entries(m).filter(([k]) => k !== listingId)));
-
-  const undo = (listingId: string, id: string) => {
-    forget(listingId);
-    unsave.mutate(id, {
-      onError: (e) => {
-        setMine((m) => ({ ...m, [listingId]: id }));
-        toast.error(errorText(e, "Couldn't undo. Try again."));
-      },
-    });
-  };
-
-  const saveOne = (job: JobListing) => {
-    if (busy.has(job.id) || savedId(job.id)) return;
-    mark(job.id, true);
-    save.mutate(
-      { job_listing_id: job.id },
-      {
-        onSuccess: (sj) => {
-          setMine((m) => ({ ...m, [job.id]: sj.id }));
-          toast("Saved to My Jobs", {
-            description: job.title,
-            action: { label: "Undo", onClick: () => undo(job.id, sj.id) },
-          });
-        },
-        onError: (e) => {
-          // Already in My Jobs (archived, or the list hadn't loaded yet): it's
-          // saved, so say so; nothing to undo.
-          if ((e as { status?: number } | null)?.status === 409) {
-            setMine((m) => ({ ...m, [job.id]: "existing" }));
-            toast("Already in My Jobs", { description: job.title });
-            return;
-          }
-          toast.error(errorText(e, "Couldn't save the job. Try again."));
-        },
-        onSettled: () => mark(job.id, false),
-      },
-    );
-  };
-
-  return { savedId, saveOne, busy };
-}
-
 function ResultRow({
   job,
   saved,
@@ -180,12 +113,14 @@ function ResultRow({
           </Link>
         </Button>
         {saved ? (
-          <span
+          <Link
+            to={`/jobs/${job.id}`}
             data-testid="saved-mark"
-            className="inline-flex h-11 min-w-24 items-center justify-center gap-2 rounded-lg bg-done-soft px-4 text-sm font-semibold text-done max-md:flex-1 md:h-10"
+            aria-label={`Saved: open ${job.title}`}
+            className="inline-flex h-11 min-w-24 items-center justify-center gap-2 rounded-lg bg-done-soft px-4 text-sm font-semibold text-done hover:underline max-md:flex-1 md:h-10"
           >
             <Check className="h-4 w-4" aria-hidden /> Saved
-          </span>
+          </Link>
         ) : (
           <Button
             className="h-11 min-w-24 gap-2 max-md:flex-1 md:h-10"

@@ -9,6 +9,7 @@ optimistic updates where useful.
 | `useJobs.ts` | `useJobSearch`, `useJob` | `GET /v1/jobs` |
 | `useJobLinks.ts` | `useLinkOptions`, `useLinkJob`, `useUnlinkJob`, `useLinkEvent` | `/v1/saved-jobs/{id}/link*`, `/v1/email/events/{id}/link*` |
 | `useSavedJobs.ts` | `useCollections`, `useCreateCollection`, `useDeleteCollection`, `useSavedJobs`, `useSavedJobId`, `useSaveJob`, `useJobSource` (where a job came from), `useRenameJob`, `useUpdateSavedJob`, `useUnsaveJob` | `/v1/collections`, `/v1/saved-jobs` |
+| `useSaveWithUndo.ts` | `useSaveWithUndo` (one Save everywhere: Saving…, "Saved to My Jobs › folder" with Open and Undo, 409 → "Already in My Jobs"), `savedToast`, `savedText` (spec 066) | `/v1/saved-jobs` |
 | `useTracker.ts` | `usePipelineStages`, `useKanbanJobs`, `useMoveJobStage`, `useCreateStage`, `useDeleteStage` | `/v1/pipeline-stages` |
 | `useSavedSearches.ts` | `useSavedSearches`, `useCreateSavedSearch`, `useDeleteSavedSearch`, `useNewMatches`, `useMarkMatchesSeen` | `/v1/saved-searches` |
 | `useAnalytics.ts` | `useAnalyticsSummary` | `GET /v1/analytics/summary` |

@@ -122,7 +122,7 @@ def text(
         for why in job.why:
             out.append(f"   + {why}")
         if job.id in keep_links:
-            out.append(f"   Keep it: {keep_links[job.id]}")
+            out.append(f"   Save it: {keep_links[job.id]}")
         out.append("")
     for need in d.needs_you:
         out.append(f"Needs you: {need}")
@@ -152,7 +152,7 @@ def html_body(
         keep = (
             f'<a href="{e(keep_links[job.id])}" style="display:inline-block;'
             "margin-top:6px;padding:6px 12px;border-radius:6px;background:#111827;"
-            'color:#fff;text-decoration:none;font-size:14px">Keep</a>'
+            'color:#fff;text-decoration:none;font-size:14px">Save</a>'
             if job.id in keep_links
             else ""
         )

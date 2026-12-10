@@ -204,6 +204,27 @@ def job_track(run: ScoutRun, finding: ScoutFinding) -> uuid.UUID | None:
     return run.track_id
 
 
+ANYWAY_NOTE = (
+    " Saved before its page was copied: open the posting "
+    "with Job Catcher on and the full description is added."
+)
+
+
+def found_note(finding: ScoutFinding, source: str) -> str:
+    """The note a saved find's job starts with: who found it, and its score."""
+    if finding.score_parts is not None:  # a job bot's find (spec 046)
+        return (
+            f"Found by your job bot on "
+            f"{SOURCE_LABEL.get(finding.source, finding.source)}. "
+            f"Rule score: {finding.fit_score}/10."
+        )
+    return (
+        f"Found by Claude Scout on "
+        f"{FOUND_ON.get(source) or SOURCE_LABEL.get(source, source)}. "
+        f"Claude's fit score: {finding.fit_score}/10."
+    )
+
+
 async def save_finding_job(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -224,17 +245,7 @@ async def save_finding_job(
     counts as needing details, and Job Catcher adds the posting the next time
     the user opens it."""
     capture = capture or await _capture(db, user_id, finding.url_key)
-    found = (
-        f"Found by Claude Scout on "
-        f"{FOUND_ON.get(source) or SOURCE_LABEL.get(source, source)}. "
-        f"Claude's fit score: {finding.fit_score}/10."
-    )
-    if finding.score_parts is not None:  # a job bot's find (spec 046)
-        found = (
-            f"Found by your job bot on "
-            f"{SOURCE_LABEL.get(finding.source, finding.source)}. "
-            f"Rule score: {finding.fit_score}/10."
-        )
+    found = found_note(finding, source)
     if capture is not None:
         job = ManualJobCreate(
             url=posting_link(capture.url),
@@ -257,10 +268,7 @@ async def save_finding_job(
             company=finding.company[:255],
             location=(finding.location or "Not specified")[:255],
             collection_id=folder_id,
-            notes=(
-                f"{found} Saved before its page was copied: open the posting "
-                "with Job Catcher on and the full description is added."
-            ),
+            notes=found + ANYWAY_NOTE,
         )
     else:
         return "no_copy"
@@ -286,9 +294,16 @@ async def save_finding_job(
         )
         is not None
     )
+    # The user's jobs before this save: save_manual_job hands back one of
+    # them when it is the same posting by its link (the place spelled
+    # differently), and that one is theirs, never this find's (spec 066:
+    # Undo must not delete it).
+    before = set(
+        await db.scalars(select(SavedJob.id).where(SavedJob.user_id == user_id))
+    )
     sj = await sj_svc.save_manual_job(db, user_id, job, origin=ORIGIN_SCOUT)
     finding.saved_job_id = sj.id
-    if had_it:
+    if had_it or sj.id in before:
         finding.outcome = DUPLICATE
         finding.app_note = "Already in your tracker"
         return "already"
@@ -403,6 +418,7 @@ async def save_one(
             saved_job_id=finding.saved_job_id,
             already=True,
             folder=folder,
+            job_listing_id=await _listing_of(db, finding.saved_job_id),
         )
     if finding.outcome == FILTERED:
         raise HTTPException(status_code=409, detail=FILTERED_REASON)
@@ -436,4 +452,16 @@ async def save_one(
         saved_job_id=finding.saved_job_id,
         already=result == "already",
         folder=RunFolder(id=folder.id, name=folder.name),
+        job_listing_id=await _listing_of(db, finding.saved_job_id),
+    )
+
+
+async def _listing_of(
+    db: AsyncSession, saved_job_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The posting a saved job shows, for its page's address."""
+    if saved_job_id is None:
+        return None
+    return await db.scalar(
+        select(SavedJob.job_listing_id).where(SavedJob.id == saved_job_id)
     )

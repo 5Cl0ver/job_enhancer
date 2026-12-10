@@ -13,14 +13,16 @@ computer show the same thing (research R7):
 import logging
 import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import TypeVar
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.apply import ApplyRun
 from app.models.bots import ScoutDrop
+from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
@@ -371,6 +373,73 @@ async def restore_finding(
         finding.outcome = PICKED if finding.fit_score >= min_fit else BELOW_BAR
     finding.passed_at = None
     finding.skip_reason = None
+    await db.flush()
+    return await _one(db, user_id, finding, run)
+
+
+IN_USE = "It's in use now. Remove it from My Jobs if you want."
+# Undo is for a save just made: past this, the job is the user's own.
+UNDO_WINDOW = timedelta(minutes=10)
+
+
+async def _in_use(
+    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob, finding: ScoutFinding
+) -> bool:
+    """Has anything happened to this saved job since it was saved? A later
+    stage, an application, a résumé or letter, notes of the user's own, an
+    Apply for me run, or simply time: then Undo leaves it alone."""
+    found = review.found_note(finding, finding.source)
+    own_notes = bool(sj.notes) and sj.notes not in (found, found + review.ANYWAY_NOTE)
+    if sj.applied_at or sj.resume_id or sj.cover_letter_id or own_notes:
+        return True
+    created = sj.created_at
+    if created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=UTC)
+        if datetime.now(UTC) - created > UNDO_WINDOW:
+            return True
+    if sj.pipeline_stage_id is not None:
+        first = await db.scalar(
+            select(PipelineStage.id)
+            .where(PipelineStage.user_id == user_id)
+            .order_by(PipelineStage.sort_order)
+            .limit(1)
+        )
+        if sj.pipeline_stage_id != first:
+            return True
+    run = await db.scalar(
+        select(ApplyRun.id).where(ApplyRun.saved_job_id == sj.id).limit(1)
+    )
+    return run is not None
+
+
+async def unsave_finding(
+    db: AsyncSession, user_id: uuid.UUID, finding_id: uuid.UUID
+) -> dict:
+    """Undo a save from Results (spec 066): the job leaves My Jobs and is new
+    again. Only a job this find put in My Jobs: one the user had before
+    (a duplicate) stays."""
+    finding, run = await _finding(db, user_id, finding_id)
+    if finding.outcome != SAVED or finding.saved_job_id is None:
+        raise HTTPException(
+            status_code=409, detail="Only a job saved from here can be undone"
+        )
+    sj = await db.scalar(
+        select(SavedJob).where(
+            SavedJob.id == finding.saved_job_id, SavedJob.user_id == user_id
+        )
+    )
+    if sj is not None:
+        if await _in_use(db, user_id, sj, finding):
+            raise HTTPException(status_code=409, detail=IN_USE)
+        await db.delete(sj)
+    finding.saved_job_id = None
+    min_fit = int((run.criteria or {}).get("min_fit", 6))
+    if not await _copied(db, user_id, {finding.url_key}):
+        finding.outcome = NO_COPY
+    else:
+        finding.outcome = PICKED if finding.fit_score >= min_fit else BELOW_BAR
+    finding.app_note = None
     await db.flush()
     return await _one(db, user_id, finding, run)
 

@@ -278,7 +278,7 @@ describe("the one Today", () => {
     routes["/v1/actions/needs-you"] = {
       count: 2,
       items: [
-        { kind: "results", title: "9 found jobs to look at", detail: "Keep or skip them.", count: 9 },
+        { kind: "results", title: "9 found jobs to look at", detail: "Save or skip them.", count: 9 },
         { kind: "email", title: "2 email updates", detail: "Look them over in Email updates.", count: 2 },
       ],
     };

@@ -3,18 +3,20 @@
  * saved searches, filtered by who found it. Grouped Best /
  * Possible / Long shots against each run's own bar (the app works the groups
  * out, so phone and computer match), filtered by run, resume type and what
- * the user did with it. Each job opens, is kept (saved to My Jobs) or skipped; on a phone a new
- * job swipes right to keep, left to skip.
+ * the user did with it. Each job opens, is saved to My Jobs or skipped; on a phone a new
+ * job swipes right to save, left to skip. Save and Skip both offer Undo
+ * (spec 066). On a phone the filters fold behind one Filters button.
  */
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, ChevronRight, ExternalLink, Loader2, Play } from "lucide-react";
+import { ChevronDown, ChevronRight, ExternalLink, Loader2, Play, SlidersHorizontal } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
 import { SecondLookButton } from "@/components/bots/SecondLookButton";
 import { errorText } from "@/components/scout/errorText";
 import { SavedSearchResults } from "@/components/find/SavedSearchResults";
 import { useBots, useStartBot } from "@/hooks/useBots";
+import { savedToast } from "@/hooks/useSaveWithUndo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -30,6 +32,7 @@ import {
   usePassFinding,
   useSaveFinding,
   useTracks,
+  useUnsaveFinding,
 } from "@/hooks/useScout";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { useSwipe } from "@/hooks/useSwipe";
@@ -116,6 +119,7 @@ export function ScoutResults() {
   const savedOnly = filters.from === SAVED;
   const { data, isLoading, isError } = useFindings(filters, limit);
   const [showLong, setShowLong] = useState(false);
+  const [showFilters, setShowFilters] = useState(false);
   const phone = useIsPhone();
   const counts = data?.counts;
   const oneRun = filters.run && filters.run !== "last";
@@ -152,58 +156,76 @@ export function ScoutResults() {
       </div>
     );
 
+  // A phone: the four selects fold behind one Filters button.
+  const narrowed =
+    [filters.from, filters.run, filters.track].filter(Boolean).length +
+    (filters.sort === "newest" ? 1 : 0);
   return (
     <div className="space-y-4">
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-        {fromSelect}
-        <Select
-          value={filters.run ?? ALL}
-          onValueChange={(v) => setFilters({ run: v === ALL ? null : v })}
+      {phone && (
+        <Button
+          variant="outline"
+          className="min-h-11 gap-1.5"
+          aria-expanded={showFilters}
+          onClick={() => setShowFilters((s) => !s)}
         >
-          <SelectTrigger aria-label="Which runs">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="last">Last run</SelectItem>
-            <SelectItem value={ALL}>All runs</SelectItem>
-            {oneRun && (
-              <SelectItem value={filters.run!}>
-                {runName ?? "That run"}
-              </SelectItem>
-            )}
-          </SelectContent>
-        </Select>
-        <Select
-          value={filters.track ?? ALL}
-          onValueChange={(v) => setFilters({ track: v === ALL ? null : v })}
-        >
-          <SelectTrigger aria-label="Résumé type">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value={ALL}>All résumé types</SelectItem>
-            {tracks?.map((t) => (
-              <SelectItem key={t.id} value={t.id}>
-                {t.name}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Select
-          value={filters.sort}
-          onValueChange={(v) =>
-            setFilters({ sort: v as FindingFilters["sort"] })
-          }
-        >
-          <SelectTrigger aria-label="Sort">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="fit">Best fit first</SelectItem>
-            <SelectItem value="newest">Newest first</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
+          <SlidersHorizontal aria-hidden />
+          Filters
+          {narrowed > 0 && <span className="tabular-nums"> · {narrowed}</span>}
+        </Button>
+      )}
+      {(!phone || showFilters) && (
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {fromSelect}
+          <Select
+            value={filters.run ?? ALL}
+            onValueChange={(v) => setFilters({ run: v === ALL ? null : v })}
+          >
+            <SelectTrigger aria-label="Which runs">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="last">Last run</SelectItem>
+              <SelectItem value={ALL}>All runs</SelectItem>
+              {oneRun && (
+                <SelectItem value={filters.run!}>
+                  {runName ?? "That run"}
+                </SelectItem>
+              )}
+            </SelectContent>
+          </Select>
+          <Select
+            value={filters.track ?? ALL}
+            onValueChange={(v) => setFilters({ track: v === ALL ? null : v })}
+          >
+            <SelectTrigger aria-label="Résumé type">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value={ALL}>All résumé types</SelectItem>
+              {tracks?.map((t) => (
+                <SelectItem key={t.id} value={t.id}>
+                  {t.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select
+            value={filters.sort}
+            onValueChange={(v) =>
+              setFilters({ sort: v as FindingFilters["sort"] })
+            }
+          >
+            <SelectTrigger aria-label="Sort">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="fit">Best fit first</SelectItem>
+              <SelectItem value="newest">Newest first</SelectItem>
+            </SelectContent>
+          </Select>
+        </div>
+      )}
 
       <div role="group" aria-label="Show" className="flex flex-wrap gap-1.5">
         {STATUSES.map((s) => (
@@ -240,7 +262,7 @@ export function ScoutResults() {
 
       {phone && data?.items.some((f) => f.status === "new") && (
         <p className="text-xs text-muted-foreground">
-          Swipe a job right to keep it (saves to My Jobs), left to skip.
+          Swipe a job right to save it to My Jobs, left to skip.
         </p>
       )}
       {data &&
@@ -396,7 +418,9 @@ export function FindingCard({
   showRun: boolean;
 }) {
   const save = useSaveFinding();
+  const unsave = useUnsaveFinding();
   const pass = usePassFinding();
+  const navigate = useNavigate();
   const phone = useIsPhone();
   const facts = findingFacts(f);
   const title = f.title || "Untitled job (open it to see)";
@@ -404,10 +428,18 @@ export function FindingCard({
     pass.mutate(
       { id: f.id, undo },
       {
+        // Skipped: say so, with Undo (spec 066).
+        onSuccess: () => {
+          if (!undo)
+            toast("Skipped", {
+              description: f.title,
+              action: { label: "Undo", onClick: () => passOrUndo(true) },
+            });
+        },
         onError: (e) => toast.error(errorText(e, "Couldn't change that job.")),
       },
     );
-  // Kept: off the list at once (spec 060), not after the server answers and
+  // Saved: off the list at once (spec 060), not after the server answers and
   // the list loads again; back if the save fails.
   const [kept, setKept] = useState(false);
   const keep = (anyway = false) => {
@@ -415,14 +447,29 @@ export function FindingCard({
     save.mutate(
       anyway ? { findingId: f.id, anyway: true } : { findingId: f.id },
       {
-        onSuccess: (r) =>
-          toast.success(
-            r.already
-              ? "That job was already in My Jobs."
-              : anyway
-                ? `Saved to My Jobs › ${r.folder.name}. The full posting is added when you open it.`
-                : `Saved to My Jobs › ${r.folder.name}`,
-          ),
+        onSuccess: (r) => {
+          if (r.already) {
+            toast("Already in My Jobs", {
+              description: f.title,
+              cancel: r.job_listing_id
+                ? { label: "Open", onClick: () => navigate(`/jobs/${r.job_listing_id}`) }
+                : undefined,
+            });
+            return;
+          }
+          // One Saved toast everywhere (spec 066): where it went, Open, Undo.
+          savedToast({
+            folder: r.folder.name,
+            listingId: r.job_listing_id,
+            title: anyway ? "The full posting is added when you open it." : f.title,
+            open: navigate,
+            onUndo: () =>
+              unsave.mutate(f.id, {
+                onSuccess: () => setKept(false),
+                onError: (e) => toast.error(errorText(e, "Couldn't undo. Try again.")),
+              }),
+          });
+        },
         onError: (e) => {
           setKept(false);
           toast.error(errorText(e, "Couldn't save that job."));
@@ -520,14 +567,14 @@ export function FindingCard({
           <Button
             size="sm"
             className={cn("gap-1.5", big)}
-            title="Keep it: saved to My Jobs"
+            title="Save it to My Jobs"
             disabled={save.isPending}
             onClick={() => keep()}
           >
             {save.isPending && (
               <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
             )}
-            Keep
+            Save
           </Button>
         )}
         {f.status === "new" && !f.can_save && f.can_save_anyway && (

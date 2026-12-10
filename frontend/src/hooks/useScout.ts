@@ -341,7 +341,18 @@ export function useSaveFinding() {
         saved_job_id: string | null;
         already: boolean;
         folder: { id: string | null; name: string };
+        /** The saved job's page (spec 066), for the toast's Open. */
+        job_listing_id?: string | null;
       }>(`/v1/scout/findings/${findingId}/save`, body),
+    onSuccess: () => afterScoutSave(qc),
+  });
+}
+
+/** Undo a save from Results (spec 066): out of My Jobs, and new again. */
+export function useUnsaveFinding() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => api.post<FindingItem>(`/v1/scout/findings/${id}/unsave`, {}),
     onSuccess: () => afterScoutSave(qc),
   });
 }

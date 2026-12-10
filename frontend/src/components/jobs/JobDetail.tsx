@@ -1,6 +1,6 @@
 import { useState } from "react";
-import { ArrowLeft, ChevronDown } from "lucide-react";
-import { Link } from "react-router-dom";
+import { ArrowLeft, ChevronDown, Loader2 } from "lucide-react";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { formatDistanceToNow, format } from "date-fns";
 import { MoveToDialog } from "@/components/jobs/Folders";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
@@ -16,6 +16,8 @@ interface JobDetailProps {
   /** Save a job that isn't saved; on a saved one, Remove (in the ⋯ menu). */
   onSave?: () => void;
   isSaved?: boolean;
+  /** Save job was pressed and the server hasn't answered yet. */
+  saving?: boolean;
   /** My Jobs isn't read yet: whether it's saved isn't known, so neither
    * Save nor the posting's source shows (spec 053). */
   savedLoading?: boolean;
@@ -91,6 +93,31 @@ function More({ children }: { children: React.ReactNode }) {
   );
 }
 
+/** Back where you came from (Find, an email, My Jobs); "My Jobs" when the
+ * page was opened straight from a link or landed on by a redirect (sign-in,
+ * an old address), where going back would leave the app. React Router keeps
+ * how far into the app's history this is in `idx`, as the phone's top bar
+ * reads it. A phone has the back arrow in its top bar. */
+function BackLink() {
+  const navigate = useNavigate();
+  useLocation(); // read again on every move
+  const cls = "inline-flex items-center gap-1 self-start text-sm text-quiet hover:text-foreground max-md:hidden";
+  const inApp = ((window.history.state as { idx?: number } | null)?.idx ?? 0) > 0;
+  if (inApp)
+    return (
+      <button type="button" className={cls} onClick={() => navigate(-1)}>
+        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+        Back
+      </button>
+    );
+  return (
+    <Link to="/jobs" className={cls}>
+      <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
+      My Jobs
+    </Link>
+  );
+}
+
 /**
  * One job's page (spec 061, US3): the company line and title, Move to
  * folder and the one main button, Open application; the stage bar; then
@@ -101,6 +128,7 @@ export function JobDetail({
   job,
   onSave,
   isSaved = false,
+  saving = false,
   savedLoading = false,
   onSavedRetry,
   savedJob,
@@ -122,6 +150,13 @@ export function JobDetail({
 
   const items: ActionMenuItem[] = [...apply.menuItems, ...menuItems];
   if (isSaved && onSave) items.push({ label: "Remove job", destructive: true, onSelect: onSave });
+  // Named for what it holds (spec 066), never "More for this job": that's
+  // the fold-out further down.
+  const menuLabel = apply.menuItems.length
+    ? isSaved && onSave
+      ? "Other ways to apply, or remove"
+      : "Other ways to apply"
+    : "More choices for this job";
 
   const meta = [
     <span key="co" className="font-medium text-foreground">
@@ -156,14 +191,7 @@ export function JobDetail({
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 md:gap-7">
-      {/* A phone has the back arrow in its top bar. */}
-      <Link
-        to="/jobs"
-        className="inline-flex items-center gap-1 self-start text-sm text-quiet hover:text-foreground max-md:hidden"
-      >
-        <ArrowLeft className="h-3.5 w-3.5" aria-hidden />
-        My Jobs
-      </Link>
+      <BackLink />
 
       <header className="flex flex-wrap items-end justify-between gap-x-6 gap-y-5">
         <div className="flex min-w-0 flex-[1_1_30rem] flex-col gap-3">
@@ -190,25 +218,30 @@ export function JobDetail({
             <span className="text-sm capitalize text-quiet">{job.source}</span>
           )}
         </div>
-        <div className="flex flex-wrap items-center gap-2.5">
-          {saved ? (
-            <Button variant="outline" className="max-md:flex-1" onClick={() => setMoving(true)}>
-              Move to folder
-            </Button>
-          ) : (
-            onSave &&
-            !savedLoading && (
-              <Button variant="outline" onClick={onSave}>
-                Save job
+        <div className="flex min-w-0 flex-col gap-2 md:items-end">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {saved ? (
+              <Button variant="outline" className="max-md:flex-1" onClick={() => setMoving(true)}>
+                Move to folder
               </Button>
-            )
-          )}
-          {/* A phone: the main button on its own line, first. */}
-          <span className="contents max-md:flex max-md:basis-full max-md:order-first max-md:[&>*]:flex-1">
-            {apply.main}
-          </span>
-          {items.length > 0 && <ActionMenu label="More for this job" items={items} />}
-          {apply.extras}
+            ) : (
+              onSave &&
+              !savedLoading && (
+                <Button variant="outline" onClick={onSave} disabled={saving}>
+                  {saving && <Loader2 className="animate-spin" aria-hidden />}
+                  {saving ? "Saving…" : "Save job"}
+                </Button>
+              )
+            )}
+            {/* A phone: the main button on its own line, first. */}
+            <span className="contents max-md:flex max-md:basis-full max-md:order-first max-md:[&>*]:flex-1">
+              {apply.main}
+            </span>
+            {items.length > 0 && <ActionMenu label={menuLabel} items={items} />}
+            {apply.extras}
+          </div>
+          {/* Can Job Catcher fill it here? One quiet line (spec 066). */}
+          {apply.hint}
         </div>
       </header>
 

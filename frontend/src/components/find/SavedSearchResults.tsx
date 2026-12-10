@@ -1,19 +1,54 @@
 /**
  * Find → Results, from saved searches (spec 049; was the Matches page): the
- * job-board jobs each saved search found since you last looked. Keep saves
- * one to My Jobs; "Mark these seen" clears them, the way Skip clears a bot's.
+ * job-board jobs each saved search found since you last looked. Save puts
+ * one in My Jobs; "Mark these seen" clears them, the way Skip clears a bot's,
+ * and waits for the toast's Undo before it tells the server (spec 066).
  */
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCheck, Loader2 } from "lucide-react";
+import { toast } from "sonner";
 import { SaveButton } from "@/components/jobs/SaveButton";
+import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useMarkMatchesSeen, useNewMatches } from "@/hooks/useSavedSearches";
+import { UNDO_MS } from "@/hooks/useUndoRemove";
 import { FIND } from "@/lib/find";
 
 export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
   const { data, isLoading, isError } = useNewMatches();
   const markSeen = useMarkMatchesSeen();
+  // Marked seen, waiting for the toast to close without Undo.
+  const [held, setHeld] = useState(false);
+
+  const markWithUndo = (count: number) => {
+    setHeld(true);
+    let settled = false;
+    const send = () => {
+      if (settled) return;
+      settled = true;
+      markSeen.mutate(undefined, {
+        onSuccess: () => setHeld(false),
+        onError: (e) => {
+          setHeld(false);
+          toast.error(errorText(e, "Couldn't mark them seen. Try again."));
+        },
+      });
+    };
+    toast(`${count} marked seen`, {
+      duration: UNDO_MS,
+      action: {
+        label: "Undo",
+        onClick: () => {
+          settled = true;
+          setHeld(false);
+        },
+      },
+      onAutoClose: send,
+      onDismiss: send,
+    });
+  };
 
   if (isLoading) return quiet ? null : <Skeleton className="h-28" />;
   if (isError || !data)
@@ -21,7 +56,7 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
       <p className="text-sm text-destructive">Couldn't load your saved searches. Try again.</p>
     );
   const all = data.matches ?? [];
-  const groups = all.filter((m) => m.new_jobs.length > 0);
+  const groups = held ? [] : all.filter((m) => m.new_jobs.length > 0);
   if (groups.length === 0) {
     if (quiet) return null;
     return (
@@ -32,7 +67,7 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
             <Link to={FIND.boards} className="text-primary underline underline-offset-2">
               Search
             </Link>
-            , then press Make this a bot — new jobs land here every day.
+            , then press Save this search — new jobs land here every day.
           </>
         ) : (
           "Nothing new from your saved searches since you last looked."
@@ -52,7 +87,7 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
           variant="outline"
           size="sm"
           className="gap-1.5 pointer-coarse:min-h-11"
-          onClick={() => markSeen.mutate()}
+          onClick={() => markWithUndo(data.total_new)}
           disabled={markSeen.isPending}
         >
           {markSeen.isPending ? (
@@ -77,7 +112,7 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
                 {[job.company, job.location].filter(Boolean).join(" · ")}
               </p>
               <p className="text-xs text-muted-foreground">Found by {search.name}</p>
-              <SaveButton jobId={job.id} className="pointer-coarse:min-h-11 max-md:h-11" />
+              <SaveButton jobId={job.id} title={job.title} className="pointer-coarse:min-h-11 max-md:h-11" />
             </li>
           )),
         )}

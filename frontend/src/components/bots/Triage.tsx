@@ -1,12 +1,13 @@
 /**
  * Sorting a run's results (spec 046 E, FR-027). On a phone: a card stack —
- * swipe right to keep (into My Jobs or a folder), left to skip with a reason
- * chip. On a computer: a list with Keep / Skip buttons, and K / S keys for
+ * swipe right to save (into My Jobs or a folder), left to skip with a reason
+ * chip. On a computer: a list with Save / Skip buttons, and K / S keys for
  * the selected job (↑ ↓ to move). Every card shows its score, "why" chips
  * from the score's parts, soft flags, freshness, and the other sources that
  * listed it. Skip reasons teach the bot (offers, no AI).
  */
 import { useCallback, useEffect, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { ExternalLink, Heart, X } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
@@ -16,7 +17,8 @@ import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useIsPhone } from "@/hooks/useIsPhone";
-import { useFindings, usePassFinding, useSaveFinding } from "@/hooks/useScout";
+import { savedToast } from "@/hooks/useSaveWithUndo";
+import { useFindings, usePassFinding, useSaveFinding, useUnsaveFinding } from "@/hooks/useScout";
 import { useSwipe } from "@/hooks/useSwipe";
 import { freshness, siteLabel, SKIP_REASONS, whyChips } from "@/lib/bots";
 import type { FindingItem } from "@/lib/scout";
@@ -107,9 +109,11 @@ function ReasonChips({
   );
 }
 
-/** Keep / skip with the mutations, removing the job from view at once. */
+/** Save / skip with the mutations, removing the job from view at once. */
 function useTriage(where: Where) {
+  const navigate = useNavigate();
   const save = useSaveFinding();
+  const unsave = useUnsaveFinding();
   const pass = usePassFinding();
   const [gone, setGone] = useState<Set<string>>(new Set());
   const hide = (id: string) => setGone((s) => new Set(s).add(id));
@@ -124,10 +128,23 @@ function useTriage(where: Where) {
     save.mutate(
       { findingId: f.id, ...whereBody(where) },
       {
-        onSuccess: (r) => toast.success(`Kept in ${r.folder.name}`),
+        onSuccess: (r) =>
+          r.already
+            ? toast("Already in My Jobs", { description: f.title })
+            : savedToast({
+                folder: r.folder.name,
+                listingId: r.job_listing_id,
+                title: f.title,
+                open: navigate,
+                onUndo: () =>
+                  unsave.mutate(f.id, {
+                    onSuccess: () => unhide(f.id),
+                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
+                  }),
+              }),
         onError: (e) => {
           unhide(f.id);
-          toast.error(errorText(e, "Couldn't keep it"));
+          toast.error(errorText(e, "Couldn't save it"));
         },
       },
     );
@@ -193,7 +210,7 @@ export function Triage({ runId, folderLabel }: { runId: string; folderLabel: str
 type T = ReturnType<typeof useTriage>;
 
 /** The phone's card stack: the top card follows the finger. Swipe right
- * keeps it (saved to My Jobs), left skips it; the Keep / Skip buttons below
+ * saves it to My Jobs, left skips it; the Save / Skip buttons below
  * do the same with a tap. */
 export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
   const top = items[0];
@@ -212,7 +229,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
   return (
     <div className="space-y-3">
       <p className="text-center text-xs text-muted-foreground">
-        {items.length} to sort · swipe right to keep (saves to My Jobs), left to skip
+        {items.length} to sort · swipe right to save it to My Jobs, left to skip
       </p>
       <div className="relative">
         {items[1] && (
@@ -259,7 +276,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
             className="h-12 pointer-coarse:h-12"
             onClick={() => t.keep(top)}
           >
-            <Heart aria-hidden /> Keep
+            <Heart aria-hidden /> Save
           </Button>
         </div>
       )}
@@ -267,7 +284,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
   );
 }
 
-/** The computer's list: Keep / Skip buttons, K / S on the selected job. */
+/** The computer's list: Save / Skip buttons, K / S on the selected job. */
 export function List({ items, t }: { items: FindingItem[]; t: T }) {
   const [sel, setSel] = useState(0);
   const [asking, setAsking] = useState<string | null>(null);
@@ -306,7 +323,7 @@ export function List({ items, t }: { items: FindingItem[]; t: T }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        {items.length} to sort · K keep · S skip · ↑ ↓ move
+        {items.length} to sort · K save · S skip · ↑ ↓ move
       </p>
       <ul className="space-y-2">
         {items.map((f, i) => (
@@ -328,7 +345,7 @@ export function List({ items, t }: { items: FindingItem[]; t: T }) {
                   Skip
                 </Button>
                 <Button size="sm" onClick={() => t.keep(f)}>
-                  Keep
+                  Save
                 </Button>
               </div>
             </div>

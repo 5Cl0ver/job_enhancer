@@ -4,7 +4,7 @@
  * and Getting started (019):
  *   • Getting started, until it's done (it includes "Make your first bot")
  *   • Waiting for your OK (requests from your AI)
- *   • New finds: the bots' top 3 — tap one to see it all, then Keep or Skip
+ *   • New finds: the bots' top 3 — tap one to see it all, then Save or Skip
  *   • Needs you: an open Apply for me, a site check, emails to look at
  *   • Follow-ups due
  * Nothing at all when all is quiet.
@@ -14,7 +14,7 @@
  * opens), and no link to the list you're already on.
  */
 import { useMemo, useState } from "react";
-import { Link, useLocation } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Check, ChevronDown, ChevronRight, ExternalLink, Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
@@ -29,7 +29,8 @@ import { useToday } from "@/hooks/useBots";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { useProfile } from "@/hooks/useProfile";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
-import { usePassFinding, useSaveFinding } from "@/hooks/useScout";
+import { savedToast } from "@/hooks/useSaveWithUndo";
+import { usePassFinding, useSaveFinding, useUnsaveFinding } from "@/hooks/useScout";
 import { usePipelineStages } from "@/hooks/useTracker";
 import type { TodayJob } from "@/lib/bots";
 import { DEFAULT_FOLLOW_UP_DAYS, findsLine, followUpsDue } from "@/lib/checkIn";
@@ -59,7 +60,8 @@ function drop(s: Set<string>, id: string) {
   return n;
 }
 
-/** One find: tap it to read it all in place, then Keep or Skip. */
+/** One find: tap it to read it all in place, then Save or Skip. Saved
+ * links to the job (spec 066). */
 function FindRow({
   job,
   kept,
@@ -68,7 +70,8 @@ function FindRow({
   onSkip,
 }: {
   job: TodayJob;
-  kept: boolean;
+  /** Saved: the job's page, or "" while it isn't known. */
+  kept: string | null;
   busy: boolean;
   onKeep: () => void;
   onSkip: () => void;
@@ -104,10 +107,19 @@ function FindRow({
           />
           <span className="sr-only">{open ? "Hide details" : "Show details"}</span>
         </button>
-        {kept ? (
-          <span className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-done">
-            <Check className="h-4 w-4" aria-hidden /> Kept
-          </span>
+        {kept !== null ? (
+          kept ? (
+            <Link
+              to={`/jobs/${kept}`}
+              className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-done hover:underline"
+            >
+              <Check className="h-4 w-4" aria-hidden /> Saved
+            </Link>
+          ) : (
+            <span className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-done">
+              <Check className="h-4 w-4" aria-hidden /> Saved
+            </span>
+          )
         ) : (
           <div className="ml-auto flex shrink-0 gap-2">
             <Button
@@ -126,10 +138,10 @@ function FindRow({
               className="min-h-11"
               onClick={onKeep}
               disabled={busy}
-              aria-label={`Keep ${job.title}`}
+              aria-label={`Save ${job.title}`}
             >
               {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-              Keep
+              Save
             </Button>
           </div>
         )}
@@ -177,12 +189,15 @@ export function TodayCard({ whenEmpty = null }: { whenEmpty?: React.ReactNode } 
   const { data: stages = [] } = usePipelineStages();
   const { data: profile } = useProfile();
   const save = useSaveFinding();
+  const unsave = useUnsaveFinding();
   const pass = usePassFinding();
   const location = useLocation();
-  const [kept, setKept] = useState<Set<string>>(new Set());
+  const navigate = useNavigate();
+  // Saved here: find id → the job's page ("" while it isn't known).
+  const [kept, setKept] = useState<ReadonlyMap<string, string>>(new Map());
   const [busy, setBusy] = useState<Set<string>>(new Set());
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
-  // Once you keep one, the rows stay put (a kept one says Kept in its place)
+  // Once you save one, the rows stay put (a saved one says Saved in its place)
   // until you leave: the next find never slides under your finger.
   const [held, setHeld] = useState<TodayJob[] | null>(null);
 
@@ -212,10 +227,29 @@ export function TodayCard({ whenEmpty = null }: { whenEmpty?: React.ReactNode } 
       { findingId: id },
       {
         onSuccess: (r) => {
-          setKept((s) => add(s, id));
-          toast.success(r?.already ? "Already in My Jobs" : "Kept — it's in My Jobs");
+          setKept((m) => new Map(m).set(id, r?.job_listing_id ?? ""));
+          if (r?.already) {
+            toast("Already in My Jobs");
+            return;
+          }
+          savedToast({
+            folder: r?.folder?.name,
+            listingId: r?.job_listing_id,
+            title: finds.find((j) => j.id === id)?.title,
+            open: navigate,
+            onUndo: () =>
+              unsave.mutate(id, {
+                onSuccess: () =>
+                  setKept((m) => {
+                    const next = new Map(m);
+                    next.delete(id);
+                    return next;
+                  }),
+                onError: (e) => toast.error(errorText(e, "Couldn't undo")),
+              }),
+          });
         },
-        onError: (e) => toast.error(errorText(e, "Couldn't keep it")),
+        onError: (e) => toast.error(errorText(e, "Couldn't save it")),
         onSettled: () => setBusy((s) => drop(s, id)),
       },
     );
@@ -273,7 +307,7 @@ export function TodayCard({ whenEmpty = null }: { whenEmpty?: React.ReactNode } 
                 <FindRow
                   key={j.id}
                   job={j}
-                  kept={kept.has(j.id)}
+                  kept={kept.has(j.id) ? (kept.get(j.id) ?? "") : null}
                   busy={busy.has(j.id)}
                   onKeep={() => keep(j.id)}
                   onSkip={() => skip(j.id)}
