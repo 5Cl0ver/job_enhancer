@@ -3,6 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { PipelineStage, SavedJob } from "@/types/api";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
@@ -70,6 +71,38 @@ export function useMoveJobStage() {
       qc.invalidateQueries({ queryKey: ["tracker"] });
     },
   });
+}
+
+/**
+ * Move a job to a stage the user picked (a drag on the board, the stage pill)
+ * and say so: "Moved to Interview", with Undo back to `from`, the stage it
+ * was in (spec 066). A failed move says so, with Retry.
+ */
+export function useMoveWithUndo() {
+  const moveJob = useMoveJobStage();
+  const { data: stages } = usePipelineStages();
+  const move = (savedJobId: string, stageId: string, from: string | null) => {
+    moveJob
+      .mutateAsync({ savedJobId, stageId })
+      .then(() => {
+        const name = stages?.find((s) => s.id === stageId)?.name;
+        toast.success(name ? `Moved to ${name}` : "Moved", {
+          action: {
+            label: "Undo",
+            onClick: () =>
+              moveJob
+                .mutateAsync({ savedJobId, stageId: from })
+                .catch(() => toast.error("Couldn't undo that. Try again.")),
+          },
+        });
+      })
+      .catch(() =>
+        toast.error("Couldn't move that job. It's back where it was.", {
+          action: { label: "Retry", onClick: () => move(savedJobId, stageId, from) },
+        }),
+      );
+  };
+  return { move, isPending: moveJob.isPending };
 }
 
 /** Toggle the "Contact Further" research flag — lives alongside the stage. */

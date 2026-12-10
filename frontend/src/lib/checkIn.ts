@@ -1,9 +1,10 @@
 /**
  * The daily check-in's follow-ups (spec 048 B), pure: the saved jobs whose
- * next step is "follow up" (lib/nextAction's own rule), longest waiting first.
+ * page says "Follow up now" (one rule for both, spec 066), longest waiting
+ * first.
  */
-import { serverTime } from "@/lib/dates";
-import { getNextAction } from "@/lib/nextAction";
+import { waitingSince } from "@/lib/nextAction";
+import { stageBucket } from "@/lib/today";
 import type { SavedJob } from "@/types/api";
 
 export const DEFAULT_FOLLOW_UP_DAYS = 7;
@@ -18,25 +19,45 @@ export function followUpsDue(
   stageNames: Map<string, string>,
   followUpDays: number,
   limit = 3,
+  now = Date.now(),
 ): FollowUp[] {
+  // The same rule as the job page's line: due once it says "Follow up now".
   return jobs
     .filter((sj) => !sj.is_archived)
     .map((sj) => ({
       job: sj,
-      next: getNextAction(sj, {
-        followUpDays,
-        stageName: sj.pipeline_stage_id ? (stageNames.get(sj.pipeline_stage_id) ?? null) : null,
-      }),
+      days: followUpDue(sj, sj.pipeline_stage_id ? (stageNames.get(sj.pipeline_stage_id) ?? null) : null, followUpDays, now),
     }))
-    .filter((x) => !!x.next && /follow up/i.test(x.next.label))
-    .sort((a, b) => serverTime(a.job.last_stage_change) - serverTime(b.job.last_stage_change))
+    .filter((x): x is { job: SavedJob; days: number } => x.days !== null)
+    .sort((a, b) => b.days - a.days)
     .slice(0, limit)
-    .map((x) => ({ job: x.job, label: x.next!.label }));
+    .map((x) => ({ job: x.job, label: `No reply in ${x.days}d — follow up` }));
 }
 
 const DAY_MS = 86_400_000;
-const NO_FOLLOW_UP = /offer|hired|accepted|reject|declin|withdraw|ghost|no longer|not moving|closed|pass|interview|screen/i;
-const APPLIED_STAGE = /applied|submitted|in\s*review|under\s*review/i;
+
+/** Whole days waiting for news since applying (from the later of the last
+ * move and the last email), or null when there's nothing to wait for:
+ * before applying, in an interview, with an offer, or once it's over. */
+function daysWaiting(
+  sj: Pick<SavedJob, "applied_at" | "last_stage_change" | "emailed_at">,
+  stageName: string | null,
+  now: number,
+): number | null {
+  if (stageBucket(stageName, sj.applied_at) !== "applied") return null;
+  return Math.max(0, Math.floor((now - waitingSince(sj)) / DAY_MS));
+}
+
+/** Days waiting when a follow-up is due now, else null. */
+function followUpDue(
+  sj: Pick<SavedJob, "applied_at" | "last_stage_change" | "emailed_at">,
+  stageName: string | null,
+  followUpDays: number,
+  now: number,
+): number | null {
+  const since = daysWaiting(sj, stageName, now);
+  return since !== null && since >= followUpDays ? since : null;
+}
 
 /**
  * The job page's follow-up line (spec 049 F): once you've applied, when to
@@ -45,15 +66,13 @@ const APPLIED_STAGE = /applied|submitted|in\s*review|under\s*review/i;
  * over. `followUpDays` is Me › Account's setting.
  */
 export function followUpLine(
-  sj: Pick<SavedJob, "applied_at" | "last_stage_change">,
+  sj: Pick<SavedJob, "applied_at" | "last_stage_change"> & Partial<Pick<SavedJob, "emailed_at">>,
   stageName: string | null,
   followUpDays: number,
   now = Date.now(),
 ): string | null {
-  const stage = stageName ?? "";
-  if (NO_FOLLOW_UP.test(stage)) return null;
-  if (!sj.applied_at && !APPLIED_STAGE.test(stage)) return null;
-  const since = Math.max(0, Math.floor((now - serverTime(sj.last_stage_change)) / DAY_MS));
+  const since = daysWaiting({ emailed_at: null, ...sj }, stageName, now);
+  if (since === null) return null;
   const left = followUpDays - since;
   if (left > 0) return `Follow up in ${left} ${left === 1 ? "day" : "days"} if there's no news`;
   return `Follow up now (${since} ${since === 1 ? "day" : "days"}, no news)`;

@@ -363,8 +363,9 @@ class TestScanFlow:
         await db_session.refresh(job)
         assert job.pipeline_stage_id is None
 
-        # Nothing left pending.
-        assert (await client.get("/v1/email/events")).json() == []
+        # The update is back, to decide again (spec 066).
+        back = (await client.get("/v1/email/events")).json()
+        assert [(e["id"], e["status"]) for e in back] == [(ev["id"], "pending")]
 
     async def test_rescan_is_idempotent(
         self, client, db_session, test_user, enc_key, monkeypatch

@@ -65,9 +65,9 @@ describe("recently moved", () => {
   it("is newest first, without archived jobs", () => {
     const rows = recentlyMoved(
       [
-        { id: "1", is_archived: false, last_stage_change: "2026-12-01T10:00:00Z" },
-        { id: "2", is_archived: true, last_stage_change: "2026-12-09T10:00:00Z" },
-        { id: "3", is_archived: false, last_stage_change: "2026-12-08T10:00:00Z" },
+        { id: "1", is_archived: false, last_stage_change: "2026-12-01T10:00:00Z", created_at: "2026-11-01T10:00:00Z" },
+        { id: "2", is_archived: true, last_stage_change: "2026-12-09T10:00:00Z", created_at: "2026-11-01T10:00:00Z" },
+        { id: "3", is_archived: false, last_stage_change: "2026-12-08T10:00:00Z", created_at: "2026-11-01T10:00:00Z" },
       ],
       4,
     );

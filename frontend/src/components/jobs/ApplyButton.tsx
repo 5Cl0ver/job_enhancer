@@ -1,6 +1,12 @@
 import { type MouseEvent, useEffect, useRef, useState } from "react";
 import { ExternalLink, Loader2 } from "lucide-react";
-import { useSavedJobId, useSaveJob } from "@/hooks/useSavedJobs";
+import {
+  appliedToast,
+  rememberStageBeforeApplied,
+  useSavedJobId,
+  useSaveJob,
+  useToggleApplied,
+} from "@/hooks/useSavedJobs";
 import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
 import { Button, type ButtonProps } from "@/components/ui/button";
 import {
@@ -11,6 +17,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { hasApplied } from "@/lib/today";
 import type { JobListing } from "@/types/api";
 
 /** How often the app looks whether the application's tab is still open. */
@@ -126,8 +133,10 @@ export function useOpenPosting(job: JobListing, { showApplied = true }: { showAp
 
   const busy = saveJob.isPending || moveStage.isPending;
   const appliedStage = stages?.find((s) => s.name === "Applied");
-  // Job Catcher saw the confirmation page and moved it: nothing to ask.
-  const applied = !!savedJob?.applied_at || (!!appliedStage && savedJob?.pipeline_stage_id === appliedStage.id);
+  // Job Catcher saw the confirmation page and moved it, or it's further on
+  // (Interview, Offer): nothing to ask, never pulled back to Applied.
+  const applied = hasApplied(savedJob, stages);
+  const toggleApplied = useToggleApplied();
 
   // The application's tab closed: now ask (unless it's already Applied).
   useEffect(() => {
@@ -179,11 +188,16 @@ export function useOpenPosting(job: JobListing, { showApplied = true }: { showAp
     }
     try {
       let sjId = savedJobId;
+      const from = savedJob?.pipeline_stage_id ?? null;
       if (!sjId) {
         const sj = await saveJob.mutateAsync({ job_listing_id: job.id });
         sjId = sj.id;
       }
       await moveStage.mutateAsync({ savedJobId: sjId, stageId: appliedStage.id });
+      const id = sjId;
+      rememberStageBeforeApplied(id, from);
+      // Undo: not applied, back in the stage it came from.
+      appliedToast(() => toggleApplied.mutate({ id, applied: false, stageId: from }));
       // Only once it's marked: if that failed, the quiet "I applied" stays.
       setPending(false);
     } catch {

@@ -123,6 +123,8 @@ class DetectedEventOut(BaseModel):
     scan_run_id: uuid.UUID | None = None
     # When it was cleared from New (null = New; spec 058 E2).
     cleared_at: datetime | None = None
+    # Undo only: the job had moved on since, so it was left where it is.
+    moved_since: bool = False
     created_at: datetime
     # Only on "Not this job" / "Wrong job": what its Undo sends back.
     unlink_undo: UnlinkUndo | None = None

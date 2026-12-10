@@ -249,9 +249,11 @@ async def test_handling_an_update_moves_it_to_done_and_wrong_job_back(
     assert r.status_code == 200
     assert r.json()["cleared_at"] is not None
     assert await _badge(client) == 3
-    # Undo keeps it under Done (it's handled), and the card goes back.
+    # Undo brings the update back to decide again, in New (spec 066), and the
+    # card goes back.
     r = await client.post(f"/v1/email/events/{rows['waiting'].id}/undo")
-    assert r.status_code == 200 and r.json()["cleared_at"] is not None
+    assert r.status_code == 200 and r.json()["cleared_at"] is None
+    assert r.json()["status"] == "pending"
 
     # The app's guess, then "Wrong job": waiting on the user again, so New.
     guess = rows["moved"]

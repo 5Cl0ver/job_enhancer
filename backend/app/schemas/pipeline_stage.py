@@ -9,7 +9,8 @@ from pydantic import BaseModel, Field
 class PipelineStageCreate(BaseModel):
     name: str = Field(..., min_length=1, max_length=100)
     color: str | None = Field(None, pattern=r"^#[0-9A-Fa-f]{6}$")
-    sort_order: int = Field(0, ge=0)
+    # Left out: after the last stage.
+    sort_order: int | None = Field(None, ge=0)
 
 
 class PipelineStageUpdate(BaseModel):

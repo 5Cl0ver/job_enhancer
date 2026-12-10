@@ -26,6 +26,7 @@ import { useIsPhone } from "@/hooks/useIsPhone";
 import { useJobCatcherHere } from "@/hooks/useJobCatcher";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { isOpenApply } from "@/lib/apply";
+import { hasApplied } from "@/lib/today";
 import type { JobListing, SavedJob } from "@/types/api";
 
 export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | undefined) {
@@ -37,9 +38,8 @@ export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | 
   const { data: stages } = usePipelineStages();
   const [myAi, setMyAi] = useState(false);
   const [blocked, setBlocked] = useState(false);
-  const appliedStage = stages?.find((s) => s.name === "Applied");
-  const applied =
-    !!savedJob && (!!savedJob.applied_at || (!!appliedStage && savedJob.pipeline_stage_id === appliedStage.id));
+  // Applied, or further on (Interview, Offer): the same test everywhere.
+  const applied = hasApplied(savedJob, stages);
   const going = runs.find(isOpenApply);
   const fromEmail = savedJob?.origin === "email";
   const href = webUrl(job.apply_url);

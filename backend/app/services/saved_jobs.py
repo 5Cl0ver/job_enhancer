@@ -17,7 +17,7 @@ from urllib.parse import (
 
 from fastapi import HTTPException
 from rapidfuzz import fuzz
-from sqlalchemy import String, cast, func, select, update
+from sqlalchemy import String, cast, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload, with_expression
@@ -51,6 +51,7 @@ from app.services.email_job_names import is_sender_person, role_doubtful
 from app.services.scout_dedupe import posting_link, sure_posting_key
 from app.services.scout_tracks import get_track
 from app.services.site_names import site_listing_name
+from app.services.tracker import advance_to, move_job_to_stage
 from app.utils.web_address import public_web_url
 
 # Same thresholds the dedup service uses, so "is this the job I saved?" is judged
@@ -1187,11 +1188,27 @@ async def mark_applied(
                 sj = own
                 break
     if sj is None and company_norm and company_only:
-        # Company-only fallback: prefer a job not already applied, newest first.
+        # Company-only fallback: prefer a job not already applied, newest first,
+        # and never one already past Applied (an interview there isn't this).
+        applied = await db.scalar(
+            select(PipelineStage.sort_order).where(
+                PipelineStage.user_id == user_id, PipelineStage.name == "Applied"
+            )
+        )
+        pick = base.outerjoin(
+            PipelineStage, SavedJob.pipeline_stage_id == PipelineStage.id
+        ).where(JobListing.company_normalized == company_norm)
+        if applied is not None:
+            pick = pick.where(
+                or_(
+                    PipelineStage.sort_order.is_(None),
+                    PipelineStage.sort_order <= applied,
+                )
+            )
         sj = await db.scalar(
-            base.where(JobListing.company_normalized == company_norm)
-            .order_by(SavedJob.applied_at.is_(None).desc(), SavedJob.created_at.desc())
-            .limit(1)
+            pick.order_by(
+                SavedJob.applied_at.is_(None).desc(), SavedJob.created_at.desc()
+            ).limit(1)
         )
     if sj is None:
         return False
@@ -1209,9 +1226,9 @@ async def _set_applied(db: AsyncSession, user_id: uuid.UUID, sj: SavedJob) -> No
             PipelineStage.user_id == user_id, PipelineStage.name == "Applied"
         )
     )
-    if stage and sj.pipeline_stage_id != stage.id:
-        sj.pipeline_stage_id = stage.id
-        sj.last_stage_change = now
+    if stage:
+        # Only forward: a job at Interview stays at Interview.
+        await advance_to(db, sj, stage, user_id)
     await db.flush()
 
 
@@ -1573,11 +1590,10 @@ async def sync_applications(
 
         match = _best_saved_match(title_norm, company_norm, candidates)
         if match is not None:
-            if stage and match.pipeline_stage_id != stage.id:
-                match.pipeline_stage_id = stage.id
-                match.last_stage_change = now
             if match.applied_at is None:
                 match.applied_at = applied_ts
+            if stage:
+                await advance_to(db, match, stage, user_id)
             result.updated += 1
             result.outcomes.append(
                 ApplicationSyncOutcome(
@@ -1641,8 +1657,6 @@ async def update_saved_job(
     user_id: uuid.UUID,
     data: SavedJobUpdate,
 ) -> SavedJob:
-    from datetime import datetime
-
     sj = await get_saved_job(db, saved_job_id, user_id, with_description=False)
     updates = data.model_dump(exclude_unset=True)
     if updates.get("track_id") is not None:
@@ -1654,15 +1668,13 @@ async def update_saved_job(
 
         await get_collection(db, updates["collection_id"], user_id)
 
-    # Track stage changes for follow-up reminders
-    if (
-        "pipeline_stage_id" in updates
-        and updates["pipeline_stage_id"] != sj.pipeline_stage_id
-    ):
-        sj.last_stage_change = datetime.now(tz=UTC)
-
+    stage_id = updates.pop("pipeline_stage_id", sj.pipeline_stage_id)
     for key, value in updates.items():
         setattr(sj, key, value)
+    if stage_id != sj.pipeline_stage_id:
+        # The board's own move: only the user's stages, applied date and
+        # follow-up clock kept the same way.
+        await move_job_to_stage(db, sj.id, stage_id, user_id)
 
     await db.flush()
     return sj

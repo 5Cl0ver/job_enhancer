@@ -2,6 +2,7 @@
  * My Jobs list filters (pure, shared by the desktop card list and the phone
  * row list).
  */
+import { stageFor } from "@/lib/boardFilter";
 import type { SavedJob } from "@/types/api";
 
 export type AppliedFilter = "all" | "applied" | "not";
@@ -80,13 +81,13 @@ export function jobTypesIn(jobs: SavedJob[]): string[] {
   return [...new Set(jobs.map((s) => s.job_listing.job_type).filter(Boolean))].sort() as string[];
 }
 
-/** How many of `jobs` sit in each stage. */
-export function stageCounts(jobs: SavedJob[]): Map<string, number> {
+/** How many of `jobs` sit in each stage. Given the stage ids in order, a job
+ * with no stage (or a deleted one) counts in the first, as on the board. */
+export function stageCounts(jobs: SavedJob[], stageIds?: string[]): Map<string, number> {
   const counts = new Map<string, number>();
   for (const sj of jobs) {
-    if (sj.pipeline_stage_id) {
-      counts.set(sj.pipeline_stage_id, (counts.get(sj.pipeline_stage_id) ?? 0) + 1);
-    }
+    const id = stageIds ? stageFor(sj, stageIds) : sj.pipeline_stage_id;
+    if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
 }

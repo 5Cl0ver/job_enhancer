@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 
 /** One row of the connect picker (spec 051 US5). The server's
@@ -108,6 +109,8 @@ export interface DetectedEvent {
   cleared_at?: string | null;
   /** Only on "Not this job" / "Wrong job": what its Undo sends back (066). */
   unlink_undo?: import("@/hooks/useJobLinks").UnlinkUndo | null;
+  /** Undo only: the job had moved on since, so it was left where it is. */
+  moved_since?: boolean;
   /** When a scan found the email. */
   created_at: string;
 }
@@ -738,7 +741,9 @@ export function useReviewEvent() {
   return useMutation({
     mutationFn: ({ id, action }: { id: string; action: ReviewAction }) =>
       api.post<DetectedEvent>(`/v1/email/events/${id}/${action}`, {}),
-    onSuccess: () => {
+    onSuccess: (ev) => {
+      // Undo leaves a job the user moved on since where they put it.
+      if (ev?.moved_since) toast.info("The job has moved since, so it stays where it is.");
       qc.invalidateQueries({ queryKey: ["email-events"] });
       qc.invalidateQueries({ queryKey: ["job-emails"] });
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });

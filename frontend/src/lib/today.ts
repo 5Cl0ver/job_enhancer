@@ -27,7 +27,8 @@ const CLOSED = /reject|declin|withdraw|ghost|closed|not moving|no longer/i;
 const OFFER = /offer|hired|accepted/i;
 const TALKING = /interview|screen|phone|take[-\s]?home|assessment|assignment|coding|challenge|onsite|on-site|final|technical/i;
 const APPLYING = /applying|in progress|to apply/i;
-const APPLIED = /appl|submitted|review/i;
+// Whole words only: "Apply later" and "Reapply" are still before applying.
+const APPLIED = /\b(applied|submitted|under review)\b/i;
 
 /** Where a job stands, from its stage's name (and whether it was applied to). */
 export function stageBucket(stageName: string | null | undefined, appliedAt?: string | null): Bucket {
@@ -38,6 +39,17 @@ export function stageBucket(stageName: string | null | undefined, appliedAt?: st
   if (APPLYING.test(n)) return appliedAt ? "applied" : "saved";
   if (APPLIED.test(n) || appliedAt) return "applied";
   return "saved";
+}
+
+/** Applied or further on (Interview, Offer, closed): never offered "I
+ * applied" again, and Apply treats it as applied. `stages` gives the names. */
+export function hasApplied(
+  sj: Pick<SavedJob, "pipeline_stage_id" | "applied_at"> | null | undefined,
+  stages: { id: string; name: string }[] | undefined,
+): boolean {
+  if (!sj) return false;
+  const name = sj.pipeline_stage_id ? stages?.find((s) => s.id === sj.pipeline_stage_id)?.name : null;
+  return stageBucket(name, sj.applied_at) !== "saved";
 }
 
 /** A stage still before Applied that says an application is under way. */
@@ -66,13 +78,19 @@ export function furthestBucket(counts: Record<CountedBucket, number>): CountedBu
   return null;
 }
 
-/** The jobs that moved last, newest first. */
-export function recentlyMoved<T extends Pick<SavedJob, "is_archived" | "last_stage_change">>(
-  jobs: T[],
-  limit = 4,
-): T[] {
+// A job's first stage is set as it's saved: only a later change is a move.
+const MOVED_AFTER_SAVE_MS = 60_000;
+
+/** The jobs that moved last, newest first (not ones only just saved). */
+export function recentlyMoved<
+  T extends Pick<SavedJob, "is_archived" | "last_stage_change" | "created_at">,
+>(jobs: T[], limit = 4): T[] {
   return jobs
-    .filter((j) => !j.is_archived)
+    .filter(
+      (j) =>
+        !j.is_archived &&
+        serverTime(j.last_stage_change) - serverTime(j.created_at) > MOVED_AFTER_SAVE_MS,
+    )
     .sort((a, b) => (serverTime(b.last_stage_change) || 0) - (serverTime(a.last_stage_change) || 0))
     .slice(0, limit);
 }

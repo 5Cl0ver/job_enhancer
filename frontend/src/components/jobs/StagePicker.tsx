@@ -1,4 +1,3 @@
-import { toast } from "sonner";
 import {
   Select,
   SelectContent,
@@ -6,7 +5,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
+import { useMoveWithUndo, usePipelineStages } from "@/hooks/useTracker";
 import { shownStage } from "@/lib/boardFilter";
 import { stageTone } from "@/lib/stageStyle";
 import { cn } from "@/lib/utils";
@@ -19,7 +18,7 @@ import type { SavedJob } from "@/types/api";
  */
 export function StagePicker({ savedJob, className }: { savedJob: SavedJob; className?: string }) {
   const { data: stages = [], isPending } = usePipelineStages();
-  const moveJob = useMoveJobStage();
+  const { move: moveTo } = useMoveWithUndo();
   // The stages still loading: a quiet pill, never "No stage yet" for a job
   // that has one (spec 053).
   if (isPending) {
@@ -35,12 +34,9 @@ export function StagePicker({ savedJob, className }: { savedJob: SavedJob; class
   const current = shownStage(stages, savedJob.pipeline_stage_id);
   const tone = stageTone(current?.name);
 
+  // "Moved to X", with Undo back to where it was.
   const move = (stageId: string) => {
-    moveJob.mutateAsync({ savedJobId: savedJob.id, stageId }).catch(() =>
-      toast.error("Couldn't move that job. It's back where it was.", {
-        action: { label: "Retry", onClick: () => move(stageId) },
-      }),
-    );
+    if (stageId !== savedJob.pipeline_stage_id) moveTo(savedJob.id, stageId, savedJob.pipeline_stage_id);
   };
 
   return (

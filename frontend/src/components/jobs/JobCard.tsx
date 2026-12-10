@@ -10,10 +10,16 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
 import { format, formatDistanceToNow } from "date-fns";
 import { emailLabel } from "@/lib/emailUpdates";
+import { stageBucket } from "@/lib/today";
 import { cleanDescription, cn, formatSalary, payFrom, savedWhen } from "@/lib/utils";
 import { WORKPLACE_LABEL, workplaceOf } from "@/lib/workplace";
 import type { JobEmailLatest } from "@/hooks/useEmailAccount";
-import { useToggleApplied } from "@/hooks/useSavedJobs";
+import {
+  appliedToast,
+  rememberStageBeforeApplied,
+  stageBeforeApplied,
+  useToggleApplied,
+} from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
 import type { Collection, JobListing, SavedJob } from "@/types/api";
 
@@ -58,6 +64,35 @@ export function JobCard({
   const appliedStage = stages?.find((s) => s.name === "Applied");
   // Stages arrive sorted by sort_order, so [0] is the pipeline's entry point.
   const firstStage = stages?.[0];
+  // The toggles only before applying or at Applied: at Interview or Offer
+  // either would pull the job back (spec 066). Sure once the names are in.
+  const stageName = savedJob?.pipeline_stage_id
+    ? stages?.find((s) => s.id === savedJob.pipeline_stage_id)?.name
+    : null;
+  const bucket = stageBucket(stageName, savedJob?.applied_at ?? (applied ? "yes" : null));
+  const canToggle = !!stages && (bucket === "saved" || bucket === "applied");
+  const markApplied = (id: string) => {
+    const from = savedJob?.pipeline_stage_id ?? null;
+    rememberStageBeforeApplied(id, from);
+    toggleApplied.mutate(
+      { id, applied: true, stageId: appliedStage?.id ?? undefined },
+      {
+        onSuccess: () =>
+          appliedToast(() => toggleApplied.mutate({ id, applied: false, stageId: from })),
+      },
+    );
+  };
+  const undoApplied = (id: string) =>
+    toggleApplied.mutate({
+      id,
+      applied: false,
+      // Back to the stage it came from (else the first one), and only when
+      // it's still at Applied: a job moved on since stays where it is.
+      stageId:
+        appliedStage && savedJob?.pipeline_stage_id === appliedStage.id
+          ? stageBeforeApplied(id, firstStage?.id ?? null)
+          : undefined,
+    });
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
   const place = workplaceOf(job);
   const postedAgo = job.posted_at
@@ -202,24 +237,15 @@ export function JobCard({
               top is the state; down here, before you apply, the action is
               Apply, with "I applied" as a plain text action beside it; after,
               only a quiet "Undo applied". Either also moves the stage so the
-              board agrees with the list. Undo returns the job to the FIRST
-              stage (never null: the board groups strictly by stage id, so a
-              stageless job would vanish from every column). */}
-          {savedJobId && (
+              board agrees with the list. Undo returns the job to the stage it
+              came from (spec 066). */}
+          {savedJobId && canToggle && (
             <Button
               variant="ghost"
               size="sm"
               disabled={toggleApplied.isPending}
               aria-label={applied ? "Undo: I haven't applied" : "Mark as applied: I applied already"}
-              onClick={() =>
-                toggleApplied.mutate({
-                  id: savedJobId,
-                  applied: !applied,
-                  stageId: applied
-                    ? (firstStage?.id ?? undefined)
-                    : (appliedStage?.id ?? undefined),
-                })
-              }
+              onClick={() => (applied ? undoApplied(savedJobId) : markApplied(savedJobId))}
               className="h-7 text-xs text-muted-foreground max-md:min-h-11"
             >
               {applied ? (

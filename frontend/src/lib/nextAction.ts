@@ -1,5 +1,5 @@
 import { differenceInDays } from "date-fns";
-import { serverDate } from "@/lib/dates";
+import { serverTime } from "@/lib/dates";
 import type { SavedJob } from "@/types/api";
 
 /**
@@ -28,6 +28,13 @@ const INTERVIEW =
   /interview|phone\s*screen|screen|onsite|on-?site|take[-\s]?home|coding|technical|final|assessment/i;
 const APPLIED = /applied|submitted|in\s*review|under\s*review/i;
 
+/** When the job last moved or you last emailed about it, whichever is
+ * later: the wait for news counts from there (0 when neither is known). */
+export function waitingSince(sj: Pick<SavedJob, "last_stage_change" | "emailed_at">): number {
+  const times = [serverTime(sj.last_stage_change), serverTime(sj.emailed_at)].filter((t) => !Number.isNaN(t));
+  return times.length ? Math.max(...times) : 0;
+}
+
 /**
  * Compute the single most important next step for a job. Returns null when
  * there's nothing to nudge (e.g. a rejected job).
@@ -37,7 +44,7 @@ export function getNextAction(
   opts: { followUpDays: number; stageName: string | null },
 ): NextAction | null {
   const stage = (opts.stageName ?? "").toLowerCase();
-  const sinceStage = differenceInDays(new Date(), serverDate(sj.last_stage_change) ?? new Date());
+  const sinceStage = differenceInDays(new Date(), new Date(waitingSince(sj) || Date.now()));
 
   // Good news / dead ends first.
   if (WON.test(stage)) return { label: "🎉 Offer — respond", tone: "win" };

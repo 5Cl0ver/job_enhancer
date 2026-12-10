@@ -131,14 +131,15 @@ describe("a card: one state, one action", () => {
   it("before you apply: Apply, and I applied beside it", async () => {
     renderIt(<JobCard job={listing} savedJobId="s1" savedJob={saved} applied={false} />);
     expect(await screen.findByRole("button", { name: /^Apply/ })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Mark as applied: I applied already" })).toHaveTextContent("I applied");
+    // Shown once the stage names are in (spec 066: never at Interview).
+    expect(await screen.findByRole("button", { name: "Mark as applied: I applied already" })).toHaveTextContent("I applied");
     expect(screen.queryByText("✓ Applied")).not.toBeInTheDocument();
   });
 
   it("after: the Applied state, and only Undo applied", async () => {
     renderIt(<JobCard job={listing} savedJobId="s1" savedJob={saved} applied />);
     expect(screen.getByText("✓ Applied")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Undo: I haven't applied" })).toHaveTextContent("Undo applied");
+    expect(await screen.findByRole("button", { name: "Undo: I haven't applied" })).toHaveTextContent("Undo applied");
     expect(screen.queryByRole("button", { name: /^Apply/ })).not.toBeInTheDocument();
   });
 

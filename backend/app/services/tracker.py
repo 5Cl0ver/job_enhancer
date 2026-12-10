@@ -5,7 +5,7 @@ from collections.abc import Sequence
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.pipeline_stage import DEFAULT_STAGES, PipelineStage
@@ -56,7 +56,17 @@ async def get_stage(
 async def create_stage(
     db: AsyncSession, user_id: uuid.UUID, data: PipelineStageCreate
 ) -> PipelineStage:
-    stage = PipelineStage(id=uuid.uuid4(), user_id=user_id, **data.model_dump())
+    values = data.model_dump()
+    if values.get("sort_order") is None:
+        # No place given: after the last stage, so the first stage (where
+        # new saves land) stays first.
+        top = await db.scalar(
+            select(func.max(PipelineStage.sort_order)).where(
+                PipelineStage.user_id == user_id
+            )
+        )
+        values["sort_order"] = (top or 0) + 1
+    stage = PipelineStage(id=uuid.uuid4(), user_id=user_id, **values)
     db.add(stage)
     try:
         await db.flush()
@@ -92,6 +102,14 @@ async def delete_stage(
     await db.flush()
 
 
+async def _applied_order(db: AsyncSession, user_id: uuid.UUID) -> int | None:
+    return await db.scalar(
+        select(PipelineStage.sort_order).where(
+            PipelineStage.user_id == user_id, PipelineStage.name == "Applied"
+        )
+    )
+
+
 async def move_job_to_stage(
     db: AsyncSession,
     saved_job_id: uuid.UUID,
@@ -107,14 +125,40 @@ async def move_job_to_stage(
 
     now = datetime.now(tz=UTC)
 
+    stage = None
     if stage_id is not None:
         # Validate stage belongs to this user
         stage = await get_stage(db, stage_id, user_id)
         # Set applied_at once when moving to "Applied"
         if stage.name == "Applied" and sj.applied_at is None:
             sj.applied_at = now
+    if sj.applied_at is not None:
+        # Back before Applied (or to no stage, which shows as the first):
+        # it isn't applied any more.
+        applied = await _applied_order(db, user_id)
+        order = stage.sort_order if stage is not None else None
+        if applied is not None and (order is None or order < applied):
+            sj.applied_at = None
 
-    sj.pipeline_stage_id = stage_id
-    sj.last_stage_change = now
+    if sj.pipeline_stage_id != stage_id:
+        sj.pipeline_stage_id = stage_id
+        sj.last_stage_change = now
     await db.flush()
     return sj
+
+
+async def advance_to(
+    db: AsyncSession, sj: SavedJob, stage: PipelineStage, user_id: uuid.UUID
+) -> bool:
+    """Move a job to ``stage`` only if that is further on than where it is
+    (the same rule email updates use): never backwards. True if it moved."""
+    if sj.pipeline_stage_id is not None:
+        current = await db.scalar(
+            select(PipelineStage.sort_order).where(
+                PipelineStage.id == sj.pipeline_stage_id
+            )
+        )
+        if current is not None and stage.sort_order <= current:
+            return False
+    await move_job_to_stage(db, sj.id, stage.id, user_id)
+    return True

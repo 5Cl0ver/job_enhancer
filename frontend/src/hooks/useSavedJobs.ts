@@ -8,7 +8,9 @@ import {
   useQueryClient,
   keepPreviousData,
 } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { dateTimeText } from "@/lib/inboxChecks";
 import { cleanJob } from "@/lib/text";
 import type { SavedJob, Collection } from "@/types/api";
 
@@ -270,6 +272,27 @@ export function useToggleApplied() {
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
       qc.invalidateQueries({ queryKey: ["tracker"] });
     },
+  });
+}
+
+// The stage each job was in before it was marked applied here, so "Undo
+// applied" puts it back there (spec 066). Kept while the app is open.
+const stageBefore = new Map<string, string | null>();
+
+export function rememberStageBeforeApplied(id: string, stageId: string | null) {
+  stageBefore.set(id, stageId);
+}
+
+/** Where "Undo applied" puts a job back: the stage it was in when it was
+ * marked applied here, else `fallback`. */
+export function stageBeforeApplied(id: string, fallback: string | null): string | null {
+  return stageBefore.has(id) ? (stageBefore.get(id) ?? null) : fallback;
+}
+
+/** "Moved to Applied · Today, 9:14 AM", with Undo (spec 066). */
+export function appliedToast(undo: () => void, at: string = new Date().toISOString()) {
+  toast.success(`Moved to Applied · ${dateTimeText(at)}`, {
+    action: { label: "Undo", onClick: undo },
   });
 }
 

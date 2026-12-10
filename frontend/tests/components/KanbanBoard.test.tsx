@@ -19,7 +19,7 @@ vi.mock("@/lib/api", () => ({
   getAccessToken: vi.fn().mockResolvedValue("token"),
   API_BASE: "http://localhost:8000",
 }));
-vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args) } }));
+vi.mock("sonner", () => ({ toast: { error: (...args: unknown[]) => toastError(...args), success: vi.fn() } }));
 
 import { KanbanBoard } from "@/components/tracker/KanbanBoard";
 
