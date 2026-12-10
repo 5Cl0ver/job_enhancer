@@ -51,18 +51,20 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
     expect(screen.getByRole("link", { name: "Download 0.45.0" })).toHaveAttribute("href", RELEASE.download_url);
   });
 
-  it("updates right from the banner: a Download button and the 3 short steps (spec 060)", async () => {
+  it("updates right from the banner: a Download button and the 3 short steps in pictures (spec 060, 061)", async () => {
     setup([{ version: "0.42.0", browser: "Chrome 142", last_seen_at: now() }]);
     const banner = await screen.findByTestId("jc-update-banner");
     const download = screen.getByRole("link", { name: "Download 0.45.0" });
     // A real button, not a text link lost in the line.
     expect(download.className).toContain("bg-primary");
-    const steps = Array.from(banner.querySelectorAll("ol > li")).map((li) => li.textContent);
-    expect(steps).toEqual([
-      "Download 0.45.0.",
-      "Unzip it over your Job Catcher folder (replace files).",
-      "Open chrome://extensions and press Reload on Job Catcher.",
+    // Each step numbered, with its drawing (spec 061).
+    const steps = Array.from(banner.querySelectorAll("ol > li"));
+    expect(steps.map((li) => li.querySelector("p")?.textContent)).toEqual([
+      "1Unzip it over your Job Catcher folder (replace the files).",
+      "2Open chrome://extensions in Chrome.",
+      "3Press Reload on Job Catcher. You stay signed in.",
     ]);
+    for (const li of steps) expect(li.querySelector("svg[role=img]")).not.toBeNull();
   });
 
   it("the newest version: no banner", async () => {

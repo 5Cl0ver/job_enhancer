@@ -526,7 +526,7 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
           {/* A tailored résumé goes with its job only: the button names it. */}
           {docType === "resume" && docId && (
             usedAs === docId ? (
-              <p className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-300">
+              <p className="flex items-center gap-1.5 text-xs text-done">
                 <CheckCircle2 className="size-3.5" aria-hidden /> Now {name}'s résumé
               </p>
             ) : (

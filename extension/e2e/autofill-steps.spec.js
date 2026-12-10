@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { ROOT, launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 const URL = "https://vellacor.wd5.myworkdayjobs.com/en-US/External/job/Harborview-OR/Field-Service-Technician_R-2041/apply/applyManually";
 const HISTORY = {
@@ -201,6 +202,7 @@ test("no AI (spec 020): an unknown question waits under Needs you, with no AI su
   await ext.autofill(page);
   await expect.poll(async () => (await form(page))["q-auth"], { timeout: 15000 }).toBe("Yes");
   const panel = await panelFor(page);
+  await openList(panel, /^Need you/);
   const row = panel.getByRole("listitem").filter({ hasText: "How did you hear about this opportunity?" });
   await expect(row).toBeVisible({ timeout: 15000 });
   await expect(row).not.toContainText("Suggested");

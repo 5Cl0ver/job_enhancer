@@ -21,24 +21,14 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { ConnectArt, LoadUnpackedArt, UnzipArt } from "@/components/jobcatcher/InstallArt";
+import { InstallSteps, PICK_HINT } from "@/components/jobcatcher/InstallSteps";
+import { Page } from "@/components/kit";
 import { FillHistoryCard } from "@/components/jobcatcher/FillHistory";
-import { CopyButton, ShareJobCatcherCard } from "@/components/jobcatcher/ShareCard";
+import { ShareJobCatcherCard } from "@/components/jobcatcher/ShareCard";
 import { InfoBubble } from "@/components/common/InfoBubble";
 
-// The zip is flat (manifest.json at its root), so the unzipped folder is the
-// one to load. Only the hint for the one error that can happen.
-const STEPS = [
-  { art: UnzipArt, text: "Unzip it." },
-  {
-    art: LoadUnpackedArt,
-    text: "In chrome://extensions, turn on Developer mode, press Load unpacked and pick the unzipped folder.",
-    copy: "chrome://extensions",
-  },
-  { art: ConnectArt, text: "Click Job Catcher, then Connect to Job Enhancer." },
-];
-const MANIFEST_HINT = "Manifest file is missing? Pick the folder that has manifest.json in it.";
-const UPDATE_STEP = "Unzip the new one over your Job Catcher folder (replace files), then press Reload.";
+// Updating from the zip, in one line (the steps in pictures are above it).
+const UPDATE_LINE = "Download the new one, unzip it over your Job Catcher folder (replace the files), then open chrome://extensions and press Reload.";
 
 /**
  * Get Job Catcher (spec 019): download, a picture-led install guide, the
@@ -65,16 +55,16 @@ export default function JobCatcherPage() {
   const behind = status.behind ? status.version : null;
 
   return (
-    <div className="container mx-auto flex max-w-2xl flex-col gap-3 md:gap-6 md:px-4 md:py-6">
-      <div className="space-y-1">
-        <h1 className="flex items-center gap-2 text-2xl font-bold tracking-tight">
-          <Puzzle className="h-6 w-6 text-primary" /> Job Catcher <InfoBubble topic="jobCatcher" />
-        </h1>
-        <p className="text-sm text-muted-foreground">
-          Job Catcher sits in Chrome on your computer. It saves jobs from any site and fills job
-          applications for you.
-        </p>
-      </div>
+    <Page
+      width="read"
+      className="gap-6 md:gap-8"
+      title={
+        <span className="inline-flex items-center gap-2">
+          Job Catcher <InfoBubble topic="jobCatcher" />
+        </span>
+      }
+      subtitle="It sits in Chrome on your computer, saves jobs from any site and fills applications for you to check. You always press Submit yourself."
+    >
 
       {behind && latest && here.data?.store && <AutoUpdates have={behind} latest={latest} />}
       {behind && latest && !here.data?.store && (
@@ -97,37 +87,32 @@ export default function JobCatcherPage() {
       )}
 
       <Card>
-        <CardContent className="flex flex-col gap-3 pt-6">
+        <CardContent className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2" data-testid="jc-status">
             {!connected ? (
               <Badge variant="secondary">Not installed yet</Badge>
             ) : behind ? (
-              <Badge className="bg-amber-500/15 text-amber-700 dark:text-amber-300">
+              <Badge className="bg-needs-soft text-needs">
                 Update available: you have {behind}
               </Badge>
             ) : (
-              <Badge className="bg-green-600/15 text-green-700 dark:text-green-300">
+              <Badge className="bg-done-soft text-done">
                 <Check className="mr-1 h-3 w-3" /> Connected{newestVersion ? ` (${newestVersion})` : ""}
               </Badge>
             )}
             {latest && <span className="text-sm text-muted-foreground">Latest version {latest}</span>}
           </div>
-          {phone ? <ShareJobCatcherCard /> : (
-            <div className="flex flex-wrap gap-2">
-              {/* The Chrome Web Store copy (spec 057), once the owner has added it: updates itself. */}
-              {STORE_URL && (
-                <Button asChild size="lg" className="gap-2">
-                  <a href={STORE_URL} target="_blank" rel="noreferrer">
-                    <Puzzle className="h-4 w-4" /> Add from the Chrome Web Store
-                  </a>
-                </Button>
-              )}
-              <Button asChild size="lg" variant={STORE_URL ? "outline" : "default"} className="gap-2">
-                <a href={release.data?.download_url || downloadUrlFor(latest)}>
-                  <Download className="h-4 w-4" /> Download Job Catcher (.zip)
+          {phone ? (
+            <ShareJobCatcherCard />
+          ) : (
+            STORE_URL && (
+              // The Chrome Web Store copy (spec 057), once the owner has added it: updates itself.
+              <Button asChild size="lg" className="gap-2 self-start">
+                <a href={STORE_URL} target="_blank" rel="noreferrer">
+                  <Puzzle className="h-4 w-4" /> Add from the Chrome Web Store
                 </a>
               </Button>
-            </div>
+            )
           )}
           {release.data?.sha256 && (
             <details className="text-xs text-muted-foreground">
@@ -147,27 +132,21 @@ export default function JobCatcherPage() {
         <Card>
           <CardHeader>
             <CardTitle>Install in 3 steps</CardTitle>
-            <CardDescription>{MANIFEST_HINT}</CardDescription>
+            <CardDescription>About a minute. Then click Job Catcher in Chrome's toolbar and press Connect.</CardDescription>
           </CardHeader>
-          <CardContent>
-            <ol className="grid gap-4 sm:grid-cols-3">
-              {STEPS.map((s, i) => (
-                <li key={i} className="flex flex-col gap-2 rounded-lg border p-3">
-                  <s.art />
-                  <p className="text-sm">
-                    <span className="mr-1 font-bold text-primary">{i + 1}.</span>
-                    {s.text}
-                  </p>
-                  {s.copy && <CopyButton text={s.copy} label="Copy address" />}
-                </li>
-              ))}
-            </ol>
+          <CardContent className="flex flex-col gap-4">
+            <InstallSteps
+              mode="install"
+              href={release.data?.download_url || downloadUrlFor(latest)}
+              downloadLabel={STORE_URL ? "Or download Job Catcher (.zip)" : "Download Job Catcher (.zip)"}
+            />
+            <p className="text-sm text-muted-foreground">{PICK_HINT}</p>
           </CardContent>
         </Card>
       )}
 
       <Card>
-        <CardContent className="space-y-3 pt-6 text-sm">
+        <CardContent className="space-y-3 text-sm">
           <details>
             <summary className="cursor-pointer font-medium">About the "developer mode" message</summary>
             <p className="mt-2 text-muted-foreground">
@@ -181,7 +160,7 @@ export default function JobCatcherPage() {
             <p className="text-muted-foreground">
               {here.data?.store
                 ? "Yours is from the Chrome Web Store, so updates come automatically."
-                : `From the zip: ${UPDATE_STEP}${STORE_URL ? " From the Chrome Web Store, updates come automatically." : ""}`}
+                : `From the zip: ${UPDATE_LINE}${STORE_URL ? " From the Chrome Web Store, updates come automatically." : ""}`}
             </p>
           </div>
           <div>
@@ -210,7 +189,7 @@ export default function JobCatcherPage() {
       {connected && <FillHistoryCard />}
 
       {live.length > 0 && <Connections rows={live} latest={latest} here={here.data ?? null} />}
-    </div>
+    </Page>
   );
 }
 
@@ -312,28 +291,18 @@ function UpdateSteps({
   phone: boolean;
 }) {
   return (
-    <Card id="update-ready" data-testid="jc-update-ready" className="border-amber-500/50 bg-amber-500/10">
+    <Card id="update-ready" data-testid="jc-update-ready" className="border-needs/40 bg-needs-soft">
       <CardHeader className="pb-3">
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Download className="h-5 w-5 text-amber-700 dark:text-amber-300" aria-hidden /> Update ready: {latest}
+          <Download className="h-5 w-5 text-needs" aria-hidden /> Update ready: {latest}
         </CardTitle>
         <CardDescription>
           {where ? `Job Catcher on ${where} has ${have}; this browser's is up to date.` : `You have ${have}.`} Takes
           about a minute{phone ? " on your computer" : ""}, and you stay signed in.
         </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
-        <ol className="flex list-decimal flex-col gap-1.5 pl-5">
-          <li>Download {latest}.</li>
-          <li>{UPDATE_STEP}</li>
-        </ol>
-        {!phone && (
-          <Button asChild className="min-h-11 gap-2 self-start">
-            <a href={href}>
-              <Download className="h-4 w-4" /> Download {latest}
-            </a>
-          </Button>
-        )}
+      <CardContent className="text-sm">
+        <InstallSteps mode="update" href={href} downloadLabel={`Download ${latest}`} showDownload={!phone} />
       </CardContent>
     </Card>
   );

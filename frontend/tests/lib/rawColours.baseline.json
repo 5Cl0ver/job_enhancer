@@ -41,7 +41,7 @@
   "src/components/jobs/SkillCards.tsx": 1,
   "src/components/jobs/UploadFileButton.tsx": 1,
   "src/components/layout/OfflineBanner.tsx": 3,
-  "src/components/layout/UpdateBanner.tsx": 4,
+  "src/components/layout/UpdateBanner.tsx": 0,
   "src/components/scout/LastRun.tsx": 6,
   "src/components/scout/RunFindings.tsx": 4,
   "src/components/scout/RunReview.tsx": 4,
@@ -57,5 +57,5 @@
   "src/lib/nextAction.ts": 3,
   "src/routes/ApplyRunPage.tsx": 3,
   "src/routes/ConnectPage.tsx": 1,
-  "src/routes/JobCatcherPage.tsx": 10
+  "src/routes/JobCatcherPage.tsx": 0
 }

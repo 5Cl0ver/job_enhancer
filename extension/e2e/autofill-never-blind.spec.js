@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { ROOT, launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 const PAYCOM = "https://www.paycomonline.net/v4/ats/web.php/portal/0000NVF/jobs/ViewJobDetails?job=61770";
 
@@ -64,6 +65,7 @@ test("the Paycom pop-up under aria-hidden: name, email and phone fill; consent i
     privacyAck: false, // never
   });
   // Both choices are listed for the user (they were seen, not missed).
+  await openList(panel, /^Need you/);
   await expect(panel.getByText(/Do you consent to receiving text/).first()).toBeVisible();
   await expect(panel.getByText(/read and understood the Privacy Policy/).first()).toBeVisible();
 

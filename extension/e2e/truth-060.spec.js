@@ -9,6 +9,7 @@ import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
 import { startLabServer } from "./support/lab-server.js";
 import { launchExtension } from "./support/launch.js";
+import { openList } from "./support/panel.js";
 
 let api;
 let lab;
@@ -61,7 +62,9 @@ async function panelFor(page) {
     const note = () => {
       const el = document.querySelector('[data-testid="fill-status"]');
       const text = (el?.textContent || "").trim();
-      const flagged = document.querySelectorAll('[data-testid="check-note"]').length;
+      // The count on the "Check these" line (spec 061: its rows can be folded away).
+      const line = document.querySelector('h3 button[aria-label^="Check these"]')?.getAttribute("aria-label") || "";
+      const flagged = Math.max(Number(line.match(/\((\d+)\)/)?.[1] || 0), document.querySelectorAll('[data-testid="check-note"]').length);
       if (text && window.__lines.at(-1)?.text !== text) window.__lines.push({ text, flagged });
     };
     new MutationObserver(note).observe(document, { childList: true, subtree: true, characterData: true });
@@ -73,8 +76,11 @@ async function panelFor(page) {
 const SHOTS = process.env.JEC_SHOTS || "";
 const P = PERSON.profile;
 
-/** The rows under a list's heading ("Check these", "Need you"), as text. */
-const section = (panel, title) => panel.locator("section, div").filter({ has: panel.getByRole("heading", { name: new RegExp(`^${title}`) }) }).last();
+/** The rows under a list's line ("Check these", "Need you"), opened (spec 061: the lines can start folded). */
+async function section(panel, title) {
+  await openList(panel, new RegExp(`^${title}`));
+  return panel.locator("section, div").filter({ has: panel.getByRole("heading", { name: new RegExp(`^${title}`) }) }).last();
+}
 
 test("Filled means filled: re-written, flagged, cut and emptied boxes are never listed as Filled", async () => {
   const page = await ext.context.newPage();
@@ -92,20 +98,20 @@ test("Filled means filled: re-written, flagged, cut and emptied boxes are never 
   await expect(page.locator("#zip")).not.toHaveValue("N/A");
 
   // (a) re-written 200 ms after typing, (b) flagged by the site: Check these, with why.
-  const check = section(panel, "Check these");
+  const check = await section(panel, "Check these");
   await expect(check).toContainText("Address line 1");
   await expect(check).toContainText("The site changed this after it was filled");
   await expect(check).toContainText("Email");
   await expect(check).toContainText("The site says this isn't valid: Use your Marrow Bay address.");
   // (d) emptied after it was left, and the swapped postal code: Need you, with why.
-  const need = section(panel, "Need you");
+  const need = await section(panel, "Need you");
   await expect(need).toContainText("Phone");
   await expect(need).toContainText("The page emptied it after it was filled");
   await expect(need).toContainText("Postal code");
   await expect(need).toContainText("The page didn't take it");
   // (c) cut to the site's maximum length, and the plain box: the only two filled.
-  await expect(panel.getByText(/^Filled \(2\)$/)).toBeVisible();
-  await panel.getByText(/^Filled \(2\)$/).click();
+  await expect(panel.getByRole("heading", { name: "Filled and checked (2)" })).toBeVisible();
+  await openList(panel, /^Filled and checked/);
   const filled = panel.locator("ul").filter({ hasText: "First name" }).first();
   await expect(filled).toContainText("Last name");
   await expect(filled).not.toContainText("Address line 1");
@@ -131,10 +137,10 @@ test("a box the site re-writes later than the settle wait still ends up under Ch
   await panel.getByRole("button", { name: /Autofill this page/ }).click();
   await expect(panel.getByTestId("fill-status")).toContainText("Done", { timeout: 15_000 });
   await expect(page.locator("#street")).toHaveValue(P.address_line1.toUpperCase(), { timeout: 5000 });
-  const check = section(panel, "Check these");
+  const check = await section(panel, "Check these");
   await expect(check).toContainText("Address line 1", { timeout: 8000 });
   await expect(check).toContainText("The site changed this after it was filled");
-  await expect(section(panel, "Need you")).toContainText("Phone", { timeout: 8000 });
+  await expect(await section(panel, "Need you")).toContainText("Phone", { timeout: 8000 });
   await Promise.all([page.close(), panel.close()]);
 });
 
@@ -152,7 +158,7 @@ test("a Fix from the panel is read again too: one the site re-writes is Check th
   const r = await ext.worker.evaluate(([t, id]) => chrome.tabs.sendMessage(t, { type: "fillAction", action: "fix", id, value: "40 Quay Road", remember: false }, { frameId: 0 }), [tabId, street.id]);
   expect(r.ok).toBe(true);
   await expect(page.locator("#street")).toHaveValue("40 QUAY ROAD");
-  const check = section(panel, "Check these");
+  const check = await section(panel, "Check these");
   await expect(check).toContainText("40 QUAY ROAD");
   await expect(check).toContainText("The site changed this after it was filled");
   await Promise.all([page.close(), panel.close()]);

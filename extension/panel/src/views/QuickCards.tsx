@@ -10,8 +10,8 @@
 // MARKS a choice. Nothing is written to the page without a tap, nothing is
 // ever submitted, and it all works with no AI. Shown in the panel only.
 import * as React from "react";
-import { ChevronLeft, ChevronRight, LocateFixed, Sparkles } from "lucide-react";
-import { Button, Card, ChoicePicker, ClampText, Input, Switch } from "@/ui";
+import { ChevronLeft, LocateFixed, Sparkles } from "lucide-react";
+import { Button, ChoicePicker, ClampText, Input, Switch } from "@/ui";
 import { TAP_MAX } from "@/lib/choices";
 import { appUrl, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
@@ -177,191 +177,241 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
 
   if (!card && !problem && !did) return null;
   const label = card ? card.need.label : "";
+  // What the card is: a question new to Job Catcher, one asked before (a kept
+  // answer no choice here says), or a profile answer still missing.
+  const kind = !card ? "" : card.mode === "profile" ? "For your profile" : card.hint?.how === "kept" ? "Asked before" : "New question";
+  const boosted = card?.hint?.how === "ai";
+  // Spec 061: the deck is the hero. In the dark theme the card is paper (the
+  // `light` scope gives its insides the light tokens); a stack shows under it
+  // while more cards wait.
   return (
-    <Card className="p-0 ring-primary/40" data-testid="quick-cards">
-      <div ref={deckRef} className="flex flex-col gap-2 p-4">
-      <div className="flex items-center justify-between gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-wide text-primary">Quick answers</span>
+    <section
+      aria-label="Quick answers"
+      data-testid="quick-cards"
+      className={cn("rounded-[20px] bg-card ring-1 ring-foreground/10 dark:bg-paper dark:ring-0", cards.length > 1 && "mb-4 shadow-[0_10px_0_-4px_var(--input),0_20px_0_-8px_var(--border)]")}
+    >
+      <div ref={deckRef} className="light flex flex-col gap-3.5 p-5 text-sm text-foreground">
         {card && (
-          <div className="flex items-center gap-1">
-            <span className="text-xs tabular-nums text-muted-foreground" data-testid="quick-count" aria-live="polite">
-              {index + 1} of {cards.length}
+          <div className="-my-2 flex items-center justify-between gap-2 text-[13px] text-quiet">
+            <span className="min-w-0 truncate">
+              {kind} ·{" "}
+              <span className="tabular-nums" data-testid="quick-count" aria-live="polite">
+                {index + 1} of {cards.length}
+              </span>
             </span>
-            <Button variant="ghost" size="icon-sm" aria-label="Previous question" title="Previous" disabled={cards.length < 2} onClick={() => move({ type: "prev", keys })}>
-              <ChevronLeft />
-            </Button>
-            <Button variant="ghost" size="icon-sm" aria-label="Next question" title="Next (→)" disabled={cards.length < 2} onClick={() => move({ type: "next", keys })}>
-              <ChevronRight />
-            </Button>
-          </div>
-        )}
-      </div>
-
-      {problem && (
-        <div className="flex flex-col gap-1 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs" data-testid="quick-problem" role="status">
-          <p className="break-words font-medium">{problem.label}</p>
-          <p className="break-words">{problem.text} Check it on the page: it's listed under “Check these”.</p>
-          <div className="flex gap-2">
-            <Button variant="outline" size="sm" onClick={() => show(problem.frameId, problem.id)}>
-              <LocateFixed />
-              Show on the page
-            </Button>
-            <Button variant="ghost" size="sm" onClick={() => setProblem(null)}>
-              OK
-            </Button>
-          </div>
-        </div>
-      )}
-
-      {card && (
-        <div className="flex flex-col gap-2" data-testid="quick-card" data-card={card.key}>
-          <div className="flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-              <ClampText text={label} long={110} className="font-medium" />
-              {card.mode === "profile" && <p className="text-xs text-muted-foreground">Not in your profile yet: answered here, it's saved to your profile ({PROFILE_LABELS[card.need.key || ""]}).</p>}
-              {card.mode !== "profile" && card.need.required && <p className="text-xs text-muted-foreground">The page requires this one.</p>}
-            </div>
-            <Button variant="ghost" size="icon-sm" aria-label={`Show ${label} on the page`} title="Show on the page" onClick={() => show(card.need.frameId, card.need.id)}>
-              <LocateFixed />
-            </Button>
-          </div>
-
-          {card.choices.length > 0 && card.choices.length <= TAP_MAX && (
-            <div role="group" aria-label={`Choices for ${label}`} className={cn("grid gap-1.5", card.choices.every((c) => c.length <= 18) ? "grid-cols-2" : "grid-cols-1")}>
-              {card.choices.map((c, i) => {
-                const marked = c === card.pick;
-                return (
-                  <Button
-                    key={c}
-                    variant="outline"
-                    busy={busy === c}
-                    disabled={busy !== null}
-                    data-suggested={marked ? "true" : undefined}
-                    onClick={() => press(card, c)}
-                    className={cn("h-auto min-h-11 justify-start gap-2 whitespace-normal break-words py-2 text-left", marked && "border-primary bg-primary/10 ring-1 ring-primary")}
-                  >
-                    <kbd aria-hidden className="shrink-0 rounded border px-1 text-[10px] text-muted-foreground">
-                      {i + 1}
-                    </kbd>
-                    <span className="min-w-0 flex-1">{c}</span>
-                    {marked && <Sparkles aria-label="Suggested" className="size-3.5 shrink-0 text-primary" />}
-                  </Button>
-                );
-              })}
-            </div>
-          )}
-          {card.choices.length > TAP_MAX && (
-            <>
-              {card.pick && (
-                <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-suggested="true" onClick={() => press(card, card.pick!)} className="h-auto min-h-11 justify-start gap-2 whitespace-normal break-words border-primary bg-primary/10 py-2 text-left ring-1 ring-primary">
-                  <Sparkles aria-hidden className="size-3.5 shrink-0 text-primary" />
-                  <span className="min-w-0 flex-1">{card.pick}</span>
+            <div className="-mr-3 flex shrink-0 items-center">
+              {cards.length > 1 && (
+                <Button variant="ghost" size="icon-sm" aria-label="Previous question" title="Previous" disabled={busy !== null} onClick={() => move({ type: "prev", keys })} className="text-quiet">
+                  <ChevronLeft />
                 </Button>
               )}
-              <ChoicePicker key={card.key} options={card.choices} label={label} onPick={(v) => press(card, v)} />
-            </>
-          )}
-          {card.choices.length === 0 && (
-            <form
-              className="flex gap-1.5"
-              onSubmit={(e) => {
-                e.preventDefault();
-                if (text.trim()) press(card, text.trim(), true);
-              }}
-            >
-              <Input aria-label={`Answer for ${label}`} placeholder="Type your answer, then Enter" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} className="flex-1" />
-              <Button type="submit" size="sm" className="min-h-11" busy={busy !== null && busy === text.trim()} disabled={!text.trim() || busy !== null}>
-                Fill
+              <Button variant="ghost" size="sm" disabled={cards.length < 2 || busy !== null} onClick={() => move({ type: "next", keys })} data-testid="quick-skip" title="Skip (→)" className="text-[13px] text-quiet">
+                Skip
               </Button>
-            </form>
-          )}
+            </div>
+          </div>
+        )}
 
-          {card.hint && (
-            <p className="break-words text-xs text-muted-foreground" data-testid="quick-hint">
-              {hintLine(card.hint, !!card.pick)}
-              {card.hint.how === "kept" && card.choices.length > 0 && !card.pick && ": none of these choices says exactly that. Tap the one that means it."}
-            </p>
-          )}
-          {card.choices.length === 0 && card.pick && (
-            <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-testid="quick-use" data-suggested="true" onClick={() => press(card, card.pick!, true)} className="h-auto min-h-11 justify-start whitespace-normal break-words border-primary bg-primary/10 py-2 text-left ring-1 ring-primary">
-              Use “{card.pick}”
-            </Button>
-          )}
-          {error && (
-            <p className="break-words text-xs text-destructive" data-testid="quick-error" role="alert">
-              {error}
-            </p>
-          )}
+        {problem && (
+          <div className="flex flex-col gap-1 rounded-xl bg-needs-soft p-3 text-xs text-foreground" data-testid="quick-problem" role="status">
+            <p className="break-words font-medium">{problem.label}</p>
+            <p className="break-words">{problem.text} Check it on the page: it's listed under “Check these”.</p>
+            <div className="flex gap-2">
+              <Button variant="outline" size="sm" onClick={() => show(problem.frameId, problem.id)}>
+                <LocateFixed />
+                Show on the page
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setProblem(null)}>
+                OK
+              </Button>
+            </div>
+          </div>
+        )}
 
-          <div className="flex items-center justify-between gap-3 text-xs">
+        {card && (
+          <div className="flex flex-col gap-3.5" data-testid="quick-card" data-card={card.key}>
+            <div className="flex items-start gap-2">
+              <div className="min-w-0 flex-1">
+                <ClampText text={label} long={110} className="text-xl font-semibold leading-snug" />
+                {card.mode === "profile" && <p className="mt-1 text-xs text-muted-foreground">Not in your profile yet: answered here, it's saved to your profile ({PROFILE_LABELS[card.need.key || ""]}).</p>}
+                {card.mode !== "profile" && card.need.required && <p className="mt-1 text-xs text-muted-foreground">The page requires this one.</p>}
+              </div>
+              <Button variant="ghost" size="icon-sm" className="-mr-2 -mt-2 text-quiet" aria-label={`Show ${label} on the page`} title="Show on the page" onClick={() => show(card.need.frameId, card.need.id)}>
+                <LocateFixed />
+              </Button>
+            </div>
+
+            {/* Smart boost's suggestion, in its own colour: what it marks and why. */}
+            {card.hint && boosted && (
+              <div className="flex items-start gap-2.5 rounded-xl bg-boost-soft p-3 text-sm leading-snug text-boost" data-testid="quick-boost">
+                <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <p className="min-w-0 break-words">
+                  {card.pick && <b className="font-semibold">Smart boost suggests {card.pick.length > 60 ? `${card.pick.slice(0, 59)}…` : card.pick}. </b>}
+                  <span data-testid="quick-hint">{hintLine(card.hint, !!card.pick)}</span>
+                </p>
+              </div>
+            )}
+
+            {card.choices.length > 0 && card.choices.length <= TAP_MAX && (
+              <div role="group" aria-label={`Choices for ${label}`} className={cn("grid gap-2", card.choices.every((c) => c.length <= 18) && card.choices.length > 2 ? "grid-cols-2" : "grid-cols-1")}>
+                {card.choices.map((c, i) => {
+                  const marked = c === card.pick;
+                  return (
+                    <Button
+                      key={c}
+                      variant="outline"
+                      busy={busy === c}
+                      disabled={busy !== null}
+                      title={i < 9 ? `Press ${i + 1}` : undefined}
+                      data-suggested={marked ? "true" : undefined}
+                      onClick={() => press(card, c)}
+                      className={cn(
+                        "h-auto min-h-12 justify-between gap-2 whitespace-normal break-words rounded-xl bg-card px-4 py-2.5 text-left text-base font-medium shadow-none",
+                        marked && "border-primary bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground",
+                      )}
+                    >
+                      <span className="min-w-0 flex-1">{c}</span>
+                      {marked && <span className="shrink-0 text-[13px] font-normal text-new">suggested</span>}
+                    </Button>
+                  );
+                })}
+              </div>
+            )}
+            {card.choices.length > TAP_MAX && (
+              <>
+                {card.pick && (
+                  <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-suggested="true" onClick={() => press(card, card.pick!)} className="h-auto min-h-12 justify-between gap-2 whitespace-normal break-words rounded-xl border-primary bg-primary px-4 py-2.5 text-left text-base text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
+                    <span className="min-w-0 flex-1">{card.pick}</span>
+                    <span className="shrink-0 text-[13px] font-normal text-new">suggested</span>
+                  </Button>
+                )}
+                <ChoicePicker key={card.key} options={card.choices} label={label} onPick={(v) => press(card, v)} />
+              </>
+            )}
+            {card.choices.length === 0 && (
+              <form
+                className="flex gap-2"
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (text.trim()) press(card, text.trim(), true);
+                }}
+              >
+                <Input aria-label={`Answer for ${label}`} placeholder="Type your answer, then Enter" value={text} maxLength={2000} onChange={(e) => setText(e.target.value)} className="h-12 flex-1 rounded-xl bg-card text-base" />
+                <Button type="submit" className="h-12 rounded-xl" busy={busy !== null && busy === text.trim()} disabled={!text.trim() || busy !== null}>
+                  Fill
+                </Button>
+              </form>
+            )}
+
+            {/* Your own earlier answer: said plainly, never in Smart boost's colour. */}
+            {card.hint && !boosted && (
+              <p className="break-words text-[13px] text-muted-foreground" data-testid="quick-hint">
+                {hintLine(card.hint, !!card.pick)}
+                {card.hint.how === "kept" && card.choices.length > 0 && !card.pick && ": none of these choices says exactly that. Tap the one that means it."}
+              </p>
+            )}
+            {card.choices.length === 0 && card.pick && (
+              <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-testid="quick-use" data-suggested="true" onClick={() => press(card, card.pick!, true)} className="h-auto min-h-12 justify-start whitespace-normal break-words rounded-xl border-primary bg-primary px-4 py-2.5 text-left text-base text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
+                Use “{card.pick}”
+              </Button>
+            )}
+            {error && (
+              <p className="break-words text-xs text-destructive" data-testid="quick-error" role="alert">
+                {error}
+              </p>
+            )}
+
             {card.mode === "profile" ? (
-              <span className="text-muted-foreground">Saved to your profile</span>
+              <p className="text-[13px] text-quiet">Your answer is saved to your profile.</p>
             ) : (
-              <label className="flex cursor-pointer items-center gap-2">
+              <label className="-my-1 flex cursor-pointer items-center gap-2.5 text-[13px] text-quiet">
                 <Switch checked={keep} label="Save for next time" onCheckedChange={setKeep} />
-                <span>Save for next time</span>
+                <span>{keep ? "Your answer is kept and used on every site from now on." : "Just this once: your answer isn't kept."}</span>
               </label>
             )}
-            <Button variant="ghost" size="sm" disabled={cards.length < 2 || busy !== null} onClick={() => move({ type: "next", keys })} data-testid="quick-skip">
-              Skip
-              <ChevronRight />
-            </Button>
           </div>
-        </div>
-      )}
+        )}
 
-      {sure.length >= 2 && all === "closed" && (
-        <Button variant="outline" size="sm" className="min-h-11" onClick={() => setAll("review")} data-testid="quick-use-all">
-          <Sparkles />
-          Use all {sure.length} suggestions
-        </Button>
-      )}
-      {all !== "closed" && (
-        <div className="flex flex-col gap-1.5 rounded-md border p-2 text-xs" data-testid="quick-all-review">
-          <p className="font-medium">These {sure.length} go in, each your own answer to the same question, worded another way:</p>
-          <ul className="flex flex-col gap-1">
-            {sure.map((c) => (
-              <li key={c.key} className="break-words">
-                <span className="text-muted-foreground">{c.need.label} → </span>
-                <b className="font-semibold">{c.pick}</b>
-                {c.hint?.question && <span className="text-muted-foreground"> (from “{c.hint.question}”)</span>}
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-2">
-            <Button size="sm" className="min-h-11" busy={all === "running"} disabled={all === "running"} onClick={useAll} data-testid="quick-all-go">
-              Fill these {sure.length}
-            </Button>
-            <Button variant="ghost" size="sm" className="min-h-11" disabled={all === "running"} onClick={() => setAll("closed")}>
-              Not now
-            </Button>
+        {sure.length >= 2 && all === "closed" && (
+          <Button variant="outline" size="sm" className="min-h-11 rounded-xl bg-card" onClick={() => setAll("review")} data-testid="quick-use-all">
+            <Sparkles />
+            Use all {sure.length} suggestions
+          </Button>
+        )}
+        {all !== "closed" && (
+          <div className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-xs" data-testid="quick-all-review">
+            <p className="font-medium">These {sure.length} go in, each your own answer to the same question, worded another way:</p>
+            <ul className="flex flex-col gap-1">
+              {sure.map((c) => (
+                <li key={c.key} className="break-words">
+                  <span className="text-muted-foreground">{c.need.label} → </span>
+                  <b className="font-semibold">{c.pick}</b>
+                  {c.hint?.question && <span className="text-muted-foreground"> (from “{c.hint.question}”)</span>}
+                </li>
+              ))}
+            </ul>
+            <div className="flex gap-2">
+              <Button size="sm" className="min-h-11" busy={all === "running"} disabled={all === "running"} onClick={useAll} data-testid="quick-all-go">
+                Fill these {sure.length}
+              </Button>
+              <Button variant="ghost" size="sm" className="min-h-11" disabled={all === "running"} onClick={() => setAll("closed")}>
+                Not now
+              </Button>
+            </div>
           </div>
-        </div>
-      )}
-      {did && (
-        <div className="flex flex-col gap-1 text-xs" data-testid="quick-all-done" role="status">
-          {did.filled.length > 0 && (
-            <p className="break-words text-emerald-700 dark:text-emerald-300">
-              Filled {did.filled.length}: {did.filled.join("; ")}. Nothing was submitted.
-            </p>
-          )}
-          {did.missed.length > 0 && <p className="break-words text-destructive">Check {did.missed.length === 1 ? "this one" : "these"} on the page: {did.missed.join("; ")}.</p>}
-          <button type="button" className="cursor-pointer self-start text-primary underline underline-offset-2" onClick={() => setDid(null)}>
-            OK
-          </button>
-        </div>
-      )}
+        )}
+        {did && (
+          <div className="flex flex-col gap-1 text-xs" data-testid="quick-all-done" role="status">
+            {did.filled.length > 0 && (
+              <p className="break-words text-done">
+                Filled {did.filled.length}: {did.filled.join("; ")}. Nothing was submitted.
+              </p>
+            )}
+            {did.missed.length > 0 && <p className="break-words text-destructive">Check {did.missed.length === 1 ? "this one" : "these"} on the page: {did.missed.join("; ")}.</p>}
+            <button type="button" className="cursor-pointer self-start underline underline-offset-2" onClick={() => setDid(null)}>
+              OK
+            </button>
+          </div>
+        )}
 
-      {/* Quiet, once, and only when there are new questions a suggestion could help with. */}
-      {boost === false && asking.length > 0 && (
-        <p className="text-[11px] text-muted-foreground" data-testid="quick-boost-off">
-          Want suggestions for new questions?{" "}
-          <button type="button" className="cursor-pointer text-primary underline underline-offset-2" onClick={() => appUrl() && chrome.tabs.create({ url: `${appUrl().replace(/\/+$/, "")}/me/ai` })}>
-            Turn on Smart boost
-          </button>
-        </p>
-      )}
+        {/* Quiet, once, and only when there are new questions a suggestion could help with. */}
+        {boost === false && asking.length > 0 && (
+          <p className="text-xs text-quiet" data-testid="quick-boost-off">
+            Want suggestions for new questions?{" "}
+            <button type="button" className="cursor-pointer font-medium text-foreground underline underline-offset-2" onClick={() => appUrl() && chrome.tabs.create({ url: `${appUrl().replace(/\/+$/, "")}/me/ai` })}>
+              Turn on Smart boost
+            </button>
+          </p>
+        )}
+        {boost === true && <BoostSaw questions={asking.slice(0, 20).map((q) => q.question)} />}
       </div>
-    </Card>
+    </section>
+  );
+}
+
+/**
+ * "What Smart boost saw" (spec 061): the wording of the questions the panel
+ * asked the app about, and nothing else: never an answer, never a profile
+ * detail.
+ */
+function BoostSaw({ questions }: { questions: string[] }) {
+  const [open, setOpen] = React.useState(false);
+  if (!questions.length) return null;
+  const n = questions.length;
+  return (
+    <div className="flex flex-col gap-1.5 text-[13px]" data-testid="boost-saw">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)} className="min-h-11 cursor-pointer text-left text-muted-foreground underline decoration-border underline-offset-4 hover:text-foreground">
+        What Smart boost saw: the wording of {n === 1 ? "1 question" : `${n} questions`}, never your answers
+      </button>
+      {open && (
+        <ul className="flex flex-col gap-1 rounded-xl border bg-card p-3 text-xs">
+          {questions.map((q, i) => (
+            <li key={i} className="break-words">
+              “{q}”
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }

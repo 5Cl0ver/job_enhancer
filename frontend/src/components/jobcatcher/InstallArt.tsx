@@ -84,14 +84,14 @@ export function LoadUnpackedArt() {
   return (
     <Svg label="The Load unpacked button, then pick the Job Catcher folder">
       <Window address="chrome://extensions" />
-      <rect x="14" y="30" width="46" height="13" rx="3" className="fill-primary/15 stroke-primary" strokeWidth="1.5" />
+      <rect x="14" y="30" width="56" height="13" rx="3" className="fill-primary/15 stroke-primary" strokeWidth="1.5" />
       <text x="18" y="39" fontSize="7" className="fill-current">Load unpacked</text>
       <path
         d="M92 54h12l4 4h28a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H92a3 3 0 0 1-3-3V57a3 3 0 0 1 3-3z"
         className="fill-primary/15 stroke-primary"
         strokeWidth="1.5"
       />
-      <path d="M60 46c14 4 22 8 28 14" className={frame} strokeWidth="1.5" strokeDasharray="3 3" />
+      <path d="M66 46c10 4 18 8 22 14" className={frame} strokeWidth="1.5" strokeDasharray="3 3" />
     </Svg>
   );
 }
@@ -124,6 +124,22 @@ export function ConnectArt() {
       <rect x="106" y="30" width="42" height="6" rx="2" className="fill-current opacity-50" />
       <rect x="106" y="46" width="42" height="14" rx="3" className="fill-primary" />
       <text x="110" y="55" fontSize="5.5" className="fill-primary-foreground">Connect</text>
+    </Svg>
+  );
+}
+
+export function ReloadArt() {
+  return (
+    <Svg label="Job Catcher's card in chrome://extensions with its round Reload arrow">
+      <Window address="chrome://extensions" />
+      <rect x="16" y="32" width="128" height="44" rx="5" className={frame} strokeWidth="1.5" />
+      <rect x="24" y="40" width="12" height="12" rx="3" className="fill-current" />
+      <circle cx="30" cy="46" r="2" className="fill-new" />
+      <text x="42" y="49" fontSize="7" className="fill-current">Job Catcher</text>
+      <rect x="42" y="56" width="50" height="4" rx="2" className="fill-current opacity-30" />
+      <circle cx="128" cy="64" r="8" className="fill-new" />
+      <path d="M132 61.5a5 5 0 1 0 0.8 4.5" className="fill-none stroke-ink" strokeWidth="1.6" strokeLinecap="round" />
+      <path d="M133.5 58.5v3.6h-3.6" className="fill-none stroke-ink" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
     </Svg>
   );
 }

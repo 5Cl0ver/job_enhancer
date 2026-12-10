@@ -45,9 +45,9 @@ export function useAppRun(): { run: AppRunState | null; reload: () => void } {
 
 const TONE: Record<AppRunState["tone"], string> = {
   work: "border-primary/30 bg-primary/5",
-  you: "border-amber-500/40 bg-amber-500/10",
-  app: "border-sky-500/30 bg-sky-500/5",
-  done: "border-emerald-500/30 bg-emerald-500/10",
+  you: "border-needs/30 bg-needs-soft",
+  app: "border-info/25 bg-info-soft",
+  done: "border-done/25 bg-done-soft",
 };
 
 export function AppRunCard() {

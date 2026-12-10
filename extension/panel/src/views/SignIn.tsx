@@ -91,8 +91,8 @@ export function SignIn() {
   return (
     <div className="flex min-h-dvh flex-col justify-center gap-4 px-4 py-8">
       <div className="flex flex-col items-center gap-2 text-center">
-        <Logo className="size-10 [&_svg]:size-5" />
-        <h1 className="text-lg font-semibold tracking-tight">Sign in to Job Catcher</h1>
+        <Logo className="size-10 rounded-[11px] [&>span]:size-3.5 [&>span]:rounded-[5px]" />
+        <h1 className="font-display text-[32px] leading-tight font-normal">Sign in to Job Catcher</h1>
         <Muted>Use your Job Enhancer account. Save jobs and fill applications from any site.</Muted>
       </div>
 

@@ -106,7 +106,7 @@ test("a Workday application for a job saved from a board: the panel knows it, Su
   api.state.jobs = [saved({ id: "li1", title: "Applications Developer II", company: "Northwind Traders Inc", location: "Portland, OR", url: "https://www.linkedin.com/jobs/view/4000000001/" })];
   api.state.jobsVersion++;
   const { page, panel, errors } = await open(WD_APPLY);
-  await expect(panel.getByText("Applying on Workday")).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText("Northwind Traders Inc ·", { exact: true })).toBeVisible({ timeout: 10000 });
   await expect(panel.getByRole("heading", { name: "Applications Developer II" })).toBeVisible();
   await expect(panel.getByText("This application · not in My Jobs")).toHaveCount(0);
 

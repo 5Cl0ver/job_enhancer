@@ -58,7 +58,7 @@ export function Card({ className, ...props }: React.ComponentProps<"div">) {
   return (
     <div
       className={cn(
-        "rounded-xl bg-card p-4 text-sm text-card-foreground ring-1 ring-foreground/10",
+        "rounded-card bg-card p-4 text-sm text-card-foreground ring-1 ring-foreground/10",
         className,
       )}
       {...props}
@@ -219,8 +219,8 @@ const badgeVariants = cva(
       variant: {
         default: "bg-primary text-primary-foreground",
         secondary: "bg-secondary text-secondary-foreground",
-        success: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-        warning: "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+        success: "bg-done-soft text-done",
+        warning: "bg-needs-soft text-needs",
         outline: "border-border text-foreground",
       },
     },
@@ -244,8 +244,8 @@ const ALERT_ICONS = {
 };
 const ALERT_TONES = {
   info: "bg-muted text-foreground [&>svg]:text-muted-foreground",
-  success: "bg-emerald-500/10 text-foreground [&>svg]:text-emerald-600 dark:[&>svg]:text-emerald-400",
-  warning: "bg-amber-500/10 text-foreground [&>svg]:text-amber-600 dark:[&>svg]:text-amber-400",
+  success: "bg-done-soft text-foreground [&>svg]:text-done",
+  warning: "bg-needs-soft text-foreground [&>svg]:text-needs",
   error: "bg-destructive/10 text-foreground [&>svg]:text-destructive",
 };
 
