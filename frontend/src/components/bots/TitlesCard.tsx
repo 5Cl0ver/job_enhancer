@@ -69,7 +69,7 @@ export function TitlesCard({
         </h2>
         {setup?.resume && (setup.titles ?? []).length > 0 && (
           <p className="text-xs text-muted-foreground">
-            From {setup.resume.master ? "your master résumé" : "your résumé"} (
+            From {setup.resume.master ? "your Main résumé" : "your résumé"} (
             {setup.resume.filename}). Tap the ones you want.
           </p>
         )}

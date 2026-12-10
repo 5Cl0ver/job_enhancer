@@ -166,7 +166,7 @@ export function AppFiles({ run }: { run: ApplyRun }) {
           </Button>
           {fallback && (
             <Button variant="link" className="h-auto p-0 text-sm" onClick={() => setDeclined(true)}>
-              {fallback.from === "master" ? "Use my master résumé instead" : `Use ${fallback.filename} instead`}
+              {fallback.from === "master" ? "Use my Main résumé instead" : `Use ${fallback.filename} instead`}
             </Button>
           )}
         </div>

@@ -166,7 +166,9 @@ function FindRow({
   );
 }
 
-export function TodayCard() {
+/** `whenEmpty` shows in its place when there's nothing for today (the Today
+ * page); without it, nothing shows. */
+export function TodayCard({ whenEmpty = null }: { whenEmpty?: React.ReactNode } = {}) {
   const { data: today } = useToday();
   const { data: needs } = useNeedsYou();
   const { data: onboarding } = useOnboarding();
@@ -201,7 +203,7 @@ export function TodayCard() {
   ).length;
   const starting = gettingStartedOpen(onboarding);
   if (!starting && !hasFinds && needsCount === 0 && pending === 0 && followUps.length === 0)
-    return null;
+    return <>{whenEmpty}</>;
 
   const keep = (id: string) => {
     setHeld((h) => h ?? today?.top ?? []);
@@ -253,7 +255,7 @@ export function TodayCard() {
     (new URLSearchParams(location.search).get("status") ?? "new") === "new";
 
   return (
-    <section aria-label="Today" className="space-y-4 rounded-2xl border bg-card p-4 shadow-sm">
+    <section aria-label="Today" className="space-y-4 rounded-card border bg-card p-5 md:p-6">
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
         <h2 className="text-base font-semibold">Today</h2>
         {line && <span className="text-sm text-muted-foreground">{line}</span>}

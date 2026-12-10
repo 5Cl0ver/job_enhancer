@@ -86,7 +86,7 @@ describe("JobEmails", () => {
       screen.getByText("Vellacor invited you to interview for IT Systems Administrator."),
     ).toBeInTheDocument();
     expect(screen.getByText(/Moved this job to Phone Screen automatically/)).toBeInTheDocument();
-    expect(screen.getByText(/Waiting for you on Email updates/)).toBeInTheDocument();
+    expect(screen.getByText(/Waiting for you in Inbox/)).toBeInTheDocument();
   });
 
   it("links each email straight to the message in the user's own mail", async () => {

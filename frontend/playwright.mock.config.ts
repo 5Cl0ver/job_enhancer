@@ -5,7 +5,8 @@ import { defineConfig, devices } from "@playwright/test";
  * with made-up Supabase and API addresses, and each test answers the API
  * itself (tests/e2e/mocked/). Run: npx playwright test -c playwright.mock.config.ts
  */
-const PORT = 5199;
+// MOCK_PORT: run beside another checkout's server without reusing it.
+const PORT = Number(process.env.MOCK_PORT) || 5199;
 
 export default defineConfig({
   testDir: "./tests/e2e/mocked",

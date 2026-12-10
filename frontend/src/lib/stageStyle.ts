@@ -10,30 +10,20 @@ export interface StageTone {
   dot: string;
 }
 
+// Each stage reads a meaning token from globals.css (spec 061): applied is
+// info blue, a take-home is amber (it needs you), an offer is green (done),
+// a rejection red (a problem). Stages with no meaning of their own (a phone
+// screen, an interview, a referral) have their own stage tokens, so every
+// kind of stage still looks different from the others.
 const TONES = {
-  slate: {
-    chip: "bg-slate-500/15 text-slate-700 dark:text-slate-300",
-    dot: "bg-slate-400",
-  },
-  purple: {
-    chip: "bg-purple-500/15 text-purple-700 dark:text-purple-300",
-    dot: "bg-purple-500",
-  },
-  blue: { chip: "bg-blue-500/15 text-blue-700 dark:text-blue-300", dot: "bg-blue-500" },
-  cyan: { chip: "bg-cyan-500/15 text-cyan-700 dark:text-cyan-300", dot: "bg-cyan-500" },
-  amber: {
-    chip: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-    dot: "bg-amber-500",
-  },
-  orange: {
-    chip: "bg-orange-500/15 text-orange-700 dark:text-orange-300",
-    dot: "bg-orange-500",
-  },
-  green: {
-    chip: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-    dot: "bg-emerald-500",
-  },
-  red: { chip: "bg-red-500/15 text-red-700 dark:text-red-300", dot: "bg-red-500" },
+  slate: { chip: "bg-secondary text-muted-foreground", dot: "bg-quiet" },
+  purple: { chip: "bg-stage-referral-soft text-stage-referral", dot: "bg-stage-referral" },
+  blue: { chip: "bg-info-soft text-info", dot: "bg-info" },
+  cyan: { chip: "bg-stage-screen-soft text-stage-screen", dot: "bg-stage-screen" },
+  amber: { chip: "bg-needs-soft text-needs", dot: "bg-needs" },
+  orange: { chip: "bg-stage-interview-soft text-stage-interview", dot: "bg-stage-interview" },
+  green: { chip: "bg-done-soft text-done", dot: "bg-done" },
+  red: { chip: "bg-problem-soft text-problem", dot: "bg-problem" },
 } satisfies Record<string, StageTone>;
 
 // First match wins, so the more specific names come first.

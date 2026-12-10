@@ -74,8 +74,8 @@ describe("Find's links", () => {
 });
 
 describe("navigation (contracts/navigation.md)", () => {
-  it("the sidebar is Today & My Jobs · Find · Inbox · Me, plus Admin", () => {
-    expect(SIDEBAR.map((i) => i.label)).toEqual(["Today & My Jobs", "Find", "Inbox", "Me", "Admin"]);
+  it("the sidebar is Today · My Jobs · Find · Inbox · Me, plus Admin (spec 061)", () => {
+    expect(SIDEBAR.map((i) => i.label)).toEqual(["Today", "My Jobs", "Find", "Inbox", "Me", "Admin"]);
     expect(SIDEBAR.find((i) => i.label === "Admin")?.adminOnly).toBe(true);
   });
 

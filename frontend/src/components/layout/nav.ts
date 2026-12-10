@@ -12,6 +12,7 @@ import {
   Settings,
   Shield,
   Sparkles,
+  Sun,
   UserRound,
   type LucideIcon,
 } from "lucide-react";
@@ -38,12 +39,13 @@ export type NavItem = {
 };
 
 /**
- * The app's four areas (spec 049, contracts/navigation.md), the desktop
- * sidebar: Today & My Jobs · Find · Inbox · Me, plus Admin for the owner.
- * Page titles are these labels.
+ * The app's areas (spec 049, contracts/navigation.md; spec 061 split Today
+ * from My Jobs), the desktop sidebar: Today · My Jobs · Find · Inbox · Me,
+ * plus Admin for the owner. Page titles are these labels.
  */
 export const SIDEBAR: NavItem[] = [
-  { to: "/jobs", label: "Today & My Jobs", short: "Today", icon: Briefcase },
+  { to: "/today", label: "Today", icon: Sun },
+  { to: "/jobs", label: "My Jobs", short: "Jobs", icon: Briefcase },
   {
     to: FIND.bots,
     label: "Find",
@@ -78,9 +80,9 @@ export const ME_PAGES: NavItem[] = [
 /** Every page: the areas, then Me's parts. */
 export const NAV: NavItem[] = [...SIDEBAR, ...ME_PAGES];
 
-/** The phone's bottom bar (spec 049 F): Today · Find · Ask · Inbox · Me. Ask
- * isn't a page (it slides up the Ask sheet): it sits between Find and Inbox. */
-export const TABS: NavItem[] = ["/jobs", FIND.bots, "/email-updates", ME.home].map(
+/** The phone's bottom bar (spec 061): Today · Jobs · Find · Inbox · Me. Ask
+ * isn't a page (it slides up the Ask sheet): it sits in the top bar. */
+export const TABS: NavItem[] = ["/today", "/jobs", FIND.bots, "/email-updates", ME.home].map(
   (to) => SIDEBAR.find((item) => item.to === to)!,
 );
 

@@ -16,7 +16,7 @@ export function NoSkillsLine() {
       className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
     >
       Your résumé has no skills line, so the skills you said you have can't be added. Add a line like “Skills:
-      Excel, Customer service” to your master résumé, upload it again in Me → Résumés, then build this one again.
+      Excel, Customer service” to your Main résumé, upload it again in Me → Résumés, then build this one again.
     </p>
   );
 }

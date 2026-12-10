@@ -9,6 +9,8 @@ import { LegacyMeRedirect, LegacyRedirect } from "@/routes/LegacyRedirect";
 import MePage from "@/routes/MePage";
 import ResumesPage from "@/routes/ResumesPage";
 import MyJobsPage from "@/routes/MyJobsPage";
+import TodayPage from "@/routes/TodayPage";
+import KitPage from "@/routes/KitPage";
 import { JobDetailPage } from "@/routes/JobDetailPage";
 import { ApplyRunPage } from "@/routes/ApplyRunPage";
 import BotEditPage from "@/routes/BotEditPage";
@@ -33,8 +35,8 @@ import { useOnboarding } from "@/hooks/useOnboarding";
 
 /**
  * Where the app opens: a new account's Welcome (spec 019) until it's finished
- * or skipped; then Today & My Jobs (spec 049: Today is the first area, on a
- * phone and at a desk). Only the front door does this, so links, new tabs and
+ * or skipped; then Today (spec 049/061: Today is the first area, on a phone
+ * and at a desk). Only the front door does this, so links, new tabs and
  * Job Catcher's "Open in app" always land where they point.
  */
 export function Home() {
@@ -48,7 +50,7 @@ export function Home() {
     );
   }
   if (data && !data.welcome.done) return <Navigate to="/welcome" replace />;
-  return <Navigate to="/jobs" replace />;
+  return <Navigate to="/today" replace />;
 }
 
 // A page that breaks shows the crash screen (spec 032) and is reported.
@@ -112,6 +114,7 @@ export const router = createBrowserRouter([
           { path: "bots", element: <LegacyRedirect /> },
           { path: "matches", element: <LegacyRedirect /> },
           // Saved + Tracker are one page now — same jobs, List/Board views.
+          { path: "today", element: <TodayPage /> },
           { path: "jobs", element: <MyJobsPage /> },
           { path: "jobs/folders", element: <FoldersPage /> },
           { path: "jobs/:id", element: <JobDetailPage /> },
@@ -143,6 +146,8 @@ export const router = createBrowserRouter([
           { path: "admin", element: <AdminPage /> },
           { path: "admin/bugs", element: <AdminBugsPage /> },
           // Anything else: says so, with the menu still there (UX test 2026-12-09).
+          // The kit, for reviewing the look (spec 061); in no menu.
+          { path: "kit", element: <KitPage /> },
           { path: "*", element: <NotFoundPage /> },
         ],
       },

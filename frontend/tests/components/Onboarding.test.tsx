@@ -264,7 +264,7 @@ describe("the front door", () => {
             <Routes>
               <Route path="/" element={<Home />} />
               <Route path="/welcome" element={<p>Welcome page</p>} />
-              <Route path="/jobs" element={<p>Today and my jobs</p>} />
+              <Route path="/today" element={<p>Today page</p>} />
             </Routes>
           </MemoryRouter>
         </QueryClientProvider>,
@@ -274,7 +274,7 @@ describe("the front door", () => {
     expect(await screen.findByText("Welcome page")).toBeInTheDocument();
     first.unmount();
     at(true);
-    // Spec 049: Today & My Jobs is the first area, on any screen.
-    expect(await screen.findByText("Today and my jobs")).toBeInTheDocument();
+    // Spec 049/061: Today is the first area, on any screen.
+    expect(await screen.findByText("Today page")).toBeInTheDocument();
   });
 });

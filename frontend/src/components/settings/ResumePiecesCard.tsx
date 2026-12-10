@@ -109,7 +109,7 @@ export function ResumePiecesCard() {
       <CardHeader>
         <CardTitle>Résumé pieces</CardTitle>
         <CardDescription>
-          Your master résumé in pieces. Each bullet shows the skills it proves. Facts{" "}
+          Your Main résumé in pieces. Each bullet shows the skills it proves. Facts{" "}
           <Lock className="inline h-3 w-3" aria-label="locked" /> like jobs, dates and schools stay as written.
         </CardDescription>
       </CardHeader>
@@ -119,16 +119,16 @@ export function ResumePiecesCard() {
             <p className="text-sm text-muted-foreground">Couldn't load your pieces. Try again later.</p>
           ) : null
         ) : !data.master ? (
-          <p className="text-sm text-muted-foreground">Add your master résumé above first.</p>
+          <p className="text-sm text-muted-foreground">Add your Main résumé above first.</p>
         ) : (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className={cn("text-sm", data.stale ? "font-medium" : "text-muted-foreground")}>
                 {data.stale
-                  ? "Your master résumé changed."
+                  ? "Your Main résumé changed."
                   : data.pieces.length
                     ? `From ${data.master.filename}`
-                    : "Nothing could be read from your master résumé."}
+                    : "Nothing could be read from your Main résumé."}
               </p>
               <Button
                 size="sm"

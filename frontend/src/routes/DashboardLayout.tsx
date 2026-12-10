@@ -5,7 +5,8 @@ import { OfflineBanner } from "@/components/layout/OfflineBanner";
 import { ApplyBanner } from "@/components/apply/ApplyBanner";
 import { UpdateBanner } from "@/components/layout/UpdateBanner";
 import { AppUpdateBar } from "@/components/layout/AppUpdateBar";
-import { CountBadge, TabBar, TopBar } from "@/components/layout/PhoneNav";
+import { TabBar, TopBar } from "@/components/layout/PhoneNav";
+import { JobCatcherStatusCard } from "@/components/layout/JobCatcherStatusCard";
 import { SIDEBAR, allowed, areaFor, signOut } from "@/components/layout/nav";
 import { FIND } from "@/lib/find";
 import { useAttention } from "@/hooks/useAttention";
@@ -50,9 +51,15 @@ function Frame() {
       <OfflineBanner />
       <div className="flex min-h-0 flex-1">
         {/* Desktop sidebar — hidden on phones in favour of the bars. */}
-        <aside className="hidden w-56 shrink-0 flex-col border-r bg-card p-4 md:flex">
-          <div className="mb-6 px-2 text-lg font-semibold">Job Enhancer</div>
-          {/* The four areas (spec 049): Today & My Jobs · Find · Inbox · Me.
+        <aside className="sticky top-0 hidden h-screen w-58 shrink-0 flex-col gap-1 overflow-y-auto border-r px-4 py-7 md:flex">
+          <div className="flex items-center gap-2.5 px-3 pb-7">
+            {/* The mark: an ink square with a lime spot (spec 061). */}
+            <span aria-hidden className="flex h-7 w-7 items-center justify-center rounded-lg bg-ink dark:ring-1 dark:ring-border">
+              <span className="h-2.5 w-2.5 rounded-[3px] bg-new" />
+            </span>
+            <span className="text-base font-bold tracking-tight">Job Enhancer</span>
+          </div>
+          {/* The areas (spec 061): Today · My Jobs · Find · Inbox · Me.
               An area stays lit on its inner pages (a bot is in Find,
               Settings is in Me). */}
           <nav aria-label="Areas" className="flex flex-col gap-1">
@@ -71,15 +78,21 @@ function Frame() {
                   key={item.to}
                   to={item.to}
                   aria-current={active ? "page" : undefined}
-                  className={`flex min-h-11 items-center gap-2.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors ${
+                  className={`flex min-h-11 items-center gap-3 rounded-lg px-3 py-2.5 text-[15px] transition-colors ${
                     active
-                      ? "bg-primary/10 font-semibold text-primary"
+                      ? "bg-primary font-semibold text-primary-foreground"
                       : "text-muted-foreground hover:bg-accent hover:text-accent-foreground"
                   }`}
                 >
-                  <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+                  <item.icon className="h-[18px] w-[18px] shrink-0" aria-hidden />
                   <span className="flex-1 truncate">{item.label}</span>
-                  <CountBadge count={count} className="bg-background text-foreground ring-1 ring-border" />
+                  {count > 0 && (
+                    <span
+                      className={`text-[13px] font-semibold ${active ? "" : item.to === "/email-updates" ? "text-needs" : "text-quiet"}`}
+                    >
+                      {count > 99 ? "99+" : count}
+                    </span>
+                  )}
                 </Link>
               );
             })}
@@ -89,8 +102,10 @@ function Frame() {
               <AddBugButton variant="sidebar" />
             </div>
           )}
-          {/* The foot: Report a problem from any page (spec 050), Sign out. */}
-          <div className="mt-auto flex flex-col gap-1 border-t pt-3">
+          {/* The foot: Job Catcher's state, Report a problem from any page
+              (spec 050), Sign out. */}
+          <div className="mt-auto flex flex-col gap-1 pt-3">
+            <JobCatcherStatusCard />
             <ReportProblemButton variant="sidebar" />
             <button
               onClick={signOut}

@@ -20,7 +20,7 @@ export const HELP = {
     needs: "At least one saved search. Save one from Find.",
   },
   emailUpdates: {
-    title: "Email updates",
+    title: "Inbox",
     what: "Job Enhancer reads the job emails in your inbox (interviews, rejections, offers) and moves the job along for you.",
     why: "Your list stays up to date without you dragging anything.",
     needs: "An email account with an app password. Me › Email connection shows how, step by step.",
