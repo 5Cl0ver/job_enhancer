@@ -17,7 +17,8 @@ type ToastOpts = {
   action?: { label: string; onClick: () => void };
   cancel?: { label: string; onClick: () => void };
 };
-const { get, post, toasts } = vi.hoisted(() => ({
+const { get, post, sendOnExit, toasts } = vi.hoisted(() => ({
+  sendOnExit: vi.fn(),
   get: vi.fn(),
   post: vi.fn(),
   toasts: [] as { text: string; opts?: ToastOpts }[],
@@ -38,7 +39,7 @@ vi.mock("@/lib/api", () => ({
   },
   ApiError: class ApiError extends Error {},
   getAccessToken: vi.fn().mockResolvedValue("token"),
-  sendOnExit: vi.fn(),
+  sendOnExit: (...a: unknown[]) => sendOnExit(...a),
   API_BASE: "http://localhost:8000",
 }));
 
@@ -88,7 +89,7 @@ function Where() {
   return <p data-testid="at">{at.pathname + at.search}</p>;
 }
 
-function renderInbox() {
+function renderInbox(ev: DetectedEvent = WAITING) {
   get.mockImplementation((path: string) => {
     if (path === "/v1/email/account")
       return Promise.resolve({ id: "a1", email_address: "sam@example.test", provider: "yahoo", status: "connected" });
@@ -98,7 +99,7 @@ function renderInbox() {
         state: "new",
         group: "scan",
         new_count: 1,
-        groups: [{ key: "s:run1", kind: "scan", scan: RUN, job: null, count: 1, events: [WAITING] }],
+        groups: [{ key: "s:run1", kind: "scan", scan: RUN, job: null, count: 1, events: [ev] }],
         months: [],
       });
     return Promise.resolve([]);
@@ -122,6 +123,7 @@ const ROW = "Northwind Labs, Platform Engineer";
 beforeEach(() => {
   get.mockReset();
   post.mockReset();
+  sendOnExit.mockReset();
   toasts.length = 0;
 });
 
@@ -172,14 +174,73 @@ describe("Wrong? › Ignore", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("Show me sends it and opens All updates", async () => {
+  it("Show me sends it and opens All updates on Done, where it went", async () => {
     const user = userEvent.setup();
     renderInbox();
     await user.click(within(await screen.findByRole("listitem", { name: ROW })).getByRole("button", { name: "Wrong?" }));
     await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
     act(() => toasts[0].opts!.cancel?.onClick());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
-    expect(screen.getByTestId("at")).toHaveTextContent("/email-updates?view=all");
+    expect(screen.getByTestId("at")).toHaveTextContent("/email-updates?view=all&state=done");
+    expect(await screen.findByRole("tab", { name: "Done" })).toHaveAttribute("aria-selected", "true");
+  });
+});
+
+describe("a choice made just before the tab goes away", () => {
+  it("is sent as keepalive on pagehide, once, and not again when the toast closes", async () => {
+    const user = userEvent.setup();
+    renderInbox();
+    await user.click(within(await screen.findByRole("listitem", { name: ROW })).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    // The sign-in token is read when the choice is made, not when the tab closes.
+    await waitFor(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      expect(sendOnExit).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", "POST", "token", {});
+    });
+    act(() => toasts[0].opts!.onAutoClose?.());
+    window.dispatchEvent(new Event("pagehide"));
+    expect(sendOnExit).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it("is sent when a phone switches apps (the page is hidden)", async () => {
+    const user = userEvent.setup();
+    renderInbox();
+    await user.click(within(await screen.findByRole("listitem", { name: ROW })).getByRole("button", { name: "Wrong?" }));
+    await user.click(await screen.findByRole("button", { name: /^Ignore it/ }));
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "hidden" });
+    try {
+      await waitFor(() => {
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(sendOnExit).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", "POST", "token", {});
+      });
+    } finally {
+      delete (document as { visibilityState?: unknown }).visibilityState;
+    }
+  });
+});
+
+describe("a job the app picked", () => {
+  it("offers 'A job I haven't saved', which only takes it off that job and brings it back to Needs you", async () => {
+    const user = userEvent.setup();
+    renderInbox({ ...WAITING, match_evidence: "likely_job" } as DetectedEvent);
+    await user.click(within(await screen.findByRole("listitem", { name: ROW })).getByRole("button", { name: "Wrong?" }));
+    const choice = await screen.findByRole("button", { name: /A job I haven't saved/ });
+    expect(choice).toHaveTextContent("It comes back under Needs you, where you can add it as a new job.");
+    await user.click(choice);
+    const t = toasts[0];
+    expect(t.text).toBe("Taken off Platform Engineer. It's under Inbox › Needs you, where you can add it as a new job.");
+    act(() => t.opts!.onAutoClose?.());
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/unlink", {}));
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it("isn't offered when the email's job was sure (nothing to take back)", async () => {
+    const user = userEvent.setup();
+    renderInbox();
+    await user.click(within(await screen.findByRole("listitem", { name: ROW })).getByRole("button", { name: "Wrong?" }));
+    await screen.findByRole("button", { name: /^Ignore it/ });
+    expect(screen.queryByRole("button", { name: /A job I haven't saved/ })).toBeNull();
   });
 });
 

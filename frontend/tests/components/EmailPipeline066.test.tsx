@@ -45,7 +45,7 @@ vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: {} }) }))
 import TodayPage from "@/routes/TodayPage";
 import { InboxRow } from "@/components/email/InboxRow";
 import { JobEmails } from "@/components/email/JobEmails";
-import { stillNeedText, type DetectedEvent } from "@/hooks/useEmailAccount";
+import { HIDDEN_EMAILS_KEY, stillNeedText, type DetectedEvent } from "@/hooks/useEmailAccount";
 import { inboxSection } from "@/lib/inboxSections";
 
 let api: Record<string, unknown>;
@@ -147,7 +147,7 @@ describe("one rule for what needs you", () => {
     expect(await screen.findByText("1 email update")).toBeInTheDocument();
   });
 
-  it("Today: Ignore on a job the app picked sets it aside, the same as in Inbox", async () => {
+  it("Today: Ignore on a job the app picked unlinks it, then sets it aside, the same as in Inbox", async () => {
     api["/v1/email/events"] = [{ ...WAITING, match_evidence: "likely_job" }];
     post.mockResolvedValue({});
     const user = userEvent.setup();
@@ -157,8 +157,9 @@ describe("one rule for what needs you", () => {
     const t = toasts.find((x) => x.text.startsWith("Ignored."));
     expect(t).toBeTruthy();
     act(() => (t!.opts as { onAutoClose: () => void }).onAutoClose());
+    // Unlinked first, so later emails from this sender don't land there.
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/unlink", {});
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/e1/unlink", "/v1/email/events/e1/dismiss"]);
   });
 });
 
@@ -173,6 +174,31 @@ const DATA_ANALYST = {
   is_archived: false,
   job_listing: { title: "Data Analyst", company: "Corvane" },
 };
+
+describe("Today's count while Wrong? hides an email (068)", () => {
+  it("only takes off hidden emails the server counts as needing you", async () => {
+    // Hidden from a job's emails: already moved, so not in the server's count.
+    const moved = { ...WAITING, id: "m9", status: "applied" } as DetectedEvent;
+    api["/v1/email/events"] = [WAITING, moved];
+    api["/v1/actions/needs-you"] = {
+      count: 2,
+      items: [{ kind: "email", title: "2 email updates", detail: "Look them over.", count: 2 }],
+    };
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(HIDDEN_EMAILS_KEY, ["m9"]);
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/today"]}>
+          <Routes>
+            <Route path="/today" element={<TodayPage />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    // 2 in all, 1 shown as its own row: 1 more, not 0.
+    expect(await screen.findByText("1 more email update")).toBeInTheDocument();
+  });
+});
 
 describe("Inbox rows", () => {
   it("Wrong? › a different job, on a job the app picked: unlink, then link, once the toast closes", async () => {

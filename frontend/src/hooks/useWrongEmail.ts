@@ -14,7 +14,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { toast } from "sonner";
-import { ApiError, api } from "@/lib/api";
+import { ApiError, api, getAccessToken, sendOnExit } from "@/lib/api";
 import { NEEDS_YOU_KEY } from "@/hooks/useAssistant";
 import { setEmailHidden, type DetectedEvent } from "@/hooks/useEmailAccount";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -27,8 +27,11 @@ export const WRONG_MS = 10_000;
 /** The words of a toast's link to what just happened. */
 export const SHOW_ME = "Show me →";
 
-/** Where an ignored email goes. */
-export const DONE_PATH = "/email-updates?view=all";
+/** Where an ignored email goes: All updates, on its Done tab. */
+export const DONE_PATH = "/email-updates?view=all&state=done";
+
+/** Where an email sent back to be placed again shows: Needs you. */
+export const NEEDS_PATH = "/email-updates";
 
 /** A saved job the email can go on instead. */
 export interface WrongJob {
@@ -40,7 +43,11 @@ export interface WrongJob {
   stageId: string | null;
 }
 
-export type WrongChoice = { kind: "ignore" } | { kind: "job"; job: WrongJob };
+/** ignore: not about my jobs, or read wrong · job: a different saved job ·
+ * unsaved: a job I haven't saved (back to Needs you, to add it). */
+export type WrongChoice = { kind: "ignore" } | { kind: "job"; job: WrongJob } | { kind: "unsaved" };
+
+type Stages = Pick<PipelineStage, "id" | "name" | "sort_order">[];
 
 /** The app (or you) picked its job by the company: it can be undone as a link. */
 export const placedBy = (ev: Pick<DetectedEvent, "match_evidence">): boolean =>
@@ -49,19 +56,32 @@ export const placedBy = (ev: Pick<DetectedEvent, "match_evidence">): boolean =>
 const movedIt = (ev: Pick<DetectedEvent, "status">): boolean =>
   ev.status === "applied" || ev.status === "auto_applied";
 
+/** A placement the server can take back (/unlink): it's then never put on
+ * that job again, nor are later emails from the same sender. */
+export const canUnlink = (ev: Pick<DetectedEvent, "match_evidence" | "status">): boolean =>
+  placedBy(ev) && ["applied", "auto_applied", "pending", "hidden"].includes(ev.status);
+
 /** Statuses that never moved a job: "put-on" fixes where they sit. */
 const PUT_ON = ["noted", "contact", "hidden", "skipped", "dismissed"];
 
 type Post = (path: string, body: object) => Promise<DetectedEvent | null | undefined>;
 
+const isConflict = (e: unknown) => e instanceof ApiError && e.status === 409;
+
 /** Send a choice, step by step, by the email's status. */
-export async function sendWrong(post: Post, ev: DetectedEvent, choice: WrongChoice): Promise<void> {
+export async function sendWrong(post: Post, ev: DetectedEvent, choice: WrongChoice, stages: Stages = []): Promise<void> {
   const at = (step: string) => `/v1/email/events/${ev.id}/${step}`;
-  const placed = placedBy(ev);
   const moved = movedIt(ev);
 
+  if (choice.kind === "unsaved") {
+    // Back to Needs you as an unsaved update; one that's already there stays.
+    if (canUnlink(ev)) await post(at("unlink"), {});
+    return;
+  }
+
   if (choice.kind === "ignore") {
-    if (moved && placed) {
+    if (canUnlink(ev)) {
+      // Unlink first, so later emails from this sender don't land there.
       await post(at("unlink"), {});
       await post(at("dismiss"), {});
     } else if (moved) {
@@ -78,30 +98,56 @@ export async function sendWrong(post: Post, ev: DetectedEvent, choice: WrongChoi
   }
 
   const body = { saved_job_id: choice.job.savedJobId };
+  // Kept on the job as a note: its stage doesn't change.
+  const asNote = async () => {
+    await post(at("dismiss"), {});
+    await post(at("put-on"), body);
+  };
   if (ev.status === "needs_review") {
-    await post(at("resolve"), body);
+    // A job at or past the email's stage: the server won't resolve onto it.
+    if (!wrongMovesTo(ev, choice.job, stages)) return asNote();
+    try {
+      await post(at("resolve"), body);
+    } catch (e) {
+      if (!isConflict(e)) throw e;
+      return asNote();
+    }
     try {
       await post(at("apply"), {});
     } catch (e) {
-      // That job is already further on: keep the email on it as a note.
-      if (!(e instanceof ApiError) || e.status !== 409) throw e;
-      await post(at("dismiss"), {});
-      await post(at("put-on"), body);
+      if (!isConflict(e)) throw e;
+      await asNote();
     }
   } else if (ev.status === "unsaved") {
     await post(at("link"), body);
-  } else if (placed && (moved || ev.status === "pending")) {
+  } else if (canUnlink(ev) && ev.status !== "hidden") {
     await post(at("unlink"), {});
     await post(at("link"), body);
   } else if (moved || ev.status === "pending") {
     // Strong evidence for its job: undo what it did, then put it on the
     // right job as a note (its stage doesn't change).
     if (moved) await post(at("undo"), {});
-    await post(at("dismiss"), {});
-    await post(at("put-on"), body);
+    await asNote();
   } else {
     await post(at("put-on"), body);
   }
+}
+
+/** The first call a choice makes, worked out by sendWrong itself (the call
+ * runs before its first await): what a closing tab sends as keepalive. */
+export function firstCall(ev: DetectedEvent, choice: WrongChoice, stages: Stages = []): { path: string; body: object } | null {
+  let first: { path: string; body: object } | null = null;
+  const stop = new Error("first call only");
+  void sendWrong(
+    (path, body) => {
+      first ??= { path, body };
+      return Promise.reject(stop);
+    },
+    ev,
+    choice,
+    stages,
+  ).catch(() => {});
+  return first;
 }
 
 /** Whether going on `job` moves that job forward (and to which stage). Only
@@ -109,12 +155,12 @@ export async function sendWrong(post: Post, ev: DetectedEvent, choice: WrongChoi
 export function wrongMovesTo(
   ev: DetectedEvent,
   job: WrongJob,
-  stages: Pick<PipelineStage, "id" | "name" | "sort_order">[],
+  stages: Stages,
 ): string | null {
   const links =
     ev.status === "needs_review" ||
     ev.status === "unsaved" ||
-    (placedBy(ev) && (movedIt(ev) || ev.status === "pending"));
+    (canUnlink(ev) && ev.status !== "hidden");
   if (!links || !ev.target_stage) return null;
   const target = stages.find((s) => s.name === ev.target_stage);
   if (!target) return null;
@@ -145,12 +191,16 @@ export interface WrongWords {
 }
 
 /** The plain words for a choice: before (lines) and after (toast). */
-export function wrongWords(
-  ev: DetectedEvent,
-  choice: WrongChoice,
-  stages: Pick<PipelineStage, "id" | "name" | "sort_order">[],
-): WrongWords {
+export function wrongWords(ev: DetectedEvent, choice: WrongChoice, stages: Stages): WrongWords {
   const own = ownJob(ev);
+  if (choice.kind === "unsaved") {
+    const back = own && movedIt(ev) ? ` ${own.done}.` : "";
+    return {
+      lines: [`It comes back under Needs you, where you can add it as a new job.${back}`],
+      toast: `Taken off ${jobName(ev)}. It's under Inbox › Needs you, where you can add it as a new job.${back}`,
+      show: NEEDS_PATH,
+    };
+  }
   if (choice.kind === "ignore") {
     const line = own ? own.line : "No job moves";
     const done = own ? own.done : "No job moved";
@@ -171,6 +221,40 @@ export function wrongWords(
     toast: `Put on ${named}${stage ? `, now in ${stage}` : ""}.${back}`,
     show: `/jobs/${job.listingId}`,
   };
+}
+
+/** Choices whose toast is still up: sent as keepalive if the tab goes
+ * away first (a phone switching apps, a closed tab), so none is lost. */
+interface Unsent {
+  first: { path: string; body: object } | null;
+  token: string | null;
+  /** Marks it sent, so the toast closing later doesn't send it again. */
+  claim: () => boolean;
+  /** After a keepalive send: read the lists again and stop hiding it (the
+   * page may come back, e.g. a phone switching apps and back). */
+  after: () => void;
+}
+const unsent = new Map<string, Unsent>();
+let listening = false;
+
+/** The tab is going away: send the first call of each waiting choice now. */
+export function flushUnsent() {
+  for (const [id, u] of [...unsent]) {
+    unsent.delete(id);
+    if (u.first && u.claim()) {
+      sendOnExit(u.first.path, "POST", u.token, u.first.body);
+      u.after();
+    }
+  }
+}
+
+function listen() {
+  if (listening || typeof window === "undefined") return;
+  listening = true;
+  window.addEventListener("pagehide", flushUnsent);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushUnsent();
+  });
 }
 
 /** Every list that shows emails, read again once a choice is sent. */
@@ -210,14 +294,35 @@ export function useWrongEmail() {
     const said = words(ev, choice);
     setEmailHidden(qc, ev.id, true);
     let done = false;
-    const refresh = () => Promise.all(REFRESH.map((queryKey) => qc.invalidateQueries({ queryKey })));
-    // The toast decides: it closes without Undo (by itself, by its ×, by a
-    // swipe, or by Show me), and only then is the choice sent. A paused toast (hovered,
-    // or the tab hidden) never sends it early.
-    const send = () => {
-      if (done) return;
+    const claim = () => {
+      if (done) return false;
       done = true;
-      void sendWrong((path, body) => api.post<DetectedEvent>(path, body), ev, choice)
+      unsent.delete(ev.id);
+      return true;
+    };
+    const refresh = () => Promise.all(REFRESH.map((queryKey) => qc.invalidateQueries({ queryKey })));
+    const waiting: Unsent = {
+      first: firstCall(ev, choice, stages),
+      token: null,
+      claim,
+      after: () => window.setTimeout(() => void refresh().finally(() => setEmailHidden(qc, ev.id, false)), 2_000),
+    };
+    unsent.set(ev.id, waiting);
+    listen();
+    // Read now: a closing tab has no time to wait for it.
+    void Promise.resolve()
+      .then(() => getAccessToken())
+      .then((t) => {
+        waiting.token = t;
+      })
+      .catch(() => {});
+    // The toast decides: it closes without Undo (by itself, by its ×, by a
+    // swipe, or by Show me), and only then is the choice sent. A paused
+    // toast (hovered) never sends it early; a tab going away sends its first
+    // call as keepalive (flushUnsent).
+    const send = () => {
+      if (!claim()) return;
+      void sendWrong((path, body) => api.post<DetectedEvent>(path, body), ev, choice, stages)
         // Once the lists know, it no longer needs hiding.
         .then(() => refresh().finally(() => setEmailHidden(qc, ev.id, false)))
         .catch((e: unknown) => {
@@ -233,7 +338,7 @@ export function useWrongEmail() {
       action: {
         label: "Undo",
         onClick: () => {
-          done = true;
+          claim();
           setEmailHidden(qc, ev.id, false);
         },
       },

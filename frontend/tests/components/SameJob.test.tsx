@@ -262,8 +262,9 @@ describe("an update the app placed by its company", () => {
     ).toBeInTheDocument();
     expect(post).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "Show me →" }));
+    // Taken off the guessed job first (so it isn't guessed again), then set aside.
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/dismiss", {}));
-    expect(post).not.toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
+    expect(post.mock.calls.map((c) => c[0])).toEqual(["/v1/email/events/ev1/unlink", "/v1/email/events/ev1/dismiss"]);
   });
 
   it("moved by itself: Wrong? › Ignore puts the job back and sets the email aside", async () => {

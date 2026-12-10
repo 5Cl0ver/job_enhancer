@@ -226,10 +226,16 @@ export const api = {
  * fetch with a token read earlier, since there's no time left to await one.
  * Nothing comes back; the next load shows the result.
  */
-export function sendOnExit(path: string, method: string, token: string | null): void {
+export function sendOnExit(path: string, method: string, token: string | null, body?: unknown): void {
   const headers: Record<string, string> = {};
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  void fetch(`${API_BASE}${path}`, { method, headers, keepalive: true }).catch(() => {});
+  if (body !== undefined) headers["Content-Type"] = "application/json";
+  void fetch(`${API_BASE}${path}`, {
+    method,
+    headers,
+    keepalive: true,
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+  }).catch(() => {});
 }
 
 export { ApiError, API_BASE };

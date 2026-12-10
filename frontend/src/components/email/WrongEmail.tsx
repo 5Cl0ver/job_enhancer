@@ -5,6 +5,9 @@
  *
  *   It's about a different job      pick the job: "It goes on Support Lead at
  *                                   Bluefin. That job moves to Interview."
+ *   A job I haven't saved           (only on a job the app picked) "It comes
+ *                                   back under Needs you, where you can add
+ *                                   it as a new job."
  *   Ignore it                       "No job moves. It goes to Inbox › All
  *                                   updates › Done."
  *
@@ -25,7 +28,7 @@ import { Input } from "@/components/ui/input";
 import type { DetectedEvent } from "@/hooks/useEmailAccount";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
-import { useWrongEmail, type WrongJob } from "@/hooks/useWrongEmail";
+import { canUnlink, useWrongEmail, type WrongJob } from "@/hooks/useWrongEmail";
 import { whoOf } from "@/lib/inboxSections";
 import { cn } from "@/lib/utils";
 
@@ -85,6 +88,8 @@ function WrongBody({ ev, onDone }: { ev: DetectedEvent; onDone: () => void }) {
   const { words, choose } = useWrongEmail();
   const [picking, setPicking] = useState(false);
   const ignore = words(ev, { kind: "ignore" });
+  // Only a job the app (or you) picked can go back to be added as new.
+  const unsaved = canUnlink(ev) ? words(ev, { kind: "unsaved" }) : null;
   const about = `${whoOf(ev)}${ev.title ? ` · ${ev.title}` : ""}`;
 
   const pick = (choice: Parameters<typeof choose>[1]) => {
@@ -122,6 +127,18 @@ function WrongBody({ ev, onDone }: { ev: DetectedEvent; onDone: () => void }) {
           </span>
           <ChevronRight className="mt-1 h-4 w-4 shrink-0 text-quiet" aria-hidden />
         </button>
+        {unsaved && (
+          <button type="button" className={CHOICE} onClick={() => pick({ kind: "unsaved" })}>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="font-semibold">A job I haven&apos;t saved</span>
+              {unsaved.lines.map((l) => (
+                <span key={l} className="text-sm font-medium">
+                  {l}
+                </span>
+              ))}
+            </span>
+          </button>
+        )}
         <button type="button" className={CHOICE} onClick={() => pick({ kind: "ignore" })}>
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-semibold">Ignore it</span>

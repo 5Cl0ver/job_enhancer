@@ -14,7 +14,7 @@
  * never moves a job; the New count is the Inbox badge's.
  */
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { CheckCircle2, ChevronDown, Loader2 } from "lucide-react";
 import {
@@ -84,7 +84,9 @@ function savePrefs(p: Prefs) {
 const STICKY = "sticky top-0 z-10 md:top-[3.6rem]";
 
 export function InboxHistory() {
-  const [state, setState] = useState<UpdatesState>("new");
+  // "Show me" after Ignore opens on Done (068).
+  const [params] = useSearchParams();
+  const [state, setState] = useState<UpdatesState>(() => (params.get("state") === "done" ? "done" : "new"));
   const [grouping, setGrouping] = useState<UpdatesGrouping>("scan");
   const [prefs, setPrefsState] = useState<Prefs>(loadPrefs);
   const [justFoundOnly, setJustFoundOnly] = useState(false);

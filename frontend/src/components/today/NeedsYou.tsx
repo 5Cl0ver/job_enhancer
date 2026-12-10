@@ -47,6 +47,9 @@ export function isMoveUpdate(ev: DetectedEvent): boolean {
   return ev.status === "pending" && !!ev.saved_job_id && !!ev.target_stage && !ev.stage_missing && !ev.cleared_at;
 }
 
+/** The statuses the server counts under Needs you. */
+const NEEDS: string[] = ["pending", "needs_review", "unsaved", "noted"];
+
 /** Every row Needs you shows, and how many things need you in all. */
 export function useTodayNeeds() {
   const { data: needs, isLoading } = useNeedsYou();
@@ -54,8 +57,9 @@ export function useTodayNeeds() {
   // Emails "Wrong?" is hiding while its toast waits for Undo (068).
   const hidden = useHiddenEmails();
   const events = useMemo(() => allEvents.filter((e) => !hidden.includes(e.id)), [allEvents, hidden]);
-  // Only the hidden ones in this list are part of the server's count.
-  const asideCount = allEvents.length - events.length;
+  // Only hidden ones the server counts as needing you (its NEEDS set) come
+  // off its count.
+  const asideCount = allEvents.filter((e) => hidden.includes(e.id) && NEEDS.includes(e.status)).length;
   const { data: today } = useToday();
   const { data: saved = [] } = useSavedJobs();
   const { data: stages = [] } = usePipelineStages();

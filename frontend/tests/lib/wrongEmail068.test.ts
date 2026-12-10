@@ -7,6 +7,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/lib/api", () => ({
   api: { get: vi.fn(), post: vi.fn() },
+  sendOnExit: vi.fn(),
   ApiError: class ApiError extends Error {
     constructor(
       public status: number,
@@ -21,7 +22,7 @@ vi.mock("@/lib/api", () => ({
 
 import { ApiError } from "@/lib/api";
 import type { DetectedEvent } from "@/hooks/useEmailAccount";
-import { sendWrong, wrongWords, type WrongChoice } from "@/hooks/useWrongEmail";
+import { firstCall, sendWrong, wrongWords, type WrongChoice } from "@/hooks/useWrongEmail";
 
 const ev = (extra: Partial<DetectedEvent>): DetectedEvent =>
   ({
@@ -45,6 +46,7 @@ const SUPPORT_LEAD: WrongChoice = {
   kind: "job",
   job: { savedJobId: "s2", listingId: "l2", title: "Support Lead", company: "Bluefin", stageId: "st1" },
 };
+const NOT_SAVED: WrongChoice = { kind: "unsaved" };
 const STAGES = [
   { id: "st1", name: "Applied", sort_order: 1 },
   { id: "st2", name: "Interview", sort_order: 2 },
@@ -62,12 +64,12 @@ async function calls(e: DetectedEvent, choice: WrongChoice, answers: Record<stri
     if (a instanceof Error) throw a;
     return (a ?? {}) as DetectedEvent;
   });
-  await sendWrong(post, e, choice);
+  await sendWrong(post, e, choice, STAGES);
   return sent;
 }
 
 describe("Ignore", () => {
-  it("pending, needs_review, unsaved: dismiss", async () => {
+  it("pending (not placed), needs_review, unsaved: dismiss", async () => {
     for (const status of ["pending", "needs_review", "unsaved"] as const)
       expect(await calls(ev({ status }), IGNORE)).toEqual(["dismiss"]);
   });
@@ -77,9 +79,9 @@ describe("Ignore", () => {
       expect(await calls(ev({ status }), IGNORE)).toEqual(["put-on null"]);
   });
 
-  it("moved on a job the app (or you) picked: unlink, then dismiss", async () => {
+  it("on a job the app (or you) picked, waiting or moved: unlink first (remembered), then dismiss", async () => {
     for (const match_evidence of ["likely_job", "user_link"] as const)
-      for (const status of ["applied", "auto_applied"] as const)
+      for (const status of ["pending", "applied", "auto_applied"] as const)
         expect(await calls(ev({ status, match_evidence }), IGNORE)).toEqual(["unlink", "dismiss"]);
   });
 
@@ -95,11 +97,15 @@ describe("A different job", () => {
     expect(await calls(ev({ status: "needs_review", saved_job_id: null }), SUPPORT_LEAD)).toEqual(["resolve s2", "apply"]);
   });
 
-  it("needs_review on a job already further on: kept on it as a note", async () => {
-    const past = new ApiError(409, "already at or past that stage");
-    expect(await calls(ev({ status: "needs_review", saved_job_id: null }), SUPPORT_LEAD, { apply: past })).toEqual([
+  it("needs_review on a job at or past its stage: no resolve (the server refuses it), kept on the job as a note", async () => {
+    const atInterview: WrongChoice = { kind: "job", job: { ...(SUPPORT_LEAD as { job: never }).job, stageId: "st2" } };
+    expect(await calls(ev({ status: "needs_review", saved_job_id: null }), atInterview)).toEqual(["dismiss", "put-on s2"]);
+  });
+
+  it("needs_review: a 409 from resolve keeps it on the job as a note", async () => {
+    const past = new ApiError(409, "That card is already at or past this stage; dismiss this item instead");
+    expect(await calls(ev({ status: "needs_review", saved_job_id: null }), SUPPORT_LEAD, { resolve: past })).toEqual([
       "resolve s2",
-      "apply",
       "dismiss",
       "put-on s2",
     ]);
@@ -135,12 +141,42 @@ describe("A different job", () => {
   });
 });
 
+describe("A job I haven't saved", () => {
+  it("on a job the app (or you) picked: only unlink (back to Needs you)", async () => {
+    for (const status of ["pending", "applied", "auto_applied"] as const)
+      expect(await calls(ev({ status, match_evidence: "likely_job" }), NOT_SAVED)).toEqual(["unlink"]);
+  });
+
+  it("unsaved or needs_review: left as they are", async () => {
+    expect(await calls(ev({ status: "unsaved", saved_job_id: null }), NOT_SAVED)).toEqual([]);
+    expect(await calls(ev({ status: "needs_review", saved_job_id: null }), NOT_SAVED)).toEqual([]);
+  });
+
+  it("says where it goes", () => {
+    const w = wrongWords(ev({ match_evidence: "likely_job" }), NOT_SAVED, STAGES);
+    expect(w.lines).toEqual(["It comes back under Needs you, where you can add it as a new job."]);
+    expect(w.show).toBe("/email-updates");
+  });
+});
+
+describe("a closing tab", () => {
+  it("knows each choice's first call, to send as keepalive", () => {
+    expect(firstCall(ev({}), IGNORE)).toEqual({ path: "/v1/email/events/e1/dismiss", body: {} });
+    expect(firstCall(ev({ match_evidence: "likely_job" }), IGNORE)).toEqual({ path: "/v1/email/events/e1/unlink", body: {} });
+    expect(firstCall(ev({ status: "noted" }), SUPPORT_LEAD, STAGES)).toEqual({
+      path: "/v1/email/events/e1/put-on",
+      body: { saved_job_id: "s2" },
+    });
+  });
+});
+
 describe("the words, before and after", () => {
   it("Ignore on a job it didn't move: no job moves; it stays where it is", () => {
     const w = wrongWords(ev({ current_stage: "Applied" }), IGNORE, STAGES);
     expect(w.lines).toEqual(["No job moves.", "It goes to Inbox › All updates › Done."]);
     expect(w.toast).toBe("Ignored. Platform Engineer stays in Applied. It's in Inbox › All updates › Done.");
-    expect(w.show).toBe("/email-updates?view=all");
+    // Show me opens All updates on Done, where it went.
+    expect(w.show).toBe("/email-updates?view=all&state=done");
   });
 
   it("Ignore on an email that moved the job: it goes back", () => {
