@@ -330,7 +330,7 @@ describe("a job's page", () => {
     post.mockResolvedValue({ id: "run1" });
     const user = userEvent.setup();
     wrap(<JobDetailPage />, "/jobs/l1");
-    await user.click(await screen.findByRole("button", { name: "More for this job" }));
+    await user.click(await screen.findByRole("button", { name: "Other ways to apply, or remove" }));
     await user.click(await screen.findByRole("menuitem", { name: "Apply for me" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/apply/runs/app", { saved_job_id: "s1" }));
   });

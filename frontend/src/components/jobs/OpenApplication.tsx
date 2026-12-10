@@ -8,10 +8,11 @@
  * for me, and Apply with my AI once an AI is connected. An application
  * already going turns the button into Continue applying. A job you applied
  * to keeps the button, quieter (spec 060). A job made from an email opens
- * the email; a job with no posting link offers to add one.
+ * the email; a job with no posting link offers to add one. Under it, one
+ * quiet line says whether Job Catcher can fill it here (spec 066).
  */
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { ArrowUpRight, Loader2 } from "lucide-react";
 import { useAiConnected } from "@/components/apply/ApplyChooser";
 import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
@@ -21,6 +22,8 @@ import { ApplyButton, useOpenPosting, webUrl } from "@/components/jobs/ApplyButt
 import { AddPostingLink } from "@/components/jobs/RenameJob";
 import { Button } from "@/components/ui/button";
 import { useJobApplyRuns } from "@/hooks/useApply";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { useJobCatcherHere } from "@/hooks/useJobCatcher";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { isOpenApply } from "@/lib/apply";
 import type { JobListing, SavedJob } from "@/types/api";
@@ -84,5 +87,21 @@ export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | 
       )}
     </>
   );
-  return { main, menuItems, extras, applied };
+  const hint = href && !fromEmail && !going ? <CatcherHint /> : null;
+  return { main, menuItems, extras, applied, hint };
+}
+
+/** One quiet line: can Job Catcher fill this application here? */
+function CatcherHint() {
+  const phone = useIsPhone();
+  const { data: here, isLoading } = useJobCatcherHere();
+  const quiet = "text-sm text-quiet";
+  if (phone) return <p className={quiet}>On a phone, fill it yourself or use Apply for me</p>;
+  if (isLoading) return null;
+  if (here) return <p className={quiet}>Job Catcher is ready to fill it when you press Fill</p>;
+  return (
+    <Link to="/me/job-catcher" className={`${quiet} underline-offset-4 hover:text-foreground hover:underline`}>
+      Install Job Catcher to fill forms for you
+    </Link>
+  );
 }

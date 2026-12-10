@@ -323,6 +323,18 @@ async def restore_finding(
     return FindingItem(**out)
 
 
+@router.post("/findings/{finding_id}/unsave", response_model=FindingItem)
+async def unsave_finding(
+    finding_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> FindingItem:
+    """Undo a save (spec 066): out of My Jobs, and new again."""
+    out = await results.unsave_finding(db, user.id, finding_id)
+    await db.commit()
+    return FindingItem(**out)
+
+
 @router.get("/recommended", response_model=RecommendedOut)
 async def recommended(user: User = Depends(get_current_user)) -> RecommendedOut:
     """The settings that find the most jobs at the user's level. The page shows

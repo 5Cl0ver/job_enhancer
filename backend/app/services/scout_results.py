@@ -375,6 +375,35 @@ async def restore_finding(
     return await _one(db, user_id, finding, run)
 
 
+async def unsave_finding(
+    db: AsyncSession, user_id: uuid.UUID, finding_id: uuid.UUID
+) -> dict:
+    """Undo a save from Results (spec 066): the job leaves My Jobs and is new
+    again. Only a job this find put in My Jobs: one the user had before
+    (a duplicate) stays."""
+    finding, run = await _finding(db, user_id, finding_id)
+    if finding.outcome != SAVED or finding.saved_job_id is None:
+        raise HTTPException(
+            status_code=409, detail="Only a job saved from here can be undone"
+        )
+    sj = await db.scalar(
+        select(SavedJob).where(
+            SavedJob.id == finding.saved_job_id, SavedJob.user_id == user_id
+        )
+    )
+    finding.saved_job_id = None
+    if sj is not None:
+        await db.delete(sj)
+    min_fit = int((run.criteria or {}).get("min_fit", 6))
+    if not await _copied(db, user_id, {finding.url_key}):
+        finding.outcome = NO_COPY
+    else:
+        finding.outcome = PICKED if finding.fit_score >= min_fit else BELOW_BAR
+    finding.app_note = None
+    await db.flush()
+    return await _one(db, user_id, finding, run)
+
+
 async def _one(
     db: AsyncSession, user_id: uuid.UUID, finding: ScoutFinding, run: ScoutRun
 ) -> dict:

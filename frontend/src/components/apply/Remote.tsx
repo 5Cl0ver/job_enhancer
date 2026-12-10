@@ -6,6 +6,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Photo } from "@/components/apply/Pages";
 import { useHelpDone, useMarkSent, useNotSent, usePeek, usePostMessage } from "@/hooks/useApply";
 import { api } from "@/lib/api";
+import { localDay, serverDate } from "@/lib/dates";
 import { cn } from "@/lib/utils";
 import { carryOnLine, type ApplyRun, HELP_TITLES } from "@/lib/apply";
 
@@ -380,15 +381,27 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
   );
 }
 
-/** "Sent, confirmed" with what Job Catcher saw, or plain "Sent". */
+/** "Sent, confirmed" with what Job Catcher saw, or plain "Sent"; when it
+ * went, and the job it went to (spec 066). */
 export function SentCard({ run }: { run: ApplyRun }) {
   if (run.status !== "sent") return null;
   const seen = run.review?.confirmed;
+  const when = serverDate(run.finished_at);
+  const at = when
+    ? `${localDay(run.finished_at)}, ${when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })}`
+    : null;
   return (
     <section className="space-y-2 rounded-lg border border-done/40 bg-done-soft p-4">
       <h2 className="flex items-center gap-2 text-base font-semibold">
         <CheckCircle2 className="h-4 w-4 text-done" aria-hidden /> {seen ? "Sent, confirmed" : "Sent"}
       </h2>
+      <p className="text-sm">
+        {at && <>Sent {at} · </>}
+        <Link className="font-medium underline underline-offset-2" to={`/jobs/${run.job.listing_id}`}>
+          {run.job.title}
+          {run.job.company ? ` at ${run.job.company}` : ""}
+        </Link>
+      </p>
       {seen && <p className="text-sm">Job Catcher saw: “{seen.words}”</p>}
       <LatestLook run={run} />
       <p className="text-sm">Your job is in Applied. The photos stay here for 30 days; the answers stay with the job.</p>

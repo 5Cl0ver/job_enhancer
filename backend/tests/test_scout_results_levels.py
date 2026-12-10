@@ -6,6 +6,7 @@ facts; Too far; thin searches widening; suggested titles; the openings a
 company's careers page listed. Invented companies throughout.
 """
 
+import uuid
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
@@ -13,6 +14,7 @@ from httpx import AsyncClient
 from sqlalchemy import select
 
 import app.mcp_server as mcp_mod
+from app.models.saved_job import SavedJob
 from app.models.scout import ScoutCompany, ScoutFinding, ScoutRun
 from app.schemas.scout import CaptureIn, MissionCreate, TrackCreate
 from app.services import scout_levels as lv
@@ -430,6 +432,28 @@ class TestResults:
         no_copy = next(i for i in items if i["outcome"] == "no_copy")
         r = await client.post(f"/v1/scout/findings/{no_copy['id']}/save", json={})
         assert r.status_code == 409
+
+    async def test_save_says_the_job_and_undo_puts_it_back(
+        self, client: AsyncClient, db_session, test_user
+    ):
+        """Spec 066: Saved's toast opens the job and offers Undo, which takes
+        it out of My Jobs and makes it new again."""
+        await _mixed(db_session, test_user)
+        items = (await client.get("/v1/scout/findings")).json()["items"]
+        pick = next(i for i in items if i["outcome"] == "picked")
+        r = (await client.post(f"/v1/scout/findings/{pick['id']}/save", json={})).json()
+        assert r["job_listing_id"]
+        sj = await db_session.get(SavedJob, uuid.UUID(r["saved_job_id"]))
+        assert str(sj.job_listing_id) == r["job_listing_id"]
+
+        back = await client.post(f"/v1/scout/findings/{pick['id']}/unsave")
+        assert back.status_code == 200
+        assert back.json()["status"] == "new" and back.json()["outcome"] == "picked"
+        mine = (await client.get("/v1/saved-jobs/")).json()
+        assert all(j["id"] != r["saved_job_id"] for j in mine)
+        # Only a job saved from here: not one that's new.
+        again = await client.post(f"/v1/scout/findings/{pick['id']}/unsave")
+        assert again.status_code == 409
 
     async def test_only_your_own(self, client: AsyncClient, db_session, test_user):
         other = await _other_user(db_session)

@@ -403,6 +403,7 @@ async def save_one(
             saved_job_id=finding.saved_job_id,
             already=True,
             folder=folder,
+            job_listing_id=await _listing_of(db, finding.saved_job_id),
         )
     if finding.outcome == FILTERED:
         raise HTTPException(status_code=409, detail=FILTERED_REASON)
@@ -436,4 +437,16 @@ async def save_one(
         saved_job_id=finding.saved_job_id,
         already=result == "already",
         folder=RunFolder(id=folder.id, name=folder.name),
+        job_listing_id=await _listing_of(db, finding.saved_job_id),
+    )
+
+
+async def _listing_of(
+    db: AsyncSession, saved_job_id: uuid.UUID | None
+) -> uuid.UUID | None:
+    """The posting a saved job shows, for its page's address."""
+    if saved_job_id is None:
+        return None
+    return await db.scalar(
+        select(SavedJob.job_listing_id).where(SavedJob.id == saved_job_id)
     )

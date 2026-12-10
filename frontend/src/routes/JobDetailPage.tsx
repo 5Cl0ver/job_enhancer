@@ -1,6 +1,7 @@
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { useJob } from "@/hooks/useJobs";
-import { savedJobPath, useSavedJobId, useSaveJob, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { savedJobPath, useSavedJobId, useUnsaveJob } from "@/hooks/useSavedJobs";
+import { useSaveWithUndo } from "@/hooks/useSaveWithUndo";
 import { useUndoRemove } from "@/hooks/useUndoRemove";
 import { JobDetail } from "@/components/jobs/JobDetail";
 import { JobActions } from "@/components/jobs/JobActions";
@@ -35,7 +36,9 @@ export function JobDetailPage() {
     isError: savedFailed,
     retry: retrySaved,
   } = useSavedJobId(id);
-  const saveJob = useSaveJob();
+  // The one save (spec 066): Saving…, then the toast with Undo, or
+  // "Already in My Jobs".
+  const saving = useSaveWithUndo();
   const unsaveJob = useUnsaveJob();
   const aiOn = useAiWritingOn();
 
@@ -52,7 +55,7 @@ export function JobDetailPage() {
     if (isSaved && savedJobId) {
       navigate("/jobs");
       undo.removeWithUndo(savedJobId, "Job removed");
-    } else saveJob.mutate({ job_listing_id: id });
+    } else saving.saveOne({ id, title: job?.title });
   };
 
   if (isLoading)
@@ -74,6 +77,7 @@ export function JobDetailPage() {
     <JobDetail
       job={job}
       isSaved={isSaved}
+      saving={saving.busy.has(id)}
       savedLoading={savedLoading || savedFailed}
       onSavedRetry={savedFailed ? retrySaved : undefined}
       onSave={toggleSave}

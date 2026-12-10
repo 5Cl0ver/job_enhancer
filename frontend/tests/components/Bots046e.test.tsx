@@ -640,12 +640,12 @@ describe("Triage", () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it("phone: Keep / Skip are big, and the card keeps its height when titles wrap", async () => {
+  it("phone: Save / Skip are big, and the card keeps its height when titles wrap", async () => {
     phone.value = true;
     wrap(<Triage runId="r1" folderLabel="IT Support" />);
     const card = await screen.findByTestId("swipe-card");
-    expect(screen.getByText(/swipe right to keep \(saves to My Jobs\), left to skip/)).toBeInTheDocument();
-    for (const name of [/Keep/, /Skip/]) expect(screen.getByRole("button", { name })).toHaveClass("h-12");
+    expect(screen.getByText(/swipe right to save it to My Jobs, left to skip/)).toBeInTheDocument();
+    for (const name of [/Save/, /Skip/]) expect(screen.getByRole("button", { name })).toHaveClass("h-12");
     expect(card).toHaveClass("min-h-64");
     expect(within(card).getByRole("heading")).toHaveClass("line-clamp-2", "min-h-[2lh]");
   });
@@ -780,16 +780,16 @@ describe("Filtered out", () => {
 });
 
 describe("Today", () => {
-  it("top jobs with reasons; Keep in one tap", async () => {
-    post.mockResolvedValue({ finding_id: "f1", saved_job_id: "s1", already: false, folder: { id: null, name: "IT Support" } });
+  it("top jobs with reasons; Save in one tap, and Saved opens the job (066)", async () => {
+    post.mockResolvedValue({ finding_id: "f1", saved_job_id: "s1", already: false, folder: { id: null, name: "IT Support" }, job_listing_id: "l7" });
     const user = userEvent.setup();
     wrap(<TodayCard />);
     expect(await screen.findByText("Help Desk Analyst")).toBeInTheDocument();
     expect(screen.getByText("+ Title matches IT Support Specialist")).toBeInTheDocument();
     expect(screen.getByText("2 found jobs to look at")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Keep Help Desk Analyst" }));
+    await user.click(screen.getByRole("button", { name: "Save Help Desk Analyst" }));
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/f1/save", {});
-    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Saved" })).toHaveAttribute("href", "/jobs/l7");
   });
 
   it("hidden when quiet", async () => {

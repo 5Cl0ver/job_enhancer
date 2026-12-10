@@ -294,6 +294,8 @@ def test_digest_words():
         unsubscribe_url="https://api.example.com/v1/notify/unsubscribe?t=b",
     )
     assert "IT &lt;Support&gt;" in page and "<Support>" not in page
+    # One verb everywhere (spec 066): Save, never Keep.
+    assert ">Save</a>" in page and ">Keep</a>" not in page
     assert "Orchard &amp; Row" in page and "Stop these emails" in page
     note = words.push_note(d, "https://app.example.com/")
     assert note["url"] == "https://app.example.com/find/results?status=new"
@@ -558,13 +560,15 @@ async def test_keep_link(anon_client, db_session, test_user, finds):
     t = tokens.make(SECRET, tokens.KEEP, test_user.id, job.id)
     r = await anon_client.get(f"/v1/notify/keep?t={t}")
     assert r.status_code == 200 and "Help Desk Analyst" in r.text
+    assert "Save this job?" in r.text and "Keep" not in r.text
     assert (await db_session.scalar(select(SavedJob))) is None
 
     r = await anon_client.post(f"/v1/notify/keep?t={t}")
     assert r.status_code == 200, r.text
-    assert "in My Jobs" in r.text
+    assert "Saved to My Jobs" in r.text
     saved = await db_session.scalar(select(SavedJob))
     assert saved is not None and saved.user_id == test_user.id
+    assert f"/jobs/{saved.job_listing_id}" in r.text
 
     # Another user's job can't be kept with a link made for someone else.
     other = await _other_user(db_session)

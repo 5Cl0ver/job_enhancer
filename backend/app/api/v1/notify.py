@@ -200,9 +200,9 @@ async def keep_page(
         return _page("That job is gone", "<p>It may have been cleared.</p>", 404)
     e = html.escape
     return _page(
-        "Keep this job?",
+        "Save this job?",
         f"<p><b>{e(finding.title)}</b><br>{e(finding.company)}</p>"
-        "<p>It goes to My Jobs.</p>" + _button("Keep", t),
+        "<p>It goes to My Jobs.</p>" + _button("Save", t),
     )
 
 
@@ -219,7 +219,11 @@ async def keep(
     out = await review.save_one(db, user_id, finding_id, SaveFindingIn())
     await db.commit()
     app = html.escape(service.app_url())
+    # Straight to the job's own page when it's known (spec 066).
+    where = f"/jobs/{out.job_listing_id}" if out.job_listing_id else "/jobs"
     return _page(
-        "Already in My Jobs" if out.already else "Kept — it's in My Jobs",
-        f"<p><a href='{app}/jobs'>Open My Jobs</a></p>",
+        "Already in My Jobs"
+        if out.already
+        else f"Saved to My Jobs › {out.folder.name}",
+        f"<p><a href='{app}{where}'>Open the job</a></p>",
     )

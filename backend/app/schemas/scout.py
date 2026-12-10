@@ -399,6 +399,8 @@ class SaveFindingOut(BaseModel):
     saved_job_id: uuid.UUID | None
     already: bool = False
     folder: RunFolder
+    # The saved job's own page, for the toast's Open (spec 066).
+    job_listing_id: uuid.UUID | None = None
 
 
 class FindingOut(BaseModel):

@@ -61,7 +61,9 @@ function ResumeTile({ job, savedJob }: { job: JobListing; savedJob: SavedJob }) 
   const { resume, from, typeName } = jobResumeShown(savedJob, all, tracks);
   const name = resume ? (resumeNames(all).get(resume.id) ?? resume.filename) : null;
   const fit = match?.has_resume && match.has_description && match.matched.length + match.missing.length > 0;
-  const detail = [fit ? `${match!.score}% fit` : null, resume ? resumeFrom(from, typeName) : null]
+  // Dated like the letter's tile (spec 066): "Added Nov 2", "Made Dec 3".
+  const added = resume?.created_at ? `${resume.document_id ? "Made" : "Added"} ${localDay(resume.created_at)}` : null;
+  const detail = [fit ? `${match!.score}% fit` : null, resume ? resumeFrom(from, typeName) : null, added]
     .filter(Boolean)
     .join(" · ");
   const sheets = (

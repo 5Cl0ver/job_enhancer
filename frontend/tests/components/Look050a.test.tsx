@@ -97,7 +97,7 @@ beforeEach(() => {
     },
     "/v1/actions/needs-you": {
       count: 1,
-      items: [{ kind: "results", title: "7 found jobs to look at", detail: "Keep or skip them.", count: 7 }],
+      items: [{ kind: "results", title: "7 found jobs to look at", detail: "Save or skip them.", count: 7 }],
     },
     "/v1/actions/pending": [],
     "/v1/onboarding": null,
@@ -157,12 +157,12 @@ describe("Today's new finds", () => {
     post.mockImplementation(() => new Promise((r) => (finish = r)));
     const user = userEvent.setup();
     wrap(<TodayCard />);
-    const keepA = await screen.findByRole("button", { name: /Keep Service Desk Analyst/ });
+    const keepA = await screen.findByRole("button", { name: /Save Service Desk Analyst/ });
     await user.click(keepA);
     expect(keepA).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Keep IT Technician" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save IT Technician" })).toBeEnabled();
     await act(async () => finish({ finding_id: "f1", saved_job_id: "s1", already: true, folder: { id: null, name: "IT" } }));
-    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
   });
 
   it("one count, said once: no second 'found jobs' line from Needs you", async () => {
@@ -178,11 +178,11 @@ describe("Today's new finds", () => {
     );
   });
 
-  it("a kept job stays in its place; the next find doesn't slide under your finger", async () => {
+  it("a saved job stays in its place; the next find doesn't slide under your finger", async () => {
     post.mockResolvedValue({ finding_id: "f1", saved_job_id: "s1", already: false, folder: { id: null, name: "IT" } });
     const user = userEvent.setup();
     wrap(<TodayCard />);
-    await user.click(await screen.findByRole("button", { name: /Keep Service Desk Analyst/ }));
+    await user.click(await screen.findByRole("button", { name: /Save Service Desk Analyst/ }));
     // The server's next Today no longer has it, and has a new one on top.
     routes["/v1/notify/today"] = {
       headline: "",
@@ -190,12 +190,12 @@ describe("Today's new finds", () => {
       needs_you: [],
       top: [{ ...FIND_B, id: "f9", title: "Field Technician" }, FIND_B],
     };
-    expect(await screen.findByText("Kept")).toBeInTheDocument();
+    expect(await screen.findByText("Saved")).toBeInTheDocument();
     await waitFor(() =>
       expect(get.mock.calls.filter(([p]) => p === "/v1/notify/today").length).toBeGreaterThan(1),
     );
     const rows = screen.getAllByRole("listitem").map((li) => li.textContent ?? "");
-    expect(rows[0]).toMatch(/Service Desk Analyst.*Kept/);
+    expect(rows[0]).toMatch(/Service Desk Analyst.*Saved/);
     expect(rows[1]).toMatch(/IT Technician/);
     expect(screen.queryByText("Field Technician")).not.toBeInTheDocument();
   });
@@ -386,7 +386,7 @@ describe("Remove with Undo, everywhere", () => {
       </QueryClientProvider>,
     );
     // Remove sits in the page's ⋯ menu (spec 061).
-    await user.click(await screen.findByRole("button", { name: "More for this job" }));
+    await user.click(await screen.findByRole("button", { name: "Other ways to apply, or remove" }));
     await user.click(await screen.findByRole("menuitem", { name: "Remove job" }));
     expect(screen.getByTestId("where")).toHaveTextContent(/^\/jobs$/);
     const t = toasts.find((x) => x.text === "Job removed");
@@ -400,19 +400,14 @@ describe("Remove with Undo, everywhere", () => {
     expect(del).not.toHaveBeenCalled();
   });
 
-  it("a Saved button: unsave waits for Undo; pressing Save again is Undo", async () => {
+  it("a Saved button opens the job; it never removes it on a tap (066)", async () => {
     const user = userEvent.setup();
     wrap(<SaveButton jobId="listing-2" />);
-    await user.click(await screen.findByRole("button", { name: /Saved/ }));
-    expect(await screen.findByRole("button", { name: /^Save$/ })).toBeInTheDocument();
-    expect(toasts.some((t) => t.text === "Job removed")).toBe(true);
-    await user.click(screen.getByRole("button", { name: /^Save$/ }));
-    expect(await screen.findByRole("button", { name: /Saved/ })).toBeInTheDocument();
-    expect(post).not.toHaveBeenCalled();
-    act(() => {
-      window.dispatchEvent(new Event("pagehide"));
-    });
+    const saved = await screen.findByRole("link", { name: /Saved/ });
+    expect(saved).toHaveAttribute("href", "/jobs/listing-2");
+    await user.click(saved);
+    expect(toasts.some((t) => t.text === "Job removed")).toBe(false);
     expect(del).not.toHaveBeenCalled();
-    expect(exitSend).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 });

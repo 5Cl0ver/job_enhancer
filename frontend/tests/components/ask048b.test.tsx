@@ -424,7 +424,7 @@ describe("daily check-in (the one Today, spec 049)", () => {
     expect(container.querySelector("[aria-label='Today']")).toBeNull();
   });
 
-  it("new finds with Keep, what needs you, and the OK tray", async () => {
+  it("new finds with Save, what needs you, and the OK tray", async () => {
     today = {
       headline: "2 new, 1 great",
       counts: { new: 2, great: 1, filtered: 0 },
@@ -458,7 +458,7 @@ describe("daily check-in (the one Today, spec 049)", () => {
     expect(await within(card).findByText("indeed needs you")).toBeInTheDocument();
     expect(within(card).getByRole("link", { name: /Open Find/ })).toHaveAttribute("href", "/find");
     expect(await within(card).findByText(/Acme Widgets as applied\?/)).toBeInTheDocument();
-    await user.click(within(card).getByRole("button", { name: "Keep Desktop Support" }));
-    await waitFor(() => expect(within(card).getByText("Kept")).toBeInTheDocument());
+    await user.click(within(card).getByRole("button", { name: "Save Desktop Support" }));
+    await waitFor(() => expect(within(card).getByText("Saved")).toBeInTheDocument());
   });
 });

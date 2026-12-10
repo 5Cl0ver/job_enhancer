@@ -1,15 +1,20 @@
-import { useSearchParams } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { BellPlus, Check, Loader2 } from "lucide-react";
+import { toast } from "sonner";
+import { errorText } from "@/components/scout/errorText";
 import { useCreateSavedSearch, useSavedSearches } from "@/hooks/useSavedSearches";
 import { Button } from "@/components/ui/button";
+import { FIND } from "@/lib/find";
 
 /**
- * "Make this a bot" (spec 061): saves the current search criteria (FR-024).
- * The app re-runs saved searches daily; they show as bots in My bots and
- * their new jobs land in Results.
+ * "Save this search" (spec 061, 066): saves the current search criteria
+ * (FR-024). The app re-runs saved searches daily; they show in My bots
+ * (where "Make it a bot" turns one into a bot) and their new jobs land in
+ * Results.
  */
 export function SaveSearchButton() {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const create = useCreateSavedSearch();
   const { data: existing = [] } = useSavedSearches();
 
@@ -38,15 +43,24 @@ export function SaveSearchButton() {
       size="sm"
       disabled={alreadySaved || create.isPending}
       onClick={() =>
-        create.mutate({
-          q,
-          location,
-          remote_only: remoteOnly,
-          salary_min: salaryMin ? Number(salaryMin) : undefined,
-          salary_max: salaryMax ? Number(salaryMax) : undefined,
-          experience,
-          job_type: jobType,
-        })
+        create.mutate(
+          {
+            q,
+            location,
+            remote_only: remoteOnly,
+            salary_min: salaryMin ? Number(salaryMin) : undefined,
+            salary_max: salaryMax ? Number(salaryMax) : undefined,
+            experience,
+            job_type: jobType,
+          },
+          {
+            onSuccess: () =>
+              toast("Search saved · see it in My bots", {
+                action: { label: "My bots", onClick: () => navigate(FIND.bots) },
+              }),
+            onError: (e) => toast.error(errorText(e, "Couldn't save the search. Try again.")),
+          },
+        )
       }
       className="h-11 gap-1.5 rounded-full md:h-9"
     >
@@ -57,7 +71,7 @@ export function SaveSearchButton() {
       ) : (
         <BellPlus className="h-3.5 w-3.5" aria-hidden />
       )}
-      {alreadySaved ? "It's a bot" : "Make this a bot"}
+      {alreadySaved ? "Search saved" : "Save this search"}
     </Button>
   );
 }

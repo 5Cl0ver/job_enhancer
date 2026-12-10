@@ -10,6 +10,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 const post = vi.fn();
+const { said } = vi.hoisted(() => ({ said: [] as { text: string; opts?: { description?: string } }[] }));
+
+vi.mock("sonner", () => ({
+  toast: Object.assign((text: string, opts?: { description?: string }) => said.push({ text, opts }), {
+    success: vi.fn(),
+    error: vi.fn(),
+    dismiss: vi.fn(),
+  }),
+}));
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -124,6 +133,7 @@ function show(at = "/?view=results") {
 }
 
 beforeEach(() => {
+  said.length = 0;
   phone.value = false;
   get.mockReset();
   post.mockReset();
@@ -173,7 +183,7 @@ describe("Scout Results", () => {
     );
     // Only the copied one can be saved from here.
     expect(
-      screen.getAllByRole("button", { name: "Keep" }),
+      screen.getAllByRole("button", { name: "Save" }),
     ).toHaveLength(2);
   });
 
@@ -189,7 +199,7 @@ describe("Scout Results", () => {
       "li",
     )!;
     await userEvent.click(
-      within(row).getByRole("button", { name: "Keep" }),
+      within(row).getByRole("button", { name: "Save" }),
     );
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {});
     // The kept one has left the list (spec 060): pass on another.
@@ -200,7 +210,7 @@ describe("Scout Results", () => {
     );
   });
 
-  it("phone: Keep / Skip are big, and a swipe keeps or skips", async () => {
+  it("phone: Save / Skip are big, and a swipe saves or skips", async () => {
     phone.value = true;
     post.mockResolvedValue({
       finding_id: "a",
@@ -210,10 +220,10 @@ describe("Scout Results", () => {
     });
     show();
     expect(
-      await screen.findByText(/Swipe a job right to keep it \(saves to My Jobs\)/),
+      await screen.findByText(/Swipe a job right to save it to My Jobs/),
     ).toBeInTheDocument();
     const row = screen.getByText("Systems Administrator").closest("li")!;
-    for (const name of ["Keep", "Skip"]) {
+    for (const name of ["Save", "Skip"]) {
       expect(within(row).getByRole("button", { name })).toHaveClass("max-md:h-11");
     }
     // A short drag is nothing.
@@ -250,35 +260,33 @@ describe("Scout Results", () => {
     expect(screen.queryByText(/Swipe a job right/)).toBeNull();
   });
 
-  it("Keep takes the job off the list at once, before the server answers (spec 060)", async () => {
+  it("Save takes the job off the list at once, before the server answers (spec 060)", async () => {
     // A slow server: the save hasn't answered yet.
     let answer!: (v: unknown) => void;
     post.mockReturnValue(new Promise((r) => (answer = r)));
-    const success = vi.spyOn(toast, "success");
     show();
     const row = (await screen.findByText("Systems Administrator")).closest("li")!;
-    await userEvent.click(within(row).getByRole("button", { name: "Keep" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Save" }));
     expect(post).toHaveBeenCalledWith("/v1/scout/findings/a/save", {});
     expect(screen.queryByText("Systems Administrator")).toBeNull();
     // The others stay, and it still says where it went once it's saved.
     expect(screen.getByText("IT Support Specialist")).toBeInTheDocument();
     answer({ finding_id: "a", saved_job_id: "s1", already: false, folder: { id: "c1", name: "IT Admin" } });
-    await waitFor(() => expect(success).toHaveBeenCalledWith("Saved to My Jobs › IT Admin"));
+    await waitFor(() => expect(said.some((t) => t.text === "Saved to My Jobs › IT Admin")).toBe(true));
   });
 
-  it("a Keep that fails puts the job back and says so", async () => {
+  it("a Save that fails puts the job back and says so", async () => {
     post.mockRejectedValue(new Error("Couldn't save that job."));
     const error = vi.spyOn(toast, "error");
     // The list after the failure still has it (nothing was saved).
     show();
     const row = (await screen.findByText("Systems Administrator")).closest("li")!;
-    await userEvent.click(within(row).getByRole("button", { name: "Keep" }));
+    await userEvent.click(within(row).getByRole("button", { name: "Save" }));
     await waitFor(() => expect(error).toHaveBeenCalled());
     expect(await screen.findByText("Systems Administrator")).toBeInTheDocument();
   });
 
   it("saves a job whose page wasn't copied with Save anyway", async () => {
-    const success = vi.spyOn(toast, "success");
     post.mockResolvedValue({
       finding_id: "b",
       saved_job_id: "s2",
@@ -290,7 +298,7 @@ describe("Scout Results", () => {
       "li",
     )!;
     expect(
-      within(row).queryByRole("button", { name: "Keep" }),
+      within(row).queryByRole("button", { name: "Save" }),
     ).toBeNull();
     await userEvent.click(
       within(row).getByRole("button", { name: "Save anyway" }),
@@ -299,9 +307,13 @@ describe("Scout Results", () => {
       anyway: true,
     });
     await waitFor(() =>
-      expect(success).toHaveBeenCalledWith(
-        "Saved to My Jobs › IT Admin. The full posting is added when you open it.",
-      ),
+      expect(
+        said.some(
+          (t) =>
+            t.text === "Saved to My Jobs › IT Admin" &&
+            t.opts?.description === "The full posting is added when you open it.",
+        ),
+      ).toBe(true),
     );
     // Copied jobs don't offer it.
     const copied = screen.getByText("Systems Administrator").closest("li")!;

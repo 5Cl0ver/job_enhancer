@@ -73,7 +73,7 @@ async def needs_you(ctx: Ctx, data: NoInput) -> dict:
             {
                 "kind": "results",
                 "title": _plural(found, "found job", "found jobs") + " to look at",
-                "detail": "Keep or skip them.",
+                "detail": "Save or skip them.",
                 "count": found,
             }
         )
