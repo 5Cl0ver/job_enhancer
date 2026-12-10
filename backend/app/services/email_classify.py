@@ -498,8 +498,9 @@ _JOB_ALERT = re.compile(
 # you. Never a rejection, even when it adds "before the position is no longer
 # available" (spec 063).
 _UNFINISHED = re.compile(
-    r"\b(?:have not|haven't|did not|didn't) (?:yet |fully |quite )?(?:complete|finish|submit)"
-    r"(?:d|ed)? your application\b|\b(?:complete|finish) your (?:application|submission)\b"
+    r"\b(?:have not|haven't|did not|didn't) (?:yet |fully |quite )?"
+    r"(?:complete|finish|submit)(?:d|ed)? your application\b"
+    r"|\b(?:complete|finish) your (?:application|submission)\b"
     r"|\bincomplete application\b|\bcontinue (?:the|your) application\b",
     re.I,
 )
