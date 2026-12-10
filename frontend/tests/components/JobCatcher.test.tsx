@@ -150,9 +150,11 @@ describe("Get Job Catcher page", () => {
       RELEASE.download_url,
     );
     expect(screen.getAllByRole("listitem")).toHaveLength(3);
-    // Flat zip (0.58.1): pick the unzipped folder; one hint for the one error.
-    expect(screen.getByText(/pick the unzipped folder/)).toBeInTheDocument();
-    expect(screen.getByText(/Manifest file is missing\? Pick the folder that has manifest.json in it/)).toBeInTheDocument();
+    // Flat zip (0.58.1): pick the unzipped folder; one hint for the one error,
+    // in Chrome's own words (spec 061: no file names to know).
+    expect(screen.getByText(/pick the unzipped Job Catcher folder/)).toBeInTheDocument();
+    expect(screen.getByText(/Manifest file is missing”\? You picked the folder around it/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Copy address" })).toBeInTheDocument();
     expect(await screen.findByText(/Latest version 0.35.0/)).toBeInTheDocument();
     expect(screen.getByText(RELEASE.sha256)).toBeInTheDocument();
     // No Job Catcher yet: no fill history to show (spec 060).
