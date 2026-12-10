@@ -12,18 +12,18 @@ import {
 import { cn } from "@/lib/utils";
 
 const SEVERITY_TONE: Record<BugSeverity, string> = {
-  blocker: "bg-red-500/15 text-red-700 dark:text-red-300",
-  major: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+  blocker: "bg-problem-soft text-problem",
+  major: "bg-needs-soft text-needs",
   minor: "bg-muted text-muted-foreground",
 };
 
 const STATUS_TONE: Partial<Record<BugStatus, string>> = {
   new: "bg-primary/15 text-primary",
-  confirmed: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  working: "bg-violet-500/15 text-violet-700 dark:text-violet-300",
-  planned: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  fixed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  done: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+  confirmed: "bg-info-soft text-info",
+  working: "bg-boost-soft text-boost",
+  planned: "bg-info-soft text-info",
+  fixed: "bg-done-soft text-done",
+  done: "bg-done-soft text-done",
 };
 
 const PILL =
@@ -122,7 +122,7 @@ export function BugRow({
               <span
                 className={cn(
                   PILL,
-                  "gap-1 bg-red-500/15 text-red-700 dark:text-red-300",
+                  "gap-1 bg-problem-soft text-problem",
                 )}
               >
                 <RotateCcw className="h-3 w-3" aria-hidden /> Came back
@@ -132,7 +132,7 @@ export function BugRow({
               <span
                 className={cn(
                   PILL,
-                  "bg-amber-500/15 text-amber-700 dark:text-amber-300",
+                  "bg-needs-soft text-needs",
                 )}
               >
                 Needs your check

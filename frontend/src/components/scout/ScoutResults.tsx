@@ -56,8 +56,8 @@ const PAGE = 100;
 const MAX_SHOWN = 500;
 
 const BAND_STYLE: Record<Band, string> = {
-  best: "bg-emerald-600 text-white hover:bg-emerald-600",
-  possible: "bg-amber-500 text-white hover:bg-amber-500",
+  best: "bg-done text-background hover:bg-done",
+  possible: "bg-needs text-background hover:bg-needs",
   long_shot: "",
 };
 

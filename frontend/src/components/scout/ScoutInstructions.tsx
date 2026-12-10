@@ -155,7 +155,7 @@ function Section({
 function OriginalChanged({ original }: { original: InstructionSection["original"] }) {
   const [show, setShow] = useState(false);
   return (
-    <div className="rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-xs">
+    <div className="rounded-md border border-needs/40 bg-needs-soft p-2 text-xs">
       <p>
         The app's original changed since you edited this.{" "}
         <button

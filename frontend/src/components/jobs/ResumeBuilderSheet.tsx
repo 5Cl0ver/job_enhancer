@@ -112,7 +112,7 @@ export function MatchMeter({ before, after }: { before: number; after: number })
         <span className="tabular-nums">
           <span className="text-muted-foreground">{before}% → </span>
           <span className="font-semibold">{after}%</span>
-          {up > 0 && <span className="ml-1 text-xs text-green-600 dark:text-green-400">+{up}</span>}
+          {up > 0 && <span className="ml-1 text-xs text-done">+{up}</span>}
         </span>
       </div>
       <div className="relative h-2 overflow-hidden rounded-full bg-muted">
@@ -407,7 +407,7 @@ export function ResumeBuilderSheet({
           </p>
         ) : done ? (
           <div className="flex flex-1 flex-col items-center justify-center gap-3 py-10 text-center">
-            <Check className="h-8 w-8 text-green-600" aria-hidden />
+            <Check className="h-8 w-8 text-done" aria-hidden />
             <p className="text-sm font-medium">It's this job's résumé now.</p>
             <p className="text-xs text-muted-foreground">
               {done} · Job Catcher uploads it on this job's application, and only there.

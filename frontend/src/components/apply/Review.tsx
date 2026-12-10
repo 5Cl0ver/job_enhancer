@@ -37,7 +37,7 @@ export function Review({ run }: { run: ApplyRun }) {
   // Fixes left in the tray when the review was answered (in a chat): never
   // lost without a word.
   const unsent = pending > 0 && (decision === "submit" || decision === "self") && (
-    <p className="text-sm text-amber-700 dark:text-amber-400">
+    <p className="text-sm text-needs">
       {pending === 1 ? "1 fix wasn't sent" : `${pending} fixes weren't sent`}. Press Change my answer to send them.
     </p>
   );

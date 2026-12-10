@@ -21,7 +21,7 @@ export function AllowanceNote({ kind, className }: { kind: AllowanceKind; classN
     <span
       className={cn(
         "inline-flex items-center gap-0.5 text-xs",
-        k.left === 0 ? "text-amber-700 dark:text-amber-300" : "text-muted-foreground",
+        k.left === 0 ? "text-needs" : "text-muted-foreground",
         className,
       )}
       data-testid={`allowance-${kind}`}

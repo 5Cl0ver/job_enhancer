@@ -32,7 +32,7 @@ export function AppNeeds({ run }: { run: ApplyRun }) {
             <li key={key} className="space-y-2 rounded-lg border bg-background p-3">
               <p className="text-sm font-medium">{n.q}</p>
               {n.why && (
-                <p className="text-sm text-amber-700 dark:text-amber-300" role="status">
+                <p className="text-sm text-needs" role="status">
                   {n.why}
                 </p>
               )}

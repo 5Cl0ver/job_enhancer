@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { BotEditor } from "@/components/bots/BotEditor";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
+import { Page } from "@/components/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBots, useDeleteBot } from "@/hooks/useBots";
 import { useSavedSearches } from "@/hooks/useSavedSearches";
@@ -34,17 +35,19 @@ export default function BotEditPage() {
       : undefined;
 
   return (
-    <div className="container mx-auto max-w-2xl space-y-4 md:px-4 md:py-6">
-      <Link
-        to={FIND.bots}
-        className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-      >
-        <ArrowLeft className="h-4 w-4" aria-hidden /> Find
-      </Link>
-      <h1 className="text-2xl font-bold tracking-tight">{botId ? "Edit bot" : "New bot"}</h1>
-      {search && (
-        <p className="text-sm text-muted-foreground">From your saved search “{search.name}”.</p>
-      )}
+    <Page
+      width="read"
+      className="gap-5 md:gap-6"
+      barTitle
+      // On a phone the top bar has the way back and the name.
+      eyebrow={
+        <Link to={FIND.bots} className="inline-flex min-h-11 items-center gap-1 hover:text-foreground max-md:hidden">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Find
+        </Link>
+      }
+      title={botId ? "Edit bot" : "New bot"}
+      subtitle={search ? `From your saved search “${search.name}”.` : undefined}
+    >
       {(botId && isLoading) || (fromSearch && searchesLoading) ? (
         <Skeleton className="h-64 w-full" />
       ) : botId && !bot ? (
@@ -72,6 +75,6 @@ export default function BotEditPage() {
           <Trash2 aria-hidden /> Delete bot
         </Button>
       )}
-    </div>
+    </Page>
   );
 }

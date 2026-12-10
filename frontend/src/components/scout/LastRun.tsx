@@ -87,11 +87,11 @@ export function LastRun({
           "nothing new found"
         ) : (
           <>
-            <span className="font-medium text-emerald-700 dark:text-emerald-400">
+            <span className="font-medium text-done">
               {bands.best} best
             </span>
             {" · "}
-            <span className="font-medium text-amber-700 dark:text-amber-400">
+            <span className="font-medium text-needs">
               {bands.possible} possible
             </span>
             {" · "}
@@ -125,7 +125,7 @@ export function LastRun({
         </p>
       )}
       {!!run.not_copied && (
-        <p className="text-sm text-amber-700 dark:text-amber-400">
+        <p className="text-sm text-needs">
           Job Catcher didn't copy {run.not_copied} page
           {run.not_copied === 1 ? "" : "s"}: reload it in chrome://extensions
           and refresh your tabs. Those jobs are still in Results; open one and

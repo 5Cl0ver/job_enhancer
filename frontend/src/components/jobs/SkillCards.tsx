@@ -72,7 +72,7 @@ export function SkillCards({ skills, className }: { skills: SkillOut[]; classNam
               {done ? (
                 // Same height as the buttons, so the cards below don't move.
                 <p className="flex h-8 items-center gap-1.5 text-sm text-muted-foreground pointer-coarse:h-10" role="status">
-                  <Check className="h-4 w-4 text-green-600" aria-hidden />
+                  <Check className="h-4 w-4 text-done" aria-hidden />
                   {LEVEL_LABEL[done]}
                 </p>
               ) : (

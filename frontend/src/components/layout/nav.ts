@@ -100,11 +100,14 @@ const under = (pathname: string, to: string) =>
 
 /** Bot pages live in Find (their addresses are older than Find). */
 const FIND_PAGES = ["/bots"];
+/** An application run belongs to its job, so My Jobs (spec 061 G). */
+const JOB_PAGES = ["/apply"];
 
 /** The page a path belongs to ("/jobs/123" is My Jobs, "/me/resumes" is
  * Résumés, "/bots/new" is Find): the most specific one. */
 export function pageFor(pathname: string): NavItem | undefined {
   if (FIND_PAGES.some((p) => under(pathname, p))) return NAV.find((i) => i.to === FIND.bots);
+  if (JOB_PAGES.some((p) => under(pathname, p))) return NAV.find((i) => i.to === "/jobs");
   return NAV.filter((item) => under(pathname, item.to)).sort(
     (a, b) => b.to.length - a.to.length,
   )[0];
@@ -137,6 +140,7 @@ const SUBPAGES: [RegExp, string][] = [
   [/^\/bots\/[^/]+\/edit$/, "Edit bot"],
   [/^\/bots\/runs\/[^/]+$/, "Bot run"],
   [/^\/jobs\/folders$/, "Folders"],
+  [/^\/apply\/[^/]+$/, "Application"],
 ];
 
 export function subPageTitle(pathname: string): string | undefined {

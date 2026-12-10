@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { OUTSIDE_TITLE, OutsideFrame } from "@/components/layout/BrandMark";
 import { Link } from "react-router-dom";
 import { CheckCircle2, Loader2, Puzzle } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -79,7 +80,7 @@ export default function ConnectPage() {
   } else if (done === "connected") {
     body = (
       <div className="space-y-2 text-center" role="status">
-        <CheckCircle2 className="mx-auto h-8 w-8 text-green-600" />
+        <CheckCircle2 className="mx-auto h-8 w-8 text-done" />
         <p className="font-medium">Connected.</p>
         <p className="text-sm text-muted-foreground">You can close this tab and go back to Job Catcher.</p>
       </div>
@@ -135,17 +136,17 @@ export default function ConnectPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-muted/30 px-4">
+    <OutsideFrame>
       <Card className="w-full max-w-md">
         <CardHeader className="space-y-1 text-center">
           <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-full bg-primary/10">
             <Puzzle className="h-6 w-6 text-primary" />
           </div>
-          <CardTitle className="text-lg">Connect Job Catcher</CardTitle>
+          <CardTitle className={OUTSIDE_TITLE}>Connect Job Catcher</CardTitle>
           <CardDescription>Sign Job Catcher in without a password.</CardDescription>
         </CardHeader>
         <CardContent>{body}</CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }

@@ -35,7 +35,7 @@ export function MatchScore({ jobId }: { jobId: string }) {
   if (total === 0) return null; // description names no known skills
 
   const tone =
-    data.score >= 70 ? "text-green-600" : data.score >= 40 ? "text-amber-600" : "text-red-600";
+    data.score >= 70 ? "text-done" : data.score >= 40 ? "text-needs" : "text-problem";
 
   return (
     <Card>
@@ -58,7 +58,7 @@ export function MatchScore({ jobId }: { jobId: string }) {
         <div className="h-1.5 w-full overflow-hidden rounded-full bg-muted">
           <div
             className={`h-full rounded-full ${
-              data.score >= 70 ? "bg-green-500" : data.score >= 40 ? "bg-amber-500" : "bg-red-500"
+              data.score >= 70 ? "bg-done" : data.score >= 40 ? "bg-needs" : "bg-problem"
             }`}
             style={{ width: `${data.score}%` }}
           />
@@ -67,7 +67,7 @@ export function MatchScore({ jobId }: { jobId: string }) {
         <div className="flex flex-wrap gap-1.5 pt-1">
           {data.matched.map((k) => (
             <Badge key={k} variant="secondary" className="gap-1 text-xs font-normal">
-              <Check className="h-3 w-3 text-green-600" aria-hidden />
+              <Check className="h-3 w-3 text-done" aria-hidden />
               {k}
             </Badge>
           ))}
@@ -77,7 +77,7 @@ export function MatchScore({ jobId }: { jobId: string }) {
               variant="outline"
               className="gap-1 text-xs font-normal text-muted-foreground"
             >
-              <X className="h-3 w-3 text-red-500" aria-hidden />
+              <X className="h-3 w-3 text-problem" aria-hidden />
               {k}
             </Badge>
           ))}

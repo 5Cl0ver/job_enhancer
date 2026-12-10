@@ -122,7 +122,7 @@ export function SkippedSites() {
       {confirm && (
         <div
           role="alert"
-          className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm"
+          className="space-y-2 rounded-md border border-needs/40 bg-needs-soft p-2 text-sm"
         >
           <p>{confirm.why}</p>
           <div className="flex flex-wrap gap-2">

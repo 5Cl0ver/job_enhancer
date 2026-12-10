@@ -78,13 +78,13 @@ function ContinueSent({ run }: { run: ApplyRun }) {
       role="status"
       className={cn(
         "flex items-start gap-2 rounded-lg border px-3 py-2 text-sm",
-        late ? "border-amber-500/50 bg-amber-500/10" : "border-primary/30 bg-primary/5",
+        late ? "border-needs/50 bg-needs-soft" : "border-primary/30 bg-primary/5",
       )}
     >
       {check.read ? (
-        <Check className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" aria-hidden />
+        <Check className="mt-0.5 h-4 w-4 shrink-0 text-done" aria-hidden />
       ) : late ? (
-        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+        <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-needs" aria-hidden />
       ) : (
         <Loader2 className="mt-0.5 h-4 w-4 shrink-0 animate-spin" aria-hidden />
       )}

@@ -6,18 +6,18 @@ import { cn } from "@/lib/utils";
 import type { HealthDot, Tone } from "@/lib/bots";
 
 const PILL: Record<Tone, string> = {
-  blue: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200",
-  red: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  blue: "bg-info-soft text-info",
+  red: "bg-needs-soft text-needs",
   grey: "bg-muted text-muted-foreground",
-  green: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200",
-  yellow: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+  green: "bg-done-soft text-done",
+  yellow: "bg-needs-soft text-needs",
 };
 const DOT: Record<Tone, string> = {
-  green: "bg-emerald-500",
-  yellow: "bg-amber-400",
-  red: "bg-red-500",
+  green: "bg-done",
+  yellow: "bg-needs",
+  red: "bg-problem",
   grey: "bg-muted-foreground/40",
-  blue: "bg-sky-500",
+  blue: "bg-info",
 };
 
 export function StatusPill({ label, tone }: { label: string; tone: Tone }) {
@@ -65,7 +65,7 @@ export function ScoreRing({ score, size = 44 }: { score: number; size?: number }
   const c = 2 * Math.PI * r;
   const share = Math.max(0, Math.min(10, score)) / 10;
   const color =
-    score >= 7 ? "stroke-emerald-500" : score >= 5 ? "stroke-amber-400" : "stroke-muted-foreground/50";
+    score >= 7 ? "stroke-done" : score >= 5 ? "stroke-needs" : "stroke-muted-foreground/50";
   return (
     <span
       className="relative inline-flex shrink-0 items-center justify-center"

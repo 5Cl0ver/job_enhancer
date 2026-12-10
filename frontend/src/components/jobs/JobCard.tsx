@@ -102,7 +102,7 @@ export function JobCard({
               />
             )}
             {applied && (
-              <Badge className="bg-green-600 text-xs hover:bg-green-600">✓ Applied</Badge>
+              <Badge className="bg-done text-xs hover:bg-done">✓ Applied</Badge>
             )}
             {savedJob ? (
               <>
@@ -134,7 +134,7 @@ export function JobCard({
               <span
                 className={cn(
                   "flex shrink-0 items-center gap-0.5",
-                  place === "remote" && "text-green-600",
+                  place === "remote" && "text-done",
                 )}
               >
                 {place === "remote" && <Wifi className="h-3 w-3" aria-hidden />}

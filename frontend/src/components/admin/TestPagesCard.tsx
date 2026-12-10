@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Download, Loader2, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Section } from "@/components/kit";
 import { api } from "@/lib/api";
 
 export interface TestPage {
@@ -75,15 +75,12 @@ export function TestPagesCard() {
 
   const items = data?.items ?? [];
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Saved test pages{data ? ` (${data.total})` : ""}</CardTitle>
-        <CardDescription>
+    <Section label={`Saved test pages${data?.total ? ` (${data.total})` : ""}`}>
+      <div className="space-y-3 rounded-card border bg-card p-4 md:p-6">
+        <p className="text-sm text-muted-foreground">
           Real application pages sent from Job Catcher, with personal details replaced. Download one into
           extension/test/real-private/ and the replay test fills it.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-3">
+        </p>
         {isLoading && <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" aria-label="Loading" />}
         {error && <p className="text-sm text-destructive">Couldn't load saved pages. {(error as Error).message}</p>}
         {!isLoading && !error && items.length === 0 && (
@@ -94,7 +91,8 @@ export function TestPagesCard() {
             {problem}
           </p>
         )}
-        <ul className="divide-y rounded-lg border">
+        {items.length > 0 && (
+        <ul className="divide-y divide-divider rounded-lg border">
           {items.map((p) => (
             <li key={p.id} className="flex flex-col gap-2 p-3 sm:flex-row sm:items-center">
               <div className="min-w-0 flex-1">
@@ -130,7 +128,8 @@ export function TestPagesCard() {
             </li>
           ))}
         </ul>
-      </CardContent>
-    </Card>
+        )}
+      </div>
+    </Section>
   );
 }

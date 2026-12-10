@@ -2,6 +2,7 @@ import { useState } from "react";
 import { format } from "date-fns";
 import { MoreHorizontal, Shield, ShieldOff, Trash2 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
+import { Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import {
   Table,
@@ -52,9 +53,8 @@ export function UserTable() {
   };
 
   return (
-    <div className="space-y-3">
-      <h2 className="text-base font-semibold">Users</h2>
-      <div className="overflow-x-auto rounded-lg border">
+    <Section label="Users">
+      <div className="overflow-x-auto rounded-card border bg-card">
         <Table>
           <TableHeader>
             <TableRow>
@@ -100,7 +100,7 @@ export function UserTable() {
                     <TableCell className="whitespace-nowrap text-sm">
                       {u.job_catcher ? (
                         <span
-                          className={u.job_catcher.outdated ? "text-amber-700 dark:text-amber-300" : ""}
+                          className={u.job_catcher.outdated ? "text-needs" : ""}
                           title={`Last seen ${format(new Date(u.job_catcher.last_seen_at), "MMM d, yyyy")}`}
                         >
                           {u.job_catcher.version}
@@ -214,7 +214,7 @@ export function UserTable() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </Section>
   );
 }
 
@@ -224,7 +224,7 @@ const STEPS: [keyof AdminUserRow["onboarding"], string][] = [
   ["profile", "Profile checked"],
   ["job_catcher", "Job Catcher"],
   ["first_job", "A saved job"],
-  ["email", "Email updates"],
+  ["email", "Email (Inbox)"],
   ["claude", "Claude"],
 ];
 
@@ -240,7 +240,7 @@ function SetupTicks({ row }: { row: AdminUserRow }) {
         <span
           key={key}
           title={`${name}: ${row.onboarding[key] ? "done" : "not yet"}`}
-          className={`h-2.5 w-2.5 rounded-full ${row.onboarding[key] ? "bg-green-600" : "bg-muted"}`}
+          className={`h-2.5 w-2.5 rounded-full ${row.onboarding[key] ? "bg-done" : "bg-secondary"}`}
         />
       ))}
     </span>

@@ -17,12 +17,12 @@ import { OUTCOME_LABEL, fitBand, type Finding } from "@/lib/scout";
 
 const OUTCOME_STYLE: Record<Finding["outcome"], string> = {
   picked: "bg-primary text-primary-foreground hover:bg-primary",
-  saved: "bg-emerald-600 text-white hover:bg-emerald-600",
+  saved: "bg-done text-background hover:bg-done",
   skipped: "",
   below_bar: "",
   duplicate: "",
   waiting_for_copy: "",
-  no_copy: "bg-amber-500 text-white hover:bg-amber-500",
+  no_copy: "bg-needs text-background hover:bg-needs",
   too_far: "",
   filtered: "",
   closed: "",

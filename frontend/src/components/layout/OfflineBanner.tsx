@@ -26,7 +26,7 @@ export function OfflineBanner() {
   return (
     <div
       role="status"
-      className="flex items-center justify-center gap-2 bg-amber-500/15 px-4 py-1.5 text-sm text-amber-700 dark:text-amber-400"
+      className="flex items-center justify-center gap-2 bg-needs-soft px-4 py-1.5 text-sm text-needs"
     >
       <WifiOff className="h-4 w-4" aria-hidden />
       You&apos;re offline — showing saved data. Search and AI need a

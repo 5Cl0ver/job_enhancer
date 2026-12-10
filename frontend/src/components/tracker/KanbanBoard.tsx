@@ -82,7 +82,7 @@ function AddStageDialog() {
       <DialogTrigger asChild>
         <Button variant="outline" size="sm" className="h-9 shrink-0 gap-1.5">
           <Plus className="h-3.5 w-3.5" />
-          Add Stage
+          Add stage
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-sm">
@@ -120,7 +120,7 @@ function ResearchMiniCard({ savedJob }: { savedJob: SavedJob }) {
     <>
       <div
         onClick={() => setOpen(true)}
-        className="cursor-pointer rounded-xl border bg-card p-3 shadow-xs transition-shadow hover:border-amber-400/60 hover:shadow-md"
+        className="cursor-pointer rounded-xl border bg-card p-3 shadow-xs transition-shadow hover:border-needs/60 hover:shadow-md"
       >
         <div className="flex items-start justify-between gap-1">
           <p className="line-clamp-2 text-sm font-medium leading-tight">{j.title}</p>
@@ -140,7 +140,7 @@ function ResearchMiniCard({ savedJob }: { savedJob: SavedJob }) {
           {[j.company, j.location].filter(Boolean).join(" · ")}
         </p>
         {savedJob.emailed_at && (
-          <p className="mt-1 flex items-center gap-1 text-xs text-emerald-600">
+          <p className="mt-1 flex items-center gap-1 text-xs text-done">
             <MailCheck className="h-3 w-3 shrink-0" />
             Emailed {format(new Date(savedJob.emailed_at), "MMM d")}
           </p>
@@ -158,12 +158,12 @@ function ResearchColumn({ jobs }: { jobs: SavedJob[] }) {
     <div
       ref={setNodeRef}
       className={cn(
-        "flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-amber-500/10 transition-colors sm:w-72",
-        isOver && "bg-amber-500/20 ring-2 ring-amber-400/70",
+        "flex min-h-0 w-full shrink-0 snap-start flex-col rounded-xl bg-muted/40 transition-colors sm:w-72",
+        isOver && "ring-2 ring-needs/70",
       )}
     >
       <div className="flex items-center gap-2 px-3 pb-2 pt-3">
-        <Search className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" aria-hidden />
+        <Search className="h-3.5 w-3.5 text-needs" aria-hidden />
         <span className="text-sm font-semibold">Reach out</span>
         <span className="text-xs font-medium tabular-nums text-muted-foreground">{jobs.length}</span>
       </div>

@@ -340,7 +340,7 @@ describe("Bugs & ideas", () => {
     expect(text).toContain(
       "## 1. Bug in Job Catcher, blocker\n\n```text\nBlocker seen five times\n```",
     );
-    expect(text).toContain("## 2. Bug in Email updates, minor");
+    expect(text).toContain("## 2. Bug in Inbox, minor");
     expect(text).toContain("```text\nSaid no résumé box\n```");
     expect(toastSuccess).toHaveBeenCalledWith("Copied 2");
   });
@@ -511,7 +511,7 @@ describe("Bugs & ideas", () => {
       within(bar).getByRole("button", { name: "Copy 2 for Claude" }),
     );
     expect(writeText.mock.calls.at(-1)?.[0]).toContain(
-      "## 2. Bug in Email updates, minor\n\n```text\nMinor seen once\n```",
+      "## 2. Bug in Inbox, minor\n\n```text\nMinor seen once\n```",
     );
     await user.selectOptions(
       within(bar).getByRole("combobox", { name: "Set status" }),

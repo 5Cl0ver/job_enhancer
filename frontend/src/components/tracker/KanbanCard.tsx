@@ -31,7 +31,7 @@ function Marked({ text, words }: { text: string; words: string[] }) {
     <>
       {highlightParts(text, words).map((part, i) =>
         part.hit ? (
-          <mark key={i} className="rounded-sm bg-yellow-200 text-inherit dark:bg-yellow-500/40">
+          <mark key={i} className="rounded-sm bg-needs-soft text-inherit">
             {part.text}
           </mark>
         ) : (
@@ -85,7 +85,7 @@ export function CardFace({
         "transition-[transform,box-shadow,border-color] duration-150 motion-reduce:transition-none",
         "hover:-translate-y-0.5 hover:border-primary/50 hover:shadow-lg hover:ring-2 hover:ring-primary/15",
         "motion-reduce:hover:translate-y-0",
-        flagged_for_research && "border-amber-400/60",
+        flagged_for_research && "border-needs/60",
         className,
       )}
     >
@@ -122,7 +122,7 @@ export function CardFace({
             <span>Applied {formatDistanceToNow(serverDate(applied_at) ?? new Date(), { addSuffix: true })}</span>
           )}
           {emailed_at && (
-            <span className="flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+            <span className="flex items-center gap-1 text-done">
               <MailCheck className="h-3 w-3 shrink-0" aria-hidden />
               Emailed {localDay(emailed_at)}
             </span>
@@ -163,7 +163,7 @@ export function CardFace({
           <span className="truncate">{nextAction.label}</span>
           {/* Nothing has happened for longer than the follow-up time in Settings. */}
           {daysSinceStageChange >= followUpDays && (
-            <span className="ml-auto shrink-0 font-medium text-amber-600 dark:text-amber-400">
+            <span className="ml-auto shrink-0 font-medium text-needs">
               quiet {daysSinceStageChange}d
             </span>
           )}

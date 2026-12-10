@@ -49,8 +49,8 @@ function JobFace({ f, stack = false }: { f: FindingItem; stack?: boolean }) {
               className={cn(
                 "rounded-full px-2 py-0.5 text-xs",
                 c.plus
-                  ? "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200"
-                  : "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
+                  ? "bg-done-soft text-done"
+                  : "bg-needs-soft text-needs",
               )}
             >
               {c.plus ? "+" : "−"} {c.text}
@@ -229,7 +229,7 @@ export function Stack({ items, t }: { items: FindingItem[]; t: T }) {
           {...swipe.handlers}
         >
           {dx > 30 && (
-            <span className="absolute right-3 top-3 rounded bg-emerald-600 px-2 py-0.5 text-xs font-bold text-white">
+            <span className="absolute right-3 top-3 rounded bg-done px-2 py-0.5 text-xs font-bold text-background">
               KEEP
             </span>
           )}

@@ -7,7 +7,7 @@ export function RunTip({ tip, className }: { tip: string; className?: string }) 
   return (
     <p className={cn("flex items-start gap-1.5 text-sm", className)}>
       <Lightbulb
-        className="mt-0.5 h-4 w-4 shrink-0 text-amber-500"
+        className="mt-0.5 h-4 w-4 shrink-0 text-needs"
         aria-hidden
       />
       <span>

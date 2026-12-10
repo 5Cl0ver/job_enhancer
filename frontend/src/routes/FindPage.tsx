@@ -83,7 +83,7 @@ function Tabs({ view }: { view: FindView }) {
 
 export function FindPage({ view }: { view: FindView }) {
   return (
-    <Page title="Find" subtitle="Search now, or let a bot look every morning." action={<Tabs view={view} />}>
+    <Page barTitle title="Find" subtitle="Search now, or let a bot look every morning." action={<Tabs view={view} />}>
       {view === "boards" && <BoardSearch />}
       {(view === "bots" || view === "results") && <MyBots view={view} />}
       {view === "history" && <ScoutHistory />}

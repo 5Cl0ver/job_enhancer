@@ -570,9 +570,9 @@ export function BotEditor({
             </div>
           ))}
           {linkedinAsk && (
-            <div role="alertdialog" aria-label="Turn on LinkedIn?" className="space-y-2 rounded-md bg-amber-50 p-3 text-sm dark:bg-amber-950/40">
+            <div role="alertdialog" aria-label="Turn on LinkedIn?" className="space-y-2 rounded-md bg-needs-soft p-3 text-sm">
               <p className="flex gap-2">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-amber-600" aria-hidden />
+                <ShieldAlert className="h-4 w-4 shrink-0 text-needs" aria-hidden />
                 {LINKEDIN_NOTE}
               </p>
               <div className="flex gap-2">

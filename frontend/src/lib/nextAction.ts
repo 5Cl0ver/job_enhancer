@@ -65,8 +65,8 @@ export function getNextAction(
 
 /** The colour of the dot beside each tone's words on a card. */
 export const TONE_DOT: Record<NextActionTone, string> = {
-  do: "bg-amber-500",
-  prep: "bg-blue-500",
+  do: "bg-needs",
+  prep: "bg-info",
   wait: "bg-muted-foreground/50",
-  win: "bg-emerald-500",
+  win: "bg-done",
 };

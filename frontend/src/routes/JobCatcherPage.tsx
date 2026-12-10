@@ -58,6 +58,7 @@ export default function JobCatcherPage() {
     <Page
       width="read"
       className="gap-6 md:gap-8"
+      barTitle
       title={
         <span className="inline-flex items-center gap-2">
           Job Catcher <InfoBubble topic="jobCatcher" />

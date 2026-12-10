@@ -9,6 +9,7 @@ import { FilteredOut } from "@/components/bots/FilteredOut";
 import { LiveRun } from "@/components/bots/LiveRun";
 import { OfferBanner } from "@/components/bots/OfferBanner";
 import { Triage } from "@/components/bots/Triage";
+import { Page } from "@/components/kit";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useBotRun, useBots } from "@/hooks/useBots";
@@ -38,17 +39,23 @@ export default function BotRunPage() {
   const filtered = run?.dropped.reduce((n, d) => n + d.count, 0) ?? 0;
 
   return (
-    <div className="container mx-auto max-w-3xl space-y-4 md:px-4 md:py-6">
-      <Link to="/find" className="inline-flex min-h-11 items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="h-4 w-4" aria-hidden /> Find
-      </Link>
+    <Page
+      width="read"
+      className="gap-5 md:gap-6"
+      // On a phone the top bar has the way back.
+      eyebrow={
+        <Link to="/find" className="inline-flex min-h-11 items-center gap-1 hover:text-foreground max-md:hidden">
+          <ArrowLeft className="h-4 w-4" aria-hidden /> Find
+        </Link>
+      }
+      title={isLoading ? "Bot run" : (bot?.name ?? run?.name ?? "Bot run")}
+    >
       {isLoading ? (
         <Skeleton className="h-64 w-full" />
       ) : isError || !run ? (
         <p className="text-sm text-muted-foreground">Couldn't load this run.</p>
       ) : (
         <>
-          <h1 className="text-xl font-bold tracking-tight">{bot?.name ?? run.name ?? "Bot run"}</h1>
           {bot && <OfferBanner botId={bot.id} />}
           <Tabs value={tab} onValueChange={setTab} className="space-y-4">
             <TabsList className="w-full">
@@ -74,6 +81,6 @@ export default function BotRunPage() {
           </Tabs>
         </>
       )}
-    </div>
+    </Page>
   );
 }

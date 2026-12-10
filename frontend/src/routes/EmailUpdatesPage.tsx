@@ -86,7 +86,7 @@ export default function EmailUpdatesPage() {
       width="read"
       action={account ? <CheckNowButton check={check} /> : undefined}
       // The phone's top bar already says Inbox.
-      className="max-md:[&>header_h1]:hidden"
+      barTitle
     >
       {account && (account.status === "error" || check.run) && (
         <div className="-mt-4 space-y-2 md:-mt-6">

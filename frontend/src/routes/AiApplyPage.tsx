@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { Bot, Loader2, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Page, Section } from "@/components/kit";
 import {
   Select,
   SelectContent,
@@ -65,13 +65,15 @@ export default function AIApplyPage() {
   const hasAIError = generateDoc.isError;
 
   return (
-    <div className="container mx-auto max-w-4xl space-y-6 md:px-4 md:py-6">
-      <div className="space-y-1 max-md:hidden">
-        <h1 className="flex items-center gap-1 text-2xl font-bold tracking-tight">Tailored résumé and letter <InfoBubble topic="aiApply" /></h1>
-        <p className="text-sm text-muted-foreground">
-          Pick a job and get a résumé and cover letter written for it.
-        </p>
-      </div>
+    <Page
+      barTitle
+      title={
+        <span className="inline-flex items-center gap-1">
+          Tailored résumé and letter <InfoBubble topic="aiApply" />
+        </span>
+      }
+      subtitle="Pick a job and get a résumé and cover letter written for it."
+    >
 
       {hasAIError && (
         <Alert variant="destructive">
@@ -89,20 +91,14 @@ export default function AIApplyPage() {
       <div className="grid gap-6 md:grid-cols-2">
         {/* Left: Setup */}
         <div className="space-y-4">
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Your Resume</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <Section label="Your résumé">
+            <div className="rounded-card border bg-card p-4 md:p-5">
               <ResumeUpload showMain />
-            </CardContent>
-          </Card>
+            </div>
+          </Section>
 
-          <Card>
-            <CardHeader className="pb-3">
-              <CardTitle className="text-base">Target Job (optional)</CardTitle>
-            </CardHeader>
-            <CardContent>
+          <Section label="For which job (optional)">
+            <div>
               <Select
                 value={selectedJobId || NO_JOB}
                 onValueChange={(v) => setSelectedJobId(v === NO_JOB ? "" : v)}
@@ -119,8 +115,8 @@ export default function AIApplyPage() {
                   ))}
                 </SelectContent>
               </Select>
-            </CardContent>
-          </Card>
+            </div>
+          </Section>
 
           <div className="flex gap-3">
             <Button
@@ -133,7 +129,7 @@ export default function AIApplyPage() {
               ) : (
                 <Bot className="h-4 w-4" />
               )}
-              Tailor Resume
+              Tailor résumé
             </Button>
             <Button
               variant="outline"
@@ -146,14 +142,14 @@ export default function AIApplyPage() {
               ) : (
                 <Bot className="h-4 w-4" />
               )}
-              Cover Letter
+              Cover letter
             </Button>
           </div>
 
           <AllowanceNote kind="ai_document" />
           {!activeResume && (
             <p className="text-xs text-muted-foreground">
-              Upload a resume above to enable document generation.
+              Upload a résumé above to write one for a job.
             </p>
           )}
         </div>
@@ -180,7 +176,7 @@ export default function AIApplyPage() {
               )}
             </>
           ) : (
-            <div className="flex h-full min-h-[300px] items-center justify-center rounded-lg border border-dashed">
+            <div className="flex h-full min-h-[300px] items-center justify-center rounded-card border border-dashed">
               <div className="text-center text-muted-foreground">
                 <Bot className="mx-auto mb-2 h-10 w-10 opacity-40" />
                 <p className="text-sm">Generated documents will appear here</p>
@@ -189,6 +185,6 @@ export default function AIApplyPage() {
           )}
         </div>
       </div>
-    </div>
+    </Page>
   );
 }

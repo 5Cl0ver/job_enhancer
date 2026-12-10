@@ -131,7 +131,7 @@ function RunRow({
             <p className="text-sm text-muted-foreground">{linksLine(full ?? run)}</p>
           )}
           {droppedLine(full ?? run) && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-needs">
               {droppedLine(full ?? run)}
             </p>
           )}

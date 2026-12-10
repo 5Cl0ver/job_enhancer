@@ -37,7 +37,7 @@ export function UploadNote({
   return (
     <p role="status" aria-live="polite" className={`flex items-center gap-1.5 break-words text-xs ${tone}`}>
       {upload.isPending && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />}
-      {upload.isSuccess && <Check className="h-3.5 w-3.5 shrink-0 text-emerald-600" aria-hidden />}
+      {upload.isSuccess && <Check className="h-3.5 w-3.5 shrink-0 text-done" aria-hidden />}
       {text}
     </p>
   );

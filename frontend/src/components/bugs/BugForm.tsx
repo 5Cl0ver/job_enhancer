@@ -157,7 +157,7 @@ export function BugForm({
               check.tooLong !== null
                 ? "text-destructive"
                 : check.tooMany
-                  ? "text-amber-700 dark:text-amber-300"
+                  ? "text-needs"
                   : "text-muted-foreground",
             )}
           >

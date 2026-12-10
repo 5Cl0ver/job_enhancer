@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { OUTSIDE_TITLE, OutsideFrame } from "@/components/layout/BrandMark";
 import { Link } from "react-router-dom";
 import { Loader2 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
@@ -36,10 +37,10 @@ export default function ForgotPasswordPage() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-background p-4">
+    <OutsideFrame>
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-center text-xl">Reset your password</CardTitle>
+          <CardTitle className={OUTSIDE_TITLE}>Reset your password</CardTitle>
         </CardHeader>
         <CardContent className="space-y-4">
           {sent ? (
@@ -75,6 +76,6 @@ export default function ForgotPasswordPage() {
           </p>
         </CardContent>
       </Card>
-    </div>
+    </OutsideFrame>
   );
 }
