@@ -4,7 +4,8 @@
  *   would pull it back), and Apply treats it as applied.
  * - "I applied" says "Moved to Applied · <when>" with Undo, and Undo puts
  *   the job back in the stage it came from, not the first one.
- * - Changing the stage says "Moved to X" with Undo back where it was.
+ * - Changing the stage says "Moved to X" with Undo back where it was, its
+ *   applied date included.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -153,9 +154,24 @@ describe("changing the stage", () => {
     expect(text).toBe("Moved to Interview");
     opts.action.onClick();
     await waitFor(() =>
-      expect(post).toHaveBeenLastCalledWith("/v1/pipeline-stages/move", {
-        saved_job_id: "s1",
-        stage_id: "st0",
+      expect(patch).toHaveBeenLastCalledWith("/v1/saved-jobs/s1", {
+        pipeline_stage_id: "st0",
+        applied_at: null,
+      }),
+    );
+  });
+
+  it("Undo puts the applied date back too (Interview to Interested and back)", async () => {
+    const sj = savedJob({ pipeline_stage_id: "st3", applied_at: "2026-12-03T15:00:00Z" });
+    renderIt(<StagePicker savedJob={sj} />);
+    await userEvent.click(await screen.findByRole("combobox", { name: "Stage" }));
+    await userEvent.click(await screen.findByRole("option", { name: "Interested" }));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
+    toastSuccess.mock.calls[0][1].action.onClick();
+    await waitFor(() =>
+      expect(patch).toHaveBeenLastCalledWith("/v1/saved-jobs/s1", {
+        pipeline_stage_id: "st3",
+        applied_at: "2026-12-03T15:00:00Z",
       }),
     );
   });

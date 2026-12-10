@@ -384,3 +384,79 @@ async def test_undo_of_a_scan_move_still_sets_it_aside(db_session, test_user):
     assert out.status == STATUS_DISMISSED
     assert job.pipeline_stage_id == interested.id
     assert job.applied_at is None
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes
+# --------------------------------------------------------------------------- #
+async def test_undo_of_a_move_puts_the_applied_date_back(db_session, test_user):
+    # Interview (applied Nov 1) dragged to Interested, then Undo: the board's
+    # Undo sends the stage and the date it had.
+    interview = await _stage(db_session, test_user, "Interview")
+    interested = await _stage(db_session, test_user, "Interested")
+    job = await _job(db_session, test_user, interview.id, applied_at=LONG_AGO)
+    await tracker.move_job_to_stage(db_session, job.id, interested.id, test_user.id)
+    assert job.applied_at is None
+    await update_saved_job(
+        db_session,
+        job.id,
+        test_user.id,
+        SavedJobUpdate(pipeline_stage_id=interview.id, applied_at=LONG_AGO),
+    )
+    assert job.pipeline_stage_id == interview.id
+    assert _same(job.applied_at, LONG_AGO)
+
+
+async def test_undo_back_to_applied_keeps_the_old_date(db_session, test_user):
+    applied = await _stage(db_session, test_user, "Applied")
+    interested = await _stage(db_session, test_user, "Interested")
+    job = await _job(db_session, test_user, applied.id, applied_at=LONG_AGO)
+    await tracker.move_job_to_stage(db_session, job.id, interested.id, test_user.id)
+    await update_saved_job(
+        db_session,
+        job.id,
+        test_user.id,
+        SavedJobUpdate(pipeline_stage_id=applied.id, applied_at=LONG_AGO),
+    )
+    assert _same(job.applied_at, LONG_AGO)  # not stamped "now"
+
+
+async def test_undo_after_the_stage_was_renamed_still_moves_back(db_session, test_user):
+    interested = await _stage(db_session, test_user, "Interested")
+    interview = await _stage(db_session, test_user, "Interview")
+    job = await _job(db_session, test_user, interested.id)
+    ev = await _event(db_session, test_user, job)
+    await apply_event(db_session, test_user.id, ev.id)
+    interview.name = "Talking"  # renamed since: the event's stage is gone
+    await db_session.flush()
+    out = await undo_event(db_session, test_user.id, ev.id)
+    assert job.pipeline_stage_id == interested.id
+    assert out.moved_since is False
+
+
+async def test_approve_when_already_there_marks_it_without_moving(
+    db_session, test_user
+):
+    interview = await _stage(db_session, test_user, "Interview")
+    job = await _job(db_session, test_user, interview.id)
+    ev = await _event(db_session, test_user, job, target="Interview")
+    out = await apply_event(db_session, test_user.id, ev.id)
+    assert out.status == STATUS_APPLIED
+    assert job.pipeline_stage_id == interview.id
+    assert _same(job.last_stage_change, LONG_AGO)  # not a move
+
+
+async def test_undo_sends_the_date_and_it_wins_over_the_move(db_session, test_user):
+    # A job that had an applied date before Applied (an older save): Undo
+    # puts back exactly what it had, the move doesn't clear it again.
+    interested = await _stage(db_session, test_user, "Interested")
+    interview = await _stage(db_session, test_user, "Interview")
+    job = await _job(db_session, test_user, interview.id, applied_at=LONG_AGO)
+    await update_saved_job(
+        db_session,
+        job.id,
+        test_user.id,
+        SavedJobUpdate(pipeline_stage_id=interested.id, applied_at=LONG_AGO),
+    )
+    assert job.pipeline_stage_id == interested.id
+    assert _same(job.applied_at, LONG_AGO)

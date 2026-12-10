@@ -266,13 +266,14 @@ async def apply_event(
         if job is not None:
             # Same forward-only rule as the scan: never a backward move.
             by_name, by_id = await _stage_orders(db, user_id)
+            current = by_id.get(job.pipeline_stage_id)
             _, why = card_action(
                 ev.target_stage,
                 by_name,
-                current_order=by_id.get(job.pipeline_stage_id),
+                current_order=current,
                 reminder=False,
             )
-            if why == "already_at_or_past_stage":
+            if why == "already_at_or_past_stage" and current != stage.sort_order:
                 raise HTTPException(
                     status_code=409, detail="already at or past that stage"
                 )
@@ -443,7 +444,13 @@ async def undo_event(
                 PipelineStage.name == ev.target_stage,
             )
         )
-    if job is not None and target is not None and job.pipeline_stage_id == target:
+    # The update's stage renamed or deleted since: it can't be told whether
+    # the user moved the job on, so it goes back as before (spec 066).
+    stage_gone = bool(ev.target_stage) and target is None
+    if job is not None and (
+        (target is not None and job.pipeline_stage_id == target)
+        or (stage_gone and job.pipeline_stage_id != ev.previous_stage_id)
+    ):
         await move_job_to_stage(db, job.id, ev.previous_stage_id, user_id)
         if "job_applied_at" in before:
             # The applied date it had before this update moved it.

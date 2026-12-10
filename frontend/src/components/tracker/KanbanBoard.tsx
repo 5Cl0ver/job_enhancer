@@ -298,7 +298,7 @@ export function KanbanBoard() {
     // can be dropped on the column it's shown in, which gives it that stage.
     const target = String(over.id);
     if (stageIds.includes(target) && target !== dragged.pipeline_stage_id) {
-      move(dragged.id, target, dragged.pipeline_stage_id);
+      move(dragged, target);
     }
   };
 
@@ -432,9 +432,10 @@ export function KanbanBoard() {
               hits={hits?.get(stage.id) ?? null}
               pulseId={pulseId}
               emails={emails}
-              onMoveJob={(id, stageId) =>
-                move(id, stageId, savedJobs.find((sj) => sj.id === id)?.pipeline_stage_id ?? null)
-              }
+              onMoveJob={(id, stageId) => {
+                const job = savedJobs.find((sj) => sj.id === id);
+                if (job) move(job, stageId);
+              }}
               canMoveLeft={i > 0}
               canMoveRight={i < normalStages.length - 1}
               onMove={(dir) => moveStage(i, dir)}

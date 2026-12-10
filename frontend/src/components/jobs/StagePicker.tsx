@@ -36,7 +36,7 @@ export function StagePicker({ savedJob, className }: { savedJob: SavedJob; class
 
   // "Moved to X", with Undo back to where it was.
   const move = (stageId: string) => {
-    if (stageId !== savedJob.pipeline_stage_id) moveTo(savedJob.id, stageId, savedJob.pipeline_stage_id);
+    if (stageId !== savedJob.pipeline_stage_id) moveTo(savedJob, stageId);
   };
 
   return (

@@ -1675,6 +1675,10 @@ async def update_saved_job(
         # The board's own move: only the user's stages, applied date and
         # follow-up clock kept the same way.
         await move_job_to_stage(db, sj.id, stage_id, user_id)
+        if "applied_at" in updates:
+            # Sent with the move (an Undo putting back what the job had):
+            # that date stands, the move doesn't clear or stamp it.
+            sj.applied_at = updates["applied_at"]
 
     await db.flush()
     return sj
