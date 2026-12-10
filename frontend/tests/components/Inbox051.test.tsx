@@ -1,5 +1,5 @@
-/** The Inbox (spec 051 US2, 061 US8): Needs you first, then Done for you and
- * Other emails folded; one sentence per update with one main and one quiet
+/** The Inbox (spec 051 US2, 061 US8, 062): Needs you first, then every email
+ * check under its date and time; one sentence per update with one main and one quiet
  * action; a result line with Undo after acting; "All caught up" when nothing
  * needs you. Every company, job and email here is invented. */
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -81,9 +81,39 @@ const ACCOUNT = {
   last_scan_at: at(7, 9, 14),
 };
 
-function renderInbox(events: DetectedEvent[]) {
+const RUN = {
+  id: "run1",
+  kind: "scan",
+  state: "done",
+  started_at: at(7, 9, 12),
+  heartbeat_at: null,
+  finished_at: at(7, 9, 14),
+  passes: 1,
+  read_count: 120,
+  found: 5,
+  moved: 2,
+  stop_reason: null,
+  error_text: null,
+  window_days: null,
+  paused: false,
+  wait_until: null,
+};
+const QUIET_RUN = { ...RUN, id: "run0", started_at: at(6, 18, 0), finished_at: at(6, 18, 1), found: 0, moved: 0, read_count: 40 };
+
+function renderInbox(events: DetectedEvent[], runs: unknown[] = []) {
   get.mockImplementation((path: string) => {
     if (path === "/v1/email/account") return Promise.resolve(ACCOUNT);
+    if (path.startsWith("/v1/email/scan-runs?")) return Promise.resolve(runs);
+    if (path === "/v1/pipeline-stages/")
+      return Promise.resolve(
+        ["Interested", "Applied", "Interview", "Offer"].map((name, i) => ({
+          id: `st${i}`,
+          name,
+          color: null,
+          sort_order: i,
+          is_default: true,
+        })),
+      );
     if (path === "/v1/email/providers") return Promise.resolve([]);
     if (path.startsWith("/v1/email/updates"))
       return Promise.resolve({
@@ -125,7 +155,7 @@ describe("Inbox (051 US2)", () => {
   it("names the email and when it was checked, with one Check now", async () => {
     const user = userEvent.setup();
     renderInbox([WAITING]);
-    expect(await screen.findByText("Yahoo · checked 9:14 AM")).toBeInTheDocument();
+    expect(await screen.findByText(/^Yahoo · last checked Today, 9:14/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 1, name: "Inbox" })).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: /Check now/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "More ways to check" }));
@@ -133,9 +163,10 @@ describe("Inbox (051 US2)", () => {
     expect(screen.getByRole("menuitem", { name: /Email settings/ })).toHaveAttribute("href", "/me/email");
   });
 
-  it("puts Needs you first, then Done for you and Other emails folded with counts", async () => {
+  it("puts Needs you first, then every check under its date and time with what it moved", async () => {
     const user = userEvent.setup();
-    renderInbox([MOVED_1, RECRUITER, WAITING, MOVED_2, QUESTION]);
+    const inRun = (e: DetectedEvent) => ({ ...e, scan_run_id: "run1", previous_stage: "Applied" });
+    renderInbox([MOVED_1, RECRUITER, WAITING, MOVED_2, QUESTION].map(inRun), [RUN, QUIET_RUN]);
     const needs = await screen.findByRole("list", { name: "Needs you" });
     expect(screen.getByRole("heading", { name: "Needs you · 2" })).toBeInTheDocument();
     // The question comes first, then the update waiting for a tap.
@@ -144,20 +175,39 @@ describe("Inbox (051 US2)", () => {
       "Orion Group",
       "Northwind Labs, Frontend Developer",
     ]);
-    const done = screen.getByRole("button", { name: /Done for you \(2\)/ });
-    const other = screen.getByRole("button", { name: /Other emails \(1\)/ });
-    expect(done).toHaveAttribute("aria-expanded", "false");
-    expect(other).toHaveAttribute("aria-expanded", "false");
-    expect(screen.queryByText("Summit County")).not.toBeInTheDocument();
-    // The order on the page: Needs you, then Done for you, then Other emails.
-    expect(needs.compareDocumentPosition(done) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(done.compareDocumentPosition(other) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Each Needs you card says when its email came.
+    expect(rows[1]).toHaveTextContent(/Email came Today, 8:02/);
 
-    await user.click(done);
-    const region = screen.getByRole("region", { name: "Done for you" });
-    expect(within(region).getByText("Summit County")).toBeInTheDocument();
-    expect(within(region).getByText("Moved this job to Interview for you.")).toBeInTheDocument();
-    expect(within(region).getAllByRole("button", { name: "Undo" })).toHaveLength(2);
+    // The checks, newest first, each under its date and time.
+    const today = await screen.findByRole("region", { name: /Email check, Today, 9:14/ });
+    const yesterday = screen.getByRole("region", { name: /Email check, Yesterday, 6:01/ });
+    expect(needs.compareDocumentPosition(today) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(today.compareDocumentPosition(yesterday) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(today).toHaveTextContent("Read 120 emails · 5 about your jobs · moved 2 jobs by itself");
+    // The newest is open: where each job went, and what you can change.
+    expect(today).toHaveTextContent("Summit County · Clerk");
+    expect(within(today).getAllByText(/Moved by itself: Applied → Interview/)).toHaveLength(1);
+    expect(within(today).getAllByRole("button", { name: "Undo move" })).toHaveLength(2);
+    expect(within(today).getAllByRole("button", { name: /Move to…/ }).length).toBeGreaterThanOrEqual(2);
+    // The recruiter changed nothing: folded under other emails.
+    expect(within(today).queryByText(/A recruiter/)).not.toBeInTheDocument();
+    await user.click(within(today).getByRole("button", { name: /1 other email · no job changed/ }));
+    expect(within(today).getByText(/A recruiter · no job changed/)).toBeInTheDocument();
+    // A check that found nothing still shows it ran.
+    expect(yesterday).toHaveTextContent("Read 40 emails · nothing new about your jobs");
+  });
+
+  it("Move to… puts the job in any stage, and Undo move puts it back", async () => {
+    const user = userEvent.setup();
+    renderInbox([{ ...MOVED_1, scan_run_id: "run1", previous_stage: "Applied", current_stage: "Interview" }], [RUN]);
+    const today = await screen.findByRole("region", { name: /Email check, Today, 9:14/ });
+    await user.click(within(today).getByRole("button", { name: /In Interview · Move to…/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "Offer" }));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/pipeline-stages/move", { saved_job_id: "sj1", stage_id: "st3" }),
+    );
+    await user.click(within(today).getByRole("button", { name: "Undo move" }));
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/m1/undo", {}));
   });
 
   it("reads each update as one sentence with one main and one quiet action, never 'card'", async () => {
@@ -235,8 +285,9 @@ describe("Inbox (051 US2)", () => {
 
   it("says All caught up with the last check when nothing needs you", async () => {
     renderInbox([MOVED_1]);
-    expect(await screen.findByText(/All caught up/)).toHaveTextContent("All caught up · checked 9:14 AM");
-    expect(screen.getByRole("button", { name: /Done for you \(1\)/ })).toBeInTheDocument();
+    expect(await screen.findByText(/All caught up/)).toHaveTextContent(/All caught up · last checked Today, 9:14/);
+    // What moved by itself is still shown, under its check.
+    expect(await screen.findByText(/Moved by itself/)).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: /Needs you/ })).not.toBeInTheDocument();
   });
 

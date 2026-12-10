@@ -90,6 +90,9 @@ export interface DetectedEvent {
   skip_reason?: "job_alert" | "digest" | "no_saved_job" | null;
   /** Where the saved job's card is now ("Interested"); null if unsaved. */
   current_stage?: string | null;
+  /** Where the card was before this update moved it, and when it moved (062). */
+  previous_stage?: string | null;
+  applied_at?: string | null;
   /** The email in the user's webmail: the message itself when it can be named,
    * else a search for it. */
   mail_link: string | null;
@@ -224,7 +227,17 @@ export function useDetectedEvents() {
 export interface UpdatesGroup {
   key: string;
   kind: "scan" | "job" | "earlier" | "no_job";
-  scan: { id: string; kind: "scan" | "look_back"; started_at: string } | null;
+  scan: {
+    id: string;
+    kind: "scan" | "look_back";
+    started_at: string;
+    /** How the check went (062): its heading in the Inbox. */
+    state?: ScanRun["state"] | null;
+    finished_at?: string | null;
+    read_count?: number;
+    found?: number;
+    moved?: number;
+  } | null;
   job: {
     saved_job_id: string;
     job_listing_id: string | null;
@@ -399,6 +412,17 @@ export function useScanRun() {
     onSuccess: (r) => qc.setQueryData(["email-scan-run"], r),
   });
   return { run, start, isLoading: query.isLoading };
+}
+
+/** The last few checks, newest first (062): each one is listed in the Inbox
+ * under its own date and time, even when it found nothing. */
+export function useScanRuns(limit: number) {
+  return useQuery<ScanRun[]>({
+    queryKey: ["email-events", "scan-runs", limit],
+    queryFn: () => api.get<ScanRun[]>(`/v1/email/scan-runs?limit=${limit}`),
+    staleTime: 15_000,
+    placeholderData: (prev) => prev,
+  });
 }
 
 /** Say which saved job a needs-review item is about (and its type, if unsure).

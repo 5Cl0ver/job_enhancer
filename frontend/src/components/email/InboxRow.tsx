@@ -26,7 +26,8 @@ import {
 } from "@/hooks/useEmailAccount";
 import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
 import { reason, rowState } from "@/lib/emailUpdates";
-import { askOf, jobName, mainLabel, rowWhen, saidOf, whoOf } from "@/lib/inboxSections";
+import { askOf, jobName, mainLabel, saidOf, whoOf } from "@/lib/inboxSections";
+import { dateTimeText } from "@/lib/inboxChecks";
 import { ActionMenu, type ActionMenuItem } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { JobPicker } from "@/components/jobs/SameJob";
@@ -318,7 +319,8 @@ export function InboxRow({
     menu.push({ label: "Clear from Inbox", onSelect: doClear, disabled: busy });
 
   const question = state === "question" || state === "unsure";
-  const time = rowWhen(ev.email_date ?? ev.created_at);
+  // Always a day and a time: when the email came (or, for an old row, when it was found).
+  const time = ev.email_date ? `came ${dateTimeText(ev.email_date)}` : `found ${dateTimeText(ev.created_at)}`;
 
   return (
     <li
@@ -340,9 +342,8 @@ export function InboxRow({
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
           <span className="truncate text-[15px] font-semibold">{whoOf(ev)}</span>
-          <span className="truncate text-[13px] text-quiet">
-            {ev.title ? `${ev.title} · ${time}` : time}
-          </span>
+          {ev.title && <span className="truncate text-[13px] text-muted-foreground">{ev.title}</span>}
+          <span className="text-[13px] text-quiet">Email {time}</span>
         </span>
         <ActionMenu label={`More for ${whoOf(ev)}`} items={menu} className="-mr-2" />
       </div>

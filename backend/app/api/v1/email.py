@@ -110,11 +110,16 @@ async def _events_out(
     ).all()
     job_of = {r.id: r for r in rows}
     listing_of = {r.id: r.job_listing_id for r in rows}
-    stage_names = set(
-        await db.scalars(
-            select(PipelineStage.name).where(PipelineStage.user_id == events[0].user_id)
-        )
+    stage_of = dict(
+        (
+            await db.execute(
+                select(PipelineStage.id, PipelineStage.name).where(
+                    PipelineStage.user_id == events[0].user_id
+                )
+            )
+        ).all()
     )
+    stage_names = set(stage_of.values())
     out: list[DetectedEventOut] = []
     for e in events:
         d = DetectedEventOut.model_validate(e)
@@ -133,6 +138,8 @@ async def _events_out(
                 d.company = None
             d.title = clean_role(d.title, strict=False) if d.title else None
         d.stage_missing = bool(e.target_stage) and e.target_stage not in stage_names
+        if e.previous_stage_id is not None:
+            d.previous_stage = stage_of.get(e.previous_stage_id)
         d.mail_link = mail_link(
             provider,
             subject=e.subject,

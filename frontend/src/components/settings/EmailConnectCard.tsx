@@ -39,6 +39,7 @@ import {
   type ProviderInfo,
 } from "@/hooks/useEmailAccount";
 import { scanLine, updatesText } from "@/lib/emailUpdates";
+import { dateTimeText } from "@/lib/inboxChecks";
 import { useAttention } from "@/hooks/useAttention";
 import { StatusChip } from "@/components/kit";
 import { Button } from "@/components/ui/button";
@@ -481,7 +482,7 @@ export function ScanStatus({ check, provider }: { check: CheckState; provider: s
       </p>
     );
   }
-  const line = scanLine(check.run, provider);
+  const line = scanLine(check.run, provider, dateTimeText);
   if (!line) return null;
   const help =
     check.run?.stop_reason === "login_failed"
@@ -505,7 +506,7 @@ export function ScanStatus({ check, provider }: { check: CheckState; provider: s
 }
 
 /** On: an email the app is sure about moves its job by itself. */
-function AutoMoveSwitch({ account }: { account: EmailAccount }) {
+export function AutoMoveSwitch({ account }: { account: EmailAccount }) {
   const settings = useEmailSettings();
   const on = account.auto_move ?? true;
   return (

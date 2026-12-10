@@ -234,19 +234,20 @@ export function scanLine(
   const lookBack = run.kind === "look_back";
   if (run.paused) return { text: "Paused: the app is restarting, it will carry on", tone: "paused" };
   if (run.state === "queued" || run.state === "running") {
-    const doing = lookBack ? "Looking further back…" : "Checking…";
+    const doing = lookBack ? "Looking further back…" : "Checking now…";
     return {
-      text: `${doing} ${run.read_count} read · ${run.found} found`,
+      text: `${doing} read ${count(run.read_count, "email")} · ${run.found} about your jobs so far`,
       tone: "busy",
     };
   }
   if (run.state === "done") {
     const when = time(run.finished_at ?? run.started_at);
     const parts = [
-      lookBack ? `Looked back ${run.window_days ?? 30} days ${when}` : `Done ${when}`,
-      count(run.found, "update"),
+      lookBack ? `Looked ${run.window_days ?? 30} days back ${when}` : `Checked ${when}`,
+      `read ${count(run.read_count, "email")}`,
+      run.found ? `${run.found} about your jobs` : "nothing new about your jobs",
     ];
-    if (run.moved) parts.push(`moved ${count(run.moved, "job")}`);
+    if (run.moved) parts.push(`moved ${count(run.moved, "job")} by itself`);
     if (lookBack) parts.push("no job moved");
     return { text: parts.join(" · "), tone: "done" };
   }
