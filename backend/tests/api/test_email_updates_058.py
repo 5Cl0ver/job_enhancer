@@ -504,3 +504,39 @@ def test_waiting_confirmations_go_back_to_new(tmp_path):
     assert new == {"back1", "back2"}
     con.close()
     _ok(_alembic(db, "downgrade", WAIT_PREV))
+
+
+@pytest.mark.asyncio
+async def test_each_update_says_where_its_job_came_from_and_each_check_its_counts(
+    client, db_session, test_user, enc_key
+):
+    """062: the Inbox shows "Moved Applied → Interview at 9:14 AM" and each
+    check's heading ("Read 120 emails · moved 1 job")."""
+    from app.models.pipeline_stage import PipelineStage
+
+    _, (_, _, new), _, rows = await _setup(client, db_session, test_user)
+    applied = await db_session.scalar(
+        select(PipelineStage).where(
+            PipelineStage.user_id == test_user.id, PipelineStage.name == "Applied"
+        )
+    )
+    assert applied is not None  # every account starts with the default stages
+    moved_at = NOW - timedelta(hours=2)
+    rows["moved"].previous_stage_id = applied.id
+    rows["moved"].applied_at = moved_at
+    new.read_count, new.found, new.moved = 120, 3, 1
+    await db_session.commit()
+
+    body = (await client.get("/v1/email/updates")).json()
+    events = {e["id"]: e for g in body["groups"] for e in g["events"]}
+    moved = events[str(rows["moved"].id)]
+    assert moved["previous_stage"] == "Applied"
+    assert moved["applied_at"] is not None
+    assert events[str(rows["waiting"].id)]["previous_stage"] is None
+    scan = next(
+        g["scan"]
+        for g in body["groups"]
+        if g["scan"] and g["scan"]["id"] == str(new.id)
+    )
+    assert (scan["read_count"], scan["found"], scan["moved"]) == (120, 3, 1)
+    assert scan["state"] == "done" and scan["finished_at"] is not None

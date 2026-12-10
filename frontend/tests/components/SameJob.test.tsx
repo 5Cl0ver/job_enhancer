@@ -267,8 +267,10 @@ describe("an update the app placed by its company", () => {
         current_stage: "Interview",
       } as DetectedEvent,
     ]);
-    // Under Done for you (folded).
-    await user.click(await screen.findByRole("button", { name: /Done for you \(1\)/ }));
+    // Under the check that found it (062), with what happened to its job.
+    expect(await screen.findByText(/Moved by itself/)).toBeInTheDocument();
+    // A guessed job: Undo would leave the email stuck, so only Wrong job.
+    expect(screen.queryByRole("button", { name: "Undo move" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Wrong job" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
     expect(await screen.findByText(/Pick the right job/)).toBeInTheDocument();

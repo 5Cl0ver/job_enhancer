@@ -3,12 +3,14 @@
  * part that needs you first.
  *
  *   Inbox                                  [Check now ⋯]
- *   Yahoo · checked 9:14 AM
+ *   Yahoo · last checked Today, 9:14 AM
+ *   How this works ˅   what a check does, and Move jobs automatically
  *   NEEDS YOU · 2      one card per update: who, which job, one sentence,
  *                      one main + one quiet action, Show email
  *   Moved Platform Engineer to Interview · Undo   (for 8 seconds)
- *   Done for you (6)   folded: what the app moved by itself, each with Undo
- *   Other emails (14)  folded: recruiters, unclear emails, job alerts
+ *   YOUR EMAIL CHECKS  every check under its date and time (spec 062): what
+ *                      it read, each email it found with when it came and
+ *                      what happened to its job, Move to… and Undo move
  *   All updates by date ›   the full list (New / Done, by job, sort, filter)
  *
  * Nothing needs you: "All caught up · checked 9:14 AM". The route stays
@@ -19,21 +21,24 @@ import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "lucide-react";
 import {
   mergePages,
-  useClearUpdates,
   useEmailAccount,
   useEmailProviders,
   useEmailUpdates,
   useScanRun,
   type DetectedEvent,
+  type EmailAccount,
   type UpdatesGroup,
 } from "@/hooks/useEmailAccount";
-import { mailServerName, updatesText } from "@/lib/emailUpdates";
+import { mailServerName } from "@/lib/emailUpdates";
 import { foundText } from "@/lib/emailDays";
-import { checkedText, inboxSections } from "@/lib/inboxSections";
+import { inboxSections } from "@/lib/inboxSections";
+import { dateTimeText } from "@/lib/inboxChecks";
 import { Page, Section } from "@/components/kit";
 import { InboxRow, type InboxResult } from "@/components/email/InboxRow";
 import { InboxHistory } from "@/components/email/InboxHistory";
+import { InboxChecks } from "@/components/email/InboxChecks";
 import {
+  AutoMoveSwitch,
   CheckNowButton,
   EmailConnectCard,
   LoginHelp,
@@ -66,7 +71,7 @@ export default function EmailUpdatesPage() {
         account.email_address)
     : null;
   const subtitle = account
-    ? `${server} · ${checkedAt ? `checked ${checkedText(checkedAt)}` : "not checked yet"}`
+    ? `${server} · ${checkedAt ? `last checked ${dateTimeText(checkedAt)}` : "not checked yet"}`
     : "Connect your email and updates about your jobs show up here.";
 
   const setAll = (on: boolean) =>
@@ -115,13 +120,65 @@ export default function EmailUpdatesPage() {
           <InboxHistory />
         </div>
       ) : (
-        <InboxNow checkedAt={checkedAt} connected={!!account} onAll={() => setAll(true)} />
+        <>
+          {account && <HowItWorks account={account} />}
+          <InboxNow checkedAt={checkedAt} connected={!!account} onAll={() => setAll(true)} />
+        </>
       )}
     </Page>
   );
 }
 
-/** Needs you, then the folded Done for you and Other emails. */
+/** What a check does, in four lines, with the switch that decides whether
+ * the app moves jobs by itself. Folded after the first look. */
+function HowItWorks({ account }: { account: EmailAccount }) {
+  const [open, setOpen] = useState(() => {
+    try {
+      return localStorage.getItem("inbox-how-seen") !== "1";
+    } catch {
+      return true;
+    }
+  });
+  const toggle = () =>
+    setOpen((o) => {
+      try {
+        if (o) localStorage.setItem("inbox-how-seen", "1");
+      } catch {
+        /* private window: it just opens again next time */
+      }
+      return !o;
+    });
+  const auto = account.auto_move ?? true;
+  return (
+    <section aria-label="How this works" className="-mt-2 rounded-card border bg-card">
+      <button
+        type="button"
+        onClick={toggle}
+        aria-expanded={open}
+        className="flex min-h-12 w-full items-center gap-3 rounded-card px-4 text-left text-sm"
+      >
+        <span className="flex-1">
+          <span className="font-medium">How this works</span>
+          <span className="text-muted-foreground"> · moving jobs by itself is {auto ? "on" : "off"}</span>
+        </span>
+        <ChevronDown className={cn("h-4 w-4 shrink-0 text-quiet transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <div className="flex flex-col gap-3 border-t border-divider px-4 py-3 text-sm">
+          <ol className="flex list-decimal flex-col gap-1.5 pl-5 text-muted-foreground">
+            <li>Each email check reads the emails that came since the last one. Every check is listed below with its date and time.</li>
+            <li>When the app is sure which job an email is about, it moves that job by itself and shows it under the check: “Moved by itself: Applied → Interview”.</li>
+            <li>When it isn&apos;t sure, nothing moves. It asks you under Needs you.</li>
+            <li>Wrong? Press Undo move, or Move to… to put the job in any stage yourself.</li>
+          </ol>
+          <AutoMoveSwitch account={account} />
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** Needs you, then every check by date and time. */
 function InboxNow({
   checkedAt,
   connected,
@@ -147,7 +204,7 @@ function InboxNow({
 
   const { results, add, undo } = useResults();
   const folded = new Set(results.map((r) => r.id));
-  const { needs, done, other } = inboxSections(rows.filter((ev) => !folded.has(ev.id)));
+  const { needs } = inboxSections(rows.filter((ev) => !folded.has(ev.id)));
 
   const row = (ev: DetectedEvent, quiet = false) => (
     <InboxRow key={ev.id} ev={ev} quiet={quiet} onResult={add} found={foundText(ev, checkOf.get(ev.id))} />
@@ -184,7 +241,7 @@ function InboxNow({
             <span>
               All caught up
               {connected && checkedAt && (
-                <span className="text-muted-foreground"> · checked {checkedText(checkedAt)}</span>
+                <span className="text-muted-foreground"> · last checked {dateTimeText(checkedAt)}</span>
               )}
             </span>
           </p>
@@ -192,25 +249,9 @@ function InboxNow({
         </div>
       )}
 
+      <InboxChecks />
+
       <div className="flex flex-col gap-2.5">
-        <Fold
-          label="Done for you"
-          dot="bg-done"
-          ids={done.map((e) => e.id)}
-          hint="Jobs the app moved by itself. Undo any of them."
-          onCleared={add}
-        >
-          {done.map((ev) => row(ev, true))}
-        </Fold>
-        <Fold
-          label="Other emails"
-          dot="bg-quiet"
-          ids={other.map((e) => e.id)}
-          hint="Recruiters, unclear emails and job alerts. Nothing to do."
-          onCleared={add}
-        >
-          {other.map((ev) => row(ev, true))}
-        </Fold>
         {hasNextPage && (
           <Button
             variant="outline"
@@ -348,69 +389,5 @@ function Results({ results, onUndo }: { results: InboxResult[]; onUndo: (r: Inbo
         </li>
       ))}
     </ul>
-  );
-}
-
-/** A folded section: its name, a count, and (open) its rows with Clear all. */
-function Fold({
-  label,
-  dot,
-  ids,
-  hint,
-  onCleared,
-  children,
-}: {
-  label: string;
-  dot: string;
-  ids: string[];
-  hint: string;
-  onCleared: (r: InboxResult) => void;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const clear = useClearUpdates();
-  if (ids.length === 0) return null;
-  const clearAll = () =>
-    clear.mutate(
-      { pick: { ids } },
-      {
-        onSuccess: (r) =>
-          onCleared({
-            id: `fold:${label}`,
-            text: `Cleared ${updatesText(r.changed)}`,
-            undo: () => clear.mutate({ pick: { ids }, back: true }),
-          }),
-      },
-    );
-  return (
-    <section aria-label={label} className="rounded-card border bg-card">
-      <button
-        type="button"
-        onClick={() => setOpen((o) => !o)}
-        aria-expanded={open}
-        className="flex min-h-14 w-full items-center gap-3 rounded-card px-4 text-left text-base"
-      >
-        <span className={cn("h-2.5 w-2.5 shrink-0 rounded-full", dot)} aria-hidden />
-        <span className="flex-1">
-          {label} <span className="text-quiet">({ids.length})</span>
-        </span>
-        <ChevronDown
-          className={cn("h-4 w-4 shrink-0 text-quiet transition-transform", open && "rotate-180")}
-          aria-hidden
-        />
-      </button>
-      {open && (
-        <div className="flex flex-col gap-3 border-t border-divider p-3 md:p-4">
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-muted-foreground">{hint}</p>
-            <Button variant="ghost" size="sm" className="h-11 shrink-0 md:h-8" disabled={clear.isPending} onClick={clearAll}>
-              {clear.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-              Clear all
-            </Button>
-          </div>
-          <ul className="flex flex-col gap-2.5">{children}</ul>
-        </div>
-      )}
-    </section>
   );
 }

@@ -109,6 +109,10 @@ class DetectedEventOut(BaseModel):
     # Where the saved job's card is now ("Interested"), so the page can say
     # what a click would change. None for unsaved jobs or a card with no stage.
     current_stage: str | None = None
+    # Where the card was before this update moved it ("Applied"), and when it
+    # moved, so the Inbox can say "Moved Applied → Interview at 9:14 AM".
+    previous_stage: str | None = None
+    applied_at: datetime | None = None
     # noted: when the user saw it (null = new); skipped: why it isn't on a job
     # (spec 027).
     seen_at: datetime | None = None
@@ -236,6 +240,13 @@ class UpdateGroupScan(BaseModel):
     id: uuid.UUID
     kind: str  # scan | look_back
     started_at: datetime
+    # How the check went, for its heading in the Inbox ("Read 120 emails ·
+    # 3 about your jobs · moved 1 job").
+    state: str | None = None
+    finished_at: datetime | None = None
+    read_count: int = 0
+    found: int = 0
+    moved: int = 0
 
 
 class UpdateGroupJob(BaseModel):

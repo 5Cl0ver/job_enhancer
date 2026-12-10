@@ -207,9 +207,11 @@ describe("scanLine", () => {
   });
 
   it("counts while it checks, and says when a restart pauses it", () => {
-    expect(scanLine(run(), "yahoo", at)?.text).toBe("Checking… 340 read · 4 found");
+    expect(scanLine(run(), "yahoo", at)?.text).toBe(
+      "Checking now… read 340 emails · 4 about your jobs so far",
+    );
     expect(scanLine(run({ kind: "look_back" }), "yahoo", at)?.text).toBe(
-      "Looking further back… 340 read · 4 found",
+      "Looking further back… read 340 emails · 4 about your jobs so far",
     );
     expect(scanLine(run({ state: "queued", paused: true }), "yahoo", at)).toEqual({
       text: "Paused: the app is restarting, it will carry on",
@@ -219,13 +221,15 @@ describe("scanLine", () => {
 
   it("says when it finished and what it found", () => {
     const done = run({ state: "done", finished_at: "2026-12-07T09:14:00Z", found: 6 });
-    expect(scanLine(done, "yahoo", at)?.text).toBe("Done 9:14 · 6 updates");
+    expect(scanLine(done, "yahoo", at)?.text).toBe(
+      "Checked 9:14 · read 340 emails · 6 about your jobs",
+    );
     expect(scanLine({ ...done, found: 1, moved: 2 }, "yahoo", at)?.text).toBe(
-      "Done 9:14 · 1 update · moved 2 jobs",
+      "Checked 9:14 · read 340 emails · 1 about your jobs · moved 2 jobs by itself",
     );
     expect(
       scanLine({ ...done, kind: "look_back", window_days: 30 }, "yahoo", at)?.text,
-    ).toBe("Looked back 30 days 9:14 · 6 updates · no job moved");
+    ).toBe("Looked 30 days back 9:14 · read 340 emails · 6 about your jobs · no job moved");
   });
 
   it("names the wait the mail server asked for", () => {

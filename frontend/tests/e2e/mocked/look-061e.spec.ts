@@ -128,6 +128,32 @@ const UPDATES = [
   ev(6, { status: "skipped", event_type: "applied", saved_job_id: null, job_listing_id: null, company: null, title: null, from_addr: "Job alerts <alerts@boards.example>", skip_reason: "digest" }),
 ];
 
+// Two checks (062): this morning's found everything above; last night's found nothing.
+const RUNS = [
+  { id: "run-1", started_at: ago(46), finished_at: ago(45), read_count: 128, found: 6, moved: 2 },
+  { id: "run-0", started_at: day(1), finished_at: day(1), read_count: 41, found: 0, moved: 0 },
+].map((r) => ({
+  kind: "scan",
+  state: "done",
+  heartbeat_at: null,
+  passes: 1,
+  stop_reason: null,
+  error_text: null,
+  window_days: null,
+  paused: false,
+  wait_until: null,
+  ...r,
+}));
+const PREVIOUS: Record<string, string> = { Applied: "Interested", "Phone Screen": "Applied" };
+for (const u of UPDATES as Record<string, unknown>[]) {
+  u.scan_run_id = "run-1";
+  if (u.status === "auto_applied") {
+    u.previous_stage = PREVIOUS[u.target_stage as string];
+    u.current_stage = u.target_stage;
+    u.applied_at = ago(45);
+  }
+}
+
 const PROVIDERS = [
   ["gmail", "Gmail", "app_password", 1],
   ["yahoo", "Yahoo / AOL", "app_password", 2],
@@ -204,6 +230,7 @@ async function seed(page: Page, theme: "light" | "dark", opts: { connected?: boo
     }),
   );
   api.on("GET", /^\/v1\/email\/scan-runs\/latest$/, (r) => r.fulfill({ json: null }));
+  api.on("GET", /^\/v1\/email\/scan-runs$/, (r) => r.fulfill({ json: opts.connected ? RUNS : [] }));
   api.on("GET", /^\/v1\/email\/updates$/, (r) => {
     const evs = opts.updates ?? [];
     return r.fulfill({
@@ -235,7 +262,7 @@ const VIEWS: View[] = [
     connected: true,
     updates: UPDATES,
     act: async (page) => {
-      await page.getByRole("button", { name: /Done for you/ }).click();
+      await page.getByRole("button", { name: /other emails · no job changed/ }).click();
     },
   },
   { name: "inbox-empty", path: "/email-updates", connected: true, updates: [UPDATES[2], UPDATES[4]] },

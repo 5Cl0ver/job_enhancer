@@ -107,7 +107,7 @@ describe("Check email", () => {
     renderBar();
     fireEvent.click(await screen.findByRole("button", { name: /check now/i }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/scan", { kind: "scan" }));
-    expect(await screen.findByText(/Checking… 340 read · 4 found/)).toBeInTheDocument();
+    expect(await screen.findByText(/Checking now… read 340 emails · 4 about your jobs/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /checking/i })).toBeDisabled();
   });
 
@@ -131,7 +131,7 @@ describe("Check email", () => {
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/email/scan", { kind: "look_back", days: 30 }),
     );
-    expect(await screen.findByText(/Looking further back… 340 read/)).toBeInTheDocument();
+    expect(await screen.findByText(/Looking further back… read 340 emails/)).toBeInTheDocument();
   });
 
   it("says when the mail server asked us to wait", async () => {
