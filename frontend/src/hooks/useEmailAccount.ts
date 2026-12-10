@@ -573,6 +573,23 @@ export function usePutOnJob() {
   });
 }
 
+/** Undo "Wrong job? Change": the email exactly as it was. */
+export function useUndoPutOn() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (ev: DetectedEvent) =>
+      api.post<DetectedEvent>(`/v1/email/events/${ev.id}/put-on/undo`, {
+        status: ev.status,
+        saved_job_id: ev.saved_job_id,
+        skip_reason: ev.skip_reason ?? null,
+        match_evidence: ev.match_evidence ?? null,
+        seen_at: ev.seen_at ?? null,
+        cleared_at: ev.cleared_at ?? null,
+      }),
+    onSuccess: () => refreshEmailLists(qc),
+  });
+}
+
 /** The emails "Change job" works on: ones that never moved a card. */
 export const canChangeJob = (ev: Pick<DetectedEvent, "status">): boolean =>
   ["contact", "noted", "hidden", "skipped", "dismissed"].includes(ev.status);

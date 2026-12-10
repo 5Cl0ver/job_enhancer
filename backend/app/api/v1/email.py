@@ -47,6 +47,7 @@ from app.schemas.email_account import (
     MatchCandidateOut,
     ProviderInfoOut,
     PutOnRequest,
+    PutOnUndoRequest,
     ResolveEventRequest,
     ScanRunOut,
     ScanStartIn,
@@ -718,6 +719,21 @@ async def put_event_on_job(
         )
     ev = await email_review.put_on_job(db, user.id, event_id, data.saved_job_id)
     await db.commit()
+    (out,) = await _events_out(db, account.provider if account else "", [ev])
+    return out
+
+
+@router.post("/events/{event_id}/put-on/undo", response_model=DetectedEventOut)
+async def undo_put_event_on_job(
+    event_id: uuid.UUID,
+    data: PutOnUndoRequest,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DetectedEventOut:
+    """Undo "Wrong job? Change": the email exactly as it was."""
+    ev = await email_review.undo_put_on(db, user.id, event_id, data.model_dump())
+    await db.commit()
+    account = await svc.get_account(db, user.id)
     (out,) = await _events_out(db, account.provider if account else "", [ev])
     return out
 

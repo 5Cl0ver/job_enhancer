@@ -24,6 +24,7 @@ import {
   useEmailUpdates,
   canChangeJob,
   usePutOnJob,
+  useUndoPutOn,
   useReviewEvent,
   useScanRuns,
   type DetectedEvent,
@@ -405,6 +406,7 @@ export function MoveToStage({
 export function ChangeJob({ ev, onDone }: { ev: DetectedEvent; onDone: () => void }) {
   const { data: saved = [] } = useSavedJobs();
   const put = usePutOnJob();
+  const undo = useUndoPutOn();
   const before = ev.saved_job_id;
   const [jobId, setJobId] = useState(before ?? "");
   const choose = () => {
@@ -416,7 +418,11 @@ export function ChangeJob({ ev, onDone }: { ev: DetectedEvent; onDone: () => voi
         onSuccess: () => {
           onDone();
           toast.success(job ? `Put on ${job.job_listing.title}` : "Taken off your jobs", {
-            action: { label: "Undo", onClick: () => put.mutate({ id: ev.id, savedJobId: before }) },
+            action: {
+              label: "Undo",
+              // The email exactly as it was, not a second change.
+              onClick: () => undo.mutate(ev, { onError: () => toast.error("Couldn't undo that. Try again.") }),
+            },
           });
         },
         onError: () => toast.error("Couldn't change that. Try again."),
