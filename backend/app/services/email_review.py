@@ -211,6 +211,7 @@ async def auto_apply(
         if current is not None and stage.sort_order <= current:
             continue  # already there or further on: leave it for the user
         ev.previous_stage_id = job.pipeline_stage_id
+        ev.before_move = {"job_applied_at": _iso(job.applied_at)}
         await move_job_to_stage(db, job.id, stage.id, user_id)
         ev.status = STATUS_AUTO_APPLIED
         ev.applied_at = datetime.now(tz=UTC)
@@ -261,6 +262,28 @@ async def apply_event(
                     "this update."
                 ),
             )
+        job = await db.get(SavedJob, ev.saved_job_id)
+        if job is not None:
+            # Same forward-only rule as the scan: never a backward move.
+            by_name, by_id = await _stage_orders(db, user_id)
+            current = by_id.get(job.pipeline_stage_id)
+            _, why = card_action(
+                ev.target_stage,
+                by_name,
+                current_order=current,
+                reminder=False,
+            )
+            if why == "already_at_or_past_stage" and current != stage.sort_order:
+                raise HTTPException(
+                    status_code=409, detail="already at or past that stage"
+                )
+            # Where it is now, not where it was when the email came in.
+            ev.previous_stage_id = job.pipeline_stage_id
+            ev.before_move = {
+                **(ev.before_move or {}),
+                "status": (ev.before_move or {}).get("status", STATUS_PENDING),
+                "job_applied_at": _iso(job.applied_at),
+            }
         await move_job_to_stage(db, ev.saved_job_id, stage.id, user_id)
 
     ev.status = STATUS_APPLIED
@@ -322,6 +345,12 @@ async def resolve_event(
             ),
         )
 
+    # Undo brings the question back as it was.
+    ev.before_move = {
+        "status": STATUS_REVIEW,
+        "event_type": ev.event_type,
+        "target_stage": ev.target_stage,
+    }
     ev.saved_job_id = job.id
     ev.event_type = kind
     ev.target_stage = stage_for_event(kind)
@@ -405,12 +434,59 @@ async def undo_event(
     if ev.status not in (STATUS_APPLIED, STATUS_AUTO_APPLIED):
         raise HTTPException(status_code=409, detail="Nothing to undo")
 
-    await move_job_to_stage(db, ev.saved_job_id, ev.previous_stage_id, user_id)
-    ev.status = STATUS_DISMISSED
+    before = ev.before_move or {}
+    job = await db.get(SavedJob, ev.saved_job_id) if ev.saved_job_id else None
+    target = None
+    if ev.target_stage:
+        target = await db.scalar(
+            select(PipelineStage.id).where(
+                PipelineStage.user_id == user_id,
+                PipelineStage.name == ev.target_stage,
+            )
+        )
+    # The update's stage renamed or deleted since: it can't be told whether
+    # the user moved the job on, so it goes back as before (spec 066).
+    stage_gone = bool(ev.target_stage) and target is None
+    if job is not None and (
+        (target is not None and job.pipeline_stage_id == target)
+        or (stage_gone and job.pipeline_stage_id != ev.previous_stage_id)
+    ):
+        await move_job_to_stage(db, job.id, ev.previous_stage_id, user_id)
+        if "job_applied_at" in before:
+            # The applied date it had before this update moved it.
+            job.applied_at = _from_iso(before["job_applied_at"])
+    elif job is not None and target is not None:
+        # The user moved it on since: leave the job where they put it.
+        ev.moved_since = True
+
+    # Approved or answered by the user: the update comes back to decide
+    # again. Moved by the scan (or from before this was kept): set aside.
+    status = before.get("status")
+    if status == STATUS_REVIEW:
+        ev.saved_job_id = None  # its candidates are still on it
+        ev.previous_stage_id = None
+        ev.event_type = before.get("event_type") or ev.event_type
+        ev.target_stage = before.get("target_stage")
+        ev.status = STATUS_REVIEW
+        ev.cleared_at = None
+    elif status == STATUS_PENDING:
+        ev.status = STATUS_PENDING
+        ev.cleared_at = None
+    else:
+        ev.status = STATUS_DISMISSED
+        ev.cleared_at = ev.cleared_at or datetime.now(tz=UTC)
     ev.applied_at = None
-    ev.cleared_at = ev.cleared_at or datetime.now(tz=UTC)
+    ev.before_move = None
     await db.flush()
     return ev
+
+
+def _iso(when: datetime | None) -> str | None:
+    return when.isoformat() if when else None
+
+
+def _from_iso(text: str | None) -> datetime | None:
+    return datetime.fromisoformat(text) if text else None
 
 
 # "Looked at, not shown" keeps 30 days, at most 500 per inbox (spec 027).

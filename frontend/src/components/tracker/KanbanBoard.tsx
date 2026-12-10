@@ -37,7 +37,7 @@ import { JobDetailDialog } from "@/components/tracker/JobDetailDialog";
 import {
   usePipelineStages,
   useKanbanJobs,
-  useMoveJobStage,
+  useMoveWithUndo,
   useCreateStage,
   useToggleResearchFlag,
   useUpdateStage,
@@ -205,7 +205,6 @@ export function KanbanBoard() {
   const { data: profile } = useProfile();
   // Use the user's real follow-up cadence (Settings), not a hardcoded 7 days.
   const followUpDays = profile?.follow_up_days ?? DEFAULT_FOLLOW_UP_DAYS;
-  const moveJob = useMoveJobStage();
   const toggleFlag = useToggleResearchFlag();
   const updateStage = useUpdateStage();
   const [activeJob, setActiveJob] = useState<SavedJob | null>(null);
@@ -269,15 +268,9 @@ export function KanbanBoard() {
   const hits = words.length > 0 ? hitsIn(words) : null;
   const matchCount = hits ? [...hits.values()].reduce((n, list) => n + list.length, 0) : 0;
 
-  // mutateAsync, so every failed move reports itself even when several are in
-  // flight (per-call callbacks only fire for the latest one).
-  const move = (savedJobId: string, stageId: string) => {
-    moveJob.mutateAsync({ savedJobId, stageId }).catch(() =>
-      toast.error("Couldn't move that job. It's back where it was.", {
-        action: { label: "Retry", onClick: () => move(savedJobId, stageId) },
-      }),
-    );
-  };
+  // Says "Moved to X", with Undo back to the stage it came from (spec 066);
+  // every failed move reports itself, even with several in flight.
+  const { move } = useMoveWithUndo();
 
   const flag = (savedJobId: string) => {
     toggleFlag.mutateAsync({ savedJobId, flagged: true }).catch(() =>
@@ -305,7 +298,7 @@ export function KanbanBoard() {
     // can be dropped on the column it's shown in, which gives it that stage.
     const target = String(over.id);
     if (stageIds.includes(target) && target !== dragged.pipeline_stage_id) {
-      move(dragged.id, target);
+      move(dragged, target);
     }
   };
 
@@ -439,7 +432,10 @@ export function KanbanBoard() {
               hits={hits?.get(stage.id) ?? null}
               pulseId={pulseId}
               emails={emails}
-              onMoveJob={move}
+              onMoveJob={(id, stageId) => {
+                const job = savedJobs.find((sj) => sj.id === id);
+                if (job) move(job, stageId);
+              }}
               canMoveLeft={i > 0}
               canMoveRight={i < normalStages.length - 1}
               onMove={(dir) => moveStage(i, dir)}

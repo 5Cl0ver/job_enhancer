@@ -16,14 +16,14 @@ import { RowList, Row, Section } from "@/components/kit";
 import { Button } from "@/components/ui/button";
 import { NEEDS_YOU_KEY, useNeedsYou, type NeedsYouItem } from "@/hooks/useAssistant";
 import { useToday } from "@/hooks/useBots";
-import { useDetectedEvents, useReviewEvent, type DetectedEvent } from "@/hooks/useEmailAccount";
+import { MOVED_SINCE, useDetectedEvents, useReviewEvent, type DetectedEvent } from "@/hooks/useEmailAccount";
 import { useProfile } from "@/hooks/useProfile";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { DEFAULT_FOLLOW_UP_DAYS, followUpsDue, type FollowUp } from "@/lib/checkIn";
 import { FIND } from "@/lib/find";
 import { emailSentence } from "@/lib/today";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { EmailViewer } from "@/components/email/EmailViewer";
 
@@ -196,12 +196,16 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
               onClick: () =>
                 review.mutate(
                   { id: event.id, action: "undo" },
-                  { onError: () => toast.error("Couldn't undo that. Try again.") },
+                  {
+                    onSuccess: (out) => void (out?.moved_since && toast(MOVED_SINCE)),
+                    onError: () => toast.error("Couldn't undo that. Try again."),
+                  },
                 ),
             },
           });
         },
-        onError: () => toast.error("Couldn't do that. Try again."),
+        // The server's own words ("already at or past that stage").
+        onError: (e) => toast.error(e instanceof ApiError && e.message ? e.message : "Couldn't do that. Try again."),
       },
     );
   return (

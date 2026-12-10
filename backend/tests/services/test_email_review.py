@@ -113,7 +113,8 @@ class TestReview:
         await apply_event(db_session, test_user.id, ev.id)
         out = await undo_event(db_session, test_user.id, ev.id)
 
-        assert out.status == STATUS_DISMISSED
+        # Back to decide again (spec 066), not set aside.
+        assert out.status == STATUS_PENDING
         await db_session.refresh(job)
         assert job.pipeline_stage_id == saved.id  # back where it started
 

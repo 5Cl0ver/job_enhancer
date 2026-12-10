@@ -136,6 +136,11 @@ class DetectedEvent(Base):
         ForeignKey("pipeline_stages.id", ondelete="SET NULL"),
     )
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What Undo puts back (spec 066): the update's status before the user
+    # approved or answered it ("pending" / "needs_review", with the question's
+    # own type and stage) and the job's applied date before the move
+    # ("job_applied_at", ISO). NULL for rows from before this was kept.
+    before_move: Mapped[dict | None] = mapped_column(JSON)
     # The email's own date (its Date header). Null for emails recorded before
     # this column existed; ``created_at`` is when a scan found the email.
     email_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -167,6 +172,10 @@ class DetectedEvent(Base):
         Index("ix_detected_events_user_status", "user_id", "status"),
         Index("ix_detected_events_user_cleared", "user_id", "cleared_at"),
     )
+
+    # Set (not stored) when Undo left the job alone because it had moved on
+    # since, so the page can say so.
+    moved_since = False
 
     def __repr__(self) -> str:
         return (

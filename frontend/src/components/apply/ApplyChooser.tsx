@@ -20,6 +20,7 @@ import { useJobApplyRuns, useOpenApply } from "@/hooks/useApply";
 import { useOnboarding } from "@/hooks/useOnboarding";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { isOpenApply } from "@/lib/apply";
+import { hasApplied } from "@/lib/today";
 import { cn } from "@/lib/utils";
 import type { JobListing, SavedJob } from "@/types/api";
 
@@ -112,10 +113,9 @@ export function ApplyChooser({
   // Read from the cache the banner keeps fresh: no request, no timer per card.
   const { data: openRun } = useOpenApply(false);
   const { data: stages } = usePipelineStages();
-  const appliedStage = stages?.find((s) => s.name === "Applied");
   // Applied already (spec 060): Apply stops being the main action.
-  const applied =
-    !!savedJob && (!!savedJob.applied_at || (!!appliedStage && savedJob.pipeline_stage_id === appliedStage.id));
+  // Applied, or further on (Interview, Offer): the same test everywhere.
+  const applied = hasApplied(savedJob, stages);
   const [choosing, setChoosing] = useState(false);
   const [myAi, setMyAi] = useState(false);
   const [blocked, setBlocked] = useState(false);

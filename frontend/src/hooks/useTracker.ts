@@ -3,6 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { toast } from "sonner";
 import { api } from "@/lib/api";
 import type { PipelineStage, SavedJob } from "@/types/api";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
@@ -70,6 +71,73 @@ export function useMoveJobStage() {
       qc.invalidateQueries({ queryKey: ["tracker"] });
     },
   });
+}
+
+type Placed = Pick<SavedJob, "id" | "pipeline_stage_id" | "applied_at">;
+
+/** Put a job back exactly as it was: its stage and its applied date (a move
+ * back before Applied clears the date, so it's sent with the stage). */
+function useRestorePlace() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (was: Placed) =>
+      api.patch<SavedJob>(`/v1/saved-jobs/${was.id}`, {
+        pipeline_stage_id: was.pipeline_stage_id,
+        applied_at: was.applied_at,
+      }),
+    onMutate: async (was) => {
+      await qc.cancelQueries({ queryKey: ["saved-jobs"] });
+      const prev = qc.getQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] });
+      qc.setQueriesData<SavedJob[]>({ queryKey: ["saved-jobs"] }, (old) =>
+        old?.map((sj) =>
+          sj.id === was.id
+            ? { ...sj, pipeline_stage_id: was.pipeline_stage_id, applied_at: was.applied_at }
+            : sj,
+        ),
+      );
+      return { prev };
+    },
+    onError: (_err, _vars, ctx) => {
+      ctx?.prev?.forEach(([key, data]) => qc.setQueryData(key, data));
+    },
+    onSettled: () => {
+      qc.invalidateQueries({ queryKey: ["saved-jobs"] });
+      qc.invalidateQueries({ queryKey: ["tracker"] });
+    },
+  });
+}
+
+/**
+ * Move a job to a stage the user picked (a drag on the board, the stage pill)
+ * and say so: "Moved to Interview", with Undo back to the stage it was in and
+ * the applied date it had (spec 066). A failed move says so, with Retry.
+ */
+export function useMoveWithUndo() {
+  const moveJob = useMoveJobStage();
+  const restore = useRestorePlace();
+  const { data: stages } = usePipelineStages();
+  const move = (job: Placed, stageId: string) => {
+    // As it was before this move, for Undo.
+    const was: Placed = { id: job.id, pipeline_stage_id: job.pipeline_stage_id, applied_at: job.applied_at };
+    moveJob
+      .mutateAsync({ savedJobId: job.id, stageId })
+      .then(() => {
+        const name = stages?.find((s) => s.id === stageId)?.name;
+        toast.success(name ? `Moved to ${name}` : "Moved", {
+          action: {
+            label: "Undo",
+            onClick: () =>
+              restore.mutateAsync(was).catch(() => toast.error("Couldn't undo that. Try again.")),
+          },
+        });
+      })
+      .catch(() =>
+        toast.error("Couldn't move that job. It's back where it was.", {
+          action: { label: "Retry", onClick: () => move(was, stageId) },
+        }),
+      );
+  };
+  return { move, isPending: moveJob.isPending };
 }
 
 /** Toggle the "Contact Further" research flag — lives alongside the stage. */

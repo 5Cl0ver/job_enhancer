@@ -1695,12 +1695,13 @@ async def _end_sent(
             PipelineStage.user_id == run.user_id, PipelineStage.name == "Applied"
         )
     )
-    if stage is not None:
-        await tracker_svc.move_job_to_stage(db, run.saved_job_id, stage.id, run.user_id)
-    else:
-        sj = await db.get(SavedJob, run.saved_job_id)
-        if sj and sj.applied_at is None:
+    sj = await db.get(SavedJob, run.saved_job_id)
+    if sj is not None:
+        if sj.applied_at is None:
             sj.applied_at = _now()
+        if stage is not None:
+            # Only forward: sent again later never pulls it back from Interview.
+            await tracker_svc.advance_to(db, sj, stage, run.user_id)
     await db.flush()
 
 

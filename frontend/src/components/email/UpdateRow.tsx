@@ -31,6 +31,7 @@ import {
   useKeepOnJob,
   useReviewEvent,
   useTrackEvent,
+  undoSaid,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { useLinkEvent, useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
@@ -120,7 +121,17 @@ export function UpdateRow({
   const undoMove = (id: string) =>
     review.mutate(
       { id, action: "undo" },
-      { onSuccess: () => toast("Put back where it was. It's under Done.") },
+      {
+        // An update you approved comes back to New; one the scan moved stays
+        // under Done. A job moved on since stays where it is.
+        onSuccess: (out) =>
+          toast(
+            undoSaid(
+              out,
+              out?.status === "dismissed" ? "Put back where it was. It's under Done." : "Put back where it was. It's in New again.",
+            ),
+          ),
+      },
     );
 
   const doClear = () =>

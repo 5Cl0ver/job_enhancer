@@ -108,6 +108,8 @@ export interface DetectedEvent {
   cleared_at?: string | null;
   /** Only on "Not this job" / "Wrong job": what its Undo sends back (066). */
   unlink_undo?: import("@/hooks/useJobLinks").UnlinkUndo | null;
+  /** Undo only: the job had moved on since, so it was left where it is. */
+  moved_since?: boolean;
   /** When a scan found the email. */
   created_at: string;
 }
@@ -731,6 +733,15 @@ export function useGroupAction() {
 }
 
 type ReviewAction = "apply" | "dismiss" | "undo";
+
+/** What an Undo that left the job alone says: the user moved it on since,
+ * so it stays where they put it (spec 066). */
+export const MOVED_SINCE = "The job has moved since, so it stays where it is.";
+
+/** The words for an Undo's answer: `putBack` when the job went back. */
+export function undoSaid(ev: DetectedEvent | undefined, putBack: string): string {
+  return ev?.moved_since ? MOVED_SINCE : putBack;
+}
 
 /** Approve / dismiss / undo a detected event; refreshes the board on move. */
 export function useReviewEvent() {

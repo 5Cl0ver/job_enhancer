@@ -40,6 +40,7 @@ import {
   type AppliedFilter,
   type JobFilters,
 } from "@/lib/jobFilters";
+import { shownStage, stageFor } from "@/lib/boardFilter";
 import { ORIGIN_LABEL, originChoices } from "@/lib/origin";
 import { readPref, writePref } from "@/lib/prefs";
 import { stageTone } from "@/lib/stageStyle";
@@ -282,10 +283,16 @@ export function PhoneJobList() {
 
   const jobs = useMemo(() => jobsQuery.data ?? [], [jobsQuery.data]);
   const filtered = useMemo(() => filterJobs(jobs, filters), [jobs, filters]);
-  const counts = useMemo(() => stageCounts(filtered), [filtered]);
+  // A job with no stage yet counts (and shows) in the first stage, as on the
+  // board: the stage it's shown in everywhere (shownStage).
+  const stageIds = useMemo(() => {
+    const first = shownStage(stages, null)?.id;
+    return first ? [first, ...stages.map((s) => s.id).filter((id) => id !== first)] : [];
+  }, [stages]);
+  const counts = useMemo(() => stageCounts(filtered, stageIds), [filtered, stageIds]);
   // Which stage chips show follows every job, not the search, so chips never
   // come and go (and move) while you type (spec 044).
-  const allCounts = useMemo(() => stageCounts(jobs), [jobs]);
+  const allCounts = useMemo(() => stageCounts(jobs, stageIds), [jobs, stageIds]);
   const restored = useRef(false);
   const loaded = !jobsQuery.isLoading;
   useEffect(() => {
@@ -303,7 +310,7 @@ export function PhoneJobList() {
   };
   // A remembered stage that has since been deleted falls back to All.
   const active = stages.some((s) => s.id === stage) ? stage : ALL;
-  const shown = active === ALL ? filtered : filtered.filter((sj) => sj.pipeline_stage_id === active);
+  const shown = active === ALL ? filtered : filtered.filter((sj) => stageFor(sj, stageIds) === active);
   const { limit, showMore, moreRef } = useShowMore(
     `${active}|${folder}|${JSON.stringify(filters)}`,
   );

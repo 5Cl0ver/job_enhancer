@@ -66,8 +66,9 @@ export function StartStrip() {
 /** Saved · Applied · Interviewing · Offers, the furthest one in ink. */
 export function StageCounts() {
   const { data: saved, isLoading } = useSavedJobs();
-  const { data: stages = [] } = usePipelineStages();
-  if (isLoading || !saved) return null;
+  const { data: stages, isLoading: stagesLoading } = usePipelineStages();
+  // Wait for the stage names too: without them every job counts as Saved.
+  if (isLoading || !saved || stagesLoading || !stages) return null;
   const counts = stageCounts(saved, new Map(stages.map((s) => [s.id, s.name])));
   const mark = furthestBucket(counts);
   return (
@@ -135,7 +136,10 @@ export function RecentlyMoved() {
                 detail={j.job_listing?.company}
                 trailing={
                   <>
-                    <StatusChip stage={stage ?? "Saved"} />
+                    {/* A long custom stage name ends in "…", never pushes the row. */}
+                    <StatusChip stage={stage ?? "Saved"} className="max-w-40">
+                      <span className="truncate">{stage ?? "Saved"}</span>
+                    </StatusChip>
                     <StatusChip tone="neutral" className="max-w-48 truncate max-sm:hidden">
                       {files}
                     </StatusChip>

@@ -22,6 +22,8 @@ import {
   useReviewEvent,
   useTrackEvent,
   useUnkeep,
+  MOVED_SINCE,
+  undoSaid,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { useLinkEvent, useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
@@ -104,7 +106,12 @@ export function InboxRow({
   const placed = guessed || ev.match_evidence === "user_link";
   const jobLink = ev.job_listing_id ? `/jobs/${ev.job_listing_id}` : null;
   const name = jobName(ev);
-  const undoMove = () => review.mutate({ id: ev.id, action: "undo" });
+  // A job moved on since stays where it is, and says so.
+  const undoMove = () =>
+    review.mutate(
+      { id: ev.id, action: "undo" },
+      { onSuccess: (out) => void (out?.moved_since && toast(MOVED_SINCE)) },
+    );
 
   const doClear = () =>
     clear.mutate(
@@ -349,7 +356,7 @@ export function InboxRow({
             ? notThisJob()
             : review.mutate(
                 { id: ev.id, action: "undo" },
-                { onSuccess: () => onResult({ id: ev.id, text: `Put ${name} back where it was` }) },
+                { onSuccess: (out) => onResult({ id: ev.id, text: undoSaid(out, `Put ${name} back where it was`) }) },
               )
         }
       >
