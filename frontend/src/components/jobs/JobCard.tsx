@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Check, Undo2, Mail } from "lucide-react";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
+import { ActionMenu } from "@/components/kit";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
 import { FolderTag } from "@/components/jobs/Folders";
 import { NameCheckLine } from "@/components/jobs/RenameJob";
@@ -35,6 +36,8 @@ interface JobCardProps {
   onOpenEmail?: () => void;
   /** The folders, to name the one this saved job is in (spec 049 F). */
   folders?: Pick<Collection, "id" | "name">[];
+  /** A saved job's own menu: "Move to folder" (spec 051 US4). */
+  onMoveToFolder?: () => void;
 }
 
 export function JobCard({
@@ -48,6 +51,7 @@ export function JobCard({
   email,
   onOpenEmail,
   folders,
+  onMoveToFolder,
 }: JobCardProps) {
   const toggleApplied = useToggleApplied();
   const { data: stages } = usePipelineStages();
@@ -90,6 +94,13 @@ export function JobCard({
             {savedJob && <NameCheckLine savedJob={savedJob} />}
           </div>
           <div className="flex shrink-0 flex-col items-end gap-1">
+            {onMoveToFolder && (
+              <ActionMenu
+                label={`More for ${job.title}`}
+                className="-mr-2 -mt-1"
+                items={[{ label: "Move to folder", onSelect: onMoveToFolder }]}
+              />
+            )}
             {applied && (
               <Badge className="bg-green-600 text-xs hover:bg-green-600">✓ Applied</Badge>
             )}

@@ -8,13 +8,24 @@ import { useEffect, useRef } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
+/** One row of the connect picker (spec 051 US5). The server's
+ * services/email_providers.py is the only list. */
 export interface ProviderInfo {
   provider: string;
-  label: string;
-  connect_method: "app_password" | "oauth" | "forward";
+  name: string;
+  /** app_password: steps + fields · not_yet / forward: an honest line only. */
+  connect_method: "app_password" | "oauth" | "forward" | "not_yet";
   imap_host: string;
   imap_port: number;
-  guide: string;
+  order: number;
+  steps: string[];
+  app_password_url?: string | null;
+  link_text?: string | null;
+  note?: string | null;
+  /** What to say when the mail server turns the app password down. */
+  login_help?: string | null;
+  /** The user types the IMAP server and port ("Other email"). */
+  needs_host?: boolean;
 }
 
 export interface EmailAccount {
@@ -150,17 +161,12 @@ export function useEmailAccount() {
   });
 }
 
-/** Detect how to connect an address (drives which form/guide to show). */
-export function useProviderInfo(address: string) {
-  const valid = /.+@.+\..+/.test(address);
-  return useQuery<ProviderInfo>({
-    queryKey: ["email-provider", address.trim().toLowerCase()],
-    queryFn: () =>
-      api.get<ProviderInfo>(
-        `/v1/email/provider?address=${encodeURIComponent(address.trim())}`,
-      ),
-    enabled: valid,
-    staleTime: 5 * 60_000,
+/** The connect picker: every provider with its own steps, from the server. */
+export function useEmailProviders() {
+  return useQuery<ProviderInfo[]>({
+    queryKey: ["email-providers"],
+    queryFn: () => api.get<ProviderInfo[]>("/v1/email/providers"),
+    staleTime: 60 * 60_000,
   });
 }
 
@@ -169,6 +175,8 @@ export interface ConnectPayload {
   app_password: string;
   imap_host?: string;
   imap_port?: number;
+  /** The provider picked in the picker, for an address on its own domain. */
+  provider?: string;
 }
 
 export function useConnectEmail() {

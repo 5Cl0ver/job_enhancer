@@ -1,8 +1,7 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { Folder, FolderOpen, Pencil, Trash2 } from "lucide-react";
-import { NewFolderButton, RenameFolderDialog } from "@/components/jobs/Folders";
-import { useDeleteFolder } from "@/hooks/useFolders";
+import { Folder, FolderOpen } from "lucide-react";
+import { FolderMenu, InlineFolderName, NewFolderButton } from "@/components/jobs/Folders";
 import { useCollections } from "@/hooks/useSavedJobs";
 import { cn } from "@/lib/utils";
 import type { Collection } from "@/types/api";
@@ -23,11 +22,10 @@ interface CollectionItemProps {
   /** A job is being dragged and could be dropped here (not its own folder). */
   canDrop: boolean;
   onDropJob?: () => void;
-  onRename: () => void;
 }
 
-function CollectionItem({ collection, isSelected, onSelect, canDrop, onDropJob, onRename }: CollectionItemProps) {
-  const deleteFolder = useDeleteFolder();
+function CollectionItem({ collection, isSelected, onSelect, canDrop, onDropJob }: CollectionItemProps) {
+  const [renaming, setRenaming] = useState(false);
   const Icon = isSelected ? FolderOpen : Folder;
   // Entering a child (the icon, the name) fires leave on the parent, so the
   // highlight counts enters and leaves instead of flickering.
@@ -73,48 +71,32 @@ function CollectionItem({ collection, isSelected, onSelect, canDrop, onDropJob, 
       data-drop-over={lit ? "true" : undefined}
       {...drop}
     >
-      <span className="flex items-center gap-2 truncate">
+      <span className="flex min-w-0 flex-1 items-center gap-2 truncate">
         <Icon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-        <span className="truncate">{collection.name}</span>
-        {collection.is_default && (
-          <span className="text-xs text-muted-foreground">(default)</span>
+        {renaming ? (
+          <InlineFolderName folder={collection} onDone={() => setRenaming(false)} />
+        ) : (
+          <>
+            <span className="truncate">{collection.name}</span>
+            {collection.is_default && <span className="text-xs text-muted-foreground">(default)</span>}
+          </>
         )}
       </span>
-      <span className="hidden shrink-0 items-center md:inline-flex md:invisible md:group-hover:visible md:group-focus-within:visible">
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onRename();
-          }}
-          className="rounded p-0.5 text-muted-foreground hover:text-foreground"
-          aria-label={`Rename ${collection.name}`}
-        >
-          <Pencil className="h-3 w-3" />
-        </button>
-        {!collection.is_default && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              deleteFolder(collection);
-            }}
-            className="rounded p-0.5 text-muted-foreground hover:text-destructive"
-            aria-label={`Delete ${collection.name}`}
-          >
-            <Trash2 className="h-3 w-3" />
-          </button>
-        )}
-      </span>
+      {/* Always there (spec 051 US4), not only on hover. */}
+      {!renaming && (
+        <span className="hidden shrink-0 md:inline-flex" onClick={(e) => e.stopPropagation()}>
+          <FolderMenu folder={collection} onRename={() => setRenaming(true)} className="-my-1 md:h-7 md:w-7" />
+        </span>
+      )}
     </div>
   );
 }
 
 /** My Jobs' folders on a computer (spec 043, 049 F): pick one to see its
- * jobs, drop a job on one to move it, rename or delete (with Undo) on hover. */
+ * jobs, drop a job on one to move it, and its ⋯ menu (always there) to
+ * rename it in place or delete it (with Undo). */
 export function CollectionSidebar({ selectedId, onSelect, dragging, onDropJob }: CollectionSidebarProps) {
   const { data: collections = [], isLoading } = useCollections();
-  const [renaming, setRenaming] = useState<Collection | null>(null);
 
   return (
     // Desktop: a fixed-width vertical sidebar. Mobile: a full-width horizontal
@@ -150,7 +132,6 @@ export function CollectionSidebar({ selectedId, onSelect, dragging, onDropJob }:
               onSelect={() => onSelect(col.id)}
               canDrop={!!dragging && dragging.collection_id !== col.id}
               onDropJob={() => onDropJob?.(col)}
-              onRename={() => setRenaming(col)}
             />
           ))
         )}
@@ -159,7 +140,6 @@ export function CollectionSidebar({ selectedId, onSelect, dragging, onDropJob }:
           <NewFolderButton variant="ghost" className="justify-start text-xs md:h-7 md:w-full md:px-2" />
         </div>
       </div>
-      <RenameFolderDialog folder={renaming} onOpenChange={(o) => !o && setRenaming(null)} />
     </aside>
   );
 }

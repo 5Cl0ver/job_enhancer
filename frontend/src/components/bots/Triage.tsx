@@ -184,7 +184,7 @@ export function Triage({ runId, folderLabel }: { runId: string; folderLabel: str
   }
   return (
     <div className="space-y-4">
-      <FolderSelect value={where} onChange={setWhere} ownLabel={folderLabel} label="Keep into" />
+      <FolderSelect value={where} onChange={setWhere} ownLabel={folderLabel} label="Folder" />
       {phone ? <Stack items={items} t={t} /> : <List items={items} t={t} />}
     </div>
   );

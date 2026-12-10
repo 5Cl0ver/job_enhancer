@@ -115,6 +115,48 @@ class TestProviderDetect:
 
 
 @pytest.mark.asyncio
+class TestProviderPicker:
+    """051 US5: the picker comes from one server list, each with its steps."""
+
+    async def test_lists_the_picker_in_order(self, client):
+        r = await client.get("/v1/email/providers")
+        assert r.status_code == 200
+        rows = r.json()
+        assert [p["provider"] for p in rows] == [
+            "gmail",
+            "yahoo",
+            "icloud",
+            "imap",
+            "outlook",
+            "proton",
+        ]
+        gmail = rows[0]
+        assert gmail["name"] == "Gmail"
+        assert gmail["connect_method"] == "app_password"
+        assert len(gmail["steps"]) == 3
+        assert "2-Step Verification" in gmail["steps"][0]
+        assert gmail["app_password_url"] == "https://myaccount.google.com/apppasswords"
+        assert "Gmail said no" in gmail["login_help"]
+        assert rows[1]["name"] == "Yahoo / AOL"
+        assert rows[3]["needs_host"] is True
+        assert "max-age=3600" in r.headers["cache-control"]
+
+    async def test_outlook_and_proton_are_honest(self, client):
+        rows = {
+            p["provider"]: p for p in (await client.get("/v1/email/providers")).json()
+        }
+        assert rows["outlook"]["connect_method"] == "not_yet"
+        assert rows["outlook"]["steps"] == []
+        assert "Microsoft needs a sign-in" in rows["outlook"]["note"]
+        assert rows["proton"]["connect_method"] == "forward"
+        assert "Gmail or Yahoo you connect" in rows["proton"]["note"]
+
+    async def test_requires_auth(self, anon_client):
+        r = await anon_client.get("/v1/email/providers")
+        assert r.status_code == 401
+
+
+@pytest.mark.asyncio
 class TestConnect:
     async def test_connect_stores_encrypted_secret(
         self, client, db_session, test_user, enc_key
@@ -166,6 +208,58 @@ class TestConnect:
             json={"email_address": "me@proton.me", "app_password": "x"},
         )
         assert r.status_code == 400
+        assert "Gmail or Yahoo" in r.json()["detail"]
+
+    async def test_outlook_says_not_yet(self, client, enc_key):
+        r = await client.post(
+            "/v1/email/connect",
+            json={"email_address": "me@hotmail.com", "app_password": "x"},
+        )
+        assert r.status_code == 400
+        assert "Microsoft needs a sign-in" in r.json()["detail"]
+
+    async def test_gmail_connects_by_app_password_without_spaces(
+        self, client, db_session, test_user, enc_key
+    ):
+        r = await client.post(
+            "/v1/email/connect",
+            json={
+                "email_address": "me@gmail.com",
+                "app_password": "abcd efgh ijkl mnop",
+            },
+        )
+        assert r.status_code == 201
+        assert r.json()["provider"] == "gmail"
+        assert r.json()["imap_host"] == "imap.gmail.com"
+        acct = await db_session.scalar(
+            select(EmailAccount).where(EmailAccount.user_id == test_user.id)
+        )
+        assert crypto.decrypt(acct.secret_encrypted) == "abcdefghijklmnop"
+
+    async def test_picked_provider_on_own_domain(self, client, enc_key):
+        # A Gmail on a custom domain: the picked provider gives the host.
+        r = await client.post(
+            "/v1/email/connect",
+            json={
+                "email_address": "me@example.org",
+                "app_password": "x",
+                "provider": "gmail",
+            },
+        )
+        assert r.status_code == 201
+        assert r.json()["imap_host"] == "imap.gmail.com"
+
+    async def test_known_domain_beats_the_pick(self, client, enc_key):
+        r = await client.post(
+            "/v1/email/connect",
+            json={
+                "email_address": "me@yahoo.com",
+                "app_password": "x",
+                "provider": "gmail",
+            },
+        )
+        assert r.status_code == 201
+        assert r.json()["provider"] == "yahoo"
 
 
 @pytest.mark.asyncio

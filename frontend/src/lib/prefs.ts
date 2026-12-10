@@ -5,6 +5,8 @@
 const KEYS = {
   /** The stage chip last chosen on the phone's My Jobs list. */
   jobsStage: "ui.jobsStage",
+  /** Folders jobs were moved into lately, newest first (comma-separated ids). */
+  recentFolders: "ui.recentFolders",
 } as const;
 
 export type PrefKey = keyof typeof KEYS;

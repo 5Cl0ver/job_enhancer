@@ -153,7 +153,7 @@ describe("Drag jobs into collections (043)", () => {
     wrap(<SavedJobsBody />);
     await screen.findByText("Systems Administrator");
     const from = card("Systems Administrator");
-    const button = from.querySelector("button:not([data-drag-ok])") as HTMLElement;
+    const button = from.querySelector("button:not([data-drag-ok]):not([aria-haspopup])") as HTMLElement;
     fireEvent.pointerDown(button);
     fireEvent.dragStart(from, { dataTransfer: dt() });
     expect(from).not.toHaveAttribute("data-dragging");

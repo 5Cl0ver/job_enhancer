@@ -1,6 +1,6 @@
-/** The Email updates page in time order: day and month headings, sort and
- * filter, Clear per heading, New / Done, By job (spec 058 E2).
- * Every company, job and email here is invented. */
+/** Inbox › All updates in time order: day and month headings, sort and
+ * filter, Clear per heading, New / Done, By job (spec 058 E2, kept under the
+ * 051 Inbox at ?view=all). Every company, job and email here is invented. */
 import { MutationCache, QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -74,6 +74,15 @@ const ALERT = ev("s1", {
   email_date: at(11, 5),
 });
 
+const ACCOUNT = {
+  id: "a1",
+  email_address: "casey@example.com",
+  provider: "yahoo",
+  status: "connected",
+  last_error: null,
+  last_scan_at: at(11, 7, 9, 22),
+};
+
 function page(newGroups: UpdatesGroup[], done: UpdatesGroup[] = []) {
   get.mockImplementation((path: string) => {
     if (path.startsWith("/v1/email/updates")) {
@@ -90,6 +99,8 @@ function page(newGroups: UpdatesGroup[], done: UpdatesGroup[] = []) {
     }
     if (path === "/v1/email/scan-runs/latest")
       return Promise.resolve({ ...RUN, state: "done", finished_at: at(11, 7, 9, 22), read_count: 9, found: 2, moved: 0 });
+    if (path === "/v1/email/account") return Promise.resolve(ACCOUNT);
+    if (path === "/v1/email/providers") return Promise.resolve([]);
     if (path.startsWith("/v1/saved-jobs"))
       return Promise.resolve([
         { id: "sj1", is_archived: false, job_listing: { id: "l1", title: "Platform Engineer", company: "Vellacor" } },
@@ -103,7 +114,7 @@ function page(newGroups: UpdatesGroup[], done: UpdatesGroup[] = []) {
   });
   return render(
     <QueryClientProvider client={client}>
-      <MemoryRouter>
+      <MemoryRouter initialEntries={["/email-updates?view=all"]}>
         <EmailUpdatesPage />
         <Toaster />
       </MemoryRouter>
@@ -277,7 +288,7 @@ describe("Done and By job", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     render(
       <QueryClientProvider client={client}>
-        <MemoryRouter>
+        <MemoryRouter initialEntries={["/email-updates?view=all"]}>
           <EmailUpdatesPage />
         </MemoryRouter>
       </QueryClientProvider>,

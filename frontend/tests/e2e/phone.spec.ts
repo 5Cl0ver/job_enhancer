@@ -113,7 +113,7 @@ test.describe("Phone layout", () => {
     test.skip(!(await edit.count()), "No saved Scout search on this account");
     await edit.click();
     const form = page.getByRole("dialog");
-    await expect(form.getByRole("combobox", { name: "Save into" })).toBeVisible();
+    await expect(form.getByRole("combobox", { name: "Folder" })).toBeVisible();
     await expect(form.getByRole("switch", { name: "Save good fits without asking" })).toBeVisible();
     const wide = await form.evaluate((el) => el.scrollWidth > el.clientWidth + 1);
     expect(wide).toBe(false);

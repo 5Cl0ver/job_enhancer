@@ -137,8 +137,8 @@ describe("JobEmails", () => {
     unmount();
 
     renderEmails({ sayWhenNone: true });
-    expect(await screen.findByText(/No email is linked to this job/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Scan your inbox" })).toHaveAttribute(
+    expect(await screen.findByText(/No emails yet/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Open Inbox" })).toHaveAttribute(
       "href",
       "/email-updates",
     );
