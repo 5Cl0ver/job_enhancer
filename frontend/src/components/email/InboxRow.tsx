@@ -131,7 +131,7 @@ export function InboxRow({
   const gotItGone = () =>
     review.mutate(
       { id: ev.id, action: "dismiss" },
-      { onSuccess: () => onResult({ id: ev.id, text: "Set aside. No job moved" }) },
+      { onSuccess: () => onResult({ id: ev.id, text: "Set aside, no job moved. It's under All updates › Done" }) },
     );
   const apply = () =>
     review.mutate(
@@ -158,7 +158,7 @@ export function InboxRow({
           onSuccess: (r) =>
             onResult({
               id: ev.id,
-              text: "Sent back. Pick the right job above",
+              text: "Taken off that job. It's under Needs you, asking which job",
               // Exactly as it was (its job, stage and times), not a new link.
               undo: () =>
                 undoUnlink.mutate(r.steps, {
@@ -171,7 +171,7 @@ export function InboxRow({
     }
     onResult({
       id: ev.id,
-      text: "Set aside. No job moved",
+      text: "Set aside, no job moved. It's under All updates › Done",
       exitPath: `/v1/email/events/${ev.id}/dismiss`,
       // Straight to the server: by then this row (and its hooks) is gone.
       commit: () =>
@@ -188,7 +188,7 @@ export function InboxRow({
   const wrongReading = () =>
     onResult({
       id: ev.id,
-      text: "Set aside. No job moved",
+      text: "Set aside, no job moved. It's under All updates › Done",
       exitPath: `/v1/email/events/${ev.id}/dismiss`,
       commit: () =>
         void api

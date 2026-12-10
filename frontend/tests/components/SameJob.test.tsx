@@ -254,7 +254,7 @@ describe("an update the app placed by its company", () => {
     ).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not this job" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/ev1/unlink", {});
-    expect(await screen.findByText(/Sent back/)).toBeInTheDocument();
+    expect(await screen.findByText(/Taken off that job/)).toBeInTheDocument();
   });
 
   it("moved by itself: Wrong job puts it back and asks again", async () => {

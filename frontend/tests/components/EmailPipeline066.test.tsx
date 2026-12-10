@@ -157,7 +157,7 @@ describe("one rule for what needs you", () => {
     wrap(<TodayPage />);
     expect(await screen.findByText("1 more email update")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Not right" }));
-    const opts = toasts.find((t) => t.text === "Set aside. No job moved")?.opts as { onAutoClose: () => void };
+    const opts = toasts.find((t) => t.text.startsWith("Set aside, no job moved"))?.opts as { onAutoClose: () => void };
     act(() => opts.onAutoClose());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/dismiss", {}));
     // The other update still needs you, and still shows.
@@ -170,7 +170,7 @@ describe("one rule for what needs you", () => {
     const user = userEvent.setup();
     wrap(<TodayPage />);
     await user.click(await screen.findByRole("button", { name: "Not right" }));
-    const t = toasts.find((x) => x.text === "Sent back. Pick the right job in Inbox");
+    const t = toasts.find((x) => x.text === "Taken off that job. Inbox will ask which job it is");
     expect(t).toBeTruthy();
     act(() => (t!.opts as { onAutoClose: () => void }).onAutoClose());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/unlink", {}));
@@ -188,7 +188,7 @@ describe("Inbox rows", () => {
     wrap(<InboxRow ev={{ ...WAITING, match_evidence: "likely_job" }} onResult={onResult} />);
     await user.click(screen.getByRole("button", { name: "Not this job" }));
     await waitFor(() => expect(onResult).toHaveBeenCalled());
-    expect(onResult.mock.calls[0][0].text).toBe("Sent back. Pick the right job above");
+    expect(onResult.mock.calls[0][0].text).toBe("Taken off that job. It's under Needs you, asking which job");
     act(() => onResult.mock.calls[0][0].undo());
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/e1/unlink/undo", UNDO));
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/e1/link", expect.anything());
@@ -241,8 +241,10 @@ describe("the job's own emails", () => {
     const user = userEvent.setup();
     wrap(<JobEmails jobListingId="l1" />);
     expect(await screen.findByText(/^Today, \d{1,2}:\d{2}/)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Wrong job? Change" })).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Not this job" }));
+    // The rarer actions sit in the email's ⋯ menu (067).
+    await user.click(screen.getByRole("button", { name: "More for this email" }));
+    expect(await screen.findByRole("menuitem", { name: "Wrong job? Change" })).toBeInTheDocument();
+    await user.click(screen.getByRole("menuitem", { name: "Not this job" }));
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/n1/put-on", { saved_job_id: null }));
     expect(post).not.toHaveBeenCalledWith("/v1/email/events/n1/unkeep", {});
     const undo = toasts.find((t) => t.text === "Taken off this job")?.opts?.action as { onClick: () => void };

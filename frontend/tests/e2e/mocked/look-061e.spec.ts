@@ -245,6 +245,44 @@ async function seed(page: Page, theme: "light" | "dark", opts: { connected?: boo
     });
   });
   api.on("GET", /^\/v1\/apply\/runs\/open$/, (r) => r.fulfill({ json: null }));
+  api.on("GET", /^\/v1\/jobs\/[^/]+$/, (r) => {
+    const id = new URL(r.request().url()).pathname.split("/").pop();
+    return r.fulfill({ json: LISTINGS.find((l) => l.id === id) ?? LISTINGS[0] });
+  });
+  // The job pop-up (067): how it was found, and one email about it.
+  api.on("GET", /^\/v1\/saved-jobs\/[^/]+\/source$/, (r) =>
+    r.fulfill({
+      json: {
+        scout: {
+          run_id: "run-9",
+          source: "linkedin",
+          fit_score: 8,
+          found_at: day(2),
+          why_fit:
+            "Hiring at I/II/III so entry and mid levels fit. Your résumé covers Windows Server, Active Directory, Microsoft 365 admin, PowerShell automation and network troubleshooting; you said yes to on-call.",
+          gaps: "VMware and enterprise storage are thin or not shown. Schedule includes some evenings and on-call.",
+        },
+        email: null,
+        collection: { id: FOLDERS[1].id, name: FOLDERS[1].name },
+      },
+    }),
+  );
+  api.on("GET", /^\/v1\/email\/job-emails$/, (r) =>
+    r.fulfill({
+      json: [
+        {
+          ...UPDATES[0],
+          id: "je1",
+          status: "noted",
+          event_type: "unsure",
+          target_stage: null,
+          current_stage: "Applied",
+          email_date: day(2),
+          mail_link: "https://mail.yahoo.com/d/search/keyword=x",
+        },
+      ],
+    }),
+  );
 }
 
 type View = {
@@ -285,6 +323,20 @@ const VIEWS: View[] = [
         await page.getByRole("region", { name: "Picked jobs" }).getByRole("button", { name: "Move to folder" }).click();
       }
       await expect(page.getByRole("dialog", { name: "Move to folder" })).toBeVisible();
+    },
+  },
+  {
+    name: "job-popup",
+    path: "/jobs",
+    act: async (page) => {
+      await page.getByText("Frontend Developer").first().click();
+      const dialog = page.getByRole("dialog");
+      await expect(dialog).toBeVisible();
+      await page.waitForTimeout(400);
+      await page.screenshot({ path: join(OUT, `job-popup-top.png`) });
+      await dialog.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+      await page.waitForTimeout(1200);
+      await page.waitForTimeout(200);
     },
   },
   { name: "email-picker", path: "/me/email" },

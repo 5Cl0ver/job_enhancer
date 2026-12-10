@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Building2, MapPin } from "lucide-react";
-import { localDay } from "@/lib/dates";
+import { stageFacts } from "@/lib/jobFacts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
@@ -62,13 +62,7 @@ export function JobDetailDialog({
   const { data: stages = [] } = usePipelineStages();
 
   const stage = stages.find((st) => st.id === savedJob.pipeline_stage_id);
-  const facts = [
-    savedJob.applied_at &&
-      `Applied ${localDay(savedJob.applied_at)}`,
-    stage &&
-      `In ${stage.name} since ${localDay(savedJob.last_stage_change)}`,
-    `Saved ${localDay(savedJob.created_at)}`,
-  ].filter(Boolean);
+  const facts = stageFacts(stage?.name ?? null, savedJob);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -83,9 +77,10 @@ export function JobDetailDialog({
       >
         {/* What the job is, and where it stands. */}
         <DialogHeader className="space-y-2 text-left">
-          <DialogTitle className="break-words pr-8 text-xl leading-snug">
-            {j.title}
-          </DialogTitle>
+          <div className="flex items-start gap-1 pr-8">
+            <DialogTitle className="min-w-0 break-words text-xl leading-snug">{j.title}</DialogTitle>
+            <RenameButton savedJob={savedJob} compact />
+          </div>
           <DialogDescription asChild>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               <span className="flex items-center gap-1.5">
@@ -102,35 +97,35 @@ export function JobDetailDialog({
               )}
             </div>
           </DialogDescription>
+          {/* Where it stands, and when each step happened. */}
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 pt-1">
             <StagePicker savedJob={savedJob} />
-            <p className="text-xs text-muted-foreground">{facts.join(" · ")}</p>
-            <span className="ml-auto flex flex-wrap gap-1">
-              <SameJobButton savedJob={savedJob} onLinked={() => onOpenChange(false)} />
-              <RenameButton savedJob={savedJob} />
-            </span>
+            <p className="text-xs text-muted-foreground">{facts}</p>
+            <SameJobButton savedJob={savedJob} onLinked={() => onOpenChange(false)} />
           </div>
         </DialogHeader>
 
         <NameCheck savedJob={savedJob} />
 
-        {/* How it got here, then why it's in that stage: the emails behind it. */}
-        {open && <WhereFrom savedJob={savedJob} />}
-        <JobEmails jobListingId={savedJob.job_listing_id} sayWhenNone />
-
-        {/* What you can do with it (the same on the job's full page). */}
+        {/* One order, every part named (spec 067): what you can do, the
+            files you send, the emails behind its stage, how you found it
+            and its folder, then your notes and the posting. */}
         <JobActions
           savedJob={savedJob}
           listing={j}
           descriptionReady={!!fullListing || !loadingDescription}
         />
 
-        {/* The résumé and letter Job Catcher attaches, "Write your own" and
-            "Upload a file" (specs 041, 042): as on the full page. One list:
-            résumés written for the job follow, only when there are some. */}
-        <JobResumePicker jobListingId={savedJob.job_listing_id} />
-        <JobCoverLetterPicker jobListingId={savedJob.job_listing_id} company={j.company} />
-        <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact besidePickers />
+        <section className="space-y-2" aria-label="Your files">
+          <SectionTitle>Your files</SectionTitle>
+          <JobResumePicker jobListingId={savedJob.job_listing_id} />
+          <JobCoverLetterPicker jobListingId={savedJob.job_listing_id} company={j.company} />
+          <JobDocuments jobListingId={savedJob.job_listing_id} company={j.company} compact besidePickers />
+        </section>
+
+        <JobEmails jobListingId={savedJob.job_listing_id} sayWhenNone />
+
+        {open && <WhereFrom savedJob={savedJob} />}
 
         {savedJob.notes && (
           <section className="space-y-2">

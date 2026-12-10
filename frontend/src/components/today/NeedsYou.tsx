@@ -172,7 +172,7 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
           toast.error(placed ? "Couldn't send it back. Try again." : "Couldn't set it aside. Try again.");
         });
     };
-    toast.success(placed ? "Sent back. Pick the right job in Inbox" : "Set aside. No job moved", {
+    toast.success(placed ? "Taken off that job. Inbox will ask which job it is" : "Set aside, no job moved. It's under Inbox › All updates › Done", {
       duration: UNDO_MS,
       onAutoClose: send,
       onDismiss: send,

@@ -5,6 +5,7 @@
  */
 
 import { createClient } from "@/lib/supabase/client";
+import { toast } from "sonner";
 import { freshToken } from "@/lib/session";
 
 const API_BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
@@ -54,6 +55,12 @@ function toSignIn() {
 }
 
 /** Attach the Bearer token and perform the fetch. Shared by JSON + blob helpers. */
+/** The server's words while an email check runs (backend email.py CHECK_RUNNING). */
+const CHECK_RUNNING = "A check is running";
+const CHECK_WAIT_MS = 4_000;
+const CHECK_WAIT_TRIES = 30;
+const CHECK_TOAST = "email-check-wait";
+
 async function authedFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const token = await getAccessToken();
 
@@ -80,6 +87,19 @@ async function authedFetch(path: string, init: RequestInit = {}): Promise<Respon
     }
   }
   if (res.status === 401) toSignIn();
+
+  // An email action pressed while an email check runs: the server says wait.
+  // Wait for the check (under a minute) and do it then, instead of an error.
+  if (res.status === 409 && init.method === "POST" && path.startsWith("/v1/email/")) {
+    for (let i = 0; i < CHECK_WAIT_TRIES; i++) {
+      const text = await res.clone().text().catch(() => "");
+      if (!text.includes(CHECK_RUNNING)) break;
+      toast.loading("Waiting for the email check to finish…", { id: CHECK_TOAST });
+      await new Promise((r) => setTimeout(r, CHECK_WAIT_MS));
+      res = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    }
+    toast.dismiss(CHECK_TOAST);
+  }
 
   if (!res.ok) {
     const text = await res.text().catch(() => "Unknown error");

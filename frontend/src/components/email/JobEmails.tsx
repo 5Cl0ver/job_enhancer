@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
-import { ExternalLink, Mail } from "lucide-react";
+import { Mail } from "lucide-react";
 import { toast } from "sonner";
 import {
   canChangeJob,
@@ -22,6 +22,7 @@ import { dateTimeText } from "@/lib/inboxChecks";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ActionMenu, type ActionMenuItem } from "@/components/kit";
 import { EmailViewer } from "@/components/email/EmailViewer";
 import { ChangeJob } from "@/components/email/InboxChecks";
 
@@ -165,6 +166,19 @@ export function JobEmails({
       </p>
     );
   }
+  // The rarer things, out of the way: open it in your mail, or fix its job.
+  const emailMenu = (ev: DetectedEvent): ActionMenuItem[] => {
+    const items: ActionMenuItem[] = [];
+    if (ev.mail_link) {
+      const link = ev.mail_link;
+      items.push({ label: `Open in ${mailName(link)}`, onSelect: () => window.open(link, "_blank", "noopener") });
+    }
+    if (canChangeJob(ev)) {
+      items.push({ label: "Wrong job? Change", onSelect: () => setChanging(ev.id) });
+      items.push({ label: "Not this job", onSelect: () => notThisJob(ev), disabled: putOn.isPending });
+    }
+    return items;
+  };
   const viewing = emails.find((e) => e.id === open);
   const latest = latestLine(emails);
   return (
@@ -173,18 +187,20 @@ export function JobEmails({
         <Mail className="h-4 w-4" aria-hidden /> Emails about this job (
         {emails.length})
       </h2>
-      {latest && (
+      {latest && emails.length > 1 && (
         <p className="mb-3 mt-0.5 text-xs text-muted-foreground">{latest}</p>
       )}
       <div className="space-y-4">
-        {groupBySection(emails).map((sec) => {
+        {groupBySection(emails).map((sec, _i, secs) => {
           const shown = all[sec.key] ? sec.emails : sec.emails.slice(0, 3);
           return (
             <div key={sec.key} role="group" aria-label={sec.title}>
-              <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                {sec.title}{" "}
-                <span className="font-normal">({sec.emails.length})</span>
-              </h3>
+              {/* A heading only when there's more than one kind to tell apart. */}
+              {secs.length > 1 && (
+                <h3 className="mb-1.5 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                  {sec.title} <span className="font-normal">({sec.emails.length})</span>
+                </h3>
+              )}
               <ul className={flat ? "divide-y divide-divider" : "space-y-2"}>
                 {shown.map((ev) => {
                   const did = effect(ev);
@@ -213,54 +229,11 @@ export function JobEmails({
                           {did ? ` · ${did}` : ""}
                         </p>
                       </div>
-                      <div className={cn("flex shrink-0 gap-2", flat ? "flex-wrap" : "max-sm:*:flex-1")}>
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          onClick={() => setOpen(ev.id)}
-                        >
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button size="sm" variant="outline" onClick={() => setOpen(ev.id)}>
                           View email
                         </Button>
-                        {canChangeJob(ev) && (
-                          <>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              aria-expanded={changing === ev.id}
-                              onClick={() => setChanging((c) => (c === ev.id ? null : ev.id))}
-                            >
-                              Wrong job? Change
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              disabled={putOn.isPending}
-                              onClick={() => notThisJob(ev)}
-                            >
-                              Not this job
-                            </Button>
-                          </>
-                        )}
-                        {ev.mail_link && (
-                          <Button
-                            asChild
-                            size="sm"
-                            variant="outline"
-                            className="gap-1.5"
-                          >
-                            <a
-                              href={ev.mail_link}
-                              target="_blank"
-                              rel="noreferrer"
-                            >
-                              Open in {mailName(ev.mail_link)}
-                              <ExternalLink
-                                className="h-3.5 w-3.5"
-                                aria-hidden
-                              />
-                            </a>
-                          </Button>
-                        )}
+                        <ActionMenu label={`More for this email`} items={emailMenu(ev)} />
                       </div>
                       {changing === ev.id && (
                         <div className="w-full basis-full">
