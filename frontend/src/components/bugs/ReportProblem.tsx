@@ -76,7 +76,7 @@ export function ReportProblemDialog({
           </DialogDescription>
         </DialogHeader>
         {state === "sent" ? (
-          <p role="status" className="flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-400">
+          <p role="status" className="flex items-center gap-2 text-sm font-medium text-done">
             <Check className="h-4 w-4" aria-hidden /> Sent. Thank you: we&apos;ll look into it.
           </p>
         ) : (

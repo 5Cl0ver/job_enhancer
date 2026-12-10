@@ -116,7 +116,7 @@ export function JobActions({
         {savedJob.emailed_at ? (
           <div className="flex min-h-9 items-center justify-between gap-2 rounded-md border px-3 text-sm">
             <span className="flex items-center gap-1.5">
-              <MailCheck className="h-4 w-4 text-emerald-600" aria-hidden />
+              <MailCheck className="h-4 w-4 text-done" aria-hidden />
               Emailed {format(new Date(savedJob.emailed_at), "MMM d")}
             </span>
             <Button
@@ -243,7 +243,7 @@ function NeverThisSite({ url }: { url: string | null | undefined }) {
       {note && (
         <div
           role="alert"
-          className="space-y-2 rounded-md border border-amber-500/40 bg-amber-500/10 p-2 text-sm sm:col-span-2"
+          className="space-y-2 rounded-md border border-needs/40 bg-needs-soft p-2 text-sm sm:col-span-2"
         >
           <p>{note.text}</p>
           {note.ask && (

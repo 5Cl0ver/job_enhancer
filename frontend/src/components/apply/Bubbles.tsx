@@ -24,11 +24,11 @@ import {
 } from "@/lib/apply";
 
 const TONE: Record<RowTag, string> = {
-  changed: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
-  agreement: "bg-sky-500/15 text-sky-700 dark:text-sky-300",
-  only_you: "bg-rose-500/15 text-rose-700 dark:text-rose-300",
-  guess: "bg-amber-500/15 text-amber-700 dark:text-amber-300",
-  empty: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  changed: "bg-done-soft text-done",
+  agreement: "bg-info-soft text-info",
+  only_you: "bg-problem-soft text-problem",
+  guess: "bg-needs-soft text-needs",
+  empty: "bg-needs-soft text-needs",
   claude: "bg-primary/10 text-primary",
   profile: "bg-muted text-muted-foreground",
 };
@@ -103,7 +103,7 @@ export function RowButton({
         className={cn(
           "block whitespace-pre-wrap break-words text-sm",
           fold.clamp && "line-clamp-4",
-          empty && "italic text-amber-700 dark:text-amber-400",
+          empty && "italic text-needs",
           pending && "line-through opacity-60",
         )}
       >
@@ -113,7 +113,7 @@ export function RowButton({
         <span
           className={cn(
             "flex items-start gap-1 text-xs font-medium",
-            fixNotMade(fix) ? "text-destructive" : fix.status === "done" ? "text-emerald-700 dark:text-emerald-400" : "text-primary",
+            fixNotMade(fix) ? "text-destructive" : fix.status === "done" ? "text-done" : "text-primary",
           )}
         >
           {fix.to ? null : <MessageCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden />}

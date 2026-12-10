@@ -33,7 +33,7 @@ function DocEditor({ doc }: { doc: GeneratedDocument }) {
       <div className="flex items-center justify-between text-xs text-muted-foreground">
         <span>{value.length} characters</span>
         {update.isPending && <span className="text-primary">Saving…</span>}
-        {update.isSuccess && <span className="text-green-600">Saved</span>}
+        {update.isSuccess && <span className="text-done">Saved</span>}
       </div>
 
       {/* AI Transparency Indicator — Constitution Principle III */}

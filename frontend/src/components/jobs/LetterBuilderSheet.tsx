@@ -133,7 +133,7 @@ export function LetterBuilderSheet({
           </p>
         ) : done ? (
           <div className="flex flex-col items-center gap-3 py-10 text-center">
-            <Check className="h-8 w-8 text-green-600" aria-hidden />
+            <Check className="h-8 w-8 text-done" aria-hidden />
             <p className="text-sm font-medium">It's this job's cover letter now.</p>
             <p className="text-xs text-muted-foreground">Job Catcher attaches it, or pastes it into a cover-letter box.</p>
             <Button size="sm" onClick={onClose}>
@@ -198,14 +198,14 @@ export function LetterBuilderSheet({
                 </span>
               )}
             </div>
-            <p className={cn("text-xs tabular-nums", over ? "text-amber-600 dark:text-amber-400" : "text-muted-foreground")}>
+            <p className={cn("text-xs tabular-nums", over ? "text-needs" : "text-muted-foreground")}>
               {data.words} words{over ? ` · aim for under ${WORD_GOAL}` : ""}
             </p>
 
             {data.warnings.length > 0 && (
               <ul className="space-y-1" aria-label="Things to check">
                 {data.warnings.map((w) => (
-                  <li key={w.code} className="flex items-start gap-1.5 text-xs text-amber-700 dark:text-amber-400">
+                  <li key={w.code} className="flex items-start gap-1.5 text-xs text-needs">
                     <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
                     {w.text}
                   </li>

@@ -89,11 +89,11 @@ export function Questions({ run }: { run: ApplyRun }) {
               key={q.id}
               className={cn(
                 "space-y-2 rounded-xl border p-3",
-                q.only_you && "border-amber-500/60 bg-amber-500/5",
+                q.only_you && "border-needs/60 bg-needs-soft",
               )}
             >
               {q.only_you && (
-                <span className="inline-block rounded-full bg-amber-500/15 px-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+                <span className="inline-block rounded-full bg-needs-soft px-2 text-xs font-medium text-needs">
                   Only you can answer
                 </span>
               )}

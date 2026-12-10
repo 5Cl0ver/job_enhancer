@@ -157,7 +157,7 @@ export function ScoutStart({
               back twice.
             </p>
             {noResume && (
-              <p className="text-sm text-amber-700 dark:text-amber-400">
+              <p className="text-sm text-needs">
                 Claude scores each job against your resume.{" "}
                 <Link
                   to="/ai-apply"
@@ -615,7 +615,7 @@ function MissionForm({
             </p>
           )}
           {broad && noResume && (
-            <p className="text-xs text-amber-700 dark:text-amber-400">
+            <p className="text-xs text-needs">
               Upload your resume first (AI Apply), or this search can't start.
             </p>
           )}

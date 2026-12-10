@@ -36,12 +36,12 @@ import {
 import type { RunEvent } from "@/lib/scout";
 
 const ICON: Record<StepState, React.ReactNode> = {
-  done: <Check className="h-4 w-4 text-emerald-600" aria-label="Done" />,
-  working: <Loader2 className="h-4 w-4 animate-spin text-sky-600" aria-label="Working" />,
+  done: <Check className="h-4 w-4 text-done" aria-label="Done" />,
+  working: <Loader2 className="h-4 w-4 animate-spin text-info" aria-label="Working" />,
   waiting: <CircleDashed className="h-4 w-4 text-muted-foreground" aria-label="Waiting" />,
-  needs_you: <AlertTriangle className="h-4 w-4 text-amber-600" aria-label="Needs you" />,
+  needs_you: <AlertTriangle className="h-4 w-4 text-needs" aria-label="Needs you" />,
   skipped: <CircleSlash className="h-4 w-4 text-muted-foreground" aria-label="Skipped" />,
-  error: <XCircle className="h-4 w-4 text-red-600" aria-label="Problem" />,
+  error: <XCircle className="h-4 w-4 text-problem" aria-label="Problem" />,
 };
 
 function useFeed(runId: string, live: boolean) {
@@ -127,7 +127,7 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
           {run.needs_you.map((n) => (
             <div
               key={n.site}
-              className="flex flex-col gap-2 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-800 dark:bg-amber-950/40 sm:flex-row sm:items-center"
+              className="flex flex-col gap-2 rounded-lg border border-needs/40 bg-needs-soft p-3 text-sm sm:flex-row sm:items-center"
             >
               <p className="flex-1">
                 {siteLabel(n.site)} wants you to confirm it's you — open its tab, do it, then
@@ -188,7 +188,7 @@ export function LiveRun({ run, bot }: { run: BotRun; bot?: Bot | null }) {
         ) : (
           <ol className="max-h-72 space-y-1 overflow-y-auto text-sm" aria-live="polite">
             {[...events].reverse().map((e) => (
-              <li key={e.id} className={e.ok ? "" : "text-amber-800 dark:text-amber-300"}>
+              <li key={e.id} className={e.ok ? "" : "text-needs"}>
                 <span className="mr-2 tabular-nums text-xs text-muted-foreground">
                   {new Date(e.created_at).toLocaleTimeString(undefined, {
                     hour: "numeric",

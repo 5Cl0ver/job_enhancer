@@ -39,7 +39,7 @@ export function Problems({ problems }: { problems?: ApplyProblem[] }) {
         className="flex min-h-11 w-full items-center justify-between gap-2 px-4 text-left text-sm font-medium"
       >
         <span className="flex items-center gap-1.5">
-          <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400" aria-hidden />
+          <AlertTriangle className="h-4 w-4 text-needs" aria-hidden />
           Problems Claude ran into ({problems.length})
         </span>
         <ChevronDown className={cn("h-4 w-4 transition-transform", open && "rotate-180")} aria-hidden />

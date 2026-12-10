@@ -93,7 +93,7 @@ function FindRow({
               {job.company}
             </span>
             {!open && job.why.length > 0 && (
-              <span className="line-clamp-2 text-xs text-emerald-700 dark:text-emerald-400">
+              <span className="line-clamp-2 text-xs text-done">
                 + {job.why.join(" · ")}
               </span>
             )}
@@ -105,7 +105,7 @@ function FindRow({
           <span className="sr-only">{open ? "Hide details" : "Show details"}</span>
         </button>
         {kept ? (
-          <span className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-emerald-700">
+          <span className="ml-auto inline-flex min-h-11 items-center gap-1 text-sm text-done">
             <Check className="h-4 w-4" aria-hidden /> Kept
           </span>
         ) : (
@@ -142,7 +142,7 @@ function FindRow({
               {reasons.map((r, i) => (
                 <li
                   key={`${i}-${r.text}`}
-                  className={r.plus ? "text-emerald-700 dark:text-emerald-400" : "text-amber-800 dark:text-amber-300"}
+                  className={r.plus ? "text-done" : "text-needs"}
                 >
                   {r.plus ? "+" : "−"} {r.text}
                 </li>

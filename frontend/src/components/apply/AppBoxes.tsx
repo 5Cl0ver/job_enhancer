@@ -9,13 +9,13 @@ import { CHIP_LABEL, type ChipKind, chipOf, stepOf, stepPhotos } from "@/lib/app
 import { cn } from "@/lib/utils";
 
 const CHIP_TONE: Record<ChipKind, string> = {
-  profile: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
-  saved: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  taught: "bg-violet-500/10 text-violet-700 dark:text-violet-300",
-  you: "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-  resume: "bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  profile: "bg-info-soft text-info",
+  saved: "bg-boost-soft text-boost",
+  taught: "bg-boost-soft text-boost",
+  you: "bg-done-soft text-done",
+  resume: "bg-info-soft text-info",
   page: "bg-muted text-muted-foreground",
-  empty: "bg-amber-500/10 text-amber-700 dark:text-amber-300",
+  empty: "bg-needs-soft text-needs",
 };
 
 /** Where a box's value came from: Profile, Saved, Taught, You, Résumé. */

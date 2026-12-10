@@ -88,7 +88,7 @@ function ClaudeBotCard() {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="flex items-center gap-1.5 truncate font-semibold">
-            <Sparkles className="h-4 w-4 shrink-0 text-violet-600" aria-hidden />
+            <Sparkles className="h-4 w-4 shrink-0 text-boost" aria-hidden />
             Claude searches for me
           </h2>
           <p className="text-sm text-muted-foreground">

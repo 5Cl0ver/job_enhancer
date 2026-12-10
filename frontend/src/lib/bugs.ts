@@ -133,7 +133,7 @@ export const SECTIONS: BugSection[] = [
 export const SECTION_LABEL: Record<BugSection, string> = {
   app: "App",
   job_catcher: "Job Catcher",
-  email: "Email updates",
+  email: "Inbox",
   scout: "Scout",
   apply: "Apply with Claude",
   other: "Account & other",

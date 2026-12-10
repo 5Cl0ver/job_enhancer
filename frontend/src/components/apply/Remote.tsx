@@ -283,9 +283,9 @@ export function ScreenNow({ run, open }: { run: ApplyRun; open: boolean }) {
 export function Stopped({ run }: { run: ApplyRun }) {
   if (!run.claude_stopped || run.ask_if_sent) return null;
   return (
-    <section className="space-y-3 rounded-lg border border-amber-500/50 bg-amber-500/5 p-4" role="status">
+    <section className="space-y-3 rounded-lg border border-needs/50 bg-needs-soft p-4" role="status">
       <h2 className="flex items-center gap-2 text-base font-semibold">
-        <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden /> Claude seems to have stopped
+        <AlertTriangle className="h-4 w-4 text-needs" aria-hidden /> Claude seems to have stopped
       </h2>
       <p className="text-sm">
         No word from it, and the page hasn't changed, for a few minutes. On your computer, open the Claude side panel (a
@@ -335,9 +335,9 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
   // Out of date comes first (spec 034): fixed bugs keep happening on an old one.
   if (jc.outdated && jc.version) {
     return (
-      <section className="space-y-1 rounded-lg border border-amber-500/50 bg-amber-500/5 p-3 text-sm" role="status" data-testid="jc-outdated">
+      <section className="space-y-1 rounded-lg border border-needs/50 bg-needs-soft p-3 text-sm" role="status" data-testid="jc-outdated">
         <p className="flex items-center gap-1.5 font-medium">
-          <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden /> Job Catcher {jc.version} is out of date: update before you start.
+          <AlertTriangle className="h-4 w-4 text-needs" aria-hidden /> Job Catcher {jc.version} is out of date: update before you start.
         </p>
         <p>
           The newest is {jc.latest}. Takes 1 minute, and you stay signed in.{" "}
@@ -351,7 +351,7 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
   if (jc.ready) {
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground">
-        <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> Job Catcher {jc.version} is ready on your
+        <CheckCircle2 className="h-3.5 w-3.5 text-done" aria-hidden /> Job Catcher {jc.version} is ready on your
         computer
       </p>
     );
@@ -359,16 +359,16 @@ export function Readiness({ run, open }: { run: ApplyRun; open: boolean }) {
   if (jc.new_enough) {
     return (
       <p className="flex items-center gap-1.5 text-xs text-muted-foreground" role="status">
-        <AlertTriangle className="h-3.5 w-3.5 text-amber-600" aria-hidden /> Job Catcher {jc.version} hasn't checked in
+        <AlertTriangle className="h-3.5 w-3.5 text-needs" aria-hidden /> Job Catcher {jc.version} hasn't checked in
         lately: open Chrome on your computer.
       </p>
     );
   }
   const old = jc.version ? `You have Job Catcher ${jc.version}; this needs ${jc.needs} or newer.` : "Job Catcher hasn't been seen on your computer.";
   return (
-    <section className="space-y-1 rounded-lg border border-amber-500/50 bg-amber-500/5 p-3 text-sm" role="status">
+    <section className="space-y-1 rounded-lg border border-needs/50 bg-needs-soft p-3 text-sm" role="status">
       <p className="flex items-center gap-1.5 font-medium">
-        <AlertTriangle className="h-4 w-4 text-amber-600" aria-hidden /> Update Job Catcher for photos and filling
+        <AlertTriangle className="h-4 w-4 text-needs" aria-hidden /> Update Job Catcher for photos and filling
       </p>
       <p>
         {old} Without it, Claude can't take photos of the pages or fill what Job Catcher knows.{" "}
@@ -385,9 +385,9 @@ export function SentCard({ run }: { run: ApplyRun }) {
   if (run.status !== "sent") return null;
   const seen = run.review?.confirmed;
   return (
-    <section className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-500/5 p-4">
+    <section className="space-y-2 rounded-lg border border-done/40 bg-done-soft p-4">
       <h2 className="flex items-center gap-2 text-base font-semibold">
-        <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-hidden /> {seen ? "Sent, confirmed" : "Sent"}
+        <CheckCircle2 className="h-4 w-4 text-done" aria-hidden /> {seen ? "Sent, confirmed" : "Sent"}
       </h2>
       {seen && <p className="text-sm">Job Catcher saw: “{seen.words}”</p>}
       <LatestLook run={run} />

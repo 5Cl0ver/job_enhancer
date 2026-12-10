@@ -238,7 +238,7 @@ export function BugDetail({
       </header>
 
       {r.needs_check && (
-        <div className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+        <div className="space-y-2 rounded-lg border border-needs/40 bg-needs-soft p-3">
           <p className="text-sm font-medium">
             Fixed by Claude: needs your check
           </p>
@@ -262,14 +262,14 @@ export function BugDetail({
         </div>
       )}
       {r.came_back_at && (
-        <p className="flex items-center gap-2 rounded-lg bg-red-500/10 px-3 py-2 text-sm text-red-700 dark:text-red-300">
+        <p className="flex items-center gap-2 rounded-lg bg-problem-soft px-3 py-2 text-sm text-problem">
           <RotateCcw className="h-4 w-4 shrink-0" aria-hidden />
           Came back {utcTime(r.came_back_at)}
           {r.fixed_in ? ` after the ${r.fixed_in} fix` : ""}
         </p>
       )}
       {r.status === "fixed" && r.fixed_in && !r.came_back_at && (
-        <p className="text-sm text-emerald-700 dark:text-emerald-300">
+        <p className="text-sm text-done">
           Fixed in {r.fixed_in}
         </p>
       )}

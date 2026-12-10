@@ -10,12 +10,12 @@ function Item({ item }: { item: CheckItem }) {
   const boxes = item.boxes ?? [];
   const fixes = item.fixes ?? [];
   return (
-    <li className={cn("rounded-lg border p-3", !item.ok && "border-amber-500/50 bg-amber-500/5")}>
+    <li className={cn("rounded-lg border p-3", !item.ok && "border-needs/50 bg-needs-soft")}>
       <p className="flex items-center gap-2 text-sm font-medium">
         {item.ok ? (
-          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-label="OK" />
+          <CheckCircle2 className="h-4 w-4 shrink-0 text-done" aria-label="OK" />
         ) : (
-          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600" aria-label="Look at this" />
+          <AlertTriangle className="h-4 w-4 shrink-0 text-needs" aria-label="Look at this" />
         )}
         {item.label}
       </p>

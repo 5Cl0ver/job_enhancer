@@ -66,7 +66,7 @@ export function NeedsList({
             key={`${item.kind}-${item.run_id ?? item.site ?? i}`}
             className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card p-3"
           >
-            <AlertTriangle className="h-4 w-4 shrink-0 self-start text-amber-500" aria-hidden />
+            <AlertTriangle className="h-4 w-4 shrink-0 self-start text-needs" aria-hidden />
             <div className="min-w-0 flex-1 basis-40">
               <p className="break-words text-sm font-medium">{item.title}</p>
               <p className="break-words text-xs text-muted-foreground">{item.detail}</p>

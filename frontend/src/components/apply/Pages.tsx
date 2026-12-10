@@ -129,7 +129,7 @@ function PageRow({
               {answers.map((a, i) => (
                 <div key={i} className="grid gap-0.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] sm:gap-3">
                   <dt className="text-muted-foreground">{a.q}</dt>
-                  <dd className={cn("whitespace-pre-wrap break-words", !a.a.trim() && "text-amber-600 dark:text-amber-400")}>
+                  <dd className={cn("whitespace-pre-wrap break-words", !a.a.trim() && "text-needs")}>
                     {a.a.trim() || "Left empty"}
                     {a.claude && (
                       <span className="ml-1.5 inline-flex items-center gap-0.5 rounded bg-primary/10 px-1.5 text-xs text-primary">

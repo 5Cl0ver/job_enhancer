@@ -96,7 +96,7 @@ function AfterSave({
       {pictures > 0 && (
         <div
           role="alert"
-          className="space-y-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3"
+          className="space-y-2 rounded-lg border border-needs/40 bg-needs-soft p-3"
         >
           <p className="text-sm">
             Added, but {pictures === 1 ? "the picture" : "the pictures"} didn't

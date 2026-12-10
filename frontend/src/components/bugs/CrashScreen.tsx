@@ -22,7 +22,7 @@ export function CrashScreen() {
     <div className="flex min-h-[70dvh] items-center justify-center bg-background px-4 py-10">
       <div className="w-full max-w-sm space-y-5 text-center">
         <TriangleAlert
-          className="mx-auto h-10 w-10 text-amber-500"
+          className="mx-auto h-10 w-10 text-needs"
           aria-hidden
         />
         <div className="space-y-1.5">

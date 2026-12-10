@@ -11,7 +11,7 @@ export function ServerReady() {
     <p role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
       {ready ? (
         <>
-          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600" aria-hidden /> Server ready
+          <CheckCircle2 className="h-3.5 w-3.5 text-done" aria-hidden /> Server ready
         </>
       ) : failed ? (
         "The server isn't answering yet. Give it a minute, then paste the line."

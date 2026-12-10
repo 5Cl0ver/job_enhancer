@@ -145,7 +145,7 @@ export function ApplyChooser({
   return (
     <>
       {applied && !going && showApplied && (
-        <span className="inline-flex items-center gap-1 text-sm font-medium text-emerald-700 dark:text-emerald-400">
+        <span className="inline-flex items-center gap-1 text-sm font-medium text-done">
           <Check className="h-4 w-4" aria-hidden />
           Applied
         </span>

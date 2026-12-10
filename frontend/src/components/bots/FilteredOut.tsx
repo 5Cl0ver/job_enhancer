@@ -150,7 +150,7 @@ function ReasonGroup({
         <div className="flex flex-wrap gap-2">
           {[...fixes].map(([label, rule]) =>
             done.has(label) ? (
-              <span key={label} className="text-sm text-emerald-700">
+              <span key={label} className="text-sm text-done">
                 ✓ {label}
               </span>
             ) : (

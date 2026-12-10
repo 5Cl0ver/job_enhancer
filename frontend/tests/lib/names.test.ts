@@ -21,12 +21,9 @@ const SKIP = [/^src\/types\//, /^src\/lib\/names\.ts$/];
 
 /**
  * Files that still use a retired name, and how many times (PR A of 061).
- * PR B–G remove these as they rebuild each page. Never add to this list.
+ * PR G emptied it. Never add to this list.
  */
-const KNOWN: Record<string, number> = {
-  "src/components/admin/UserTable.tsx": 1,
-  "src/lib/bugs.ts": 1,
-};
+const KNOWN: Record<string, number> = {};
 
 function files(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
