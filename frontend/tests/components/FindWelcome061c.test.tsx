@@ -158,6 +158,16 @@ describe("Find › Search: Save on every result (US4)", () => {
     expect(await within(row).findByTestId("saved-mark")).toHaveTextContent("Saved");
     expect(within(row).queryByRole("button", { name: /^Save / })).not.toBeInTheDocument();
   });
+
+  it("a job the server already has (archived, or the list not loaded yet) shows Saved, no error", async () => {
+    post.mockReset().mockRejectedValue(Object.assign(new Error("Job already saved"), { status: 409 }));
+    wrap(<SearchResults searchParams={{ q: "it support" }} />);
+    await userEvent.click(await screen.findByRole("button", { name: `Save ${JOBS[0].title}` }));
+    const row = await screen.findByRole("listitem", { name: JOBS[0].title });
+    expect(await within(row).findByTestId("saved-mark")).toHaveTextContent("Saved");
+    expect(toasts.error).not.toHaveBeenCalled();
+    expect(toasts).toHaveBeenCalledWith("Already in My Jobs", expect.anything());
+  });
 });
 
 describe("Sign-up (US5)", () => {
@@ -198,6 +208,13 @@ describe("Sign-up (US5)", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Send it again" }));
     expect(resend).toHaveBeenCalledWith({ type: "signup", email: "wren.tester@example.com" });
     expect(await screen.findByText("Sent again.")).toBeInTheDocument();
+  });
+
+  it("an email that already has an account says so instead of Check your inbox", async () => {
+    signUp.mockResolvedValue({ data: { session: null, user: { id: "u1", identities: [] } }, error: null });
+    await signUpAs("Wren Tester");
+    expect(await screen.findByText(/already has an account/)).toBeInTheDocument();
+    expect(screen.queryByText(/Check your inbox/)).not.toBeInTheDocument();
   });
 
   it("Confirmed? Sign in goes back to the sign-in form", async () => {

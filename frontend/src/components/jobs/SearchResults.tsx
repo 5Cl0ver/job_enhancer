@@ -129,7 +129,16 @@ function useSaveWithUndo() {
             action: { label: "Undo", onClick: () => undo(job.id, sj.id) },
           });
         },
-        onError: (e) => toast.error(errorText(e, "Couldn't save the job. Try again.")),
+        onError: (e) => {
+          // Already in My Jobs (archived, or the list hadn't loaded yet): it's
+          // saved, so say so; nothing to undo.
+          if ((e as { status?: number } | null)?.status === 409) {
+            setMine((m) => ({ ...m, [job.id]: "existing" }));
+            toast("Already in My Jobs", { description: job.title });
+            return;
+          }
+          toast.error(errorText(e, "Couldn't save the job. Try again."));
+        },
         onSettled: () => mark(job.id, false),
       },
     );

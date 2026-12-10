@@ -57,6 +57,11 @@ export function Login() {
           options: { data: { full_name: name.trim() } },
         });
         if (error) throw error;
+        // An email that already has an account comes back with no identities
+        // and no email is sent: say so instead of "check your inbox".
+        if (data.user && data.user.identities?.length === 0) {
+          throw new Error("That email already has an account. Sign in instead.");
+        }
         if (data.session) {
           markSignedIn(data.session);
           navigate(next, { replace: true });
