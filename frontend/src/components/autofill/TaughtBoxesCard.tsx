@@ -124,7 +124,7 @@ function TaughtRow({ box }: { box: TaughtBox }) {
       )}
       <div className="mt-2 flex items-center justify-end gap-2">
         {saved && (
-          <span className="flex items-center gap-1 text-xs text-emerald-600">
+          <span className="flex items-center gap-1 text-xs text-done">
             <Check className="h-3.5 w-3.5" /> Saved
           </span>
         )}

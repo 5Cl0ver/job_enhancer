@@ -28,6 +28,8 @@ export const RETIRED_NAMES: { pattern: RegExp; use: string }[] = [
   // No \b after "é": it isn't a word character to a regex.
   { pattern: /\bmaster r[ée]sum[ée]/i, use: NAMES.mainResume },
   { pattern: /\bAI booster\b/i, use: NAMES.smartBoost },
+  // The switch and its page in Me ("Apply with my AI" is a way to apply: fine).
+  { pattern: /\bMy AI\b/, use: NAMES.smartBoost },
   // The page name; "2 email updates" as a count is fine.
   { pattern: /\bEmail [Uu]pdates\b/, use: NAMES.inbox },
   { pattern: /\bcollections?\b/i, use: NAMES.folder },

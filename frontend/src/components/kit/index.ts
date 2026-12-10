@@ -6,3 +6,5 @@ export { StatusChip, MEANING_CHIP, type Meaning } from "./StatusChip";
 export { SaveBar } from "./SaveBar";
 export { ActionMenu, type ActionMenuItem } from "./ActionMenu";
 export { Tile } from "./Tile";
+export { SaveScope, useSavePart, type SavePart } from "./SaveScope";
+export { InstantSwitch, SavedTick } from "./InstantSwitch";

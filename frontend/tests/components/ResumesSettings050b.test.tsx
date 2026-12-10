@@ -266,7 +266,7 @@ describe("Résumé upload", () => {
 });
 
 describe("Me › Account saves", () => {
-  it("follow-up days: saved, said so, and still there after a reload", async () => {
+  it("follow-up days: a choice that saves at once, says Saved, and is still there after a reload", async () => {
     let stored = 7;
     get.mockImplementation(() => Promise.resolve({ id: "u", email: "pat@example.com", follow_up_days: stored }));
     patch.mockImplementation((_p: string, body: { follow_up_days: number }) => {
@@ -274,28 +274,27 @@ describe("Me › Account saves", () => {
       return Promise.resolve({ id: "u", email: "pat@example.com", follow_up_days: stored });
     });
     const first = wrap(<FollowUpDaysCard />);
-    const box = await screen.findByLabelText("Days");
+    const box = await screen.findByLabelText("Follow up after");
     await waitFor(() => expect(box).toHaveValue("7"));
-    await userEvent.clear(box);
-    await userEvent.type(box, "5");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(toast.success).toHaveBeenCalledWith("Follow-up days saved: 5"));
+    await userEvent.selectOptions(box, "5");
     expect(patch).toHaveBeenCalledWith("/v1/users/me", { follow_up_days: 5 });
+    expect(await screen.findByRole("status")).toHaveTextContent("Saved");
     first.unmount();
     // A reload: a new query client reading the server again.
     wrap(<FollowUpDaysCard />);
-    await waitFor(() => expect(screen.getByLabelText("Days")).toHaveValue("5"));
+    await waitFor(() => expect(screen.getByLabelText("Follow up after")).toHaveValue("5"));
   });
 
-  it("follow-up days: a failed save says so", async () => {
+  it("follow-up days: a failed save says so and goes back", async () => {
     get.mockResolvedValue({ id: "u", email: "pat@example.com", follow_up_days: 7 });
     patch.mockRejectedValue(new Error("down"));
     wrap(<FollowUpDaysCard />);
-    const box = await screen.findByLabelText("Days");
-    await userEvent.clear(box);
-    await userEvent.type(box, "5");
-    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    const box = await screen.findByLabelText("Follow up after");
+    await waitFor(() => expect(box).toHaveValue("7"));
+    await userEvent.selectOptions(box, "5");
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Couldn't save follow-up days. Try again."));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Couldn't save");
+    expect(box).toHaveValue("7");
   });
 
   it("export: a failure is never silent", async () => {

@@ -191,7 +191,7 @@ function KindSection({ kind, pieces }: { kind: LetterKind; pieces: LetterBlock[]
         <PieceForm kind={kind} onDone={() => setAdding(false)} />
       ) : (
         <Button variant="outline" size="sm" className="h-9 gap-1.5 pointer-coarse:h-11" onClick={() => setAdding(true)}>
-          <Plus className="h-3.5 w-3.5" aria-hidden /> Add a {KIND[kind].title.slice(0, -1).toLowerCase()}
+          <Plus className="h-3.5 w-3.5" aria-hidden /> Add a {kind}
         </Button>
       )}
     </section>

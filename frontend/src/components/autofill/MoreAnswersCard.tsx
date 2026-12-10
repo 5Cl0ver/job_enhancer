@@ -13,6 +13,7 @@ import {
   type SensitiveAnswer,
   type SensitiveKind,
 } from "@/hooks/useApplicationProfile";
+import { useSavePart } from "@/components/kit";
 
 const nativeSelect =
   "h-9 w-full rounded-md border border-input bg-transparent px-2 text-sm shadow-sm pointer-coarse:h-11 pointer-coarse:text-base focus:outline-none focus:ring-1 focus:ring-ring";
@@ -68,9 +69,19 @@ function ScreeningCard() {
   const [saved, setSaved] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const savedDraft = () =>
+    Object.fromEntries(SCREENING.map((s) => [s.key, answers.find((a) => a.question_key === s.key)?.answer ?? ""]));
   useEffect(() => {
     setDraft(Object.fromEntries(SCREENING.map((s) => [s.key, answers.find((a) => a.question_key === s.key)?.answer ?? ""])));
   }, [answers]);
+  // On Me › My answers: the page's one Save bar saves it (spec 061 FR-012).
+  const scoped = useSavePart({
+    dirty:
+      !isLoading &&
+      SCREENING.some((s) => (draft[s.key] ?? "").trim() !== (answers.find((a) => a.question_key === s.key)?.answer ?? "")),
+    discard: () => setDraft(savedDraft()),
+    save: () => save(),
+  });
 
   async function save() {
     setBusy(true);
@@ -137,10 +148,12 @@ function ScreeningCard() {
             ))}
           </div>
         )}
-        <Button onClick={save} disabled={busy || isLoading} className="gap-2">
-          {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : null}
-          {busy ? "Saving…" : saved ? "Saved" : "Save answers"}
-        </Button>
+        {!scoped && (
+          <Button onClick={save} disabled={busy || isLoading} className="gap-2">
+            {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : null}
+            {busy ? "Saving…" : saved ? "Saved" : "Save answers"}
+          </Button>
+        )}
       </CardContent>
     </Card>
   );
@@ -168,12 +181,27 @@ function SensitiveCard() {
     put(k, { choices });
   };
 
+  const cleaned = (d: Partial<Record<SensitiveKind, SensitiveAnswer>>) =>
+    Object.fromEntries(
+      SENSITIVE_KINDS.map((k) => [k, { on: !!d[k]?.on, choices: (d[k]?.choices ?? []).map((c) => c.trim()).filter(Boolean) }]),
+    );
   function save() {
     const clean = Object.fromEntries(
       Object.entries(draft).map(([k, v]) => [k, { on: !!v?.on, choices: (v?.choices ?? []).map((c) => c.trim()).filter(Boolean) }]),
     );
     update.mutate({ sensitive_answers: clean }, { onSuccess: () => setSaved(true) });
   }
+  // On Me › My answers: the page's one Save bar saves it (spec 061 FR-012).
+  const scoped = useSavePart({
+    dirty: !!data && JSON.stringify(cleaned(draft)) !== JSON.stringify(cleaned(data.sensitive_answers ?? {})),
+    discard: () => data && setDraft(data.sensitive_answers ?? {}),
+    save: () => {
+      const clean = Object.fromEntries(
+        Object.entries(draft).map(([k, v]) => [k, { on: !!v?.on, choices: (v?.choices ?? []).map((c) => c.trim()).filter(Boolean) }]),
+      );
+      return update.mutateAsync({ sensitive_answers: clean });
+    },
+  });
 
   return (
     <Card>
@@ -221,6 +249,7 @@ function SensitiveCard() {
             })}
           </ul>
         )}
+        {!scoped && (
         <div className="flex flex-wrap items-center gap-3">
           <Button onClick={save} disabled={update.isPending || isLoading} className="gap-2">
             {update.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : saved ? <Check className="h-4 w-4" /> : null}
@@ -228,6 +257,7 @@ function SensitiveCard() {
           </Button>
           {update.isError && <span className="text-xs text-destructive">Couldn't save. Try again.</span>}
         </div>
+        )}
       </CardContent>
     </Card>
   );

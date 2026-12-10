@@ -7,7 +7,7 @@ import JobCatcherPrivacyPage from "@/routes/JobCatcherPrivacyPage";
 import { FindPage } from "@/routes/FindPage";
 import { LegacyMeRedirect, LegacyRedirect } from "@/routes/LegacyRedirect";
 import MePage from "@/routes/MePage";
-import ResumesPage from "@/routes/ResumesPage";
+import ResumesPage, { ResumeSkillsPage } from "@/routes/ResumesPage";
 import MyJobsPage from "@/routes/MyJobsPage";
 import TodayPage from "@/routes/TodayPage";
 import KitPage from "@/routes/KitPage";
@@ -17,7 +17,14 @@ import BotEditPage from "@/routes/BotEditPage";
 import BotRunPage from "@/routes/BotRunPage";
 import AnalyticsPage from "@/routes/AnalyticsPage";
 import AiApplyPage from "@/routes/AiApplyPage";
-import { MeAccountPage, MeAiPage, MeEmailPage, MeLettersPage } from "@/routes/MeSectionPage";
+import {
+  MeAccountPage,
+  MeBoostPage,
+  MeEmailPage,
+  MeLettersPage,
+  MeProfilePage,
+  MeWantsPage,
+} from "@/routes/MeSectionPage";
 import FoldersPage from "@/routes/FoldersPage";
 import AutofillMemoryPage from "@/routes/AutofillMemoryPage";
 import AdminPage from "@/routes/AdminPage";
@@ -132,10 +139,15 @@ export const router = createBrowserRouter([
           { path: "ai-apply", element: <AiApplyPage /> },
           // Me (spec 049 F): a short list; each part is its own short page.
           { path: "me", element: <MePage /> },
-          { path: "me/profile", element: <AutofillMemoryPage /> },
+          { path: "me/profile", element: <MeProfilePage /> },
+          { path: "me/wants", element: <MeWantsPage /> },
+          { path: "me/answers", element: <AutofillMemoryPage /> },
           { path: "me/resumes", element: <ResumesPage /> },
+          { path: "me/resumes/skills", element: <ResumeSkillsPage /> },
           { path: "me/letters", element: <MeLettersPage /> },
-          { path: "me/ai", element: <MeAiPage /> },
+          { path: "me/boost", element: <MeBoostPage /> },
+          // The page that was "My AI" (spec 061: one name, Smart boost).
+          { path: "me/ai", element: <LegacyMeRedirect /> },
           { path: "me/email", element: <MeEmailPage /> },
           { path: "me/job-catcher", element: <JobCatcherPage /> },
           { path: "me/account", element: <MeAccountPage /> },

@@ -6,7 +6,7 @@
 import { useEffect, useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
-import { Bug, Check, Download, Loader2, Trash2 } from "lucide-react";
+import { Bug, Download, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { errorText } from "@/components/scout/errorText";
 import { signOutOnPurpose } from "@/lib/session";
@@ -29,6 +29,7 @@ import { Switch } from "@/components/ui/switch";
 import { ReportProblemDialog } from "@/components/bugs/ReportProblem";
 import { api, getAccessToken, API_BASE } from "@/lib/api";
 import { DEFAULT_FOLLOW_UP_DAYS } from "@/lib/checkIn";
+import { SavedTick } from "@/components/kit";
 
 /** The follow-up days the server accepts. */
 export const FOLLOW_UP_MIN = 1;
@@ -41,82 +42,87 @@ export function parseFollowUpDays(text: string): number | null {
   return n >= FOLLOW_UP_MIN && n <= FOLLOW_UP_MAX ? n : null;
 }
 
-/** How many days after applying (with no news) Today says "follow up". */
+/** The usual choices for follow-up days (any saved 1–90 is shown too). */
+export const FOLLOW_UP_CHOICES = [3, 5, 7, 10, 14, 21, 30];
+
+/**
+ * How many days after applying (with no news) Today says "follow up". A
+ * choice: it saves the moment it's picked, says "Saved ✓", and goes back to
+ * what was saved when it can't (spec 061 FR-012).
+ */
 export function FollowUpDaysCard() {
   const { data: profile } = useProfile();
   const update = useUpdateProfile();
   const current = profile?.follow_up_days ?? DEFAULT_FOLLOW_UP_DAYS;
-  const [text, setText] = useState(String(current));
-  const [saved, setSaved] = useState(false);
-  useEffect(() => setText(String(current)), [current]);
-  const days = parseFollowUpDays(text);
-  const dirty = days !== null && days !== current;
+  const [shown, setShown] = useState(current);
+  const [state, setState] = useState<"idle" | "saved" | "error">("idle");
+  useEffect(() => {
+    if (!update.isPending) setShown(current);
+  }, [current, update.isPending]);
+  useEffect(() => {
+    if (state !== "saved") return;
+    const t = window.setTimeout(() => setState("idle"), 2000);
+    return () => window.clearTimeout(t);
+  }, [state]);
+  const choices = [...new Set([...FOLLOW_UP_CHOICES, current])].sort((a, b) => a - b);
 
-  const save = () => {
-    if (days === null) return;
+  const pick = (days: number) => {
+    const before = shown;
+    setShown(days);
+    setState("idle");
     update.mutate(
       { follow_up_days: days },
       {
         onSuccess: (updated) => {
-          // What the server kept, not what was typed (spec 050 B).
+          // What the server kept, not what was picked (spec 050 B).
           if (updated?.follow_up_days !== days) {
-            toast.error("Follow-up days didn't save. Try again.");
+            setShown(before);
+            setState("error");
             return;
           }
-          toast.success(`Follow-up days saved: ${days}`);
-          setSaved(true);
-          setTimeout(() => setSaved(false), 2000);
+          setState("saved");
         },
-        onError: (e) => toast.error(errorText(e, "Couldn't save follow-up days. Try again.")),
+        onError: (e) => {
+          setShown(before);
+          setState("error");
+          toast.error(errorText(e, "Couldn't save follow-up days. Try again."));
+        },
       },
     );
   };
 
   return (
     <Card>
-      <CardHeader>
-        <CardTitle className="text-base">Follow-up days</CardTitle>
-        <CardDescription>
-          After you apply, Today reminds you to follow up when there&apos;s been no news for this
-          many days.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="space-y-2">
-        <Label htmlFor="follow-up-days">Days</Label>
-        <form
-          className="flex gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            save();
-          }}
-        >
-          <Input
+      <CardContent className="flex flex-wrap items-center justify-between gap-3 py-4">
+        <div className="min-w-0 flex-1 basis-56 space-y-0.5">
+          <Label htmlFor="follow-up-days" className="text-sm font-medium">
+            Follow up after
+          </Label>
+          <p className="text-xs text-muted-foreground">
+            After you apply, Today reminds you to follow up when there&apos;s been no news for this long.
+          </p>
+        </div>
+        <span className="flex items-center gap-2">
+          {state === "saved" && <SavedTick />}
+          {state === "error" && (
+            <span role="alert" className="text-sm text-problem">
+              Couldn&apos;t save. Try again.
+            </span>
+          )}
+          <select
             id="follow-up-days"
-            inputMode="numeric"
-            className="h-11 w-24 md:h-9"
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            aria-invalid={days === null}
-          />
-          <Button type="submit" className="h-11 gap-1.5 md:h-9" disabled={!dirty || update.isPending}>
-            {update.isPending ? (
-              <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
-            ) : saved ? (
-              <Check className="h-4 w-4" aria-hidden />
-            ) : null}
-            {saved ? "Saved" : "Save"}
-          </Button>
-        </form>
-        {days === null && (
-          <p role="alert" className="text-xs text-destructive">
-            A number from {FOLLOW_UP_MIN} to {FOLLOW_UP_MAX}.
-          </p>
-        )}
-        {update.isError && (
-          <p role="alert" className="text-xs text-destructive">
-            Couldn&apos;t save it. Try again.
-          </p>
-        )}
+            className="h-11 rounded-lg border border-input bg-card px-3 text-base md:h-9 md:text-sm"
+            value={shown}
+            disabled={update.isPending}
+            onChange={(e) => pick(Number(e.target.value))}
+          >
+            {choices.map((d) => (
+              <option key={d} value={d}>
+                {d} {d === 1 ? "day" : "days"}
+              </option>
+            ))}
+          </select>
+        </span>
       </CardContent>
     </Card>
   );

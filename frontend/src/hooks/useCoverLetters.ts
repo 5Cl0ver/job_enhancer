@@ -94,3 +94,45 @@ export function useUploadJobCoverLetter() {
     },
   });
 }
+
+/** Your own cover letter in Me (spec 061, US9): a PDF, Word or .txt file,
+ * for no job yet. Which job uses it is picked on the job's page. */
+export function useUploadCoverLetter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (file: File) => {
+      const form = new FormData();
+      form.append("file", file);
+      return api.post<{ id: string; file_name: string | null }>("/v1/cover-letters/upload", form);
+    },
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["cover-letters"] }),
+  });
+}
+
+export interface LetterDraft {
+  text: string;
+  /** "smart_boost": the AI wrote it; "template": a plain letter to fill in. */
+  how: "smart_boost" | "template";
+  note: string;
+}
+
+/** A first draft that needs no stories (spec 061, US9): Smart boost writes it
+ * from the job and the Main résumé, else a template to fill in. */
+export function useDraftCoverLetter() {
+  return useMutation({
+    mutationFn: (savedJobId: string | null) =>
+      api.post<LetterDraft>("/v1/cover-letters/draft", savedJobId ? { saved_job_id: savedJobId } : {}),
+  });
+}
+
+/** Keep a letter you typed or finished from a draft. */
+export function useSaveCoverLetter() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (text: string) => api.post<{ id: string }>("/v1/cover-letters", { text }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: ["cover-letters"] }),
+  });
+}
+
+/** A part in [brackets] still to fill in (the server refuses those too). */
+export const hasBlanks = (text: string) => /\[[^\]\n]{2,40}\]/.test(text);
