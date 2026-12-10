@@ -100,7 +100,7 @@ const RUN = {
 };
 const QUIET_RUN = { ...RUN, id: "run0", started_at: at(6, 18, 0), finished_at: at(6, 18, 1), found: 0, moved: 0, read_count: 40 };
 
-function renderInbox(events: DetectedEvent[], runs: unknown[] = []) {
+function renderInbox(events: DetectedEvent[], runs: unknown[] = [], scan: unknown = null) {
   get.mockImplementation((path: string) => {
     if (path === "/v1/email/account") return Promise.resolve(ACCOUNT);
     if (path.startsWith("/v1/email/scan-runs?")) return Promise.resolve(runs);
@@ -120,7 +120,11 @@ function renderInbox(events: DetectedEvent[], runs: unknown[] = []) {
         state: "new",
         group: "scan",
         new_count: events.length,
-        groups: [{ key: "earlier", kind: "earlier", scan: null, job: null, count: events.length, events }],
+        groups: [
+          scan
+            ? { key: "s:scan", kind: "scan", scan, job: null, count: events.length, events }
+            : { key: "earlier", kind: "earlier", scan: null, job: null, count: events.length, events },
+        ],
         months: [],
       });
     return Promise.resolve(null);
@@ -195,6 +199,31 @@ describe("Inbox (051 US2)", () => {
     expect(within(today).getByText(/A recruiter · no job changed/)).toBeInTheDocument();
     // A check that found nothing still shows it ran.
     expect(yesterday).toHaveTextContent("Read 40 emails · nothing new about your jobs");
+  });
+
+  it("each Needs you card says which check found it, by day and time", async () => {
+    renderInbox([{ ...WAITING, scan_run_id: "run1" }], [RUN], RUN);
+    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
+    expect(row).toHaveTextContent(/Found by the check on Today, 9:14/);
+  });
+
+  it("a wrongly read email can be set aside from ⋯ without moving the job", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderInbox([WAITING]);
+    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
+    await user.click(within(row).getByRole("button", { name: /More for Northwind Labs/ }));
+    await user.click(await screen.findByRole("menuitem", { name: "It says something else" }));
+    expect(await screen.findByText("Set aside. No job moved")).toBeInTheDocument();
+    unmount();
+    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/w1/apply", {});
+  });
+
+  it("an unfinished application reads as needing more from you, not a rejection", async () => {
+    renderInbox([{ ...WAITING, status: "noted", event_type: "action", target_stage: null, current_stage: "Applied" }]);
+    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
+    expect(row).toHaveTextContent("They need more from you: your application isn't finished.");
+    expect(row).not.toHaveTextContent(/Reject/);
   });
 
   it("never says a check found nothing when its emails are just too old for the page", async () => {

@@ -62,12 +62,15 @@ export function InboxRow({
   ev,
   onResult,
   found,
+  checkAt,
   quiet = false,
 }: {
   ev: DetectedEvent;
   onResult: (r: InboxResult) => void;
   /** "Email came: … · Found by the app: …" under details. */
   found?: string;
+  /** When the email check that found it ran (062/063): "Found by the check on …". */
+  checkAt?: string | null;
   /** In a folded section: smaller, no main button. */
   quiet?: boolean;
 }) {
@@ -161,6 +164,20 @@ export function InboxRow({
           }),
     });
   };
+  const wrongReading = () =>
+    onResult({
+      id: ev.id,
+      text: "Set aside. No job moved",
+      exitPath: `/v1/email/events/${ev.id}/dismiss`,
+      commit: () =>
+        void api
+          .post(`/v1/email/events/${ev.id}/dismiss`, {})
+          .catch(() => toast.error("Couldn't set it aside. Try again."))
+          .finally(() => {
+            for (const key of ["email-events", "email-new", "email-unseen", "job-emails"])
+              qc.invalidateQueries({ queryKey: [key] });
+          }),
+    });
   const linkTo = (savedJobId: string) =>
     link.mutate(
       { lead: ev, repeats: [], savedJobId },
@@ -314,6 +331,9 @@ export function InboxRow({
   const menu: ActionMenuItem[] = [
     { label: details ? "Hide details" : "Show details", onSelect: () => setDetails((d) => !d) },
   ];
+  // The app read the email wrong ("it's not a rejection"): set it aside, nothing moves.
+  if (state === "waiting" || state === "question" || state === "unsure")
+    menu.push({ label: "It says something else", onSelect: wrongReading, disabled: busy });
   if (jobLink && state !== "noted") menu.push({ label: "Open job", onSelect: () => navigate(jobLink) });
   if (state !== "noted" && !(state === "other" && ev.status !== "skipped"))
     menu.push({ label: "Clear from Inbox", onSelect: doClear, disabled: busy });
@@ -344,6 +364,9 @@ export function InboxRow({
           <span className="truncate text-[15px] font-semibold">{whoOf(ev)}</span>
           {ev.title && <span className="truncate text-[13px] text-muted-foreground">{ev.title}</span>}
           <span className="text-[13px] text-quiet">Email {time}</span>
+          <span className="text-[13px] text-quiet">
+            {checkAt ? `Found by the check on ${dateTimeText(checkAt)}` : `Found ${dateTimeText(ev.created_at)}`}
+          </span>
         </span>
         <ActionMenu label={`More for ${whoOf(ev)}`} items={menu} className="-mr-2" />
       </div>

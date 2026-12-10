@@ -40,6 +40,8 @@ OFFER = "offer"
 APPLIED = "applied"
 RECRUITER = "recruiter"
 UNSURE = "unsure"  # job-related, but the evidence is weak or conflicting
+# They need something from you: an application you started but didn't finish.
+ACTION = "action"
 UNKNOWN = "unknown"
 
 # The pipeline stage each signal implies (None = no card move).
@@ -51,6 +53,7 @@ STAGE_FOR_EVENT: dict[str, str | None] = {
     APPLIED: "Applied",
     RECRUITER: None,
     UNSURE: None,
+    ACTION: None,
     UNKNOWN: None,
 }
 _OUTCOMES = (REJECTED, INTERVIEW, ASSESSMENT, OFFER)
@@ -490,6 +493,19 @@ _JOB_ALERT = re.compile(
     r"matching|that match)\b|\bjobs? (?:you|we) (?:think|recommend)\b",
     re.I,
 )
+# An application started but not finished ("you have not fully completed your
+# application … Click Here to Complete Your Application"): they need more from
+# you. Never a rejection, even when it adds "before the position is no longer
+# available" (spec 063).
+_UNFINISHED = re.compile(
+    r"\b(?:have not|haven't|did not|didn't) (?:yet |fully |quite )?"
+    r"(?:complete|finish|submit)(?:d|ed)? your application\b"
+    r"|\b(?:complete|finish) your (?:application|submission)\b"
+    r"|\bincomplete application\b|\bcontinue (?:the|your) application\b",
+    re.I,
+)
+# "before the position is no longer available / closes": a deadline, not news.
+_BEFORE = re.compile(r"\bbefore\s+(?:the|this|that|it|our)?\s*$", re.I)
 _REMINDER = re.compile(
     r"^\s*reminder\b|\bthis is a (?:friendly |quick )?reminder\b|\b(?:upcoming|"
     r"tomorrow's|today's) (?:interview|call|meeting|assessment)\b|\b(?:expires?|"
@@ -646,6 +662,10 @@ def _evidence(subject: str, text: str):
             for m in cue.pattern.finditer(sentence):
                 if cue.negatable and _negated(sentence, m.start()):
                     continue
+                if cue.event == REJECTED and _BEFORE.search(
+                    sentence[max(0, m.start() - 20) : m.start()]
+                ):
+                    continue
                 w = cue.weight * factor
                 if conditional and cue.event != REJECTED:
                     w *= _CONDITIONAL_WEIGHT
@@ -692,6 +712,16 @@ def classify(
         return Classification(UNKNOWN, reason="alert")
 
     scores, evidence = _evidence(subject, text)
+    if (
+        _UNFINISHED.search(joined)
+        and max((scores.get(e, 0.0) for e in _OUTCOMES), default=0.0) < DECIDE_AT
+    ):
+        # Only when it isn't an invite, offer or no: "To complete your
+        # application, please do the HackerRank" is still an assessment.
+        # "Finish your application": they need more from you; nothing moves.
+        return Classification(
+            ACTION, scores, evidence, relevant=True, reason="unfinished"
+        )
     # Gate: about a job at all; and list/marketing-looking mail must address the
     # reader's own application (or reject them, which is applicant-directed).
     looks_bulk = bulk or bool(_BULK_TEXT.search(joined))

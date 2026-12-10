@@ -82,6 +82,8 @@ export function saidOf(ev: Pick<DetectedEvent, "event_type">): string {
       return "They got your application.";
     case "recruiter":
       return "A recruiter wrote to you.";
+    case "action":
+      return "They need more from you: your application isn't finished.";
     default:
       return "They wrote about your application.";
   }

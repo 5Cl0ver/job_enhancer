@@ -129,6 +129,8 @@ export function outcomeOf(ev: DetectedEvent): { text: string; tone: OutcomeTone 
         tone: "needs",
       };
     case "noted":
+      if (ev.event_type === "action")
+        return { text: "They need more from you · finish the application · no job moved", tone: "needs" };
       return {
         text: ev.current_stage ? `Kept on this job · it stays in ${ev.current_stage}` : "Kept on this job",
         tone: "kept",

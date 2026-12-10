@@ -207,7 +207,14 @@ function InboxNow({
   const { needs } = inboxSections(rows.filter((ev) => !folded.has(ev.id)));
 
   const row = (ev: DetectedEvent, quiet = false) => (
-    <InboxRow key={ev.id} ev={ev} quiet={quiet} onResult={add} found={foundText(ev, checkOf.get(ev.id))} />
+    <InboxRow
+      key={ev.id}
+      ev={ev}
+      quiet={quiet}
+      onResult={add}
+      found={foundText(ev, checkOf.get(ev.id))}
+      checkAt={checkOf.get(ev.id)?.finished_at ?? checkOf.get(ev.id)?.started_at ?? null}
+    />
   );
 
   if (isLoading)
