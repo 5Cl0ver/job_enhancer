@@ -72,8 +72,9 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
     );
   }
 
-  // Today's live searches are used up: these are jobs already in the app.
-  const note = refresh.data?.live === false ? refresh.data.note : data.live === false ? data.note : null;
+  // Today's live searches are used up (these are jobs already in the app), or
+  // a live search found nothing and was given back: the server says which.
+  const note = refresh.data?.note ?? (data.live === false ? data.note : null);
   const noteBox = note && (
     <p role="status" className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">
       {note}

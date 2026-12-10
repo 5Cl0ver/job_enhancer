@@ -26,6 +26,7 @@ import ConnectPage from "@/routes/ConnectPage";
 import ForgotPasswordPage from "@/routes/ForgotPasswordPage";
 import ResetPasswordPage from "@/routes/ResetPasswordPage";
 import WelcomePage from "@/routes/WelcomePage";
+import { NotFoundPage } from "@/routes/NotFoundPage";
 import { CrashScreen } from "@/components/bugs/CrashScreen";
 import { RequireAuth } from "@/routes/RequireAuth";
 import { useOnboarding } from "@/hooks/useOnboarding";
@@ -141,11 +142,10 @@ export const router = createBrowserRouter([
           { path: "job-catcher", element: <LegacyMeRedirect /> },
           { path: "admin", element: <AdminPage /> },
           { path: "admin/bugs", element: <AdminBugsPage /> },
+          // Anything else: says so, with the menu still there (UX test 2026-12-09).
+          { path: "*", element: <NotFoundPage /> },
         ],
       },
     ],
   },
-
-  // Anything else -> the app's start page
-  { path: "*", element: <Navigate to="/" replace /> },
 ]);
