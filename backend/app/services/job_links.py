@@ -31,7 +31,7 @@ from email.utils import parseaddr
 
 from fastapi import HTTPException
 from rapidfuzz import fuzz
-from sqlalchemy import func, or_, select
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.detected_event import (
@@ -39,14 +39,23 @@ from app.models.detected_event import (
     STATUS_AUTO_APPLIED,
     STATUS_DISMISSED,
     STATUS_HIDDEN,
+    STATUS_NOTED,
     STATUS_PENDING,
+    STATUS_REVIEW,
     STATUS_UNSAVED,
     DetectedEvent,
 )
 from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import ORIGIN_EMAIL, SavedJob
-from app.schemas.job_link import JobOption, LinkResult, LinkUndo, MovedEvent
+from app.schemas.job_link import (
+    EventBefore,
+    JobOption,
+    LinkResult,
+    LinkUndo,
+    MovedEvent,
+    UnlinkUndo,
+)
 from app.services.email_job_names import clean_role, is_sender_person
 from app.services.email_match import (
     _DATE_SLACK,
@@ -503,7 +512,13 @@ async def promote_unsaved(db: AsyncSession, user_id: uuid.UUID) -> list[Detected
     (``LIKELY_JOB``); with auto-move on the scan then moves the card like any
     sure match. Older updates are placed too, so saving a job later clears the
     leftovers about it. One the job is already at or past is kept with the job
-    (hidden): nothing to move. Returns the new pending updates."""
+    as an email to read (noted, like one the scan matched): nothing to move.
+    A new pending update is back under Needs you, even if it was cleared.
+
+    A check runs while the user can still answer the same update by hand:
+    only a row that is still unsaved is written (a conditional UPDATE), so a
+    link, "Add as new job" or dismiss made meanwhile is never overwritten.
+    Returns the new pending updates."""
     events = list(
         await db.scalars(
             select(DetectedEvent)
@@ -535,15 +550,26 @@ async def promote_unsaved(db: AsyncSession, user_id: uuid.UUID) -> list[Detected
         move, _ = card_action(
             ev.target_stage, by_name, current_order=reached[job["id"]], reminder=False
         )
-        ev.saved_job_id = job["id"]
-        ev.previous_stage_id = job["pipeline_stage_id"]
-        ev.match_evidence = LIKELY_JOB
+        values = {
+            "saved_job_id": job["id"],
+            "previous_stage_id": job["pipeline_stage_id"],
+            "match_evidence": LIKELY_JOB,
+            "status": STATUS_PENDING if move else STATUS_NOTED,
+        }
         if move:
-            ev.status = STATUS_PENDING
+            values["cleared_at"] = None  # waits on the user: Needs you
+        res = await db.execute(
+            update(DetectedEvent)
+            .where(DetectedEvent.id == ev.id, DetectedEvent.status == STATUS_UNSAVED)
+            .values(**values)
+            .execution_options(synchronize_session=False)
+        )
+        await db.refresh(ev)
+        if not res.rowcount:
+            continue  # the user handled it while the check ran
+        if move:
             reached[job["id"]] = by_name[ev.target_stage]
             pending.append(ev)
-        else:
-            ev.status = STATUS_HIDDEN
     await db.flush()
     return pending
 
@@ -551,8 +577,17 @@ async def promote_unsaved(db: AsyncSession, user_id: uuid.UUID) -> list[Detected
 async def event_options(
     db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID
 ) -> list[JobOption]:
-    """The saved jobs an unsaved update could be about, likeliest first."""
-    ev = await _unsaved_event(db, user_id, event_id)
+    """The saved jobs an unsaved update (or a question: "Another job…")
+    could be about, likeliest first."""
+    ev = await db.scalar(
+        select(DetectedEvent).where(
+            DetectedEvent.id == event_id, DetectedEvent.user_id == user_id
+        )
+    )
+    if ev is None:
+        raise HTTPException(status_code=404, detail="Update not found")
+    if ev.status not in (STATUS_UNSAVED, STATUS_REVIEW):
+        raise HTTPException(status_code=409, detail="This update is already handled")
     ranked = rank_jobs(
         await active_jobs(db, user_id),
         company=ev.job_company or "",
@@ -592,13 +627,28 @@ async def link_event(
     ev.applied_at = datetime.now(tz=UTC)
     ev.cleared_at = ev.applied_at  # handled: under Done (spec 058)
     ev.match_evidence = LINKED  # so Undo can make it an unsaved update again
+    # The user says it IS this job: no longer remembered as "not this job".
+    ev.not_jobs = [j for j in ev.not_jobs or [] if j != str(job.id)] or None
     await db.flush()
     return ev
 
 
+def _before(ev: DetectedEvent) -> EventBefore:
+    return EventBefore(
+        id=ev.id,
+        status=ev.status,
+        saved_job_id=ev.saved_job_id,
+        match_evidence=ev.match_evidence,
+        previous_stage_id=ev.previous_stage_id,
+        applied_at=ev.applied_at,
+        cleared_at=ev.cleared_at,
+        not_jobs=list(ev.not_jobs) if ev.not_jobs else None,
+    )
+
+
 async def unlink_event(
     db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID
-) -> DetectedEvent:
+) -> tuple[DetectedEvent, UnlinkUndo]:
     """Wrong job: undo the user's own link (:func:`link_event`) or the app's
     placement (:func:`promote_unsaved`). The email is an unsaved update again,
     to put on the right job or add as a new one, and is never placed on this
@@ -606,7 +656,9 @@ async def unlink_event(
 
     Undoing a placement also undoes the app's other placements on this job
     from the same sender or company, and puts the card back where it was
-    before any of them, as long as it hasn't been moved since."""
+    before any of them, as long as it hasn't been moved since.
+
+    Also returns what :func:`undo_unlink` needs to put it all back."""
     ev = await db.scalar(
         select(DetectedEvent).where(
             DetectedEvent.id == event_id, DetectedEvent.user_id == user_id
@@ -647,6 +699,8 @@ async def unlink_event(
             -(stages[e.target_stage].sort_order if e.target_stage in stages else -1)
         )
     )
+    stage_before = job.pipeline_stage_id
+    snapshot = {one.id: _before(one) for one in undo}
     for one in undo:
         moved = one.status in (STATUS_APPLIED, STATUS_AUTO_APPLIED)
         target = stages.get(one.target_stage or "")
@@ -659,6 +713,7 @@ async def unlink_event(
             # place's Undo now points past it, to where the card was before.
             for later in await _events_of(db, user_id, job.id):
                 if later.id != one.id and later.previous_stage_id == target.id:
+                    snapshot.setdefault(later.id, _before(later))
                     later.previous_stage_id = back
         one.saved_job_id = None
         one.previous_stage_id = None
@@ -670,4 +725,84 @@ async def unlink_event(
         one.match_evidence = NOT_THIS_JOB if one.match_evidence == LIKELY_JOB else None
         one.not_jobs = sorted({*(one.not_jobs or []), str(job.id)})
     await db.flush()
-    return ev
+    return ev, UnlinkUndo(
+        job_id=job.id,
+        stage_before=stage_before,
+        stage_after=job.pipeline_stage_id,
+        events=list(snapshot.values()),
+    )
+
+
+# What an email "Not this job" touched can be put back as.
+_RESTORABLE = (
+    STATUS_APPLIED,
+    STATUS_AUTO_APPLIED,
+    STATUS_PENDING,
+    STATUS_HIDDEN,
+    STATUS_NOTED,
+    STATUS_DISMISSED,
+)
+
+
+async def undo_unlink(
+    db: AsyncSession, user_id: uuid.UUID, event_id: uuid.UUID, undo: UnlinkUndo
+) -> DetectedEvent:
+    """Undo :func:`unlink_event`: every email it touched exactly as it was
+    (status, job, how it was placed, where the job was, its times and the
+    jobs it's "not"), and the job back where it was, unless it has moved
+    since. Nothing is undone if one of those emails was handled since."""
+    befores = {b.id: b for b in undo.events}
+    if event_id not in befores:
+        raise HTTPException(status_code=422, detail="Nothing to undo")
+    job = await _own_job(db, user_id, undo.job_id)
+    if job.is_archived:
+        raise HTTPException(status_code=409, detail="That job was removed since")
+    for b in befores.values():
+        # Unlink only ever touches emails on this one job.
+        if b.saved_job_id != job.id or b.status not in _RESTORABLE:
+            raise HTTPException(status_code=422, detail="Nothing to undo")
+    stage_ids = set(
+        await db.scalars(
+            select(PipelineStage.id).where(PipelineStage.user_id == user_id)
+        )
+    )
+    rows = {
+        r.id: r
+        for r in await db.scalars(
+            select(DetectedEvent).where(
+                DetectedEvent.id.in_(list(befores)), DetectedEvent.user_id == user_id
+            )
+        )
+    }
+    if len(rows) != len(befores):
+        raise HTTPException(status_code=404, detail="Update not found")
+    for b in befores.values():
+        r = rows[b.id]
+        # Sent back (unsaved, on no job) and untouched since; or one left on
+        # the job whose Undo point the unlink changed.
+        sent_back = r.status == STATUS_UNSAVED and r.saved_job_id is None
+        kept = r.saved_job_id == job.id and r.status == b.status
+        if not (sent_back or (kept and b.id != event_id)):
+            raise HTTPException(
+                status_code=409,
+                detail="That email was changed since. Nothing to undo.",
+            )
+    for b in befores.values():
+        r = rows[b.id]
+        r.status = b.status
+        r.saved_job_id = b.saved_job_id
+        r.match_evidence = b.match_evidence
+        r.previous_stage_id = (
+            b.previous_stage_id if b.previous_stage_id in stage_ids else None
+        )
+        r.applied_at = b.applied_at
+        r.cleared_at = b.cleared_at
+        r.not_jobs = sorted(str(j) for j in b.not_jobs) if b.not_jobs else None
+    if (
+        undo.stage_after != undo.stage_before
+        and job.pipeline_stage_id == undo.stage_after
+        and (undo.stage_before is None or undo.stage_before in stage_ids)
+    ):
+        await move_job_to_stage(db, job.id, undo.stage_before, user_id)
+    await db.flush()
+    return rows[event_id]

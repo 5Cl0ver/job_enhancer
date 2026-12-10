@@ -7,18 +7,28 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { ExternalLink, Mail } from "lucide-react";
+import { toast } from "sonner";
 import {
+  canChangeJob,
   useJobEmails,
   useMarkJobEmailsSeen,
-  useUnkeep,
+  usePutOnJob,
+  useUndoPutOn,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { groupBySection, isNew, latestLine } from "@/lib/emailSections";
-import { emailWhen, mailName, sentence } from "@/lib/emailUpdates";
+import { mailName, sentence } from "@/lib/emailUpdates";
+import { dateTimeText } from "@/lib/inboxChecks";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { EmailViewer } from "@/components/email/EmailViewer";
+import { ChangeJob } from "@/components/email/InboxChecks";
+
+/** The email's day and time ("Yesterday, 4:02 PM"), or when the app found it. */
+export function emailDateTime(ev: Pick<DetectedEvent, "email_date" | "created_at">): string {
+  return ev.email_date ? dateTimeText(ev.email_date) : `Found ${dateTimeText(ev.created_at)}`;
+}
 
 /** What the email did to the job. */
 function effect(ev: DetectedEvent): string | null {
@@ -67,7 +77,25 @@ export function JobEmails({
     ids: new Set(),
   });
   const { mutate: markSeen } = useMarkJobEmailsSeen();
-  const unkeep = useUnkeep();
+  const putOn = usePutOnJob();
+  const undoPutOn = useUndoPutOn();
+  const [changing, setChanging] = useState<string | null>(null);
+  // "Not this job": set aside and remembered (never put back on this job),
+  // the same as "None of my jobs" in Inbox; Undo puts it back exactly.
+  const notThisJob = (ev: DetectedEvent) =>
+    putOn.mutate(
+      { id: ev.id, savedJobId: null },
+      {
+        onSuccess: () =>
+          toast.success("Taken off this job", {
+            action: {
+              label: "Undo",
+              onClick: () => undoPutOn.mutate(ev, { onError: () => toast.error("Couldn't undo that. Try again.") }),
+            },
+          }),
+        onError: () => toast.error("Couldn't take it off. Try again."),
+      },
+    );
   const posted = useRef(new Set<string>());
   useEffect(() => {
     if (!emails || isFetching) return;
@@ -167,7 +195,7 @@ export function JobEmails({
                       className={cn(
                         flat
                           ? "flex flex-col gap-2 py-3"
-                          : "flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3 sm:px-4",
+                          : "flex flex-col gap-2 rounded-lg border bg-card px-3 py-2.5 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-4",
                         isFresh && !flat && "border-primary/50",
                       )}
                     >
@@ -181,7 +209,7 @@ export function JobEmails({
                           {sentence(ev)}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {emailWhen(ev)}
+                          {emailDateTime(ev)}
                           {did ? ` · ${did}` : ""}
                         </p>
                       </div>
@@ -193,17 +221,26 @@ export function JobEmails({
                         >
                           View email
                         </Button>
-                        {ev.status === "noted" &&
-                          ev.match_evidence === "user_link" && (
+                        {canChangeJob(ev) && (
+                          <>
                             <Button
                               size="sm"
                               variant="ghost"
-                              disabled={unkeep.isPending}
-                              onClick={() => unkeep.mutate(ev.id)}
+                              aria-expanded={changing === ev.id}
+                              onClick={() => setChanging((c) => (c === ev.id ? null : ev.id))}
+                            >
+                              Wrong job? Change
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              disabled={putOn.isPending}
+                              onClick={() => notThisJob(ev)}
                             >
                               Not this job
                             </Button>
-                          )}
+                          </>
+                        )}
                         {ev.mail_link && (
                           <Button
                             asChild
@@ -225,6 +262,11 @@ export function JobEmails({
                           </Button>
                         )}
                       </div>
+                      {changing === ev.id && (
+                        <div className="w-full basis-full">
+                          <ChangeJob ev={ev} onDone={() => setChanging(null)} />
+                        </div>
+                      )}
                     </li>
                   );
                 })}

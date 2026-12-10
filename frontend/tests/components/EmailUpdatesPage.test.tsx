@@ -210,7 +210,7 @@ describe("one list in time order", () => {
     expect(screen.getByRole("button", { name: /View email/ })).toBeInTheDocument();
   });
 
-  it("keeps the actions: move the card, wrong job, clear one; Other has Put it there", async () => {
+  it("keeps the actions: move the card, wrong job; Other has Put it there", async () => {
     const user = userEvent.setup();
     page(ALL);
     const row = (await screen.findByText(/^Rejection · Platform Engineer/)).closest("li")!;
@@ -218,8 +218,8 @@ describe("one list in time order", () => {
     expect(post).toHaveBeenCalledWith("/v1/email/events/t1/apply", {});
     await user.click(within(row).getByRole("button", { name: "Wrong job" }));
     expect(post).toHaveBeenCalledWith("/v1/email/events/t1/dismiss", {});
-    await user.click(within(row).getByRole("button", { name: "Clear" }));
-    expect(post).toHaveBeenCalledWith("/v1/email/updates/clear", { ids: ["t1"] });
+    // It still waits for you: no Clear that would park it (066).
+    expect(within(row).queryByRole("button", { name: "Clear" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: /Other emails/ }));
     const looked = screen.getByText(/Looked at, not put on a job/).closest("li")!;

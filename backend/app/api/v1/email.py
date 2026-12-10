@@ -57,7 +57,7 @@ from app.schemas.email_account import (
     UpdateGroupOut,
     UpdateGroupScan,
 )
-from app.schemas.job_link import JobOption, LinkEventRequest
+from app.schemas.job_link import JobOption, LinkEventRequest, UnlinkUndo
 from app.services import email_accounts as svc
 from app.services import (
     email_inbox,
@@ -254,6 +254,23 @@ async def disconnect_account(
     await db.commit()
 
 
+CHECK_RUNNING = "A check is running. Try again in a moment."
+
+
+async def _no_check_running(
+    db: AsyncSession, user_id: uuid.UUID
+) -> EmailAccount | None:
+    """The user's inbox, or 409 while a check (or re-check) runs: it could be
+    placing the same email at the same time."""
+    account = await svc.get_account(db, user_id)
+    if (
+        account is not None
+        and await email_scan_runs.active_run(db, account.id) is not None
+    ):
+        raise HTTPException(status_code=409, detail=CHECK_RUNNING)
+    return account
+
+
 def _run_out(run: EmailScanRun, account: EmailAccount, now: datetime) -> ScanRunOut:
     out = ScanRunOut.model_validate(run)
     out.paused = email_scan_runs.is_paused(run, now)
@@ -405,11 +422,14 @@ async def clear_updates(
     db: AsyncSession = Depends(get_db),
 ) -> ClearUpdatesOut:
     """Clear updates from New: they move to Done. Nothing is deleted and no
-    card moves."""
-    n = await email_inbox.clear(db, user.id, **data.model_dump())
+    card moves. An update still waiting for the user's answer stays under
+    Needs you (``skipped`` says how many)."""
+    n, skipped = await email_inbox.clear(db, user.id, **data.model_dump())
     await db.commit()
     return ClearUpdatesOut(
-        changed=n, new_count=await email_inbox.count_new(db, user.id)
+        changed=n,
+        new_count=await email_inbox.count_new(db, user.id),
+        skipped=skipped,
     )
 
 
@@ -465,8 +485,9 @@ async def track_event(
     db: AsyncSession = Depends(get_db),
 ) -> DetectedEventOut:
     """Add the job an unsaved update is about to My Jobs, in the stage the
-    email describes. Only on the user's click; nothing else moves."""
-    account = await svc.get_account(db, user.id)
+    email describes. Only on the user's click; nothing else moves. Not while
+    a check runs (it could place the same email)."""
+    account = await _no_check_running(db, user.id)
     provider = account.provider if account else ""
     ev = await email_review.track_event(
         db, user.id, event_id, data.company.strip(), data.title.strip(), provider
@@ -494,10 +515,11 @@ async def link_event(
     db: AsyncSession = Depends(get_db),
 ) -> DetectedEventOut:
     """The update is about one of the user's saved jobs: put it there and move
-    that card forward. Undo reverses it like any applied update."""
+    that card forward. Undo reverses it like any applied update. Not while a
+    check runs (it could place the same email)."""
+    account = await _no_check_running(db, user.id)
     ev = await job_links.link_event(db, user.id, event_id, data.saved_job_id)
     await db.commit()
-    account = await svc.get_account(db, user.id)
     (out,) = await _events_out(db, account.provider if account else "", [ev])
     return out
 
@@ -508,11 +530,30 @@ async def unlink_event(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DetectedEventOut:
-    """Undo "It's one of my jobs": the card goes back and the update is listed
-    again, to link elsewhere or add as a new job."""
-    ev = await job_links.unlink_event(db, user.id, event_id)
+    """Undo "It's one of my jobs", or "Not this job" / "Wrong job" on the
+    app's placement: the card goes back and the update is listed again, to
+    link elsewhere or add as a new job. ``unlink_undo`` puts it all back.
+    Not while a check runs (it could place the same email)."""
+    account = await _no_check_running(db, user.id)
+    ev, undo = await job_links.unlink_event(db, user.id, event_id)
     await db.commit()
-    account = await svc.get_account(db, user.id)
+    (out,) = await _events_out(db, account.provider if account else "", [ev])
+    out.unlink_undo = undo
+    return out
+
+
+@router.post("/events/{event_id}/unlink/undo", response_model=DetectedEventOut)
+async def undo_unlink_event(
+    event_id: uuid.UUID,
+    data: UnlinkUndo,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> DetectedEventOut:
+    """Undo "Not this job" / "Wrong job": every email it touched and the job,
+    exactly as they were. Not while a check runs."""
+    account = await _no_check_running(db, user.id)
+    ev = await job_links.undo_unlink(db, user.id, event_id, data)
+    await db.commit()
     (out,) = await _events_out(db, account.provider if account else "", [ev])
     return out
 
@@ -686,14 +727,7 @@ async def keep_event(
 ) -> DetectedEventOut:
     """ "This is about my job": put a looked-at email on that saved job. Not
     while a scan or re-check runs (it could place the same email)."""
-    account = await svc.get_account(db, user.id)
-    if (
-        account is not None
-        and await email_scan_runs.active_run(db, account.id) is not None
-    ):
-        raise HTTPException(
-            status_code=409, detail="A scan is running. Try again in a moment."
-        )
+    account = await _no_check_running(db, user.id)
     ev = await email_review.keep_on_job(db, user.id, event_id, data.saved_job_id)
     await db.commit()
     (out,) = await _events_out(db, account.provider if account else "", [ev])
@@ -709,14 +743,7 @@ async def put_event_on_job(
 ) -> DetectedEventOut:
     """Wrong job, or on no job: put an email that moved nothing on the saved
     job it is really about, or on none (spec 064)."""
-    account = await svc.get_account(db, user.id)
-    if (
-        account is not None
-        and await email_scan_runs.active_run(db, account.id) is not None
-    ):
-        raise HTTPException(
-            status_code=409, detail="A scan is running. Try again in a moment."
-        )
+    account = await _no_check_running(db, user.id)
     ev = await email_review.put_on_job(db, user.id, event_id, data.saved_job_id)
     await db.commit()
     (out,) = await _events_out(db, account.provider if account else "", [ev])
@@ -758,7 +785,8 @@ async def dismiss_event(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> DetectedEventOut:
-    """Reject a detected update — move nothing."""
+    """Reject a detected update — move nothing. Not while a check runs."""
+    await _no_check_running(db, user.id)
     ev = await email_review.dismiss_event(db, user.id, event_id)
     await db.commit()
     return DetectedEventOut.model_validate(ev)

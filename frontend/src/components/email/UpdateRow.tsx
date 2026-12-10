@@ -33,7 +33,7 @@ import {
   useTrackEvent,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
-import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { useLinkEvent, useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import {
   doneStatus,
@@ -93,6 +93,7 @@ export function UpdateRow({
   const [open, setOpen] = useState(false);
   const [viewing, setViewing] = useState(false);
   const [picking, setPicking] = useState(false);
+  const [another, setAnother] = useState(false);
   const [adding, setAdding] = useState(false);
   const [company, setCompany] = useState(ev.company ?? "");
   const [title, setTitle] = useState(ev.title ?? "");
@@ -103,6 +104,7 @@ export function UpdateRow({
   const track = useTrackEvent();
   const link = useLinkEvent();
   const unlink = useUnlinkEvent();
+  const undoUnlink = useUndoUnlink();
   const keep = useKeepOnJob();
   const all = [clear, review, answer, track, link, unlink, keep];
   const busy = all.some((m) => m.isPending);
@@ -125,10 +127,12 @@ export function UpdateRow({
     clear.mutate(
       { pick: { ids: [ev.id] } },
       {
-        onSuccess: () =>
-          toast("Cleared. It's under Done.", {
-            action: { label: "Undo", onClick: () => clear.mutate({ pick: { ids: [ev.id] }, back: true }) },
-          }),
+        onSuccess: (r) =>
+          r.changed === 0 && r.skipped
+            ? toast("This still needs you, so it stays in New.")
+            : toast("Cleared. It's under Done.", {
+                action: { label: "Undo", onClick: () => clear.mutate({ pick: { ids: [ev.id] }, back: true }) },
+              }),
       },
     );
   const moveBack = () =>
@@ -150,7 +154,19 @@ export function UpdateRow({
     placed
       ? unlink.mutate(
           { lead: ev.id, repeats: [] },
-          { onSuccess: () => toast("Sent back. Pick the right job in New.") },
+          {
+            onSuccess: (r) =>
+              toast("Sent back. Pick the right job in New.", {
+                action: {
+                  label: "Undo",
+                  // Exactly as it was (its job, stage and times), not a new link.
+                  onClick: () =>
+                    undoUnlink.mutate(r.steps, {
+                      onError: () => toast.error("Couldn't undo that. Try again."),
+                    }),
+                },
+              }),
+          },
         )
       : review.mutate(
           { id: ev.id, action: "dismiss" },
@@ -167,6 +183,19 @@ export function UpdateRow({
               label: "Undo",
               onClick: () => unlink.mutate({ lead: r.done.id, repeats: r.repeats }),
             },
+          });
+        },
+      },
+    );
+  /** "Another job…" on a question: any saved job, like the candidates. */
+  const answerWith = (savedJobId: string) =>
+    answer.mutate(
+      { id: ev.id, savedJobId },
+      {
+        onSuccess: (d) => {
+          setAnother(false);
+          toast(`Moved to ${d.target_stage ?? "its stage"}.`, {
+            action: { label: "Undo", onClick: () => undoMove(ev.id) },
           });
         },
       },
@@ -231,7 +260,6 @@ export function UpdateRow({
       >
         <Link2 className="h-3.5 w-3.5" aria-hidden /> Pick job
       </Button>,
-      clearBtn,
     ];
   } else if (state === "unsure") {
     actions = [
@@ -250,7 +278,6 @@ export function UpdateRow({
       <Button key="add" size="sm" variant="outline" className={BTN} disabled={busy} onClick={addNew}>
         Add as new job
       </Button>,
-      clearBtn,
     ];
   } else if (state === "waiting") {
     const label = !ev.target_stage
@@ -266,7 +293,6 @@ export function UpdateRow({
       <Button key="wrong" size="sm" variant="outline" className={BTN} disabled={busy} onClick={wrongJob}>
         Wrong job
       </Button>,
-      clearBtn,
     ];
   } else if (state === "moved") {
     actions = [
@@ -402,6 +428,18 @@ export function UpdateRow({
                   </Button>
                 ) : null,
               )}
+              <Button
+                size="sm"
+                variant="outline"
+                className={BTN}
+                disabled={busy}
+                onClick={() => {
+                  answer.reset();
+                  setAnother(true);
+                }}
+              >
+                Another job…
+              </Button>
               <Button size="sm" variant="ghost" className={BTN} disabled={busy} onClick={wrongJob}>
                 None of these
               </Button>
@@ -475,6 +513,16 @@ export function UpdateRow({
             It&apos;s not saved: add it as a new job
           </Button>
         }
+      />
+      <JobPicker
+        source={{ event: ev.id }}
+        open={another && state === "question"}
+        onOpenChange={setAnother}
+        title="Which job is this about?"
+        description="Pick the job this email is about. The job moves forward to match the email."
+        onPick={(o) => answerWith(o.saved_job_id)}
+        busy={busy}
+        error={answer.isError ? errorText(answer.error) : null}
       />
       <EmailViewer
         eventId={viewing ? ev.id : null}

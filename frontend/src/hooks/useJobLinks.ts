@@ -117,8 +117,35 @@ export function useLinkEvent() {
   });
 }
 
-/** Undo "It's one of my jobs": the card goes back and the update (with its
- * repeats) is listed again. */
+/** One email as it was before "Not this job" / "Wrong job" (066). */
+export interface EventBefore {
+  id: string;
+  status: string;
+  saved_job_id: string | null;
+  match_evidence: string | null;
+  previous_stage_id: string | null;
+  applied_at: string | null;
+  cleared_at: string | null;
+  not_jobs: string[] | null;
+}
+
+/** What Undo sends back to put "Not this job" back exactly. */
+export interface UnlinkUndo {
+  job_id: string;
+  stage_before: string | null;
+  stage_after: string | null;
+  events: EventBefore[];
+}
+
+/** One unlink's Undo: the email it was pressed on, and what it changed. */
+export interface UnlinkStep {
+  id: string;
+  undo: UnlinkUndo;
+}
+
+/** Undo "It's one of my jobs", or "Not this job" / "Wrong job": the card goes
+ * back and the update (with its repeats) is listed again. Resolves to the
+ * lead and the steps that Undo (useUndoUnlink) puts back. */
 export function useUnlinkEvent() {
   const qc = useQueryClient();
   return useMutation({
@@ -129,11 +156,34 @@ export function useUnlinkEvent() {
       lead: string;
       repeats: string[];
     }) => {
+      const steps: UnlinkStep[] = [];
+      const one = async (id: string) => {
+        const done = await api.post<DetectedEvent>(`/v1/email/events/${id}/unlink`, {});
+        if (done.unlink_undo) steps.push({ id, undo: done.unlink_undo });
+        return done;
+      };
       // Repeats first: the lead's Undo is the one that moves the card back.
-      for (const id of repeats)
-        await api.post(`/v1/email/events/${id}/unlink`, {});
-      return api.post<DetectedEvent>(`/v1/email/events/${lead}/unlink`, {});
+      for (const id of repeats) await one(id);
+      const done = await one(lead);
+      return { done, steps };
     },
     onSettled: () => refresh(qc),
+  });
+}
+
+/** Undo "Not this job" / "Wrong job": every email and the job exactly as
+ * they were (not a new link). Last step first. */
+export function useUndoUnlink() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (steps: UnlinkStep[]) => {
+      for (const s of [...steps].reverse())
+        await api.post<DetectedEvent>(`/v1/email/events/${s.id}/unlink/undo`, s.undo);
+    },
+    onSettled: () => {
+      refresh(qc);
+      for (const queryKey of [["email-new"], ["email-unseen"], ["actions-needs-you"]])
+        qc.invalidateQueries({ queryKey });
+    },
   });
 }

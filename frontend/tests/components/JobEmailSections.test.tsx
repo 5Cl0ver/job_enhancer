@@ -92,12 +92,14 @@ describe("the job's emails (spec 027)", () => {
     expect(post).toHaveBeenCalledTimes(1);
   });
 
-  it("a kept email can go back with Not this job", async () => {
+  it("a kept email can go back with Not this job: set aside and remembered (066)", async () => {
     get.mockResolvedValue([ev("k1", "applied", 20, { match_evidence: "user_link" })]);
-    post.mockResolvedValue(ev("k1", "applied", 20, { status: "skipped" }));
+    post.mockResolvedValue(ev("k1", "applied", 20, { status: "dismissed" }));
     wrap(<JobEmails jobListingId="l1" />);
     await userEvent.click(await screen.findByRole("button", { name: "Not this job" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/k1/unkeep", {}));
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/email/events/k1/put-on", { saved_job_id: null }),
+    );
   });
 
   it("doesn't call seen when nothing is new", async () => {

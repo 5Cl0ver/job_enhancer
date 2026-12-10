@@ -20,6 +20,7 @@ import { CheckCircle2, ChevronDown, Loader2 } from "lucide-react";
 import {
   mergePages,
   useClearUpdates,
+  stillNeedText,
   useEmailUpdates,
   useScanRun,
   type DetectedEvent,
@@ -399,13 +400,16 @@ function Block({
     mutation.mutate(
       { pick: { ids }, back: done },
       {
-        onSuccess: (r) =>
-          done
-            ? toast(`Moved ${updatesText(r.changed)} back to New.`)
-            : toast(`Cleared ${updatesText(r.changed)}. They're under Done.`, {
-                // Undo puts back exactly what this cleared.
-                action: { label: "Undo", onClick: () => mutation.mutate({ pick: { ids }, back: true }) },
-              }),
+        onSuccess: (r) => {
+          if (done) return void toast(`Moved ${updatesText(r.changed)} back to New.`);
+          // What still waits for an answer stays: say how many.
+          const still = r.skipped ? ` ${stillNeedText(r.skipped)}` : "";
+          if (!r.changed) return void toast(`Nothing cleared.${still}`);
+          toast(`Cleared ${updatesText(r.changed)}. They're under Done.${still}`, {
+            // Undo puts back exactly what this cleared.
+            action: { label: "Undo", onClick: () => mutation.mutate({ pick: { ids }, back: true }) },
+          });
+        },
       },
     );
   return (

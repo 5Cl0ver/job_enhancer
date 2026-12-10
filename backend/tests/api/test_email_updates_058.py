@@ -148,11 +148,13 @@ async def test_new_grouped_by_scan_newest_first_and_one_count(
         "Let's talk",
         "An email",
     ]
-    assert newest["count"] == 2  # the recruiter email is folded, not counted
-    assert [g["count"] for g in body["groups"]] == [2, 1, 1, 1]
+    # Only what needs the user counts: not the recruiter email (folded), nor
+    # the app's own move (066).
+    assert newest["count"] == 1
+    assert [g["count"] for g in body["groups"]] == [1, 1, 1, 1]
     # One count: the tab, the groups and the badge agree.
-    assert body["new_count"] == 5 == sum(g["count"] for g in body["groups"])
-    assert await _badge(client) == 5
+    assert body["new_count"] == 4 == sum(g["count"] for g in body["groups"])
+    assert await _badge(client) == 4
 
 
 @pytest.mark.asyncio
@@ -181,10 +183,12 @@ async def test_clear_a_scan_then_move_back(client, db_session, test_user, enc_ke
     _, (_, _, new), _, rows = await _setup(client, db_session, test_user)
     r = await client.post("/v1/email/updates/clear", json={"scan_run_id": str(new.id)})
     assert r.status_code == 200
-    assert r.json() == {"changed": 3, "new_count": 3}
-    assert await _badge(client) == 3
+    # The waiting update still needs you: it stays (066).
+    assert r.json() == {"changed": 2, "new_count": 4, "skipped": 1}
+    assert await _badge(client) == 4
     body = (await client.get("/v1/email/updates")).json()
-    assert str(new.id) not in [g["key"] for g in body["groups"]]
+    (still,) = [g for g in body["groups"] if g["key"] == str(new.id)]
+    assert [e["subject"] for e in still["events"]] == ["Update"]
     # Nothing moved or deleted: the auto-move is still applied, under Done.
     moved = await db_session.get(DetectedEvent, rows["moved"].id)
     await db_session.refresh(moved)
@@ -195,22 +199,23 @@ async def test_clear_a_scan_then_move_back(client, db_session, test_user, enc_ke
     r = await client.post(
         "/v1/email/updates/unclear", json={"ids": [str(rows["moved"].id)]}
     )
-    assert r.json() == {"changed": 1, "new_count": 4}
+    assert r.json() == {"changed": 1, "new_count": 4, "skipped": 0}
 
 
 @pytest.mark.asyncio
 async def test_clear_by_job_earlier_and_ids(client, db_session, test_user, enc_key):
     _, _, (vell, _), rows = await _setup(client, db_session, test_user)
     r = await client.post("/v1/email/updates/clear", json={"earlier": True})
-    assert r.json()["changed"] == 1
+    assert r.json()["changed"] == 0 and r.json()["skipped"] == 1  # waiting
     r = await client.post(
         "/v1/email/updates/clear", json={"saved_job_id": str(vell.id)}
     )
-    assert r.json()["changed"] == 2  # the move and the noted email
+    # The move and the noted email; the waiting "earlier" one stays.
+    assert r.json()["changed"] == 2 and r.json()["skipped"] == 1
     r = await client.post(
         "/v1/email/updates/clear", json={"ids": [str(rows["unsure"].id)]}
     )
-    assert r.json() == {"changed": 1, "new_count": 1}
+    assert r.json() == {"changed": 0, "new_count": 3, "skipped": 1}
 
 
 @pytest.mark.asyncio
@@ -243,7 +248,7 @@ async def test_handling_an_update_moves_it_to_done_and_wrong_job_back(
     r = await client.post(f"/v1/email/events/{rows['waiting'].id}/apply")
     assert r.status_code == 200
     assert r.json()["cleared_at"] is not None
-    assert await _badge(client) == 4
+    assert await _badge(client) == 3
     # Undo keeps it under Done (it's handled), and the card goes back.
     r = await client.post(f"/v1/email/events/{rows['waiting'].id}/undo")
     assert r.status_code == 200 and r.json()["cleared_at"] is not None
@@ -300,7 +305,8 @@ def test_group_by_scan_pure():
     assert [g.kind for g in groups] == ["scan", "scan", "earlier"]
     assert groups[0].run is b
     assert [e.status for e in groups[0].events] == ["pending", "auto_applied", "hidden"]
-    assert [g.count for g in groups] == [2, 1, 2]
+    # Only what needs the user counts (066): not the app's own move.
+    assert [g.count for g in groups] == [1, 1, 2]
 
 
 def test_group_by_job_pure():
@@ -416,7 +422,7 @@ async def test_pages_of_updates_with_show_more(
     more = [e["id"] for g in rest["groups"] for e in g["events"]]
     assert rest["has_more"] is False and not set(seen) & set(more)
     assert len(seen) + len(more) == 7  # every New row, once
-    assert first["new_count"] == rest["new_count"] == 5
+    assert first["new_count"] == rest["new_count"] == 4
 
 
 @pytest.mark.asyncio

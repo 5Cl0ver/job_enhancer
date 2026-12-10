@@ -11,6 +11,8 @@ from typing import Literal
 
 from pydantic import BaseModel, EmailStr, Field
 
+from app.schemas.job_link import UnlinkUndo
+
 
 class ProviderInfoOut(BaseModel):
     """How to connect one email provider: a row of the connect picker, with
@@ -122,6 +124,8 @@ class DetectedEventOut(BaseModel):
     # When it was cleared from New (null = New; spec 058 E2).
     cleared_at: datetime | None = None
     created_at: datetime
+    # Only on "Not this job" / "Wrong job": what its Undo sends back.
+    unlink_undo: UnlinkUndo | None = None
 
     model_config = {"from_attributes": True}
 
@@ -320,3 +324,5 @@ class ClearUpdatesIn(BaseModel):
 class ClearUpdatesOut(BaseModel):
     changed: int
     new_count: int
+    # Picked, but still waiting for the user's answer: left under Needs you.
+    skipped: int = 0

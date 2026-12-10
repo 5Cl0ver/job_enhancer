@@ -106,6 +106,8 @@ export interface DetectedEvent {
   scan_run_id?: string | null;
   /** When it was cleared from New (null = New). */
   cleared_at?: string | null;
+  /** Only on "Not this job" / "Wrong job": what its Undo sends back (066). */
+  unlink_undo?: import("@/hooks/useJobLinks").UnlinkUndo | null;
   /** When a scan found the email. */
   created_at: string;
 }
@@ -318,19 +320,39 @@ export type UpdatesPick =
 
 /** Clear updates from New (they move to Done), or move them back. Nothing is
  * deleted, no card moves. */
+/** What Clear did: how many moved to Done, and how many it left because they
+ * still need you (066). */
+export interface ClearResult {
+  changed: number;
+  new_count: number;
+  skipped?: number;
+}
+
+/** "2 still need you, so they stay here.", or "" when none were left. */
+export function stillNeedText(skipped: number | undefined): string {
+  if (!skipped) return "";
+  return skipped === 1
+    ? "1 still needs you, so it stays here."
+    : `${skipped} still need you, so they stay here.`;
+}
+
 export function useClearUpdates() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: async ({ pick, back }: { pick: UpdatesPick; back?: boolean }) => {
       const path = `/v1/email/updates/${back ? "unclear" : "clear"}`;
-      if (!("ids" in pick)) return api.post<{ changed: number; new_count: number }>(path, pick);
+      if (!("ids" in pick)) return api.post<ClearResult>(path, pick);
       // A long list goes in parts of 1000 (the server's limit per call).
-      let result = { changed: 0, new_count: 0 };
+      let result: ClearResult = { changed: 0, new_count: 0, skipped: 0 };
       for (let i = 0; i < pick.ids.length || i === 0; i += 1000) {
-        const r = await api.post<{ changed: number; new_count: number }>(path, {
+        const r = await api.post<ClearResult>(path, {
           ids: pick.ids.slice(i, i + 1000),
         });
-        result = { changed: result.changed + r.changed, new_count: r.new_count };
+        result = {
+          changed: result.changed + r.changed,
+          new_count: r.new_count,
+          skipped: (result.skipped ?? 0) + (r.skipped ?? 0),
+        };
       }
       return result;
     },
