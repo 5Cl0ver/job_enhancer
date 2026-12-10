@@ -11,6 +11,7 @@
  */
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { ApiError, api } from "@/lib/api";
@@ -40,6 +41,8 @@ export interface InboxResult {
   undo?: () => void;
   /** Done only once Undo has gone (or the page closes). */
   commit?: () => void;
+  /** The POST that does `commit`, sent as a keepalive if the tab closes first. */
+  exitPath?: string;
 }
 
 const BTN = "h-11 md:h-10";
@@ -144,12 +147,17 @@ export function InboxRow({
     onResult({
       id: ev.id,
       text: "Set aside. No job moved",
+      exitPath: `/v1/email/events/${ev.id}/dismiss`,
       // Straight to the server: by then this row (and its hooks) is gone.
       commit: () =>
         void api
           .post(`/v1/email/events/${ev.id}/dismiss`, {})
-          .catch(() => undefined)
-          .finally(() => qc.invalidateQueries({ queryKey: ["email-events"] })),
+          .catch(() => toast.error("Couldn't set it aside. Try again."))
+          .finally(() => {
+            // As useReviewEvent does, so the Inbox badge follows.
+            for (const key of ["email-events", "email-new", "email-unseen", "job-emails"])
+              qc.invalidateQueries({ queryKey: [key] });
+          }),
     });
   };
   const linkTo = (savedJobId: string) =>

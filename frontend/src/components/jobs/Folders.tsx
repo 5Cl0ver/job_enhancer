@@ -173,11 +173,18 @@ export function InlineFolderName({
     finished.current = true;
     onDone();
   };
+  /** Enter: save, or stay open saying why it can't. */
   const save = () => {
-    if (finished.current) return;
-    if (name.trim() === folder.name || problem) return finish();
-    finished.current = true;
-    rename.mutate({ id: folder.id, name: name.trim() }, { onSettled: onDone });
+    if (finished.current || rename.isPending) return;
+    if (name.trim() === folder.name) return finish();
+    if (problem) return;
+    rename.mutate({ id: folder.id, name: name.trim() }, { onSuccess: finish });
+  };
+  /** Leaving the box: save a good new name; anything else puts it back. */
+  const leave = () => {
+    if (finished.current || rename.isPending || rename.isError) return;
+    if (problem || name.trim() === folder.name) return finish();
+    save();
   };
   return (
     <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", className)}>
@@ -186,7 +193,10 @@ export function InlineFolderName({
         value={name}
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
-        onChange={(e) => setName(e.target.value)}
+        onChange={(e) => {
+          setName(e.target.value);
+          rename.reset();
+        }}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => {
           e.stopPropagation();
@@ -198,12 +208,15 @@ export function InlineFolderName({
             finish();
           }
         }}
-        onBlur={save}
-        disabled={rename.isPending}
+        onBlur={leave}
+        readOnly={rename.isPending}
         className="h-11 md:h-8"
       />
-      {name.trim() && problem && name.trim() !== folder.name && (
-        <span className="text-xs text-problem">{problem}</span>
+      {problem && name.trim() !== folder.name && <span className="text-xs text-problem">{problem}</span>}
+      {rename.isError && (
+        <span role="alert" className="text-xs text-problem">
+          {errorText(rename.error, "Couldn't rename it")}
+        </span>
       )}
     </span>
   );

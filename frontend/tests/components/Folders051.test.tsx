@@ -10,13 +10,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 const post = vi.fn();
+const patch = vi.fn();
 const success = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   api: {
     get: (...a: unknown[]) => get(...a),
     post: (...a: unknown[]) => post(...a),
-    patch: vi.fn(),
+    patch: (...a: unknown[]) => patch(...a),
     put: vi.fn(),
     delete: vi.fn(),
   },
@@ -34,6 +35,7 @@ import MyJobsPage from "@/routes/MyJobsPage";
 import { PhoneJobList } from "@/components/jobs/PhoneJobList";
 import { SavedJobsBody } from "@/components/jobs/SavedJobsBody";
 import { CollectionSidebar } from "@/components/jobs/CollectionSidebar";
+import FoldersPage from "@/routes/FoldersPage";
 import { foldersForPicker } from "@/components/jobs/Folders";
 import type { SavedJob } from "@/types/api";
 
@@ -91,6 +93,7 @@ beforeEach(() => {
   phone = false;
   get.mockReset();
   post.mockReset();
+  patch.mockReset();
   success.mockReset();
   localStorage.clear();
   get.mockImplementation((path: string) => {
@@ -206,5 +209,27 @@ describe("each folder's ⋯ menu", () => {
     const trigger = await screen.findByRole("button", { name: "Remote West options" });
     expect(trigger.className).not.toMatch(/invisible|opacity-0/);
     expect(trigger.parentElement!.className).not.toMatch(/invisible|group-hover/);
+  });
+});
+
+describe("rename in place", () => {
+  it("stays open with the reason when the name can't be used or saving fails", async () => {
+    patch.mockRejectedValue(new Error("Server said no"));
+    const user = userEvent.setup();
+    wrap(<FoldersPage />, "/jobs/folders");
+    await user.click(await screen.findByRole("button", { name: "Remote West options" }));
+    await user.click(await screen.findByRole("menuitem", { name: "Rename" }));
+    const box = await screen.findByLabelText("New name for Remote West");
+    await user.clear(box);
+    await user.type(box, "dream jobs{Enter}");
+    expect(screen.getByLabelText("New name for Remote West")).toBeInTheDocument();
+    expect(screen.getByText("You have a folder with that name.")).toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+
+    await user.clear(box);
+    await user.type(box, "Night shift{Enter}");
+    await waitFor(() => expect(patch).toHaveBeenCalledWith("/v1/collections/c2", { name: "Night shift" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Couldn't rename it|Server said no/);
+    expect(screen.getByLabelText("New name for Remote West")).toBeInTheDocument();
   });
 });

@@ -10,6 +10,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const get = vi.fn();
 const post = vi.fn();
+const sendOnExit = vi.fn();
+const toastError = vi.fn();
 
 vi.mock("@/lib/api", () => ({
   api: {
@@ -20,8 +22,13 @@ vi.mock("@/lib/api", () => ({
   },
   ApiError: class ApiError extends Error {},
   getAccessToken: vi.fn().mockResolvedValue("token"),
+  sendOnExit: (...args: unknown[]) => sendOnExit(...args),
   API_BASE: "http://localhost:8000",
 }));
+vi.mock("sonner", async (orig) => {
+  const real = await orig<typeof import("sonner")>();
+  return { ...real, toast: Object.assign(real.toast, { error: (...a: unknown[]) => toastError(...a) }) };
+});
 
 import EmailUpdatesPage from "@/routes/EmailUpdatesPage";
 import type { DetectedEvent } from "@/hooks/useEmailAccount";
@@ -109,6 +116,8 @@ beforeEach(() => {
   vi.setSystemTime(NOW);
   get.mockReset();
   post.mockReset();
+  sendOnExit.mockReset();
+  toastError.mockReset();
 });
 afterEach(() => vi.useRealTimers());
 
@@ -188,6 +197,31 @@ describe("Inbox (051 US2)", () => {
     await user.click(within(row).getByRole("button", { name: "Not this job" }));
     unmount();
     await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {}));
+  });
+
+  it("a tab closed inside the Undo time still sets it aside (keepalive), once", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderInbox([WAITING]);
+    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
+    await user.click(within(row).getByRole("button", { name: "Not this job" }));
+    await screen.findByRole("list", { name: "Just done" });
+    await waitFor(() => {
+      window.dispatchEvent(new Event("pagehide"));
+      expect(sendOnExit).toHaveBeenCalledWith("/v1/email/events/w1/dismiss", "POST", "token");
+    });
+    unmount();
+    expect(sendOnExit).toHaveBeenCalledTimes(1);
+    expect(post).not.toHaveBeenCalledWith("/v1/email/events/w1/dismiss", {});
+  });
+
+  it("says so when setting it aside fails", async () => {
+    const user = userEvent.setup();
+    const { unmount } = renderInbox([WAITING]);
+    post.mockRejectedValue(new Error("down"));
+    const row = await screen.findByRole("listitem", { name: "Northwind Labs, Frontend Developer" });
+    await user.click(within(row).getByRole("button", { name: "Not this job" }));
+    unmount();
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't set it aside. Try again."));
   });
 
   it("answers a question with its likely job", async () => {

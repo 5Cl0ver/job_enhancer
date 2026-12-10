@@ -42,6 +42,7 @@ import {
 import { ErrorState } from "@/components/common/ErrorState";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { getAccessToken, sendOnExit } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 /** How long a result line (with Undo) stands in for the row. */
@@ -235,25 +236,43 @@ function InboxNow({
 }
 
 /** Result lines with Undo, each for RESULT_MS. A waiting action happens when
- * its line goes, or when the page closes; Undo means it never happens. */
+ * its line goes, or when the page closes; Undo means it never happens. A tab
+ * closed (or put away on a phone) inside the Undo time still sends it, as a
+ * keepalive request (as useUndoRemove does). */
+interface Pending {
+  commit: () => void;
+  exitPath?: string;
+  token: string | null;
+}
+
 function useResults() {
   const [results, setResults] = useState<InboxResult[]>([]);
   const timers = useRef(new Map<string, number>());
-  const pending = useRef(new Map<string, () => void>());
+  const pending = useRef(new Map<string, Pending>());
 
   const finish = useCallback((id: string, run: boolean) => {
     const t = timers.current.get(id);
     if (t) window.clearTimeout(t);
     timers.current.delete(id);
-    const commit = pending.current.get(id);
+    const p = pending.current.get(id);
     pending.current.delete(id);
-    if (run) commit?.();
+    if (run) p?.commit();
     setResults((rs) => rs.filter((r) => r.id !== id));
   }, []);
 
   const add = useCallback(
     (r: InboxResult) => {
-      if (r.commit) pending.current.set(r.id, r.commit);
+      if (r.commit) {
+        const p: Pending = { commit: r.commit, exitPath: r.exitPath, token: null };
+        pending.current.set(r.id, p);
+        // Read now: a closing tab has no time to wait for it.
+        void Promise.resolve()
+          .then(() => getAccessToken())
+          .then((t) => {
+            p.token = t;
+          })
+          .catch(() => {});
+      }
       setResults((rs) => [...rs.filter((x) => x.id !== r.id), r]);
       const old = timers.current.get(r.id);
       if (old) window.clearTimeout(old);
@@ -273,13 +292,34 @@ function useResults() {
     [finish],
   );
 
-  // Leaving the page doesn't lose a waiting "Not this job".
   useEffect(() => {
     const t = timers.current;
     const p = pending.current;
+    // The tab is going away: send what's waiting now, once.
+    const onExit = () => {
+      const gone = [...p.keys()];
+      for (const id of gone) {
+        const w = p.get(id)!;
+        p.delete(id);
+        window.clearTimeout(t.get(id));
+        t.delete(id);
+        if (w.exitPath) sendOnExit(w.exitPath, "POST", w.token);
+        else w.commit();
+      }
+      if (gone.length) setResults((rs) => rs.filter((r) => !gone.includes(r.id)));
+    };
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") onExit();
+    };
+    window.addEventListener("pagehide", onExit);
+    document.addEventListener("visibilitychange", onHidden);
     return () => {
+      window.removeEventListener("pagehide", onExit);
+      document.removeEventListener("visibilitychange", onHidden);
+      // Leaving the page (not the tab) doesn't lose a waiting "Not this job".
       for (const id of t.keys()) window.clearTimeout(t.get(id));
-      for (const commit of p.values()) commit();
+      for (const w of p.values()) w.commit();
+      p.clear();
     };
   }, []);
 
