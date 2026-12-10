@@ -144,26 +144,35 @@ function MoveRow({ event, first }: { event: DetectedEvent; first: boolean }) {
       on ? [...ids.filter((i) => i !== event.id), event.id] : ids.filter((i) => i !== event.id),
     );
   // Not right (the app misread it, or it isn't this job): nothing moves. The
-  // toast decides: when it closes without Undo the email is set aside, so a
-  // paused toast (hovered, or the tab hidden) never sends it early.
+  // toast decides: when it closes without Undo the email is sent, so a
+  // paused toast (hovered, or the tab hidden) never sends it early. One the
+  // app (or you) put on this job goes back to be placed again, as "Not this
+  // job" does in Inbox; anything else is set aside.
+  const placed = event.match_evidence === "likely_job" || event.match_evidence === "user_link";
   const notRight = () => {
     aside(true);
     let done = false;
+    const refresh = () =>
+      Promise.all(
+        [["email-events"], ["email-new"], ["email-unseen"], ["job-emails"], NEEDS_YOU_KEY, ["notify-today"]].map(
+          (key) => qc.invalidateQueries({ queryKey: key }),
+        ),
+      );
     const send = () => {
       if (done) return;
       done = true;
       void api
-        .post(`/v1/email/events/${event.id}/dismiss`, {})
+        .post(`/v1/email/events/${event.id}/${placed ? "unlink" : "dismiss"}`, {})
+        // Once the lists know, it's no longer "being set aside": the count
+        // of what's left must not take it off twice.
+        .then(() => refresh().finally(() => aside(false)))
         .catch(() => {
           aside(false);
-          toast.error("Couldn't set it aside. Try again.");
-        })
-        .finally(() => {
-          for (const key of [["email-events"], ["email-new"], ["email-unseen"], ["job-emails"], NEEDS_YOU_KEY, ["notify-today"]])
-            qc.invalidateQueries({ queryKey: key });
+          void refresh();
+          toast.error(placed ? "Couldn't send it back. Try again." : "Couldn't set it aside. Try again.");
         });
     };
-    toast.success("Set aside. No job moved", {
+    toast.success(placed ? "Sent back. Pick the right job in Inbox" : "Set aside. No job moved", {
       duration: UNDO_MS,
       onAutoClose: send,
       onDismiss: send,

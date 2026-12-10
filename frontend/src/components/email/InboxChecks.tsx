@@ -30,7 +30,7 @@ import {
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
 import { useMoveJobStage, usePipelineStages } from "@/hooks/useTracker";
-import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
 import {
   buildChecks,
   checkKind,
@@ -233,17 +233,21 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
   // The app (or you) picked the job by its company: it can be the wrong one.
   const placed = ev.match_evidence === "likely_job" || ev.match_evidence === "user_link";
   const unlink = useUnlinkEvent();
-  const link = useLinkEvent();
+  const undoUnlink = useUndoUnlink();
   const wrongJob = () => {
-    const savedJobId = ev.saved_job_id;
     unlink.mutate(
       { lead: ev.id, repeats: [] },
       {
-        onSuccess: () =>
+        onSuccess: (r) =>
           toast.success("Sent back. Pick the right job under Needs you", {
-            action: savedJobId
-              ? { label: "Undo", onClick: () => link.mutate({ lead: ev, repeats: [], savedJobId }) }
-              : undefined,
+            action: {
+              label: "Undo",
+              // Exactly as it was (its job, stage and times), not a new link.
+              onClick: () =>
+                undoUnlink.mutate(r.steps, {
+                  onError: () => toast.error("Couldn't undo that. Try again."),
+                }),
+            },
           }),
         onError: () => toast.error("Couldn't send it back. Try again."),
       },

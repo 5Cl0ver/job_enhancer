@@ -24,7 +24,7 @@ import {
   useUnkeep,
   type DetectedEvent,
 } from "@/hooks/useEmailAccount";
-import { useLinkEvent, useUnlinkEvent } from "@/hooks/useJobLinks";
+import { useLinkEvent, useUndoUnlink, useUnlinkEvent } from "@/hooks/useJobLinks";
 import { reason, rowState } from "@/lib/emailUpdates";
 import { askOf, jobName, mainLabel, saidOf, whoOf } from "@/lib/inboxSections";
 import { dateTimeText } from "@/lib/inboxChecks";
@@ -93,6 +93,7 @@ export function InboxRow({
   const track = useTrackEvent();
   const link = useLinkEvent();
   const unlink = useUnlinkEvent();
+  const undoUnlink = useUndoUnlink();
   const keep = useKeepOnJob();
   const unkeep = useUnkeep();
   const all = [clear, review, answer, track, link, unlink, keep];
@@ -109,13 +110,21 @@ export function InboxRow({
     clear.mutate(
       { pick: { ids: [ev.id] } },
       {
-        onSuccess: () =>
-          onResult({
-            id: ev.id,
-            text: "Cleared from your Inbox",
-            undo: () => clear.mutate({ pick: { ids: [ev.id] }, back: true }),
-          }),
+        onSuccess: (r) =>
+          r.changed === 0 && r.skipped
+            ? toast("This still needs you, so it stays here.")
+            : onResult({
+                id: ev.id,
+                text: "Cleared from your Inbox",
+                undo: () => clear.mutate({ pick: { ids: [ev.id] }, back: true }),
+              }),
       },
+    );
+  // A stage that's gone: nothing can move, so "Got it" sets it aside.
+  const gotItGone = () =>
+    review.mutate(
+      { id: ev.id, action: "dismiss" },
+      { onSuccess: () => onResult({ id: ev.id, text: "Set aside. No job moved" }) },
     );
   const apply = () =>
     review.mutate(
@@ -136,15 +145,18 @@ export function InboxRow({
    * anything else is set aside once Undo has gone. */
   const notThisJob = () => {
     if (placed && ev.saved_job_id) {
-      const savedJobId = ev.saved_job_id;
       unlink.mutate(
         { lead: ev.id, repeats: [] },
         {
-          onSuccess: () =>
+          onSuccess: (r) =>
             onResult({
               id: ev.id,
               text: "Sent back. Pick the right job above",
-              undo: () => link.mutate({ lead: ev, repeats: [], savedJobId }),
+              // Exactly as it was (its job, stage and times), not a new link.
+              undo: () =>
+                undoUnlink.mutate(r.steps, {
+                  onError: () => toast.error("Couldn't undo that. Try again."),
+                }),
             }),
         },
       );
@@ -194,6 +206,21 @@ export function InboxRow({
         },
       },
     );
+  /** "Another job…" on a question: any saved job, like the candidates. */
+  const answerWith = (o: { saved_job_id: string; title: string }) =>
+    answer.mutate(
+      { id: ev.id, savedJobId: o.saved_job_id },
+      {
+        onSuccess: (d) => {
+          setPicking(false);
+          onResult({
+            id: ev.id,
+            text: `Moved ${o.title} to ${d.target_stage ?? "its stage"}`,
+            undo: undoMove,
+          });
+        },
+      },
+    );
   const addNew = () => {
     if (!company.trim() || !title.trim()) {
       setAdding(true);
@@ -225,7 +252,7 @@ export function InboxRow({
   const spin = busy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />;
   if (state === "waiting") {
     main = ev.stage_missing ? (
-      <Button className={BTN} disabled={busy} onClick={doClear}>
+      <Button className={BTN} disabled={busy} onClick={gotItGone}>
         Got it
       </Button>
     ) : (
@@ -265,9 +292,22 @@ export function InboxRow({
       </Button>
     ));
     second = (
-      <Button variant="ghost" className={BTN} disabled={busy} onClick={notThisJob}>
-        None of these
-      </Button>
+      <>
+        <Button
+          variant="secondary"
+          className={BTN}
+          disabled={busy}
+          onClick={() => {
+            answer.reset();
+            setPicking(true);
+          }}
+        >
+          Another job…
+        </Button>
+        <Button variant="ghost" className={BTN} disabled={busy} onClick={notThisJob}>
+          None of these
+        </Button>
+      </>
     );
   } else if (state === "unsure") {
     main = (
@@ -339,7 +379,9 @@ export function InboxRow({
   // On the wrong job: put it on the right one, or none (064).
   if (state === "noted") menu.push({ label: "Wrong job? Change", onSelect: () => setChanging(true) });
   if (jobLink && state !== "noted") menu.push({ label: "Open job", onSelect: () => navigate(jobLink) });
-  if (state !== "noted" && !(state === "other" && ev.status !== "skipped"))
+  // What still waits for your answer can't be cleared: answer it, or set it aside.
+  const waits = state === "waiting" || state === "question" || state === "unsure";
+  if (state !== "noted" && !waits && !(state === "other" && ev.status !== "skipped"))
     menu.push({ label: "Clear from Inbox", onSelect: doClear, disabled: busy });
 
   const question = state === "question" || state === "unsure";
@@ -445,24 +487,28 @@ export function InboxRow({
 
       <JobPicker
         source={{ event: ev.id }}
-        open={picking && state === "unsure"}
+        open={picking && (state === "unsure" || state === "question")}
         onOpenChange={setPicking}
         title="Which job is this about?"
         description="Pick the job this email is about. The job moves forward to match the email, and later emails from this sender go there by themselves."
-        onPick={(o) => linkTo(o.saved_job_id)}
+        onPick={(o) => (state === "question" ? answerWith(o) : linkTo(o.saved_job_id))}
         busy={busy}
-        error={link.isError ? errorText(link.error) : null}
+        error={
+          link.isError ? errorText(link.error) : answer.isError ? errorText(answer.error) : null
+        }
         footer={
-          <Button
-            variant="ghost"
-            disabled={busy}
-            onClick={() => {
-              setPicking(false);
-              addNew();
-            }}
-          >
-            It&apos;s not saved: add it as a new job
-          </Button>
+          state === "unsure" && (
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => {
+                setPicking(false);
+                addNew();
+              }}
+            >
+              It&apos;s not saved: add it as a new job
+            </Button>
+          )
         }
       />
       <EmailViewer

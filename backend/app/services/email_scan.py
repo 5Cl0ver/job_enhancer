@@ -160,6 +160,11 @@ class DetectResult:
 # Only the informational near-misses are capped; items needing the user's
 # choice are stored rows (``DetectResult.review``) and never dropped.
 _MAX_CONSIDERED = 40
+# A looked-at email read again keeps what the user (or time) gave it: the
+# jobs it's "not", when it was cleared and when it was seen.
+_KEPT_ON_REREAD = ("id", "created_at", "not_jobs", "cleared_at", "seen_at")
+# ...except an update that now waits on the user is back under Needs you.
+_WAITS_ON_USER = (STATUS_PENDING, STATUS_REVIEW, STATUS_UNSAVED)
 
 
 # Yahoo and AOL run the same web mail. Its address for one message is the
@@ -767,15 +772,23 @@ async def detect_events(
         result.contacts,
         result.noted,
     ):
-        for i, row in enumerate(kept):
+        out = []
+        for row in kept:
             old = seen.looked_at_before(row)
-            if old is not None:
-                for col in DetectedEvent.__table__.columns:
-                    if col.key not in ("id", "created_at"):
-                        setattr(old, col.key, getattr(row, col.key))
-                # Placed now: new from now (the "New" lists count 14 days).
-                old.created_at = datetime.now(tz=UTC)
-                kept[i] = old
+            if old is None:
+                out.append(row)
+                continue
+            if row.saved_job_id and str(row.saved_job_id) in (old.not_jobs or ()):
+                continue  # the user said it's not that job: left as it was
+            for col in DetectedEvent.__table__.columns:
+                if col.key not in _KEPT_ON_REREAD:
+                    setattr(old, col.key, getattr(row, col.key))
+            if row.status in _WAITS_ON_USER:
+                old.cleared_at = None  # a question again: under Needs you
+            # Placed now: new from now (the "New" lists count 14 days).
+            old.created_at = datetime.now(tz=UTC)
+            out.append(old)
+        kept[:] = out
     db.add_all(
         [
             r

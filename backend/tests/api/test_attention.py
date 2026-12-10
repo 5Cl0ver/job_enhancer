@@ -101,9 +101,9 @@ class TestAttention:
     async def test_counts_what_is_new_on_the_email_page(
         self, client: AsyncClient, db_session, test_user
     ):
-        """Spec 058 E2: the badge is the New tab's count — every update not
-        cleared yet, the app's own moves included, but not the low-value
-        emails folded under "Other emails"."""
+        """Spec 058 E2 / 066: the badge is the Inbox's "Needs you" — every
+        update not cleared yet that waits on the user. Not the app's own
+        moves, nor the low-value emails folded under "Other emails"."""
         acct = await _account(db_session, test_user)
         await _event(db_session, test_user, acct, "interview", STATUS_PENDING)
         await _event(db_session, test_user, acct, "rejected", STATUS_REVIEW)
@@ -116,9 +116,9 @@ class TestAttention:
         )
         await _event(db_session, test_user, acct, "interview", STATUS_HIDDEN)
 
-        assert (await client.get("/v1/attention")).json()["email_review"] == 4
+        assert (await client.get("/v1/attention")).json()["email_review"] == 3
         page = (await client.get("/v1/email/updates")).json()
-        assert page["new_count"] == 4 == sum(g["count"] for g in page["groups"])
+        assert page["new_count"] == 3 == sum(g["count"] for g in page["groups"])
 
     async def test_every_email_is_one_row_like_the_page(
         self, client: AsyncClient, db_session, test_user

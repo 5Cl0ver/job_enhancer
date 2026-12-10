@@ -6,8 +6,11 @@ handles it (applying, linking, dismissing… clear it too). Done keeps the last
 
 Grouping and ordering are pure functions (:func:`group_by_scan`,
 :func:`group_by_job`), so the page's layout is tested without a database.
-The one New count (:func:`count_new`) drives the badges and the New tab: it
-leaves out the low-value emails the page folds under "Other emails".
+The one New count (:func:`count_new`) drives the badges, the Inbox's
+"Needs you" and Today: only what waits on the user (:data:`NEEDS_STATUSES`).
+What the app did by itself and the low-value emails folded under "Other
+emails" are on the page but not counted. "Clear" never parks an update still
+waiting for an answer (:data:`WAITING_STATUSES`).
 """
 
 import uuid
@@ -23,6 +26,7 @@ from app.models.detected_event import (
     STATUS_AUTO_APPLIED,
     STATUS_CONTACT,
     STATUS_HIDDEN,
+    STATUS_NOTED,
     STATUS_PENDING,
     STATUS_REVIEW,
     STATUS_SKIPPED,
@@ -34,6 +38,11 @@ from app.models.email_scan_run import EmailScanRun
 # Recruiter messages, unclear emails and job-looking ones not put on a job:
 # kept, but folded into one "Other emails (n)" line per group, and not counted.
 OTHER_STATUSES = (STATUS_CONTACT, STATUS_HIDDEN, STATUS_SKIPPED)
+# Waiting for the user's answer: "Clear" leaves these under Needs you.
+WAITING_STATUSES = (STATUS_PENDING, STATUS_REVIEW, STATUS_UNSAVED)
+# The Inbox's "Needs you" (and the one count): what waits on an answer, plus
+# new emails kept on a job ("Got it"). The frontend's inboxSection agrees.
+NEEDS_STATUSES = (*WAITING_STATUSES, STATUS_NOTED)
 # How long Done keeps an update on the page.
 DONE_DAYS = 30
 # "Other emails" clear themselves after this long, so New can't grow forever.
@@ -79,7 +88,8 @@ class Group:
 
     @property
     def count(self) -> int:
-        return sum(not is_other(e.status) for e in self.events)
+        """What in this group needs the user (adds up to :func:`count_new`)."""
+        return sum(e.status in NEEDS_STATUSES for e in self.events)
 
 
 def _aware(dt: datetime) -> datetime:
@@ -141,14 +151,15 @@ def _state_where(user_id: uuid.UUID, state: str, now: datetime) -> tuple:
 
 
 async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
-    """The one New count: what the New tab and the badges show."""
+    """The one count: the badges, the Inbox's "Needs you" and Today. A move
+    the app made by itself is on the page, but doesn't need the user."""
     return (
         await db.scalar(
             select(func.count())
             .select_from(DetectedEvent)
             .where(
                 *_state_where(user_id, STATE_NEW, datetime.now(tz=UTC)),
-                DetectedEvent.status.not_in(OTHER_STATUSES),
+                DetectedEvent.status.in_(NEEDS_STATUSES),
             )
         )
         or 0
@@ -262,19 +273,35 @@ async def clear(
     scan_run_id: uuid.UUID | None = None,
     earlier: bool = False,
     saved_job_id: uuid.UUID | None = None,
-) -> int:
+) -> tuple[int, int]:
     """Move the chosen New updates to Done. Their status (and any card) is
-    left as it is; only what's still New changes."""
+    left as it is; only what's still New changes. An update still waiting
+    for the user's answer stays under Needs you. Returns (cleared, skipped):
+    how many moved to Done, and how many still need the user."""
+    picked = _picked(user_id, ids, scan_run_id, earlier, saved_job_id)
+    skipped = (
+        await db.scalar(
+            select(func.count())
+            .select_from(DetectedEvent)
+            .where(
+                *picked,
+                DetectedEvent.cleared_at.is_(None),
+                DetectedEvent.status.in_(WAITING_STATUSES),
+            )
+        )
+        or 0
+    )
     res = await db.execute(
         update(DetectedEvent)
         .where(
-            *_picked(user_id, ids, scan_run_id, earlier, saved_job_id),
+            *picked,
             DetectedEvent.cleared_at.is_(None),
+            DetectedEvent.status.not_in(WAITING_STATUSES),
         )
         .values(cleared_at=datetime.now(tz=UTC))
         .execution_options(synchronize_session=False)
     )
-    return res.rowcount or 0
+    return res.rowcount or 0, skipped
 
 
 async def move_back(

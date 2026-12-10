@@ -642,7 +642,8 @@ class TestPlacedAutomatically:
         await _scan(client, monkeypatch)
         await db_session.refresh(ev)
         await db_session.refresh(sj)
-        assert ev.status == "hidden" and ev.saved_job_id == sj.id
+        # Shown on the job like one the scan matched (066), never hidden.
+        assert ev.status == "noted" and ev.saved_job_id == sj.id
         assert sj.pipeline_stage_id == (await _stage(db_session, test_user, "Offer")).id
 
     async def test_two_jobs_there_or_no_company_stay_for_the_user(
