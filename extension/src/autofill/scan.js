@@ -1006,8 +1006,9 @@ function comboQuestion(el) {
   // A label right beside the list, in the wrapper that holds only it: nearer
   // than the legend of the group around it ("Work authorization" names a
   // section, never "Will you require visa sponsorship?", 072 D2c review).
+  // (A date part's own "Month" / "Year" / "Day" is no question: the legend is.)
   const near = nearLabel(el);
-  if (near) return near;
+  if (near && !(DATE_PART.test(near) && el.closest?.("fieldset")?.querySelector?.("legend"))) return near;
   const legend = el.closest?.("fieldset")?.querySelector?.("legend, label");
   return (legend && textOf(legend)) || questionFor(el);
 }
@@ -1031,6 +1032,8 @@ function boxLabel(el, root) {
   }
   return "";
 }
+
+const DATE_PART = /^\W*(month|year|day|mm|dd|yy|yyyy)\W*$/i;
 
 /** A label (with no `for`, or for this box) in a wrapper around a list that holds only that list, at most 3 levels up. */
 function nearLabel(el) {

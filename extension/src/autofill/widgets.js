@@ -1687,7 +1687,10 @@ async function writeSelect2Now(field, candidates, { io = SCRIPT_IO } = {}) {
   if (current && (field.pick ? field.pick([{ label: current }]) === 0 : candidates.some((c) => matchOption(String(c), [{ label: current }], { strict: true }) === 0))) {
     return { ok: true, actual: current, already: true };
   }
-  const i = field.pick ? field.pick(all) : firstMatch(candidates, all);
+  // Only the school that IS the answer ("&" and "and" the same): never one
+  // that shares words with it ("Clark College" is never "Lewis & Clark
+  // College", 072 D2c review), as in any list you search.
+  const i = field.pick ? field.pick(all) : firstMatch(andForms(candidates), all, { strictOnly: true });
   if (i < 0) return { ok: false, reason: "no_option" };
   const { label, value } = all[i];
   if (!field.sensitiveOk && untouchableChoice(label, field.kind, field.question)) return { ok: false, reason: "consent" };
@@ -1719,6 +1722,16 @@ async function writeSelect2Now(field, candidates, { io = SCRIPT_IO } = {}) {
   const actual = readField(field);
   field.options = all.slice(0, 60).map((o) => ({ el: src, label: o.label }));
   return { ok: sameChoice(actual, label), actual };
+}
+
+/** Each answer as written, and with "&" and "and" swapped ("Lewis and Clark College" ↔ "Lewis & Clark College"). */
+function andForms(candidates) {
+  const out = [];
+  for (const c of candidates) {
+    const s = String(c);
+    for (const v of [s, s.replace(/\s+and\s+/gi, " & "), s.replace(/\s*&\s*/g, " and ")]) if (!out.includes(v)) out.push(v);
+  }
+  return out;
 }
 
 /** A select2 box put back to no choice: its hidden <select> emptied and told. */

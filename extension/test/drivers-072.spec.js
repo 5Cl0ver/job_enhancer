@@ -243,3 +243,47 @@ describe("a list's own label wins over the legend of the group around it (review
     expect(profileKeyFor(f)).toBe("requires_sponsorship");
   });
 });
+
+// 072 D2c review: only the very school, never one sharing words with it.
+describe("a select2 school is the school itself, never a look-alike (review repro)", () => {
+  const school = () => lists("real/lever-072-1.html").find((f) => f.el.matches(".select2-selection"));
+  const drawn = (f) => {
+    const src = f.el.closest(".select2-container").previousElementSibling;
+    src.addEventListener("change", () => {
+      const r = f.el.querySelector(".select2-selection__rendered");
+      const label = src.options[src.selectedIndex]?.textContent || "";
+      r.textContent = label;
+      r.setAttribute("title", label);
+    });
+    return src;
+  };
+
+  it("'Clark College' (not in the list) is never 'Lewis & Clark College': no choice, the box left alone", async () => {
+    const f = school();
+    const src = drawn(f);
+    expect(await writeField(f, ["Clark College"])).toMatchObject({ ok: false, reason: "no_option" });
+    expect(src.value).toBe("");
+    expect(readField(f)).toBe("");
+  });
+
+  it("'Community College' is never 'Lethbridge Community College'", async () => {
+    expect(await writeField(school(), ["Community College"])).toMatchObject({ ok: false, reason: "no_option" });
+  });
+
+  it("'Lewis and Clark College' is 'Lewis & Clark College'", async () => {
+    const f = school();
+    drawn(f);
+    expect(await writeField(f, ["Lewis and Clark College"])).toMatchObject({ ok: true, actual: "Lewis & Clark College" });
+  });
+});
+
+describe("a date's Month / Year lists keep the fieldset's question (review)", () => {
+  it("'When did you graduate?', never 'Month' or 'Year'", () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><fieldset><legend>When did you graduate?</legend><div><label>Month</label><div><div role="combobox">Select...</div></div></div><div><label>Year</label><div><div role="combobox">Select...</div></div></div></fieldset></body></html>',
+      "text/html",
+    );
+    const found = collectFields(doc, { visible: () => true }).filter((x) => x.kind === "combobox");
+    expect(found.map((f) => f.question)).toEqual(["When did you graduate?", "When did you graduate?"]);
+  });
+});
