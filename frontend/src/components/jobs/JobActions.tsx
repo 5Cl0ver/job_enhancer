@@ -19,6 +19,7 @@ import {
 import { format } from "date-fns";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { webUrl } from "@/components/jobs/ApplyButton";
+import { PostingCheckLine } from "@/components/jobs/PostingCheck";
 import { AddPostingLink } from "@/components/jobs/RenameJob";
 import { Button } from "@/components/ui/button";
 import { errorText } from "@/components/scout/errorText";
@@ -110,6 +111,14 @@ export function JobActions({
               >
                 Open job posting <ExternalLink className="h-3.5 w-3.5" aria-hidden />
               </a>
+            )}
+            {!fromEmail && webUrl(listing.apply_url) && (
+              <PostingCheckLine
+                savedJob={savedJob}
+                href={webUrl(listing.apply_url)!}
+                applied={!!savedJob.applied_at}
+                className="basis-full"
+              />
             )}
           </div>
         )}

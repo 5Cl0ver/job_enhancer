@@ -13,6 +13,7 @@ from fastapi import (
     Response,
     UploadFile,
 )
+from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
@@ -39,6 +40,7 @@ from app.schemas.saved_job import (
     MarkAppliedResult,
     MoveJobsIn,
     MoveJobsOut,
+    PostingCheckOut,
     SavedJobCreate,
     SavedJobListItem,
     SavedJobSchema,
@@ -51,14 +53,17 @@ from app.services import (
     cover_letters,
     job_links,
     job_source,
+    posting_check,
     resume_history,
     resume_parser,
 )
 from app.services import saved_jobs as svc
 from app.services.posting_refs import posting_refs
 from app.utils import uploads
+from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
+_limiter = Limiter(key_func=rate_limit_key)
 
 
 @router.get("/", response_model=list[SavedJobListItem])
@@ -280,6 +285,27 @@ async def rename_listing(
     await db.commit()
     sj = await svc.get_saved_job(db, sj.id, user.id, with_description=False)
     return SavedJobListItem.model_validate(sj)
+
+
+@router.post("/{saved_job_id}/posting-check", response_model=PostingCheckOut)
+@_limiter.limit("6/minute;60/hour")
+async def check_posting(
+    request: Request,
+    saved_job_id: uuid.UUID,
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> PostingCheckOut:
+    """Is the posting still open? Checks the job's link now (spec 070 B):
+    a short fetch, its site's job API when it has one, and what it saw kept
+    on the job. Limited per user: each check reaches out to a job site."""
+    sj = await posting_check.check_saved_job(db, user.id, saved_job_id)
+    if sj is None:
+        raise HTTPException(status_code=404, detail="Saved job not found")
+    return PostingCheckOut(
+        posting_status=sj.posting_status or posting_check.UNKNOWN,
+        posting_checked_at=sj.posting_checked_at,
+        posting_closed_reason=sj.posting_closed_reason,
+    )
 
 
 @router.get("/{saved_job_id}/link-options", response_model=list[JobOption])
