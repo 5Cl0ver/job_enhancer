@@ -1003,11 +1003,19 @@ function comboQuestion(el) {
   return (legend && textOf(legend)) || questionFor(el);
 }
 
-/** The label naming a box at most 3 levels around a list's button (label[for] its id, or its aria-labelledby). */
+const ONE_CONTROL = 'input:not([type=hidden]), select, textarea, button, [role=combobox], [role=listbox], [role=radio], [role=checkbox], [contenteditable=""], [contenteditable=true]';
+
+/**
+ * The label naming a box at most 3 levels around a list's button (label[for]
+ * its id, or its aria-labelledby) — only a box that holds this one control
+ * and no question of its own: a section's heading names many questions,
+ * never this one (072 D2b review).
+ */
 function boxLabel(el, root) {
   let n = el.parentElement;
   for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
     if (n.matches?.("form, fieldset, body")) return "";
+    if (n.querySelectorAll(ONE_CONTROL).length > 1 || n.querySelector("label, legend")) return "";
     const label = n.id ? root.querySelector?.(`label[for="${esc(n.id)}"]`) : null;
     const t = (label && !label.contains(el) && textOf(label)) || byIds(root, n.getAttribute?.("aria-labelledby"), n);
     if (t) return t;

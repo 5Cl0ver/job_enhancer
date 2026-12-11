@@ -15,7 +15,7 @@ import { workdayPrompt } from "./workdayPrompt.js";
 
 export { icimsDrawn, standIn, inStandInList, DRAWN } from "./icimsDrawn.js";
 export { rcSelect } from "./rcSelect.js";
-export { reactDatepicker, pickerLabel, pickerText } from "./reactDatepicker.js";
+export { reactDatepicker, pickerFormat, pickerLabel, pickerText, swappable } from "./reactDatepicker.js";
 export { reactSelect } from "./reactSelect.js";
 export { shadowList, isListTrigger, listHosts, LIST_TRIGGER } from "./shadowList.js";
 export { workdayList } from "./workdayList.js";

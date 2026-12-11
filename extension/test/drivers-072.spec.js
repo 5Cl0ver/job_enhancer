@@ -91,11 +91,21 @@ describe("a react-datepicker box is a date, asked by its own label (real Ashby p
     expect(f.el.value).toBe("12/15/2026");
   });
 
-  it("a notice period becomes the date it ends", async () => {
+  it("a notice period becomes the date it ends, and says so", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date("2026-12-11T12:00:00"));
     const f = dateBox();
-    expect(await writeField(f, ["2 weeks"])).toMatchObject({ ok: true, actual: "12/25/2026" });
+    const res = await writeField(f, ["2 weeks"]);
+    expect(res).toMatchObject({ ok: true, actual: "12/25/2026" });
+    expect(res.note).toMatch(/from your notice period \(2 weeks\)/);
+  });
+
+  it("its box doesn't say its format ('Pick date...') and the date reads both ways: left for the user, nothing written", async () => {
+    const f = dateBox();
+    const res = await writeField(f, ["2026-03-04"]);
+    expect(res).toMatchObject({ ok: false, reason: "date_order" });
+    expect(res.note).toMatch(/March 4, 2026/);
+    expect(f.el.value).toBe("");
   });
 
   it("no date in the answer: nothing written", async () => {
@@ -124,5 +134,44 @@ describe("a list button shows 'Select...': its question is the label of the box 
     const f = box("real/greenhouse-a-2.html", "Will you now, or in the future, require sponsorship");
     expect(f.kind).toBe("combobox");
     expect(profileKeyFor(f)).toBe("requires_sponsorship");
+  });
+});
+
+// 072 D2b review: the reviewer's two repros, kept as they were sent.
+const parse = (html) => new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, "text/html");
+
+describe("a date picker writes the date in the order its box shows (review repro)", () => {
+  const picker = (placeholder) =>
+    collectFields(parse(`<label>Earliest start date</label><div class="react-datepicker-wrapper"><div class="react-datepicker__input-container"><input placeholder="${placeholder}"></div></div>`), { visible: () => true })[0];
+
+  it("DD/MM/YYYY gets 04/03/2026 for 4 March, never 03/04/2026", async () => {
+    const f = picker("DD/MM/YYYY");
+    expect(f.kind).toBe("date");
+    expect(await writeField(f, ["2026-03-04"])).toMatchObject({ ok: true, actual: "04/03/2026" });
+  });
+
+  it("MM/DD/YYYY and YYYY-MM-DD each get their own order", async () => {
+    expect(await writeField(picker("MM/DD/YYYY"), ["2026-03-04"])).toMatchObject({ ok: true, actual: "03/04/2026" });
+    expect(await writeField(picker("YYYY-MM-DD"), ["2026-03-04"])).toMatchObject({ ok: true, actual: "2026-03-04" });
+  });
+
+  it("a box that shows the day and month swapped is never 'filled'", async () => {
+    const f = picker("DD/MM/YYYY");
+    // The page turns what was typed round (as a site reading it the other way would show it).
+    f.el.addEventListener("blur", () => {
+      f.el.value = "03/04/2026";
+    });
+    expect(await writeField(f, ["2026-03-04"])).toMatchObject({ ok: false, reason: "rejected" });
+  });
+});
+
+describe("a section's heading never names the lists inside it (review repro)", () => {
+  it("each list keeps its own question", () => {
+    const doc = parse(
+      '<h3 id="h">Work authorization</h3><section aria-labelledby="h"><div><label>Will you require visa sponsorship?</label><div><div role="combobox">Select...</div></div></div><div><label>Are you willing to relocate?</label><div><div role="combobox">Select...</div></div></div></section>',
+    );
+    const found = collectFields(doc, { visible: () => true }).filter((f) => f.kind === "combobox");
+    expect(found.map((f) => f.question)).toEqual(["Will you require visa sponsorship?", "Are you willing to relocate?"]);
+    expect(found.map((f) => profileKeyFor(f))).toEqual(["requires_sponsorship", "willing_to_relocate"]);
   });
 });
