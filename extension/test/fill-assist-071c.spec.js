@@ -554,3 +554,40 @@ describe("071 C review: an AI answer typed later with Chrome's own keys stays ma
     }
   });
 });
+
+describe("071 C re-check: more shapes, and a Yes / No the AI can't prove", () => {
+  it.each([
+    ["Select one", ["she/they", "he/they"]],
+    ["Select one", ["xe/xem", "ze/zir", "Other"]],
+    ["Title", ["Mr", "Ms", "Mrs", "Mx"]],
+    ["Title", ["Miss", "Mr"]],
+    ["Choose one", ["Mrs", "Other"]],
+    ["Which do you prefer?", ["EUR 90.000 - 100.000", "EUR 100.000+"]],
+    ["Which do you prefer?", ["90.000", "100.000"]],
+    ["Which do you prefer?", ["USD 90 to 100", "USD 100+"]],
+    ["Choose one", ["Female", "Prefer to describe"]],
+  ])("never asks %s %j", (question, options) => {
+    expect(aiAskable(field(question, "radio", options))).toBe(false);
+  });
+
+  it.each(["What base are you after?", "Expected package", "Total comp target", "Your OTE?"])("never asks %s", (question) => {
+    expect(aiAskable(field(question, "text", []))).toBe(false);
+  });
+
+  it("plain choices still go", () => {
+    expect(aiAskable(field("Do you prefer this?", "radio", ["Yes", "No"]))).toBe(true);
+    expect(aiAskable(field("Which shift?", "radio", ["Dr", "Other"]))).toBe(true);
+  });
+
+  it.each(["EUR 90.000", "90.000", "GBP 50", "USD 85"])("drops a typed answer in a currency: %s", (text) => {
+    const { map } = buildPacket([{ ref: "A", question: "Anything else to add?", kind: "text", options: [], max_len: 40 }]);
+    expect(readReply({ answers: [{ id: "q1", text }] }, map).answers).toEqual({});
+  });
+
+  it("a No from the AI is never sure (a card, nothing filled)", () => {
+    const { map } = buildPacket([{ ref: "A", question: "Do you know Java?", kind: "choice", options: ["Yes", "No"] }]);
+    const out = readReply({ answers: [{ id: "q1", option_ids: ["o2"], sure: true, evidence: "5 years of Java experience" }] }, map);
+    expect(out.answers.A).toMatchObject({ labels: ["No"], sure: false });
+    expect(combine({ state: "none" }, out.answers.A)).toEqual({ action: "card", mark: ["No"] });
+  });
+});

@@ -1061,3 +1061,75 @@ def test_name_parts_that_are_words_stay_words():
     assert out.startswith("Will you grant access? May 2020: we will review.")
     assert "with [name] on it" in out
     assert "[name] led the team" in out
+
+
+# --------------------------------------------------------------------------- #
+# 071 C re-check: more shapes; a Yes / No is never proven by a quote alone
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "question,options",
+    [
+        ("Select one", ["she/they", "he/they"]),
+        ("Select one", ["xe/xem", "ze/zir", "Other"]),
+        ("Title", ["Mr", "Ms", "Mrs", "Mx"]),
+        ("Title", ["Miss", "Mr"]),
+        ("Which do you prefer?", ["EUR 90.000 - 100.000", "EUR 100.000+"]),
+        ("Which do you prefer?", ["90.000", "100.000"]),
+        ("Which do you prefer?", ["USD 90 to 100", "USD 100+"]),
+        ("What base are you after?", []),
+        ("Expected package", []),
+        ("Total comp target", []),
+        ("Your OTE?", []),
+        # One sensitive choice is enough (the backstop).
+        ("Choose one", ["Female", "Prefer to describe"]),
+        ("Choose one", ["I am a protected veteran", "Something else"]),
+        ("Choose one", ["Mrs", "Other"]),
+    ],
+)
+def test_more_shapes_are_never_sent(question, options):
+    assert never_sent(question, options)
+
+
+@pytest.mark.parametrize("options", [["Yes", "No"], ["Dr", "Other"], ["Day", "Night"]])
+def test_plain_choices_still_go(options):
+    assert not never_sent("Do you prefer this?", options)
+
+
+@pytest.mark.parametrize("text", ["EUR 90.000", "90.000", "GBP 50", "USD 85"])
+def test_euro_style_and_currency_answers_are_dropped(text):
+    asked = {"q1": fa.Question("q1", "Anything else?", "text", (), 40)}
+    reply = fa.FillReply.model_validate({"answers": [_a("q1", text=text)]})
+    assert fa.keep_answers(reply, asked, RESUME, POSTING) == []
+
+
+@pytest.mark.parametrize(
+    "question,pick,evidence,sure",
+    [
+        # A "No" is never proven by a quote: the reviewer's probe.
+        ("Do you know Java?", "o2", "5 years of experience in Java", False),
+        # A "Yes" needs a word of the QUESTION in the quote.
+        ("Do you know Java?", "o1", "5 years of experience in Java", True),
+        ("Do you know Kotlin?", "o1", "5 years of experience in Java", False),
+    ],
+)
+def test_yes_no_answers(question, pick, evidence, sure):
+    q = fa.Question("q1", question, "choice", (("o1", "Yes"), ("o2", "No")))
+    reply = fa.FillReply.model_validate(
+        {"answers": [_a("q1", [pick], sure=True, evidence=evidence)]}
+    )
+    [kept] = fa.keep_answers(reply, {"q1": q}, EV_RESUME, EV_POSTING)
+    assert kept.sure is sure
+
+
+def test_a_yes_no_shaped_pair_counts_too():
+    q = fa.Question(
+        "q1",
+        "Do you know Java?",
+        "choice",
+        (("o1", "Yes, I do"), ("o2", "No, I don't")),
+    )
+    reply = fa.FillReply.model_validate(
+        {"answers": [_a("q1", ["o2"], sure=True, evidence="experience in Java")]}
+    )
+    [kept] = fa.keep_answers(reply, {"q1": q}, EV_RESUME, EV_POSTING)
+    assert kept.sure is False

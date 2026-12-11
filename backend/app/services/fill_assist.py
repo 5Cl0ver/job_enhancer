@@ -405,6 +405,21 @@ def _says_value(evidence: str, value: str) -> bool:
     return v in q
 
 
+def _starts(label: str, word: str) -> bool:
+    return bool(re.match(rf"\W*{word}\b", label or "", re.I))
+
+
+def yes_no_shaped(q: Question) -> bool:
+    """A single choice between a Yes and a No ("Yes, I do" / "No, I don't")."""
+    labels = [label for _, label in q.options]
+    return (
+        q.kind == "choice"
+        and len(labels) == 2
+        and any(_starts(x, "yes") for x in labels)
+        and any(_starts(x, "no") for x in labels)
+    )
+
+
 def about_you(question: str) -> bool:
     return bool(_ABOUT_YOU.search(question or ""))
 
@@ -533,11 +548,15 @@ def keep_answers(
         evidence = clean(a.evidence, EVIDENCE_CHARS)
         quote = norm(evidence)
         labels = [dict(q.options)[i] for i in ids]
+        # A Yes / No can't be proven by a quote: a "No" is never sure, a
+        # "Yes" only with a word of the question itself in the quote.
+        yes_no = yes_no_shaped(q)
         sure = bool(
             a.sure
             and len(quote) >= 4
             and quote in sources[basis]
-            and relevant(evidence, q.text, labels)
+            and not (yes_no and not _starts(labels[0], "yes"))
+            and relevant(evidence, q.text, [] if yes_no else labels)
             # A typed answer: the quote holds the answer itself.
             and (text is None or _says_value(evidence, text))
             # The posting speaks of the job, never of the applicant.

@@ -164,6 +164,14 @@ export function buildPacket(rows, { ats = "other", resume_id = null, saved_job_i
   return { packet, map };
 }
 
+const startsWith = (label, word) => new RegExp(String.raw`^\W*${word}\b`, "i").test(String(label ?? ""));
+
+/** A single choice between a Yes and a No ("Yes, I do" / "No, I don't"). */
+function yesNoShaped(q) {
+  const labels = Object.values(q.options || {});
+  return q.kind === "choice" && labels.length === 2 && labels.some((l) => startsWith(l, "yes")) && labels.some((l) => startsWith(l, "no"));
+}
+
 /**
  * What is kept of the app's reply, by the field's reference:
  * `{answers: {[ref]: {labels, text, sure, basis, evidence, cached}}, skipped: {[ref]: why}, reason}`.
@@ -196,12 +204,14 @@ export function readReply(reply, map) {
       if (q.kind === "date" && !DATE.test(text)) continue;
     }
     const basis = a.basis === "posting" ? "posting" : "resume";
+    // A "No" can't be proven by a quote (the app says so too): never sure.
+    const sure = a.sure === true && !(yesNoShaped(q) && !startsWith(labels[0], "yes"));
     out.answers[q.ref] = {
       labels,
       text: CHOICE_KINDS.has(q.kind) ? null : text,
-      sure: a.sure === true,
+      sure,
       basis,
-      evidence: a.sure === true ? clean(a.evidence).slice(0, 160) : "",
+      evidence: sure ? clean(a.evidence).slice(0, 160) : "",
       cached: a.cached === true,
     };
   }
