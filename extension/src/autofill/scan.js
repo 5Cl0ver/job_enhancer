@@ -10,7 +10,7 @@ import { AGREEMENT_OPTION } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
-import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, standIn } from "./drivers/index.js";
+import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, standIn } from "./drivers/index.js";
 
 // The widget drivers' shapes, where the rest of Job Catcher has always found them.
 export { PROMPT_BOX, isListTrigger, standIn };
@@ -803,8 +803,11 @@ export function collectFields(root, opts = {}) {
         continue;
       }
       const combo = listBox || el.getAttribute("role") === "combobox" || /^(list|both)$/.test(el.getAttribute("aria-autocomplete") || "");
-      const kind = combo ? "combobox" : type === "date" ? "date" : type === "month" ? "month" : "text";
-      add({ id: fieldId(el), kind, el, mark: kind === "combobox" ? comboBox(el) : el, question: questionFor(el), hints: hintsOf(el) });
+      // A react-datepicker box (072 D2b) is a date, asked by the label beside its wrapper.
+      const picker = !combo && reactDatepicker.detect(el);
+      const kind = combo ? "combobox" : picker || type === "date" ? "date" : type === "month" ? "month" : "text";
+      const pickerQ = picker ? textOf(pickerLabel(el) || el.ownerDocument.createElement("i")) : "";
+      add({ id: fieldId(el), kind, el, mark: kind === "combobox" ? comboBox(el) : el, question: pickerQ || questionFor(el), hints: hintsOf(el) });
       continue;
     }
     if (tag === "TEXTAREA") {
@@ -991,8 +994,33 @@ function comboQuestion(el) {
     byIds(root, el.getAttribute?.("aria-labelledby"), el) ||
     clean(el.getAttribute?.("aria-label"));
   if (named && !/^(select|choose|open|toggle|clear)\b/i.test(named)) return named;
+  // A list button inside the question's own box (Greenhouse's "Select..."
+  // lists, 072 D2b: label[for=question_…] names the role=group around the
+  // button): that label, never the "Select..." the button shows.
+  const around = boxLabel(el, root);
+  if (around) return around;
   const legend = el.closest?.("fieldset")?.querySelector?.("legend, label");
   return (legend && textOf(legend)) || questionFor(el);
+}
+
+const ONE_CONTROL = 'input:not([type=hidden]), select, textarea, button, [role=combobox], [role=listbox], [role=radio], [role=checkbox], [contenteditable=""], [contenteditable=true]';
+
+/**
+ * The label naming a box at most 3 levels around a list's button (label[for]
+ * its id, or its aria-labelledby) — only a box that holds this one control
+ * and no question of its own: a section's heading names many questions,
+ * never this one (072 D2b review).
+ */
+function boxLabel(el, root) {
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("form, fieldset, body")) return "";
+    if (n.querySelectorAll(ONE_CONTROL).length > 1 || n.querySelector("label, legend")) return "";
+    const label = n.id ? root.querySelector?.(`label[for="${esc(n.id)}"]`) : null;
+    const t = (label && !label.contains(el) && textOf(label)) || byIds(root, n.getAttribute?.("aria-labelledby"), n);
+    if (t) return t;
+  }
+  return "";
 }
 
 /** A visible password box on the page (a sign-in or sign-up page). */

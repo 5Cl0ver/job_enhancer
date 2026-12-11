@@ -9,7 +9,7 @@
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
-import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, reactSelect } from "./drivers/index.js";
+import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerFormat, pickerText, reactDatepicker, reactSelect, swappable } from "./drivers/index.js";
 import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
 import { LEAF, OPTION_BODY, POPUPS } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
@@ -459,6 +459,8 @@ export const TYPED_KINDS = new Set(["text", "textarea", "spin"]);
 const TYPED_MAX = 4000;
 /** Rung 3's kinds: the typed ones, and lists. */
 export const TRUSTED_KINDS = new Set([...TYPED_KINDS, "combobox"]);
+/** Can rung 3 write this box: a kind above, or a date picker typed into (072 D2b). */
+export const trustedKind = (field) => TRUSTED_KINDS.has(field?.kind) || pickerDate(field);
 
 /**
  * Rung 2: type the answer like a person, then the same check as rung 1.
@@ -815,7 +817,7 @@ export function writeTrusted(field, values) {
 
 async function writeTrustedNow(field, values) {
   const el = field.el;
-  if (!driver || stopped || !TRUSTED_KINDS.has(field.kind) || secretField(field) || !trustedReach(el)) return { ok: false, reason: "rejected" };
+  if (!driver || stopped || !trustedKind(field) || secretField(field) || !trustedReach(el)) return { ok: false, reason: "rejected" };
   const wrap = el.tagName === "INPUT" ? comboBox(el) : null;
   driving = { box: el, wrap: wrap && wrap !== el ? wrap : null, target: null };
   // Attached first (Chrome's bar shows and moves the page), then measured.
@@ -824,7 +826,10 @@ async function writeTrustedNow(field, values) {
     if (!values?.length) return { ok: false, reason: "no_data" };
     return writeCombo(field, values, { io: TRUSTED_IO });
   }
-  const value = values?.[0];
+  // A date picker takes the date typed as it shows one (072 D2b).
+  const picker = pickerDate(field) ? pickerAnswer(field, values?.[0]) : null;
+  if (picker && !picker.text) return { ok: false, reason: picker.reason, ...(picker.note ? { note: picker.note } : {}) };
+  const value = picker ? picker.text : values?.[0];
   if (!typableBox(el) || value == null || field.place) return { ok: false, reason: "rejected" };
   const spin = field.kind === "spin";
   const n = Number.parseInt(String(value).trim(), 10);
@@ -835,6 +840,9 @@ async function writeTrustedNow(field, values) {
   // click); a box under something else is focused instead — never a click elsewhere.
   await trustedClick(el);
   if (stopped || !(await trustedType(el, text))) return { ok: false, reason: "rejected" };
+  // Its calendar closed, as a person does: Escape.
+  // (Only while its calendar shows: an Escape with none open could close a pop-up window.)
+  if (picker && calendarOpen(el.ownerDocument) && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
   // Left, as a person moving on: the page keeps (or drops) it on leaving.
   try {
     if (focused(el.ownerDocument) === el) el.blur?.();
@@ -842,6 +850,7 @@ async function writeTrustedNow(field, values) {
     /* fine */
   }
   await sleep(60);
+  if (picker) return pickerHeld(field, picker);
   return spin ? spinHeld(el, n) : textHeld(field, text === String(value) ? value : text);
 }
 
@@ -1001,6 +1010,67 @@ function writeDate(field, [value]) {
   setNativeValue(field.el, v);
   const actual = readField(field);
   return { ok: actual === v, actual };
+}
+
+// ---- Date pickers (072 D2b): react-datepicker ------------------------------
+// A text box that takes a date typed in its own format (read from its
+// placeholder, drivers/reactDatepicker.js) and opens a calendar. Set as a
+// script does; not taken: typed like a person; then its calendar closed
+// (Escape) and the box left. Filled only when it shows EXACTLY what was
+// typed: never a day and month swapped. A box that doesn't say its format
+// and a date that reads both ways (4 March / April 3) is left for the user.
+// Rung 3 types it with Chrome's own keys when neither took (`writeTrustedNow`).
+
+/** Is this a date picker box typed into (react-datepicker)? */
+export function pickerDate(field) {
+  return field?.kind === "date" && reactDatepicker.detect(field.el);
+}
+
+const NOTICE = /^(immediately|asap|now|right away)$|^\d+\s*(day|week|month)s?\b/i;
+
+/**
+ * What a picker gets for this answer: {text, note?} — the date in the box's
+ * own format ("2 weeks" → the date then, said in `note`) — or {reason, note?}
+ * when it can't be written safely.
+ */
+function pickerAnswer(field, value) {
+  const d = toDate(value);
+  if (!d) return { reason: "no_data" };
+  const format = pickerFormat(field.el);
+  if (!format && swappable(d)) {
+    const said = d.toLocaleDateString("en-US", { month: "long", day: "numeric", year: "numeric" });
+    return { reason: "date_order", note: `This date box doesn't say whether the day or the month comes first: enter ${said} yourself.` };
+  }
+  const fromNotice = NOTICE.test(String(value ?? "").trim());
+  return { text: pickerText(d, format), ...(fromNotice ? { note: `Worked out from your notice period (${String(value).trim()}): check it.` } : {}) };
+}
+
+/** Does a picker show exactly what was typed? {ok, actual, note?}. */
+function pickerHeld(field, answer) {
+  const actual = readField(field);
+  return tidy(actual) === answer.text ? { ok: true, actual, ...(answer.note ? { note: answer.note } : {}) } : { ok: false, reason: "rejected", actual };
+}
+
+/** A picker's calendar showing on the page. */
+const calendarOpen = (doc) => [...doc.querySelectorAll(reactDatepicker.popup)].some(shown);
+
+async function writePickerDate(field, [value]) {
+  const el = field.el;
+  const answer = pickerAnswer(field, value);
+  if (!answer.text) return { ok: false, reason: answer.reason, ...(answer.note ? { note: answer.note } : {}) };
+  const text = answer.text;
+  if (!typableBox(el) || secretField(field)) return { ok: false, reason: "rejected" };
+  setNativeValue(el, text, { blur: false });
+  if (tidy(el.value) !== text) await typeLikePersonNow({ ...field, kind: "text" }, text);
+  // Its calendar closed, as a person does: Escape (then away from the box).
+  if (calendarOpen(el.ownerDocument)) {
+    key(el, "Escape");
+    await until(() => !calendarOpen(el.ownerDocument), 300);
+  }
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  await sleep(40);
+  return pickerHeld(field, answer);
 }
 
 /**
@@ -2416,6 +2486,7 @@ async function writeFieldNow(field, candidates) {
       case "editable":
         return writeText(field, candidates);
       case "date":
+        return pickerDate(field) ? await writePickerDate(field, candidates) : writeDate(field, candidates);
       case "month":
         return writeDate(field, candidates);
       case "select":

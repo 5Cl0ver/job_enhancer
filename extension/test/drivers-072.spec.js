@@ -4,13 +4,15 @@
 // record carries that id (never a label or a value). Told apart on REAL
 // recorded pages only (test/real, test/bank/pages: structure real, text
 // replaced).
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectFields } from "../src/autofill/scan.js";
 import { driverFor } from "../src/autofill/drivers/index.js";
 import { cleanRecord } from "../src/autofill/fillRecord.js";
+import { profileKeyFor } from "../src/autofill/classify/profileKeys.js";
+import { writeField } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = (path) => new DOMParser().parseFromString(readFileSync(join(here, path), "utf8"), "text/html");
@@ -66,5 +68,110 @@ describe("the fill record names the driver, and nothing else about the box", () 
 
   it("a box with no driver has no driver key (records as before)", () => {
     expect(Object.keys(cleanRecord(raw(base)).boxes[0]).sort()).toEqual(["meaning", "method", "outcome", "reason_code", "source", "widget"]);
+  });
+});
+
+// 072 D2b — react-datepicker (Ashby) and the "Select..." lists (Greenhouse).
+describe("a react-datepicker box is a date, asked by its own label (real Ashby page)", () => {
+  afterEach(() => vi.useRealTimers());
+  const dateBox = () => collectFields(page("real/ashby-a-1.html"), { visible }).find((f) => f.el.matches(".react-datepicker__input-container > input"));
+
+  it("is read as the start-date question, never its 'Pick date...' placeholder", () => {
+    const f = dateBox();
+    expect(f.kind).toBe("date");
+    expect(f.question).toBe("When can you start a new role?");
+    expect(driverFor(f)?.id).toBe("react_datepicker");
+    expect(profileKeyFor(f)).toBe("start_date");
+  });
+
+  it("takes a date typed as MM/DD/YYYY and says it's filled only when it shows that date", async () => {
+    const f = dateBox();
+    const res = await writeField(f, ["2026-12-15"]);
+    expect(res).toMatchObject({ ok: true, actual: "12/15/2026" });
+    expect(f.el.value).toBe("12/15/2026");
+  });
+
+  it("a notice period becomes the date it ends, and says so", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-11T12:00:00"));
+    const f = dateBox();
+    const res = await writeField(f, ["2 weeks"]);
+    expect(res).toMatchObject({ ok: true, actual: "12/25/2026" });
+    expect(res.note).toMatch(/from your notice period \(2 weeks\)/);
+  });
+
+  it("its box doesn't say its format ('Pick date...') and the date reads both ways: left for the user, nothing written", async () => {
+    const f = dateBox();
+    const res = await writeField(f, ["2026-03-04"]);
+    expect(res).toMatchObject({ ok: false, reason: "date_order" });
+    expect(res.note).toMatch(/March 4, 2026/);
+    expect(f.el.value).toBe("");
+  });
+
+  it("no date in the answer: nothing written", async () => {
+    const f = dateBox();
+    expect(await writeField(f, ["whenever suits"])).toMatchObject({ ok: false, reason: "no_data" });
+    expect(f.el.value).toBe("");
+  });
+
+  it("the fill record names it", () => {
+    const raw = { client_record_id: "fr_0123456789ab", host: "jobs.ashbyhq.com", boxes: [{ meaning: "start_date", widget: "date", source: "profile", outcome: "verified", method: "set", driver: "react_datepicker" }] };
+    expect(cleanRecord(raw).boxes[0].driver).toBe("react_datepicker");
+  });
+});
+
+describe("a list button shows 'Select...': its question is the label of the box around it (real Greenhouse page)", () => {
+  it("no list is asked as 'Select...'", () => {
+    const found = lists("real/greenhouse-a-2.html");
+    expect(found.length).toBe(13);
+    expect(found.filter((f) => /^select/i.test(f.question))).toEqual([]);
+  });
+
+  it("each takes its own label: the sponsorship list is the sponsorship question", () => {
+    const qs = lists("real/greenhouse-a-2.html").map((f) => f.question);
+    expect(qs).toContain("Are you willing to work from the office location of the job?");
+    expect(qs).toContain("Where did you hear about this job?");
+    const f = box("real/greenhouse-a-2.html", "Will you now, or in the future, require sponsorship");
+    expect(f.kind).toBe("combobox");
+    expect(profileKeyFor(f)).toBe("requires_sponsorship");
+  });
+});
+
+// 072 D2b review: the reviewer's two repros, kept as they were sent.
+const parse = (html) => new DOMParser().parseFromString(`<!doctype html><html><body>${html}</body></html>`, "text/html");
+
+describe("a date picker writes the date in the order its box shows (review repro)", () => {
+  const picker = (placeholder) =>
+    collectFields(parse(`<label>Earliest start date</label><div class="react-datepicker-wrapper"><div class="react-datepicker__input-container"><input placeholder="${placeholder}"></div></div>`), { visible: () => true })[0];
+
+  it("DD/MM/YYYY gets 04/03/2026 for 4 March, never 03/04/2026", async () => {
+    const f = picker("DD/MM/YYYY");
+    expect(f.kind).toBe("date");
+    expect(await writeField(f, ["2026-03-04"])).toMatchObject({ ok: true, actual: "04/03/2026" });
+  });
+
+  it("MM/DD/YYYY and YYYY-MM-DD each get their own order", async () => {
+    expect(await writeField(picker("MM/DD/YYYY"), ["2026-03-04"])).toMatchObject({ ok: true, actual: "03/04/2026" });
+    expect(await writeField(picker("YYYY-MM-DD"), ["2026-03-04"])).toMatchObject({ ok: true, actual: "2026-03-04" });
+  });
+
+  it("a box that shows the day and month swapped is never 'filled'", async () => {
+    const f = picker("DD/MM/YYYY");
+    // The page turns what was typed round (as a site reading it the other way would show it).
+    f.el.addEventListener("blur", () => {
+      f.el.value = "03/04/2026";
+    });
+    expect(await writeField(f, ["2026-03-04"])).toMatchObject({ ok: false, reason: "rejected" });
+  });
+});
+
+describe("a section's heading never names the lists inside it (review repro)", () => {
+  it("each list keeps its own question", () => {
+    const doc = parse(
+      '<h3 id="h">Work authorization</h3><section aria-labelledby="h"><div><label>Will you require visa sponsorship?</label><div><div role="combobox">Select...</div></div></div><div><label>Are you willing to relocate?</label><div><div role="combobox">Select...</div></div></div></section>',
+    );
+    const found = collectFields(doc, { visible: () => true }).filter((f) => f.kind === "combobox");
+    expect(found.map((f) => f.question)).toEqual(["Will you require visa sponsorship?", "Are you willing to relocate?"]);
+    expect(found.map((f) => profileKeyFor(f))).toEqual(["requires_sponsorship", "willing_to_relocate"]);
   });
 });

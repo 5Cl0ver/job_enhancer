@@ -152,7 +152,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { TRUSTED_KINDS as RUNG3_KINDS, TYPED_KINDS, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
+import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
 
@@ -722,7 +722,7 @@ export function createSession(deps) {
    * changed, never one in another site's frame.
    */
   function climbsToTrusted(field, res) {
-    if (!trustedOn || !RUNG3_KINDS.has(field.kind) || field.place || secretField(field)) return false;
+    if (!trustedOn || !trustedKind(field) || field.place || secretField(field)) return false;
     if (field.kind === "combobox" ? !(!res.reason || res.reason === "rejected" || (res.reason === "no_option" && res.none)) : res.reason && res.reason !== "rejected") return false;
     const el = field.el;
     if (!el?.isConnected || userEdited(el) || el === pressFocus || !trustedReach(el)) return false;
@@ -1243,13 +1243,15 @@ export function createSession(deps) {
       // An answer that may not fit this job (the profile's usual "How did you
       // hear", a company's family, spec 057): filled, and "check this" with why.
       if (res.ok && d.check && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: d.check });
+      // A date the writer worked out (a picker's date from the notice period, 072 D2b): "check this", with where it came from.
+      else if (res.ok && res.note && filled.has(field.id)) Object.assign(filled.get(field.id).entry, { unsure: true, check_note: res.note });
       if (d.key === "cover_letter") coverState = res.ok ? "attached" : "failed";
       // The kept answer this box was filled from (spec 060): counted as used,
       // and seen again when the user leaves it as it is.
       if (res.ok && d.learnKey && filled.has(field.id)) filled.get(field.id).learnKey = d.learnKey;
       // A kept answer and no choice that means it (a list drawn only when opened too): said so.
       if (!res.ok && d.kept && res.reason === "no_option") leave(field, "no_option_match", undefined, d.key, noMatchNote(d.kept), { how: "kept", answer: d.kept, question: d.keptQuestion });
-      else if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected");
+      else if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected", undefined, undefined, d.sensitive ? undefined : res.note);
     }
 
     place(list);

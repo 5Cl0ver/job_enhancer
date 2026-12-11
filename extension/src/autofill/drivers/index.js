@@ -7,6 +7,7 @@
 // `driverFor(field)` names the one a box is (the fill record's `driver`).
 import { icimsDrawn } from "./icimsDrawn.js";
 import { rcSelect } from "./rcSelect.js";
+import { reactDatepicker } from "./reactDatepicker.js";
 import { reactSelect } from "./reactSelect.js";
 import { shadowList } from "./shadowList.js";
 import { workdayList } from "./workdayList.js";
@@ -14,13 +15,14 @@ import { workdayPrompt } from "./workdayPrompt.js";
 
 export { icimsDrawn, standIn, inStandInList, DRAWN } from "./icimsDrawn.js";
 export { rcSelect } from "./rcSelect.js";
+export { reactDatepicker, pickerFormat, pickerLabel, pickerText, swappable } from "./reactDatepicker.js";
 export { reactSelect } from "./reactSelect.js";
 export { shadowList, isListTrigger, listHosts, LIST_TRIGGER } from "./shadowList.js";
 export { workdayList } from "./workdayList.js";
 export { workdayPrompt, PROMPT_BOX, CHIP, CHIP_LIST } from "./workdayPrompt.js";
 
 /** In the order they're told apart: the most particular shape first. */
-export const DRIVERS = [workdayPrompt, shadowList, icimsDrawn, rcSelect, workdayList, reactSelect];
+export const DRIVERS = [workdayPrompt, shadowList, icimsDrawn, rcSelect, workdayList, reactDatepicker, reactSelect];
 
 /** The box around a list's input: a known library's control wrapper. */
 export const KNOWN_BOX = [reactSelect.box, rcSelect.box, workdayList.box].join(", ");
@@ -31,10 +33,10 @@ export const OPTION = `[role="option"], ${workdayList.option}, ${rcSelect.option
 /** A list that says it found nothing ("No data", "No options"). */
 export const EMPTY_LIST = [rcSelect.empty, reactSelect.empty].join(", ");
 
-/** The driver a box is, or null (a plain <select>, a text box, a list no driver knows). */
+/** The driver a box is, or null (a plain <select>, a text box, a list or date box no driver knows). */
 export function driverFor(field) {
   const el = field?.el;
-  if (!el || !["combobox", "chips"].includes(field.kind)) return null;
+  if (!el || !["combobox", "chips", "date"].includes(field.kind)) return null;
   try {
     return DRIVERS.find((d) => d.detect(el)) || null;
   } catch {

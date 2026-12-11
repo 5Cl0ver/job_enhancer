@@ -1,6 +1,6 @@
 {
   "ashby-a-1": {
-    "press": "filled 4, left 9",
+    "press": "filled 5, left 8",
     "boxes": [
       "Overview Application | file | would fill: profile (resume_file)",
       "Legal Name | text | filled (profile)",
@@ -9,7 +9,7 @@
       "Resume | file | would fill: profile (resume_file)",
       "Phone Number | text | filled (profile)",
       "Where are you currently located? | combobox | left for you (no_option)",
-      "Pick date... | text | left for you (unknown)",
+      "When can you start a new role? | date | filled (profile)",
       "Are you authorized to work in the country where the job is located? | buttons (2) | left for you (rejected)",
       "We may provide immigration and sponsorship support to new employees based on th… | buttons (2) | left for you (unknown)",
       "Are you able to work from our US office three days per week? | buttons (2) | left for you (unknown)",
@@ -88,7 +88,7 @@
     ]
   },
   "greenhouse-a-2": {
-    "press": "filled 8, left 16",
+    "press": "filled 8, left 15",
     "boxes": [
       "First Name | text | filled (profile)",
       "Last Name | text | filled (profile)",
@@ -100,21 +100,21 @@
       "Preferred First Name | text | filled (profile)",
       "How do you pronounce your name? (e.g., 'An-na' or 'Ah-na') | text | filled (profile)",
       "LinkedIn Profile | text | filled (profile)",
-      "Select... | combobox | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
+      "Are you willing to work from the office location of the job? | combobox | left for you (unknown)",
+      "Are you authorized to work lawfully in the United States for Larkspur Learning? | combobox | left for you (no_option)",
+      "Will you now, or in the future, require sponsorship (i.e. H-1B visa, etc.) to l… | combobox | left for you (no_option)",
+      "If so, are you eligible or currently in a period of Optional Practical Training… | combobox | left for you (unknown)",
+      "After the OPT, are you eligible for a 24-month OPT extension or are currently i… | combobox | would leave: unknown",
       "If you're less than 3 years out of school, what is your undergraduate GPA? | text | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
+      "Where did you hear about this job? | combobox | left for you (unknown)",
       "How has AI changed the way you approach your work? | textarea | left for you (unknown)",
-      "Select... | combobox | left for you (unknown)",
-      "Select... | combobox | left for you (sensitive)",
-      "Select... | combobox | left for you (sensitive)",
-      "Select... | combobox | left for you (sensitive)",
-      "Select... | combobox | left for you (sensitive)",
-      "Select... | combobox | left for you (sensitive)",
-      "Select... | combobox | left for you (sensitive)"
+      "How would you describe your current level of experience using AI tools or techn… | combobox | left for you (unknown)",
+      "How would you describe your gender identity? (mark all that apply) | combobox | left for you (sensitive)",
+      "How would you describe your racial/ethnic background? (mark all that apply) | combobox | left for you (sensitive)",
+      "How would you describe your sexual orientation? (mark all that apply) | combobox | left for you (sensitive)",
+      "Do you identify as transgender? | combobox | left for you (sensitive)",
+      "Do you have a disability or chronic condition (physical, visual, auditory, cogn… | combobox | left for you (sensitive)",
+      "Are you a veteran or active member of the United States Armed Forces? | combobox | left for you (sensitive)"
     ]
   },
   "jazzhr-a-1": {
