@@ -557,7 +557,7 @@ export function createSession(deps) {
   let fillNo = 0;
   // Boxes a shared rule matched where Job Catcher's own reading named another answer (072 D1): counted, never filled.
   const ruleConflicts = new Set();
-  // A profile fact the user typed into a box Job Catcher couldn't read (072 D4): id → {question, options, kind, meaning}.
+  // A profile fact the user typed into a box Job Catcher couldn't read (072 D4): id → {field, meaning}.
   const typedFacts = new Map();
   /** Every box a fill has seen (069 C): a required one still empty after it is said. */
   const inAFill = new Set();
@@ -1915,7 +1915,8 @@ export function createSession(deps) {
       if (changed) cand(f, f.ruleKey, -1);
       else if ((x.outcome || "verified") === "verified") cand(f, f.ruleKey, 1);
     }
-    for (const t of typedFacts.values()) out.push({ ...t, polarity: 1 });
+    // The same last look as a rule's fill (never a refused, legal or health question).
+    for (const t of typedFacts.values()) cand(t.field, t.meaning, 1);
     typedFacts.clear();
     return out;
   }
@@ -2441,7 +2442,7 @@ export function createSession(deps) {
       // of the value (spec 057 J3).
       const fact = essay || qkind || meaning || !known || !TYPED_FACT.has(field.kind) ? null : factFor(answer, known);
       if (fact) {
-        typedFacts.set(field.id, { question: field.question, options: (field.options || []).map((o) => o?.label), kind: field.kind, meaning: fact });
+        typedFacts.set(field.id, { field, meaning: fact });
         out.push({ fact, fingerprint: fingerprintOf(field, list), question_text: field.question.slice(0, 500), answer });
         continue;
       }

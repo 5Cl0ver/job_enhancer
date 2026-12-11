@@ -707,7 +707,8 @@ const voteQueue = createVoteQueue({
   },
 });
 async function flushVotes() {
-  return voteQueue.flush(!!(await getValidToken()));
+  // Only with the account the votes were made with (its email, as answerQueue).
+  return voteQueue.flush((await getValidToken()) ? await queueOwner() : null);
 }
 
 const autofill = createAutofillCopy({
@@ -741,6 +742,8 @@ async function queueOwner() {
 async function dropQueuedFor(owner) {
   if (owner) await answerQueue.drop(owner);
   await answerQueue.drop(null);
+  // Meaning votes made with that account (072 D4) go too: never sent with another's sign-in.
+  await voteQueue.drop();
   chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
 }
 
@@ -2851,7 +2854,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "meaningVotes") {
         // Which profile answer a page's questions asked for (072 D4): hashes only.
         // Only with an account on this browser: votes are never made signed out.
-        const n = (await getValidToken()) ? await voteQueue.add(Array.isArray(msg.votes) ? msg.votes.slice(0, 200) : []) : 0;
+        const n = (await getValidToken()) ? await voteQueue.add(Array.isArray(msg.votes) ? msg.votes.slice(0, 200) : [], await queueOwner()) : 0;
         if (n) flushVotes().catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === "answersNoticed") {

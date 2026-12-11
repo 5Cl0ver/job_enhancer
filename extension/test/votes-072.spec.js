@@ -83,43 +83,70 @@ describe("a promoted vote in the map names a known system (mirrors schema.py)", 
 });
 
 describe("votes waiting on this browser (background/voteQueue.js)", () => {
+  it("one account's votes are never sent with another's sign-in (review of #214)", async () => {
+    const storage = disk();
+    const post = vi.fn().mockResolvedValueOnce({ status: 401 }).mockResolvedValue({ status: 200 });
+    const q = createVoteQueue({ storage, post });
+    await q.add([await vote(1)], "a@example.com");
+    expect(await q.flush("a@example.com")).toEqual({ sent: 0, left: 1 }); // A's sign-in expired
+    // B signs in on this browser: A's waiting vote is dropped, never posted with B's token.
+    expect(await q.flush("b@example.com")).toEqual({ sent: 0, left: 0 });
+    expect(post).toHaveBeenCalledTimes(1);
+    // B's own vote is B's.
+    await q.add([await vote(2)], "b@example.com");
+    expect(await q.flush("b@example.com")).toEqual({ sent: 1, left: 0 });
+    expect(post.mock.calls[1][0]).toHaveLength(1);
+  });
+
+  it("no owner: nothing kept; drop() clears the queue; a broken stored queue never throws", async () => {
+    const storage = disk();
+    const q = createVoteQueue({ storage, post: vi.fn() });
+    expect(await q.add([await vote(1)], null)).toBe(0);
+    await q.add([await vote(1)], "a@example.com");
+    await q.drop();
+    expect((await q.read()).waiting).toEqual([]);
+    const broken = createVoteQueue({ storage: disk({ [VOTES_KEY]: { owner: "a@example.com", waiting: "x", sent: 5 } }), post: vi.fn() });
+    expect(await broken.add([await vote(3)], "a@example.com")).toBe(1);
+    expect(await broken.flush(null)).toEqual({ sent: 0, left: 1 });
+  });
+
   it("sent only signed in, 50 at a time, never twice", async () => {
     const storage = disk();
     const post = vi.fn(async () => ({ status: 200 }));
     const q = createVoteQueue({ storage, post });
     const votes = await Promise.all(Array.from({ length: 60 }, (_, i) => vote(i)));
-    expect(await q.add(votes)).toBe(60);
-    expect(await q.flush(false)).toEqual({ sent: 0, left: 60 });
+    expect(await q.add(votes, "a@example.com")).toBe(60);
+    expect(await q.flush(null)).toEqual({ sent: 0, left: 60 });
     expect(post).not.toHaveBeenCalled();
-    expect(await q.flush(true)).toEqual({ sent: 60, left: 0 });
+    expect(await q.flush("a@example.com")).toEqual({ sent: 60, left: 0 });
     expect(post.mock.calls.map((c) => c[0].length)).toEqual([50, 10]);
-    expect(await q.add(votes)).toBe(0); // already sent
+    expect(await q.add(votes, "a@example.com")).toBe(0); // already sent
   });
 
   it("waits on a sign-in problem; a refused piece is dropped", async () => {
     const storage = disk();
     const post = vi.fn().mockResolvedValueOnce({ status: 401 }).mockResolvedValueOnce({ status: 422 });
     const q = createVoteQueue({ storage, post });
-    await q.add([await vote(1)]);
-    expect(await q.flush(true)).toEqual({ sent: 0, left: 1 });
-    expect(await q.flush(true)).toEqual({ sent: 0, left: 0 });
+    await q.add([await vote(1)], "a@example.com");
+    expect(await q.flush("a@example.com")).toEqual({ sent: 0, left: 1 });
+    expect(await q.flush("a@example.com")).toEqual({ sent: 0, left: 0 });
   });
 
   it("keeps nothing that isn't a well-formed vote", async () => {
     const q = createVoteQueue({ storage: disk(), post: vi.fn() });
     const good = await vote(1);
-    expect(await q.add([{ ...good, question: Q }])).toBe(1);
+    expect(await q.add([{ ...good, question: Q }], "a@example.com")).toBe(1);
     const held = (await q.read()).waiting[0];
     expect(held).not.toHaveProperty("question");
-    expect(await q.add([{ ...good, label_sha: Q }, { ...good, meaning: "authorized_to_work" }, { ...good, label_sha: "f".repeat(64), polarity: 3 }])).toBe(1);
+    expect(await q.add([{ ...good, label_sha: Q }, { ...good, meaning: "authorized_to_work" }, { ...good, label_sha: "f".repeat(64), polarity: 3 }], "a@example.com")).toBe(1);
   });
 
   it("sharing turned off in Settings: nothing kept or sent", async () => {
     const storage = disk({ [SHARE_OFF_KEY]: true });
     const post = vi.fn();
     const q = createVoteQueue({ storage, post });
-    expect(await q.add([await vote(1)])).toBe(0);
-    expect(await q.flush(true)).toEqual({ sent: 0, left: 0 });
+    expect(await q.add([await vote(1)], "a@example.com")).toBe(0);
+    expect(await q.flush("a@example.com")).toEqual({ sent: 0, left: 0 });
     expect(post).not.toHaveBeenCalled();
     expect(storage.held[VOTES_KEY]).toBeUndefined();
   });
