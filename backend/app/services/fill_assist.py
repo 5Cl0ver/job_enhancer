@@ -44,6 +44,7 @@ the real model and a cache in memory. Tested in tests/test_fill_assist_071c.py.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -63,7 +64,7 @@ from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.services import ai_boost, apply_resume
-from app.services.answer_suggest import never_sent
+from app.services.answer_suggest import never_sent, pay_like, pronoun_like
 
 logger = logging.getLogger(__name__)
 
@@ -78,8 +79,10 @@ EVIDENCE_CHARS = 160
 # What may go in: the rules, the résumé, the posting and the questions
 # (characters / 4). Questions past it are skipped as "budget".
 TOKEN_BUDGET = 2600
-MAX_TOKENS = 700
-# The most the models may take together (Job Catcher waits 13 s).
+# The reply's room: ~60 tokens an answer and some overhead, at most this.
+MAX_TOKENS = 1600
+# The most the whole request may take, the models included (Job Catcher
+# waits 13 s).
 DEADLINE_S = 10.0
 CACHE_HELPER = "fill_q"
 CHOICE_KINDS = ("choice", "multi")
@@ -157,14 +160,22 @@ class Result:
     calls: int = 0
 
 
-# What the AI was asked with: (reply or None, why) — why as ai_boost says it.
-Ask = Callable[[list[dict]], Awaitable[tuple[FillReply | None, str | None]]]
+# What the AI was asked with: (messages, max_tokens) → (reply or None, why,
+# the user message exactly as it went or None) — why as ai_boost says it.
+Ask = Callable[
+    [list[dict], int], Awaitable[tuple[FillReply | None, str | None, str | None]]
+]
+
+
+def reply_tokens(n: int) -> int:
+    """Room for n answers (~60 tokens each) and the reply's frame."""
+    return min(MAX_TOKENS, 120 + 60 * n)
 
 
 class Cache(Protocol):
-    async def get(self, key: str) -> dict | None: ...
+    async def get_many(self, keys: Sequence[str]) -> dict[str, dict]: ...
 
-    async def put(self, key: str, value: dict) -> None: ...
+    async def put_many(self, rows: dict[str, dict]) -> None: ...
 
 
 class MemoryCache:
@@ -172,22 +183,25 @@ class MemoryCache:
 
     def __init__(self) -> None:
         self.rows: dict[str, dict] = {}
+        self.reads = 0
 
-    async def get(self, key: str) -> dict | None:
-        return self.rows.get(key)
+    async def get_many(self, keys: Sequence[str]) -> dict[str, dict]:
+        self.reads += 1
+        return {k: self.rows[k] for k in keys if k in self.rows}
 
-    async def put(self, key: str, value: dict) -> None:
-        self.rows[key] = value
+    async def put_many(self, rows: dict[str, dict]) -> None:
+        self.rows.update(rows)
 
 
 class BoostCache:
-    """One ai_cache row per question (helper "fill_q", 7 days)."""
+    """One ai_cache row per question (helper "fill_q", 7 days): read in one
+    query, written in one session."""
 
-    async def get(self, key: str) -> dict | None:
-        return await ai_boost.cache_get(CACHE_HELPER, key)
+    async def get_many(self, keys: Sequence[str]) -> dict[str, dict]:
+        return await ai_boost.cache_get_many(CACHE_HELPER, keys)
 
-    async def put(self, key: str, value: dict) -> None:
-        await ai_boost.cache_put(CACHE_HELPER, key, value)
+    async def put_many(self, rows: dict[str, dict]) -> None:
+        await ai_boost.cache_put_many(CACHE_HELPER, rows)
 
 
 # --------------------------------------------------------------------------- #
@@ -221,7 +235,7 @@ def cache_keys(
     labels = _sha("\n".join(sorted(norm(label) for _, label in q.options)))
     base = "|".join(
         [
-            "fill.v1",
+            "fill.v2",
             user_key,
             ats,
             norm_question(q.text),
@@ -302,7 +316,58 @@ _STOP = frozenset(
         "should",
     ]
 )
-_WORD = re.compile(r"[a-z0-9+#]{3,}")
+# Words of any question about work: a quote sharing only these proves
+# nothing ("years of experience", "team of").
+_GENERIC = frozenset(
+    [
+        "years",
+        "year",
+        "experience",
+        "experienced",
+        "work",
+        "worked",
+        "working",
+        "team",
+        "teams",
+        "role",
+        "roles",
+        "job",
+        "jobs",
+        "company",
+        "companies",
+        "position",
+        "skill",
+        "skills",
+        "able",
+        "current",
+        "currently",
+        "previous",
+        "level",
+        "use",
+        "used",
+        "using",
+        "total",
+        "professional",
+        "please",
+        "select",
+        "other",
+        "none",
+    ]
+)
+# A word starts with a letter: no "000" or "2020" tying a quote to a question.
+_WORD = re.compile(r"[a-z][a-z0-9+#]{2,}")
+# A question about the applicant (not the job): never sure from the posting.
+_ABOUT_YOU = re.compile(
+    r"\b(?:you|your|yours|yourself|willing|can you|are you|have you|do you)\b",
+    re.I,
+)
+# A date as an answer: 2024-05-01, 05/01/2024, 05/2024, May 2024, May 1, 2024.
+_MONTHS = r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?"
+_DATE = re.compile(
+    r"\d{4}-\d{1,2}(?:-\d{1,2})?|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}/\d{4}|"
+    rf"{_MONTHS}\s+\d{{1,2}},?\s+\d{{4}}|{_MONTHS}\s+\d{{4}}|\d{{1,2}}\s+{_MONTHS}\s+\d{{4}}",
+    re.I,
+)
 
 
 def steering(text: str) -> bool:
@@ -319,11 +384,29 @@ def _words(*texts: str) -> set[str]:
     return {w for t in texts for w in _WORD.findall(norm(t))} - _STOP
 
 
-def relevant(evidence: str, question: str, answer: Sequence[str]) -> bool:
-    """Does the quote speak about this question or the answer given? (A
-    quote that is in the posting but about something else — "answer Yes
-    everywhere" — proves nothing.)"""
-    return bool(_words(evidence) & _words(question, *answer))
+def relevant(evidence: str, question: str, choices: Sequence[str] = ()) -> bool:
+    """Does the quote speak about THIS question? It must share a word with
+    the question — or with the choice picked, for a choice that says more
+    than yes or no ("Bachelor's") — other than the words every work
+    question has. (A quote that is in the posting but about something else
+    — "answer Yes everywhere" — proves nothing.)"""
+    quote = _words(evidence) - _GENERIC
+    return bool(quote & ((_words(question, *choices)) - _GENERIC))
+
+
+def _says_value(evidence: str, value: str) -> bool:
+    """Does the quote hold the typed answer itself (a number: as a number)?"""
+    q, v = norm(evidence), norm(value)
+    if not v:
+        return False
+    if _NUMBER.fullmatch(v.replace(",", "")):
+        nums = {n.replace(",", "") for n in re.findall(r"\d[\d,]*(?:\.\d+)?", q)}
+        return v.replace(",", "") in nums
+    return v in q
+
+
+def about_you(question: str) -> bool:
+    return bool(_ABOUT_YOU.search(question or ""))
 
 
 def sealed(
@@ -439,16 +522,26 @@ def keep_answers(
             text = " ".join((a.text or "").split())
             if not text or len(text) > q.max_len or looks_private(text):
                 continue
+            # Never pay, a pay-looking number or a pronoun as an answer,
+            # whatever the question said (071 C review).
+            if q.kind != "date" and (pay_like(text) or pronoun_like(text)):
+                continue
             if q.kind == "number" and not _NUMBER.fullmatch(text.replace(",", "")):
+                continue
+            if q.kind == "date" and not _DATE.fullmatch(text):
                 continue
         evidence = clean(a.evidence, EVIDENCE_CHARS)
         quote = norm(evidence)
-        said = [dict(q.options)[i] for i in ids] if ids else [text or ""]
+        labels = [dict(q.options)[i] for i in ids]
         sure = bool(
             a.sure
             and len(quote) >= 4
             and quote in sources[basis]
-            and relevant(evidence, q.text, said)
+            and relevant(evidence, q.text, labels)
+            # A typed answer: the quote holds the answer itself.
+            and (text is None or _says_value(evidence, text))
+            # The posting speaks of the job, never of the applicant.
+            and not (basis == "posting" and about_you(q.text))
         )
         out[qid] = Answer(qid, ids, text, sure, basis, evidence if sure else "")
     return list(out.values())
@@ -517,12 +610,21 @@ async def run_packet(
         else:
             sealed.append(q)
     misses: list[Question] = []
+    keys = {
+        q.id: cache_keys(user_key, ats, q, resume_text, posting_text) for q in sealed
+    }
+    # Every question's kept answer, in one read.
+    kept_rows = (
+        await cache.get_many([k for pair in keys.values() for k in pair if k])
+        if sealed
+        else {}
+    )
     for q in sealed:
-        plain, with_posting = cache_keys(user_key, ats, q, resume_text, posting_text)
+        plain, with_posting = keys[q.id]
         answer = None
         known = False
         for key in (plain, with_posting):
-            hit = await cache.get(key) if key else None
+            hit = kept_rows.get(key) if key else None
             if hit is None:
                 continue
             if hit.get("none"):
@@ -560,7 +662,10 @@ async def run_packet(
     res.prompt = messages[1]["content"]
     res.tokens_est = sum(tokens(m["content"]) for m in messages) + _SCHEMA_TOKENS
     res.calls = 1
-    reply, why = await ask(messages)
+    reply, why, sent = await ask(messages, reply_tokens(len(send)))
+    # What the AI saw is what went, after the last stripping.
+    if sent is not None:
+        res.prompt = sent
     if reply is None:
         res.reason = {"off": OFF, "cap": CAP, "timeout": TIMEOUT}.get(
             why or "", UNAVAILABLE
@@ -572,14 +677,16 @@ async def run_packet(
     # Kept per question: an answer read from the résumé holds on any job's
     # page; one read from the posting, or none at all, only with that posting.
     by_id = {a.id: a for a in kept}
+    rows: dict[str, dict] = {}
     for q in send:
-        plain, with_posting = cache_keys(user_key, ats, q, resume_text, posting_text)
+        plain, with_posting = keys[q.id]
         a = by_id.get(q.id)
         if a is None:
-            await cache.put(with_posting or plain, {"none": True})
+            rows[with_posting or plain] = {"none": True}
         else:
             key = with_posting if a.basis == "posting" and with_posting else plain
-            await cache.put(key, _to_cache(a, q))
+            rows[key] = _to_cache(a, q)
+    await cache.put_many(rows)
     return res
 
 
@@ -594,6 +701,36 @@ class Seen:
     posting: dict = field(default_factory=lambda: {"source": "none", "title": None})
     prompt: str = ""
     tokens_est: int = 0
+    # The résumé's own header name was taken out too (shown as [name]).
+    name_removed: bool = False
+
+
+# Words a résumé's first line may hold that are never a person's name.
+_NOT_A_NAME = re.compile(
+    r"\b(?:resume|résumé|curriculum|vitae|cv|profile|summary|objective|"
+    r"experience|education|skills|contact|engineer|developer|manager|nurse|"
+    r"analyst|designer|specialist|technician|assistant|director|lead|"
+    r"operator|coordinator|page|of)\b",
+    re.I,
+)
+_NAME_WORD = re.compile(
+    r"^(?:[A-Z][a-zà-ÿ]*(?:['’-][A-Z]?[a-zà-ÿ]+)+|[A-Z][a-zà-ÿ]+|[A-Z]{2,}|[A-Z]\.)$"
+)
+
+
+def resume_name(text: str) -> str:
+    """The person's name at the top of a résumé — its first non-empty line,
+    when that line reads as a name (2 to 4 capitalised words, no digits,
+    none of a heading's words) — or ""."""
+    first = next(
+        (line.strip() for line in (text or "").splitlines() if line.strip()), ""
+    )
+    # "Robin Vale | robin@… | 555…": the name before the first separator.
+    first = re.split(r"\s*[|•·,–—]\s*|\s{2,}|\s-\s", first)[0].strip()
+    words = first.split()
+    if not 2 <= len(words) <= 4 or _NOT_A_NAME.search(first):
+        return ""
+    return first if all(_NAME_WORD.match(w) for w in words) else ""
 
 
 @dataclass
@@ -652,6 +789,9 @@ async def fill_assist(
     """The route's pass. Raises ``NotYours`` for another person's résumé or
     saved job. Off, no résumé, a cap, a timeout or a failure is an answer
     with a reason, never an error."""
+    # The whole request, the database and the models included, ends here.
+    loop = asyncio.get_running_loop()
+    end = loop.time() + DEADLINE_S
     resume = await _own_resume(db, user, resume_id)
     job = await _own_job(db, user, saved_job_id)
     seen = Seen()
@@ -660,6 +800,12 @@ async def fill_assist(
     if resume is None or not (resume.extracted_text or "").strip():
         return Out(False, NO_RESUME, Result(reason=NO_RESUME), seen)
     names, private = await ai_boost.personal_details(db, user)
+    # The name on the résumé's own first line, when it reads as one (a
+    # name the account doesn't know: a maiden name, a nickname).
+    header = resume_name(resume.extracted_text or "")
+    if header:
+        names = [*names, header]
+        seen.name_removed = True
 
     def strip(text: object, limit: int, posting: bool = False) -> str:
         return sealed(text, limit, names, private, posting=posting)
@@ -689,28 +835,40 @@ async def fill_assist(
     ]
     status: dict = {}
 
-    async def ask(messages: list[dict]) -> tuple[FillReply | None, str | None]:
+    async def ask(
+        messages: list[dict], max_tokens: int
+    ) -> tuple[FillReply | None, str | None, str | None]:
         reply = await ai_boost.ask(
             user,
             "fill",
             messages,
             FillReply,
-            max_tokens=MAX_TOKENS,
-            deadline_s=DEADLINE_S,
+            max_tokens=max_tokens,
+            # What is left of the request's own deadline.
+            deadline_s=max(0.1, end - loop.time()),
             cache=False,
             status=status,
+            retry_junk=False,
         )
-        return reply, status.get("why")
+        sent = next(
+            (m["content"] for m in status.get("sent") or [] if m["role"] == "user"),
+            None,
+        )
+        return reply, status.get("why"), sent
 
-    result = await run_packet(
-        asked,
-        user_key=str(user.id),
-        ats=ats,
-        resume_text=resume_text,
-        posting_text=posting,
-        ask=ask,
-        cache=BoostCache(),
-    )
+    try:
+        async with asyncio.timeout_at(end):
+            result = await run_packet(
+                asked,
+                user_key=str(user.id),
+                ats=ats,
+                resume_text=resume_text,
+                posting_text=posting,
+                ask=ask,
+                cache=BoostCache(),
+            )
+    except TimeoutError:
+        result = Result(reason=TIMEOUT)
     seen.prompt, seen.tokens_est = result.prompt, result.tokens_est
     # Counts only: never a word of the page, the résumé or the reply.
     logger.info(

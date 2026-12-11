@@ -177,6 +177,8 @@ class SeenOut(BaseModel):
     posting: dict
     prompt: str
     tokens_est: int
+    # The résumé's own header name was taken out too (071 C review).
+    name_removed: bool = False
 
 
 class FillAssistOut(BaseModel):
@@ -241,5 +243,6 @@ async def fill_assist(
             posting=out.seen.posting,
             prompt=out.seen.prompt,
             tokens_est=out.seen.tokens_est,
+            name_removed=out.seen.name_removed,
         ),
     )

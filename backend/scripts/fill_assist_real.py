@@ -106,40 +106,45 @@ class Real:
         self.raw: list[str] = []
         self.ms: list[int] = []
 
-    async def __call__(self, messages):
+    async def __call__(self, messages, max_tokens):
         self.calls += 1
         clean = [
             {**m, "content": ai_boost.strip_pii(m["content"], NAMES, PRIVATE)}
             for m in ai_boost._with_schema(messages, fa.FillReply)
         ]
+        sent = next(m["content"] for m in clean if m["role"] == "user")
         started = time.monotonic()
         try:
             async with asyncio.timeout(fa.DEADLINE_S):
                 for model in settings.nvidia_models:
                     try:
-                        text = await ai_boost._post(model, clean, fa.MAX_TOKENS)
+                        text = await ai_boost._post(model, clean, max_tokens)
                     except ai_boost._NextModel as exc:
                         print(f"  model {model}: {exc.why}, next")
                         continue
                     except ai_boost._Stop as exc:
                         print(f"  model {model}: {exc}, stop")
-                        return None, "failed"
+                        return None, "failed", sent
                     self.raw.append(text)
                     reply = ai_boost.parse_reply(text, fa.FillReply)
                     if reply is not None:
                         print(f"  model {model} answered")
-                        return reply, "ok"
-                    print(f"  model {model}: junk reply, next")
+                        return reply, "ok", sent
+                    # Like the app: a reply cut short is never paid for twice.
+                    print(f"  model {model}: junk reply, stop")
+                    return None, "failed", sent
         except TimeoutError:
-            return None, "timeout"
+            return None, "timeout", sent
         finally:
             self.ms.append(int((time.monotonic() - started) * 1000))
-        return None, "failed"
+        return None, "failed", sent
 
 
 async def main() -> int:
     # Prepared exactly as the route prepares them.
-    resume = fa.sealed(RESUME, fa.RESUME_CHARS, NAMES, PRIVATE)
+    # The résumé's own header name too, like the route.
+    names = [*NAMES, fa.resume_name(RESUME)]
+    resume = fa.sealed(RESUME, fa.RESUME_CHARS, names, PRIVATE)
     posting = fa.sealed(POSTING, fa.POSTING_CHARS, NAMES, PRIVATE, posting=True)
     ask, cache = Real(), fa.MemoryCache()
     kw = dict(

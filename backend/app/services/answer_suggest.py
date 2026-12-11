@@ -71,7 +71,14 @@ _NEVER = re.compile(
     r"password|passcode|\bpin\b|\bcode\b|\botp\b|signature|\bsign(?:ed|ing)?\b|"
     r"\binitials?\b|today'?s date|current date|date (?:signed|of sign)|"
     r"^\W*date\W*$|\bi (?:agree|accept|consent|certify|acknowledge|attest|"
-    r"understand|have read)\b|\bterms\b|\bconsent\b",
+    r"understand|have read)\b|\bterms\b|\bconsent\b|"
+    # 071 C review: pay asked without the word, legal standing by its letters,
+    # contact permissions, age in words, family at work.
+    r"\brange\b|expectation|\bhourly\b|\bannual|\bfigure\b|minimum acceptable|"
+    r"\bh-?1b\b|\bopt\b|\bcpt\b|\bitar\b|\bu\.?s\.? person|\bnational\b|"
+    r"\bcharges\b|essential functions|\btext you\b|\bsms\b|\bpermit us\b|"
+    r"\ballow us\b|\bcontact your\b|\beighteen\b|\brelatives?\b|"
+    r"\brelated to (?:any|an?|one of)\b|\bscreen(?:ing)?\b|\braces\b",
     re.I,
 )
 # Choices that say the question is self-identification or pay when its own
@@ -85,6 +92,79 @@ _PERSONAL_CHOICES = re.compile(
 
 def _clean(text: Any, limit: int) -> str:
     return " ".join(str(text or "").split())[:limit]
+
+
+# The SHAPE of a list of choices, whatever its words (071 C review): money or
+# pay bands ("$40k", "50k - 70k", "60,000-80,000", a number of 1000 or more
+# that isn't a year), a set of genders or pronouns ("M / F / X", "He/him"),
+# a set of races, veteran or disability statuses.
+_MONEY = re.compile(
+    r"[$€£¥]|\b\d+(?:\.\d+)?\s?k\b|\b\d{1,3}(?:,\d{3})+\b|\b\d{5,}\b", re.I
+)
+_FOUR_DIGITS = re.compile(r"\b(\d{4})\b")
+_GENDERS = frozenset(
+    [
+        "m",
+        "f",
+        "x",
+        "male",
+        "female",
+        "man",
+        "woman",
+        "men",
+        "women",
+        "non-binary",
+        "nonbinary",
+        "transgender",
+        "intersex",
+    ]
+)
+_PRONOUNS = re.compile(
+    r"\b(?:he|she|they|ze|xe)\s*/\s*(?:him|her|them|hir|zir|xem)\b", re.I
+)
+_STATUS = re.compile(
+    r"\b(?:asian|white|black|hispanic|latin[oax]|caucasian|races?|ethnic\w*|"
+    r"pacific islander|alaska native|american indian|two or more|veterans?|"
+    r"disabilit\w*|disabled|protected)\b",
+    re.I,
+)
+
+
+def pay_like(text: str) -> bool:
+    """Money, or a number that looks like pay: "$", "50k", "60,000", or a
+    number of 1000 or more that isn't a year (1900-2099)."""
+    if _MONEY.search(text or ""):
+        return True
+    return any(not 1900 <= int(n) <= 2099 for n in _FOUR_DIGITS.findall(text or ""))
+
+
+def pronoun_like(text: str) -> bool:
+    """A pronoun pair ("she/her"), or a pronoun as the whole answer."""
+    t = (text or "").strip(" .").lower()
+    return bool(_PRONOUNS.search(text or "")) or t in {
+        "he",
+        "him",
+        "his",
+        "she",
+        "her",
+        "hers",
+        "they",
+        "them",
+        "theirs",
+    }
+
+
+def private_choices(options: Sequence[str]) -> bool:
+    """Do the choices themselves say the question is about pay, gender,
+    pronouns, race, a veteran or disability status? By their shape."""
+    labels = [_clean(o, OPTION_CHARS) for o in options]
+    labels = [label for label in labels if label]
+    if any(
+        pay_like(label) or _PRONOUNS.search(label) or _STATUS.search(label)
+        for label in labels
+    ):
+        return True
+    return sum(label.lower().strip(" .") in _GENDERS for label in labels) >= 2
 
 
 def never_sent(question: str, options: Sequence[str] = ()) -> bool:
@@ -104,6 +184,7 @@ def never_sent(question: str, options: Sequence[str] = ()) -> bool:
             boost_rules.private_kind(listed) is not None
             or _NEVER.search(listed)
             or _PERSONAL_CHOICES.search(listed)
+            or private_choices(options)
         )
     )
 

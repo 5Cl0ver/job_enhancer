@@ -702,13 +702,14 @@ async def test_the_old_autofill_map_is_gone(client, on):
 async def test_run_packet_pure():
     asked: list[list[dict]] = []
 
-    async def ask(messages):
+    async def ask(messages, max_tokens):
         asked.append(messages)
         return (
             fa.FillReply.model_validate(
                 {"answers": [_a("q1", ["o1"], sure=True, evidence="forklift operator")]}
             ),
             "ok",
+            None,
         )
 
     cache = fa.MemoryCache()
@@ -788,3 +789,275 @@ def test_everyday_words_are_not_steering():
         "Are you comfortable with the instructions in our handbook?",
     ):
         assert not fa.steering(text), text
+
+
+# --------------------------------------------------------------------------- #
+# 071 C review: the never-list by SHAPE, answers that look like pay, "sure"
+# only with the answer in the quote, the posting never sure about you
+# --------------------------------------------------------------------------- #
+NEVER_BY_SHAPE = [
+    ("Expected range", ["50k - 70k", "70k - 90k", "90k+"]),
+    ("Expected range", ["40,000-60,000", "60,000-80,000"]),
+    ("Which band?", ["€45000", "€55000"]),
+    ("Choose", ["12000 - 15000", "15000 - 20000"]),
+    ("What are your expectations?", []),
+    ("Desired hourly", []),
+    ("Target annual figure (USD)", []),
+    ("Gross annual figure expected", []),
+    ("Minimum acceptable annual", []),
+    ("Select one", ["M", "F", "X"]),
+    ("Select one", ["He/him", "She/her", "They/them"]),
+    ("Please indicate", ["Asian", "White", "Two or more"]),
+    ("Please indicate", ["Two or more races"]),
+    ("Are you at least eighteen?", ["Yes", "No"]),
+    ("Will you now or in the future require us to support your H-1B?", ["Yes", "No"]),
+    ("Are you on OPT or CPT?", ["Yes", "No"]),
+    ("Are you a U.S. person under ITAR?", ["Yes", "No"]),
+    ("Are you a US national?", ["Yes", "No"]),
+    ("Any pending charges?", ["Yes", "No"]),
+    ("Can you perform the essential functions of this job?", ["Yes", "No"]),
+    ("Do you permit us to text you?", ["Yes", "No"]),
+    ("Do you allow us to contact your current employer?", ["Yes", "No"]),
+    ("Do you have any relatives working here?", ["Yes", "No"]),
+    ("Are you related to any employee?", ["Yes", "No"]),
+    ("Are you willing to take a drug screen?", ["Yes", "No"]),
+]
+STILL_ASKED = [
+    ("Do you have a forklift certificate?", ["Yes", "No"]),
+    ("Which shift do you prefer?", ["Day", "Night"]),
+    ("When did you graduate?", ["2019", "2020", "2021"]),
+    ("How many years of Python experience?", []),
+    ("Highest level of education", ["High school", "Bachelor's", "Master's"]),
+    ("Do you have experience related to warehousing?", ["Yes", "No"]),
+]
+
+
+@pytest.mark.parametrize("question,options", NEVER_BY_SHAPE)
+def test_never_list_by_shape_and_words(question, options):
+    assert never_sent(question, options)
+
+
+@pytest.mark.parametrize("question,options", STILL_ASKED)
+def test_everyday_questions_still_go(question, options):
+    assert not never_sent(question, options)
+
+
+async def test_the_salary_probe_end_to_end(client, db_session, on, wire):
+    """The reviewer's probe: a posting with a salary and "What are your
+    expectations?" — never sent, never answered."""
+    resume = await _resume(db_session, on.id)
+    job = await _job(db_session, on.id, "Onsite. Salary $120,000 - $150,000.")
+    wire.reply = {
+        "answers": [
+            _a(
+                "q1",
+                text="$150,000",
+                sure=True,
+                basis="posting",
+                evidence="$120,000 - $150,000",
+            )
+        ]
+    }
+    questions = [
+        _q("q1", "What are your expectations?", "text"),
+        {**FORKLIFT, "id": "q2"},
+    ]
+    res = (
+        await client.post(URL, json=_body(resume, questions, saved_job_id=str(job.id)))
+    ).json()
+    assert {"id": "q1", "why": "private"} in res["skipped"]
+    assert "expectations" not in wire.user_message()
+    assert all(a["id"] != "q1" for a in res["answers"])
+
+
+@pytest.mark.parametrize(
+    "text", ["$150,000", "150000", "150k", "120,000", "85K", "she/her", "They"]
+)
+def test_a_typed_answer_that_looks_like_pay_or_a_pronoun_is_dropped(text):
+    asked = {"q1": fa.Question("q1", "Anything else?", "text", (), 40)}
+    reply = fa.FillReply.model_validate({"answers": [_a("q1", text=text)]})
+    assert fa.keep_answers(reply, asked, RESUME, POSTING) == []
+
+
+EV_RESUME = (
+    "Software engineer with 5 years of experience in Java and Spring. Led a team of 4."
+)
+EV_POSTING = "This role is onsite in Austin, Texas. Salary $120,000 - $150,000."
+YES_NO = (("o1", "Yes"), ("o2", "No"))
+
+
+@pytest.mark.parametrize(
+    "question,answer,sure",
+    [
+        # The reviewer's probes: never sure.
+        (
+            fa.Question(
+                "q1",
+                "How many years of experience do you have with Kubernetes?",
+                "number",
+            ),
+            _a("q1", text="7", sure=True, evidence="years of experience"),
+            False,
+        ),
+        (
+            fa.Question("q1", "Have you managed a team?", "choice", YES_NO),
+            _a("q1", ["o1"], sure=True, evidence="team of"),
+            False,
+        ),
+        (
+            fa.Question(
+                "q1", "Are you willing to work onsite in Austin?", "choice", YES_NO
+            ),
+            _a("q1", ["o1"], sure=True, basis="posting", evidence="onsite in Austin"),
+            False,
+        ),
+        # The number itself, in a quote about the question: sure.
+        (
+            fa.Question("q1", "How many years of Java?", "number"),
+            _a("q1", text="5", sure=True, evidence="5 years of experience in Java"),
+            True,
+        ),
+        # A number not in the quote: never sure.
+        (
+            fa.Question("q1", "How many years of Java?", "number"),
+            _a("q1", text="6", sure=True, evidence="5 years of experience in Java"),
+            False,
+        ),
+        # About the job, from the posting: sure.
+        (
+            fa.Question(
+                "q1",
+                "Where is this role based?",
+                "choice",
+                (("o1", "Remote"), ("o2", "Onsite")),
+            ),
+            _a("q1", ["o2"], sure=True, basis="posting", evidence="onsite in Austin"),
+            True,
+        ),
+        # A choice that says more than yes or no ties the quote too.
+        (
+            fa.Question(
+                "q1", "Main language?", "choice", (("o1", "Java"), ("o2", "Go"))
+            ),
+            _a("q1", ["o1"], sure=True, evidence="experience in Java and Spring"),
+            True,
+        ),
+    ],
+)
+def test_sure_needs_the_answer_in_a_quote_about_the_question(question, answer, sure):
+    reply = fa.FillReply.model_validate({"answers": [answer]})
+    [kept] = fa.keep_answers(reply, {"q1": question}, EV_RESUME, EV_POSTING)
+    assert kept.sure is sure
+
+
+@pytest.mark.parametrize(
+    "text,kept",
+    [
+        ("2024-05-01", True),
+        ("05/2024", True),
+        ("May 2024", True),
+        ("soon", False),
+        ("next week", False),
+    ],
+)
+def test_a_date_answer_must_be_a_date(text, kept):
+    asked = {"q1": fa.Question("q1", "Start date", "date", (), 20)}
+    reply = fa.FillReply.model_validate({"answers": [_a("q1", text=text)]})
+    assert bool(fa.keep_answers(reply, asked, RESUME, POSTING)) is kept
+
+
+# --------------------------------------------------------------------------- #
+# Cost: reply room, no paid retry of a cut reply, one cache read, one deadline
+# --------------------------------------------------------------------------- #
+async def test_reply_room_follows_the_questions_and_a_cut_reply_is_not_retried(
+    client, db_session, on, wire, monkeypatch
+):
+    monkeypatch.setattr(
+        settings, "nvidia_models_raw", "vendor/model-one,vendor/model-two"
+    )
+    resume = await _resume(db_session, on.id)
+    wire.reply = '{"answers": [{"id": "q1", "option_ids": ["o1"'  # cut short
+    res = (await client.post(URL, json=_body(resume, [FORKLIFT, SQL]))).json()
+    assert len(wire.calls) == 1  # never asked of the next model again
+    assert wire.calls[0]["max_tokens"] == fa.reply_tokens(2) < fa.MAX_TOKENS
+    assert res["reason"] == "unavailable"
+    assert fa.reply_tokens(25) == fa.MAX_TOKENS
+
+
+async def test_one_cache_read_for_the_page():
+    cache = fa.MemoryCache()
+
+    async def ask(messages, max_tokens):
+        return fa.FillReply(answers=[]), "ok", None
+
+    qs = [
+        fa.Question(f"q{i}", f"Have you used system {chr(64 + i)}?", "choice", YES_NO)
+        for i in range(1, 11)
+    ]
+    await fa.run_packet(
+        qs,
+        user_key="u",
+        ats="other",
+        resume_text=RESUME,
+        posting_text=POSTING,
+        ask=ask,
+        cache=cache,
+    )
+    assert cache.reads == 1 and len(cache.rows) == 10
+
+
+async def test_the_whole_request_has_the_deadline(
+    client, db_session, on, wire, monkeypatch
+):
+    monkeypatch.setattr(fa, "DEADLINE_S", 0.3)
+
+    async def slow_get_many(self, keys):
+        await asyncio.sleep(5)
+        return {}
+
+    monkeypatch.setattr(fa.BoostCache, "get_many", slow_get_many)
+    resume = await _resume(db_session, on.id)
+    started = time.monotonic()
+    res = (await client.post(URL, json=_body(resume, [FORKLIFT]))).json()
+    assert time.monotonic() - started < 2.5
+    assert res["reason"] == "timeout" and wire.calls == []
+
+
+# --------------------------------------------------------------------------- #
+# The résumé's own name, ordinary words, what the AI saw
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize(
+    "text,name",
+    [
+        ("Robin Vale\nWarehouse lead", "Robin Vale"),
+        ("ROBIN VALE | robin@example.com", "ROBIN VALE"),
+        ("Mary-Jane O'Neil - Springfield", "Mary-Jane O'Neil"),
+        ("Curriculum Vitae\nRobin Vale", ""),
+        ("Senior Software Engineer", ""),
+        ("Experience 2019-2023", ""),
+    ],
+)
+def test_resume_header_name(text, name):
+    assert fa.resume_name(text) == name
+
+
+async def test_the_resume_header_name_is_never_sent(client, db_session, on, wire):
+    resume = await _resume(
+        db_session, on.id, "Quinn Harrowgate\nForklift operator, 2019-2023."
+    )
+    res = (await client.post(URL, json=_body(resume, [FORKLIFT]))).json()
+    assert "Harrowgate" not in wire.sent and "Quinn" not in wire.sent
+    assert res["seen"]["name_removed"] is True
+    # What the AI saw is exactly what went.
+    assert res["seen"]["prompt"] == wire.user_message()
+
+
+def test_name_parts_that_are_words_stay_words():
+    out = ai_boost.strip_pii(
+        "Will you grant access? May 2020: we will review. Worked with Grant on it. "
+        "Will May Grant led the team.",
+        ["Will May Grant"],
+    )
+    assert out.startswith("Will you grant access? May 2020: we will review.")
+    assert "with [name] on it" in out
+    assert "[name] led the team" in out

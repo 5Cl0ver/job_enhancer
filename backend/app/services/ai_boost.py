@@ -198,8 +198,109 @@ def strip_pii(text: str, names: Iterable[str] = (), private: Iterable[str] = ())
     out = _PHONE_INTL.sub(_intl_phone, out)
     out = _PHONE.sub("[phone]", out)
     for part in parts:
-        out = re.sub(rf"(?<!\w){re.escape(part)}(?!\w)", "[name]", out, flags=re.I)
+        if part.lower() in _WORD_NAMES:
+            out = _strip_word_name(out, part)
+        else:
+            out = re.sub(rf"(?<!\w){re.escape(part)}(?!\w)", "[name]", out, flags=re.I)
     return out
+
+
+# Name parts that are also everyday words ("Will", "May", "Grant"): taken
+# out only written as a name — capitalised, not at the start of a sentence
+# (the whole name is taken out anywhere, in any case).
+_WORD_NAMES = frozenset(
+    [
+        "will",
+        "may",
+        "grant",
+        "mark",
+        "bill",
+        "rose",
+        "june",
+        "april",
+        "august",
+        "faith",
+        "hope",
+        "joy",
+        "art",
+        "frank",
+        "guy",
+        "dawn",
+        "ray",
+        "page",
+        "hunter",
+        "mason",
+        "chase",
+        "case",
+        "young",
+        "long",
+        "king",
+        "hill",
+        "wood",
+        "stone",
+        "lane",
+        "park",
+        "bell",
+        "rich",
+        "dean",
+        "earl",
+        "miles",
+        "hall",
+        "price",
+        "power",
+        "sterling",
+        "gay",
+        "summer",
+        "autumn",
+        "sky",
+        "river",
+        "ash",
+        "drew",
+        "pat",
+        "sue",
+        "gene",
+        "lee",
+        "major",
+        "rob",
+        "sam",
+        "jack",
+        "penny",
+        "ruby",
+        "pearl",
+        "iris",
+        "ivy",
+        "lily",
+        "daisy",
+        "holly",
+        "robin",
+        "jay",
+        "white",
+        "black",
+        "brown",
+        "green",
+        "gray",
+        "grey",
+        "baker",
+        "cook",
+        "smith",
+        "miller",
+        "carter",
+        "porter",
+        "turner",
+    ]
+)
+_SENTENCE_START = re.compile(r"(?:^|[.!?:;\n•|]\s*|[-–—]\s+)$")
+
+
+def _strip_word_name(text: str, part: str) -> str:
+    title, upper = part[:1].upper() + part[1:].lower(), part.upper()
+    pattern = rf"(?<!\w)(?:{re.escape(title)}|{re.escape(upper)})(?!\w)"
+
+    def one(m: re.Match) -> str:
+        before = m.string[: m.start()]
+        return m.group(0) if _SENTENCE_START.search(before) else "[name]"
+
+    return re.sub(pattern, one, text)
 
 
 def _intl_phone(m: re.Match) -> str:
@@ -381,6 +482,55 @@ async def cache_get(helper: str, key: str) -> dict | None:
         return None
 
 
+async def cache_get_many(helper: str, keys: Sequence[str]) -> dict[str, dict]:
+    """A caller's kept answers for many keys at once: ONE query, Smart
+    boost's own session. {} when the database can't say: never raises."""
+    wanted = [k for k in dict.fromkeys(keys) if k]
+    if not wanted:
+        return {}
+    try:
+        async with _sessions()() as db:
+            rows = await db.scalars(
+                select(AiCache).where(
+                    AiCache.helper == helper,
+                    AiCache.input_hash.in_(wanted),
+                    AiCache.expires_at > _now(),
+                )
+            )
+            return {r.input_hash: r.output for r in rows}
+    except Exception:  # noqa: BLE001 — a cache never breaks the app
+        logger.warning("Smart boost cache read failed for %s", helper)
+        return {}
+
+
+async def cache_put_many(helper: str, rows: dict[str, dict]) -> None:
+    """Keep many answers for 7 days, in ONE session. Never raises."""
+    if not rows:
+        return
+    try:
+        async with _sessions()() as db:
+            now = _now()
+            await db.execute(
+                delete(AiCache).where(
+                    AiCache.helper == helper, AiCache.input_hash.in_(list(rows))
+                )
+            )
+            for key, output in rows.items():
+                db.add(
+                    AiCache(
+                        helper=helper,
+                        model="-",
+                        input_hash=key,
+                        output=output,
+                        created_at=now,
+                        expires_at=now + timedelta(days=CACHE_DAYS),
+                    )
+                )
+            await db.commit()
+    except Exception:  # noqa: BLE001 — a cache never breaks the app
+        logger.warning("Smart boost cache write failed for %s", helper)
+
+
 async def cache_put(helper: str, key: str, output: dict, model: str = "") -> None:
     """Keep one answer for 7 days under a caller's own ``key``. Never raises."""
     try:
@@ -441,6 +591,7 @@ async def ask(
     deadline_s: float | None = None,
     cache: bool = True,
     status: dict | None = None,
+    retry_junk: bool = True,
 ) -> T | None:
     """Ask one helper. ``messages`` are chat messages ({role, content}); the
     reply must match ``schema``. Returns the validated answer, or None when
@@ -451,7 +602,10 @@ async def ask(
     ``deadline_s``: the most the models may take together (each still has
     its own ``TIMEOUT_S``). ``cache=False``: no whole-reply cache (a caller
     that keeps its own, per question). ``status``, when given, is told why:
-    ``status["why"]`` is "off", "cap", "timeout", "failed", "cache" or "ok"."""
+    ``status["why"]`` is "off", "cap", "timeout", "failed", "cache" or "ok",
+    and ``status["sent"]`` the messages exactly as they went (personal
+    details stripped). ``retry_junk=False``: a reply that isn't the schema
+    (cut short, say) is not asked of the next model again (paid twice)."""
     kind = HELPERS[helper]
     why = status if status is not None else {}
     why["why"] = "off"
@@ -476,6 +630,7 @@ async def ask(
                 }
                 for m in _with_schema(messages, schema)
             ]
+            why["sent"] = clean
             key = input_hash(helper, clean, schema)
             hit = await _cached(db, helper, key) if cache else None
             if hit is not None:
@@ -492,7 +647,7 @@ async def ask(
             try:
                 async with asyncio.timeout(deadline_s):
                     answer, model, timed_out = await _ask_models(
-                        db, helper, clean, schema, max_tokens
+                        db, helper, clean, schema, max_tokens, retry_junk
                     )
             except TimeoutError:
                 # Past the deadline: a model may still have answered (and
@@ -555,6 +710,7 @@ async def _ask_models(
     messages: list[dict],
     schema: type[T],
     max_tokens: int,
+    retry_junk: bool = True,
 ) -> tuple[T | None, str, bool]:
     """(answer, model, any timeout): the first model with a good answer."""
     timed_out = False
@@ -573,11 +729,14 @@ async def _ask_models(
         if answer is not None:
             return answer, model, timed_out
         logger.info(
-            "Smart boost %s: model=%s ms=%d junk reply, next",
+            "Smart boost %s: model=%s ms=%d junk reply, %s",
             helper,
             model,
             int((time.monotonic() - t0) * 1000),
+            "next" if retry_junk else "stop",
         )
+        if not retry_junk:
+            break
     return None, "", timed_out
 
 
