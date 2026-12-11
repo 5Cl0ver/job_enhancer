@@ -25,6 +25,7 @@ import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from ".
 import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
+import { buildVotes } from "./autofill/votes.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
 import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
@@ -968,6 +969,13 @@ function notice(reason = "") {
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
     send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+  }
+  // Which profile answer the questions asked for (072 D4): hashes only, made here.
+  const cands = session.voteCandidates();
+  if (cands.length) {
+    buildVotes(cands, systemOf(location.href))
+      .then((votes) => votes.length && send({ type: "meaningVotes", votes }))
+      .catch(() => {});
   }
   if (lastCopy) {
     const fields = profileNow;

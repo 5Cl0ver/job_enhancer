@@ -113,6 +113,8 @@ export function validateRuleMap(raw) {
   if (ids.size !== systems.length) return { ok: false, error: "a system twice" };
   if (new Set(fields.map((f) => f.id)).size !== fields.length) return { ok: false, error: "a rule twice" };
   if (!fields.every((f) => ids.has(f.system))) return { ok: false, error: "unknown system" };
+  // A vote names one of the map's systems, or "generic" (no known applicant system).
+  if (!votes.every((v) => ids.has(v.system) || v.system === "generic")) return { ok: false, error: "a vote's unknown system" };
   return { ok: true, map: JSON.parse(JSON.stringify({ ...raw, votes })) };
 }
 

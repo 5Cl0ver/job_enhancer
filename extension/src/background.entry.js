@@ -13,6 +13,7 @@ import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
+import { VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
 // The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
 import SHIPPED_RULES from "../../backend/app/services/fill_rules/rules.json";
 import { createFillPresence } from "./background/fillPresence.js";
@@ -260,7 +261,7 @@ async function signOutHere() {
   // The account's waiting answers, and any given signed out, go with it (071 C-2).
   await dropQueuedFor(await queueOwner());
   await revokePass();
-  await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE]);
+  await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE, VOTES_KEY]);
   await autofill.wipe();
   await saveFolder.forget().catch(() => {});
 }
@@ -690,6 +691,26 @@ async function keepRulesFresh() {
 keepRulesFresh().catch(() => {});
 chrome.runtime.onStartup?.addListener(() => fillRules.refresh().catch(() => {}));
 
+// Shared meaning votes (072 D4, background/voteQueue.js): hashes only, sent
+// while signed in, never while the user turned sharing off in Settings.
+const voteQueue = createVoteQueue({
+  storage: chrome.storage.local,
+  post: async (votes) => {
+    const t = await getValidToken();
+    if (!t) return { status: 401 };
+    const res = await wakeFetch(`${cfg.API_BASE}/v1/fill-rules/votes`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ votes }),
+    });
+    return { status: res.status };
+  },
+});
+async function flushVotes() {
+  // Only with the account the votes were made with (its email, as answerQueue).
+  return voteQueue.flush((await getValidToken()) ? await queueOwner() : null);
+}
+
 const autofill = createAutofillCopy({
   api: cfg.API_BASE,
   token: () => getValidToken(),
@@ -721,6 +742,8 @@ async function queueOwner() {
 async function dropQueuedFor(owner) {
   if (owner) await answerQueue.drop(owner);
   await answerQueue.drop(null);
+  // Meaning votes made with that account (072 D4) go too: never sent with another's sign-in.
+  await voteQueue.drop();
   chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
 }
 
@@ -734,6 +757,8 @@ async function flushQueue() {
   const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
   const held = owner && String(copy?.email || "").toLowerCase() === owner ? copy.answers || [] : [];
   const out = owner ? await answerQueue.flush(owner, { held }) : { sent: 0, left: (await answerQueue.read()).length, dropped: 0 };
+  // Meaning votes waiting on this browser go at the same moments (072 D4).
+  flushVotes().catch(() => {});
   if (out.sent) autofill.refresh();
   await keepTimer(chrome.alarms, out.left).catch(() => {});
   return out;
@@ -2825,6 +2850,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // app once it settles; a box answered after (the page, the panel)
         // only while the app waits on that step.
         applyRun.stepFilled(sender.tab, { waiting: !!(msg.session?.action || msg.session?.refresh) });
+        sendResponse({ ok: true });
+      } else if (msg.type === "meaningVotes") {
+        // Which profile answer a page's questions asked for (072 D4): hashes only.
+        // Only with an account on this browser: votes are never made signed out.
+        const n = (await getValidToken()) ? await voteQueue.add(Array.isArray(msg.votes) ? msg.votes.slice(0, 200) : [], await queueOwner()) : 0;
+        if (n) flushVotes().catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === "answersNoticed") {
         // Saved straight away (spec 018): what the user answered, when they

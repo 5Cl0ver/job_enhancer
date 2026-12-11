@@ -14,6 +14,7 @@ import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFo
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
+import { voteFor } from "./votes.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { workdayFormDates } from "./sections/workday.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
@@ -154,7 +155,7 @@ function profileSays(field, key, copy) {
 }
 
 import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
-import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
+import { leftOutcome, meaningId, panelSource, sourceOf, systemOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -556,6 +557,8 @@ export function createSession(deps) {
   let fillNo = 0;
   // Boxes a shared rule matched where Job Catcher's own reading named another answer (072 D1): counted, never filled.
   const ruleConflicts = new Set();
+  // A profile fact the user typed into a box Job Catcher couldn't read (072 D4): id → {field, meaning}.
+  const typedFacts = new Map();
   /** Every box a fill has seen (069 C): a required one still empty after it is said. */
   const inAFill = new Set();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
@@ -1212,6 +1215,18 @@ export function createSession(deps) {
           d = r;
           field.ruleKey = rule.profile_key; // the fill record's meaning
         } else if (d.key && d.key !== rule.profile_key) ruleConflicts.add(field.id);
+      }
+      // A meaning enough people agreed on (072 D4): only where neither the
+      // reading nor a rule had anything, matched by the question's hash.
+      const votes = !rule && !taught.has(field.id) && !section && d.skip === "unknown" && !d.key ? fieldCopy.rules?.votes : null;
+      if (votes?.length && fieldCopy.rules?.enabled === true) {
+        const v = await voteFor(field, votes, systemOf(doc.location?.href || "")).catch(() => null);
+        const r = v ? ruleDecision(field, { profile_key: v.meaning }, fieldCopy, d) : null;
+        if (r) {
+          d = r;
+          field.ruleKey = v.meaning;
+          field.ruleVia = "vote";
+        }
       }
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
@@ -1875,6 +1890,38 @@ export function createSession(deps) {
   }
 
   /**
+   * What this page says about which profile answer its questions ask for
+   * (072 D4), as candidates for votes.js (hashed there; the words never
+   * leave the page): +1 for a profile fact the user typed into a box Job
+   * Catcher couldn't read, and for a rule's or a vote's fill the user left
+   * as it was; −1 for one the user changed. Never a guarded question.
+   */
+  function voteCandidates() {
+    const out = [];
+    const cand = (field, meaning, polarity) => {
+      if (!meaning || pointRefusal(field) || isLegalQuestion(field.question, field.kind) || isHealthQuestion(field.question)) return;
+      out.push({ question: field.question, options: (field.options || []).map((o) => o?.label), kind: field.kind, meaning, polarity });
+    };
+    for (const x of filled.values()) {
+      const f = x.field;
+      if (x.entry.source !== "rule" || !f.ruleKey || x.panel) continue;
+      let now = "";
+      try {
+        now = readField(f);
+      } catch {
+        now = "";
+      }
+      const changed = x.overUser || (f.el && userEdited(f.el) && !holds(f, now, x.entry.value));
+      if (changed) cand(f, f.ruleKey, -1);
+      else if ((x.outcome || "verified") === "verified") cand(f, f.ruleKey, 1);
+    }
+    // The same last look as a rule's fill (never a refused, legal or health question).
+    for (const t of typedFacts.values()) cand(t.field, t.meaning, 1);
+    typedFacts.clear();
+    return out;
+  }
+
+  /**
    * Every box the page marks required that is still empty once a fill ran
    * (069 C: Workable's required Yes/No left blank and unsaid), and that no
    * other list already says: "Check these", "Required, still empty".
@@ -2395,6 +2442,7 @@ export function createSession(deps) {
       // of the value (spec 057 J3).
       const fact = essay || qkind || meaning || !known || !TYPED_FACT.has(field.kind) ? null : factFor(answer, known);
       if (fact) {
+        typedFacts.set(field.id, { field, meaning: fact });
         out.push({ fact, fingerprint: fingerprintOf(field, list), question_text: field.question.slice(0, 500), answer });
         continue;
       }
@@ -2506,6 +2554,7 @@ export function createSession(deps) {
     /** The boxes waiting for "Allow typing" (their ids, as the panel names them). */
     trustedIds: () => trustedWaiting().map((x) => String(x.field.id)),
     fillOutcomes,
+    voteCandidates,
     report,
     fix,
     undo,

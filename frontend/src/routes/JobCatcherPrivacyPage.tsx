@@ -124,6 +124,14 @@ export default function JobCatcherPrivacyPage() {
               it was filled, needs a check, was left for you or you changed it. Never what was typed, the
               question's words or a choice's text.
             </li>
+            <li>
+              <span className="font-medium text-foreground">Which profile field a question asks for</span>: when
+              you type one of your own profile details (like your GitHub link) into a box Job Catcher couldn't read,
+              or keep or change what it filled from the shared list, it sends a fingerprint of the question (a
+              one-way hash, never its words or choices) and which profile field it was, never what you typed. Once
+              several people agree, everyone's Job Catcher fills that question. Never for work authorization,
+              sponsorship, pay or questions about who you are. Turn it off in Job Catcher's Settings.
+            </li>
           </ul>
           <p>
             To fill forms, Job Catcher downloads your profile, remembered answers and your résumé from your account
