@@ -30,7 +30,8 @@ export const HELP = {
     title: "Tailored résumé and letter",
     what: "Your résumés live here, and you can keep cover letters and résumé versions for each job.",
     why: "Everything for one application is in one place.",
-    needs: "AI writing is paused for now. You can still upload résumés and save your own documents.",
+    needs:
+      "Smart boost on. This page writes up to 10 tailored résumés and letters a day, counted apart from the 3 AI letter drafts a day in Me › Cover letters.",
   },
   autofill: {
     title: "Autofill memory",

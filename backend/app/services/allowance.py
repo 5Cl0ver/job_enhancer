@@ -68,7 +68,7 @@ DEFAULTS: dict[str, int] = {
 MAX_VALUE = 10_000
 
 _NAMES = {
-    "ai_document": ("free AI documents", ["my_claude"]),
+    "ai_document": ("tailored résumés and letters", ["my_claude"]),
     "ai_read": ("free résumé reads", []),
     "ai_autofill": ("free AI autofill helps", []),
     "live_search": ("live searches", []),

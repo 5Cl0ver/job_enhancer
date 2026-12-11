@@ -5,11 +5,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 
+type Helper = "titles" | "look" | "answer" | "reword" | "suggest" | "letter";
+
 export interface SmartBoost {
   on: boolean;
   consented_at: string | null;
   /** Each helper's suggestions left today. */
-  caps_left: Record<"titles" | "look" | "answer" | "reword" | "suggest" | "letter", number>;
+  caps_left: Record<Helper, number>;
+  /** Each helper's suggestions a day (spec 069 B: "2 of 3 AI letters left today"). */
+  caps?: Record<Helper, number>;
+  /** The owner: counted, never stopped, so no "left today". */
+  exempt?: boolean;
+  /** The server's AI writing is on (letter drafts need it too). */
+  writing_on?: boolean;
   /** False when the server has no AI set up: the switch is greyed. */
   available: boolean;
 }
@@ -30,4 +38,31 @@ export function useSetSmartBoost() {
     mutationFn: (on: boolean) => api.patch<SmartBoost>("/v1/me/smart-boost", { on }),
     onSuccess: (updated) => qc.setQueryData(SMART_BOOST_KEY, updated),
   });
+}
+
+export interface LetterDrafts {
+  /** The answer is in. */
+  ready: boolean;
+  /** "Write a draft" will get an AI letter (else a letter to fill in). */
+  ai: boolean;
+  /** Smart boost is on (it may still be out of letters today). */
+  on: boolean;
+  /** Today's AI letters left and a day; null for the owner (never stopped). */
+  left: number | null;
+  limit: number | null;
+}
+
+/**
+ * What "Write a draft" will give (spec 069 B), so it's said before pressing:
+ * an AI letter while Smart boost is on and today's letters last, else a
+ * letter to fill in.
+ */
+export function useLetterDrafts(): LetterDrafts {
+  const { data } = useSmartBoost();
+  if (!data) return { ready: false, ai: false, on: false, left: null, limit: null };
+  const on = data.on && data.available && data.writing_on !== false;
+  const counted = on && !data.exempt;
+  const left = counted ? (data.caps_left?.letter ?? null) : null;
+  const limit = counted ? (data.caps?.letter ?? null) : null;
+  return { ready: true, ai: on && (left === null || left > 0), on, left, limit };
 }

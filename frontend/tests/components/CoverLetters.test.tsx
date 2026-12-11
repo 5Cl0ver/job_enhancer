@@ -145,7 +145,7 @@ describe("Cover letter for this job", () => {
     );
     renderIt(<JobCoverLetterPicker jobListingId="l1" />);
     expect(
-      await screen.findByText("None yet. Write your own or upload a file, or Claude writes one when an application asks for it."),
+      await screen.findByText("None yet. Write your own, build one, or upload a file."),
     ).toBeInTheDocument();
     expect(screen.getByText("Cover letter for this job")).toBeInTheDocument();
     expect(screen.queryByRole("combobox")).toBeNull();
@@ -241,8 +241,23 @@ describe("Settings › Cover letters", () => {
     expect(screen.queryByText(/None yet/)).toBeNull();
   });
 
-  it("says none yet when there are none", async () => {
+  it("says none yet when there are none, in neutral words for someone without Claude (069 B)", async () => {
     get.mockResolvedValue([]);
+    renderIt(<CoverLettersCard />);
+    expect(await screen.findByText("None yet. Write a draft, or upload a letter of your own.")).toBeInTheDocument();
+    expect(screen.queryByText(/Claude/)).toBeNull();
+  });
+
+  it("names Claude for someone whose Claude has connected (069 B)", async () => {
+    get.mockImplementation((path: string) =>
+      Promise.resolve(
+        path === "/v1/onboarding"
+          ? { items: [{ key: "claude", done: true, required: false }] }
+          : path === "/v1/users/me"
+            ? {}
+            : [],
+      ),
+    );
     renderIt(<CoverLettersCard />);
     expect(await screen.findByText("None yet. Claude writes one when an application asks for it.")).toBeInTheDocument();
   });

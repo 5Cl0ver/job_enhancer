@@ -674,7 +674,9 @@ async def test_writing_falls_to_next_model_when_retired(chat, monkeypatch):
     # A retired id set as NVIDIA_MODEL goes first, and hands over.
     monkeypatch.setattr(settings, "nvidia_model", "old/retired-model")
     asked = chat({"old/retired-model": Exception("[410] Gone: end of life")})
-    content, model, _ms = await ai_service.generate_cover_letter("cv", "job")
+    # The model call itself (a letter is checked and may be asked for again,
+    # spec 069 B: that's tested in test_ai_writing_069b).
+    content, _ms, model = await ai_service._invoke_with_model("system", "user")
     assert asked == ["old/retired-model", M1]
     assert (content, model) == ("Dear team,", M1)
 

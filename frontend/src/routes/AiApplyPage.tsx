@@ -44,9 +44,12 @@ export default function AIApplyPage() {
   const { data: coverDoc } = useGeneratedDocument(coverDocId);
 
   const isGenerating = generateDoc.isPending;
+  // Which one is being written (or last failed), for the words and Try again.
+  const [writing, setWriting] = useState<"resume" | "cover_letter">("resume");
 
   const handleGenerate = async (type: "resume" | "cover_letter") => {
     if (!activeResume) return;
+    setWriting(type);
     generateDoc.mutate(
       {
         resume_id: activeResume.id,
@@ -63,6 +66,7 @@ export default function AIApplyPage() {
   };
 
   const hasAIError = generateDoc.isError;
+  const what = writing === "resume" ? "tailored résumé" : "cover letter";
 
   return (
     <Page
@@ -78,13 +82,19 @@ export default function AIApplyPage() {
       {hasAIError && (
         <Alert variant="destructive">
           <AlertCircle className="h-4 w-4" />
-          <AlertDescription>
-            {/* Smart boost off (403), paused (503) or over today's allowance (429):
-                the server's own plain words. */}
-            {[403, 429, 503].includes((generateDoc.error as { status?: number } | null)?.status ?? 0) &&
-            generateDoc.error?.message
-              ? generateDoc.error.message
-              : "AI service is temporarily unavailable. All other features remain accessible."}
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-2">
+            <span>
+              {/* Smart boost off (403), paused or timed out (503), over today's
+                  allowance (429) or no answer at all (0): plain words. */}
+              Couldn&apos;t write your {what}.{" "}
+              {[0, 403, 429, 503].includes((generateDoc.error as { status?: number } | null)?.status ?? -1) &&
+              generateDoc.error?.message
+                ? generateDoc.error.message
+                : "The AI isn't answering right now. Everything else still works."}
+            </span>
+            <Button size="sm" variant="outline" onClick={() => handleGenerate(writing)} disabled={!activeResume}>
+              Try again
+            </Button>
           </AlertDescription>
         </Alert>
       )}
@@ -125,10 +135,10 @@ export default function AIApplyPage() {
               disabled={!activeResume || isGenerating}
               onClick={() => handleGenerate("resume")}
             >
-              {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+              {isGenerating && writing === "resume" ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (
-                <Bot className="h-4 w-4" />
+                <Bot className="h-4 w-4" aria-hidden />
               )}
               Tailor résumé
             </Button>
@@ -138,15 +148,20 @@ export default function AIApplyPage() {
               disabled={!activeResume || isGenerating}
               onClick={() => handleGenerate("cover_letter")}
             >
-              {isGenerating ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
+              {isGenerating && writing === "cover_letter" ? (
+                <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
               ) : (
-                <Bot className="h-4 w-4" />
+                <Bot className="h-4 w-4" aria-hidden />
               )}
               Cover letter
             </Button>
           </div>
 
+          {isGenerating && (
+            <p role="status" className="text-sm text-muted-foreground">
+              Writing your {what}… this takes up to a minute.
+            </p>
+          )}
           <AllowanceNote kind="ai_document" />
           {!activeResume && (
             <p className="text-xs text-muted-foreground">
@@ -180,7 +195,11 @@ export default function AIApplyPage() {
             <div className="flex h-full min-h-[300px] items-center justify-center rounded-card border border-dashed">
               <div className="text-center text-muted-foreground">
                 <Bot className="mx-auto mb-2 h-10 w-10 opacity-40" />
-                <p className="text-sm">Generated documents will appear here</p>
+                {isGenerating ? (
+                  <p className="text-sm">Writing your {what}…</p>
+                ) : (
+                  <p className="text-sm">Your tailored résumé and letter will appear here</p>
+                )}
               </div>
             </div>
           )}

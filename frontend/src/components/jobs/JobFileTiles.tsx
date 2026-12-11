@@ -13,6 +13,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { documentFile, resumeFile, useFileViewer } from "@/components/common/FileViewer";
+import { LetterAllowanceNote } from "@/components/common/LetterAllowanceNote";
 import { JobCoverLetterPicker, letterFileName } from "@/components/jobs/JobCoverLetterPicker";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 import { LetterBuilderSheet } from "@/components/jobs/LetterBuilderSheet";
@@ -193,7 +194,11 @@ function LetterTile({ job, savedJob }: { job: JobListing; savedJob: SavedJob }) 
             isError ? (
               "Couldn't load your cover letters."
             ) : upload.isIdle ? (
-              "Job Catcher leaves the cover-letter box empty."
+              <>
+                Job Catcher leaves the cover-letter box empty.
+                {/* What Write a draft will give, before it's pressed (069 B). */}
+                <LetterAllowanceNote inline className="mt-0.5" />
+              </>
             ) : (
               <UploadNote upload={upload} name={picked} done="It's this job's cover letter now." />
             )

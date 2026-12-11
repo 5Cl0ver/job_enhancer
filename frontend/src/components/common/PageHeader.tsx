@@ -52,13 +52,22 @@ export function PageSection({
 }
 
 /** Everything past a page's three sections, folded (spec 049). A link to it
- * (`#id`) opens it. */
-export function MoreSection({ id, children }: { id?: string; children: React.ReactNode }) {
+ * (`#id`) opens it. `title` names it when it's one thing ("Connect Claude
+ * or another AI"), not "More". */
+export function MoreSection({
+  id,
+  title = "More",
+  children,
+}: {
+  id?: string;
+  title?: string;
+  children: React.ReactNode;
+}) {
   const { hash } = useLocation();
   return (
     <details id={id} open={!!id && hash === `#${id}` ? true : undefined} className="group scroll-mt-16 rounded-card border bg-card">
       <summary className="flex min-h-12 cursor-pointer list-none items-center justify-between px-4 text-sm font-semibold [&::-webkit-details-marker]:hidden">
-        More
+        {title}
         <span aria-hidden className="text-muted-foreground transition-transform group-open:rotate-90">
           ›
         </span>

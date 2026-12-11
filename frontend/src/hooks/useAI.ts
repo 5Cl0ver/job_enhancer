@@ -3,7 +3,7 @@
  */
 
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { api, uploadTimeoutMs, withDeadline } from "@/lib/api";
+import { AI_WRITING_TIMEOUT_MS, api, uploadTimeoutMs, withDeadline } from "@/lib/api";
 import type { GeneratedDocument } from "@/types/api";
 
 export interface ResumeRecord {
@@ -79,7 +79,14 @@ export function useGenerateDocument() {
       resume_id: string;
       document_type: "resume" | "cover_letter";
       job_listing_id?: string;
-    }) => api.post<GeneratedDocument>("/v1/ai/generate", data),
+    }) =>
+      // The server answers within 75 seconds; one that never answers ends in
+      // a plain error with Try again (spec 069 B), never a wait forever.
+      withDeadline(
+        (signal) => api.post<GeneratedDocument>("/v1/ai/generate", data, { signal }),
+        AI_WRITING_TIMEOUT_MS,
+        "That took too long, so we stopped waiting. Try again.",
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["documents"] }),
     onSettled: () => qc.invalidateQueries({ queryKey: ["usage"] }),
   });

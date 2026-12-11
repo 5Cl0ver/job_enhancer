@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { AlertTriangle, Check, Loader2 } from "lucide-react";
+import { LetterAllowanceNote } from "@/components/common/LetterAllowanceNote";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -14,6 +15,7 @@ import {
   useApproveLetter,
   useLetterPreview,
 } from "@/hooks/useLetterBuilder";
+import { useLetterDrafts } from "@/hooks/useSmartBoost";
 import { cn } from "@/lib/utils";
 
 /** Wait this long after a change before building again. */
@@ -106,6 +108,10 @@ export function LetterBuilderSheet({
 
   const waiting = choices !== settled || preview.isFetching;
   const nothing = data && !data.text;
+  const drafts = useLetterDrafts();
+  // No stories: the way on is "Write a draft", and what that gives depends
+  // on Smart boost (spec 069 B): say which before it's pressed.
+  const noStories = !!nothing && !data.options.hook.length && !data.options.story.length;
   const over = (data?.words ?? 0) > WORD_GOAL;
 
   return (
@@ -114,7 +120,11 @@ export function LetterBuilderSheet({
         <div className="pr-8">
           <DialogTitle className="text-base">Build my letter</DialogTitle>
           <DialogDescription className="text-xs">
-            {data?.company ? `For ${data.company}, ` : ""}from your own stories. Nothing new is written.
+            {noStories
+              ? drafts.ai
+                ? "No stories yet. Smart boost can write a new draft from this job and your Main résumé."
+                : "No stories yet. Start from a letter to fill in, with this job already in it."
+              : `${data?.company ? `For ${data.company}, from` : "From"} your own stories. Nothing new is written.`}
           </DialogDescription>
         </div>
 
@@ -140,12 +150,14 @@ export function LetterBuilderSheet({
               Done
             </Button>
           </div>
-        ) : nothing && !data.options.hook.length && !data.options.story.length ? (
+        ) : noStories ? (
           <div className="space-y-3 py-6 text-center">
             <p className="text-sm">
-              No stories yet. Write a draft from this job and your Main résumé now, and add a story later: it
-              makes a letter stand out.
+              {drafts.ai
+                ? "Smart boost writes a draft from this job and your Main résumé: new words, so read it over. Add a story later: it makes a letter stand out."
+                : "Write a draft: a letter to fill in, with this job's company and title already in. Add a story later: it makes a letter stand out."}
             </p>
+            <LetterAllowanceNote />
             <div className="flex flex-wrap justify-center gap-2">
               <Button asChild size="sm">
                 <Link to={`/me/letters?draft=${encodeURIComponent(savedJobId)}#letters`} onClick={onClose}>

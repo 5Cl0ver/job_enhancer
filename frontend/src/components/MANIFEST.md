@@ -143,6 +143,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `EmptyState.tsx` | Nothing here yet: what belongs on the screen + one button for the next step |
 | `ErrorState.tsx` | A load failed: plain words + Try again |
 | `AllowanceNote.tsx` | "4 of 5 live searches left today ⓘ" (spec 019 part C); nothing for the owner or a kind not in use |
+| `LetterAllowanceNote.tsx` | What "Write a draft" gives, before it's pressed (spec 069 B): "2 of 3 AI letters left today", none left / Smart boost off → a letter to fill in; nothing for the owner. Me › Cover letters, the job's letter tile, Build my letter |
 | `InfoBubble.tsx` | The ⓘ (spec 019): what it is, why it helps, what it needs (text in `lib/help.ts`); hover or click on a computer, tap on a phone, Esc closes (Base UI Popover) |
 | `PdfViewer.tsx` | A PDF drawn in the app (spec 025): every page on a canvas (PDF.js, lazy), as wide as the viewer and sharp on phone screens, zoom, Download; a .docx says it can't be shown, with Download |
 | `FileButton.tsx` | A button that picks a file (spec 054): the file box's own label, so a click or tap opens the browser's chooser itself, Tab + Enter work, and the same file can be picked again; used by every upload button |

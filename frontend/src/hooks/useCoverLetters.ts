@@ -5,7 +5,8 @@
  */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { api } from "@/lib/api";
+import { AI_WRITING_TIMEOUT_MS, api, withDeadline } from "@/lib/api";
+import { SMART_BOOST_KEY } from "@/hooks/useSmartBoost";
 import { addLetter, patchSavedJob } from "@/lib/jobFiles";
 
 export interface CoverLetterItem {
@@ -119,9 +120,23 @@ export interface LetterDraft {
 /** A first draft that needs no stories (spec 061, US9): Smart boost writes it
  * from the job and the Main résumé, else a template to fill in. */
 export function useDraftCoverLetter() {
+  const qc = useQueryClient();
   return useMutation({
+    // An AI draft takes 5 to 30 seconds; one that never answers ends in a
+    // plain error (spec 069 B), never a spinner forever.
     mutationFn: (savedJobId: string | null) =>
-      api.post<LetterDraft>("/v1/cover-letters/draft", savedJobId ? { saved_job_id: savedJobId } : {}),
+      withDeadline(
+        (signal) =>
+          api.post<LetterDraft>(
+            "/v1/cover-letters/draft",
+            savedJobId ? { saved_job_id: savedJobId } : {},
+            { signal },
+          ),
+        AI_WRITING_TIMEOUT_MS,
+        "Writing the draft took too long. Try again.",
+      ),
+    // One of today's AI letters may be spent: "N of 3 left" reads it again.
+    onSettled: () => qc.invalidateQueries({ queryKey: SMART_BOOST_KEY }),
   });
 }
 

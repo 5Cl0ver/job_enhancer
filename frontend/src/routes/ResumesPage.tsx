@@ -16,6 +16,7 @@ import { ResumePiecesCard } from "@/components/settings/ResumePiecesCard";
 import { ReviewResumesCard } from "@/components/settings/ReviewResumesCard";
 import { SkillsCard } from "@/components/settings/SkillsCard";
 import { useSmartBoost } from "@/hooks/useSmartBoost";
+import { useUsesClaude } from "@/hooks/useUsesClaude";
 import { ME, ME_NAMES, movedResumePart } from "@/lib/me";
 import { MeShell } from "@/routes/MeSectionPage";
 
@@ -26,6 +27,7 @@ export default function ResumesPage() {
   const { hash } = useLocation();
   // Tailored résumé and letter is written by Smart boost: shown only with it on.
   const { data: boost } = useSmartBoost();
+  const usesClaude = useUsesClaude();
   const moved = movedResumePart(hash);
   if (moved) return <Navigate to={moved} replace />;
   return (
@@ -61,7 +63,7 @@ export default function ResumesPage() {
         <PageSection id="details" title="What Job Catcher reads">
           <ResumeDetailsCard />
         </PageSection>
-        <PageSection id="review" title="Claude's résumés">
+        <PageSection id="review" title={usesClaude ? "Claude's résumés" : "Résumés your AI writes"}>
           <ReviewResumesCard />
         </PageSection>
       </SaveScope>

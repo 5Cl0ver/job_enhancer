@@ -23,24 +23,71 @@ from app.config import settings
 logger = logging.getLogger(__name__)
 
 _BASE_URL = "https://integrate.api.nvidia.com/v1"
-# Hard cap so a slow/queued model can never hang document generation (and the
-# UI waiting on it). Comfortably above a normal generation, well below a hang.
-_REQUEST_TIMEOUT_S = 90
+# One answer from the server, whatever happens: every model, the client set-up
+# and a letter's second try all share this (spec 069 B). The app waits 90 s
+# before it says "That took too long", so the server always answers first.
+_TOTAL_DEADLINE_S = 75
+# A letter that breaks the rules is asked for again only while there's time.
+_RETRY_IF_UNDER_S = 35
+_THINK = re.compile(r"<think>.*?(?:</think>|$)", re.S | re.I)
 
-_RESUME_SYSTEM_PROMPT = """You are an expert resume writer and career coach.
-Your task is to tailor the user's base resume to better match a specific job.
+_RESUME_SYSTEM_PROMPT = """You tailor a person's resume to one job.
+Use ONLY facts that are in the BASE RESUME. Never invent or change employers,
+job titles, dates, schools, degrees, certifications, tools or numbers.
+If the job asks for a skill the resume doesn't show, leave it out: don't add it
+to the skills, a bullet or the summary, not even as "familiarity" or "exposure".
+Keep every role with its exact title, employer and dates, newest first.
+Put what this job cares about first, and use the posting's words only where
+they are true for this person.
 Output ONLY the tailored resume text, preserving professional formatting.
-Do not include commentary or explanations — just the resume content."""
+Do not include commentary or explanations, just the resume content."""
 
-_COVER_LETTER_SYSTEM_PROMPT = """You are an expert cover letter writer.
-Write a compelling, personalized cover letter for the given role.
-Use a professional but engaging tone. Output ONLY the cover letter text.
-Do not include commentary or explanations."""
+_COVER_LETTER_SYSTEM_PROMPT = """You write a short cover letter that sounds like a real person wrote it.
+
+Facts:
+- Use ONLY facts that are in the RESUME. Never invent employers, numbers, tools,
+  certifications, courses or plans (never "I plan to earn ...").
+- Never mention a skill or experience the person doesn't have, and never point
+  out gaps ("while my experience is ...", "although I haven't ...").
+
+Shape:
+- About 230 words (never under 180, never over 250) in 3 paragraphs of 4
+  sentences each. No headings, no bullets.
+- First line: "Hi <name>," only if the JOB DESCRIPTION names the person hiring
+  for this job; otherwise "Hello <company> team,".
+- Paragraph 1 opens with one specific thing about this company or this work,
+  taken from the JOB DESCRIPTION, and why it fits the person.
+- Paragraph 2 tells one real story from the RESUME: what they did, how, and
+  what changed (use the resume's own number if it has one).
+- Paragraph 3 ties two or three matching skills from the RESUME to the job, then
+  one plain closing line.
+- End with "Sincerely," and then "[Name]" on its own line.
+
+Voice: plain words, short sentences, first person; contractions are fine.
+Never write: "I am writing to express my interest", "I am excited to apply",
+"fast learner", "quick learner", "resonates", "competitive edge",
+"proven track record", "passionate", "thrilled", "leverage", "valuable asset",
+"hit the ground running", "I would welcome the opportunity".
+Don't write [name], [email], [phone] or any other [bracketed] text except the
+final [Name]. Output ONLY the letter."""
 
 
 # --- Prompt builders (shared by the NVIDIA path AND the "bring your own Claude"
 # bridge, which pastes these into the user's own Claude). One definition, so the
 # free model and the user's model are asked for exactly the same thing. --------
+
+
+def _not_shown(resume_text: str, job_description: str) -> str:
+    """A line naming the job's skills the résumé doesn't show, or ""."""
+    from app.services import letter_quality
+
+    missing = letter_quality.missing_skills(resume_text, job_description)
+    if not missing:
+        return ""
+    return (
+        "\nThe resume does NOT show these skills from the job, so never mention "
+        "or claim them: " + ", ".join(missing) + ".\n"
+    )
 
 
 def _resume_user_content(
@@ -53,8 +100,9 @@ JOB DESCRIPTION:
 
 BASE RESUME:
 {resume_text}
-
-Please tailor the resume to highlight relevant experience and skills for this role."""
+{_not_shown(resume_text, job_description)}
+Tailor the resume for this role now. Keep every role, title and date exactly,
+and use only facts from the resume."""
 
 
 def _cover_letter_user_content(
@@ -67,8 +115,10 @@ JOB DESCRIPTION:
 
 APPLICANT RESUME:
 {resume_text}
-
-Write a tailored cover letter for this position."""
+{_not_shown(resume_text, job_description)}
+Write the letter now: about 230 words, only facts from the resume, an opening
+about this job in particular, no stock phrases, and end with "Sincerely," and
+[Name]."""
 
 
 # The fast flow: the user copies our prompt into their Claude, copies the reply,
@@ -137,7 +187,7 @@ def _get_client(model: str) -> ChatNVIDIA:
         model=model,
         base_url=_BASE_URL,
         api_key=settings.nvidia_api_key,
-        temperature=0.7,
+        temperature=0.5,
         max_tokens=2048,
     )
 
@@ -151,28 +201,38 @@ _NEXT_MODEL = re.compile(
 )
 
 
-async def _invoke_with_model(system: str, user_content: str) -> tuple[str, int, str]:
+async def _invoke_with_model(
+    system: str, user_content: str, budget_s: float = _TOTAL_DEADLINE_S
+) -> tuple[str, int, str]:
     """Ask the configured models in order (the same list and fallback as
     Smart boost: a model the daily check found retired is skipped; a retired
-    or failing one hands over to the next). Returns (content, ms, model)."""
+    or failing one hands over to the next). Returns (content, ms, model).
+
+    Everything, the client set-up included, fits in ``budget_s``: a slow or
+    queued model ends in a plain 503 "timed out", never a request that hangs
+    (spec 069 B: "Tailor résumé" waited 9 minutes)."""
     from app.services import ai_boost
 
     messages = [SystemMessage(content=system), HumanMessage(content=user_content)]
     models = await ai_boost.models_in_order()
+    end = time.monotonic() + budget_s
     for i, model in enumerate(models):
         last = i == len(models) - 1
         start = time.monotonic()
+        left = end - start
+        if left < 3:
+            break
         try:
-            response = await asyncio.wait_for(
-                _get_client(model).ainvoke(messages), timeout=_REQUEST_TIMEOUT_S
-            )
+            async with asyncio.timeout(left):
+                # Made in a thread: setting the client up reads NVIDIA's model
+                # list with a blocking call, which must not stall the server.
+                client = await asyncio.to_thread(_get_client, model)
+                response = await client.ainvoke(messages)
         except TimeoutError:
-            logger.warning(
-                "NVIDIA NIM timed out after %ss (model=%s)", _REQUEST_TIMEOUT_S, model
-            )
+            logger.warning("NVIDIA NIM timed out after %.0fs (model=%s)", left, model)
             raise HTTPException(
                 status_code=503,
-                detail="AI generation timed out — the model is busy. Please try again.",
+                detail="The AI took too long and timed out. Try again in a minute.",
             ) from None
         except Exception as exc:
             exc_str = str(exc).lower()
@@ -192,7 +252,17 @@ async def _invoke_with_model(system: str, user_content: str) -> tuple[str, int, 
             ) from None
 
         generation_ms = int((time.monotonic() - start) * 1000)
-        content = str(response.content) if response.content else ""
+        # A reasoning model may spend its answer thinking: that part is dropped,
+        # and nothing left is a failure, never an empty document.
+        content = _THINK.sub("", str(response.content or "")).strip()
+        if not content:
+            logger.warning("NVIDIA NIM model=%s answered nothing", model)
+            if not last:
+                continue
+            raise HTTPException(
+                status_code=503,
+                detail="The AI sent back nothing. Try again in a minute.",
+            )
         logger.info(
             "Generated document: model=%s ms=%d chars=%d",
             model,
@@ -387,12 +457,16 @@ async def generate_tailored_resume(
     job_title: str = "",
     company: str = "",
 ) -> tuple[str, str, int]:
-    """Return (content, model_used, generation_ms)."""
+    """Return (content, model_used, generation_ms). A skill the job asks for
+    that the résumé doesn't show is taken back out of the skills lists."""
+    from app.services import letter_quality
+
     user_content = _resume_user_content(
         resume_text, job_description, job_title, company
     )
     content, ms, model = await _invoke_with_model(_RESUME_SYSTEM_PROMPT, user_content)
-    return content, model, ms
+    missing = letter_quality.missing_skills(resume_text, job_description)
+    return letter_quality.drop_from_skill_lists(content, missing), model, ms
 
 
 async def generate_cover_letter(
@@ -401,14 +475,52 @@ async def generate_cover_letter(
     job_title: str = "",
     company: str = "",
 ) -> tuple[str, str, int]:
-    """Return (content, model_used, generation_ms)."""
+    """Return (content, model_used, generation_ms).
+
+    The letter is checked (``letter_quality.problems``: a stock opening or
+    phrase, a gap, a plan, a skill or certificate the résumé doesn't show, a
+    made-up name, the length). One that breaks a rule is asked for once more
+    while there's time, the better of the two is kept, and what's still wrong
+    is cleaned out (``letter_quality.clean``). One allowance either way."""
+    from app.services import letter_quality
+
+    started = time.monotonic()
+    missing = letter_quality.missing_skills(resume_text, job_description)
     user_content = _cover_letter_user_content(
         resume_text, job_description, job_title, company
     )
     content, ms, model = await _invoke_with_model(
         _COVER_LETTER_SYSTEM_PROMPT, user_content
     )
-    return content, model, ms
+    issues = letter_quality.problems(
+        content, resume_text, job_description, missing, company
+    )
+    elapsed = time.monotonic() - started
+    if issues and elapsed < _RETRY_IF_UNDER_S:
+        logger.info("letter: asking again (%d problems)", len(issues))
+        again = (
+            f"{user_content}\n\nYOUR LAST DRAFT:\n{content}\n\n"
+            "Write the letter again and fix these:\n- " + "\n- ".join(issues)
+        )
+        try:
+            second, ms2, model2 = await _invoke_with_model(
+                _COVER_LETTER_SYSTEM_PROMPT,
+                again,
+                budget_s=_TOTAL_DEADLINE_S - elapsed,
+            )
+        except HTTPException:
+            pass  # the first draft is kept, cleaned
+        else:
+            ms += ms2
+            fewer = letter_quality.problems(
+                second, resume_text, job_description, missing, company
+            )
+            if len(fewer) <= len(issues):
+                content, model = second, model2
+    cleaned = letter_quality.clean(
+        content, resume_text, job_description, company, missing
+    )
+    return cleaned, model, ms
 
 
 _EDUCATION_SYSTEM = """You extract EVERY school from a person's resume into structured JSON.

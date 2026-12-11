@@ -138,6 +138,13 @@ export function uploadTimeoutMs(bytes: number): number {
   return UPLOAD_TIMEOUT_MS + Math.ceil(bytes / 50);
 }
 
+/**
+ * How long an AI document may take (spec 069 B): the server gives up at 75
+ * seconds and says so; this is the backstop for a request that never
+ * answers at all ("Tailor résumé" once waited 9 minutes).
+ */
+export const AI_WRITING_TIMEOUT_MS = 90_000;
+
 /** `work`, failed with a plain message when it takes longer than `ms`. */
 export function withDeadline<T>(
   work: (signal: AbortSignal) => Promise<T>,

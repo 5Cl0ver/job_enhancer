@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { RESUME_ACCEPT, ResumeUpload, UploadNoteLine, useResumeUploader } from "@/components/ai/ResumeUpload";
 import { errorText } from "@/components/scout/errorText";
 import { type ResumeRecord, useResumes } from "@/hooks/useAI";
+import { useUsesClaude } from "@/hooks/useUsesClaude";
 import {
   useDeleteFact,
   useDeleteResume,
@@ -174,13 +175,15 @@ export function ResumesCard() {
   const made = resumes.filter((r) => r.document_id);
   const { view, viewer } = useFileViewer();
   const replacer = useReplacer();
+  const usesClaude = useUsesClaude();
   return (
     <Card>
       <CardHeader>
         <CardTitle>Résumés</CardTitle>
         <CardDescription>
           Your <strong>main résumé</strong> is the full one with everything you've done: titles, scores,
-          résumé pieces and Claude all read it. Open a résumé to look at it.
+          résumé pieces{usesClaude ? " and Claude all read it" : " and your AI all read it"}. Open a résumé to
+          look at it.
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
@@ -284,7 +287,7 @@ function FactRow({ id, question, answer }: { id: string; question: string; answe
               aria-label={`Delete: ${question}`}
               disabled={del.isPending}
               onClick={() => {
-                if (!window.confirm("Forget this? Claude won't use it for later jobs.")) return;
+                if (!window.confirm("Forget this? It won't be used for later jobs.")) return;
                 del.mutate(id, {
                   onSuccess: () => toast.success("Forgotten"),
                   onError: (e) => toast.error(errorText(e, "Couldn't delete it")),
@@ -300,14 +303,18 @@ function FactRow({ id, question, answer }: { id: string; question: string; answe
   );
 }
 
-/** What you told Claude that your résumé doesn't say: used for every job. */
+/** What you told Claude (or your AI) that your résumé doesn't say: used for
+ * every job. Claude is named only for someone who uses it (spec 069 B). */
 function FactsList() {
   const { data: facts = [] } = useFacts();
+  const usesClaude = useUsesClaude();
   return (
     <div>
-      <p className="text-sm font-medium">Things you've told Claude</p>
+      <p className="text-sm font-medium">{usesClaude ? "Things you've told Claude" : "Things you've told your AI"}</p>
       <p className="text-xs text-muted-foreground">
-        Your answers to Claude's questions. Claude uses them for every job and never asks them again.
+        {usesClaude
+          ? "Your answers to Claude's questions. Claude uses them for every job and never asks them again."
+          : "Your answers to your AI's questions. They're used for every job and never asked again."}
       </p>
       {facts.length ? (
         <ul className="divide-y">

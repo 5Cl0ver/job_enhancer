@@ -146,19 +146,19 @@ export function MeLettersPage() {
   );
 }
 
-/** Smart boost (the page that was "My AI"): the switch, and connecting your
- * own Claude or another AI. */
+/** Smart boost (the page that was "My AI"): what Smart boost does and its
+ * daily limits first; connecting your own Claude or another AI is folded
+ * into its own section below (spec 069 B: most people never need it). A
+ * link to `#connect` opens it. */
 export function MeBoostPage() {
   return (
     <MeShell title={ME_NAMES.boost} help="settingsClaude" purpose="Optional AI help. Everything works without it.">
       <PageSection id="boost" title="Smart boost">
         <SmartBoostCard />
       </PageSection>
-      <PageSection id="connect" title="Connect Claude or another AI">
+      <MoreSection id="connect" title="Connect Claude or another AI">
         <ConnectClaudeCard />
         <TalkToYourAICard />
-      </PageSection>
-      <MoreSection id="more">
         <ClaudeProjectCard />
         <SitesToSkipLink />
       </MoreSection>
