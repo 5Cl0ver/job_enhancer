@@ -9,7 +9,7 @@
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
-import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, reactSelect } from "./drivers/index.js";
+import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerText, reactDatepicker, reactSelect } from "./drivers/index.js";
 import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
 import { LEAF, OPTION_BODY, POPUPS } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
@@ -459,6 +459,8 @@ export const TYPED_KINDS = new Set(["text", "textarea", "spin"]);
 const TYPED_MAX = 4000;
 /** Rung 3's kinds: the typed ones, and lists. */
 export const TRUSTED_KINDS = new Set([...TYPED_KINDS, "combobox"]);
+/** Can rung 3 write this box: a kind above, or a date picker typed into (072 D2b). */
+export const trustedKind = (field) => TRUSTED_KINDS.has(field?.kind) || pickerDate(field);
 
 /**
  * Rung 2: type the answer like a person, then the same check as rung 1.
@@ -815,7 +817,7 @@ export function writeTrusted(field, values) {
 
 async function writeTrustedNow(field, values) {
   const el = field.el;
-  if (!driver || stopped || !TRUSTED_KINDS.has(field.kind) || secretField(field) || !trustedReach(el)) return { ok: false, reason: "rejected" };
+  if (!driver || stopped || !trustedKind(field) || secretField(field) || !trustedReach(el)) return { ok: false, reason: "rejected" };
   const wrap = el.tagName === "INPUT" ? comboBox(el) : null;
   driving = { box: el, wrap: wrap && wrap !== el ? wrap : null, target: null };
   // Attached first (Chrome's bar shows and moves the page), then measured.
@@ -824,8 +826,10 @@ async function writeTrustedNow(field, values) {
     if (!values?.length) return { ok: false, reason: "no_data" };
     return writeCombo(field, values, { io: TRUSTED_IO });
   }
-  const value = values?.[0];
-  if (!typableBox(el) || value == null || field.place) return { ok: false, reason: "rejected" };
+  // A date picker takes the date typed as it shows one (072 D2b).
+  const picker = pickerDate(field);
+  const value = picker ? pickerValue(values?.[0]) : values?.[0];
+  if (!typableBox(el) || value == null || field.place) return { ok: false, reason: picker ? "no_data" : "rejected" };
   const spin = field.kind === "spin";
   const n = Number.parseInt(String(value).trim(), 10);
   if (spin && !Number.isFinite(n)) return { ok: false, reason: "no_data" };
@@ -835,6 +839,8 @@ async function writeTrustedNow(field, values) {
   // click); a box under something else is focused instead — never a click elsewhere.
   await trustedClick(el);
   if (stopped || !(await trustedType(el, text))) return { ok: false, reason: "rejected" };
+  // Its calendar closed, as a person does: Escape.
+  if (picker && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
   // Left, as a person moving on: the page keeps (or drops) it on leaving.
   try {
     if (focused(el.ownerDocument) === el) el.blur?.();
@@ -1001,6 +1007,46 @@ function writeDate(field, [value]) {
   setNativeValue(field.el, v);
   const actual = readField(field);
   return { ok: actual === v, actual };
+}
+
+// ---- Date pickers (072 D2b): react-datepicker ------------------------------
+// A text box that takes a date typed as MM/DD/YYYY and opens a calendar.
+// Set as a script does; not taken: typed like a person; then its calendar
+// closed (Escape) and the box left. Filled only when it shows that very date
+// (`sameDate`: the site's own layout of it counts). Rung 3 types it with
+// Chrome's own keys when neither took (`writeTrustedNow`).
+
+/** Is this a date picker box typed into (react-datepicker)? */
+export function pickerDate(field) {
+  return field?.kind === "date" && reactDatepicker.detect(field.el);
+}
+
+/** The text a picker takes for this answer ("2 weeks" → the date then), or null. */
+function pickerValue(value) {
+  const d = toDate(value);
+  return d ? pickerText(d) : null;
+}
+
+/** A picker's calendar showing on the page. */
+const calendarOpen = (doc) => [...doc.querySelectorAll(reactDatepicker.popup)].some(shown);
+
+async function writePickerDate(field, [value]) {
+  const el = field.el;
+  const text = pickerValue(value);
+  if (!text) return { ok: false, reason: "no_data" };
+  if (!typableBox(el) || secretField(field)) return { ok: false, reason: "rejected" };
+  setNativeValue(el, text, { blur: false });
+  if (!sameDate(el.value, text)) await typeLikePersonNow({ ...field, kind: "text" }, text);
+  // Its calendar closed, as a person does: Escape (then away from the box).
+  if (calendarOpen(el.ownerDocument)) {
+    key(el, "Escape");
+    await until(() => !calendarOpen(el.ownerDocument), 300);
+  }
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  await sleep(40);
+  const actual = readField(field);
+  return sameDate(actual, text) ? { ok: true, actual } : { ok: false, reason: "rejected", actual };
 }
 
 /**
@@ -2416,6 +2462,7 @@ async function writeFieldNow(field, candidates) {
       case "editable":
         return writeText(field, candidates);
       case "date":
+        return pickerDate(field) ? await writePickerDate(field, candidates) : writeDate(field, candidates);
       case "month":
         return writeDate(field, candidates);
       case "select":

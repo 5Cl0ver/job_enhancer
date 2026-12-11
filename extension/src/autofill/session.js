@@ -152,7 +152,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { TRUSTED_KINDS as RUNG3_KINDS, TYPED_KINDS, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
+import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
 
@@ -722,7 +722,7 @@ export function createSession(deps) {
    * changed, never one in another site's frame.
    */
   function climbsToTrusted(field, res) {
-    if (!trustedOn || !RUNG3_KINDS.has(field.kind) || field.place || secretField(field)) return false;
+    if (!trustedOn || !trustedKind(field) || field.place || secretField(field)) return false;
     if (field.kind === "combobox" ? !(!res.reason || res.reason === "rejected" || (res.reason === "no_option" && res.none)) : res.reason && res.reason !== "rejected") return false;
     const el = field.el;
     if (!el?.isConnected || userEdited(el) || el === pressFocus || !trustedReach(el)) return false;

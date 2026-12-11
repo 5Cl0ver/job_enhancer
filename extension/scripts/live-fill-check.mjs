@@ -5,6 +5,8 @@
 //   node scripts/live-fill-check.mjs    → per box: what Job Catcher did, and
 //                                         which rung of the write ladder took
 //   node scripts/live-fill-check.mjs --greenhouse gitlab,discord --lever palantir
+//   node scripts/live-fill-check.mjs --ashby openai   Ashby boards too (072 D2b:
+//                                         date pickers); --ashby-only skips the others
 //   node scripts/live-fill-check.mjs --place "Portland,OR"   a real city for the
 //                                         invented applicant (place boxes search
 //                                         real places: "Harborview" has none)
@@ -12,7 +14,8 @@
 //                                         rung 3: the "debugger" permission)
 //
 // What it does: finds one open posting per board through the boards' public
-// job APIs (Greenhouse's boards-api, Lever's postings API), opens each
+// job APIs (Greenhouse's boards-api, Lever's postings API, Ashby's
+// posting-api), opens each
 // posting's application form in Chromium with a TEST COPY of the built
 // extension (the e2e harness: e2e/support/launch.js), signed in to the
 // e2e's fake server (e2e/support/fake-api.js) as its INVENTED applicant, and
@@ -21,7 +24,9 @@
 // SAFETY: it never presses Submit / Apply or any other button on the page.
 // Belt and braces: every request to the real sites other than a GET is
 // refused (an upload, a form post, a tracking beacon), a form's submit is
-// cancelled in the page, and no résumé file is offered. Each tab is closed
+// cancelled in the page, and no résumé file is offered. Ashby draws its form
+// from its own read-only GraphQL queries (POST bodies that are a `query`):
+// only those pass, to Ashby's own address; a `mutation` (submit, upload) never. Each tab is closed
 // after it's read, unsent.
 import { startFakeApi } from "../e2e/support/fake-api.js";
 import { launchExtension } from "../e2e/support/launch.js";
@@ -31,8 +36,10 @@ const arg = (name, fallback) => {
   const i = process.argv.indexOf(`--${name}`);
   return (i > 0 ? process.argv[i + 1] : fallback).split(",").filter(Boolean);
 };
-const GREENHOUSE = arg("greenhouse", "gitlab,discord");
-const LEVER = arg("lever", "palantir");
+const ONLY_ASHBY = process.argv.includes("--ashby-only");
+const GREENHOUSE = ONLY_ASHBY ? [] : arg("greenhouse", "gitlab,discord");
+const LEVER = ONLY_ASHBY ? [] : arg("lever", "palantir");
+const ASHBY = arg("ashby", "");
 const [PLACE_CITY, PLACE_STATE] = arg("place", "");
 const GRANT = process.argv.includes("--grant");
 
@@ -66,7 +73,28 @@ async function postings() {
       console.log(`lever ${company}: ${e.message}`);
     }
   }
+  for (const org of ASHBY) {
+    try {
+      const { jobs = [] } = await json(`https://api.ashbyhq.com/posting-api/job-board/${org}`);
+      const job = jobs[0];
+      if (job) out.push({ ats: "ashby", board: org, title: job.title, url: `${job.jobUrl}/application` });
+      else console.log(`ashby ${org}: no open postings`);
+    } catch (e) {
+      console.log(`ashby ${org}: ${e.message}`);
+    }
+  }
   return out;
+}
+
+/** Ashby's read-only GraphQL (its form comes from it): a POST whose body is a `query`, never a `mutation`. */
+function ashbyRead(req) {
+  if (!/^https:\/\/jobs\.ashbyhq\.com\/api\/non-user-graphql(\?|$)/.test(req.url())) return false;
+  try {
+    const body = JSON.parse(req.postData() || "{}");
+    return /^query\b/.test(String(body.query || "").trim());
+  } catch {
+    return false;
+  }
 }
 
 const api = await startFakeApi();
@@ -76,7 +104,7 @@ const ext = await launchExtension({ apiUrl: api.url, grantDebugger: GRANT });
 await ext.context.route("**/*", (route) => {
   const req = route.request();
   const url = req.url();
-  if (url.startsWith(api.url) || url.startsWith("chrome-extension://") || req.method() === "GET") return route.continue();
+  if (url.startsWith(api.url) || url.startsWith("chrome-extension://") || req.method() === "GET" || (req.method() === "POST" && ashbyRead(req))) return route.continue();
   return route.abort();
 });
 // A form's submit never goes anywhere.
@@ -108,6 +136,9 @@ try {
       const { report } = await ext.bg({ type: "scanReport", tabId });
       console.log(`    press: ${res.ok ? `filled ${res.filled}, left ${res.need}` : `no fill: ${res.problem || "?"}`}`);
       for (const line of boxLines(report)) console.log(`    - ${line}`);
+      // A date picker filled leaves its calendar closed and shows the date (072 D2b).
+      const pickers = await page.locator(".react-datepicker__input-container > input").evaluateAll((els) => els.map((e) => e.value));
+      if (pickers.length) console.log(`    date pickers: ${JSON.stringify(pickers)}, calendars left open: ${await page.locator(".react-datepicker-popper").count()}`);
       // The fill record goes when the tab closes: its per-box outcome and rung.
       await page.close();
       await new Promise((r) => setTimeout(r, 4000));
@@ -126,7 +157,7 @@ try {
         trusted: count((b) => b.method === "trusted"),
       };
       console.log("    record:");
-      for (const b of boxes) console.log(`      ${b.meaning.padEnd(22)} ${b.widget.padEnd(9)} ${b.outcome.padEnd(15)} ${b.method || "-"}${b.reason_code ? ` (${b.reason_code})` : ""}`);
+      for (const b of boxes) console.log(`      ${b.meaning.padEnd(22)} ${b.widget.padEnd(9)} ${b.outcome.padEnd(15)} ${(b.method || "-").padEnd(8)} ${b.driver || ""}${b.reason_code ? ` (${b.reason_code})` : ""}`);
       summary.push(tally);
     } catch (e) {
       console.log(`    could not check: ${e.message}`);
