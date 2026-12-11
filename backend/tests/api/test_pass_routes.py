@@ -61,10 +61,11 @@ PASS_ROUTES = {
     ("POST", "/v1/ai/prompt"),
     # Quick-card suggestions from the user's own answers (spec 060 B).
     ("POST", "/v1/answers/suggest"),
+    # One sealed AI pass per page (071 C).
+    ("POST", "/v1/answers/fill-assist"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),
-    ("POST", "/v1/ai/autofill-map"),
     ("POST", "/v1/ai/work-history"),
     ("POST", "/v1/ai/documents/manual"),
     ("POST", "/v1/ai/generate"),
