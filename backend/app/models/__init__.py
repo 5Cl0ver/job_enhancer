@@ -52,6 +52,7 @@ from app.models.fill_record import FillBoxOutcome, FillRecord  # noqa: E402, F40
 from app.models.generated_document import GeneratedDocument  # noqa: E402, F401
 from app.models.job_listing import JobListing  # noqa: E402, F401
 from app.models.letter_block import LetterBlock  # noqa: E402, F401
+from app.models.meaning_vote import MeaningVote  # noqa: E402, F401
 from app.models.notify import NotifyPrefs, PushSubscription  # noqa: E402, F401
 from app.models.onboarding import UserOnboarding  # noqa: E402, F401
 from app.models.page_recording import PageRecording  # noqa: E402, F401

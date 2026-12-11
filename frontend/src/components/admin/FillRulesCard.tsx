@@ -1,6 +1,6 @@
 import { Section, Row, RowList, InstantSwitch } from "@/components/kit";
 import { useFillRules, useSaveFillRules } from "@/hooks/useAdmin";
-import type { FillRuleRow } from "@/types/api";
+import type { FillRuleRow, MeaningVoteRow } from "@/types/api";
 
 /** "3 filled right · 1 changed by the user", or "Not used yet". */
 export function statsSay(stats: Record<string, number>): string {
@@ -11,6 +11,18 @@ export function statsSay(stats: Record<string, number>): string {
   if (n("did_not_stick") + n("invalid")) parts.push(`${n("did_not_stick") + n("invalid")} didn't take`);
   if (n("changed_by_user")) parts.push(`${n("changed_by_user")} changed by the user`);
   return parts.join(" · ");
+}
+
+const WHY: Record<string, string> = {
+  too_few: "Waiting for 3 people",
+  disputed: "People read it two ways",
+  changed_too_often: "Changed too often",
+  blocked: "Blocked by you",
+};
+
+/** "Served · 4 yes, 0 changed" or "Waiting for 3 people · 2 yes, 0 changed". */
+export function voteSays(v: MeaningVoteRow): string {
+  return `${v.promoted ? "Served" : WHY[v.why] || "Not served"} · ${v.yes} yes, ${v.no} changed`;
 }
 
 /**
@@ -29,6 +41,12 @@ export function FillRulesCard() {
     if (on) off.delete(rule.id);
     else off.add(rule.id);
     return save.mutateAsync({ enabled: data.enabled, disabled_ids: [...off].sort() });
+  };
+  const setVote = (vote: MeaningVoteRow, on: boolean) => {
+    const blocked = new Set(data.blocked_votes);
+    if (on) blocked.delete(vote.key);
+    else blocked.add(vote.key);
+    return save.mutateAsync({ enabled: data.enabled, disabled_ids: data.disabled_ids, blocked_votes: [...blocked].sort() });
   };
 
   return (
@@ -65,6 +83,35 @@ export function FillRulesCard() {
               />
             ))}
           </RowList>
+        )}
+        {data.votes.length > 0 && (
+          <>
+            <p className="text-sm text-muted-foreground">
+              Shared meaning votes: which profile answer people's own answers showed a question asks for.
+              Only a fingerprint of the question is kept, never its words or anyone's answer.
+            </p>
+            <RowList>
+              {data.votes.map((v) => (
+                <Row
+                  key={v.key}
+                  title={`${v.system} · ${v.kind} → ${v.meaning}`}
+                  detail={
+                    <>
+                      <span className="font-mono text-xs">{v.label_sha.slice(0, 12)}</span> · {voteSays(v)}
+                    </>
+                  }
+                  trailing={
+                    <InstantSwitch
+                      label={`Allow the vote ${v.label_sha.slice(0, 12)} → ${v.meaning}`}
+                      checked={v.why !== "blocked"}
+                      disabled={!data.enabled}
+                      onSave={(on) => setVote(v, on)}
+                    />
+                  }
+                />
+              ))}
+            </RowList>
+          </>
         )}
       </div>
     </Section>

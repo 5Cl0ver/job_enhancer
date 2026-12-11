@@ -17,7 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.fill_record import FillBoxOutcome, FillRecord
 from app.models.usage import AppSetting
-from app.services.fill_rules.schema import MAX_FIELDS, RuleMap
+from app.services.fill_rules import votes
+from app.services.fill_rules.schema import MAX_FIELDS, MAX_VOTES, RuleMap
 
 RULES_PATH = Path(__file__).with_name("rules.json")
 SETTING_KEY = "fill_rules"
@@ -32,14 +33,18 @@ def curated() -> RuleMap:
 def _clean_setting(value: object) -> dict:
     """The owner's switches: on unless turned off; ids that aren't strings dropped."""
     v = value if isinstance(value, dict) else {}
-    ids = v.get("disabled_ids")
+
+    def strings(key: str, most: int) -> list[str]:
+        ids = v.get(key)
+        if not isinstance(ids, list):
+            return []
+        return sorted({i for i in ids if isinstance(i, str) and len(i) <= most})
+
     return {
         "enabled": v.get("enabled") is not False,
-        "disabled_ids": sorted(
-            {i for i in ids if isinstance(i, str) and len(i) <= 64}
-            if isinstance(ids, list)
-            else set()
-        ),
+        "disabled_ids": strings("disabled_ids", 64),
+        # Promoted meaning votes the owner blocked (072 D4), by votes.vote_key.
+        "blocked_votes": strings("blocked_votes", 200),
     }
 
 
@@ -49,9 +54,20 @@ async def setting(db: AsyncSession) -> dict:
 
 
 async def save_setting(
-    db: AsyncSession, enabled: bool, disabled_ids: list[str]
+    db: AsyncSession,
+    enabled: bool,
+    disabled_ids: list[str],
+    blocked_votes: list[str] | None = None,
 ) -> dict:
-    clean = _clean_setting({"enabled": enabled, "disabled_ids": disabled_ids})
+    if blocked_votes is None:  # not said: as it was
+        blocked_votes = (await setting(db))["blocked_votes"]
+    clean = _clean_setting(
+        {
+            "enabled": enabled,
+            "disabled_ids": disabled_ids,
+            "blocked_votes": blocked_votes,
+        }
+    )
     row = await db.get(AppSetting, SETTING_KEY)
     if row is None:
         db.add(AppSetting(key=SETTING_KEY, value=clean))
@@ -76,18 +92,16 @@ def _served(base: dict, switches: dict, votes: list[dict]) -> dict:
         **base,
         "enabled": True,
         "fields": [f for f in base["fields"] if f["id"] not in off][:MAX_FIELDS],
-        "votes": [*base.get("votes", []), *votes],
+        "votes": [*base.get("votes", []), *votes][:MAX_VOTES],
     }
 
 
-async def promoted_votes(db: AsyncSession) -> list[dict]:
-    """Meanings enough people agreed on (072 D4); none before that part."""
-    return []
-
-
 async def build_map(db: AsyncSession) -> tuple[dict, str]:
-    """The map Job Catcher is served, and its ETag."""
-    body = _served(curated().body(), await setting(db), await promoted_votes(db))
+    """The map Job Catcher is served, and its ETag (it changes when a
+    meaning vote is promoted or demoted, 072 D4)."""
+    switches = await setting(db)
+    promoted = await votes.promoted(db, set(switches["blocked_votes"]))
+    body = _served(curated().body(), switches, promoted)
     return body, etag_of(body)
 
 
@@ -121,6 +135,7 @@ async def admin_view(db: AsyncSession) -> dict:
     for system, meaning, outcome, n in rows:
         stats.setdefault((system, meaning), {})[outcome] = int(n)
     off = set(switches["disabled_ids"])
+    judged = votes.judge(await votes.tallies(db), set(switches["blocked_votes"]))
     return {
         "version": base.version,
         "etag": etag,
@@ -128,6 +143,26 @@ async def admin_view(db: AsyncSession) -> dict:
         "enabled": switches["enabled"],
         "serving": body["enabled"],
         "disabled_ids": switches["disabled_ids"],
+        "blocked_votes": switches["blocked_votes"],
+        # Shared meaning votes (072 D4): hashes and counts only, never who.
+        "votes": [
+            {
+                k: r[k]
+                for k in (
+                    "key",
+                    "system",
+                    "label_sha",
+                    "options_sha",
+                    "kind",
+                    "meaning",
+                    "yes",
+                    "no",
+                    "promoted",
+                    "why",
+                )
+            }
+            for r in sorted(judged, key=lambda r: (not r["promoted"], -r["yes"]))
+        ][:500],
         "rules": [
             {
                 "id": f.id,

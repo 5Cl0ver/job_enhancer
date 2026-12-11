@@ -97,7 +97,7 @@ export function useFillRules() {
 export function useSaveFillRules() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: { enabled: boolean; disabled_ids: string[] }) =>
+    mutationFn: (body: { enabled: boolean; disabled_ids: string[]; blocked_votes?: string[] }) =>
       api.put<FillRulesView>("/v1/admin/fill-rules", body),
     onSuccess: (saved) => qc.setQueryData(["admin", "fill-rules"], saved),
   });

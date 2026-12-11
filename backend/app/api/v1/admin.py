@@ -138,6 +138,18 @@ class FillRulesIn(BaseModel):
     disabled_ids: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
         default_factory=list, max_length=2000
     )
+    # Promoted meaning votes to keep out of the map (072 D4); None: as they were.
+    blocked_votes: (
+        list[
+            Annotated[
+                str,
+                StringConstraints(
+                    pattern=r"^[0-9a-f]{64}:([0-9a-f]{64})?:[a-z_0-9]{1,40}$"
+                ),
+            ]
+        ]
+        | None
+    ) = Field(None, max_length=2000)
 
 
 @router.get("/fill-rules")
@@ -158,6 +170,8 @@ async def put_fill_rules(
 ) -> dict:
     """Turn the whole map, or single rules, off or on again. Every Job
     Catcher picks it up on its next bundle check (about a minute)."""
-    await fill_rules.save_setting(db, data.enabled, data.disabled_ids)
+    await fill_rules.save_setting(
+        db, data.enabled, data.disabled_ids, data.blocked_votes
+    )
     await db.commit()
     return await fill_rules.admin_view(db)

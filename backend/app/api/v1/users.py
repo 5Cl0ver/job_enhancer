@@ -23,6 +23,7 @@ from app.models.extension import ExtensionInstall, ExtensionToken
 from app.models.generated_document import GeneratedDocument
 from app.models.job_listing import JobListing
 from app.models.letter_block import LetterBlock
+from app.models.meaning_vote import MeaningVote
 from app.models.onboarding import UserOnboarding
 from app.models.pipeline_stage import PipelineStage
 from app.models.resume import Resume
@@ -387,6 +388,11 @@ async def export_data(
         .scalars()
         .all()
     )
+    meaning_votes = (
+        (await db.execute(select(MeaningVote).where(MeaningVote.user_id == user.id)))
+        .scalars()
+        .all()
+    )
 
     resume_pieces = (
         (
@@ -583,6 +589,19 @@ async def export_data(
                 "created_at": _dt(t.created_at),
             }
             for t in taught_fields
+        ],
+        # Which profile answer a question asked for, as hashes (072 D4).
+        "meaning_votes": [
+            {
+                "system": v.system,
+                "label_sha": v.label_sha,
+                "options_sha": v.options_sha,
+                "kind": v.kind,
+                "meaning": v.meaning,
+                "polarity": v.polarity,
+                "created_at": _dt(v.created_at),
+            }
+            for v in meaning_votes
         ],
         # The master résumé as pieces (spec 047).
         "resume_pieces": [

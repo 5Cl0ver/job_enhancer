@@ -66,6 +66,8 @@ PASS_ROUTES = {
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),
+    # Which profile answer a question asked for: hashes and ids only (072 D4).
+    ("POST", "/v1/fill-rules/votes"),
     ("POST", "/v1/ai/work-history"),
     ("POST", "/v1/ai/documents/manual"),
     ("POST", "/v1/ai/generate"),
