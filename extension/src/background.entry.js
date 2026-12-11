@@ -1407,6 +1407,18 @@ const pickKey = (tabId) => `je_pick:${tabId}`;
 // The box the user is in on the page (spec 057 J3): what the panel's "This box" card shows.
 const focusKey = (tabId) => `je_focus:${tabId}`;
 const changed = (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
+// A panel press that reaches into one frame of the page (071 P): a site that
+// hangs, or a reader that never answers, gets this long, then the panel
+// hears "didn't answer" instead of waiting with a spinning button.
+const PAGE_ACTION_MS = 60_000;
+const PAGE_SLOW = { ok: false, reason: "slow", error: "The page didn't answer in time. Check it on the page, then try again." };
+function toFrame(tabId, message, opts, ms = PAGE_ACTION_MS) {
+  let timer;
+  return Promise.race([
+    chrome.tabs.sendMessage(tabId, message, opts).catch(() => null),
+    new Promise((r) => (timer = setTimeout(() => r(PAGE_SLOW), ms))),
+  ]).finally(() => clearTimeout(timer));
+}
 
 async function startPick(tabId) {
   await chrome.storage.session.set({ [pickKey(tabId)]: { state: "pointing", at: Date.now() } });
@@ -2973,13 +2985,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendResponse({ ok: false, reason: "update" });
         } else {
           const answer = String(msg.answer).slice(0, 2000);
-          const out = await chrome.tabs.sendMessage(msg.tabId, { type: "fillPicked", fieldId: focus.field.id, answer }, { frameId: focus.frameId }).catch(() => null);
+          const out = await toFrame(msg.tabId, { type: "fillPicked", fieldId: focus.field.id, answer }, { frameId: focus.frameId });
           let remembered = false;
           // Kept by the same rule as every answer the user gives (session.js
           // keptAnswers, run in the box's frame): never a legal fact, a conviction,
           // self-ID, a code or a profile box; a company's question for its site only.
           if (out?.ok && msg.action === "remember" && focus.learn) {
-            const kept = await chrome.tabs.sendMessage(msg.tabId, { type: "focusKept", fieldId: focus.field.id, answer: out.actual || answer }, { frameId: focus.frameId }).catch(() => null);
+            const kept = await toFrame(msg.tabId, { type: "focusKept", fieldId: focus.field.id, answer: out.actual || answer }, { frameId: focus.frameId });
             const items = (kept?.answers || []).filter((a) => a?.question_key && !IDENTITY_LEARN.has(a.question_key));
             remembered = items.length > 0;
             for (const a of items) remembered = (await learnAnswer({ key: a.question_key, question_text: a.question_text }, a.answer)).ok && remembered;
@@ -3008,9 +3020,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             if (!saved.ok) return sendResponse({ ok: false, reason: "profile" });
             autofill.refresh();
           }
-          const out = await chrome.tabs
-            .sendMessage(msg.tabId, { type: "fillPicked", fieldId: pick.field.id, profile_key: msg.profile_key, answer: msg.answer }, { frameId: pick.frameId })
-            .catch(() => null);
+          const out = await toFrame(msg.tabId, { type: "fillPicked", fieldId: pick.field.id, profile_key: msg.profile_key, answer: msg.answer }, { frameId: pick.frameId });
           let remembered = false;
           if (out?.ok && msg.remember) {
             // Every site (spec 020), unless the user chose "Only this site",
@@ -3079,9 +3089,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
-        const out = await chrome.tabs
-          .sendMessage(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}) }, opts)
-          .catch(() => null);
+        const out = await toFrame(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}) }, opts);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "suggestAnswers") {
         // The quick cards' (spec 060 B): only the panel asks.

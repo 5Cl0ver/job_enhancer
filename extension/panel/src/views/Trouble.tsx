@@ -12,7 +12,11 @@ import { readAgainSays } from "@/lib/readAgain";
 import { formatReport } from "../../../src/autofill/report.js";
 import { SavePage } from "./SavePage";
 
-export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | null; onPoint?: () => void; quiet?: boolean }) {
+/**
+ * `withSave`: "Save this page for testing" here too. The fill card has its
+ * own, always there (071 P), so its trouble row leaves it out.
+ */
+export function Trouble({ tabId, onPoint, quiet = false, withSave = true }: { tabId: number | null; onPoint?: () => void; quiet?: boolean; withSave?: boolean }) {
   const [reading, setReading] = React.useState(false);
   const [read, setRead] = React.useState<string>("");
   const [copied, setCopied] = React.useState<"" | "ok" | "failed">("");
@@ -73,7 +77,7 @@ export function Trouble({ tabId, onPoint, quiet = false }: { tabId: number | nul
         </Muted>
       )}
       {copied === "failed" && <Textarea readOnly value={text} rows={6} aria-label="What Job Catcher saw" />}
-      <SavePage tabId={tabId} />
+      {withSave && <SavePage tabId={tabId} />}
       </>
       )}
     </div>

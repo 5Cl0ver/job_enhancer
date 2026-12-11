@@ -5,12 +5,63 @@
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type Reply = { ok?: boolean; error?: string; [k: string]: any } | null;
 
-/** Message the background. Never throws: a failure is a null reply. */
+/** Said when a press got no answer in time (071 P): its buttons are free again. */
+export const NO_ANSWER = "Job Catcher didn't answer in time. Check the page, then try again.";
+
+/**
+ * The longest the panel waits on a press that reaches into the page (071 P).
+ * A site that hangs, or a worker Chrome stopped mid-press, must never leave a
+ * button spinning (or a deck of disabled ones) until the panel is closed.
+ * Each limit is above what the background allows for that press itself, so a
+ * slow press that works still answers first.
+ */
+export const WAIT_MS: Record<string, number> = {
+  // A press: every frame (90 s each), then a fresh look and a second try.
+  pressAutofill: 240_000,
+  // One box written, read back once the page settles, and maybe kept (the
+  // background gives the page 60 s, and a waking server its own time).
+  fillAction: 75_000,
+  focusAction: 75_000,
+  fillPicked: 75_000,
+  addToProfile: 75_000,
+  readAgain: 60_000,
+  scanReport: 30_000,
+  recordPage: 90_000,
+  sendRecording: 90_000,
+};
+
+/** The browser tests (an app on this computer) may shorten the waits; users' copies never do. */
+function waitFor(type: string): number | null {
+  const ms = WAIT_MS[type];
+  if (!ms) return null;
+  const cfg = (self as unknown as { JOB_ENHANCER_CONFIG?: { APP_URL?: string; PANEL_TEST_WAIT_MS?: number } }).JOB_ENHANCER_CONFIG;
+  const local = /^http:\/\/(?:127\.0\.0\.1|localhost)(?::\d+)?\/?$/.test(cfg?.APP_URL || "");
+  return local && Number.isFinite(cfg?.PANEL_TEST_WAIT_MS) ? Number(cfg?.PANEL_TEST_WAIT_MS) : ms;
+}
+
+/**
+ * Message the background. Never throws: a failure is a null reply. A press
+ * that reaches into the page (WAIT_MS) gets `{ ok: false, timedOut: true,
+ * reason: "slow", error: NO_ANSWER }` when nothing came back in time.
+ */
 export async function send(msg: Record<string, unknown>): Promise<Reply> {
+  const asked = (async () => {
+    try {
+      return ((await chrome.runtime.sendMessage(msg)) as Reply) ?? null;
+    } catch {
+      return null;
+    }
+  })();
+  const ms = waitFor(String(msg.type || ""));
+  if (ms == null) return asked;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Reply>((resolve) => {
+    timer = setTimeout(() => resolve({ ok: false, timedOut: true, reason: "slow", error: NO_ANSWER }), ms);
+  });
   try {
-    return ((await chrome.runtime.sendMessage(msg)) as Reply) ?? null;
-  } catch {
-    return null;
+    return await Promise.race([asked, late]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 

@@ -917,13 +917,21 @@ try {
         }
         return { ok: false };
       };
-      act().then(async (r) => {
-        // A box written from the panel is read again once the page has
-        // settled, like a fill's (spec 060; a Fix does its own).
-        if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
-        if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
-        reply(r);
-      });
+      // Always an answer (071 P): an action that throws (a box the site
+      // pulled away mid-write) says so, never leaves the panel waiting.
+      act()
+        .catch(() => ({ ok: false }))
+        .then(async (r) => {
+          // A box written from the panel is read again once the page has
+          // settled, like a fill's (spec 060; a Fix does its own).
+          if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
+          try {
+            if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
+          } catch {
+            /* the lists catch up on the next look */
+          }
+          reply(r);
+        });
       return true;
     }
   });
