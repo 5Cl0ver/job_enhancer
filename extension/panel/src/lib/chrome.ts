@@ -47,6 +47,9 @@ export const WAIT_MS: Record<string, number> = {
   scanReport: 30_000,
   recordPage: 90_000,
   sendRecording: 90_000,
+  // "Allow typing" (071 B): the boxes typed again with Chrome's own keys (the
+  // background gives each frame 60 s; the typing itself stops at 20 s).
+  typeLikeYou: 75_000,
 };
 
 /** The browser tests (an app on this computer) may shorten the waits; users' copies never do. */

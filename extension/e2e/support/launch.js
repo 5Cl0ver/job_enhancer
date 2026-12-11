@@ -33,7 +33,7 @@ export function buildLegacy(ref) {
   mkdirSync(base, { recursive: true });
   const repo = dirname(ROOT);
   const git = (args) => execSync(`git ${args}`, { cwd: repo, maxBuffer: 64 * 1024 * 1024 });
-  const files = git(`ls-tree -r --name-only ${ref} -- extension/src extension/build.mjs extension/manifest.json extension/sidepanel.html extension/sidepanel.js`)
+  const files = git(`ls-tree -r --name-only ${ref} -- extension/src extension/panel extension/build.mjs extension/manifest.json extension/sidepanel.html extension/sidepanel.js`)
     .toString()
     .split(/\r?\n/)
     .filter(Boolean);
@@ -47,8 +47,12 @@ export function buildLegacy(ref) {
   return ext;
 }
 
-/** Put a build's manifest.json + dist/ into the test copy (test matches added). */
-function installBuild(dir, from) {
+/** Put a build's manifest.json + dist/ into the test copy (test matches added).
+ * `grantDebugger` (071 B): the optional "debugger" permission listed as a
+ * required one in the COPY only, so it's granted at load: Chrome's own
+ * permission prompt (what "Allow typing" opens) is a native dialog the
+ * harness can't press. The repo's manifest keeps it optional. */
+function installBuild(dir, from, { grantDebugger = false } = {}) {
   rmSync(join(dir, "dist"), { recursive: true, force: true });
   cpSync(join(from, "dist"), join(dir, "dist"), { recursive: true });
   // Root files an old build's manifest points at (its side panel); a newer
@@ -57,6 +61,10 @@ function installBuild(dir, from) {
     if (existsSync(join(from, f))) cpSync(join(from, f), join(dir, f));
   }
   const manifest = JSON.parse(readFileSync(join(from, "manifest.json"), "utf8"));
+  if (grantDebugger) {
+    manifest.permissions = [...new Set([...(manifest.permissions || []), "debugger"])];
+    manifest.optional_permissions = (manifest.optional_permissions || []).filter((p) => p !== "debugger");
+  }
   for (const cs of manifest.content_scripts || []) {
     if (cs.js.some((f) => /autofill/.test(f))) cs.matches = [...cs.matches, ...LAB_MATCHES];
   }
@@ -68,7 +76,7 @@ function installBuild(dir, from) {
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 }
 
-function makeCopy(apiUrl, from = ROOT, config = {}) {
+function makeCopy(apiUrl, from = ROOT, config = {}, install = {}) {
   const dir = mkdtempSync(join(tmpdir(), "je-ext-"));
   cpSync(ROOT, dir, {
     recursive: true,
@@ -86,18 +94,19 @@ function makeCopy(apiUrl, from = ROOT, config = {}) {
       }) +
       ";\n",
   );
-  installBuild(dir, from);
+  installBuild(dir, from, install);
   return dir;
 }
 
 /**
- * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object}} opts
+ * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object, grantDebugger?: boolean}} opts
  *   `from`: a folder with an older build (see buildLegacy) to start on.
  *   `config`: more config.js values (the bot tests' BOT_TEST_PACE_MS).
+ *   `grantDebugger`: Chrome's own typing allowed (071 B; see installBuild).
  * @returns {Promise<{context, worker, extensionId, dir, seedSignedIn, reload, upgrade, close}>}
  */
-export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {} }) {
-  const dir = makeCopy(apiUrl, from, config);
+export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {}, grantDebugger = false }) {
+  const dir = makeCopy(apiUrl, from, config, { grantDebugger });
   const context = await chromium.launchPersistentContext("", {
     headless: false,
     args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
@@ -152,7 +161,7 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
       // once). These tests check what an update does to open tabs, so the
       // updated copy keeps the id it started with.
       const hadKey = !!JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).key;
-      installBuild(dir, ROOT);
+      installBuild(dir, ROOT, { grantDebugger });
       if (!hadKey) {
         const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
         delete manifest.key;

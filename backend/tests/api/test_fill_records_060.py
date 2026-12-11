@@ -105,7 +105,30 @@ async def test_which_rung_wrote_a_box_is_kept_as_a_fixed_word(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("bad", ["Marisol", "TYPED", "trusted", ""])
+async def test_chromes_own_keys_are_kept_as_trusted(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """071 B: rung 3 (Chrome's own keys and clicks) is the word "trusted";
+    the column is a plain string, so no migration is needed."""
+    body = _record(
+        boxes=[
+            _box(meaning="custom", widget="date", method="trusted"),
+            _box(meaning="degree", widget="combobox", method="trusted"),
+            _box(method="set"),
+        ]
+    )
+    r = await client.post(URL, json=body)
+    assert r.status_code == 201, r.text
+    boxes = (
+        await db_session.scalars(
+            select(FillBoxOutcome).order_by(FillBoxOutcome.position)
+        )
+    ).all()
+    assert [b.method for b in boxes] == ["trusted", "trusted", "set"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["Marisol", "TYPED", "debugger", "Trusted", ""])
 async def test_a_rung_that_isnt_one_of_the_words_is_refused(
     client: AsyncClient, db_session: AsyncSession, bad
 ):

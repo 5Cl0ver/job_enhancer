@@ -440,10 +440,13 @@ export function typeKeys(el, text) {
 //              keydown → beforeinput → the character → input → keyup, then
 //              change and leave — for a box the page keeps only when it saw
 //              each key (a masked box, Workday's month / year parts);
-//   3 "trusted" (NOT BUILT) input the page can't tell from a person's, sent
-//              by Chrome itself (chrome.debugger's Input.insertText). It needs
-//              the debugger permission, a warning on install: `TRUSTED_RUNG`
-//              stays null until it's decided.
+//   3 "trusted" (071 B) keys and clicks the page can't tell from a
+//              person's (isTrusted), sent by Chrome itself through the
+//              optional "debugger" permission (background/trusted.js): a
+//              click into the box, select-all + delete, the answer typed key
+//              by key; a list opened with a click, its exact choice clicked.
+//              Only in this frame when it's the top one or the same site's
+//              (a cross-site frame's place on screen can't be known here).
 // The same strict check follows every rung; a box the site only flags as not
 // valid is never climbed (it holds the answer: typing it again changes nothing).
 
@@ -451,8 +454,8 @@ export function typeKeys(el, text) {
 export const TYPED_KINDS = new Set(["text", "textarea", "spin"]);
 /** Longest answer typed key by key (a letter-length text area is the most). */
 const TYPED_MAX = 4000;
-/** Rung 3's hook (trusted input): null — not built. */
-export const TRUSTED_RUNG = null;
+/** Rung 3's kinds: the typed ones, and lists. */
+export const TRUSTED_KINDS = new Set([...TYPED_KINDS, "combobox"]);
 
 /**
  * Rung 2: type the answer like a person, then the same check as rung 1.
@@ -499,6 +502,344 @@ async function typeLikePersonNow(field, value) {
   // Read once the page has drawn it, as rung 1 does.
   await sleep(40);
   return spin ? spinHeld(el, n) : textHeld(field, value);
+}
+
+// ---- Rung 3: Chrome's own keys and clicks (071 B) ---------------------------
+// The content script never sends input itself: it asks the background
+// (`driver.run`, set by autofill.entry.js), which sends it through Chrome's
+// debugger protocol while one fill press runs. Here: which box, where it is on
+// the screen, and that it really is the one under the pointer / in focus —
+// a click or a key never lands anywhere else:
+//   - the box is scrolled into view at once and must sit still for two
+//     frames; the element under the point must be the box (or a drawn part
+//     of its own box), and in every same-site parent the point must land on
+//     the frame itself (nothing drawn over it); never while the page is
+//     pinch-zoomed;
+//   - keys go one per request, each only while the box (and each parent's
+//     frame) is the one in focus;
+//   - a real click by the user elsewhere while it drives is stopped and ends
+//     rung 3 for the press (`guardTrusted`);
+//   - never a line break or a tab typed for real (in a one-line box a real
+//     Enter submits the form): a one-line box gets spaces, a text area with
+//     several lines is left to the rungs below;
+//   - one box at a time (`chain`), and the background takes one request at a
+//     time per tab.
+
+/** The longest answer typed this way (a date part, a name, a short answer). */
+export const TRUSTED_MAX = 300;
+let driver = null;
+let trustedUntil = 0;
+/** What rung 3 is driving: {box, wrap, target} — the box, its list's control, what a click aims at. */
+let driving = null;
+let chain = Promise.resolve();
+
+/** Set how rung 3 reaches the background: {run(ops) → Promise<{ok, reason?}>}; null: no rung 3. */
+export function setTrustedDriver(d) {
+  driver = d || null;
+}
+
+/** Are Chrome's own (trusted) keys and clicks being sent right now (or just were)? */
+export function trustedNow() {
+  return Date.now() < trustedUntil;
+}
+
+/** Is this trusted event Job Catcher's own (rung 3, on the box it's driving)?
+ * The page script's "the user did this" listeners ask, as they ask `writingNow`
+ * — an event anywhere else is still the user's. */
+export function trustedFor(node) {
+  if (!trustedNow() || !driving || !node) return false;
+  return [driving.box, driving.wrap, driving.target].some((t) => t && within(t, node));
+}
+
+// Chrome's input stopped for this press: the user's Cancel on Chrome's bar
+// ("refused"), it couldn't attach, or the user clicked elsewhere while it
+// drove — no box tries it again until the next press.
+let stopped = false;
+
+/** Did rung 3 stop for this press (the user said no on Chrome's bar, or it couldn't start)? */
+export function trustedStopped() {
+  return stopped;
+}
+
+/** A new press: rung 3 may be tried again. */
+export function resetTrusted() {
+  stopped = false;
+  driving = null;
+}
+
+/**
+ * The capture guard (autofill.entry.js puts it on the window, first of all
+ * listeners): while rung 3 drives, a trusted pointer press or click that isn't
+ * on what it aims at is the user's own — stopped before the page sees it, and
+ * rung 3 ends for this press.
+ */
+export function guardTrusted(e) {
+  if (!e.isTrusted || !trustedNow() || !driving) return;
+  const t = e.composedPath?.()[0] || e.target;
+  const aim = driving.target || driving.box;
+  if (aim && t && (within(aim, t) || hitsTarget(aim, t))) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  stopped = true;
+}
+
+async function drive(ops) {
+  if (!driver || stopped) return { ok: false, reason: "failed" };
+  trustedUntil = Date.now() + 60_000;
+  let res;
+  try {
+    res = (await driver.run(ops)) || { ok: false, reason: "failed" };
+  } catch {
+    res = { ok: false, reason: "failed" };
+  } finally {
+    trustedUntil = Date.now() + 400;
+  }
+  if (!res.ok && res.reason !== "invalid") stopped = true;
+  // The user clicked elsewhere while it drove (`guardTrusted`): over for this press.
+  return stopped ? { ok: false, reason: res.reason || "refused" } : res;
+}
+
+/** This frame and each same-site frame above it, up to the tab: [{fe, parent}], or null inside another site's frame. */
+function frameChain(w) {
+  const out = [];
+  try {
+    for (let n = 0; w && w !== w.top && n < 10; n++) {
+      const fe = w.frameElement;
+      if (!fe) return null; // another site's frame
+      out.push({ fe, parent: w.parent });
+      w = w.parent;
+    }
+    return w && w === w.top ? out : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Can rung 3 reach this box: the top frame, or a frame of the same site? */
+export function trustedReach(el) {
+  return !!el?.isConnected && !!frameChain(win(el));
+}
+
+/**
+ * A point of this frame in the tab's viewport — only when, in each parent,
+ * the point lands on this frame's own element (no banner or pop-up of the
+ * parent page over it). Null otherwise.
+ */
+export function pointInTab(el, x, y) {
+  const links = frameChain(win(el));
+  if (!links) return null;
+  for (const { fe, parent } of links) {
+    const r = fe.getBoundingClientRect();
+    const cs = parent.getComputedStyle?.(fe) || {};
+    x += r.left + fe.clientLeft + (Number.parseFloat(cs.paddingLeft) || 0);
+    y += r.top + fe.clientTop + (Number.parseFloat(cs.paddingTop) || 0);
+    if (parent.document && hitAt(parent.document, x, y) !== fe) return null;
+  }
+  return { x, y };
+}
+
+const FORM_CONTROL = "input:not([type=hidden]), select, textarea, button, a[href], [role=button], [role=combobox], [role=option], [contenteditable=true]";
+
+/** Is `inner` inside `outer`, across shadow roots? */
+function within(outer, inner) {
+  for (let n = inner; n; n = n.parentNode || n.host) if (n === outer) return true;
+  return false;
+}
+
+/** The element under a point of this frame, inside shadow roots too. */
+function hitAt(doc, x, y) {
+  let n = doc.elementFromPoint?.(x, y) || null;
+  for (let i = 0; n?.shadowRoot && i < 10; i++) {
+    const m = n.shadowRoot.elementFromPoint?.(x, y);
+    if (!m || m === n) break;
+    n = m;
+  }
+  return n;
+}
+
+/** Is the element under the point the target, or a part of its own box
+ * (Workday draws a month box's number beside it) — never another control,
+ * never a label that belongs to another control. */
+export function hitsTarget(target, hit) {
+  if (!hit) return false;
+  if (within(target, hit)) return true;
+  if (hit.matches?.(FORM_CONTROL)) return false;
+  const label = hit.closest?.("label");
+  const owner = label && (label.control || (label.htmlFor ? label.ownerDocument?.getElementById?.(label.htmlFor) : null));
+  if (owner && owner !== target && !within(target, owner)) return false;
+  // A drawn part beside the box: their nearest shared parent holds no other control.
+  let box = target.parentElement;
+  for (let i = 0; box && i < 3; i++, box = box.parentElement) {
+    if (!within(box, hit)) continue;
+    const controls = [...box.querySelectorAll(FORM_CONTROL)].filter((c) => c !== target && !within(target, c));
+    return controls.length === 0;
+  }
+  return false;
+}
+
+/** The next drawn frame (or a moment, in a tab Chrome isn't drawing). */
+function nextFrame(w) {
+  return new Promise((r) => {
+    let done = false;
+    const go = () => {
+      if (!done) {
+        done = true;
+        r();
+      }
+    };
+    try {
+      w.requestAnimationFrame?.(go);
+    } catch {
+      /* none */
+    }
+    setTimeout(go, 50);
+  });
+}
+
+/** Where the element is once it has sat still for two frames; null while it still moves. */
+async function stillRect(el) {
+  const w = win(el);
+  await nextFrame(w);
+  await nextFrame(w);
+  const a = el.getBoundingClientRect?.();
+  await nextFrame(w);
+  await nextFrame(w);
+  const b = el.getBoundingClientRect?.();
+  if (!a || !b) return null;
+  return ["left", "top", "width", "height"].every((k) => Math.abs(a[k] - b[k]) < 0.5) ? b : null;
+}
+
+/** A trusted click in the middle of an element, once it's in view, still, and really the one there. */
+async function trustedClick(el) {
+  const w = win(el);
+  // Pinch-zoomed: the page's numbers and the screen's don't match.
+  const vv = w.top?.visualViewport;
+  if (vv && Math.abs((vv.scale ?? 1) - 1) > 0.01) return false;
+  try {
+    el.scrollIntoView?.({ block: "center", inline: "nearest", behavior: "instant" });
+  } catch {
+    /* fine */
+  }
+  const r = await stillRect(el);
+  if (!r || r.width < 1 || r.height < 1) return false;
+  const lx = r.left + r.width / 2;
+  const ly = r.top + r.height / 2;
+  if (!hitsTarget(el, hitAt(el.ownerDocument, lx, ly))) return false;
+  const p = pointInTab(el, lx, ly);
+  if (!p) return false;
+  const top = w.top;
+  if (p.x < 0 || p.y < 0 || p.x >= (top.innerWidth || Infinity) || p.y >= (top.innerHeight || Infinity)) return false;
+  if (driving) driving.target = el;
+  return (await drive([{ op: "click", x: Math.round(p.x), y: Math.round(p.y) }])).ok;
+}
+
+/** The element in focus, inside shadow roots too. */
+function focused(doc) {
+  let a = doc.activeElement;
+  for (let i = 0; a?.shadowRoot?.activeElement && i < 10; i++) a = a.shadowRoot.activeElement;
+  return a;
+}
+
+/** Is `el` the box in focus — in its own document and, frame by frame, up to the tab? */
+function inFocus(el) {
+  if (focused(el.ownerDocument) !== el) return false;
+  const links = frameChain(win(el));
+  return !!links && links.every(({ fe, parent }) => parent.document?.activeElement === fe);
+}
+
+/** Make sure `el` is the box in focus (a trusted key goes wherever focus is). */
+function focusOn(el) {
+  if (!inFocus(el)) {
+    try {
+      el.focus?.({ preventScroll: true });
+    } catch {
+      /* not focusable */
+    }
+  }
+  return inFocus(el);
+}
+
+/** Text that may be typed for real into this box: one line (spaces for line
+ * breaks and tabs) — or null for a text area whose answer has several lines. */
+function typedText(el, text) {
+  const t = String(text ?? "");
+  if (!/[\r\n\t]/.test(t)) return t;
+  return el?.tagName === "TEXTAREA" ? null : t.replace(/\r\n|[\r\n\t]/g, " ");
+}
+
+/** Empty a box and type text into it with trusted keys, one key per request,
+ * each only while the box is still the one in focus. */
+async function trustedType(el, text) {
+  const t = typedText(el, text);
+  if (t == null || !focusOn(el)) return false;
+  if (String(el.value ?? "") !== "" && !(await drive([{ op: "clear" }])).ok) return false;
+  for (const ch of t) {
+    // The page moved the focus mid-typing: the rest never goes anywhere else.
+    if (!inFocus(el)) return false;
+    if (!(await drive([{ op: "type", text: ch }])).ok) return false;
+  }
+  return true;
+}
+
+/** How a list is worked with Chrome's own input: a click opens it, keys search it, a click picks. */
+const TRUSTED_IO = {
+  open: async (field) => {
+    const el = field.el;
+    if (await trustedClick(el)) return true;
+    // A box covered by its own drawn choice (react-select's chosen text): its control.
+    const box = el.tagName === "INPUT" ? comboBox(el) : null;
+    return !!box && box !== el && (await trustedClick(box));
+  },
+  key: async (el, k) => focusOn(el) && (await drive([{ op: "key", key: k }])).ok,
+  type: (el, text) => trustedType(el, text),
+  click: (el) => trustedClick(el),
+};
+
+/**
+ * Rung 3: the answer put in with Chrome's own keys and clicks, then the same
+ * check as the rungs below. Typed boxes: clicked into, emptied, typed key by
+ * key (a date part's digits as a person types them), left. Lists: opened with
+ * a click, typed into to search when they search, and the ONE choice the
+ * strict matcher picks clicked — never another, never a guess. One box at a
+ * time, from the focus check to the last key.
+ * @returns {Promise<{ok: boolean, actual?: string, changed?: boolean, reason?: string}>}
+ */
+export function writeTrusted(field, values) {
+  const run = chain.then(() => asWriter(field, () => writeTrustedNow(field, values)));
+  chain = run.catch(() => {});
+  return run;
+}
+
+async function writeTrustedNow(field, values) {
+  const el = field.el;
+  if (!driver || stopped || !TRUSTED_KINDS.has(field.kind) || secretField(field) || !trustedReach(el)) return { ok: false, reason: "rejected" };
+  const wrap = el.tagName === "INPUT" ? comboBox(el) : null;
+  driving = { box: el, wrap: wrap && wrap !== el ? wrap : null, target: null };
+  // Attached first (Chrome's bar shows and moves the page), then measured.
+  if (!(await drive([{ op: "attach" }])).ok) return { ok: false, reason: "rejected" };
+  if (field.kind === "combobox") {
+    if (!values?.length) return { ok: false, reason: "no_data" };
+    return writeCombo(field, values, { io: TRUSTED_IO });
+  }
+  const value = values?.[0];
+  if (!typableBox(el) || value == null || field.place) return { ok: false, reason: "rejected" };
+  const spin = field.kind === "spin";
+  const n = Number.parseInt(String(value).trim(), 10);
+  if (spin && !Number.isFinite(n)) return { ok: false, reason: "no_data" };
+  const text = typedText(el, spin ? String(value).trim() : cutTo(value, field.hints?.maxLength || 0));
+  if (text == null || !text.trim() || text.length > TRUSTED_MAX) return { ok: false, reason: "rejected" };
+  // Clicked into, as a person does (Workday's date part takes focus on a
+  // click); a box under something else is focused instead — never a click elsewhere.
+  await trustedClick(el);
+  if (stopped || !(await trustedType(el, text))) return { ok: false, reason: "rejected" };
+  // Left, as a person moving on: the page keeps (or drops) it on leaving.
+  try {
+    if (focused(el.ownerDocument) === el) el.blur?.();
+  } catch {
+    /* fine */
+  }
+  await sleep(60);
+  return spin ? spinHeld(el, n) : textHeld(field, text === String(value) ? value : text);
 }
 
 // ---- Place boxes that suggest as you type (0.55.1) -------------------------
@@ -598,6 +939,17 @@ async function writeTypeahead(field, [value]) {
     /* fine */
   }
   setNativeValue(el, String(value), { blur: false });
+  // Some boxes search only when a key goes down (Lever's "Current location"
+  // listens to keydown, never to input: with no key its search never ran and
+  // the box emptied itself when left, 071 B). The last character's key, as
+  // the last key a person typed would be — never Enter or an arrow.
+  const last = String(value).slice(-1);
+  if (last) {
+    const code = /[a-z]/i.test(last) ? last.toUpperCase().charCodeAt(0) : /\d/.test(last) ? last.charCodeAt(0) : 0;
+    const opts = { key: last, ...(code ? { keyCode: code, which: code } : {}) };
+    fire(el, "KeyboardEvent", "keydown", opts);
+    fire(el, "KeyboardEvent", "keyup", opts);
+  }
   const fits = placeMatcher(value);
   let pick = null;
   const end = Date.now() + SUGGEST_WAITS.ms;
@@ -1250,7 +1602,15 @@ function writeCombo(field, candidates, opts = {}) {
   return oneAtATime(() => writeComboNow(field, candidates, opts));
 }
 
-async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
+/** How a list is worked: by script (rungs 1–2), or by Chrome's own input (rung 3, `TRUSTED_IO`). */
+const SCRIPT_IO = {
+  open: (field) => openCombo(field),
+  key: (el, k) => key(el, k),
+  type: (el, text) => setNativeValue(el, text, { blur: false }),
+  click: (el) => pointerClick(el),
+};
+
+async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } = {}) {
   const el = field.el;
   const doc = el.ownerDocument;
   const typed = el.tagName === "INPUT";
@@ -1268,12 +1628,12 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   // 1) Nothing else may be open (a list left open is never mistaken for this one's).
   await closeOpenLists(doc);
   const before = new Set(visibleOptions(field).map((o) => o.el));
-  openCombo(field);
+  if ((await io.open(field)) === false) return { ok: false, reason: "rejected" };
   ours.set(el, before);
   let opts = await waitForOptions(field, typed ? 600 : wait, before);
   // A list drawn inside a shadow root that a click didn't open (spec 060 D): the key a person would press.
   if (!opts.length && isListTrigger(el) && el.getAttribute("aria-expanded") !== "true") {
-    key(el, "ArrowDown");
+    await io.key(el, "ArrowDown");
     opts = await waitForOptions(field, 800, before);
   }
   // A box you search in shows only a few of its options at first: only an
@@ -1283,7 +1643,7 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
   // 2) A typeahead: type each candidate until a matching option shows.
   if (i < 0 && search) {
     for (const c of candidates.slice(0, 3)) {
-      setNativeValue(el, String(c), { blur: false });
+      if ((await io.type(el, String(c))) === false) break;
       opts = await waitForOptions(field, wait, before);
       i = place ? pick(opts) : firstMatch([c, ...candidates], opts);
       if (i >= 0) break;
@@ -1293,7 +1653,7 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
     // dialing code, which the first rows drawn may share ("AS +1"), and
     // never for a place (another town of the same name).
     if (i < 0 && !place) {
-      setNativeValue(el, "", { blur: false });
+      await io.type(el, "");
       opts = await waitForOptions(field, 600, before);
       i = firstMatch(candidates.filter((c) => !/^\+\s?\d{1,4}$/.test(String(c).trim())), opts);
     }
@@ -1306,7 +1666,8 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
     // The place typed to search for it is no choice: never left in the box.
     if (place && typed && el.value) setNativeValue(el, "", { blur: false });
     await closeCombo(field, before);
-    return { ok: false, reason: "no_option" };
+    // `none`: no choice showed at all (a list that opens only for a person's own click, 071 B).
+    return { ok: false, reason: "no_option", ...(opts.length ? {} : { none: true }) };
   }
   const label = opts[i].label;
   // An agreement or a self-ID answer is the user's to choose (as in a <select>).
@@ -1315,13 +1676,30 @@ async function writeComboNow(field, candidates, { wait = 2500 } = {}) {
     return { ok: false, reason: "consent" };
   }
   opts[i].click.scrollIntoView?.({ block: "nearest" });
-  pointerClick(opts[i].click);
+  if ((await io.click(opts[i].click)) === false) {
+    await closeCombo(field, before);
+    return { ok: false, reason: "rejected" };
+  }
   await sleep(80);
   const closed = await closeCombo(field, before);
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
-  return { ok: same(actual, label) || shortFor(field, label), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+  return { ok: same(actual, label) || shortFor(field, label) || dialShort(actual, label, opts.map((o) => o.label)), actual: actual || label, ...(closed ? {} : { left_open: true }) };
+}
+
+const DIAL_END = /\S\s*\+\s?(\d{1,4})\s*$/;
+
+/** A country-code list that shows only the code of the country chosen
+ * (Greenhouse's phone "Country": "+1" with a flag for "United States +1",
+ * 071 B): the code the chosen option ends with — and, since "+1" alone is
+ * also Canada's, only when it was the ONE choice with that code in the list
+ * it was picked from (the list searched down to that country). */
+export function dialShort(actual, label, shown = []) {
+  const a = /^\+\s?(\d{1,4})$/.exec(String(actual ?? "").trim());
+  const l = DIAL_END.exec(String(label ?? "").trim());
+  if (!a || !l || a[1] !== l[1]) return false;
+  return shown.filter((x) => DIAL_END.exec(String(x ?? "").trim())?.[1] === a[1]).length === 1;
 }
 
 /** The box's own "chosen" element shows a short form of the option just

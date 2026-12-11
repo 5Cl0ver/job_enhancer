@@ -30,6 +30,7 @@ import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards } from "@/lib/qu
 import { QuickCards } from "@/views/QuickCards";
 import { Trouble } from "@/views/Trouble";
 import { SavePage } from "@/views/SavePage";
+import { TypingCard } from "@/views/Typing";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
@@ -61,6 +62,7 @@ export const WHY: Record<string, string> = {
   unknown: "New question",
   other_person: "About someone else",
   too_long: "Too long for this box",
+  not_restored: "Check this on the page: Job Catcher couldn't put it back as it was",
   not_added: "Not on the site's list",
   required: "Required, still empty",
   add_entries: "Add these on the page: Job Catcher can't add them here",
@@ -331,6 +333,9 @@ export function Apply({
           the same rows as Need you below, answered with one tap. The hero
           of the panel (spec 061). */}
       <QuickCards needs={needsFirst(needYou)} filling={filling} />
+
+      {/* Boxes only Chrome's own typing can fill (071 B): asks once, from a press. */}
+      {!filling && <TypingCard tabId={tab.id} />}
 
       {/* The box the user is in on the page (spec 057 J3). */}
       {fill.focus && <FocusCard key={`${fill.focus.frameId}:${fill.focus.field?.id}:${fill.focus.at}`} focus={fill.focus} />}

@@ -5,6 +5,11 @@
 //   node scripts/live-fill-check.mjs    → per box: what Job Catcher did, and
 //                                         which rung of the write ladder took
 //   node scripts/live-fill-check.mjs --greenhouse gitlab,discord --lever palantir
+//   node scripts/live-fill-check.mjs --place "Portland,OR"   a real city for the
+//                                         invented applicant (place boxes search
+//                                         real places: "Harborview" has none)
+//   node scripts/live-fill-check.mjs --grant  Chrome's own typing allowed (071 B,
+//                                         rung 3: the "debugger" permission)
 //
 // What it does: finds one open posting per board through the boards' public
 // job APIs (Greenhouse's boards-api, Lever's postings API), opens each
@@ -28,6 +33,8 @@ const arg = (name, fallback) => {
 };
 const GREENHOUSE = arg("greenhouse", "gitlab,discord");
 const LEVER = arg("lever", "palantir");
+const [PLACE_CITY, PLACE_STATE] = arg("place", "");
+const GRANT = process.argv.includes("--grant");
 
 async function json(url) {
   const r = await fetch(url, { headers: { accept: "application/json" } });
@@ -64,7 +71,7 @@ async function postings() {
 
 const api = await startFakeApi();
 api.state.resume = null; // no file is ever put in a real site's upload box
-const ext = await launchExtension({ apiUrl: api.url });
+const ext = await launchExtension({ apiUrl: api.url, grantDebugger: GRANT });
 // Only GETs reach the real sites (the fake server and Job Catcher's own pages pass).
 await ext.context.route("**/*", (route) => {
   const req = route.request();
@@ -84,6 +91,7 @@ try {
   for (const p of await postings()) {
     api.reset();
     api.state.resume = null;
+    if (PLACE_CITY) Object.assign(api.state.profile, { city: PLACE_CITY, state: PLACE_STATE || "" });
     api.state.answers = [];
     api.state.fillRecords = [];
     await ext.seedSignedIn();
@@ -115,6 +123,7 @@ try {
         set: count((b) => b.method === "set"),
         typed: count((b) => b.method === "typed"),
         repicked: count((b) => b.method === "repicked"),
+        trusted: count((b) => b.method === "trusted"),
       };
       console.log("    record:");
       for (const b of boxes) console.log(`      ${b.meaning.padEnd(22)} ${b.widget.padEnd(9)} ${b.outcome.padEnd(15)} ${b.method || "-"}${b.reason_code ? ` (${b.reason_code})` : ""}`);

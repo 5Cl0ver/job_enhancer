@@ -13,6 +13,7 @@ import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { createFillPresence } from "./background/fillPresence.js";
+import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
@@ -863,13 +864,65 @@ const recorder = createRecorder({
   },
 });
 
+// ---- Rung 3: Chrome's own keys and clicks (071 B) ---------------------------
+// Only with the optional "debugger" permission the user allowed from the
+// panel ("Allow typing"), never when they turned it off in Settings, and only
+// while a fill press (or "Allow typing"'s retry) runs on that tab: detached
+// as soon as it ends (background/trusted.js).
+const TYPING_OFF_KEY = "je_typing_off";
+const TYPING_NOT_NOW_KEY = "je_typing_not_now";
+let trustedInst = null;
+/** The debugger driver, once the permission is there (chrome.debugger exists only then). */
+function trustedApi() {
+  if (trustedInst) return trustedInst;
+  if (!chrome.debugger?.attach) return null;
+  trustedInst = createTrusted({
+    dbg: chrome.debugger,
+    mac: async () => (await chrome.runtime.getPlatformInfo()).os === "mac",
+  });
+  return trustedInst;
+}
+/** "granted" | "ask" (not allowed yet) | "off" (turned off in Settings). */
+async function typingState() {
+  const { [TYPING_OFF_KEY]: off } = await chrome.storage.local.get(TYPING_OFF_KEY);
+  if (off) return "off";
+  const has = await chrome.permissions.contains({ permissions: ["debugger"] }).catch(() => false);
+  return has ? "granted" : "ask";
+}
+/** Tabs where "Allow typing"'s retry is running. */
+const typingRetry = new Set();
+/** Is a press the user made filling this tab right now? */
+/** Tabs where a press the USER made is running (never Apply for me or Claude's fill_page). */
+const userPresses = new Set();
+const pressRunning = (tabId) => userPresses.has(tabId) || typingRetry.has(tabId);
+function endTyping(tabId) {
+  return trustedInst?.end(tabId).catch(() => {});
+}
+// A worker that stopped mid-press left nothing attached: detach any session of ours.
+if (chrome.debugger?.getTargets) {
+  chrome.debugger
+    .getTargets()
+    .then((targets) => {
+      for (const t of targets) if (t.attached && t.extensionId === chrome.runtime.id && t.tabId != null) chrome.debugger.detach({ tabId: t.tabId }).catch(() => {});
+    })
+    .catch(() => {});
+}
+
+/** How many boxes on a tab wait for "Allow typing" (every frame's report). */
+async function typingNeed(tabId) {
+  const key = fillKey(tabId);
+  const { [key]: held } = await chrome.storage.session.get(key);
+  const frames = Object.entries(held?.frames || {}).filter(([, f]) => (f?.typing || 0) > 0);
+  return { need: frames.reduce((n, [, f]) => n + f.typing, 0), frames: frames.map(([id]) => Number(id)) };
+}
+
 /**
  * Press Autofill on a tab (panel, toolbar, shortcut, Claude) and keep a real
  * failure: a press that took too long, or got no answer from a page whose
  * reader was there (it had reported a form). Never pages Job Catcher can't
  * run on (the Web Store, a PDF), signed out or the app asleep.
  */
-async function pressTab(tabId, { nonce = null } = {}) {
+async function pressTab(tabId, { nonce = null, trusted = true } = {}) {
   // Too old to fill (spec 060): nothing is filled, from the panel, the
   // toolbar or the shortcut — the panel says "Update Job Catcher to fill".
   if (await fillBlocked()) {
@@ -881,7 +934,17 @@ async function pressTab(tabId, { nonce = null } = {}) {
     () => false,
   );
   // `nonce`: the panel's choice of files for this one press (spec 040).
-  const out = await presence.press(tabId, { nonce });
+  // `trusted`: Chrome's own typing may be used (071 B) — only in a press the
+  // user made, never a run they aren't watching (Apply for me, Claude's fill_page).
+  let out;
+  if (trusted) userPresses.add(tabId);
+  try {
+    out = await presence.press(tabId, { nonce, trusted });
+  } finally {
+    if (trusted) userPresses.delete(tabId);
+    // Chrome's own typing ends with the press (071 B): its bar goes.
+    await endTyping(tabId);
+  }
   if (out?.problem) {
     chrome.tabs
       .get(tabId)
@@ -912,7 +975,8 @@ async function signedApi(path, init = {}) {
 
 const applyRun = createApplyRun({
   api: signedApi,
-  press: (tabId) => pressTab(tabId),
+  // A run the user isn't watching: never Chrome's own typing (071 B).
+  press: (tabId) => pressTab(tabId, { trusted: false }),
   fillSession: (tabId) => getFillSession(tabId),
   // A press filling the tab (panel, toolbar): no photos then (spec 037).
   filling: (tabId) => presence.pressingNow(tabId),
@@ -2930,6 +2994,63 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             tabJobs.endPick(tabId, nonce).catch(() => {});
           }
         }
+      } else if (msg.type === "trustedState") {
+        // A frame's fill asks once per press: may it use Chrome's own typing?
+        sendResponse({ state: await typingState() });
+      } else if (msg.type === "trustedInput") {
+        // Only from a page's own reader, while a press the user made runs on its tab.
+        const tabId = sender.tab?.id;
+        const api = trustedApi();
+        if (tabId == null || !sender.id || sender.id !== chrome.runtime.id || !pressRunning(tabId) || (await typingState()) !== "granted") {
+          sendResponse({ ok: false, reason: "failed" });
+          return;
+        }
+        // Granted, but this worker can't see Chrome's debugger yet: a reload of Job Catcher once.
+        if (!api) {
+          sendResponse({ ok: false, reason: "reload" });
+          return;
+        }
+        sendResponse(await api.run(tabId, msg.ops));
+      } else if (msg.type === "getTypingState") {
+        // The panel's "Allow typing" card and its Settings switch.
+        const { [TYPING_NOT_NOW_KEY]: notNow = 0 } = await chrome.storage.local.get(TYPING_NOT_NOW_KEY);
+        const need = msg.tabId != null ? (await typingNeed(msg.tabId)).need : 0;
+        const state = await typingState();
+        // Allowed, but this worker can't see Chrome's debugger until Job Catcher is reloaded once.
+        sendResponse({ ok: true, state, need, notNowUntil: Number(notNow) || 0, ...(state === "granted" && !trustedApi() ? { reload: true } : {}) });
+      } else if (msg.type === "typeLikeYou") {
+        // "Allow typing" pressed (permission just granted in the panel): the
+        // boxes that needed it, filled again in each frame that has them.
+        const tabId = msg.tabId;
+        if (!fromExtension(sender) || tabId == null || (await typingState()) !== "granted" || pressRunning(tabId)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        // Allowed just now, but this Job Catcher can't see Chrome's debugger
+        // until it's reloaded once: said, never a silent nothing.
+        if (!trustedApi()) {
+          sendResponse({ ok: false, reload: true });
+          return;
+        }
+        const { frames } = await typingNeed(tabId);
+        typingRetry.add(tabId);
+        try {
+          // Each frame gets the panel's usual time for a page action (071 P); the typing itself is capped at 20 s.
+          const replies = await Promise.all(frames.map((frameId) => toFrame(tabId, { type: "trustedRetry" }, { frameId })));
+          sendResponse({ ok: replies.some((r) => r?.ok), typed: replies.reduce((n, r) => n + (r?.typed || 0), 0) });
+        } finally {
+          typingRetry.delete(tabId);
+          await endTyping(tabId);
+        }
+      } else if (msg.type === "setTyping") {
+        // Settings' switch (071 B): off is remembered (and the panel removes the permission).
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (msg.on) await chrome.storage.local.remove([TYPING_OFF_KEY, TYPING_NOT_NOW_KEY]);
+        else await chrome.storage.local.set({ [TYPING_OFF_KEY]: true });
+        sendResponse({ ok: true, state: await typingState() });
       } else if (msg.type === "startPick") {
         await startPick(msg.tabId);
         sendResponse({ ok: true });
