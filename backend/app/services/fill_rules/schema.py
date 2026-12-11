@@ -25,6 +25,9 @@ MAX_FIELDS = 2000
 MAX_VOTES = 2000
 MAX_SYSTEMS = 100
 MAX_TEXT = 200
+# Job Catcher's system id for a page on no known applicant system
+# (fillRecord.js systemOf).
+GENERIC = "generic"
 
 # Profile answers a shared rule may point a box at: who the person is, how to
 # reach them, where they live, their links, schooling and current job. Never a
@@ -175,6 +178,9 @@ class RuleMap(_Strict):
         for f in self.fields:
             if f.system not in systems:
                 raise ValueError(f"rule {f.id!r} names an unknown system")
+        for v in self.votes:
+            if v.system not in systems and v.system != GENERIC:
+                raise ValueError("a vote names an unknown system")
         return self
 
     def body(self) -> dict:

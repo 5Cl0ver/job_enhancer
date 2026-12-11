@@ -8,6 +8,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.collection import Collection
+from app.models.meaning_vote import MeaningVote
 from app.models.user import User
 from app.services.tracker import seed_default_stages
 
@@ -67,6 +68,9 @@ async def soft_delete_user(db: AsyncSession, user: User) -> None:
     `purge_deleted_users` after `PURGE_GRACE_DAYS`.
     """
     user.deleted_at = datetime.now(UTC)
+    # Shared meaning votes (072 D4) go at once, not after the grace: a
+    # meaning promoted with this person's word is demoted right away.
+    await db.execute(delete(MeaningVote).where(MeaningVote.user_id == user.id))
     await db.commit()
 
 

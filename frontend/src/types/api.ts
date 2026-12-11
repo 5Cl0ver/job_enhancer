@@ -185,7 +185,26 @@ export interface FillRulesView {
   enabled: boolean;
   serving: boolean;
   disabled_ids: string[];
+  /** Promoted meaning votes the owner keeps out of the map (072 D4). */
+  blocked_votes: string[];
+  /** Shared meaning votes: hashes and counts only, never who (072 D4). */
+  votes: MeaningVoteRow[];
   rules: FillRuleRow[];
+}
+
+/** One question's meaning as people voted it (072 D4). */
+export interface MeaningVoteRow {
+  key: string;
+  system: string;
+  label_sha: string;
+  options_sha: string;
+  kind: string;
+  meaning: string;
+  yes: number;
+  no: number;
+  promoted: boolean;
+  /** Why not served: "too_few", "disputed", "changed_too_often", "blocked"; "" when promoted. */
+  why: string;
 }
 
 export type Allowances = Record<
