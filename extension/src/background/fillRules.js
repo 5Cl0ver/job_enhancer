@@ -42,8 +42,9 @@ export function createFillRules({ api, fetch, storage, defaults = null, now = ()
       const headers = had?.etag ? { "If-None-Match": had.etag } : {};
       let res;
       try {
-        // no-cache: the browser's own cache always asks the app (a switched-off map shows at once).
-        res = await fetch(`${api}/v1/fill-rules`, { headers, cache: "no-cache" });
+        // no-store: never the browser's own copy (a switched-off map shows at
+        // once); the ETag held here still makes an unchanged map a 304.
+        res = await fetch(`${api}/v1/fill-rules`, { headers, cache: "no-store" });
       } catch {
         return "offline";
       }

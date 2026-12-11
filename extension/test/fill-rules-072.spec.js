@@ -120,7 +120,7 @@ describe("the map held by this browser (background/fillRules.js)", () => {
     expect(fetch.mock.calls[0][0]).toBe("https://app.example/v1/fill-rules");
     expect(fetch.mock.calls[0][1].headers).toEqual({});
     expect(await r.refresh()).toBe("unchanged");
-    expect(fetch.mock.calls[1][1]).toMatchObject({ headers: { "If-None-Match": '"e1"' }, cache: "no-cache" });
+    expect(fetch.mock.calls[1][1]).toMatchObject({ headers: { "If-None-Match": '"e1"' }, cache: "no-store" });
     expect((await r.current()).version).toBe(MAP.version);
   });
 
