@@ -122,5 +122,9 @@ class FillBoxOutcome(Base):
     # set | typed | repicked | trusted (071 B: Chrome's own keys); None for a
     # box it didn't fill (or a Job Catcher before 0.68.0).
     method: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    # Which widget driver the box is (072 D2): react_select | rc_select |
+    # workday_list | … — a short id of Job Catcher's own; None for a box no
+    # driver knows (or a Job Catcher before 0.72.0).
+    driver: Mapped[str | None] = mapped_column(String(24), nullable=True)
 
     record: Mapped[FillRecord] = relationship(back_populates="boxes")

@@ -28,6 +28,8 @@ _limiter = Limiter(key_func=rate_limit_key)
 # A short lowercase id ("phone", "how_heard", "job_title"): never free text.
 _ID = r"^[a-z][a-z0-9_]{0,39}$"
 _CODE = r"^[a-z][a-z0-9_]{0,31}$"
+# A widget driver's id ("react_select", "workday_list", 072 D2).
+_DRIVER = r"^[a-z][a-z0-9_]{0,23}$"
 _VERSION = r"^\d+(\.\d+){1,3}$"
 # A domain only: no scheme, no port, no path, no query.
 _HOST = r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
@@ -80,6 +82,7 @@ class BoxIn(BaseModel):
     outcome: Outcome
     reason_code: str | None = Field(None, pattern=_CODE)
     method: Method | None = None
+    driver: str | None = Field(None, pattern=_DRIVER)
 
 
 class FillRecordIn(BaseModel):
