@@ -187,6 +187,9 @@ async def auto_apply(
         for ev in events
         if ev.status == STATUS_PENDING
         and ev.saved_job_id is not None
+        # Never a forwarded email (spec 070): its "original" can be forged
+        # by anyone who knows the address, so it always waits for the user.
+        and ev.email_forward_id is None
         and ev.match_evidence in SURE_EVIDENCE
         # A placement by company alone waits for a click (spec 028): only one
         # that also named this job's role moves by itself. The role is read
@@ -526,31 +529,30 @@ async def purge_looked_at(db: AsyncSession) -> int:
             )
         )
     ).rowcount or 0
-    accounts = await db.scalars(
-        select(DetectedEvent.email_account_id)
-        .where(DetectedEvent.status == STATUS_SKIPPED)
-        .group_by(DetectedEvent.email_account_id)
-        .having(func.count() > LOOKED_AT_MAX)
-    )
-    for account_id in list(accounts):
-        keep = (
-            select(DetectedEvent.id)
-            .where(
-                DetectedEvent.email_account_id == account_id,
-                DetectedEvent.status == STATUS_SKIPPED,
-            )
-            .order_by(DetectedEvent.created_at.desc())
-            .limit(LOOKED_AT_MAX)
+    # Per inbox, and per forwarding address (spec 070): never NULL-grouped.
+    for col in (DetectedEvent.email_account_id, DetectedEvent.email_forward_id):
+        owners = await db.scalars(
+            select(col)
+            .where(DetectedEvent.status == STATUS_SKIPPED, col.is_not(None))
+            .group_by(col)
+            .having(func.count() > LOOKED_AT_MAX)
         )
-        gone += (
-            await db.execute(
-                delete(DetectedEvent).where(
-                    DetectedEvent.email_account_id == account_id,
-                    DetectedEvent.status == STATUS_SKIPPED,
-                    DetectedEvent.id.not_in(keep.scalar_subquery()),
-                )
+        for owner_id in list(owners):
+            keep = (
+                select(DetectedEvent.id)
+                .where(col == owner_id, DetectedEvent.status == STATUS_SKIPPED)
+                .order_by(DetectedEvent.created_at.desc())
+                .limit(LOOKED_AT_MAX)
             )
-        ).rowcount or 0
+            gone += (
+                await db.execute(
+                    delete(DetectedEvent).where(
+                        col == owner_id,
+                        DetectedEvent.status == STATUS_SKIPPED,
+                        DetectedEvent.id.not_in(keep.scalar_subquery()),
+                    )
+                )
+            ).rowcount or 0
     await db.flush()
     return gone
 

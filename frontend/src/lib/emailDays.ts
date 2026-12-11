@@ -19,7 +19,7 @@ export const TYPE_CHIPS: { key: TypeChip; label: string }[] = [
   { key: "other", label: "Other" },
 ];
 
-type Dated = Pick<DetectedEvent, "email_date" | "created_at">;
+type Dated = Pick<DetectedEvent, "email_date" | "created_at"> & Partial<Pick<DetectedEvent, "source">>;
 
 /** The moment a row is placed by: when the email came, or when it was found. */
 export function whenOf(ev: Dated, by: DateBy): string {
@@ -131,6 +131,8 @@ export function foundText(
   check?: { kind: "scan" | "look_back"; started_at: string } | null,
 ): string {
   const came = ev.email_date ? `Email came: ${full(ev.email_date)}` : "Email came: not known";
+  // Forwarded (spec 070): when the forward reached the app.
+  if (ev.source === "forward") return `${came} · You forwarded it: received ${full(ev.created_at)}`;
   const how = check
     ? ` (${check.kind === "look_back" ? "Look further back" : "Check email"} at ${clock(check.started_at)})`
     : "";

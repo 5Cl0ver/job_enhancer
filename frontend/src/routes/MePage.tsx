@@ -40,11 +40,12 @@ import { useResumes } from "@/hooks/useAI";
 import { useCoverLetters } from "@/hooks/useCoverLetters";
 import { useJobCatcherInstalls } from "@/hooks/useJobCatcher";
 import { useSetSmartBoost, useSmartBoost } from "@/hooks/useSmartBoost";
-import { useEmailAccount } from "@/hooks/useEmailAccount";
+import { useEmailAccount, useEmailForward } from "@/hooks/useEmailAccount";
 import { ME, ME_GROUPS, ME_NAMES, findSettings, type MePart } from "@/lib/me";
 import {
   answersValue,
   emailValue,
+  forwardValue,
   initialOf,
   jobCatcherValue,
   lettersValue,
@@ -215,6 +216,7 @@ export default function MePage() {
   const { data: letters } = useCoverLetters();
   const { data: installs } = useJobCatcherInstalls();
   const { data: email } = useEmailAccount();
+  const { data: forward } = useEmailForward();
   // Tailored résumé and letter is written by Smart boost: shown only with it on.
   const { data: boost } = useSmartBoost();
   const isAdmin = profile?.role === "admin";
@@ -233,7 +235,7 @@ export default function MePage() {
     resumes: resumesValue(resumes),
     letters: lettersValue(letters?.length),
     jobCatcher: jobCatcherValue(installs),
-    email: emailValue(email),
+    email: email === null && forward?.address ? forwardValue(forward) : emailValue(email),
     account: "Look, follow-ups, export",
   };
   const tones: Partial<Record<MePart, string>> = {

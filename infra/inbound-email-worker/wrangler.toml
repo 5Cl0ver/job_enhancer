@@ -1,0 +1,11 @@
+# Optional: deploy the inbound email Worker from the command line instead of
+# pasting worker.js into the Cloudflare dashboard (specs/070-forward-inbox/OWNER-STEPS.md).
+#   npx wrangler deploy
+#   npx wrangler secret put INBOUND_SECRET
+name = "job-enhancer-inbound"
+main = "worker.js"
+compatibility_date = "2025-11-01"
+
+[vars]
+# Your Render service, ending in /v1/email/inbound.
+INBOUND_URL = "https://YOUR-SERVICE.onrender.com/v1/email/inbound"

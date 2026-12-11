@@ -19,6 +19,7 @@ from app.api.v1 import (
     collections,
     cover_letters,
     email,
+    email_forward,
     extension,
     fill_records,
     jobs,
@@ -92,6 +93,8 @@ api_router.include_router(
 )
 api_router.include_router(analytics.router, prefix="/analytics", tags=["Analytics"])
 api_router.include_router(email.router, prefix="/email", tags=["Email"])
+# Forward your job emails (spec 070): the address and the mail service's POST.
+api_router.include_router(email_forward.router, prefix="/email", tags=["Email"])
 api_router.include_router(attention.router, prefix="/attention", tags=["Attention"])
 api_router.include_router(scout.router, prefix="/scout", tags=["Scout"])
 api_router.include_router(bots.router, prefix="/bots", tags=["Job Bots"])

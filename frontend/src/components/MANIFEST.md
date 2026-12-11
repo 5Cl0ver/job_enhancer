@@ -179,6 +179,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `ApplicationProfileCard.tsx` | Reusable autofill answers (name, links, etc.) |
 | `SavedAnswersCard.tsx` | **My answers** (spec 060): every answer Job Catcher kept, one plain list (newest / A–Z / most used, searchable) — the question, the answer, and folded away the choices it was picked from (a tap on one makes it the answer); edit/delete, usage stats; answers learned from Claude's approved runs say "From Claude" (spec 029); the user's own personal answers ("@sensitive_…", "@own:…") say so |
 | `EmailConnectCard.tsx` | Connect inbox for auto-status detection |
+| `ForwardEmail.tsx` | Forward your job emails (spec 070): the private address with Copy, steps per mail app, "Last email received", a confirm code (a link only to Gmail's own confirm page), "Forwarded emails always wait for you to OK them" (no auto-move), New address. Shown only when the server lists the choice |
 
 ## `analytics/`
 | `StatCard.tsx` | icon + value + trend arrow · | `ActivityChart.tsx` | recharts bar chart |

@@ -13,8 +13,10 @@ import { api } from "@/lib/api";
 export interface ProviderInfo {
   provider: string;
   name: string;
-  /** app_password: steps + fields · not_yet / forward: an honest line only. */
-  connect_method: "app_password" | "oauth" | "forward" | "not_yet";
+  /** app_password: steps + fields · not_yet / forward: an honest line only ·
+   * forward_address: "Forward your job emails" (spec 070), listed only when
+   * the server can receive forwarded email. */
+  connect_method: "app_password" | "oauth" | "forward" | "not_yet" | "forward_address";
   imap_host: string;
   imap_port: number;
   order: number;
@@ -110,7 +112,10 @@ export interface DetectedEvent {
   unlink_undo?: import("@/hooks/useJobLinks").UnlinkUndo | null;
   /** Undo only: the job had moved on since, so it was left where it is. */
   moved_since?: boolean;
-  /** When a scan found the email. */
+  /** "forward": you forwarded it to the app (spec 070); created_at is when
+   * it was received. */
+  source?: "imap" | "forward";
+  /** When a scan found the email (or a forwarded one was received). */
   created_at: string;
 }
 
@@ -167,6 +172,58 @@ export function useEmailAccount() {
     queryKey: ["email-account"],
     queryFn: () => api.get<EmailAccount | null>("/v1/email/account"),
     staleTime: 30_000,
+  });
+}
+
+/** Forward your job emails (spec 070): the user's private address. */
+export interface EmailForward {
+  enabled: boolean;
+  /** null until the user asks for one. */
+  address: string | null;
+  last_received_at: string | null;
+  last_result: "update" | "nothing_new" | "duplicate" | "no_text" | "confirmation" | null;
+  received_count: number;
+  inbox_connected: boolean;
+  /** A mail service asked to confirm the address (Gmail, Yahoo forwarding). */
+  confirm_code: string | null;
+  confirm_link: string | null;
+  confirm_from: string | null;
+  confirm_at: string | null;
+}
+
+/** Is forwarding set up on the server? (It lists the choice only then.) */
+export function useForwardingOn(): boolean {
+  const { data } = useEmailProviders();
+  return !!data?.some((p) => p.connect_method === "forward_address");
+}
+
+/** The forwarding address, or null; asked only while forwarding is on. */
+export function useEmailForward() {
+  const on = useForwardingOn();
+  return useQuery<EmailForward | null>({
+    queryKey: ["email-forward"],
+    queryFn: () => api.get<EmailForward>("/v1/email/forward"),
+    enabled: on,
+    staleTime: 15_000,
+    // While the user waits for a first email (or a Gmail code), look again.
+    refetchInterval: (q) => (q.state.data && !q.state.data.last_received_at ? 10_000 : false),
+  });
+}
+
+export function useMakeForward() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<EmailForward>("/v1/email/forward", {}),
+    onSuccess: (row) => qc.setQueryData(["email-forward"], row),
+  });
+}
+
+/** A new address; the old one stops working. */
+export function useRotateForward() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<EmailForward>("/v1/email/forward/rotate", {}),
+    onSuccess: (row) => qc.setQueryData(["email-forward"], row),
   });
 }
 
@@ -232,7 +289,7 @@ export function useDetectedEvents() {
  * saved job. `count` leaves out the folded "Other emails". */
 export interface UpdatesGroup {
   key: string;
-  kind: "scan" | "job" | "earlier" | "no_job";
+  kind: "scan" | "job" | "earlier" | "no_job" | "forwarded";
   scan: {
     id: string;
     kind: "scan" | "look_back";

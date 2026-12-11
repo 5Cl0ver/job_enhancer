@@ -10,6 +10,10 @@
  * Connected: the address, Check now, whether jobs move by themselves, and the
  * way to the Inbox. The Inbox page's header uses CheckNowButton and
  * ScanStatus from here.
+ *
+ * Forward your job emails (spec 070): when the server can receive forwarded
+ * email, the picker's first choice gives a private address instead of asking
+ * for a password (ForwardEmail). Once the user has one, it shows here.
  */
 import { useState } from "react";
 import { Link } from "react-router-dom";
@@ -30,7 +34,9 @@ import {
   useConnectEmail,
   useDisconnectEmail,
   useEmailAccount,
+  useEmailForward,
   useEmailProviders,
+  useForwardingOn,
   useEmailSettings,
   useScanRun,
   runIsActive,
@@ -54,6 +60,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
+import { ForwardEmail } from "@/components/settings/ForwardEmail";
 import { cn } from "@/lib/utils";
 
 /** Can this provider connect with an app password today? */
@@ -61,7 +68,10 @@ const canConnect = (p: Pick<ProviderInfo, "connect_method">) => p.connect_method
 
 export function EmailConnectCard() {
   const { data: account, isLoading } = useEmailAccount();
+  const { data: fwd } = useEmailForward();
   const [reconnecting, setReconnecting] = useState(false);
+  // Forwarding already set up, no inbox: the address shows; the picker is a tap away.
+  const [picking, setPicking] = useState(false);
 
   return (
     <Card>
@@ -82,7 +92,17 @@ export function EmailConnectCard() {
             <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> Loading…
           </div>
         ) : account && !reconnecting ? (
-          <ConnectedView account={account} onReconnect={() => setReconnecting(true)} />
+          <>
+            <ConnectedView account={account} onReconnect={() => setReconnecting(true)} />
+            <AlsoForward />
+          </>
+        ) : fwd?.address && !picking ? (
+          <div className="space-y-3">
+            <ForwardEmail />
+            <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setPicking(true)}>
+              Connect an inbox with an app password instead
+            </Button>
+          </div>
         ) : (
           <ConnectForm
             initialEmail={account?.email_address ?? ""}
@@ -111,6 +131,8 @@ export function ConnectForm({
     initialProvider === "aol" ? "yahoo" : (initialProvider ?? null),
   );
   const picked = providers.data?.find((p) => p.provider === pickedKey) ?? null;
+  const forwardChoice = providers.data?.find((p) => p.connect_method === "forward_address") ?? null;
+  const forwardOn = !!forwardChoice;
 
   if (providers.isLoading)
     return (
@@ -139,7 +161,7 @@ export function ConnectForm({
           aria-label="Email providers"
         >
           {providers.data.map((p) => (
-            <li key={p.provider}>
+            <li key={p.provider} className={cn(p.connect_method === "forward_address" && "bg-info-soft/40")}>
               <button
                 type="button"
                 onClick={() => setPickedKey(p.provider)}
@@ -155,7 +177,13 @@ export function ConnectForm({
                   <span className="block font-medium">{p.name}</span>
                   {!canConnect(p) && (
                     <span className="block text-sm text-muted-foreground">
-                      {p.connect_method === "forward" ? "Forward to an email you connect" : "Not yet"}
+                      {p.connect_method === "forward_address"
+                        ? (p.note ?? "Any email, no password")
+                        : forwardOn
+                          ? "Use forwarding instead"
+                          : p.connect_method === "forward"
+                            ? "Forward to an email you connect"
+                            : "Not yet"}
                     </span>
                   )}
                 </span>
@@ -172,6 +200,8 @@ export function ConnectForm({
       </div>
     );
 
+  if (picked.connect_method === "forward_address") return <ForwardEmail onBack={() => setPickedKey(null)} />;
+
   return (
     <ProviderSteps
       key={picked.provider}
@@ -179,7 +209,29 @@ export function ConnectForm({
       initialEmail={initialEmail}
       onBack={() => setPickedKey(null)}
       onDone={onDone}
+      onForward={forwardChoice ? () => setPickedKey(forwardChoice.provider) : undefined}
     />
+  );
+}
+
+/** Connected with an app password: forwarding from another address too. */
+function AlsoForward() {
+  const on = useForwardingOn();
+  const { data: fwd } = useEmailForward();
+  const [open, setOpen] = useState(false);
+  if (!on) return null;
+  if (fwd?.address || open)
+    return (
+      <div className="border-t pt-4">
+        <ForwardEmail />
+      </div>
+    );
+  return (
+    <div className="border-t pt-3">
+      <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={() => setOpen(true)}>
+        Also forward job emails from another address
+      </Button>
+    </div>
   );
 }
 
@@ -188,11 +240,14 @@ function ProviderSteps({
   initialEmail,
   onBack,
   onDone,
+  onForward,
 }: {
   provider: ProviderInfo;
   initialEmail: string;
   onBack: () => void;
   onDone?: () => void;
+  /** Forwarding is on: Outlook and Proton offer it (spec 070). */
+  onForward?: () => void;
 }) {
   const [email, setEmail] = useState(initialEmail);
   const [password, setPassword] = useState("");
@@ -219,6 +274,11 @@ function ProviderSteps({
         {back}
         <p className="text-lg font-semibold">{provider.name}</p>
         <p className="rounded-lg bg-secondary px-4 py-3 text-sm">{provider.note}</p>
+        {onForward && (
+          <Button className="h-11 md:h-9" onClick={onForward}>
+            Forward your job emails
+          </Button>
+        )}
       </div>
     );
 

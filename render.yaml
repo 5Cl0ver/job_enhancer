@@ -70,5 +70,11 @@ services:
       # Blank = shared title links are off.
       - key: TITLE_LINKS_KEY
         generateValue: true
+      # Forward your job emails (spec 070) — optional; off while either is
+      # blank. See specs/070-forward-inbox/OWNER-STEPS.md.
+      - key: INBOUND_DOMAIN
+        sync: false # the mail domain, e.g. in.example.com (or <id>.resend.app)
+      - key: INBOUND_SECRET
+        sync: false # same long random string as the Cloudflare Worker's (or Resend's whsec_…)
       - key: DEBUG
         value: "false"

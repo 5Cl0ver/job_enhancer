@@ -128,6 +128,9 @@ class DetectedEventOut(BaseModel):
     created_at: datetime
     # Only on "Not this job" / "Wrong job": what its Undo sends back.
     unlink_undo: UnlinkUndo | None = None
+    # "forward": the user forwarded this email to the app (spec 070); its
+    # created_at is when it was received. "imap": found in the inbox.
+    source: Literal["imap", "forward"] = "imap"
 
     model_config = {"from_attributes": True}
 
@@ -287,7 +290,8 @@ class UpdateGroupOut(BaseModel):
     kept ("earlier"), or what's on no saved job ("no_job")."""
 
     key: str
-    kind: Literal["scan", "job", "earlier", "no_job"]
+    # "forwarded": emails the user forwarded to the app (spec 070).
+    kind: Literal["scan", "job", "earlier", "no_job", "forwarded"]
     scan: UpdateGroupScan | None = None
     job: UpdateGroupJob | None = None
     # Updates in the group that count toward New (the folded "Other emails"
@@ -328,3 +332,28 @@ class ClearUpdatesOut(BaseModel):
     new_count: int
     # Picked, but still waiting for the user's answer: left under Needs you.
     skipped: int = 0
+
+
+class EmailForwardOut(BaseModel):
+    """Forward your job emails (spec 070): the user's private address and
+    what last came to it. ``address`` is None until the user asks for one."""
+
+    enabled: bool = True
+    address: str | None = None
+    last_received_at: datetime | None = None
+    # update | nothing_new | duplicate | no_text | confirmation
+    last_result: str | None = None
+    received_count: int = 0
+    inbox_connected: bool = False
+    # A mail service asked to confirm the address (Gmail, Yahoo forwarding).
+    confirm_code: str | None = None
+    confirm_link: str | None = None
+    confirm_from: str | None = None
+    confirm_at: datetime | None = None
+
+
+class InboundOut(BaseModel):
+    """What became of one received email (for the mail service's logs)."""
+
+    result: str
+    stored: int = 0
