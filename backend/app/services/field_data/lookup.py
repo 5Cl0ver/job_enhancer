@@ -3,10 +3,13 @@
 - ``normalize``: lowercase, accents off, level words ("Senior", "II"),
   shift and work-mode tags ("Night Shift", "Remote", "PRN") and brackets
   gone. The data files' titles were normalized the same way when built.
-- ``match``: exact title → its occupations; else rapidfuzz token-sort ≥ 88
-  among titles sharing the title's rarest words; else the head noun (the
-  last word: "nurse", "welder") among titles that share another word with
-  it. A title with only a role noun ("Specialist") matches nothing.
+- ``match``: exact title → its occupations; else a job family the title
+  names (``FAMILIES``: "data center", "help desk"…, spec 070); else
+  rapidfuzz token-sort ≥ 88 among titles sharing the title's rarest words;
+  else the head noun (the last word: "nurse", "welder") among titles that
+  share another word with it. A title with only a role noun ("Specialist")
+  matches nothing. An exact match to a catch-all ("Computer Occupations, All
+  Other") gives way to a job family the title names.
 - ``level_hint``: the level word the title names (``scout_rules.levels``) and
   the occupation's Job Zone (1 little preparation … 5 extensive).
 - ``skills_for``: the words postings for those occupations name, from O*NET
@@ -19,6 +22,7 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import re
 from collections import Counter
 from collections.abc import Iterable, Sequence
@@ -73,6 +77,39 @@ _BRACKETS = re.compile(r"\([^)]*\)|\[[^\]]*\]")
 # Where a posting's title adds a place, a team or a shift: "Nurse - ICU".
 _SEGMENTS = re.compile(r"\s+[-–—|/:]\s+|\s*[,|•·]\s*")
 _DIGITS = re.compile(r"^\d+(?:st|nd|rd|th)?$")
+
+
+# Job families a title names in so many words (spec 070): checked when
+# O*NET has no title for it or only a catch-all ("Data Center Technician" is
+# filed under "Computer Occupations, All Other", whose group also holds GIS,
+# web and blockchain work). Normalized words → O*NET-SOC codes, best first;
+# the longest phrase a title names wins.
+FAMILIES: dict[str, tuple[str, ...]] = {
+    "data center": ("15-1231.00", "15-1244.00"),
+    "datacenter": ("15-1231.00", "15-1244.00"),
+    "colocation": ("15-1231.00", "15-1244.00"),
+    "noc": ("15-1231.00",),
+    "network operations": ("15-1231.00",),
+    "network support": ("15-1231.00",),
+    "network technician": ("15-1231.00",),
+    "help desk": ("15-1232.00",),
+    "helpdesk": ("15-1232.00",),
+    "service desk": ("15-1232.00",),
+    "desktop support": ("15-1232.00",),
+    "it support": ("15-1232.00",),
+    "technical support": ("15-1232.00",),
+    "tech support": ("15-1232.00",),
+    "user support": ("15-1232.00",),
+    "computer support": ("15-1232.00",),
+    "systems administrator": ("15-1244.00",),
+    "system administrator": ("15-1244.00",),
+    "sysadmin": ("15-1244.00",),
+    "network administrator": ("15-1244.00",),
+    "network engineer": ("15-1244.00", "15-1241.00"),
+}
+# A catch-all occupation's title ends so; its group's other occupations are
+# other work, not other names for it.
+_CATCH_ALL = "all other"
 
 
 @dataclass(frozen=True)
@@ -265,15 +302,41 @@ def _segments(title: str) -> list[str]:
     return out
 
 
+def is_catch_all(code: str) -> bool:
+    """ "Computer Occupations, All Other" and the like: a code for work O*NET
+    has no occupation of its own for."""
+    o = occupation(code)
+    return o is not None and o.title.lower().rstrip().endswith(_CATCH_ALL)
+
+
+def _family(key: str) -> tuple[str, ...]:
+    """The job family the title names in so many words (``FAMILIES``)."""
+    padded = f" {key} "
+    named = [p for p in FAMILIES if f" {p} " in padded]
+    if not named:
+        return ()
+    best = max(named, key=len)
+    return tuple(c for c in FAMILIES[best] if occupation(c) is not None)
+
+
 # Bounded: posting titles never repeat forever.
 @lru_cache(maxsize=4096)
 def match(title: str) -> TitleMatch:
     """The occupations a job title names, best first."""
     # A title of role nouns only ("Specialist", "Team Lead") names no work.
     keys = [k for k in _segments(title) if set(k.split()) - ROLE_WORDS]
+    catch_all: tuple[str, ...] = ()
     for key in keys:
         if codes := _exact(key):
+            if all(is_catch_all(c) for c in codes):
+                catch_all = catch_all or codes
+                continue
             return TitleMatch(codes[:MAX_CODES], "exact")
+    for key in keys:
+        if codes := _family(key):
+            return TitleMatch(codes[:MAX_CODES], "family")
+    if catch_all:
+        return TitleMatch(catch_all[:MAX_CODES], "exact")
     for key in keys:
         if codes := _fuzzy(key):
             return TitleMatch(codes, "fuzzy")
@@ -337,22 +400,65 @@ def _by_group() -> dict[str, tuple[str, ...]]:
 
 def candidates(title: str) -> tuple[str, ...]:
     """The title's occupations, then the others in their small groups
-    ("Teaching Assistants, Postsecondary" brings the school ones)."""
+    ("Teaching Assistants, Postsecondary" brings the school ones). A
+    catch-all's group is never brought (spec 070): "Computer Occupations,
+    All Other" sits with GIS, web and blockchain work, which is other work,
+    not another name for it."""
     codes = occupations(title)
-    more = [c for code in codes for c in _by_group().get(code[:6], ())]
+    more = [
+        c
+        for code in codes
+        if not is_catch_all(code)
+        for c in _by_group().get(code[:6], ())
+    ]
     return tuple(dict.fromkeys((*codes, *more)))
 
 
+# A skill word named for at least this share of all occupations says little
+# about which work it is ("customer service", "microsoft excel").
+GENERIC_SHARE = 0.08
+
+
+@cache
+def _skill_counts() -> tuple[dict[str, int], int]:
+    """How many occupations name each skill word, and how many there are."""
+    counts: Counter[str] = Counter()
+    for code in _occupations():
+        counts.update(set(skills_for([code])))
+    return dict(counts), len(_occupations())
+
+
+def generic(term: str) -> bool:
+    """A skill word so many kinds of work name that it says little."""
+    counts, n = _skill_counts()
+    return counts.get(fold_term(term), 0) >= GENERIC_SHARE * n
+
+
+def skill_weight(term: str) -> float:
+    """How much a skill word says about the work (spec 070): rare words
+    ("arcgis") a lot, words every field names ("customer service") next to
+    nothing."""
+    counts, n = _skill_counts()
+    df = counts.get(fold_term(term), 0)
+    if not df:
+        return 0.0
+    return math.log((n + 1) / (df + 1))
+
+
 def pick(codes: Sequence[str], skills: Iterable[str]) -> str | None:
-    """Of a title's candidate occupations, the one whose words name most of
-    the user's skills ("Teaching Assistant": the school one for a résumé
-    naming IEPs, not the university one); the first on a tie."""
+    """Of a title's candidate occupations, the one whose words name the
+    user's skills best ("Teaching Assistant": the school one for a résumé
+    naming IEPs, not the university one), each word counted by how much it
+    says (``skill_weight``); the first on a tie."""
     if not codes:
         return None
     mine = {s.lower() for s in skills}
     return max(
         enumerate(codes),
-        key=lambda ic: (len(mine & set(skills_for([ic[1]]))), -ic[0]),
+        key=lambda ic: (
+            round(sum(skill_weight(t) for t in mine & set(skills_for([ic[1]]))), 6),
+            -ic[0],
+        ),
     )[1]
 
 

@@ -92,11 +92,20 @@ export interface ProfileFillResult {
 }
 
 /** Fill empty vault fields from the uploaded resume (regex + LLM hybrid). */
+/** A sleeping server wakes in about a minute; past that, it isn't coming. */
+const FILL_TIMEOUT_MS = 75_000;
+
 export function useFillProfileFromResume() {
   const qc = useQueryClient();
   return useMutation({
+    // Never "Reading your résumé…" forever (spec 070 C): one that never
+    // answers ends in the plain "couldn't read it" the Welcome shows.
     mutationFn: () =>
-      api.post<ProfileFillResult>("/v1/users/me/application-profile/from-resume", {}),
+      api.post<ProfileFillResult>(
+        "/v1/users/me/application-profile/from-resume",
+        {},
+        { signal: AbortSignal.timeout(FILL_TIMEOUT_MS) },
+      ),
     onSuccess: (result) => qc.setQueryData(["application-profile"], result.profile),
   });
 }

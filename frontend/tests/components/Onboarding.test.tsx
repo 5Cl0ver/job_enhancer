@@ -113,7 +113,9 @@ describe("Welcome", () => {
     for (const piece of PIECES) expect(screen.getByText(piece.title)).toBeInTheDocument();
     expect(screen.getByText("Your Main résumé")).toBeInTheDocument();
     expect(screen.getByText("Smart boost, if you want it")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: /upload my résumé/i })).toBeInTheDocument();
+    // The file box's own label (spec 054, 070 C): the box itself is reachable.
+    expect(await screen.findByLabelText("Résumé file")).toBeInTheDocument();
+    expect(screen.getByText("Upload my résumé")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /^I.ll do it later$/i }));
     expect(await screen.findByRole("heading", { level: 1, name: "What you want" })).toBeInTheDocument();
     expect(screen.getByLabelText("Step 2 of 3")).toBeInTheDocument();

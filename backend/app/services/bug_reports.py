@@ -1219,6 +1219,9 @@ async def split(
 # --------------------------------------------------------------------------- #
 
 SHOT_MAX_BYTES = 1_000_000
+# A screenshot sent with Report a problem (spec 070 C): a phone's full-size
+# screenshot is often over 1 MB.
+USER_SHOT_MAX_BYTES = 5 * 1024 * 1024
 SHOTS_MAX = 3
 SHOT_TYPES = ("image/jpeg", "image/png", "image/webp")
 
@@ -1243,13 +1246,21 @@ def image_type(data: bytes) -> str | None:
 
 
 async def add_shot(
-    db: AsyncSession, report_id: uuid.UUID, mime: str, data: bytes
+    db: AsyncSession,
+    report_id: uuid.UUID,
+    mime: str,
+    data: bytes,
+    *,
+    reporter_id: uuid.UUID | None = None,
+    max_bytes: int = SHOT_MAX_BYTES,
 ) -> BugReportShot:
     """One screenshot on a report: a JPEG, PNG or WebP (by its bytes, and
-    matching the type it was sent as), at most 1 MB, at most 3 a report."""
+    matching the type it was sent as), at most ``max_bytes`` (1 MB, 5 MB from
+    Report a problem), at most 3 a report. ``reporter_id``: the user who sent
+    it with their own report (spec 070 C)."""
     r = await get(db, report_id)
-    if len(data) > SHOT_MAX_BYTES:
-        raise ValueError("A screenshot must be under 1 MB.")
+    if len(data) > max_bytes:
+        raise ValueError(f"A screenshot must be under {_mb(max_bytes)}.")
     if mime not in SHOT_TYPES or image_type(data) != mime:
         raise NotAPicture("Send a JPEG, PNG or WebP picture.")
     have = await db.scalar(
@@ -1265,11 +1276,49 @@ async def add_shot(
         mime=mime,
         size=len(data),
         data=data,
+        reporter_id=reporter_id,
         created_at=_now(),
     )
     db.add(shot)
     await db.flush()
     return shot
+
+
+def _mb(n: int) -> str:
+    return f"{n / (1024 * 1024):g} MB" if n % (1024 * 1024) == 0 else f"{n / 1e6:g} MB"
+
+
+def reported_by(r: BugReport, user_id: uuid.UUID) -> bool:
+    """The user sent this report with Report a problem (spec 044's
+    ``context.reporter``)."""
+    return str((r.context or {}).get("reporter") or "") == str(user_id)
+
+
+async def own_report(
+    db: AsyncSession, report_id: uuid.UUID, user_id: uuid.UUID
+) -> BugReport:
+    """A report the user sent themselves, or LookupError: another person's
+    report (or the owner's) is never said to exist."""
+    r = await db.get(BugReport, report_id)
+    if r is None or not reported_by(r, user_id):
+        raise LookupError("No such report.")
+    return r
+
+
+async def own_shot_bytes(
+    db: AsyncSession, shot_id: uuid.UUID, user_id: uuid.UUID
+) -> tuple[str, bytes]:
+    """A screenshot the user sent themselves (spec 070 C), or LookupError."""
+    found = (
+        await db.execute(
+            select(BugReportShot.mime, BugReportShot.data).where(
+                BugReportShot.id == shot_id, BugReportShot.reporter_id == user_id
+            )
+        )
+    ).first()
+    if found is None:
+        raise LookupError("No such screenshot.")
+    return found[0], found[1]
 
 
 async def shot_bytes(db: AsyncSession, shot_id: uuid.UUID) -> tuple[str, bytes]:

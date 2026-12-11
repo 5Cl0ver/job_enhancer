@@ -291,3 +291,19 @@ export function saveErrorText(err: unknown): string {
 export function timesText(count: number): string {
   return count === 1 ? "once" : `${count} times`;
 }
+
+/** Report a problem's pictures (spec 070 C): what the server takes. */
+export const REPORT_SHOTS_MAX = 3;
+export const REPORT_SHOT_MAX_MB = 5;
+export const REPORT_SHOT_TYPES = ["image/png", "image/jpeg", "image/webp"] as const;
+export const REPORT_SHOT_ACCEPT = REPORT_SHOT_TYPES.join(",");
+
+/** Why a picture can't go with a report, or null when it can. */
+export function reportShotProblem(file: Blob & { name?: string }): string | null {
+  const name = file.name ? `${file.name}: ` : "";
+  if (!(REPORT_SHOT_TYPES as readonly string[]).includes(file.type))
+    return `${name}only PNG, JPEG or WebP pictures.`;
+  if (file.size === 0) return `${name}the picture is empty.`;
+  if (file.size > REPORT_SHOT_MAX_MB * 1024 * 1024) return `${name}over ${REPORT_SHOT_MAX_MB} MB.`;
+  return null;
+}

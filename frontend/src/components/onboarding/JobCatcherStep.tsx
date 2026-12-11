@@ -49,7 +49,10 @@ export function JobCatcherStep({ onFinish, finishing = false }: { onFinish: () =
   const phone = useIsPhone();
   const { data } = useOnboarding(5000);
   const release = useJobCatcherRelease();
-  const connected = data?.items.find((i) => i.key === "job_catcher")?.done ?? false;
+  // Connected to THIS account, as the server knows it: a copy in this browser
+  // signed in elsewhere ticks Getting started, but isn't "Connected" (070 C).
+  const jc = data?.items.find((i) => i.key === "job_catcher");
+  const connected = !!jc?.done && !jc.here;
   const [skipped, setSkipped] = useState<string[]>([]);
   const href = release.data?.download_url || downloadUrlFor(release.data?.version);
 

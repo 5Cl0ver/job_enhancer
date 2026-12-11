@@ -14,8 +14,8 @@ A **link** is "related to" between two reports, stored once with
 ``a_id < b_id``.
 
 A **shot** is a screenshot on a report, kept as bytes like ``apply_photos``
-(research R1). Its routes come in part B; the table is here so part B needs no
-migration.
+(research R1): the owner's own, or up to 3 a user sent with Report a problem
+(spec 070 C, ``reporter_id``).
 """
 
 import uuid
@@ -172,4 +172,12 @@ class BugReportShot(Base):
     mime: Mapped[str] = mapped_column(String(20), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     data: Mapped[bytes] = mapped_column(LargeBinary, nullable=False, deferred=True)
+    # Who sent it with their Report a problem (spec 070 C): only they and the
+    # owner can open it. None for the owner's own. Gone with the account.
+    reporter_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     created_at: Mapped[datetime] = _now_col()
