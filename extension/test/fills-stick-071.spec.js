@@ -46,6 +46,7 @@ const field = (question, kind = "text", hints = {}, options) => ({ question, kin
 function typedOnly(el, { on = "keydown", later = 0 } = {}) {
   let seen = "";
   el.addEventListener(on, (e) => {
+    if (e.defaultPrevented) return; // a key the page refused
     const ch = on === "keydown" ? e.key : e.data;
     if (typeof ch === "string" && ch.length === 1) seen += ch;
   });
@@ -96,7 +97,7 @@ describe("the write ladder: a box the page didn't keep is typed again like a per
     typedOnly(ph, { later: 150 });
     const s = session(doc);
     await s.fillKnown(copy());
-    await s.verifySettled();
+    await s.verifySettled({ retype: true }); // the settle right after the press
     expect(ph.value).toBe("503-555-0188");
     expect(s.report().need_you.map((n) => n.label)).not.toContain("Phone");
     expect(s.fillOutcomes().find((b) => b.meaning === "phone")).toMatchObject({ outcome: "verified", method: "typed" });
@@ -110,8 +111,8 @@ describe("the write ladder: a box the page didn't keep is typed again like a per
     ph.addEventListener("blur", () => setTimeout(() => (ph.value = ""), 150));
     const s = session(doc);
     await s.fillKnown(copy());
-    await s.verifySettled();
-    await s.verifySettled();
+    await s.verifySettled({ retype: true });
+    await s.verifySettled({ retype: true });
     // "503-555-0188" has two 5s up front: one typed pass is 4 fives.
     expect(typedTries).toBe(4);
     expect(s.report().need_you.find((n) => n.label === "Phone")).toMatchObject({ reason: "didnt_stick" });
@@ -377,5 +378,114 @@ describe("a kept 'I am not a veteran' answers a list that only asks about protec
     expect(map("I am not a veteran", ["I am not a protected veteran", "Non-protected veteran", "Decline"])).toBeNull();
     // A choice the mapper can't read still leaves the whole list.
     expect(map("I am not a veteran", [...GH, "Sí, soy veterano"])).toBeNull();
+  });
+});
+
+// ---- PR #203 review: the cases the review found -------------------------------------
+
+describe("review: a past job's Location only from a question that surely is about that job", () => {
+  const job = (company, title) => ({ title, company, location: "", start_year: 2020, end_year: 2022 });
+  it("never a preference, a how-heard or an applying-to question, whatever employer it names", () => {
+    expect(withKeptLocations({ work: [job("Target", "Cashier")] }, [kept("What is your target work location?", "Seattle, WA")]).work[0].location).toBe("");
+    expect(withKeptLocations({ work: [job("Acme Freight", "Driver")] }, [kept("Where did you hear about Acme Freight?", "LinkedIn")]).work[0].location).toBe("");
+    expect(withKeptLocations({ work: [job("Acme Freight", "Driver")] }, [kept("Which Acme Freight location are you applying to?", "Tacoma Hub")]).work[0].location).toBe("");
+    expect(withKeptLocations({ work: [job("Acme Freight", "Driver")] }, [kept("Preferred Acme Freight location", "Tacoma Hub")]).work[0].location).toBe("");
+  });
+
+  it("never an answer Claude or an AI gave", () => {
+    const ai = { ...kept("Where were you based as Driver at Acme Freight?", "Tacoma, WA"), source: "claude" };
+    expect(withKeptLocations({ work: [job("Acme Freight", "Driver")] }, [ai]).work[0].location).toBe("");
+  });
+
+  it("Workday rows are read per site: a Company and a Location from two sites' rows are never one row", () => {
+    const site = (s, q, a) => ({ ...kept(q, a), question_key: `${s}|${kept(q, a).question_key}` });
+    const h = withKeptLocations({ work: [job("Marrow Bay Freight", "Dock Lead"), job("Quillstone Logistics", "Forklift Operator")] }, [
+      site("a.example", "Work Experience 1 · Company", "Marrow Bay Freight"),
+      site("a.example", "Work Experience 2 · Company", "Quillstone Logistics"),
+      site("b.example", "Work Experience 1 · Location", "Reno, NV"),
+      site("b.example", "Work Experience 2 · Location", "Reno, NV"),
+    ]);
+    expect(h.work.map((w) => w.location)).toEqual(["", ""]);
+  });
+});
+
+describe("review: the email's and the phone's main box, whatever its help text says", () => {
+  it("'other' in brackets is help, not another address or number", () => {
+    expect(profileKeyFor(field("Email (we never share it with other companies)", "text", { type: "email" }))).toBe("email");
+    expect(profileKeyFor(field("Phone (mobile or other)", "text", { type: "tel" }))).toBe("phone");
+  });
+
+  it("a home phone user's number goes in the Home box; a required box beats an optional one", async () => {
+    const home = (doc) => session(doc).fillKnown({ ...copy(), values: profileValues({ ...PROFILE, phone_type: "home" }, EMAIL) });
+    const a = FORM(`<label for="hp">Home Phone</label><input id="hp" type="tel"><label for="mp">Mobile Phone</label><input id="mp" type="tel">`);
+    await home(a);
+    expect(a.getElementById("hp").value).toBe("503-555-0188");
+    expect(a.getElementById("mp").value).toBe("");
+    const b = FORM(`<label for="mp">Mobile Phone</label><input id="mp" type="tel"><label for="hp">Home Phone *</label><input id="hp" type="tel" required>`);
+    await session(b).fillKnown(copy());
+    expect(b.getElementById("hp").value).toBe("503-555-0188");
+    expect(b.getElementById("mp").value).toBe("");
+  });
+});
+
+describe("review: typing again only right after a press, never over the page or the user", () => {
+  it("a later look (after Done, after a panel answer) never types a box again", async () => {
+    const doc = FORM(`<label for="ph">Phone</label><input id="ph" type="tel">`);
+    const ph = doc.getElementById("ph");
+    const s = session(doc);
+    await s.fillKnown(copy());
+    await s.verifySettled({ retype: true });
+    // The page clears it for the user later (its own ✕, a country change).
+    ph.value = "";
+    let keys = 0;
+    ph.addEventListener("keydown", () => keys++);
+    await s.verifySettled({ wait: 0 });
+    await s.verifySettled();
+    expect(keys).toBe(0);
+    expect(ph.value).toBe("");
+  });
+
+  it("a box the user is in is never typed over; the focus is put back where it was", async () => {
+    const doc = FORM(`<label for="ph">Phone</label><input id="ph" type="tel"><label for="nt">Note</label><input id="nt">`);
+    doc.body.appendChild(doc.createElement("div"));
+    const ph = doc.getElementById("ph");
+    typedOnly(ph, { later: 150 });
+    const nt = doc.getElementById("nt");
+    const s = session(doc);
+    await s.fillKnown(copy());
+    nt.focus();
+    await s.verifySettled({ retype: true });
+    expect(ph.value).toBe("503-555-0188"); // typed again…
+    expect(doc.activeElement).toBe(nt); // …and the user's place kept
+    // The user is in the box itself: left as it is.
+    const doc2 = FORM(`<label for="ph">Phone</label><input id="ph" type="tel">`);
+    const ph2 = doc2.getElementById("ph");
+    typedOnly(ph2, { later: 150 });
+    const s2 = session(doc2);
+    await s2.fillKnown(copy());
+    let keys = 0;
+    ph2.addEventListener("keydown", () => keys++);
+    await new Promise((r) => setTimeout(r, 200));
+    ph2.focus();
+    await s2.verifySettled({ retype: true });
+    expect(keys).toBe(0);
+  });
+
+  it("a retype that doesn't take is put back as the box was before the fill", async () => {
+    const doc = FORM(`<label for="ph">Phone</label><input id="ph" type="tel">`);
+    const ph = doc.getElementById("ph");
+    // Keeps only typed keys, and refuses its 8s: typing leaves only part of it.
+    ph.addEventListener("keydown", (e) => {
+      if (e.key === "8") e.preventDefault();
+    });
+    typedOnly(ph, { later: 150 });
+    const s = session(doc);
+    await s.fillKnown(copy());
+    let atRetype = "";
+    ph.addEventListener("change", () => (atRetype ||= ph.value));
+    await s.verifySettled({ retype: true });
+    await new Promise((r) => setTimeout(r, 300));
+    expect(atRetype).toBe("503-555-01"); // the retype typed what it could…
+    expect(ph.value).toBe(""); // …and it was put back
   });
 });

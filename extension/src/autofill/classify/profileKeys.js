@@ -293,23 +293,31 @@ function ownWords(field) {
 /**
  * One phone box (071 A: the same number went into Home, Mobile and Other):
  * with several of the user's phone boxes on a page, the number goes into the
- * main one only — a "primary" one, else the first mobile / cell or plain
- * "Phone" box, a Home box only when nothing else asks. The others' ids come
- * back (empty with one phone box: it's filled as always). A "confirm phone"
- * box isn't another phone.
+ * main one only — a "primary" one first, then one the page requires over an
+ * optional one, then the one for the profile's own kind of phone (a home
+ * phone: the Home box; else the first mobile / cell or plain "Phone" box, a
+ * Home box last). The others' ids come back (empty with one phone box: it's
+ * filled as always). A "confirm phone" box isn't another phone.
  * @param {Array<{id: string, kind: string, question: string, hints?: object}>} fields the user's own boxes (no past job's or reference's)
+ * @param {{home?: boolean}} [kind] the profile's phone is a home phone
  * @returns {Set<string>}
  */
-export function otherPhoneBoxes(fields) {
+export function otherPhoneBoxes(fields, { home = false } = {}) {
   const phones = fields.filter((f) => f.kind === "text" && profileKeyFor(f) === "phone" && !/\b(confirm|re-?enter|re-?type|verify|repeat)\b/i.test(ownWords(f)));
   if (phones.length < 2) return new Set();
-  const rank = (f) => {
-    const w = ownWords(f);
-    if (/\b(primary|main|preferred)\b/i.test(w)) return 0;
-    return /\bhome\b/i.test(w) && !/\b(mobile|cell(ular)?)\b/i.test(w) ? 2 : 1;
+  const isMobile = (f) => /\b(mobile|cell(ular)?)\b/i.test(ownWords(f));
+  const isHome = (f) => /\bhome\b/i.test(ownWords(f)) && !isMobile(f);
+  const rank = (f) => [
+    /\b(primary|main|preferred)\b/i.test(ownWords(f)) ? 0 : 1,
+    f.hints?.required ? 0 : 1,
+    home ? (isHome(f) ? 0 : isMobile(f) ? 2 : 1) : isHome(f) ? 1 : 0,
+  ];
+  const better = (a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i];
+    return false; // a tie: the first on the page
   };
-  const best = Math.min(...phones.map(rank));
-  const main = phones.find((f) => rank(f) === best);
+  const main = phones.reduce((best, f) => (better(f, best) ? f : best));
   return new Set(phones.filter((f) => f !== main).map((f) => f.id));
 }
 
@@ -318,10 +326,13 @@ function contactKey(key, field) {
   if (field.kind && field.kind !== "text") return null;
   const words = ownWords(field);
   if (ASKS_YES_NO.test(words) || CONSENT_WORDS.test(words)) return null;
-  const other = OTHER_ONE.test(words) || NUMBERED_TWO.test(words);
+  // What the box is, without its help in brackets ("Email (we never share it
+  // with other companies)", "Phone (mobile or other)" are the main ones).
+  const own = words.replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
+  const other = OTHER_ONE.test(own) || NUMBERED_TWO.test(own);
   if (key === "phone") {
-    if (WORK_LINE.test(words)) return "work_phone";
-    if (other || FAX.test(words)) return "other_phone";
+    if (WORK_LINE.test(own)) return "work_phone";
+    if (other || FAX.test(own)) return "other_phone";
     return key;
   }
   return other ? "other_email" : key;

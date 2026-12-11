@@ -7,6 +7,7 @@
 // test/fills-stick-071.spec.js. Used by every work-entry filler (Workday's
 // rows, any other site's past-job blocks): it only adds a location to a job
 // that has none, and only when the answer clearly belongs to that job.
+import { isUsersOwn } from "./answers.js";
 import { companyCore, sameCompany } from "./formerEmployer.js";
 
 const words = (s) =>
@@ -16,9 +17,14 @@ const words = (s) =>
     .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 
-// A question about where a job was ("Where were you based as … at …?",
-// "Location of your role at …", "In which city did you work at …?").
-const ASKS_WHERE = /\bwhere\b|\blocat(ed|ion)\b|\bbased\b|\bcity\b/i;
+// A question about where a past job WAS (review of #203): asked in the past
+// ("Where were you based as … at …?", "Where did you work as …?", "Where was
+// your role at … located?") or "the location of your job / role at …". Never
+// a preference, how the user heard of a company, or where they're applying
+// ("What is your target work location?", "Where did you hear about Acme?",
+// "Which Acme location are you applying to?"), whatever employer it names.
+const PAST_WHERE = /\bwhere (were|was|did|had)\b|\b(were|was) (you|it|the (job|role|position)) (based|located)\b|\blocation of (your|the|that) (job|role|position|work)\b/i;
+const NOT_PAST_JOB = /\b(hear|heard|learn(ed|t)?|find|found|refer\w*|appl(y|ying|ied)|prefer\w*|desired?|target|want\w*|willing|interested|relocat\w*|commut\w*|future|would|will|next|hope|plan\w*|like to)\b/i;
 // Workday's row boxes as kept: "Work Experience 2 · Location".
 const ROW_PART = /^\s*work experience\s+(\d{1,2})\s*[·:|\-–]?\s*(location|company|job title)\s*$/i;
 
@@ -28,10 +34,12 @@ function placeLike(answer) {
   return a.length >= 2 && a.length <= 100 && !/[\r\n]/.test(a) && !/^(yes|no|n\/?a|none|-)$/i.test(a) && /\p{L}/u.test(a);
 }
 
-/** Does the text name this company or title as whole words? */
-const names = (text, name) => {
+/** Does the text name this company or title as whole words? `after`: right after one of these words ("at Acme"). */
+const names = (text, name, after = null) => {
   const n = words(companyCore(name) || name);
-  return n.length >= 2 && ` ${words(text)} `.includes(` ${n} `);
+  if (n.length < 2) return false;
+  const t = ` ${words(text)} `;
+  return after ? after.some((w) => t.includes(` ${w} ${n} `)) : t.includes(` ${n} `);
 };
 
 /**
@@ -44,8 +52,11 @@ function fromQuestions(work, answers) {
   const found = new Map(); // job index → Map(place, compared loosely → as kept)
   for (const a of answers) {
     const q = String(a?.question_text || "");
-    if (!q || ROW_PART.test(q) || !ASKS_WHERE.test(q) || !placeLike(a.answer)) continue;
-    const byEmployer = work.map((w, i) => (w?.company && names(q, w.company) ? i : -1)).filter((i) => i >= 0);
+    // The user's own answer only: never one Claude or an AI gave.
+    if (!q || !isUsersOwn(a) || ROW_PART.test(q) || !PAST_WHERE.test(q) || NOT_PAST_JOB.test(q) || !placeLike(a.answer)) continue;
+    // The employer as the job's place ("… at Acme", "… for Acme"), or named with the job's title too.
+    const sure = (w) => w?.company && (names(q, w.company, ["at", "for", "with"]) || (w.title && names(q, w.company) && names(q, w.title)));
+    const byEmployer = work.map((w, i) => (sure(w) ? i : -1)).filter((i) => i >= 0);
     // Two jobs at one employer: the question must name the title as well.
     const hits = byEmployer.length > 1 ? byEmployer.filter((i) => work[i].title && names(q, work[i].title)) : byEmployer;
     if (hits.length !== 1) continue;
@@ -63,6 +74,31 @@ function fromQuestions(work, answers) {
  * kept — a Location with no Company beside it is nobody's for sure.
  */
 function fromRows(work, answers) {
+  // Each site's rows on their own (review of #203): a Company kept on one
+  // site and a Location on another are never one row. Two sites that say
+  // different places for one job: nobody's for sure.
+  const bySite = new Map();
+  for (const a of answers) {
+    if (!isUsersOwn(a) || !ROW_PART.test(String(a?.question_text || ""))) continue;
+    const key = String(a.question_key || "");
+    const site = key.includes("|") ? key.slice(0, key.indexOf("|")) : "";
+    if (!bySite.has(site)) bySite.set(site, []);
+    bySite.get(site).push(a);
+  }
+  const out = new Map();
+  const clash = new Set();
+  for (const group of bySite.values()) {
+    for (const [i, place] of rowsOf(work, group)) {
+      if (out.has(i) && words(out.get(i)) !== words(place)) clash.add(i);
+      out.set(i, place);
+    }
+  }
+  for (const i of clash) out.delete(i);
+  return out;
+}
+
+/** One site's kept rows → job index → place. */
+function rowsOf(work, answers) {
   const rows = new Map(); // row number → {company, "job title", location}
   for (const a of answers) {
     const m = ROW_PART.exec(String(a?.question_text || ""));

@@ -737,7 +737,7 @@ export function createSession(deps) {
     // written out is the same number.)
     const siteChanged = !!res.changed && !samePhone(res.actual, values?.[0], homeCode);
     if (siteChanged) Object.assign(entry, { unsure: true, verify: "changed", check_note: CHANGED_NOTE });
-    filled.set(field.id, { field, snap, values, fill: fillNo, entry, method, ...(siteChanged ? { siteChanged: true } : {}) });
+    filled.set(field.id, { field, snap, values, fill: fillNo, entry, method, fresh: true, ...(siteChanged ? { siteChanged: true } : {}) });
     needYou.delete(field.id);
     already.delete(field.id);
     differs.delete(field.id);
@@ -923,7 +923,8 @@ export function createSession(deps) {
     // Several phone boxes (071 A): the number goes into the main one only
     // (never a past job's or a reference's box: those aren't the user's).
     const mine = classifySections(list);
-    const otherPhones = otherPhoneBoxes(list.filter((f) => !mine.has(f.id)));
+    const homePhone = /^home$/i.test(copy.values?.phone_type?.[0] || "");
+    const otherPhones = otherPhoneBoxes(list.filter((f) => !mine.has(f.id)), { home: homePhone });
     // A past job with no location: the user's own kept answer for it (071 A).
     const history = withKeptLocations(copy.history, copy.answers);
     copy = { ...copy, site, host, line2Box, otherPhones, history }; // this site's own answers first (spec 018)
@@ -1509,25 +1510,49 @@ export function createSession(deps) {
    * with why — never "Filled". One the page emptied is listed by `report`
    * ("didn't stick"). The user's own edits are theirs: never judged.
    * `only`: just these boxes (a Fix). Returns how many are flagged.
+   * `retype`: the settle right after a fill press (071 A) — a box written in
+   * that press that the page emptied after it was left is typed again like a
+   * person, once. Never on a later look (after Done, after a panel answer):
+   * by then an emptied box may be the page's change for the user (its ✕, a
+   * calendar's correction, a country change clearing the state).
    */
-  async function verifySettled({ wait = SETTLE_MS, only = null } = {}) {
+  async function verifySettled({ wait = SETTLE_MS, only = null, retype = false } = {}) {
     if (wait) await sleep(wait);
     let flagged = 0;
     const again = [];
     for (const x of current(filled)) {
       if (only && !only.has(x.field.id)) continue;
+      // Written since the last look: only this look may type it again.
+      const fresh = !!x.fresh;
+      x.fresh = false;
       if (x.field.kind === "file") continue;
       if (userEdited(x.field.el)) continue;
-      // Emptied once it was left (a box that keeps only what it saw typed,
-      // 071 A): typed again like a person, ONCE, then judged after the same wait.
-      if (retypes(x)) again.push(x);
+      if (retype && fresh && retypes(x)) again.push(x);
       else flagged += judge(x);
     }
     if (!again.length) return flagged;
+    const had = deepActive();
+    const typedInto = new Set();
     for (const x of again) {
       x.retyped = true;
-      if ((await typeLikePerson(x.field, [x.entry.value])).ok) x.method = "typed";
+      const el = x.field.el;
+      // The user is in it, or touched it, since: theirs — judged as it is.
+      const now = deepActive();
+      const inIt = (n) => !!n && (n === el || !!el?.contains?.(n));
+      if (userEdited(el) || (now && !typedInto.has(now) && inIt(now)) || inIt(had)) continue;
+      typedInto.add(el);
+      const res = await typeLikePerson(x.field, [x.entry.value]);
+      if (res.ok && !res.changed) x.method = "typed";
+      // Typed but not taken (or only part of it): put back as it was before
+      // the fill, as fillOne does — never half an answer left behind.
+      else await restore(x.field, x.snap).catch(() => {});
     }
+    // Focus back where the user had it (typing moved it).
+    await asWriter(null, async () => {
+      const at = deepActive();
+      if (had?.isConnected && at !== had) had.focus?.({ preventScroll: true });
+      else if (!had && at && typedInto.has(at)) at.blur?.();
+    });
     await sleep(wait || SETTLE_MS);
     for (const x of again) if (!userEdited(x.field.el)) flagged += judge(x);
     return flagged;
