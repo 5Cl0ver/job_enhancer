@@ -892,7 +892,9 @@ async function typingState() {
 /** Tabs where "Allow typing"'s retry is running. */
 const typingRetry = new Set();
 /** Is a press the user made filling this tab right now? */
-const pressRunning = (tabId) => presence.pressingNow(tabId) || typingRetry.has(tabId);
+/** Tabs where a press the USER made is running (never Apply for me or Claude's fill_page). */
+const userPresses = new Set();
+const pressRunning = (tabId) => userPresses.has(tabId) || typingRetry.has(tabId);
 function endTyping(tabId) {
   return trustedInst?.end(tabId).catch(() => {});
 }
@@ -920,7 +922,7 @@ async function typingNeed(tabId) {
  * reader was there (it had reported a form). Never pages Job Catcher can't
  * run on (the Web Store, a PDF), signed out or the app asleep.
  */
-async function pressTab(tabId, { nonce = null } = {}) {
+async function pressTab(tabId, { nonce = null, trusted = true } = {}) {
   // Too old to fill (spec 060): nothing is filled, from the panel, the
   // toolbar or the shortcut — the panel says "Update Job Catcher to fill".
   if (await fillBlocked()) {
@@ -932,10 +934,14 @@ async function pressTab(tabId, { nonce = null } = {}) {
     () => false,
   );
   // `nonce`: the panel's choice of files for this one press (spec 040).
+  // `trusted`: Chrome's own typing may be used (071 B) — only in a press the
+  // user made, never a run they aren't watching (Apply for me, Claude's fill_page).
   let out;
+  if (trusted) userPresses.add(tabId);
   try {
-    out = await presence.press(tabId, { nonce });
+    out = await presence.press(tabId, { nonce, trusted });
   } finally {
+    if (trusted) userPresses.delete(tabId);
     // Chrome's own typing ends with the press (071 B): its bar goes.
     await endTyping(tabId);
   }
@@ -969,7 +975,8 @@ async function signedApi(path, init = {}) {
 
 const applyRun = createApplyRun({
   api: signedApi,
-  press: (tabId) => pressTab(tabId),
+  // A run the user isn't watching: never Chrome's own typing (071 B).
+  press: (tabId) => pressTab(tabId, { trusted: false }),
   fillSession: (tabId) => getFillSession(tabId),
   // A press filling the tab (panel, toolbar): no photos then (spec 037).
   filling: (tabId) => presence.pressingNow(tabId),
@@ -2994,8 +3001,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Only from a page's own reader, while a press the user made runs on its tab.
         const tabId = sender.tab?.id;
         const api = trustedApi();
-        if (tabId == null || !sender.id || sender.id !== chrome.runtime.id || !pressRunning(tabId) || !api || (await typingState()) !== "granted") {
+        if (tabId == null || !sender.id || sender.id !== chrome.runtime.id || !pressRunning(tabId) || (await typingState()) !== "granted") {
           sendResponse({ ok: false, reason: "failed" });
+          return;
+        }
+        // Granted, but this worker can't see Chrome's debugger yet: a reload of Job Catcher once.
+        if (!api) {
+          sendResponse({ ok: false, reason: "reload" });
           return;
         }
         sendResponse(await api.run(tabId, msg.ops));
@@ -3003,13 +3015,21 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // The panel's "Allow typing" card and its Settings switch.
         const { [TYPING_NOT_NOW_KEY]: notNow = 0 } = await chrome.storage.local.get(TYPING_NOT_NOW_KEY);
         const need = msg.tabId != null ? (await typingNeed(msg.tabId)).need : 0;
-        sendResponse({ ok: true, state: await typingState(), need, notNowUntil: Number(notNow) || 0 });
+        const state = await typingState();
+        // Allowed, but this worker can't see Chrome's debugger until Job Catcher is reloaded once.
+        sendResponse({ ok: true, state, need, notNowUntil: Number(notNow) || 0, ...(state === "granted" && !trustedApi() ? { reload: true } : {}) });
       } else if (msg.type === "typeLikeYou") {
         // "Allow typing" pressed (permission just granted in the panel): the
         // boxes that needed it, filled again in each frame that has them.
         const tabId = msg.tabId;
         if (!fromExtension(sender) || tabId == null || (await typingState()) !== "granted" || pressRunning(tabId)) {
           sendResponse({ ok: false });
+          return;
+        }
+        // Allowed just now, but this Job Catcher can't see Chrome's debugger
+        // until it's reloaded once: said, never a silent nothing.
+        if (!trustedApi()) {
+          sendResponse({ ok: false, reload: true });
           return;
         }
         const { frames } = await typingNeed(tabId);

@@ -62,6 +62,7 @@ export const WHY: Record<string, string> = {
   unknown: "New question",
   other_person: "About someone else",
   too_long: "Too long for this box",
+  not_restored: "Check this on the page: Job Catcher couldn't put it back as it was",
   not_added: "Not on the site's list",
   required: "Required, still empty",
   add_entries: "Add these on the page: Job Catcher can't add them here",

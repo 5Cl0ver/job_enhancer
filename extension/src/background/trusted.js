@@ -27,10 +27,9 @@ export const IDLE_MS = 8_000;
 export const MAX_OPS = 12;
 export const MAX_TEXT = 300;
 
-/** The named keys it may press, as Chrome's protocol wants them. */
+/** The named keys it may press, as Chrome's protocol wants them. Never Enter
+ * (a real Enter in a one-line box submits its form) and never Tab. */
 const KEYS = {
-  Enter: { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
-  Tab: { key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 },
   Escape: { key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 },
   Backspace: { key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 },
   ArrowDown: { key: "ArrowDown", code: "ArrowDown", windowsVirtualKeyCode: 40 },
@@ -40,7 +39,6 @@ export const KEY_NAMES = Object.keys(KEYS);
 
 /** A character's key and code (US layout) and its legacy key number, where there is a plain one. */
 function charKey(ch) {
-  if (ch === "\n") return KEYS.Enter;
   if (/^[a-z]$/i.test(ch)) return { key: ch, code: `Key${ch.toUpperCase()}`, windowsVirtualKeyCode: ch.toUpperCase().charCodeAt(0), text: ch };
   if (/^\d$/.test(ch)) return { key: ch, code: `Digit${ch}`, windowsVirtualKeyCode: ch.charCodeAt(0), text: ch };
   if (ch === " ") return { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " };
@@ -89,7 +87,8 @@ export function eventsFor(op, { mac = false } = {}) {
 export function validOp(op) {
   if (!op || typeof op !== "object") return false;
   if (op.op === "click") return [op.x, op.y].every((n) => typeof n === "number" && Number.isFinite(n) && n >= 0 && n < 100_000);
-  if (op.op === "type") return typeof op.text === "string" && op.text.length > 0 && op.text.length <= MAX_TEXT;
+  // Never a line break or a tab: typed for real, one submits a form or moves on.
+  if (op.op === "type") return typeof op.text === "string" && op.text.length > 0 && op.text.length <= MAX_TEXT && !/[\r\n\t]/.test(op.text);
   if (op.op === "key") return KEY_NAMES.includes(op.key);
   return op.op === "clear" || op.op === "attach";
 }
@@ -174,7 +173,18 @@ export function createTrusted({ dbg, now = Date.now, timer = { set: (f, ms) => s
    * Send these commands to the tab, attaching first if needed.
    * @returns {Promise<{ok: boolean, reason?: "refused"|"invalid"|"attach_failed"|"cap"|"failed"}>}
    */
-  async function run(tabId, ops) {
+  /** One request at a time per tab: two writers (two frames, a panel answer
+   * during a press) never interleave their keys. */
+  const locks = new Map();
+  function run(tabId, ops) {
+    const prev = locks.get(tabId) || Promise.resolve();
+    const next = prev.catch(() => {}).then(() => runNow(tabId, ops));
+    locks.set(tabId, next);
+    next.finally(() => locks.get(tabId) === next && locks.delete(tabId)).catch(() => {});
+    return next;
+  }
+
+  async function runNow(tabId, ops) {
     if (refused.has(tabId)) return { ok: false, reason: "refused" };
     if (stopped.has(tabId)) return { ok: false, reason: "failed" };
     if (!Array.isArray(ops) || !ops.length || ops.length > MAX_OPS || !ops.every(validOp)) return { ok: false, reason: "invalid" };

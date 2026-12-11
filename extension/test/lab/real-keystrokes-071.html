@@ -5,6 +5,8 @@
        #first    keeps what it's given (the control)
        #zip      a text box that keeps only the keys a person typed: anything
                  else is gone the moment the box is left
+       #shift    the same, for an answer that has a line break in it: a real
+                 Enter in a one-line box would SUBMIT the form (071 B review)
        #country  a list drawn as a button that opens only for a person's own
                  click, and takes a choice only from a person's own click
      window.__formData() holds what the PAGE has taken. -->
@@ -26,6 +28,7 @@
     <form id="application" action="/__submit" method="post">
       <div class="field"><label for="first">First name</label> <input id="first" name="first_name" autocomplete="given-name" /></div>
       <div class="field"><label for="zip">Postal code</label> <input id="zip" name="postal" /></div>
+      <div class="field"><label for="shift">Which shift do you prefer?</label> <input id="shift" name="shift" /></div>
       <div class="field">
         <label id="country-label">Country</label>
         <button type="button" id="country" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="country-label">Select One</button>
@@ -40,8 +43,8 @@
       $("first").addEventListener("input", () => (data.first = $("first").value));
 
       // Keeps only a person's keys: what script put there is gone on leaving.
-      (() => {
-        const el = $("zip");
+      for (const id of ["zip", "shift"]) (() => {
+        const el = $(id);
         let kept = "";
         let keyAt = -Infinity; // a person's key goes down just before what it types
         el.addEventListener("keydown", (e) => {
@@ -50,7 +53,7 @@
         el.addEventListener("input", (e) => {
           if (!e.isTrusted || performance.now() - keyAt > 100) return;
           kept = el.value;
-          data.zip = kept;
+          data[id] = kept;
         });
         el.addEventListener("blur", () => {
           if (el.value !== kept) el.value = kept;

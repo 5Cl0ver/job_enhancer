@@ -807,7 +807,9 @@ export function createSession(deps) {
       if (again.ok && (await stuck(field, again))) [res, method] = [again, rung];
     }
     // Rung 3 (071 B): still not kept — Chrome's own keys and clicks, once.
+    let triedTrusted = false;
     if (!res.ok && climbsToTrusted(field, res)) {
+      triedTrusted = true;
       const t = await trustedRung(field, values, source);
       if (t) [res, method] = [t, "trusted"];
     }
@@ -819,6 +821,9 @@ export function createSession(deps) {
       // Written but not taken (or half taken): put the field back, so nothing
       // is left changed without a record and an Undo.
       if (readField(field) !== before) await restore(field, snap).catch(() => {});
+      // A list Chrome's own clicks reached (071 B) that won't go back to what
+      // it showed: never said to be put back — "check this" on the page.
+      if (triedTrusted && readField(field) !== before) return { ...res, ok: false, reason: "not_restored" };
       return res;
     }
     const k = byKey(field);

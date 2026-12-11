@@ -185,6 +185,30 @@ test.describe("0.69.0 with Chrome's own typing allowed", () => {
   });
 });
 
+test.describe("0.69.0 with Chrome's own typing allowed: never a real Enter", () => {
+  let ext;
+  test.beforeAll(async () => {
+    ext = await launchExtension({ apiUrl: api.url, grantDebugger: true });
+  });
+  test.afterAll(async () => ext?.close());
+
+  test("an answer with a line break goes into a one-line box with a space: the form is never sent", async () => {
+    test.setTimeout(60_000);
+    await fresh(ext);
+    api.state.answers = [{ question_key: "which shift do you prefer", question_text: "Which shift do you prefer?", answer: "Mornings\nweekends too" }];
+    api.state.bundleVersion++;
+    const sent = lab.submissions.length;
+    const page = await ext.context.newPage();
+    await page.goto(lab.url("/lab/real-keystrokes-071.html"));
+    await ext.autofill(page);
+    await page.waitForTimeout(800);
+    expect(page.url()).toContain("/lab/real-keystrokes-071.html");
+    expect(lab.submissions.length).toBe(sent);
+    await expect(page.locator("#shift")).toHaveValue("Mornings weekends too");
+    await page.close();
+  });
+});
+
 test.describe("0.69.0 before it's allowed", () => {
   let ext;
   test.beforeAll(async () => {

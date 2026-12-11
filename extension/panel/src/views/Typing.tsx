@@ -14,15 +14,17 @@ import { send } from "@/lib/chrome";
 export const NOT_NOW_KEY = "je_typing_not_now";
 export const NOT_NOW_MS = 7 * 24 * 60 * 60_000;
 const PERMISSION: chrome.permissions.Permissions = { permissions: ["debugger"] };
+/** Allowed, but this Job Catcher can't use it until it's reloaded once. */
+export const RELOAD_NOTE = "Couldn't type here: reload Job Catcher once (chrome://extensions, then Reload on Job Catcher), then press Fill again.";
 
-type TypingState = { state: "granted" | "ask" | "off"; need: number; notNowUntil: number };
+type TypingState = { state: "granted" | "ask" | "off"; need: number; notNowUntil: number; reload?: boolean };
 
 /** The background's view of typing for a tab, kept fresh as the tab's fill changes. */
 function useTyping(tabId: number | null): [TypingState | null, () => Promise<void>] {
   const [st, setSt] = React.useState<TypingState | null>(null);
   const load = React.useCallback(async () => {
     const r = await send({ type: "getTypingState", tabId });
-    if (r?.ok) setSt({ state: r.state, need: Number(r.need) || 0, notNowUntil: Number(r.notNowUntil) || 0 });
+    if (r?.ok) setSt({ state: r.state, need: Number(r.need) || 0, notNowUntil: Number(r.notNowUntil) || 0, reload: !!r.reload });
   }, [tabId]);
   React.useEffect(() => {
     load();
@@ -59,7 +61,8 @@ export function TypingCard({ tabId }: { tabId: number | null }) {
     setBusy(true);
     const r = await send({ type: "typeLikeYou", tabId });
     setBusy(false);
-    if (!r?.ok) setNote(r?.timedOut ? String(r.error || "The page didn't answer in time.") : "Couldn't type here. Those boxes are left for you.");
+    if (r?.reload) setNote(RELOAD_NOTE);
+    else if (!r?.ok) setNote(r?.timedOut ? String(r.error || "The page didn't answer in time.") : "Couldn't type here. Those boxes are left for you.");
     await reload();
   }
 
@@ -129,7 +132,7 @@ export function TypingSetting() {
             ? "Off: boxes a site keeps only from real typing are left for you."
             : "Asks first: Job Catcher offers it when a box needs it."}
       </Muted>
-      {note && <Muted className="text-destructive">{note}</Muted>}
+      {(note || (on && st?.reload)) && <Muted className="text-destructive">{note || RELOAD_NOTE}</Muted>}
     </Card>
   );
 }

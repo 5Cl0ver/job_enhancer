@@ -11,7 +11,8 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { HARD_CAP_MS, IDLE_MS, MAX_TEXT, createTrusted, eventsFor, validOp } from "../src/background/trusted.js";
-import { dialShort, hitsTarget, setTrustedDriver, trustedNow, trustedReach } from "../src/autofill/widgets.js";
+import { dialShort, guardTrusted, hitsTarget, pointInTab, resetTrusted, setTrustedDriver, trustedFor, trustedNow, trustedReach, writeTrusted } from "../src/autofill/widgets.js";
+import { createFillPresence } from "../src/background/fillPresence.js";
 import { METHODS, cleanRecord } from "../src/autofill/fillRecord.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { createSession } from "../src/autofill/session.js";
@@ -120,8 +121,7 @@ describe("background/trusted.js: Chrome's own input, attached only while a press
     expect(win[2]).toMatchObject({ type: "rawKeyDown", key: "Backspace", windowsVirtualKeyCode: 8 });
     expect(win.map((e) => e.type)).toEqual(["rawKeyDown", "keyUp", "rawKeyDown", "keyUp"]);
     expect(eventsFor({ op: "clear" }, { mac: true })[0].params.modifiers).toBe(4);
-    expect(eventsFor({ op: "key", key: "Enter" })[0].params).toMatchObject({ type: "keyDown", key: "Enter", text: "\r", windowsVirtualKeyCode: 13 });
-    expect(eventsFor({ op: "key", key: "Tab" })[0].params).toMatchObject({ type: "rawKeyDown", key: "Tab" });
+    expect(eventsFor({ op: "key", key: "ArrowDown" })[0].params).toMatchObject({ type: "rawKeyDown", key: "ArrowDown", windowsVirtualKeyCode: 40 });
     expect(eventsFor({ op: "attach" })).toEqual([]);
   });
 
@@ -181,7 +181,7 @@ describe("background/trusted.js: Chrome's own input, attached only while a press
     for (let t = 0; t < HARD_CAP_MS; t += IDLE_MS - 1000) {
       await clock.advance(IDLE_MS - 1000);
       if (!tr.isAttached(4)) break;
-      await tr.run(4, [{ op: "key", key: "Tab" }]);
+      await tr.run(4, [{ op: "key", key: "ArrowDown" }]);
     }
     expect(tr.isAttached(4)).toBe(false);
     expect(d.attached.has(4)).toBe(false);
@@ -280,8 +280,8 @@ describe("rung 3 in the fill: only when rungs 1–2 didn't stick, only in a pres
     const out = s.fillOutcomes();
     expect(out.find((b) => b.meaning === "postal_code")).toMatchObject({ outcome: "verified", method: "trusted" });
     expect(out.find((b) => b.meaning === "first_name")).toMatchObject({ outcome: "verified", method: "set" });
-    // The control box never needed it: Chrome's input only for the one box.
-    expect(drv.calls.flat().filter((op) => op === "type")).toHaveLength(1);
+    // The control box never needed it: Chrome's input only for the one box, one key per request.
+    expect(drv.calls.flat().filter((op) => op === "type")).toHaveLength("97999".length);
   });
 
   it("not allowed yet: nothing typed; the box waits for 'Allow typing' (report.typing), and the retry fills just it", async () => {
@@ -304,8 +304,8 @@ describe("rung 3 in the fill: only when rungs 1–2 didn't stick, only in a pres
     expect(doc.getElementById("zip").value).toBe("97999");
     expect(s.report().typing).toBeUndefined();
     expect(s.fillOutcomes().find((b) => b.meaning === "postal_code")).toMatchObject({ outcome: "verified", method: "trusted" });
-    // The first name was filled once, not again.
-    expect(drv.calls.flat().filter((op) => op === "type")).toHaveLength(1);
+    // The first name was filled once, not again: only the postal code's keys.
+    expect(drv.calls.flat().filter((op) => op === "type")).toHaveLength("97999".length);
   });
 
   it("a step filled by itself (keep filling), or turned off: never Chrome's input, never asked", async () => {
@@ -395,10 +395,13 @@ describe("where rung 3 may click: the box itself, a part of its own box, in this
 
 describe("cause fixes from the live run", () => {
   it("Greenhouse's phone Country shows only the code of the country chosen ('+1' for 'United States +1'): that's the choice, kept", () => {
-    expect(dialShort("+1", "United States +1")).toBe(true);
-    expect(dialShort("+ 44", "United Kingdom +44")).toBe(true);
-    expect(dialShort("+1", "Canada +1")).toBe(true); // the code of the one clicked
-    expect(dialShort("+44", "United States +1")).toBe(false);
+    // The list searched down to the one country with that code: it's that country.
+    expect(dialShort("+1", "United States +1", ["United States +1"])).toBe(true);
+    expect(dialShort("+ 44", "United Kingdom +44", ["United Kingdom +44", "Ukraine +380"])).toBe(true);
+    // "+1" is also Canada's, American Samoa's…: picked from a list holding several, it's not proof.
+    expect(dialShort("+1", "United States +1", ["United States +1", "Canada +1", "Afghanistan +93"])).toBe(false);
+    expect(dialShort("+1", "United States +1")).toBe(false);
+    expect(dialShort("+44", "United States +1", ["United States +1"])).toBe(false);
     expect(dialShort("+1", "+1")).toBe(false); // a bare code is no country
     expect(dialShort("United States", "United States +1")).toBe(false);
     expect(dialShort("", "United States +1")).toBe(false);
@@ -514,5 +517,186 @@ describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
       await render({ tabId: 5 });
       expect(host.querySelector('[data-testid="typing-card"]'), JSON.stringify(st)).toBeNull();
     }
+  });
+});
+
+// ---- 5. Review fixes (PR #205) --------------------------------------------------
+
+describe("review: never a real Enter or Tab, one box and one key at a time, only the box it drives", () => {
+  /** A driver that records each request and types like the fake above; `onType(n)` runs before the n-th key. */
+  function recDriver(doc, { onType = () => {} } = {}) {
+    const reqs = [];
+    let n = 0;
+    return {
+      reqs,
+      run: vi.fn(async (ops) => {
+        reqs.push(ops);
+        for (const op of ops) {
+          const el = doc.activeElement;
+          if (op.op === "clear" && el) el.value = "";
+          if (op.op === "type" && el) {
+            onType(++n, op);
+            const at = doc.activeElement;
+            if (at && "value" in at) at.value += op.text;
+          }
+        }
+        return { ok: true };
+      }),
+    };
+  }
+  afterEach(() => resetTrusted());
+
+  it("background: a line break or a tab is never typed, Enter and Tab are never pressed", () => {
+    for (const text of ["a\nb", "a\rb", "a\tb", "\n"]) expect(validOp({ op: "type", text }), JSON.stringify(text)).toBe(false);
+    expect(validOp({ op: "key", key: "Enter" })).toBe(false);
+    expect(validOp({ op: "key", key: "Tab" })).toBe(false);
+    expect(validOp({ op: "key", key: "ArrowDown" })).toBe(true);
+  });
+
+  it("a one-line box gets spaces for line breaks; a text area with several lines is left to the rungs below", async () => {
+    const doc = parse(`<label for="a">Street</label><input id="a"><label for="t">About</label><textarea id="t"></textarea>`);
+    const drv = recDriver(doc);
+    setTrustedDriver(drv);
+    const a = doc.getElementById("a");
+    const res = await writeTrusted({ id: "a", el: a, kind: "text", question: "Street", hints: {} }, ["12 Ferry Lane\nUnit 4\tRear"]);
+    const typed = drv.reqs.flat().filter((o) => o.op === "type").map((o) => o.text);
+    expect(typed.join("")).toBe("12 Ferry Lane Unit 4 Rear");
+    expect(typed.some((t) => /[\r\n\t]/.test(t))).toBe(false);
+    expect(res.ok).toBe(true);
+    resetTrusted();
+    const before = drv.reqs.length;
+    const t = doc.getElementById("t");
+    const r2 = await writeTrusted({ id: "t", el: t, kind: "textarea", question: "About", hints: {} }, ["Line one\nLine two"]);
+    expect(r2.ok).toBe(false);
+    expect(drv.reqs.slice(before).flat().filter((o) => o.op === "type")).toEqual([]);
+  });
+
+  it("one key per request; a page that moves the focus mid-typing never gets the rest", async () => {
+    const doc = parse(`<label for="a">Postal code</label><input id="a"><input id="b">`);
+    const a = doc.getElementById("a");
+    const b = doc.getElementById("b");
+    const drv = recDriver(doc, { onType: (n) => n === 2 && b.focus() });
+    setTrustedDriver(drv);
+    const res = await writeTrusted({ id: "a", el: a, kind: "text", question: "Postal code", hints: {} }, ["97999"]);
+    expect(res.ok).toBe(false);
+    const keys = drv.reqs.filter((r) => r.some((o) => o.op === "type"));
+    expect(keys.every((r) => r.length === 1 && r[0].text.length === 1)).toBe(true);
+    // "9" went in; the page moved focus as the 2nd key went down — and nothing after it.
+    expect(keys).toHaveLength(2);
+    expect(b.value).toBe("7");
+  });
+
+  it("two writers never interleave: one request at a time per tab, one box at a time in the page", async () => {
+    // Background: two requests for one tab at once come out one after the other.
+    const d = fakeDebugger();
+    const slow = d.sendCommand;
+    d.sendCommand = vi.fn(async (...a) => {
+      await new Promise((r) => setTimeout(r, 2));
+      return slow(...a);
+    });
+    const { tr } = make(d);
+    await Promise.all([tr.run(1, [{ op: "type", text: "ab" }]), tr.run(1, [{ op: "type", text: "cd" }])]);
+    expect(d.sent.filter((e) => e.type === "keyDown").map((e) => e.text).join("")).toBe("abcd");
+    // Page: a second box waits for the first box's last key.
+    const doc = parse(`<input id="a"><input id="b">`);
+    const order = [];
+    setTrustedDriver({
+      run: async (ops) => {
+        for (const op of ops) if (op.op === "type") order.push(`${doc.activeElement.id}:${op.text}`);
+        await new Promise((r) => setTimeout(r, 1));
+        for (const op of ops) if (op.op === "type") doc.activeElement.value += op.text;
+        return { ok: true };
+      },
+    });
+    const box = (id) => ({ id, el: doc.getElementById(id), kind: "text", question: id, hints: {} });
+    await Promise.all([writeTrusted(box("a"), ["12"]), writeTrusted(box("b"), ["34"])]);
+    expect(order).toEqual(["a:1", "a:2", "b:3", "b:4"]);
+  });
+
+  it("only the box it drives: a trusted event on another box is still the user's, and a real click elsewhere is stopped and ends rung 3", async () => {
+    const doc = parse(`<input id="a"><button id="next">Next</button><input id="c">`);
+    const a = doc.getElementById("a");
+    const seen = {};
+    let first = true;
+    setTrustedDriver({
+      run: async (ops) => {
+        if (first && ops.some((o) => o.op === "type")) {
+          first = false;
+          seen.box = trustedFor(a);
+          seen.other = trustedFor(doc.getElementById("c"));
+          const ev = (target) => ({ isTrusted: true, target, composedPath: () => [target], preventDefault: vi.fn(), stopImmediatePropagation: vi.fn() });
+          seen.onBox = ev(a);
+          guardTrusted(seen.onBox);
+          seen.elsewhere = ev(doc.getElementById("next"));
+          guardTrusted(seen.elsewhere);
+        }
+        for (const op of ops) if (op.op === "type") doc.activeElement.value += op.text;
+        return { ok: true };
+      },
+    });
+    const res = await writeTrusted({ id: "a", el: a, kind: "text", question: "Code", hints: {} }, ["123"]);
+    expect(seen.box).toBe(true);
+    expect(seen.other).toBe(false);
+    expect(seen.onBox.preventDefault).not.toHaveBeenCalled();
+    expect(seen.elsewhere.preventDefault).toHaveBeenCalled();
+    expect(seen.elsewhere.stopImmediatePropagation).toHaveBeenCalled();
+    // The user's click ended it: no more keys in this press.
+    expect(res.ok).toBe(false);
+    expect(a.value).toBe("1");
+  });
+
+  it("a label that belongs to another control is never 'part of the box'", () => {
+    const doc = parse(`<div><label id="l" for="other">Other</label><input id="m"></div><input id="other">`);
+    expect(hitsTarget(doc.getElementById("m"), doc.getElementById("l"))).toBe(false);
+    const own = parse(`<div><label id="l" for="m">Month</label><input id="m"></div>`);
+    expect(hitsTarget(own.getElementById("m"), own.getElementById("l"))).toBe(true);
+  });
+
+  it("a frame's point counts only when, in the parent page, it lands on the frame itself (not a banner over it)", () => {
+    const fe = { getBoundingClientRect: () => ({ left: 100, top: 50 }), clientLeft: 0, clientTop: 0 };
+    let under = fe;
+    const top = { document: { elementFromPoint: () => under }, getComputedStyle: () => ({ paddingLeft: "0", paddingTop: "0" }) };
+    top.top = top;
+    const frame = { top, parent: top, frameElement: fe };
+    const el = { isConnected: true, ownerDocument: { defaultView: frame } };
+    expect(pointInTab(el, 10, 20)).toEqual({ x: 110, y: 70 });
+    under = { banner: true };
+    expect(pointInTab(el, 10, 20)).toBeNull();
+  });
+});
+
+describe("review: never in a run the user isn't watching (Apply for me, Claude's fill_page)", () => {
+  afterEach(() => delete globalThis.chrome);
+
+  it("a press made for a run tells the page not to use Chrome's own typing; the user's own press doesn't", async () => {
+    const asked = [];
+    const noop = async () => {};
+    globalThis.chrome = {
+      runtime: { getManifest: () => ({ content_scripts: [] }), sendMessage: async () => {} },
+      storage: { session: { get: async () => ({}), set: noop, remove: noop } },
+      tabs: {
+        sendMessage: async (_tab, msg) => {
+          if (msg.type === "runAutofill") asked.push(msg);
+          return { ok: true, filled: 1, need: 0, seen: 3 };
+        },
+        get: async () => ({ id: 3, url: "https://careers.example/apply" }),
+      },
+      scripting: { executeScript: async () => [] },
+      action: { setBadgeText: noop, setBadgeBackgroundColor: noop, setTitle: noop },
+    };
+    const presence = createFillPresence({ notify: () => {} });
+    await presence.press(3, { trusted: false });
+    await presence.press(3);
+    expect(asked[0]).toMatchObject({ type: "runAutofill", trusted: false });
+    expect(asked[1].trusted).toBeUndefined();
+  });
+
+  it("the page: a run's press never climbs to rung 3", async () => {
+    const { drv, s, trustedState } = setup();
+    // What run({trusted: false}) does: Chrome's own typing not allowed for this press.
+    s.allowTrusted(false);
+    await s.fillKnown(copy());
+    expect(drv.run).not.toHaveBeenCalled();
+    expect(trustedState).not.toHaveBeenCalled();
   });
 });
