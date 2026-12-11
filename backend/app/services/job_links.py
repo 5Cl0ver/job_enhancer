@@ -48,6 +48,7 @@ from app.models.detected_event import (
 from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import ORIGIN_EMAIL, SavedJob
+from app.models.stage_change import SOURCE_EMAIL, SOURCE_UNDO
 from app.schemas.job_link import (
     EventBefore,
     JobOption,
@@ -288,7 +289,10 @@ async def link_job(
     mine, theirs = order.get(dup.pipeline_stage_id), order.get(target.pipeline_stage_id)
     moved_stage = mine is not None and (theirs is None or mine > theirs)
     if moved_stage:
-        await move_job_to_stage(db, target.id, dup.pipeline_stage_id, user_id)
+        # The copy got there from its emails.
+        await move_job_to_stage(
+            db, target.id, dup.pipeline_stage_id, user_id, source=SOURCE_EMAIL
+        )
 
     moved = []
     for ev in await _events_of(db, user_id, dup.id):
@@ -359,7 +363,13 @@ async def unlink_job(
             ev.cleared_at = None  # so it's back in New
     if undo.stage_moved and target.pipeline_stage_id == dup.pipeline_stage_id:
         back = undo.previous_stage_id
-        await move_job_to_stage(db, target.id, back if back in order else None, user_id)
+        await move_job_to_stage(
+            db,
+            target.id,
+            back if back in order else None,
+            user_id,
+            source=SOURCE_UNDO,
+        )
     if undo.applied_set:  # the link gave it the copy's applied date
         target.applied_at = None
     dup.is_archived = False
@@ -621,7 +631,9 @@ async def link_event(
                 PipelineStage.user_id == user_id, PipelineStage.name == ev.target_stage
             )
         )
-        await move_job_to_stage(db, job.id, stage_id, user_id)
+        await move_job_to_stage(
+            db, job.id, stage_id, user_id, source=SOURCE_EMAIL, detail=ev.subject
+        )
     ev.saved_job_id = job.id
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
@@ -707,7 +719,9 @@ async def unlink_event(
         back = one.previous_stage_id if one.previous_stage_id in order else None
         if moved and target is not None and job.pipeline_stage_id == target.id:
             if back != job.pipeline_stage_id:
-                await move_job_to_stage(db, job.id, back, user_id)
+                await move_job_to_stage(
+                    db, job.id, back, user_id, source=SOURCE_UNDO, detail=one.subject
+                )
         elif moved and target is not None:
             # The card has moved on since: whatever this update put in its
             # place's Undo now points past it, to where the card was before.
@@ -803,6 +817,8 @@ async def undo_unlink(
         and job.pipeline_stage_id == undo.stage_after
         and (undo.stage_before is None or undo.stage_before in stage_ids)
     ):
-        await move_job_to_stage(db, job.id, undo.stage_before, user_id)
+        await move_job_to_stage(
+            db, job.id, undo.stage_before, user_id, source=SOURCE_UNDO
+        )
     await db.flush()
     return rows[event_id]

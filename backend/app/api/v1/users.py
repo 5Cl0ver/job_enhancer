@@ -30,6 +30,7 @@ from app.models.resume_block import ResumeBlock
 from app.models.saved_job import SavedJob
 from app.models.skill_inventory import SkillInventory
 from app.models.skipped_site import SkippedSite
+from app.models.stage_change import StageChange
 from app.models.taught_field import TaughtField
 from app.models.usage import UsageCounter
 from app.models.user import User
@@ -452,6 +453,14 @@ async def export_data(
         )
     ).all()
 
+    stage_changes = (
+        await db.scalars(
+            select(StageChange)
+            .where(StageChange.user_id == user.id)
+            .order_by(StageChange.saved_job_id, StageChange.at)
+        )
+    ).all()
+
     onboarding_row = await db.get(UserOnboarding, user.id)
     # Free-service use, the last 90 days (spec 019 part C).
     since = allowance.period_for("live_search", datetime.now(UTC) - timedelta(days=90))
@@ -627,6 +636,18 @@ async def export_data(
                 "finished_at": _dt(r.finished_at),
             }
             for r in apply_runs
+        ],
+        # Where each job has been (spec 070 A).
+        "stage_history": [
+            {
+                "saved_job_id": str(c.saved_job_id),
+                "at": _dt(c.at),
+                "from": c.from_name,
+                "to": c.to_name,
+                "source": c.source,
+                "detail": c.detail,
+            }
+            for c in stage_changes
         ],
         # Sites to skip (spec 024).
         "skipped_sites": [

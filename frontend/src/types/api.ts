@@ -115,6 +115,33 @@ export interface SavedJob {
   job_listing: JobListing;
 }
 
+/** What moved a job (spec 070 A). */
+export type StageSource =
+  | "you"
+  | "email"
+  | "job_catcher"
+  | "apply_for_me"
+  | "assistant"
+  | "sync"
+  | "undo"
+  | "bot";
+
+/** One step of a job's "Where it's been" (GET /v1/saved-jobs/{id}/history,
+ * newest first). `from_name` null = the first step: the job saved. */
+export interface StageChange {
+  id: string;
+  at: string;
+  from_stage_id: string | null;
+  to_stage_id: string | null;
+  from_name: string | null;
+  to_name: string | null;
+  source: StageSource;
+  /** Why, when there is one: the email's subject, a run's id. */
+  detail: string | null;
+  /** The step said in full: "Moved to Interview by an email: …" */
+  sentence: string;
+}
+
 export interface UserProfile {
   id: string;
   email: string;

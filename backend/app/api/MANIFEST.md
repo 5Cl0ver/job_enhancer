@@ -6,7 +6,7 @@ Base path: **`/v1`**. All routes require auth (`CurrentUser`) unless noted.
 | Module | Prefix | Key endpoints |
 |---|---|---|
 | `v1/jobs.py` | `/jobs` | `GET /jobs/?q=…` (search + dedupe), `GET /jobs/{id}` |
-| `v1/saved_jobs.py` | `/saved-jobs` | list / create / `PATCH` / `DELETE` (filters: collection, stage, archived); `PUT /saved-jobs/{id}/cover-letter` (the job's cover letter or none, spec 031) |
+| `v1/saved_jobs.py` | `/saved-jobs` | list / create / `PATCH` / `DELETE` (filters: collection, stage, archived); `PUT /saved-jobs/{id}/cover-letter` (the job's cover letter or none, spec 031); `GET /saved-jobs/{id}/history?tz=` (Where it's been, spec 070 A: every stage move newest first with `at`, from/to ids and names, `source`, `detail`, ready `sentence`; owner only, 404 otherwise); `PATCH` takes `stage_source: you\|undo` for the history |
 | `v1/collections.py` | `/collections` | full CRUD; `DELETE` blocked for `is_default` |
 | `v1/tracker.py` | `/pipeline-stages` | stage CRUD + `POST /move` (Kanban) |
 | `v1/saved_searches.py` | `/saved-searches` | save/list/delete searches, new-matches feed, mark-seen (FR-024) |

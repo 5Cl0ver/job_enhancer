@@ -12,7 +12,7 @@ import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { dateTimeText } from "@/lib/inboxChecks";
 import { cleanJob } from "@/lib/text";
-import type { SavedJob, Collection } from "@/types/api";
+import type { SavedJob, Collection, StageChange } from "@/types/api";
 
 // -------------------------
 // Collections
@@ -242,7 +242,10 @@ export function useToggleApplied() {
     }) =>
       api.patch<SavedJob>(`/v1/saved-jobs/${id}`, {
         applied_at: applied ? new Date().toISOString() : null,
-        ...(stageId !== undefined ? { pipeline_stage_id: stageId } : {}),
+        // Taking "applied" back is an Undo: the job's history says so (070 A).
+        ...(stageId !== undefined
+          ? { pipeline_stage_id: stageId, ...(applied ? {} : { stage_source: "undo" }) }
+          : {}),
       }),
     // Optimistic: flip the badge instantly, roll back if the server disagrees.
     onMutate: async ({ id, applied, stageId }) => {
@@ -268,11 +271,56 @@ export function useToggleApplied() {
     onError: (_err, _vars, ctx) => {
       ctx?.prev?.forEach(([key, data]) => qc.setQueryData(key, data));
     },
-    onSettled: () => {
+    onSettled: (_data, _err, { id }) => {
       qc.invalidateQueries({ queryKey: ["saved-jobs"] });
       qc.invalidateQueries({ queryKey: ["tracker"] });
+      qc.invalidateQueries({ queryKey: stageHistoryKey(id) });
     },
   });
+}
+
+// -------------------------
+// Where it's been (spec 070 A)
+// -------------------------
+
+export const stageHistoryKey = (id: string) => ["stage-history", id] as const;
+
+/** The reader's time zone, for the history's sentences; none if unknown. */
+function zone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+export function stageHistoryPath(id: string): string {
+  const tz = zone();
+  return `/v1/saved-jobs/${id}/history${tz ? `?tz=${encodeURIComponent(tz)}` : ""}`;
+}
+
+/** Every stage move of one job, newest first. */
+export function useStageHistory(savedJobId: string | null | undefined) {
+  return useQuery<StageChange[]>({
+    queryKey: stageHistoryKey(savedJobId ?? ""),
+    queryFn: () => api.get<StageChange[]>(stageHistoryPath(savedJobId!)),
+    enabled: !!savedJobId,
+  });
+}
+
+/** Where the newest move INTO `appliedStageId` came from, from the history
+ * (newest first): its from_stage. `undefined` when nothing in the history
+ * moved it to Applied. A from_stage since deleted counts as none. */
+export function stageBeforeAppliedIn(
+  rows: StageChange[] | undefined,
+  appliedStageId: string,
+  stageIds?: Set<string>,
+): string | null | undefined {
+  const into = rows?.find((r) => r.from_name !== null && r.to_stage_id === appliedStageId);
+  if (!into) return undefined;
+  const from = into.from_stage_id;
+  if (from && stageIds && !stageIds.has(from)) return undefined;
+  return from;
 }
 
 // The stage each job was in before it was marked applied here, so "Undo
@@ -287,6 +335,34 @@ export function rememberStageBeforeApplied(id: string, stageId: string | null) {
  * marked applied here, else `fallback`. */
 export function stageBeforeApplied(id: string, fallback: string | null): string | null {
   return stageBefore.has(id) ? (stageBefore.get(id) ?? null) : fallback;
+}
+
+/** Where "Undo applied" puts a job back, even after a reload (spec 070 A):
+ * the stage it was in when marked applied here; else the stage the newest
+ * move into Applied came from, read from its history; else `fallback` (the
+ * first stage) when the history doesn't say. */
+export function useStageBeforeApplied() {
+  const qc = useQueryClient();
+  return async (
+    id: string,
+    appliedStageId: string,
+    stageIds: Set<string>,
+    fallback: string | null,
+  ): Promise<string | null> => {
+    if (stageBefore.has(id)) return stageBefore.get(id) ?? null;
+    try {
+      const rows = await qc.fetchQuery({
+        queryKey: stageHistoryKey(id),
+        queryFn: () => api.get<StageChange[]>(stageHistoryPath(id)),
+        staleTime: 0,
+      });
+      const from = stageBeforeAppliedIn(rows, appliedStageId, stageIds);
+      if (from !== undefined) return from;
+    } catch {
+      // History not readable now: the first stage, as before.
+    }
+    return fallback;
+  };
 }
 
 /** "Moved to Applied · Today, 9:14 AM", with Undo (spec 066). */

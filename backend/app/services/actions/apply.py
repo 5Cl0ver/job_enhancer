@@ -25,6 +25,7 @@ from app.models.apply import (
     APPLY_SUBMITTING,
     DRIVER_APP,
 )
+from app.models.stage_change import SOURCE_ASSISTANT
 from app.services import apply_driver as driver
 from app.services import apply_runs as runs
 from app.services import apply_sheet as sheet_svc
@@ -300,7 +301,9 @@ async def mark_applied(ctx: Ctx, data: JobIn) -> dict:
     """The job moves to Applied (the date is kept if it was set already)."""
     job_id = parse_id(data.job_id, "job")
     await own_job(ctx.db, ctx.user_id, job_id)
-    await sj_svc.mark_applied(ctx.db, ctx.user_id, "", "", job_id)
+    await sj_svc.mark_applied(
+        ctx.db, ctx.user_id, "", "", job_id, source=SOURCE_ASSISTANT
+    )
     sj = await sj_svc.get_saved_job(ctx.db, job_id, ctx.user_id, with_description=False)
     return out({"job_id": sj.id, "applied_at": sj.applied_at})
 
@@ -326,6 +329,10 @@ async def set_status(ctx: Ctx, data: StatusIn) -> dict:
         job = JobIn(job_id=data.job_id)
         return await confirmations.ask(ctx, get("mark_applied"), job)
     sj = await tracker_svc.move_job_to_stage(
-        ctx.db, parse_id(data.job_id, "job"), match.id, ctx.user_id
+        ctx.db,
+        parse_id(data.job_id, "job"),
+        match.id,
+        ctx.user_id,
+        source=SOURCE_ASSISTANT,
     )
     return out({"job_id": sj.id, "stage": match.name, "applied_at": sj.applied_at})

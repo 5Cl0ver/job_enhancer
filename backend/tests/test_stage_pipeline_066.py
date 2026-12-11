@@ -157,7 +157,9 @@ async def test_apply_for_me_sent_never_pulls_a_job_back(db_session, test_user):
 async def test_same_stage_keeps_the_follow_up_clock(db_session, test_user):
     applied = await _stage(db_session, test_user, "Applied")
     job = await _job(db_session, test_user, applied.id)
-    await tracker.move_job_to_stage(db_session, job.id, applied.id, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, applied.id, test_user.id, source="you"
+    )
     assert _same(job.last_stage_change, LONG_AGO)
 
 
@@ -165,10 +167,14 @@ async def test_back_before_applied_clears_the_applied_date(db_session, test_user
     applied = await _stage(db_session, test_user, "Applied")
     interested = await _stage(db_session, test_user, "Interested")
     job = await _job(db_session, test_user, applied.id, applied_at=LONG_AGO)
-    await tracker.move_job_to_stage(db_session, job.id, interested.id, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, interested.id, test_user.id, source="you"
+    )
     assert job.applied_at is None
     job.applied_at = LONG_AGO
-    await tracker.move_job_to_stage(db_session, job.id, None, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, None, test_user.id, source="you"
+    )
     assert job.applied_at is None
 
 
@@ -176,7 +182,9 @@ async def test_on_to_interview_keeps_the_applied_date(db_session, test_user):
     applied = await _stage(db_session, test_user, "Applied")
     interview = await _stage(db_session, test_user, "Interview")
     job = await _job(db_session, test_user, applied.id, applied_at=LONG_AGO)
-    await tracker.move_job_to_stage(db_session, job.id, interview.id, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, interview.id, test_user.id, source="you"
+    )
     assert _same(job.applied_at, LONG_AGO)
 
 
@@ -395,7 +403,9 @@ async def test_undo_of_a_move_puts_the_applied_date_back(db_session, test_user):
     interview = await _stage(db_session, test_user, "Interview")
     interested = await _stage(db_session, test_user, "Interested")
     job = await _job(db_session, test_user, interview.id, applied_at=LONG_AGO)
-    await tracker.move_job_to_stage(db_session, job.id, interested.id, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, interested.id, test_user.id, source="you"
+    )
     assert job.applied_at is None
     await update_saved_job(
         db_session,
@@ -411,7 +421,9 @@ async def test_undo_back_to_applied_keeps_the_old_date(db_session, test_user):
     applied = await _stage(db_session, test_user, "Applied")
     interested = await _stage(db_session, test_user, "Interested")
     job = await _job(db_session, test_user, applied.id, applied_at=LONG_AGO)
-    await tracker.move_job_to_stage(db_session, job.id, interested.id, test_user.id)
+    await tracker.move_job_to_stage(
+        db_session, job.id, interested.id, test_user.id, source="you"
+    )
     await update_saved_job(
         db_session,
         job.id,

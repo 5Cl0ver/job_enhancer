@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_user
+from app.models.stage_change import SOURCE_YOU
 from app.models.user import User
 from app.schemas.pipeline_stage import (
     PipelineStageCreate,
@@ -74,7 +75,9 @@ async def move_job(
     from app.models.saved_job import SavedJob
     from app.services.saved_jobs import listing_loader
 
-    sj = await svc.move_job_to_stage(db, saved_job_id, stage_id, user.id)
+    sj = await svc.move_job_to_stage(
+        db, saved_job_id, stage_id, user.id, source=SOURCE_YOU
+    )
     await db.commit()
     # Reload with the listing preview (the board never needs the description).
     sj = await db.scalar(

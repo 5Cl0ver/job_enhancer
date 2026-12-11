@@ -16,6 +16,7 @@ import { JobCoverLetterPicker } from "@/components/jobs/JobCoverLetterPicker";
 import { JobResumePicker } from "@/components/jobs/JobResumePicker";
 import { NameCheck, RenameButton } from "@/components/jobs/RenameJob";
 import { SameJobButton } from "@/components/jobs/SameJob";
+import { StageHistory } from "@/components/jobs/StageHistory";
 import { StagePicker } from "@/components/jobs/StagePicker";
 import { WhereFrom } from "@/components/jobs/WhereFrom";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -124,6 +125,14 @@ export function JobDetailDialog({
         </section>
 
         <JobEmails jobListingId={savedJob.job_listing_id} sayWhenNone />
+
+        {/* Where it's been (spec 070 A): every stage move, newest first. */}
+        {open && (
+          <StageHistory
+            savedJobId={savedJob.id}
+            titleClassName="text-xs uppercase tracking-wide text-muted-foreground"
+          />
+        )}
 
         {open && <WhereFrom savedJob={savedJob} />}
 

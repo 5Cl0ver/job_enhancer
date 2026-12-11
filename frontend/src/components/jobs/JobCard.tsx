@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Undo2, Mail } from "lucide-react";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
@@ -17,7 +18,7 @@ import type { JobEmailLatest } from "@/hooks/useEmailAccount";
 import {
   appliedToast,
   rememberStageBeforeApplied,
-  stageBeforeApplied,
+  useStageBeforeApplied,
   useToggleApplied,
 } from "@/hooks/useSavedJobs";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -60,6 +61,9 @@ export function JobCard({
   onMoveToFolder,
 }: JobCardProps) {
   const toggleApplied = useToggleApplied();
+  const stageBeforeApplied = useStageBeforeApplied();
+  // Reading the job's history for Undo: one press at a time.
+  const [undoing, setUndoing] = useState(false);
   const { data: stages } = usePipelineStages();
   const appliedStage = stages?.find((s) => s.name === "Applied");
   // Stages arrive sorted by sort_order, so [0] is the pipeline's entry point.
@@ -82,17 +86,26 @@ export function JobCard({
       },
     );
   };
-  const undoApplied = (id: string) =>
-    toggleApplied.mutate({
-      id,
-      applied: false,
-      // Back to the stage it came from (else the first one), and only when
-      // it's still at Applied: a job moved on since stays where it is.
-      stageId:
+  const undoApplied = async (id: string) => {
+    // Back to the stage it came from (after a reload too: its history says,
+    // spec 070 A; else the first one), and only when it's still at Applied:
+    // a job moved on since stays where it is.
+    setUndoing(true);
+    try {
+      const stageId =
         appliedStage && savedJob?.pipeline_stage_id === appliedStage.id
-          ? stageBeforeApplied(id, firstStage?.id ?? null)
-          : undefined,
-    });
+          ? await stageBeforeApplied(
+              id,
+              appliedStage.id,
+              new Set((stages ?? []).map((s) => s.id)),
+              firstStage?.id ?? null,
+            )
+          : undefined;
+      toggleApplied.mutate({ id, applied: false, stageId });
+    } finally {
+      setUndoing(false);
+    }
+  };
   const salary = formatSalary(job.salary_min, job.salary_max, job.currency, job.salary_period);
   const place = workplaceOf(job);
   const postedAgo = job.posted_at
@@ -246,9 +259,9 @@ export function JobCard({
             <Button
               variant="ghost"
               size="sm"
-              disabled={toggleApplied.isPending}
+              disabled={toggleApplied.isPending || undoing}
               aria-label={applied ? "Undo: I haven't applied" : "Mark as applied"}
-              onClick={() => (applied ? undoApplied(savedJobId) : markApplied(savedJobId))}
+              onClick={() => (applied ? void undoApplied(savedJobId) : markApplied(savedJobId))}
               className="h-7 text-xs text-muted-foreground max-md:min-h-11"
             >
               {applied ? (
