@@ -7,7 +7,7 @@ import uuid
 
 from tests.test_migration_email_sync import _alembic, _cols, _ok
 
-PREV, HEAD = "e071a1b2c3d4", "e072d4a1b2c3"
+PREV, HEAD = "f072d2a1b2c3", "e072d4a1b2c3"
 URL = "postgresql+asyncpg://offline:offline@offline.invalid:5432/none"
 
 

@@ -1,7 +1,7 @@
 """Shared meaning votes (072 D4)
 
 Revision ID: e072d4a1b2c3
-Revises: e071a1b2c3d4
+Revises: f072d2a1b2c3
 Create Date: 2026-12-11
 
 - meaning_votes: one person's word on which profile answer a question asks
@@ -9,9 +9,8 @@ Create Date: 2026-12-11
   polarity ±1). Unique per (user, system, label_sha, options_sha, meaning);
   deleted with the account.
 
-Note: other features add migrations in parallel (072 D2a adds a column to
-fill_box_outcomes); if one lands on e071a1b2c3d4 first, re-point
-``down_revision`` at the new head.
+Note: chained after f072d2a1b2c3 (072 D2a, fill_box_outcomes.driver); if
+another migration lands on it first, re-point ``down_revision`` at the new head.
 """
 
 import sqlalchemy as sa
@@ -20,7 +19,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "e072d4a1b2c3"
-down_revision = "e071a1b2c3d4"
+down_revision = "f072d2a1b2c3"
 branch_labels = None
 depends_on = None
 
