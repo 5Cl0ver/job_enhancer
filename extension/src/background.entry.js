@@ -1634,6 +1634,7 @@ async function saveClaudeProjectUrl(url) {
 }
 
 // Save answers the user just taught us (learn-as-you-go). Returns { saved }.
+const SAVE_ANSWERS_MS = 25_000;
 async function saveCustomAnswers(answers) {
   // Never a code the site sent, a password, a PIN… (spec 055): the one
   // way answers reach the app, so nothing else can send one.
@@ -1647,11 +1648,18 @@ async function saveCustomAnswers(answers) {
   // piece that fails is the only one not saved (`failed`).
   let kept_now = 0; // how many answers the app holds after the last piece
   const { failed } = await saveInChunks(answers, async (chunk) => {
-    const res = await fetch(`${cfg.API_BASE}/v1/users/me/custom-answers`, {
-      method: "PUT",
-      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ answers: chunk }),
-    });
+    // Never longer than a box write is given (071 P): a stuck save is a failed
+    // piece, said as one, never a Fix left waiting behind it. 25 s: under
+    // Chrome's 30 s stop for a worker's fetch.
+    const res = await fetchWithTimeout(
+      `${cfg.API_BASE}/v1/users/me/custom-answers`,
+      {
+        method: "PUT",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ answers: chunk }),
+      },
+      SAVE_ANSWERS_MS,
+    );
     if (!res.ok) return false;
     const saved = await res.json().catch(() => []);
     kept_now = Array.isArray(saved) ? saved.length : 0;

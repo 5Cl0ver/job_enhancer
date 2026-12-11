@@ -20,7 +20,7 @@ import { Alert, Badge, Button, Card, ChoicePicker, ClampText, InfoBubble, Input,
 import { TAP_MAX, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
-import { NO_ANSWER, appUrl, send } from "@/lib/chrome";
+import { NO_ANSWER, appUrl, noWriteSays, send } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { pressSays } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
@@ -925,7 +925,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     const r = (await send({ type: "focusAction", tabId: tab.id, action, answer: text.trim() })) as { ok?: boolean; reason?: string; remembered?: boolean } | null;
     setBusy("");
     if (action === "dismiss") return;
-    if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : (r as { timedOut?: boolean } | null)?.timedOut || r?.reason === "slow" ? NO_ANSWER : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
+    if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : noWriteSays(r) ? noWriteSays(r) : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
   const label = focus.field?.label || "This box";
@@ -1063,13 +1063,14 @@ function Editor({
   options: string[];
   initial: string;
   label: string;
-  onSave: (v: string, o?: { exact?: boolean }) => Promise<boolean>;
+  /** A string back: why it didn't go in (071 P), said instead of "didn't take that". */
+  onSave: (v: string, o?: { exact?: boolean }) => Promise<boolean | string>;
   onCancel: () => void;
   saveLabel?: string;
 }) {
   const [value, setValue] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState(false);
+  const [error, setError] = React.useState<false | string>(false);
   // A list's choices: one tap each (a search over many), no dropdown (spec 050).
   if (tapChoices(options).length) {
     return (
@@ -1088,7 +1089,8 @@ function Editor({
     setError(false);
     const ok = await onSave(value);
     setBusy(false);
-    if (!ok) setError(true);
+    if (typeof ok === "string") setError(ok);
+    else if (!ok) setError("");
   }
   return (
     <form onSubmit={save} className="flex flex-col gap-1.5 pt-2">
@@ -1101,7 +1103,7 @@ function Editor({
           Cancel
         </Button>
       </div>
-      {error && <p className="text-xs text-destructive">The page didn't take that. Pick another or fill it on the page.</p>}
+      {error !== false && <p className="text-xs text-destructive" data-testid="editor-error">{error || "The page didn't take that. Pick another or fill it on the page."}</p>}
     </form>
   );
 }
@@ -1183,7 +1185,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           onSave={async (v, o) => {
             const r = await act(entry.frameId, "fix", entry.id, v, { exact: o?.exact });
             if (r?.ok) setEditing(false);
-            return !!r?.ok;
+            return !!r?.ok || noWriteSays(r) || false;
           }}
         />
       )}
@@ -1370,7 +1372,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? tapChoices(need.options) : [];
   // Its choices are right here as taps (spec 050): no Answer press, no dropdown.
   const tap = canAnswer && choices.length > 0;
-  const answer = (v: string, o?: { exact?: boolean }) => act(need.frameId, "fix", need.id, v, { remember: keep, exact: o?.exact }).then((r) => !!r?.ok);
+  // Not in: the page refused it ("didn't take"), or no answer / still busy (071 P), said as such.
+  const answer = (v: string, o?: { exact?: boolean }) => act(need.frameId, "fix", need.id, v, { remember: keep, exact: o?.exact }).then((r) => !!r?.ok || noWriteSays(r) || false);
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">
@@ -1460,7 +1463,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           onCancel={() => setEditing(false)}
           onSave={async (v) => {
             const ok = await answer(v);
-            if (ok) setEditing(false);
+            if (ok === true) setEditing(false);
             return ok;
           }}
         />

@@ -8,12 +8,31 @@ export type Reply = { ok?: boolean; error?: string; [k: string]: any } | null;
 /** Said when a press got no answer in time (071 P): its buttons are free again. */
 export const NO_ANSWER = "Job Catcher didn't answer in time. Check the page, then try again.";
 
+/** Said when a box's earlier answer is still going in (071 P): never two writes at once. */
+export const BOX_BUSY = "Still working on that box. Check it on the page in a moment.";
+
+/**
+ * Why a write into one box didn't go in, when it isn't the page refusing it
+ * (071 P): no answer in time, or the box still busy with an earlier answer.
+ * "" otherwise: the caller's own words ("didn't take that") apply.
+ */
+export function noWriteSays(r: Reply): string {
+  if (r?.reason === "busy") return BOX_BUSY;
+  if (r?.timedOut || r?.reason === "slow") return NO_ANSWER;
+  return "";
+}
+
 /**
  * The longest the panel waits on a press that reaches into the page (071 P).
  * A site that hangs, or a worker Chrome stopped mid-press, must never leave a
  * button spinning (or a deck of disabled ones) until the panel is closed.
- * Each limit is above what the background allows for that press itself, so a
- * slow press that works still answers first.
+ * Where the background has its own limit (Autofill: 90 s a frame, then a
+ * second try; one box: 60 s, its answer saved within 25 s) the panel's is
+ * above it, so a slow press that works still answers first. The others
+ * (Look again, the page report, Save this page) have none in the background:
+ * the panel's is the only one. A press that timed out may still finish in
+ * the page; a second one on the same box, or a second Send, is refused
+ * until it does (never two at once).
  */
 export const WAIT_MS: Record<string, number> = {
   // A press: every frame (90 s each), then a fresh look and a second try.

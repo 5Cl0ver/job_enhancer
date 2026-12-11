@@ -130,3 +130,39 @@ test("a press whose page moved on mid-fill is never silent: the panel says to pr
   expect(errors).toEqual([]);
   await Promise.all([page.close(), panel.close()]);
 });
+
+test("an answer that timed out is never written over by a second one to the same box: 'Still working on that box'", async () => {
+  test.setTimeout(60_000);
+  // The app is slow to keep the answer (a waking server): the box's first
+  // answer is still going in after the panel stopped waiting on it.
+  api.override("PUT /v1/users/me/custom-answers", { delay: 15_000 });
+  const { page, panel, errors } = await open(lab.url("/lab/hang-071.html"));
+  await panel.getByRole("button", { name: "Autofill this page" }).click();
+  await expect(panel.getByTestId("fill-headline")).toHaveText(/of \d+ filled/, { timeout: 20000 });
+  const deck = panel.getByTestId("quick-cards");
+  const skip = deck.getByTestId("quick-skip");
+  for (let i = 0; i < 2 && !(await deck.getByTestId("quick-card").innerText()).includes("Which shift"); i++) await skip.click();
+  const box = deck.getByRole("textbox", { name: /Answer for Which shift/ });
+  await box.fill("Nights");
+  await deck.getByRole("button", { name: "Fill", exact: true }).click();
+  await expect(deck.getByTestId("quick-error")).toContainText("didn't answer in time", { timeout: WAIT_MS + 5000 });
+  await expect(page.locator("#shift")).toHaveValue("Nights");
+
+  // A second answer to the same box while the first is still going in (from
+  // the This box card the page's focus opened): refused, said plainly.
+  const card = panel.getByTestId("focus-card");
+  await expect(card).toContainText("Which shift");
+  await card.getByRole("textbox", { name: /Answer for Which shift/ }).fill("Days");
+  await card.getByRole("button", { name: "Fill it" }).click();
+  await expect(card).toContainText("Still working on that box. Check it on the page in a moment.");
+  await expect(page.locator("#shift")).toHaveValue("Nights");
+
+  // Once the first answer is kept, only it was kept: never a later one over it.
+  await expect.poll(() => JSON.stringify(api.state.answers), { timeout: 25000 }).toContain("Nights");
+  const puts = api.calls("/v1/users/me/custom-answers").filter((c) => c.method === "PUT");
+  expect(puts).toHaveLength(1);
+  expect(JSON.stringify(puts[0].body)).not.toContain("Days");
+  await expect(page.locator("#shift")).toHaveValue("Nights");
+  expect(errors).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
+});

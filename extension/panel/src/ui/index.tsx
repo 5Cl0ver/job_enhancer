@@ -377,13 +377,15 @@ export function ChoicePicker({
 }: {
   options: readonly string[];
   label: string;
-  /** `exact`: typed by the user ("Type it"): only a choice saying exactly that. */
-  onPick: (v: string, o?: { exact?: boolean }) => Promise<boolean>;
+  /** `exact`: typed by the user ("Type it"): only a choice saying exactly that.
+   *  A string back: why it didn't go in, said instead of "didn't take" (071 P). */
+  onPick: (v: string, o?: { exact?: boolean }) => Promise<boolean | string>;
   current?: string;
 }) {
   const choices = React.useMemo(() => tapChoices(options), [options]);
   const [busy, setBusy] = React.useState<string | null>(null);
   const [failed, setFailed] = React.useState<string | null>(null);
+  const [why, setWhy] = React.useState("");
   const [q, setQ] = React.useState("");
   const mode = choiceMode(choices);
   if (mode === "none") return null;
@@ -393,9 +395,13 @@ export function ChoicePicker({
   async function pick(v: string, o?: { exact?: boolean }) {
     setBusy(v);
     setFailed(null);
+    setWhy("");
     const ok = await onPick(v, o).catch(() => false);
     setBusy(null);
-    if (!ok) setFailed(v);
+    if (typeof ok === "string") {
+      setFailed(v);
+      setWhy(ok);
+    } else if (!ok) setFailed(v);
   }
   return (
     <div className="flex flex-col gap-1.5 pt-2" data-testid="choice-picker">
@@ -433,7 +439,7 @@ export function ChoicePicker({
           Type it: “{q.trim()}”
         </Button>
       )}
-      {failed && <p className="text-xs text-destructive">The page didn't take “{failed}”. Pick another or choose it on the page.</p>}
+      {failed && <p className="text-xs text-destructive">{why || <>The page didn't take “{failed}”. Pick another or choose it on the page.</>}</p>}
     </div>
   );
 }

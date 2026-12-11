@@ -67,16 +67,26 @@ export function createRecorder({ collect, readCopy, post, version, now = () => D
     };
   }
 
+  // Tabs whose recording is on its way (071 P): a second Send while the
+  // first is still uploading (the panel stopped waiting) never sends it twice.
+  const sending = new Set();
+
   /** Send the held recording: only on the user's press. */
   async function send(tabId) {
+    if (sending.has(tabId)) return { ok: false, busy: true, error: "Still sending this page. Wait a moment: it goes once." };
     const h = held.get(tabId);
     if (!h || now() - h.at > HOLD_MS) {
       held.delete(tabId);
       return { ok: false, error: "Save the page again first." };
     }
-    const out = await post(h.bytes).catch(() => ({ ok: false, error: "Couldn't reach Job Enhancer. Try again." }));
-    if (out.ok) held.delete(tabId); // sent once; a failed send can be tried again
-    return out;
+    sending.add(tabId);
+    try {
+      const out = await post(h.bytes).catch(() => ({ ok: false, error: "Couldn't reach Job Enhancer. Try again." }));
+      if (out.ok) held.delete(tabId); // sent once; a failed send can be tried again
+      return out;
+    } finally {
+      sending.delete(tabId);
+    }
   }
 
   function cancel(tabId) {
