@@ -39,7 +39,7 @@ const toast = vi.hoisted(() =>
 vi.mock("sonner", () => ({ toast }));
 
 import { ResumesCard } from "@/components/settings/ResumesCard";
-import { ResumeUpload } from "@/components/ai/ResumeUpload";
+import { ResumeUpload, UNREACHED } from "@/components/ai/ResumeUpload";
 import { DataExportCard, FollowUpDaysCard } from "@/components/settings/AccountCards";
 import { SmartBoostCard } from "@/components/settings/SmartBoostCard";
 import { deletePlan, mainResume, successor } from "@/lib/resumeChoice";
@@ -253,8 +253,10 @@ describe("Résumé upload", () => {
     post.mockRejectedValue(new Error("boom"));
     wrap(<ResumeUpload />);
     fireEvent.change(screen.getByTestId("resume-file"), { target: { files: [new File(["%PDF-1.4"], "cv.pdf", { type: "application/pdf" })] } });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith("Upload failed. Try again."));
-    expect(screen.getByRole("alert")).toHaveTextContent("Upload failed. Try again.");
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(UNREACHED));
+    expect(screen.getByRole("alert")).toHaveTextContent(UNREACHED);
+    // ... with Try again (spec 070 C).
+    expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
   });
 
   it("no '(active)' banner; the main one is named only where asked", async () => {

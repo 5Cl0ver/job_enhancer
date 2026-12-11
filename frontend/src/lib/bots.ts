@@ -414,6 +414,13 @@ export function botSummary(
   return `${what} ${placeWords(b)}, ${scheduleWords(b.schedule)}`;
 }
 
+/** A bot card's line (spec 070 C): where the bot really looks, the
+ * profile's place and remote when it has none of its own (a Welcome bot
+ * near Hillsboro said "anywhere"). */
+export function botCardSummary(b: Bot, trackName?: string): string {
+  return botSummary({ ...b, ...inUse(b) }, trackName);
+}
+
 export type Tone = "green" | "yellow" | "red" | "grey" | "blue";
 
 /** The status pill: Working / Sleeping until 8:00 / Needs you / Paused. */

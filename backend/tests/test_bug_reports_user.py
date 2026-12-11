@@ -37,9 +37,10 @@ async def test_a_signed_in_user_can_report_a_problem(client, db_session, test_us
         },
     )
     assert r.status_code == 201, r.text
-    # Nothing of the inbox comes back.
-    assert r.json() == {"sent": True}
+    # Nothing of the inbox comes back: only the sender's own report's id,
+    # for its screenshots (spec 070 C).
     [report] = await _reports(db_session)
+    assert r.json() == {"sent": True, "id": str(report.id)}
     assert report.title == "The résumé didn't attach"
     assert report.actual == "The résumé didn't attach\nOn the second page"
     assert report.section == "job_catcher" and report.type == "bug"

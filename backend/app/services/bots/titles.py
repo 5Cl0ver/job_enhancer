@@ -124,9 +124,11 @@ def needs_licence(code: str | None, about: AboutMe, own: set[str]) -> bool:
 
 
 def skill_overlap(code: str, skills: set[str]) -> int:
-    """How many of the user's skills the occupation's words name."""
+    """How many of the user's skills the occupation's words name, leaving
+    out words so many kinds of work name that they say nothing about this
+    one ("customer service", "microsoft excel"; spec 070)."""
     vocab = set(lookup.skills_for([code]))
-    return len(vocab & skills)
+    return sum(1 for s in vocab & skills if not lookup.generic(s))
 
 
 def suggest(about: AboutMe, limit: int = LIMIT) -> list[Suggestion]:

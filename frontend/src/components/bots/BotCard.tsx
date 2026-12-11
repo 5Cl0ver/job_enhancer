@@ -13,7 +13,7 @@ import { Button } from "@/components/ui/button";
 import { useStartBot, useUpdateBot } from "@/hooks/useBots";
 import {
   type Bot,
-  botSummary,
+  botCardSummary,
   healthDots,
   lastRunLine,
   type SiteHealth,
@@ -62,7 +62,7 @@ export function BotCard({
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <h2 className="truncate font-semibold">{bot.name}</h2>
-          <p className="text-sm text-muted-foreground">{botSummary(bot, trackName)}</p>
+          <p className="text-sm text-muted-foreground">{botCardSummary(bot, trackName)}</p>
         </div>
         <StatusPill {...pill} />
       </div>

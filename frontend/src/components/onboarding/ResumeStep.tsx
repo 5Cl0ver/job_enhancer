@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { CheckCircle, Loader2, Upload } from "lucide-react";
 import { RESUME_ACCEPT, UploadNoteLine, useResumeUploader } from "@/components/ai/ResumeUpload";
+import { FileButton } from "@/components/common/FileButton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -14,6 +15,7 @@ import {
 } from "@/hooks/useApplicationProfile";
 import { useUpdateOnboarding } from "@/hooks/useOnboarding";
 import { useReadResume, useResumeDetails } from "@/hooks/useResumeDetails";
+import { useServerReady } from "@/hooks/useServerReady";
 
 const FIELDS: { key: keyof ApplicationProfile; label: string; auto?: string; wide?: boolean }[] = [
   { key: "first_name", label: "First name", auto: "given-name" },
@@ -61,7 +63,9 @@ export function ResumeStep({ onDone, onLater }: { onDone: () => void; onLater: (
   const [replacing, setReplacing] = useState(false);
   const active = resumes?.find((r) => r.is_active) ?? resumes?.[0];
   const id = resumeId ?? active?.id ?? null;
-  const pick = useRef<HTMLInputElement>(null);
+  // Wake the free server while they read the four pieces, so the upload
+  // doesn't wait on it (spec 070 C).
+  useServerReady();
   const uploader = useResumeUploader((r) => {
     setResumeId(r.id);
     setFresh(true);
@@ -101,28 +105,20 @@ export function ResumeStep({ onDone, onLater }: { onDone: () => void; onLater: (
         ) : asking ? (
           <div className="flex flex-col gap-3">
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
-              <input
-                ref={pick}
-                type="file"
+              {/* The file box's own label (spec 054, again in 070 C): the
+                  browser opens its chooser itself, no script click on a
+                  hidden box in between. */}
+              <FileButton
+                label="Résumé file"
                 accept={RESUME_ACCEPT}
-                className="sr-only"
-                tabIndex={-1}
-                aria-label="Résumé file"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  if (f) uploader.handleFile(f);
-                  e.target.value = "";
-                }}
-              />
-              <Button
-                size="lg"
-                className="h-12 rounded-xl bg-new px-6 text-[15px] text-new-foreground hover:bg-new/90 max-sm:w-full"
-                onClick={() => pick.current?.click()}
+                onFile={uploader.handleFile}
                 disabled={uploader.pending}
+                testId="welcome-resume-file"
+                className="h-12 rounded-xl border-transparent bg-new px-6 text-[15px] text-new-foreground hover:bg-new/90 hover:text-new-foreground max-sm:w-full"
               >
                 {uploader.pending ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Upload className="h-4 w-4" aria-hidden />}
-                Upload my résumé
-              </Button>
+                {uploader.pending ? (uploader.waking ? "Waking the server…" : "Uploading…") : "Upload my résumé"}
+              </FileButton>
               {replacing ? (
                 <Button variant="ghost" size="lg" className="h-12 text-muted-foreground" onClick={() => setReplacing(false)}>
                   Keep {name ?? "the one I have"}
@@ -136,7 +132,7 @@ export function ResumeStep({ onDone, onLater }: { onDone: () => void; onLater: (
                 PDF or Word. Nothing is sent to an employer without you pressing Submit.
               </span>
             </div>
-            <UploadNoteLine note={uploader.note} />
+            <UploadNoteLine note={uploader.note} onRetry={uploader.retry} />
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[15px]">

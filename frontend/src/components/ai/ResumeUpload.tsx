@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Check, FileText, Loader2, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { type ResumeRecord, useResumes, useUploadResume } from "@/hooks/useAI";
@@ -31,6 +31,15 @@ export interface UploadNote {
 }
 
 /**
+ * An upload with no answer after this long is most likely the free server
+ * waking from sleep (about a minute): say so instead of looking stuck (spec
+ * 070 C: the first upload in the Welcome "did nothing" for 6 seconds).
+ */
+export const WAKE_NOTE_MS = 4_000;
+export const WAKING = "Waking the server, this can take up to a minute…";
+export const UNREACHED = "The upload didn't reach the server. It may still be waking up.";
+
+/**
  * Upload one résumé file, once (spec 050 B): the same file again is the one
  * already there, and every outcome says so (spec 054: never nothing). A pick
  * while one is on its way says to wait. When the main résumé is a different
@@ -42,6 +51,20 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
   const setMaster = useSetMasterResume();
   const busy = useRef(false);
   const [note, setNote] = useState<UploadNote | null>(null);
+  // Still no answer after a few seconds: the server is waking (spec 070 C).
+  const [waking, setWaking] = useState(false);
+  const wakeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The file whose upload failed, for Try again (spec 070 C).
+  const [failed, setFailed] = useState<File | null>(null);
+
+  const stopWaking = () => {
+    if (wakeTimer.current) clearTimeout(wakeTimer.current);
+    wakeTimer.current = null;
+    setWaking(false);
+  };
+  useEffect(() => () => {
+    if (wakeTimer.current) clearTimeout(wakeTimer.current);
+  }, []);
 
   const refuse = (text: string) => {
     setNote({ tone: "error", text });
@@ -54,11 +77,17 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
       return;
     }
     setNote(null);
+    setFailed(null);
     if (!looksLikeResume(file)) return refuse(`${file.name} isn't a PDF or Word (.docx) file.`);
     if (file.size === 0) return refuse(`${file.name} is empty.`);
     if (file.size > MAX_SIZE_MB * 1024 * 1024) return refuse(`${file.name} is over ${MAX_SIZE_MB} MB.`);
     busy.current = true;
     setNote({ tone: "busy", text: `Uploading ${file.name}…` });
+    wakeTimer.current = setTimeout(() => {
+      wakeTimer.current = null;
+      setWaking(true);
+      setNote({ tone: "busy", text: WAKING });
+    }, WAKE_NOTE_MS);
     upload.mutate(file, {
       onSuccess: (resume) => {
         if (resume.already_had) {
@@ -83,23 +112,42 @@ export function useResumeUploader(onUploaded?: (resume: ResumeRecord) => void) {
         }
         onUploaded?.(resume);
       },
-      onError: (e) => refuse(errorText(e, "Upload failed. Try again.")),
+      onError: (e) => {
+        setFailed(file);
+        // No answer at all (a sleeping server's gateway, a dropped
+        // connection) says so; the server's own words otherwise.
+        refuse(errorText(e, UNREACHED));
+      },
       onSettled: () => {
         busy.current = false;
+        stopWaking();
       },
     });
   };
 
-  return { handleFile, pending: upload.isPending, note };
+  /** The failed file, sent again. */
+  const retry = failed ? () => handleFile(failed) : undefined;
+
+  return { handleFile, pending: upload.isPending, waking, note, retry };
 }
 
-/** The line under an upload control: what the last pick came to (spec 055). */
-export function UploadNoteLine({ note }: { note: UploadNote | null }) {
+/** The line under an upload control: what the last pick came to (spec 055),
+ * with Try again when an upload failed (spec 070 C). */
+export function UploadNoteLine({ note, onRetry }: { note: UploadNote | null; onRetry?: () => void }) {
   if (!note) return null;
   if (note.tone === "error")
     return (
-      <p role="alert" className="break-words text-sm text-destructive">
-        {note.text}
+      <p role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 break-words text-sm text-destructive">
+        <span>{note.text}</span>
+        {onRetry && (
+          <button
+            type="button"
+            onClick={onRetry}
+            className="min-h-11 font-medium text-foreground underline underline-offset-2 md:min-h-0"
+          >
+            Try again
+          </button>
+        )}
       </p>
     );
   return (
@@ -121,7 +169,7 @@ export function ResumeUpload({
   showMain = false,
 }: { onUploaded?: (resume: ResumeRecord) => void; showMain?: boolean } = {}) {
   const [dragOver, setDragOver] = useState(false);
-  const { handleFile, pending, note } = useResumeUploader(onUploaded);
+  const { handleFile, pending, waking, note, retry } = useResumeUploader(onUploaded);
   const { data: resumes = [] } = useResumes();
   const main = showMain ? mainResume(resumes) : undefined;
 
@@ -180,14 +228,14 @@ export function ResumeUpload({
         )}
         <span>
           <span className="block text-sm font-medium">
-            {pending ? "Uploading…" : "Drop your résumé here or click to browse"}
+            {pending ? (waking ? "Waking the server…" : "Uploading…") : "Drop your résumé here or click to browse"}
           </span>
           <span className="block text-xs text-muted-foreground">PDF or DOCX, up to 10 MB</span>
         </span>
       </label>
 
       {/* What the last pick came to, until the next one (spec 055). */}
-      <UploadNoteLine note={note} />
+      <UploadNoteLine note={note} onRetry={retry} />
     </div>
   );
 }

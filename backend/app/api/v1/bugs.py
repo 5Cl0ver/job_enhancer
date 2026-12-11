@@ -1,6 +1,11 @@
 """Errors the app and Job Catcher catch themselves (spec 032, research R6),
 and "Report a problem" from anyone signed in (spec 044, ``POST /v1/bugs/report``).
 
+``POST /v1/bugs/report/{id}/shots`` adds up to 3 screenshots (JPEG, PNG or
+WebP by their bytes, 5 MB each) to a report the user sent themselves, and
+``GET /v1/bugs/shots/{id}`` gives one back to the person who sent it (the
+owner reads them in Bugs & ideas); anyone else gets a 404 (spec 070 C).
+
 ``POST /v1/bugs/caught`` takes a crash or a failure from anyone signed in
 (the app) or a Job Catcher pass. It never stores who sent it, never returns
 the report and never says who else hit it: only whether it was kept. 20 a
@@ -11,9 +16,10 @@ in memory, as a hash); past that, only a "too many" report counts them
 """
 
 import logging
+import uuid
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -80,6 +86,8 @@ class ReportIn(BaseModel):
 
 class ReportOut(BaseModel):
     sent: bool
+    # The report, for its screenshots (spec 070 C); only ever the sender's own.
+    id: uuid.UUID | None = None
 
 
 @router.post("/report", status_code=201, response_model=ReportOut)
@@ -99,7 +107,7 @@ async def report(
     if not data.what.strip():
         raise HTTPException(status_code=422, detail="Say what happened.")
     try:
-        await svc.user_report(
+        kept = await svc.user_report(
             db,
             what=data.what,
             place=data.place or None,
@@ -114,4 +122,77 @@ async def report(
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     await db.commit()
-    return ReportOut(sent=True)
+    return ReportOut(sent=True, id=kept.id)
+
+
+class ShotOut(BaseModel):
+    id: uuid.UUID
+    size: int
+
+
+@router.post("/report/{report_id}/shots", status_code=201, response_model=ShotOut)
+@_limiter.limit("15/minute")
+async def add_report_shot(
+    request: Request,
+    report_id: uuid.UUID,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> ShotOut:
+    """A screenshot on a report the user sent themselves (spec 070 C), sent
+    as the picture itself: JPEG, PNG or WebP (by its bytes), 5 MB at most, 3
+    a report. Another person's report is a 404, never "not yours"."""
+    mime = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if mime not in svc.SHOT_TYPES:
+        raise HTTPException(status_code=415, detail="Send a PNG, JPEG or WebP picture.")
+    try:
+        await svc.own_report(db, report_id, user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    body = bytearray()
+    async for chunk in request.stream():
+        body += chunk
+        if len(body) > svc.USER_SHOT_MAX_BYTES:
+            raise HTTPException(
+                status_code=413, detail="A screenshot must be under 5 MB."
+            )
+    try:
+        shot = await svc.add_shot(
+            db,
+            report_id,
+            mime,
+            bytes(body),
+            reporter_id=user.id,
+            max_bytes=svc.USER_SHOT_MAX_BYTES,
+        )
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except svc.NotAPicture as exc:
+        raise HTTPException(status_code=415, detail=str(exc)) from exc
+    except svc.TooManyShots as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=413, detail=str(exc)) from exc
+    await db.commit()
+    return ShotOut(id=shot.id, size=shot.size)
+
+
+@router.get("/shots/{shot_id}")
+async def get_report_shot(
+    shot_id: uuid.UUID,
+    user: User = Depends(get_user_or_pass),
+    db: AsyncSession = Depends(get_db),
+) -> Response:
+    """A screenshot the user sent with their own report (spec 070 C); never
+    anyone else's. Never cached."""
+    try:
+        mime, data = await svc.own_shot_bytes(db, shot_id, user.id)
+    except LookupError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    return Response(
+        content=data,
+        media_type=mime,
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
