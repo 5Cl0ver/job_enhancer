@@ -5,6 +5,7 @@ and "Report a problem" from anyone signed in (spec 044, ``POST /v1/bugs/report``
 WebP by their bytes, 5 MB each) to a report the user sent themselves, and
 ``GET /v1/bugs/shots/{id}`` gives one back to the person who sent it (the
 owner reads them in Bugs & ideas); anyone else gets a 404 (spec 070 C).
+Both take the app's sign-in only, never a Job Catcher pass.
 
 ``POST /v1/bugs/caught`` takes a crash or a failure from anyone signed in
 (the app) or a Job Catcher pass. It never stores who sent it, never returns
@@ -25,7 +26,7 @@ from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.middleware.auth import get_user_or_pass
+from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.user import User
 from app.schemas.bug_reports import BugContext
 from app.services import bug_reports as svc
@@ -135,7 +136,7 @@ class ShotOut(BaseModel):
 async def add_report_shot(
     request: Request,
     report_id: uuid.UUID,
-    user: User = Depends(get_user_or_pass),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> ShotOut:
     """A screenshot on a report the user sent themselves (spec 070 C), sent
@@ -179,7 +180,7 @@ async def add_report_shot(
 @router.get("/shots/{shot_id}")
 async def get_report_shot(
     shot_id: uuid.UUID,
-    user: User = Depends(get_user_or_pass),
+    user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> Response:
     """A screenshot the user sent with their own report (spec 070 C); never
