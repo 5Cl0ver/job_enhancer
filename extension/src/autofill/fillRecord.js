@@ -18,8 +18,9 @@ export const OUTCOMES = ["verified", "did_not_stick", "invalid", "left_no_answer
 export const SOURCES = ["profile", "learned", "job_files", "ai", "none"];
 export const WIDGETS = ["text", "textarea", "select", "combobox", "radio", "checkbox", "file", "date", "chips", "other"];
 // Which rung of the write ladder put the answer in (071 A, widgets.js): set
-// as a script does, typed like a person, or a list's choice clicked again.
-export const METHODS = ["set", "typed", "repicked"];
+// as a script does, typed like a person, a list's choice clicked again, or
+// Chrome's own keys and clicks (071 B, "trusted").
+export const METHODS = ["set", "typed", "repicked", "trusted"];
 export const STEP_KINDS = ["signup", "contact", "resume", "experience", "questions", "eeo", "review", "other"];
 export const MAX_BOXES = 300;
 

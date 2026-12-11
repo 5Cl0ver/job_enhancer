@@ -13,7 +13,7 @@
 // → widgets.js (write + read back) → session.js (the fill, Fix, Undo).
 import { claimPage, runtimeGone, sweepLegacy } from "./orphan.js";
 import { removeUi } from "./ui/onpage.js";
-import { hasValue, readField, shownValue, writingNow, writtenValue } from "./autofill/widgets.js";
+import { hasValue, readField, setTrustedDriver, shownValue, trustedNow, writingNow, writtenValue } from "./autofill/widgets.js";
 import { isPlaceholderOption } from "./autofill/classify/answers.js";
 import { fieldGuard, profileKeyFor, profileValues } from "./autofill/classify/profileKeys.js";
 import { withoutSecrets } from "./autofill/classify/secrets.js";
@@ -198,7 +198,8 @@ for (const type of ["keydown", "pointerdown", "paste", "drop"]) document.addEven
 // never trusted events.
 const EMAIL_BOX = 'input[type="email"], input[autocomplete~="email"], input[name*="mail" i], input[id*="mail" i]';
 function noteUser(e) {
-  if (!e.isTrusted || (writingNow() && !(e.type === "input" && controlOf(e)?.matches?.(EMAIL_BOX)))) return;
+  // Chrome's own keys Job Catcher sent (rung 3, 071 B) are trusted too: never the user's.
+  if (!e.isTrusted || trustedNow() || (writingNow() && !(e.type === "input" && controlOf(e)?.matches?.(EMAIL_BOX)))) return;
   const el = controlOf(e);
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
@@ -236,7 +237,7 @@ function antChoice(box) {
 document.addEventListener(
   "pointerdown",
   (e) => {
-    if (!e.isTrusted) return;
+    if (!e.isTrusted || trustedNow()) return;
     const target = e.composedPath?.()[0] || e.target;
     const clear = target?.closest?.(".ant-select-clear, .rc-select-clear");
     const pick = !clear && target?.closest?.(".ant-select-item-option, .rc-select-item-option");
@@ -253,7 +254,7 @@ document.addEventListener(
 document.addEventListener(
   "keydown",
   (e) => {
-    if (!e.isTrusted || e.key !== "Enter" || e.isComposing) return;
+    if (!e.isTrusted || trustedNow() || e.key !== "Enter" || e.isComposing) return;
     const box = (e.composedPath?.()[0] || e.target)?.closest?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]');
     if (box?.getAttribute("aria-expanded") !== "true") return;
     // Only when an option is picked by it (the one the keys moved to).
@@ -272,8 +273,17 @@ function isUsers(el) {
   }
 }
 
+// Rung 3 of the write ladder (071 B): Chrome's own keys and clicks, sent by
+// the background while a fill press runs; this frame says where and what.
+setTrustedDriver({ run: (ops) => send({ type: "trustedInput", ops }) });
+const TYPING_NOTE = "Typing like you… Chrome shows a “debugging this browser” bar while it types.";
+
 const session = createSession({
   send,
+  // Is Chrome's own typing allowed (the optional permission, the user's setting)?
+  trusted: { state: () => send({ type: "trustedState" }).then((r) => r?.state || "off") },
+  // The panel's line says so before the bar shows.
+  onTrusted: () => status({ phase: "filling", done: 0, total: 0, note: TYPING_NOTE }, { now: true }),
   // Workday's résumé rows (jobs, schools, languages…) are filled by sections/.
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
@@ -642,6 +652,8 @@ async function run({ auto = false, nonce = null } = {}) {
   if (state === "busy" || !isCurrent()) return { ok: false, busy: state === "busy" };
   if (runtimeGone()) return { ok: false, refresh: true };
   state = "busy";
+  // Chrome's own typing (071 B) only in a press the user made, never a step filled by itself.
+  session.allowTrusted(!auto);
   try {
     return await fill(auto, nonce);
   } catch {
@@ -649,6 +661,31 @@ async function run({ auto = false, nonce = null } = {}) {
     status({ phase: "problem", problem: "refresh" }, { now: true });
     return { ok: false };
   } finally {
+    session.allowTrusted(false);
+    state = "idle";
+  }
+}
+
+/**
+ * "Allow typing" in the panel (071 B): just the boxes that needed Chrome's
+ * own typing are filled again with it, checked, and the lists updated.
+ */
+async function runTrusted() {
+  if (state === "busy" || !isCurrent()) return { ok: false, busy: state === "busy" };
+  state = "busy";
+  session.allowTrusted(true);
+  try {
+    status({ phase: "filling", done: 0, total: 0, note: TYPING_NOTE }, { now: true });
+    const typed = await session.retryTrusted();
+    await settled();
+    report();
+    status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
+    return { ok: true, typed, ...lastReport };
+  } catch {
+    status({ phase: "problem", problem: "refresh" }, { now: true });
+    return { ok: false };
+  } finally {
+    session.allowTrusted(false);
     state = "idle";
   }
 }
@@ -903,6 +940,10 @@ try {
       // newsletter box or a payment frame); the top frame always tries.
       if (!TOP && !(msg.force ? presenceNow().form : session.isApplication())) return;
       run({ nonce: typeof msg.nonce === "string" ? msg.nonce : null }).then(reply, () => reply({ ok: false }));
+      return true;
+    }
+    if (msg?.type === "trustedRetry") {
+      runTrusted().then(reply, () => reply({ ok: false }));
       return true;
     }
     if (msg?.type === "fillAction") {

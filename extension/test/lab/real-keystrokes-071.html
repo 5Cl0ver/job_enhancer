@@ -1,0 +1,96 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 B "Real keystrokes": boxes whose own
+     scripts keep ONLY a person's real input (event.isTrusted), the way some
+     applicant systems do. Values and events made by script are ignored:
+       #first    keeps what it's given (the control)
+       #zip      a text box that keeps only the keys a person typed: anything
+                 else is gone the moment the box is left
+       #country  a list drawn as a button that opens only for a person's own
+                 click, and takes a choice only from a person's own click
+     window.__formData() holds what the PAGE has taken. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply: Dock Scheduler at Tidewater Ropeworks</title>
+    <style>
+      body { font: 14px system-ui; margin: 16px; }
+      .field { margin: 8px 0; }
+      .pop { position: absolute; background: #fff; border: 1px solid #888; z-index: 10; }
+      .pop ul { list-style: none; margin: 0; padding: 0; }
+      .pop li { height: 24px; line-height: 24px; padding: 0 6px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <h1>Dock Scheduler</h1>
+    <p>Tidewater Ropeworks · Harborview, OR</p>
+    <form id="application" action="/__submit" method="post">
+      <div class="field"><label for="first">First name</label> <input id="first" name="first_name" autocomplete="given-name" /></div>
+      <div class="field"><label for="zip">Postal code</label> <input id="zip" name="postal" /></div>
+      <div class="field">
+        <label id="country-label">Country</label>
+        <button type="button" id="country" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="country-label">Select One</button>
+      </div>
+      <button type="button" id="next">Next</button>
+      <button type="submit">Submit application</button>
+    </form>
+    <script>
+      const $ = (id) => document.getElementById(id);
+      const data = {};
+      window.__formData = () => JSON.parse(JSON.stringify(data));
+      $("first").addEventListener("input", () => (data.first = $("first").value));
+
+      // Keeps only a person's keys: what script put there is gone on leaving.
+      (() => {
+        const el = $("zip");
+        let kept = "";
+        let keyAt = -Infinity; // a person's key goes down just before what it types
+        el.addEventListener("keydown", (e) => {
+          if (e.isTrusted) keyAt = performance.now();
+        });
+        el.addEventListener("input", (e) => {
+          if (!e.isTrusted || performance.now() - keyAt > 100) return;
+          kept = el.value;
+          data.zip = kept;
+        });
+        el.addEventListener("blur", () => {
+          if (el.value !== kept) el.value = kept;
+        });
+      })();
+
+      // Opens, and takes a choice, only for a person's own click.
+      (() => {
+        const btn = $("country");
+        let pop = null;
+        const close = () => {
+          pop?.remove();
+          pop = null;
+          btn.setAttribute("aria-expanded", "false");
+        };
+        btn.addEventListener("click", (e) => {
+          if (!e.isTrusted) return;
+          if (pop) return close();
+          pop = document.createElement("div");
+          pop.className = "pop";
+          pop.innerHTML = '<ul role="listbox">' + ["Canada", "United States", "Mexico"].map((c) => `<li role="option">${c}</li>`).join("") + "</ul>";
+          const r = btn.getBoundingClientRect();
+          pop.style.left = `${r.left + scrollX}px`;
+          pop.style.top = `${r.bottom + scrollY}px`;
+          document.body.appendChild(pop);
+          btn.setAttribute("aria-expanded", "true");
+          for (const li of pop.querySelectorAll("li")) {
+            li.addEventListener("click", (ev) => {
+              if (!ev.isTrusted) return;
+              btn.textContent = li.textContent;
+              data.country = li.textContent;
+              close();
+            });
+          }
+        });
+        btn.addEventListener("keydown", (e) => e.key === "Escape" && close());
+        document.addEventListener("click", (e) => {
+          if (pop && !pop.contains(e.target) && e.target !== btn) close();
+        }, true);
+      })();
+    </script>
+  </body>
+</html>

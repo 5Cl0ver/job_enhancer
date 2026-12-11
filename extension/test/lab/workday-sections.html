@@ -25,7 +25,11 @@
      and a month/year box steps only on ArrowUp/ArrowDown WITH theirs (38/40);
      each month/year part then sits in its own box beside the part Workday
      draws ("dateSectionMonth-display", its real markup), which shows only what
-     the page took. -->
+     the page took. ?trusted (071 B): like the real Workday a tester met
+     (Intel, 0.67.0), month/year boxes keep ONLY what a person really typed
+     (isTrusted keys: no ArrowUp sent by script), and the Degree list opens and
+     takes a choice only on a person's own click — script-made values and
+     events are ignored. -->
 <html lang="en">
   <head>
     <meta charset="utf-8" />
@@ -84,6 +88,8 @@
       const autopick = params.has("autopick");
       const redraw = params.has("redraw");
       const keyCodes = params.has("keyCodes");
+      const trustedOnly = params.has("trusted");
+      const realList = (owner) => trustedOnly && /-degree$/.test(owner.id || "");
       const isKey = (e, name, code) => e.key === name && (!keyCodes || e.keyCode === code);
       const SCHOOLS = ["Harborview Community College","Harborview State University","Salem Technical Institute"];
       // ?degrees=BA|BS|MS: a tenant whose Degree list words them its own way (spec 050).
@@ -156,7 +162,10 @@
             li.setAttribute("role", "option");
             li.innerHTML = '<div data-automation-id="promptOption"><div data-automation-id="promptLeafNode"></div></div>';
             li.querySelector('[data-automation-id="promptLeafNode"]').textContent = label;
-            li.addEventListener("click", () => onPick(label));
+            li.addEventListener("click", (e) => {
+              if (realList(owner) && !e.isTrusted) return; // ?trusted: a person's own click only
+              onPick(label);
+            });
             ul.appendChild(li);
           }
           if (virtual) ul.insertAdjacentHTML("beforeend", `<li style="height:${Math.max(0, labels.length - first - 8) * ROW_H}px;padding:0" aria-hidden="true"></li>`);
@@ -184,7 +193,8 @@
       function wireList(btn) {
         const options = btn.dataset.options.split("|");
         let popped = null;
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
+          if (realList(btn) && !e.isTrusted) return; // ?trusted: opens for a person's own click only
           if (popped?.pop.isConnected) return popped.close();
           popped = popupFor(btn, options, (label) => {
             btn.textContent = label;
@@ -254,6 +264,7 @@
         const display = input.parentElement.querySelector('[data-automation-id$="-display"]');
         const show = () => display && (display.textContent = kept || (max === 12 ? "MM" : "YYYY"));
         input.addEventListener("keydown", (e) => {
+          if (trustedOnly && !e.isTrusted) return; // ?trusted: a person's keys only
           if (!isKey(e, "ArrowUp", 38) && !isKey(e, "ArrowDown", 40)) return;
           const n = Number.parseInt(input.value || "0", 10) + (e.key === "ArrowUp" ? 1 : -1);
           if (n < 1 || n > max) return;

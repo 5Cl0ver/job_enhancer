@@ -150,7 +150,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { TYPED_KINDS, asWriter, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
+import { TRUSTED_KINDS as RUNG3_KINDS, TYPED_KINDS, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -520,6 +520,15 @@ export function createSession(deps) {
   let attachedName = "";
   /** Fields already put to the AI: never asked twice (each step, each run). */
   const aiAsked = new Set();
+  // Rung 3 (071 B): Chrome's own keys and clicks, only while a fill press
+  // the user made runs (`allowTrusted`), never on a step filled by itself.
+  let trustedOn = false;
+  /** This press's answer from the background: "granted" | "ask" | "off" (a promise, asked once). */
+  let trustedAsk = null;
+  /** The box the user was in when the press began: never typed into. */
+  let pressFocus = null;
+  /** id → {field, values, source}: boxes only rung 3 could fill, waiting for the user's "Allow typing". */
+  const wantsTrusted = new Map();
 
   /** Boxes the user typed or chose in on this page: never changed by a fill (spec 020). */
   const userEdited = deps.userEdited || (() => false);
@@ -700,6 +709,86 @@ export function createSession(deps) {
     return null;
   }
 
+  /**
+   * Is rung 3 worth one try here (071 B)? Only in a press the user made, for
+   * a typed box, a date part or a list the page didn't keep (a list that
+   * showed no choice at all: one that opens only for a person's click) —
+   * never a place box, a file or a secret, never a box the user is in or
+   * changed, never one in another site's frame.
+   */
+  function climbsToTrusted(field, res) {
+    if (!trustedOn || !RUNG3_KINDS.has(field.kind) || field.place || secretField(field)) return false;
+    if (field.kind === "combobox" ? !(!res.reason || res.reason === "rejected" || (res.reason === "no_option" && res.none)) : res.reason && res.reason !== "rejected") return false;
+    const el = field.el;
+    if (!el?.isConnected || userEdited(el) || el === pressFocus || !trustedReach(el)) return false;
+    return true;
+  }
+
+  /** This press's rung-3 answer from the background, asked once. */
+  function trustedState() {
+    if (trustedStopped()) return Promise.resolve("stopped");
+    trustedAsk ||= Promise.resolve(deps.trusted?.state?.()).then(
+      (st) => st || "off",
+      () => "off",
+    );
+    return trustedAsk;
+  }
+
+  /** Rung 3 for one box: kept → the result; not allowed yet → noted for the panel's "Allow typing". */
+  async function trustedRung(field, values, source) {
+    const st = await trustedState();
+    if (st === "ask") {
+      wantsTrusted.set(field.id, { field, values, source });
+      return null;
+    }
+    if (st !== "granted") return null;
+    deps.onTrusted?.();
+    const had = deepActive();
+    const t = await writeTrusted(field, values);
+    const ok = t.ok && !t.left_open && (await stuck(field, t));
+    // Focus back where it was (typing moved it).
+    await asWriter(null, async () => {
+      const at = deepActive();
+      if (had?.isConnected && at !== had) had.focus?.({ preventScroll: true });
+      else if (!had && at && (at === field.el || field.el?.contains?.(at))) at.blur?.();
+    });
+    if (ok) wantsTrusted.delete(field.id);
+    return ok ? t : null;
+  }
+
+  /** A fill press the user made starts (on) or ends (off): rung 3 only in between. */
+  function allowTrusted(on) {
+    trustedOn = !!on;
+    trustedAsk = null;
+    resetTrusted();
+    // The box in focus when the press began is the user's — unless it's only
+    // the last box Job Catcher itself wrote (focus stays there after a fill)
+    // and the user never touched it.
+    const at = on ? deepActive() : null;
+    pressFocus = at && (writtenValue(at) === undefined || deps.userTouchedSince?.(at, 0)) ? at : null;
+    if (on) for (const [id, x] of wantsTrusted) if (!x.field.el?.isConnected) wantsTrusted.delete(id);
+  }
+
+  /** Boxes waiting for "Allow typing" that still need it (on the page, empty of ours, not the user's). */
+  function trustedWaiting() {
+    return [...wantsTrusted.values()].filter((x) => x.field.el?.isConnected && !filled.has(x.field.id) && !userEdited(x.field.el) && !declined.has(x.field.id));
+  }
+
+  /**
+   * "Allow typing" pressed (071 B): just the boxes that needed rung 3, filled
+   * again with it, then the same check. Returns how many now hold.
+   */
+  async function retryTrusted() {
+    const list = trustedWaiting();
+    wantsTrusted.clear();
+    let n = 0;
+    for (const x of list) {
+      const res = await fillOne(x.field, x.values, x.source);
+      if (res.ok) n++;
+    }
+    return n;
+  }
+
   async function fillOne(field, values, source) {
     // The last look before anything is written (spec 055): a code the site
     // sent, a password, a PIN, a card or an SSN — never, from any path.
@@ -716,6 +805,11 @@ export function createSession(deps) {
     if (rung) {
       const again = rung === "typed" ? await typeLikePerson(field, values) : await writeField(field, values);
       if (again.ok && (await stuck(field, again))) [res, method] = [again, rung];
+    }
+    // Rung 3 (071 B): still not kept — Chrome's own keys and clicks, once.
+    if (!res.ok && climbsToTrusted(field, res)) {
+      const t = await trustedRung(field, values, source);
+      if (t) [res, method] = [t, "trusted"];
     }
     if (!res.ok) {
       // Job Catcher had an answer here and the page didn't take it (the fill record says so).
@@ -1543,9 +1637,14 @@ export function createSession(deps) {
       typedInto.add(el);
       const res = await typeLikePerson(x.field, [x.entry.value]);
       if (res.ok && !res.changed) x.method = "typed";
-      // Typed but not taken (or only part of it): put back as it was before
-      // the fill, as fillOne does — never half an answer left behind.
-      else await restore(x.field, x.snap).catch(() => {});
+      else {
+        // Still not kept: Chrome's own keys, once (071 B).
+        const t = climbsToTrusted(x.field, { reason: "rejected" }) ? await trustedRung(x.field, [x.entry.value], x.entry.source) : null;
+        if (t && !t.changed) x.method = "trusted";
+        // Typed but not taken (or only part of it): put back as it was before
+        // the fill, as fillOne does — never half an answer left behind.
+        else await restore(x.field, x.snap).catch(() => {});
+      }
     }
     // Focus back where the user had it (typing moved it).
     await asWriter(null, async () => {
@@ -1725,6 +1824,8 @@ export function createSession(deps) {
         .concat(requiredEmpty()),
       ...(reviewed.url && reviewed.url === doc.location?.href ? { review: true } : {}),
       ...(isSignupPage(everything) ? { signup: true } : {}),
+      // Boxes only Chrome's own typing could fill, waiting for the user's "Allow typing" (071 B).
+      ...(trustedWaiting().length ? { typing: trustedWaiting().length } : {}),
     };
   }
 
@@ -2254,6 +2355,8 @@ export function createSession(deps) {
     sameConfirmEmail,
     fillWithAi,
     verifySettled,
+    allowTrusted,
+    retryTrusted,
     fillOutcomes,
     report,
     fix,

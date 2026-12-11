@@ -126,6 +126,7 @@ Save jobs from any site to your Job Enhancer tracker, and fill job applications 
 | `alarms` | Checks for a newer version every few hours, and keeps a run the user started (Apply for me, job bots) going when the background worker sleeps. |
 | `idle` | During an Apply for me run the user started, waits while the user is actively using the computer before switching tabs, so it never takes focus away from them. |
 | `tabGroups` | Groups the tabs a job bot opens (the user's own saved job-board searches) into one labelled group so they're easy to see and close. |
+| `debugger` (optional, asked in the panel; not granted at install) | Some application forms (Workday's date boxes, a few dropdowns) accept only real keystrokes and clicks and ignore anything a script sets. Only after the user presses "Allow typing" in the side panel, and only while a fill the user pressed is running, Job Catcher uses Chrome's debugger input to type the user's own answer into the box Job Catcher is filling and click the one matching choice, then detaches at once (at most 20 seconds). It never reads page content, network traffic or anything else through it, never types into a password box, and the user can switch it off in Settings. |
 | `<all_urls>` (host permission) | Job applications are on thousands of different company and job-board sites (Workday, Greenhouse, iCIMS, company career pages, …), so Job Catcher must be able to read and fill forms, and save postings, on any site the user opens. It also takes a picture of the tab during an Apply for me run the user started, and talks to the Job Enhancer server. It never reads password boxes. |
 
 Content scripts: Indeed, LinkedIn and ZipRecruiter (show saved state and save jobs); every https page
@@ -147,6 +148,11 @@ account.
 - **`unlimitedStorage`**: justified by the résumé files; reviewers sometimes ask, the answer is above.
 - **`idle` / `tabGroups`**: small, only used by features the user starts; the justifications above
   should be enough.
+- **`debugger`** (0.69.0): optional, so there's no install warning; Chrome shows its own prompt when
+  the user presses "Allow typing", and a "Job Catcher started debugging this browser" bar while it
+  types. Reviewers look hard at it: the answer is that it's the only way to send real (trusted)
+  input, it's used only for input commands (`Input.dispatchKeyEvent`, `Input.dispatchMouseEvent`),
+  only during a fill the user pressed, and other Web Store extensions ship it for the same reason.
 
 ### Remote code
 

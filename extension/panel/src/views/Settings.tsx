@@ -6,6 +6,7 @@ import { appUrl } from "@/lib/chrome";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { usePanel } from "@/lib/store";
 import { SignOutButton } from "@/views/Account";
+import { TypingSetting } from "@/views/Typing";
 
 export function Settings({ onReport }: { onReport?: () => void }) {
   const { auth, signedOut, claudeUrl, setClaudeUrl } = usePanel();
@@ -29,6 +30,8 @@ export function Settings({ onReport }: { onReport?: () => void }) {
       </Card>
 
       <ShortcutCard />
+
+      <TypingSetting />
 
       <TaughtList />
 
