@@ -34,7 +34,7 @@ test.afterAll(async () => {
 test.beforeEach(() => {
   api.reset();
   api.clearCalls();
-  api.state.aiAnswers = {};
+  api.state.aiFill = {};
 });
 
 async function panelFor(page) {

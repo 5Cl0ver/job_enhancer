@@ -4,7 +4,7 @@
 //
 //   const api = await startFakeApi();
 //   api.state.scoutRun = { run_id: "run-1" };   // change answers mid-test
-//   api.override("/v1/ai/autofill-map", { status: 500 });
+//   api.override("/v1/answers/fill-assist", { status: 500 });
 //   api.calls("/v1/scout/captures")             // what the extension sent
 //   await api.close();
 import { createHash } from "node:crypto";
@@ -73,7 +73,8 @@ export async function startFakeApi() {
     bundleVersion: 1, // bumped whenever the profile or answers change
     history: null, // the résumé read into {work, education}
     years: null, // the years its dated jobs add up to (spec 052)
-    aiAnswers: {}, // question label -> {value, confidence} the fake AI gives
+    // question text -> {labels?, text?, sure, evidence?}: the fake AI's answers on a fill (071 C)
+    aiFill: {},
     taught: [], // boxes taught with "Point at a box": {id, site, fingerprint, profile_key, answer}
     resume: { filename: "wren-calloway.pdf", bytes: Buffer.from("%PDF-1.4\n% invented résumé\n") },
     // The user's other résumés (spec 020): id -> {filename, bytes, details}.
@@ -174,17 +175,19 @@ export async function startFakeApi() {
       raw: state.resume.bytes,
       headers: { "content-type": "application/pdf", "X-Resume-Filename": state.resume.filename },
     }),
-    "POST /v1/ai/autofill-map": (b) => {
-      const mappings = {};
-      const confidence = {};
-      for (const f of b?.fields || []) {
-        const a = state.aiAnswers[f.label];
-        if (a) {
-          mappings[f.id] = a.value;
-          confidence[f.id] = a.confidence ?? 0.9;
-        }
+    // One sealed AI pass per page (071 C): answers as option ids of each
+    // question's own list, like the app; "off" while Smart boost is off.
+    "POST /v1/answers/fill-assist": (b) => {
+      const seen = { resume: b?.resume_id ? { id: b.resume_id, filename: state.resume?.filename || "" } : null, posting: { source: b?.saved_job_id ? "saved_job" : b?.posting_text ? "page" : "none", title: null }, prompt: "", tokens_est: 0 };
+      if (!state.smartBoost) return { body: { available: false, reason: "off", answers: [], skipped: [], seen } };
+      const answers = [];
+      for (const q of b?.questions || []) {
+        const a = state.aiFill[q.text];
+        if (!a) continue;
+        const option_ids = (a.labels || []).map((l) => q.options.find((o) => o.label === l)?.id).filter(Boolean);
+        answers.push({ id: q.id, option_ids, text: a.text ?? null, sure: !!a.sure, basis: "resume", evidence: a.evidence || "", cached: false });
       }
-      return { body: { mappings, confidence } };
+      return { body: { available: true, reason: null, answers, skipped: [], seen: { ...seen, prompt: (b?.questions || []).map((q) => q.text).join(" / ") } } };
     },
     "POST /v1/answers/suggest": (b) => {
       if (!state.smartBoost) return { body: { available: false, reason: "off", suggestions: [] } };
