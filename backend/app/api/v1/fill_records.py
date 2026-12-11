@@ -55,8 +55,9 @@ Outcome = Literal[
     "changed_by_user",
 ]
 # Which rung of the write ladder took (071 A): set as a script does, typed
-# like a person, a list's choice clicked again.
-Method = Literal["set", "typed", "repicked"]
+# like a person, a list's choice clicked again — or (071 B) Chrome's own keys
+# and clicks, sent with the debugger permission the user allowed.
+Method = Literal["set", "typed", "repicked", "trusted"]
 StepKind = Literal[
     "signup",
     "contact",
