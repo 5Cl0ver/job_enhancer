@@ -1,7 +1,8 @@
 // "Settings": the account, the Claude Project link, and where things are.
 import { TaughtList } from "@/views/Point";
 import { Bug, ExternalLink, Keyboard } from "lucide-react";
-import { Button, Card, Field, Input, Muted, SectionTitle } from "@/ui";
+import * as React from "react";
+import { Button, Card, Field, Input, Muted, SectionTitle, Switch } from "@/ui";
 import { appUrl } from "@/lib/chrome";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { usePanel } from "@/lib/store";
@@ -32,6 +33,8 @@ export function Settings({ onReport }: { onReport?: () => void }) {
       <ShortcutCard />
 
       <TypingSetting />
+
+      <ShareMeaningsSetting />
 
       <TaughtList />
 
@@ -85,6 +88,41 @@ function ShortcutCard() {
         <Keyboard />
         Change shortcut
       </Button>
+    </Card>
+  );
+}
+
+/** Settings: "Share which profile field a question asks for" (072 D4). On unless turned off. */
+const SHARE_OFF_KEY = "je_share_meanings_off";
+
+function ShareMeaningsSetting() {
+  const [on, setOn] = React.useState<boolean | null>(null);
+  React.useEffect(() => {
+    chrome.storage.local
+      .get(SHARE_OFF_KEY)
+      .then((r) => setOn(r[SHARE_OFF_KEY] !== true))
+      .catch(() => setOn(true));
+  }, []);
+  async function change(v: boolean) {
+    setOn(v);
+    if (v) await chrome.storage.local.remove(SHARE_OFF_KEY);
+    else await chrome.storage.local.set({ [SHARE_OFF_KEY]: true });
+  }
+  return (
+    <Card className="flex flex-col gap-1" data-testid="share-meanings-setting">
+      <div className="flex items-center justify-between gap-2">
+        <Muted className="font-medium uppercase tracking-wide">Help others fill faster</Muted>
+        <Switch
+          checked={on !== false}
+          onCheckedChange={change}
+          label="Share which profile field a question asks for (never your answers)"
+        />
+      </div>
+      <Muted>
+        Share which profile field a question asks for (never your answers). Only a fingerprint of the question is
+        sent, never its words, its choices or what you typed, and never for questions about work authorization,
+        sponsorship, pay or who you are.
+      </Muted>
     </Card>
   );
 }

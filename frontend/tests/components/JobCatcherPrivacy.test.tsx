@@ -24,6 +24,10 @@ describe("Job Catcher privacy page (spec 057)", () => {
     expect(text).toContain("photos included, is passed to that AI");
     expect(text).toContain("the job listings they find");
     expect(text).toContain("company apply-page link");
+    // Shared meaning votes (072 D4): what goes, what never does, and where to turn it off.
+    expect(text).toContain("a fingerprint of the question (a one-way hash, never its words or choices)");
+    expect(text).toContain("never what you typed");
+    expect(text).toContain("Turn it off in Job Catcher's Settings");
     expect(screen.getByRole("link", { name: "Back to Job Catcher" })).toHaveAttribute("href", "/me/job-catcher");
   });
 });
