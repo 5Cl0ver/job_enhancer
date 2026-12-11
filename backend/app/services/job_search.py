@@ -49,7 +49,12 @@ async def _upsert_listing(db: AsyncSession, data: dict[str, Any]) -> uuid.UUID |
     (and its description) is never read back.
     """
     # Every feed's link goes through here: only web addresses (spec 040).
-    data = {**data, "apply_url": web_url(data.get("apply_url"))}
+    # And no feed's junk number in front of the company (069 A).
+    data = {
+        **data,
+        "apply_url": web_url(data.get("apply_url")),
+        "company": data.get("company"),
+    }
     title_norm = normalize(data["title"])
     company_norm = normalize(data["company"])
     location_norm = normalize(data["location"])

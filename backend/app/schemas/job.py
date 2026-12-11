@@ -3,9 +3,10 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, computed_field
+from pydantic import BaseModel, computed_field, field_validator
 
 from app.services import job_facts
+from app.utils.company_name import clean_company
 
 
 class JobListingBase(BaseModel):
@@ -36,6 +37,12 @@ class JobListingBase(BaseModel):
     salary_source: str | None = None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("company")
+    @classmethod
+    def _clean_company(cls, v: str) -> str:
+        # Rows stored before 069 A still carry a feed's junk number in front.
+        return clean_company(v)
 
 
 class JobListingSchema(JobListingBase):

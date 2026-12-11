@@ -128,19 +128,26 @@ describe("the stage pill", () => {
 describe("a card: one state, one action", () => {
   beforeEach(() => get.mockResolvedValue(STAGES));
 
-  it("before you apply: Apply, and I applied beside it", async () => {
+  it("before you apply: Apply, and Mark as applied beside it", async () => {
     renderIt(<JobCard job={listing} savedJobId="s1" savedJob={saved} applied={false} />);
     expect(await screen.findByRole("button", { name: /^Apply/ })).toBeInTheDocument();
     // Shown once the stage names are in (spec 066: never at Interview).
-    expect(await screen.findByRole("button", { name: "Mark as applied: I applied already" })).toHaveTextContent("I applied");
+    expect(await screen.findByRole("button", { name: "Mark as applied" })).toHaveTextContent("Mark as applied");
     expect(screen.queryByText("✓ Applied")).not.toBeInTheDocument();
   });
 
   it("after: the Applied state, and only Undo applied", async () => {
     renderIt(<JobCard job={listing} savedJobId="s1" savedJob={saved} applied />);
     expect(screen.getByText("✓ Applied")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Mark as applied" })).not.toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Undo: I haven't applied" })).toHaveTextContent("Undo applied");
     expect(screen.queryByRole("button", { name: /^Apply/ })).not.toBeInTheDocument();
+  });
+
+  it("the Applied state says the day (069 A)", () => {
+    const on = { ...saved, applied_at: "2026-12-10T16:09:00Z" };
+    renderIt(<JobCard job={listing} savedJobId="s1" savedJob={on} applied />);
+    expect(screen.getByText(/^✓ Applied Dec (10|11|9)$/)).toBeInTheDocument();
   });
 
   it("shows the workplace the posting states, and where the pay is from", () => {

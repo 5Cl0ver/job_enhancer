@@ -15,6 +15,9 @@ class SavedJobCreate(BaseModel):
     job_listing_id: uuid.UUID
     collection_id: uuid.UUID | None = None
     notes: str | None = None
+    # Saved from Find's results (069 A): a listing that doesn't say where it
+    # came from (a person-made one Find also lists) is then "from Find".
+    from_find: bool = Field(False, exclude=True)
 
 
 class ManualJobCreate(BaseModel):
@@ -287,6 +290,9 @@ class ScoutFit(BaseModel):
 
     fit_score: int
     run_id: uuid.UUID
+    # When the posting went up, as the bot read it ("3 days ago" on the day it
+    # was found): a kept job's listing has no date of its own (069 A).
+    posted_at: datetime | None = None
 
 
 class SavedJobBase(BaseModel):

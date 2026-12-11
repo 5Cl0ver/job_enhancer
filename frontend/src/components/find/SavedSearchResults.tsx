@@ -112,7 +112,7 @@ export function SavedSearchResults({ quiet = false }: { quiet?: boolean }) {
                 {[job.company, job.location].filter(Boolean).join(" · ")}
               </p>
               <p className="text-xs text-muted-foreground">Found by {search.name}</p>
-              <SaveButton jobId={job.id} title={job.title} className="pointer-coarse:min-h-11 max-md:h-11" />
+              <SaveButton jobId={job.id} title={job.title} fromFind className="pointer-coarse:min-h-11 max-md:h-11" />
             </li>
           )),
         )}

@@ -115,7 +115,7 @@ describe("a job past Applied", () => {
     await waitFor(() => expect(get).toHaveBeenCalledWith(expect.stringMatching(/pipeline-stages/)));
     await new Promise((r) => setTimeout(r, 0));
     expect(screen.queryByRole("button", { name: /I haven't applied/ })).toBeNull();
-    expect(screen.queryByRole("button", { name: /I applied already/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Mark as applied" })).toBeNull();
   });
 
   it("an Interview job with no applied date counts as applied for Apply", async () => {
@@ -129,7 +129,7 @@ describe("a job past Applied", () => {
 describe("I applied", () => {
   it("says Moved to Applied with a time, and Undo goes back to the stage it came from", async () => {
     renderIt(<JobCard job={LISTING} savedJobId="s1" savedJob={savedJob()} applied={false} />);
-    await userEvent.click(await screen.findByRole("button", { name: "Mark as applied: I applied already" }));
+    await userEvent.click(await screen.findByRole("button", { name: "Mark as applied" }));
     expect(patch).toHaveBeenCalledWith("/v1/saved-jobs/s1", expect.objectContaining({ pipeline_stage_id: "st2" }));
     await waitFor(() => expect(toastSuccess).toHaveBeenCalled());
     const [text, opts] = toastSuccess.mock.calls[0];

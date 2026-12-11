@@ -309,6 +309,11 @@ async def save_finding_job(
         return "already"
     if sj.track_id is None:
         sj.track_id = track_id
+    listing = sj.job_listing
+    if listing is not None and listing.posted_at is None:
+        # When the posting went up, as the run read it (069 A: Today's Next
+        # to apply shows how fresh it is).
+        listing.posted_at = sj_svc.posted_on(finding.posted, finding.created_at)
     finding.outcome = SAVED
     finding.app_note = None
     return "saved"

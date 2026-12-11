@@ -99,7 +99,7 @@ export function useSavedJobId(jobListingId: string) {
 export function useSaveJob() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (data: { job_listing_id: string; collection_id?: string; notes?: string }) =>
+    mutationFn: (data: { job_listing_id: string; collection_id?: string; notes?: string; from_find?: boolean }) =>
       api.post<SavedJob>("/v1/saved-jobs/", data),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["saved-jobs"] }),
   });

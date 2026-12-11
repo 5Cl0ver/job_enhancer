@@ -134,7 +134,7 @@ describe("Find › Search: Save on every result (US4)", () => {
     for (const j of JOBS) await userEvent.click(await screen.findByRole("button", { name: `Save ${j.title}` }));
     await waitFor(() => expect(screen.getAllByTestId("saved-mark")).toHaveLength(3));
     expect(post).toHaveBeenCalledTimes(3);
-    for (const j of JOBS) expect(post).toHaveBeenCalledWith("/v1/saved-jobs/", { job_listing_id: j.id });
+    for (const j of JOBS) expect(post).toHaveBeenCalledWith("/v1/saved-jobs/", { job_listing_id: j.id, from_find: true });
     expect(screen.queryByRole("button", { name: /^Save / })).not.toBeInTheDocument();
     expect(toasts).toHaveBeenCalledWith("Saved to My Jobs", expect.objectContaining({ description: JOBS[0].title }));
   });

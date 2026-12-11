@@ -17,6 +17,7 @@ import {
 import { Briefcase, Plus, Search, MailCheck, X } from "lucide-react";
 import { format } from "date-fns";
 import { toast } from "sonner";
+import { errorText } from "@/components/scout/errorText";
 import { EmptyState } from "@/components/common/EmptyState";
 import { ErrorState } from "@/components/common/ErrorState";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ import {
 } from "@/hooks/useTracker";
 import { useJobEmailLatest } from "@/hooks/useEmailAccount";
 import { useProfile } from "@/hooks/useProfile";
-import { matchesSearch, searchWords, stageFor } from "@/lib/boardFilter";
+import { matchesSearch, searchWords, stageFor, stageNamed } from "@/lib/boardFilter";
 import { InfoBubble } from "@/components/common/InfoBubble";
 import { cn } from "@/lib/utils";
 import type { PipelineStage, SavedJob } from "@/types/api";
@@ -67,10 +68,19 @@ function AddStageDialog() {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const createStage = useCreateStage();
+  const { data: stages = [] } = usePipelineStages();
+  // One stage per name, whatever its capitals (069 A); the server says the
+  // same if the list here is out of date.
+  const clash = stageNamed(stages, name);
+  const problem = clash
+    ? `You already have a stage called ${clash.name}`
+    : createStage.isError
+      ? errorText(createStage.error, "Couldn't add the stage. Try again.")
+      : null;
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!name.trim()) return;
+    if (!name.trim() || clash) return;
     createStage.mutate(
       { name: name.trim() },
       { onSuccess: () => { setOpen(false); setName(""); } },
@@ -95,13 +105,23 @@ function AddStageDialog() {
             <Input
               id="stage-name"
               value={name}
-              onChange={(e) => setName(e.target.value)}
+              onChange={(e) => {
+                setName(e.target.value);
+                createStage.reset();
+              }}
               placeholder="e.g. Coding Challenge"
+              aria-invalid={!!problem}
+              aria-describedby={problem ? "stage-name-problem" : undefined}
               autoFocus
             />
+            {problem && (
+              <p id="stage-name-problem" role="alert" className="text-sm text-destructive">
+                {problem}
+              </p>
+            )}
           </div>
           <DialogFooter>
-            <Button type="submit" disabled={!name.trim() || createStage.isPending}>
+            <Button type="submit" disabled={!name.trim() || !!clash || createStage.isPending}>
               Create
             </Button>
           </DialogFooter>

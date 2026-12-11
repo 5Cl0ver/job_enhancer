@@ -12,7 +12,7 @@ export const ORIGIN_LABEL: Record<Origin, string> = {
   email: "From an email",
   extension: "Job Catcher",
   claude: "Saved by Claude",
-  search: "Job board search",
+  search: "Saved from Find",
   manual: "Added by you",
 };
 
