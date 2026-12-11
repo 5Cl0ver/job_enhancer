@@ -168,7 +168,8 @@ export function Segmented<T extends string>({
 }: {
   value: T;
   onChange: (v: T) => void;
-  options: { value: T; label: string; icon?: React.ReactNode }[];
+  /** `disabled` on one choice: shown, never picked (the free AI while Smart boost is off, 069 C). */
+  options: { value: T; label: string; icon?: React.ReactNode; disabled?: boolean }[];
   label: string;
   disabled?: boolean;
 }) {
@@ -179,7 +180,10 @@ export function Segmented<T extends string>({
     if (!step || disabled) return;
     e.preventDefault();
     const i = options.findIndex((o) => o.value === value);
-    const next = (i + step + options.length) % options.length;
+    let next = (i + step + options.length) % options.length;
+    // A choice turned off is stepped over.
+    for (let n = 0; options[next]?.disabled && n < options.length; n++) next = (next + step + options.length) % options.length;
+    if (options[next]?.disabled) return;
     onChange(options[next].value);
     refs.current[next]?.focus();
   };
@@ -193,7 +197,7 @@ export function Segmented<T extends string>({
           }}
           type="button"
           role="radio"
-          disabled={disabled}
+          disabled={disabled || o.disabled}
           tabIndex={value === o.value ? 0 : -1}
           aria-checked={value === o.value}
           onClick={() => onChange(o.value)}

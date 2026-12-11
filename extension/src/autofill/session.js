@@ -398,6 +398,8 @@ const optionLabels = (f) => (f.kind === "checkbox" ? ["Yes", "No"] : (f.options 
 // On a Create Account page only these are filled (spec 034): never a password.
 const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
 // The whole question (spec 044): the panel wraps it; only a page's wall of text is cut.
+/** A required box still empty after a fill (069 C), in the panel's words. */
+export const REQUIRED_EMPTY = "Required, still empty";
 const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
 
 /** A plain list showing its first choice only because nothing was picked
@@ -506,6 +508,8 @@ export function createSession(deps) {
   let runId = ""; // the Apply with Claude run this tab is filling, if any
   /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
   let fillNo = 0;
+  /** Every box a fill has seen (069 C): a required one still empty after it is said. */
+  const inAFill = new Set();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   /** Where the résumé went up, and its name: a site may swap its box for the
@@ -1161,6 +1165,8 @@ export function createSession(deps) {
           .map((f) => f.key)
           .filter(Boolean)
           .join("|");
+    // The boxes this fill saw (069 C): only those are said "Required, still empty" (never a next step's before its fill).
+    for (const f of list) inAFill.add(f.id);
     // A review page's rows count as seen: it was read, not blind.
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length + (review?.rows.length || 0), step };
   }
@@ -1556,6 +1562,18 @@ export function createSession(deps) {
     return out;
   }
 
+  /**
+   * Every box the page marks required that is still empty once a fill ran
+   * (069 C: Workable's required Yes/No left blank and unsaid), and that no
+   * other list already says: "Check these", "Required, still empty".
+   */
+  function requiredEmpty() {
+    const said = (id) => filled.has(id) || needYou.has(id) || suggestions.has(id) || differs.has(id) || already.has(id);
+    return [...fields.values()]
+      .filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f))
+      .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
+  }
+
   /** The review the side panel shows (serializable): the boxes on the page
    * NOW. A one-address application (Workday) swaps its steps in place, and
    * the last step's boxes must never be reported again (spec 029). */
@@ -1616,7 +1634,10 @@ export function createSession(deps) {
         .filter((x) => hasValue(x.field) && !filled.has(x.field.id) && !userEdited(x.field.el) && !x.values.some((v) => agrees(x.field, readField(x.field), v)))
         .map((x) => x.item)
         // A review page's differences, while it's still on show (spec 056).
-        .concat(reviewed.url && reviewed.url === doc.location?.href && readReview(doc) ? reviewed.items : []),
+        .concat(reviewed.url && reviewed.url === doc.location?.href && readReview(doc) ? reviewed.items : [])
+        // Required by the page and still empty after a fill (069 C): never
+        // left unsaid, whatever the fill decided about it.
+        .concat(requiredEmpty()),
       ...(reviewed.url && reviewed.url === doc.location?.href ? { review: true } : {}),
       ...(isSignupPage(everything) ? { signup: true } : {}),
     };

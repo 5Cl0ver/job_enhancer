@@ -93,6 +93,57 @@ export interface HereJobCatcher {
   install_id?: string;
   /** Installed from the Chrome Web Store (spec 057): Chrome updates it by itself. */
   store?: boolean;
+  /**
+   * Is it signed in to the account this app is on (069 C)? "other": another
+   * account (Fill would use that account's résumé and jobs); "none": not
+   * signed in. Unsaid by a Job Catcher before 0.67.0, or when the app didn't
+   * say its account.
+   */
+  account?: "same" | "other" | "none";
+}
+
+/**
+ * This app's account as Job Catcher compares it (069 C): SHA-256 of the
+ * email, lowercased and trimmed, in hex. Never the email itself. "" without
+ * an email (or where the browser can't hash).
+ */
+export async function accountTag(email?: string | null): Promise<string> {
+  const e = (email || "").trim().toLowerCase();
+  const subtle = globalThis.crypto?.subtle;
+  if (!e || !subtle) return "";
+  try {
+    const bytes = await subtle.digest("SHA-256", new TextEncoder().encode(e));
+    return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * "Switch it to this one" (069 C): the Job Catcher in this browser signs out
+ * and starts the usual Connect, which opens a Connect tab in this app. True
+ * when it started.
+ */
+export async function askSwitch(timeoutMs = 30_000): Promise<boolean> {
+  const rt = runtime();
+  if (!rt) return false;
+  for (const id of jobCatcherIds()) {
+    const ok = await new Promise<boolean>((resolve) => {
+      const timer = setTimeout(() => resolve(false), timeoutMs);
+      try {
+        rt.sendMessage(id, { type: "switchAccount" }, (reply) => {
+          clearTimeout(timer);
+          if (rt.lastError) return resolve(false);
+          resolve((reply as { ok?: unknown } | undefined)?.ok === true);
+        });
+      } catch {
+        clearTimeout(timer);
+        resolve(false);
+      }
+    });
+    if (ok) return true;
+  }
+  return false;
 }
 
 /**
@@ -102,12 +153,12 @@ export interface HereJobCatcher {
  * is asked once more (spec 054), so the page never falls back to an old
  * copy's version from the server just because this one was slow.
  */
-export async function askHere(timeoutMs = 1500, tries = 2): Promise<HereJobCatcher | null> {
+export async function askHere(timeoutMs = 1500, tries = 2, account = ""): Promise<HereJobCatcher | null> {
   // The store copy first, then the zip copy (spec 057). One that isn't
   // installed answers at once (Chrome says there's no such extension).
   for (const id of jobCatcherIds()) {
     for (let i = 1; i <= tries; i++) {
-      const reply = await askHereOnce(id, timeoutMs);
+      const reply = await askHereOnce(id, timeoutMs, account);
       if (reply === TIMED_OUT) continue;
       if (reply) return id === STORE_JOB_CATCHER_ID ? { ...reply, store: true } : reply;
       break;
@@ -118,16 +169,18 @@ export async function askHere(timeoutMs = 1500, tries = 2): Promise<HereJobCatch
 
 const TIMED_OUT = Symbol("timed out");
 
-function askHereOnce(id: string, timeoutMs: number): Promise<HereJobCatcher | null | typeof TIMED_OUT> {
+function askHereOnce(id: string, timeoutMs: number, account = ""): Promise<HereJobCatcher | null | typeof TIMED_OUT> {
   const rt = runtime();
   if (!rt) return Promise.resolve(null);
   return new Promise((resolve) => {
     const timer = setTimeout(() => resolve(TIMED_OUT), timeoutMs);
     try {
-      rt.sendMessage(id, { type: "version" }, (reply) => {
+      // This app's account, as a tag (069 C): Job Catcher answers whether it's on the same one.
+      rt.sendMessage(id, { type: "version", ...(account ? { account } : {}) }, (reply) => {
         clearTimeout(timer);
         if (rt.lastError) return resolve(null);
-        const r = (reply ?? {}) as { version?: unknown; browser?: unknown; install_id?: unknown; store?: unknown };
+        const r = (reply ?? {}) as { version?: unknown; browser?: unknown; install_id?: unknown; store?: unknown; account?: unknown };
+        const acct = r.account === "same" || r.account === "other" || r.account === "none" ? r.account : undefined;
         const ok = typeof r.version === "string" && /^\d+(\.\d+){1,3}$/.test(r.version);
         const installId = typeof r.install_id === "string" && /^[\w-]{1,64}$/.test(r.install_id) ? r.install_id : undefined;
         resolve(
@@ -137,6 +190,7 @@ function askHereOnce(id: string, timeoutMs: number): Promise<HereJobCatcher | nu
                 browser: typeof r.browser === "string" ? r.browser.slice(0, 64) : "",
                 ...(installId ? { install_id: installId } : {}),
                 ...(r.store === true ? { store: true } : {}),
+                ...(acct ? { account: acct } : {}),
               }
             : null,
         );
@@ -146,6 +200,16 @@ function askHereOnce(id: string, timeoutMs: number): Promise<HereJobCatcher | nu
       resolve(null);
     }
   });
+}
+
+/** LinkedIn's application may first ask the user to sign in (069 C): said beside "ready to fill". */
+export function signInFirst(href: string): string {
+  try {
+    const host = new URL(href).hostname.toLowerCase();
+    return host === "linkedin.com" || host.endsWith(".linkedin.com") ? "LinkedIn may ask you to sign in first" : "";
+  } catch {
+    return "";
+  }
 }
 
 /** Seen recently: an old copy someone removed long ago doesn't count. */

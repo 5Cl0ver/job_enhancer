@@ -16,7 +16,7 @@ import { HELP } from "@/lib/help";
 import { appUrl, copyText, hasClaudeTab, openClaude, openClaudeProject, pdfBlobUrl, send } from "@/lib/chrome";
 import { downloadFilename } from "@/lib/context";
 import { usePanel } from "@/lib/store";
-import { buildResumeUrl, defaultEngine, enginesFor, letterProblems, type DocType, type Engine } from "@/lib/write";
+import { BOOST_OFF, BOOST_REFUSED, boostUrl, buildResumeUrl, defaultEngine, enginesFor, freeAiState, letterProblems, type DocType, type Engine, type FreeAi } from "@/lib/write";
 
 type Note = { tone: "info" | "success" | "warning" | "error"; text: string };
 type Letter = { text: string; edited: boolean };
@@ -45,7 +45,9 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   const [jobId, setJobId] = React.useState(preferJob || "");
   const [docType, setDocType] = React.useState<DocType>("cover_letter");
   // Null until the background says: the free AI is never offered unknown.
-  const [aiWriting, setAiWriting] = React.useState<boolean | null>(null);
+  // "locked": on, but this person's Smart boost is off (069 C).
+  const [free, setFree] = React.useState<FreeAi | null>(null);
+  const aiWriting = free === null ? null : free !== "paused";
   // The way the user picked (null: the default for what can work now).
   const [picked, setEngine] = React.useState<Engine | null>(null);
   // Per job: the letter in the "Myself" editor (loaded, or typed: `edited`),
@@ -76,18 +78,27 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
   now.current = { jobId, docType };
   const stillOn = (at: { jobId: string; docType: DocType }) => now.current.jobId === at.jobId && now.current.docType === at.docType;
 
-  // Asked again each time Write opens: the switch can change meanwhile.
+  // Asked again each time Write opens: the switches can change meanwhile
+  // (the background reads them from the server first, 069 C). A warning
+  // left from the last visit ("Turn on Smart boost first") is never shown
+  // as if it were about now.
+  const checkOptions = React.useCallback(async () => {
+    const r = await send({ type: "getWriteOptions" });
+    return freeAiState({ aiWriting: r?.aiWriting === true, smartBoost: r?.smartBoost === true });
+  }, []);
   React.useEffect(() => {
     if (!shown) return;
     let live = true;
-    send({ type: "getWriteOptions" }).then((r) => live && setAiWriting(r?.aiWriting === true));
+    setNote((n) => (n && (n.tone === "warning" || n.tone === "error") ? null : n));
+    checkOptions().then((f) => live && setFree(f));
     return () => {
       live = false;
     };
-  }, [shown]);
+  }, [shown, checkOptions]);
 
-  // Only a way that can work: the free AI while it's on, "Myself" for letters.
-  const engines = enginesFor(docType, aiWriting === true);
+  // Only a way that can work: the free AI while it and Smart boost are on,
+  // "Myself" for letters. A locked free AI is shown, turned off (069 C).
+  const engines = enginesFor(docType, free === "ready");
   const engine: Engine = picked && engines.includes(picked) ? picked : defaultEngine(engines);
 
   const job = jobs.find((j) => j.job_listing_id === jobId) || null;
@@ -210,6 +221,13 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
     const res = await send({ type: "generateDocument", job_listing_id: at.jobId, docType: at.docType });
     setBusy(null);
     if (!stillOn(at)) return;
+    // Smart boost was turned off since Write opened: the AI choice turns off
+    // too, saying how to turn it back on (069 C), never a bare error.
+    if (!res?.ok && BOOST_REFUSED.test(res?.error || "")) {
+      setNote(null);
+      setFree(await checkOptions().then((f) => (f === "ready" ? "locked" : f)));
+      return;
+    }
     if (!res?.ok || !res.content) return failed(res, "Couldn't write it. Try again.");
     setOutput(res.content);
     setDocId(res.docId || null);
@@ -403,10 +421,23 @@ export function Write({ preferJob, ask = null, shown = true }: { preferJob: stri
               disabled={!!busy}
               value={engine}
               onChange={(v) => { setEngine(v); clearOutput(); }}
-              options={engines.map((e) =>
-                e === "nvidia" ? { value: e, label: "Free AI", icon: <Bot /> } : e === "claude" ? { value: e, label: "My Claude", icon: <Sparkles /> } : { value: e, label: "Myself", icon: <User /> },
+              options={[...(free === "locked" ? (["nvidia"] as const) : []), ...engines].map((e) =>
+                e === "nvidia"
+                  ? { value: e, label: "Free AI", icon: <Bot />, disabled: free !== "ready" }
+                  : e === "claude"
+                    ? { value: e, label: "My Claude", icon: <Sparkles /> }
+                    : { value: e, label: "Myself", icon: <User /> },
               )}
             />
+            {free === "locked" && (
+              // Smart boost is off for this person (069 C): the AI choice is off, and says how to turn it on.
+              <p className="text-xs text-muted-foreground" data-testid="boost-off">
+                Free AI: {BOOST_OFF}{" "}
+                <button type="button" className="cursor-pointer font-medium text-foreground underline underline-offset-2" onClick={() => chrome.tabs.create({ url: boostUrl(appUrl()) })}>
+                  Open Smart boost
+                </button>
+              </p>
+            )}
             {engine === "self" ? (
               <Muted>{letterId ? "This job's letter is below: change it and save, or write a new one." : "Type or paste your letter. Your name and contact go on top by themselves."}</Muted>
             ) : (

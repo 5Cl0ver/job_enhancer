@@ -253,3 +253,24 @@ class TestResumeReading:
         history = await resume_history.read_resume(r)
         assert r.parsed_history_at is not None
         assert history["work"] == [] and history["skills"] == []
+
+
+@pytest.mark.asyncio
+async def test_smart_boost_switch_shows_in_the_cheap_check(
+    client: AsyncClient, monkeypatch
+):
+    """069 C: Job Catcher's Write tab reads this person's Smart boost from the
+    bundle's cheap change check (nothing else changed), so turning it on or
+    off in the app shows there at once."""
+    from app.config import settings
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test")
+    v = (await client.get("/v1/autofill/bundle")).json()["version"]
+    check = f"/v1/autofill/bundle?version={v}"
+    assert (await client.get(check)).json()["smart_boost"] is False
+    on = await client.patch("/v1/me/smart-boost", json={"on": True})
+    assert on.status_code == 200, on.text
+    again = (await client.get(check)).json()
+    assert again["changed"] is False and again["smart_boost"] is True
+    await client.patch("/v1/me/smart-boost", json={"on": False})
+    assert (await client.get(check)).json()["smart_boost"] is False

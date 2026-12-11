@@ -60,7 +60,7 @@ export const WHY: Record<string, string> = {
   other_person: "About someone else",
   too_long: "Too long for this box",
   not_added: "Not on the site's list",
-  required: "The page says this is required",
+  required: "Required, still empty",
   add_entries: "Add these on the page: Job Catcher can't add them here",
   choose_files: "Pick whose résumé to use, above, then fill again",
 };
@@ -1272,10 +1272,13 @@ function CheckRow({ item }: { item: FillCheck }) {
           ) : (
             <JumpLabel text={item.label} onJump={() => act(item.frameId, "show", item.id)} className="text-xs text-muted-foreground" />
           )}
-          <p className="break-words font-medium">
-            <span className="text-muted-foreground">On the page: </span>
-            {item.value || "—"}
-          </p>
+          {/* A required box still empty (069 C): its question and why, nothing to compare. */}
+          {!item.required && (
+            <p className="break-words font-medium">
+              <span className="text-muted-foreground">On the page: </span>
+              {item.value || "—"}
+            </p>
+          )}
           {/* Nothing in the profile for it (an old draft's extension, spec 056): why, and no "Use mine". */}
           <p className="break-words text-xs text-muted-foreground">{item.want ? `Your profile says ${item.want}` : item.note || "Not in your profile"}</p>
           {item.readonly && <p className="break-words text-xs text-muted-foreground">To change it, use Edit on the page.</p>}
@@ -1354,6 +1357,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
                   : need.kind === "file"
                     ? "Upload a file"
                     : WHY[need.reason] || LEFT_FOR_YOU}
+            {/* Required by the page and still empty (069 C): said on its row. */}
+            {need.required && need.reason !== "required" && <span data-testid="need-required"> · {WHY.required}</span>}
           </p>
           {/* Why it was left, said plainly (spec 052): a pay outside the job's, years with one skill… */}
           {need.note && (

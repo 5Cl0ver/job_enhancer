@@ -81,6 +81,8 @@ test("connect with one press: approve in the app, the panel is signed in with it
   // Signing out revokes the pass on the server first.
   await panel.getByRole("navigation").getByRole("button", { name: "Me", exact: true }).click();
   await panel.getByRole("button", { name: "Sign out" }).click();
+  // It asks first (069 C).
+  await panel.getByTestId("sign-out-confirm").getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible();
   const revoke = api.calls("/v1/extension/tokens/current");
   expect(revoke).toHaveLength(1);
@@ -230,6 +232,8 @@ test("sign-out that can't reach the server revokes the pass later", async () => 
   const { panel } = await openPanel();
   await panel.getByRole("navigation").getByRole("button", { name: "Me", exact: true }).click();
   await panel.getByRole("button", { name: "Sign out" }).click();
+  // It asks first (069 C).
+  await panel.getByTestId("sign-out-confirm").getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible({ timeout: 30_000 });
   const pending = await ext.worker.evaluate(() => chrome.storage.local.get("je_pending_revoke"));
   expect(pending.je_pending_revoke).toBe(`jcx_${"q".repeat(43)}`);
@@ -298,6 +302,70 @@ test("the app asks which Job Catcher is here: version, browser and its install i
   expect(theirs).toEqual({}); // reached Job Catcher, which said nothing
   expect(theirs.install_id).toBeUndefined();
   await other.close();
+});
+
+// 069 C (the Dec 10 tester): Job Catcher was on an older account than the
+// app, and both said "Connected". The app now says which account it's on (a
+// tag, never the email) when it asks which Job Catcher is here; both sides
+// say when they differ, and Switch runs the usual Connect.
+const tagOf = (email) =>
+  ext.worker.evaluate(async (e) => {
+    const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(e));
+    return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  }, email);
+
+test("another account than the app: said in the answer and the panel; the app's Switch runs Connect", async () => {
+  api.state.connectAutoApprove = false;
+  await ext.seedSignedIn(); // wren@example.com
+  const page = await ext.context.newPage();
+  await page.goto(`${api.url}/connect?code=ZZZZ-ZZZZ`);
+  const ask = (msg) => page.evaluate(([id, m]) => new Promise((resolve) => chrome.runtime.sendMessage(id, m, (r) => resolve(r || {}))), [ext.extensionId, msg]);
+
+  // The app is on the same account: "same", and the panel says nothing.
+  expect((await ask({ type: "version", account: await tagOf("wren@example.com") })).account).toBe("same");
+  const { panel, errors } = await openPanel();
+  await expect(panel.getByRole("navigation")).toBeVisible();
+  await expect(panel.getByTestId("other-account")).toHaveCount(0);
+
+  // The app is on another account: "other", and the panel says so.
+  expect((await ask({ type: "version", account: await tagOf("wren+new@example.com") })).account).toBe("other");
+  await expect(panel.getByTestId("other-account")).toContainText("Job Catcher is signed in as wren@example.com, not the account open in Job Enhancer");
+  // No tag (an older app): no account in the answer.
+  expect((await ask({ type: "version" })).account).toBeUndefined();
+
+  // Another address can't switch it.
+  const other = await ext.context.newPage();
+  await other.goto(lab.otherOrigin("/lab/posting.html"));
+  const theirs = await other.evaluate(
+    (id) => new Promise((resolve) => chrome.runtime.sendMessage(id, { type: "switchAccount" }, (r) => resolve(r || {}))),
+    ext.extensionId,
+  );
+  expect(theirs).toEqual({});
+  expect((await ext.worker.evaluate(() => chrome.storage.local.get("je_email"))).je_email).toBe("wren@example.com");
+
+  // Switch from the app: signed out here, and the usual Connect opens the app.
+  const approval = ext.context.waitForEvent("page", { predicate: (p) => p.url().includes("/connect?code=") });
+  expect((await ask({ type: "switchAccount" })).ok).toBe(true);
+  const connectPage = await approval;
+  await expect(panel.getByLabel("Code K7QM-3XPD")).toBeVisible({ timeout: 10_000 });
+  expect(await ext.worker.evaluate(() => chrome.storage.local.get(["je_token", "je_email"]))).toEqual({});
+  expect(errors).toEqual([]);
+  await Promise.all([page.close(), panel.close(), other.close(), connectPage.close()]);
+});
+
+test("the panel's Switch: signs out and shows the Connect code", async () => {
+  api.state.connectAutoApprove = false;
+  await ext.seedSignedIn();
+  await ext.worker.evaluate(() => chrome.storage.local.set({ je_app_account: { tag: "a".repeat(64), at: Date.now() } }));
+  const { panel, errors } = await openPanel();
+  const card = panel.getByTestId("other-account");
+  await expect(card).toBeVisible();
+  const approval = ext.context.waitForEvent("page", { predicate: (p) => p.url().includes("/connect?code=") });
+  await card.getByRole("button", { name: "Switch to the app's account" }).click();
+  const page = await approval;
+  await expect(panel.getByLabel("Code K7QM-3XPD")).toBeVisible({ timeout: 10_000 });
+  expect(errors).toEqual([]);
+  await Promise.all([page.close(), panel.close()]);
 });
 
 // Report cd777a4f (spec 041): the first press while the server was asleep spun,

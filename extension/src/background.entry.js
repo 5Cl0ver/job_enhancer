@@ -27,6 +27,8 @@ import { fromStore } from "./background/installType.js";
 import { createRecorder } from "./background/recordPage.js";
 import { createLaterMarks } from "./background/markLater.js";
 import { createSaveFolder, withFolder } from "./background/saveFolder.js";
+import { freshWriteOptions } from "./background/writeOptions.js";
+import { accountAnswer, accountsDiffer, accountTag, isTag } from "./background/account.js";
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
@@ -201,15 +203,62 @@ chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
     // From the Chrome Web Store or not (spec 057): the app then says
     // updates come by themselves instead of the zip steps.
     const version = chrome.runtime.getManifest().version;
-    Promise.all([installId().catch(() => undefined), fromStore()]).then(
-      ([install_id, store]) => sendResponse({ version, browser: browserName(), ...(install_id ? { install_id } : {}), store }),
+    // The app's account (069 C), as a tag: kept, and answered with "same",
+    // "other" or "none" so both sides can say when they differ.
+    const account = isTag(msg.account) ? noteAppAccount(msg.account).catch(() => undefined) : Promise.resolve(undefined);
+    Promise.all([installId().catch(() => undefined), fromStore(), account]).then(
+      ([install_id, store, acct]) => sendResponse({ version, browser: browserName(), ...(install_id ? { install_id } : {}), store, ...(acct ? { account: acct } : {}) }),
       () => sendResponse({ version, browser: browserName() }),
     );
+    return true;
+  }
+  // "Switch it to this one" in the app (069 C): the usual Connect, started
+  // here. Only the app's own address; nothing is approved without the user's
+  // own press in the app.
+  if (msg?.type === "switchAccount") {
+    if (!fromApp(sender)) {
+      sendResponse({});
+      return false;
+    }
+    switchAccount().then(sendResponse, () => sendResponse({ ok: false }));
     return true;
   }
   connect.proofFor(msg, sender).then(sendResponse, () => sendResponse({}));
   return true;
 });
+
+// ---- Same account as the app (069 C) ----------------------------------------
+
+/** The app in this browser said which account it's on: kept; the panel told when that changes "same"/"other". */
+async function noteAppAccount(tag) {
+  const { je_app_account: before, je_email } = await chrome.storage.local.get(["je_app_account", "je_email"]);
+  await chrome.storage.local.set({ je_app_account: { tag, at: Date.now() } });
+  if (before?.tag !== tag) chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
+  return accountAnswer(await accountTag(je_email), tag);
+}
+
+/** Job Catcher is on another account than the app in this browser last said. */
+async function otherAccount(email) {
+  const { je_app_account } = await chrome.storage.local.get("je_app_account");
+  return accountsDiffer(await accountTag(email), je_app_account?.tag);
+}
+
+/** Sign out here (the pass revoked, every copy of the account's data wiped). */
+async function signOutHere() {
+  await revokePass();
+  await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE]);
+  await autofill.wipe();
+  await saveFolder.forget().catch(() => {});
+}
+
+/** Switch to the app's account: sign out, then the usual Connect (it opens the app to press Connect). */
+async function switchAccount() {
+  await signOutHere();
+  chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
+  const res = await connect.start();
+  chrome.runtime.sendMessage({ type: "connectChanged" }).catch(() => {});
+  return res?.ok ? { ok: true } : { ok: false, error: res?.error || "" };
+}
 
 chrome.alarms?.onAlarm.addListener((alarm) => {
   // The worker slept while waiting for approval: carry on the same loop.
@@ -2298,6 +2347,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // Too old to fill (spec 060): Fill refuses until it's updated.
           mustUpdate: isOlder(version, je_min_fill),
           isOwner: !!token && je_is_owner === true,
+          // Signed in to another account than the app in this browser (069 C).
+          otherAccount: !!token && (await otherAccount(je_email)),
         });
       } else if (msg.type === "checkVersion") {
         // The panel opened, or has been open a while (spec 052). A newer
@@ -2322,11 +2373,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await connect.openApproval();
         sendResponse({ ok: true });
       } else if (msg.type === "signOut") {
-        await revokePass();
-        await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE]);
-        await autofill.wipe();
-        await saveFolder.forget().catch(() => {});
+        await signOutHere();
         sendResponse({ ok: true });
+      } else if (msg.type === "switchAccount") {
+        // The panel's Switch (069 C): only its own pages.
+        if (!fromExtension(sender)) return sendResponse({ ok: false });
+        sendResponse(await switchAccount());
       } else if (msg.type === "checkSaved") {
         sendResponse({ ok: true, ...(await checkSaved(msg.job)) });
       } else if (msg.type === "scoutAnySite") {
@@ -3119,8 +3171,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         if (msg.type === "getWriteOptions") {
-          const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
-          sendResponse({ ok: true, aiWriting: held?.ai_writing === true });
+          // The free AI and THIS person's Smart boost, as the server says now (069 C).
+          const options = await freshWriteOptions({
+            refresh: () => autofill.refresh(),
+            read: async () => (await chrome.storage.local.get("je_autofill")).je_autofill,
+          });
+          sendResponse({ ok: true, ...options });
           return;
         }
         const out = msg.type === "writeOwnLetter" ? await writeOwnLetter(String(msg.savedJobId || ""), msg.text) : await getJobLetter(String(msg.letterId || ""));

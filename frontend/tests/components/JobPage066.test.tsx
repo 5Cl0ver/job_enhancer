@@ -184,6 +184,21 @@ describe("a saved job's page", () => {
     expect(await screen.findByText("Job Catcher is ready to fill it when you press Fill")).toBeInTheDocument();
   });
 
+  it("a LinkedIn application: says LinkedIn may ask you to sign in first (069 C)", async () => {
+    (globalThis as { chrome?: unknown }).chrome = {
+      runtime: {
+        sendMessage: (_id: string, _m: unknown, cb: (r: unknown) => void) => cb({ version: "0.67.0", browser: "Chrome" }),
+      },
+    };
+    const linkedin = { ...LISTING, apply_url: "https://www.linkedin.com/jobs/view/4100000001" };
+    api["/v1/jobs/l1"] = linkedin;
+    api["/v1/saved-jobs/"] = [{ ...SAVED, job_listing: linkedin }];
+    page();
+    expect(
+      await screen.findByText("Job Catcher is ready to fill it when you press Fill. LinkedIn may ask you to sign in first"),
+    ).toBeInTheDocument();
+  });
+
   it("on a phone: fill it yourself or use Apply for me", async () => {
     phone.value = true;
     page();

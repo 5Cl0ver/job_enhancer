@@ -69,7 +69,8 @@ describe("the app's Job Catcher update banner (spec 034)", () => {
 
   it("the newest version: no banner", async () => {
     setup([{ version: "0.45.0", browser: "Chrome 142", last_seen_at: now() }]);
-    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(2));
+    // The installs, the newest release, and the account Job Catcher is asked about (069 C).
+    await vi.waitFor(() => expect(get).toHaveBeenCalledTimes(3));
     await new Promise((r) => setTimeout(r, 50));
     expect(screen.queryByTestId("jc-update-banner")).not.toBeInTheDocument();
   });

@@ -400,6 +400,8 @@ export async function startFakeApi() {
       return { status: 204 };
     },
     "POST /v1/ai/generate": (b) => {
+      // As the server (ai.py, 069 C): nothing is written with Smart boost off.
+      if (!state.smartBoost) return { status: 403, body: { detail: "Turn on Smart boost first" } };
       const doc = {
         id: `doc-${state.documents.length + 1}`,
         content:

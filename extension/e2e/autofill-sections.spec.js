@@ -257,7 +257,7 @@ test("Workday's required Degree, empty, nothing on the résumé for it: Needs yo
   const { page, panel } = await workdayWithPanel("degreeError");
   await openList(panel, /^Need you/);
   const degree = panel.getByRole("listitem").filter({ hasText: "Education 1 · Degree" });
-  await expect(degree).toContainText("The page says this is required");
+  await expect(degree).toContainText("Required, still empty");
   const taps = degree.getByRole("group", { name: /^Choices for/ });
   await expect(taps.getByRole("button")).toHaveText(["High School Diploma", "Associate's Degree", "Bachelor's Degree", "Master's Degree"]);
   await taps.getByRole("button", { name: "Associate's Degree" }).click();

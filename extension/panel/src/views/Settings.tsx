@@ -1,22 +1,15 @@
 // "Settings": the account, the Claude Project link, and where things are.
 import { TaughtList } from "@/views/Point";
-import * as React from "react";
-import { Bug, ExternalLink, Keyboard, LogOut } from "lucide-react";
+import { Bug, ExternalLink, Keyboard } from "lucide-react";
 import { Button, Card, Field, Input, Muted, SectionTitle } from "@/ui";
-import { appUrl, send } from "@/lib/chrome";
+import { appUrl } from "@/lib/chrome";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { usePanel } from "@/lib/store";
+import { SignOutButton } from "@/views/Account";
 
 export function Settings({ onReport }: { onReport?: () => void }) {
   const { auth, signedOut, claudeUrl, setClaudeUrl } = usePanel();
-  const [leaving, setLeaving] = React.useState(false);
   const version = chrome.runtime.getManifest().version;
-
-  async function signOut() {
-    setLeaving(true);
-    await send({ type: "signOut" });
-    signedOut();
-  }
 
   return (
     <div className="flex flex-col gap-3">
@@ -30,9 +23,8 @@ export function Settings({ onReport }: { onReport?: () => void }) {
             <ExternalLink />
             Open Job Enhancer
           </Button>
-          <Button variant="ghost" size="sm" onClick={signOut} busy={leaving}>
-            {!leaving && <LogOut />}Sign out
-          </Button>
+          {/* Asks first (069 C): one stray press signed out with no way back but Connect. */}
+          <SignOutButton email={auth.email} onSignedOut={signedOut} />
         </div>
       </Card>
 

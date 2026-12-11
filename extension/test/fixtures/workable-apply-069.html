@@ -1,0 +1,60 @@
+<!doctype html>
+<!-- Workable (apply.workable.com/<company>/j/<id>/apply/) application form, MINIMAL and made by hand (069 C):
+     no saved copy of the real page exists in test/real. It follows what the tester reported on the live page
+     (Dec 10, 2026): the résumé box is an "Import resume from" area (Dropbox / Google Drive buttons, drag and
+     drop) whose own file input is hidden inside it, and a required Yes/No custom question is a radio group
+     whose "*" is on its legend, not on either choice. Class names are hashed like Workable's styled
+     components; every text and id is invented. Needs the tester to confirm on a live Workable page. -->
+<html lang="en"><head><meta charset="utf-8"><title>Apply - Support Specialist - Nogridge Labs</title></head>
+<body>
+<main>
+  <h1 data-ui="job-title">Support Specialist</h1>
+  <form data-ui="application-form" class="styles--3TJHk">
+    <section class="styles--1dW8q">
+      <h3 class="styles--2pPJh">Personal information</h3>
+      <div data-ui="firstname" class="styles--33eUF">
+        <label for="firstname" class="styles--3aPac"><span>First name</span><span aria-hidden="true" class="styles--2YBM0">*</span></label>
+        <div class="styles--1lSyV"><input id="firstname" name="firstname" type="text" required aria-required="true" class="styles--3da4Z"></div>
+      </div>
+      <div data-ui="lastname" class="styles--33eUF">
+        <label for="lastname" class="styles--3aPac"><span>Last name</span><span aria-hidden="true" class="styles--2YBM0">*</span></label>
+        <div class="styles--1lSyV"><input id="lastname" name="lastname" type="text" required aria-required="true" class="styles--3da4Z"></div>
+      </div>
+      <div data-ui="email" class="styles--33eUF">
+        <label for="email" class="styles--3aPac"><span>Email</span><span aria-hidden="true" class="styles--2YBM0">*</span></label>
+        <div class="styles--1lSyV"><input id="email" name="email" type="email" required aria-required="true" class="styles--3da4Z"></div>
+      </div>
+      <div data-ui="phone" class="styles--33eUF">
+        <label for="phone" class="styles--3aPac"><span>Phone</span></label>
+        <div class="styles--1lSyV"><input id="phone" name="phone" type="tel" class="styles--3da4Z"></div>
+      </div>
+    </section>
+    <section class="styles--1dW8q">
+      <h3 class="styles--2pPJh">Profile</h3>
+      <div data-ui="resume" class="styles--33eUF">
+        <span id="resume_label" class="styles--3aPac"><span>Resume</span><span aria-hidden="true" class="styles--2YBM0">*</span></span>
+        <div class="styles--2kqbM" role="button" tabindex="0" aria-labelledby="resume_label">
+          <input type="file" id="input_files_input" accept=".pdf,.doc,.docx,.odt,.rtf" style="display: none;">
+          <div class="styles--3IYUq">
+            <span class="styles--1SQuK">Import resume from</span>
+            <button type="button" class="styles--2Wn2a" aria-label="Dropbox"><svg width="16" height="16"></svg></button>
+            <button type="button" class="styles--2Wn2a" aria-label="Google Drive"><svg width="16" height="16"></svg></button>
+          </div>
+          <span class="styles--3Uf7J">or drag and drop here</span>
+        </div>
+      </div>
+    </section>
+    <section class="styles--1dW8q">
+      <h3 class="styles--2pPJh">Details</h3>
+      <fieldset data-ui="QA_10501" class="styles--3qDfu">
+        <legend class="styles--3aPac"><span><span>Would you like to get the Daily Drop, our weekly roundup of team news?</span><span aria-hidden="true" class="styles--2YBM0">*</span></span></legend>
+        <div role="radiogroup" class="styles--2Lw5b">
+          <label class="styles--1Wn4X"><input type="radio" name="QA_10501" value="true" class="styles--Xn8hR"><span>Yes</span></label>
+          <label class="styles--1Wn4X"><input type="radio" name="QA_10501" value="false" class="styles--Xn8hR"><span>No</span></label>
+        </div>
+      </fieldset>
+    </section>
+    <button type="submit" data-ui="apply-button" class="styles--3Ds7N">Submit application</button>
+  </form>
+</main>
+</body></html>

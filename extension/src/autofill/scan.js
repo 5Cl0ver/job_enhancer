@@ -396,6 +396,35 @@ export function isRequired(el) {
   return /[*✱]|\(required\)/i.test(label.textContent || "") || label.classList?.contains("ant-form-item-required");
 }
 
+const REQUIRED_MARK = /[*✱]|\(required\)/i;
+
+/**
+ * Does the page say a group of choices must be answered (069 C)? Any choice
+ * marked required, or the group's own box (a fieldset, a radiogroup holding
+ * only these choices) marked aria-required, or a "*" / "(required)" in its
+ * legend or in what names it (aria-labelledby). Never a box around other
+ * questions too: a section's "*" isn't this question's.
+ */
+export function groupRequired(members) {
+  if (members.some(isRequired)) return true;
+  const first = members[0];
+  const own = (box) => !!box && [...box.querySelectorAll("input:not([type=hidden]), select, textarea")].every((x) => members.includes(x));
+  for (const box of [first.closest?.("[role=radiogroup], [role=group]"), first.closest?.("fieldset")]) {
+    if (!own(box)) continue;
+    if (box.getAttribute("aria-required") === "true") return true;
+    const legend = box.tagName === "FIELDSET" ? [...box.children].find((c) => c.tagName === "LEGEND") : null;
+    if (legend && REQUIRED_MARK.test(legend.textContent || "")) return true;
+    const root = box.getRootNode?.() || box.ownerDocument;
+    const named = String(box.getAttribute("aria-labelledby") || "")
+      .split(/\s+/)
+      .filter(Boolean)
+      .map((id) => root.getElementById?.(id)?.textContent || "")
+      .join(" ");
+    if (REQUIRED_MARK.test(named)) return true;
+  }
+  return false;
+}
+
 /**
  * A dropdown's own search box (Ant Design's Select, spec 041), asking a
  * question of the form: in a form item, or in a form with its own label.
@@ -513,8 +542,10 @@ const DROP_NAME = /drop(?![\s_-]?down)/i;
 const namedBy = (n, re) => re.test(n.getAttribute?.("data-automation-id") || "") || re.test(n.getAttribute?.("class") || "");
 const isZone = (n) => n.tagName === "LABEL" || namedBy(n, ZONE_NAME);
 const isDropZone = (n) => namedBy(n, DROP_NAME);
+// Workable's résumé box (069 C) says only "Import resume from" (Dropbox,
+// Google Drive) and "or drag and drop here", its file input hidden inside.
 const UPLOAD_WORDS =
-  /\b(select|choose|browse|upload|attach|add) (a |your )?files?\b|\bupload\b|\bbrowse\b|\battach\b|drop (a |your )?files? here/i;
+  /\b(select|choose|browse|upload|attach|add) (a |your )?files?\b|\bupload\b|\bbrowse\b|\battach\b|drop (a |your )?files? here|\bdrag (and|&|n) drop\b|\bimport (your |a )?(r[ée]sum[ée]|cv)\b/i;
 
 /**
  * The visible box a file input hides behind (spec 026, 029): a drop zone or
@@ -860,7 +891,11 @@ export function collectFields(root, opts = {}) {
     const question = groupQuestion(members, options.map((o) => o.label));
     let box = members[0].parentElement;
     while (box && !members.every((m) => box.contains(m))) box = box.parentElement;
-    add({ id: fieldId(members[0]), kind, el: members[0], mark: box || members[0], options, question, hints: hintsOf(members[0]) });
+    // Required when the group says so, not only its first choice (Workable's
+    // "*" on the legend, 069 C).
+    const hints = hintsOf(members[0]);
+    hints.required = hints.required || groupRequired(members);
+    add({ id: fieldId(members[0]), kind, el: members[0], mark: box || members[0], options, question, hints });
   }
 
   for (const [set, buttons] of buttonSets) {

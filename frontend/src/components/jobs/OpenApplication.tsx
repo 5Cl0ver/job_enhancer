@@ -24,6 +24,7 @@ import { Button } from "@/components/ui/button";
 import { useJobApplyRuns } from "@/hooks/useApply";
 import { useIsPhone } from "@/hooks/useIsPhone";
 import { useJobCatcherHere } from "@/hooks/useJobCatcher";
+import { signInFirst } from "@/lib/jobCatcher";
 import { usePipelineStages } from "@/hooks/useTracker";
 import { isOpenApply } from "@/lib/apply";
 import { hasApplied } from "@/lib/today";
@@ -87,18 +88,25 @@ export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | 
       )}
     </>
   );
-  const hint = href && !fromEmail && !going ? <CatcherHint /> : null;
+  const hint = href && !fromEmail && !going ? <CatcherHint href={href} /> : null;
   return { main, menuItems, extras, applied, hint };
 }
 
 /** One quiet line: can Job Catcher fill this application here? */
-function CatcherHint() {
+function CatcherHint({ href }: { href: string }) {
   const phone = useIsPhone();
   const { data: here, isLoading } = useJobCatcherHere();
   const quiet = "text-sm text-quiet";
   if (phone) return <p className={quiet}>On a phone, fill it yourself or use Apply for me</p>;
   if (isLoading) return null;
-  if (here) return <p className={quiet}>Job Catcher is ready to fill it when you press Fill</p>;
+  if (here) {
+    const first = signInFirst(href);
+    return (
+      <p className={quiet}>
+        Job Catcher is ready to fill it when you press Fill{first ? `. ${first}` : ""}
+      </p>
+    );
+  }
   return (
     <Link to="/me/job-catcher" className={`${quiet} underline-offset-4 hover:text-foreground hover:underline`}>
       Install Job Catcher to fill forms for you

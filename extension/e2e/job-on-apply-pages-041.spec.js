@@ -396,6 +396,9 @@ test("Write opens on the tab's job even when it isn't the first one saved", asyn
 const resumeName = async (page) => (await fileName(page, "resume")) || (await fileName(page, "importer"));
 
 test("a résumé tailored in Write becomes that job's own: it goes into its application, never another's", async () => {
+  // Two whole fills with a résumé each, plus Write asking the server for its
+  // options (069 C): ~29 s locally, so 30 s was too tight (it timed out once).
+  test.setTimeout(60_000);
   await seed([{ ...JOB }, { ...OTHER_JOB }]);
   const page = await ext.context.newPage();
   await page.goto(APPLY);
