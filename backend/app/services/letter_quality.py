@@ -127,8 +127,46 @@ _SIGN_OFF = re.compile(
     r"([^\n])\n((?:Sincerely|Best regards|Kind regards|Regards|Thank you|Thanks)"
     r",?\s*\n)"
 )
+_SIGN_OFF_LINE = re.compile(
+    r"(?:Sincerely|Best|Best regards|Kind regards|Warm regards|Regards|"
+    r"Thank you|Thanks|Respectfully|Cheers),?",
+    re.I,
+)
 _THINK = re.compile(r"<think>.*?(?:</think>|$)", re.S | re.I)
 _SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[\"“(A-Z0-9])")
+# A period that ends an abbreviation, not a sentence: "Mr. Smith", "Dr.",
+# "St. Paul", "U.S.", "e.g.", "J. Smith" (spec 069 B review).
+_ABBREVIATIONS = frozenset(
+    {"mr", "mrs", "ms", "mx", "dr", "prof", "st", "sr", "jr", "mt", "ft", "vs", "no"}
+)
+_DOTTED = re.compile(r"(?:[A-Za-z]\.)+")
+# Skills that are also everyday words ("go further", "react fast", "in the
+# spring", "never rest"): matched only as written for the skill ("Go",
+# "React"), and never a reason to drop a sentence or ask again.
+_COMMON_WORD_SKILLS = {
+    "go": "Go",
+    "rust": "Rust",
+    "ruby": "Ruby",
+    "swift": "Swift",
+    "react": "React",
+    "express": "Express",
+    "spring": "Spring",
+    "rails": "Rails",
+    "lambda": "Lambda",
+    "spark": "Spark",
+    "rest": "REST",
+    "agile": "Agile",
+    "security": "Security",
+    "automation": "Automation",
+    "scripting": "Scripting",
+    "accessibility": "Accessibility",
+    "debugging": "Debugging",
+    "troubleshooting": "Troubleshooting",
+    "algorithms": "Algorithms",
+    "serverless": "Serverless",
+    "microservices": "Microservices",
+    "documentation": "Documentation",
+}
 
 
 def _words(text: str) -> int:
@@ -162,8 +200,30 @@ def _invented_certs(sentence: str, resume_text: str) -> list[str]:
     ]
 
 
-def _claims_missing(sentence: str, missing: list[str]) -> list[str]:
-    return [m for m in missing if match.mentions(sentence, m)]
+def is_common_word(term: str) -> bool:
+    """A skill that is also an everyday word ("go", "react")."""
+    return term.lower() in _COMMON_WORD_SKILLS
+
+
+def _mentions(text: str, term: str) -> bool:
+    """``text`` names the skill ``term``: an everyday-word skill only in its
+    own casing as a whole word ("Go", never "go further" or "Go-to")."""
+    cased = _COMMON_WORD_SKILLS.get(term.lower())
+    if cased is None:
+        return match.mentions(text, term)
+    return bool(re.search(rf"(?<![\w-]){re.escape(cased)}(?![\w-])", text))
+
+
+def _claims_missing(
+    sentence: str, missing: list[str], common: bool = True
+) -> list[str]:
+    """The missing skills ``sentence`` names; ``common=False`` leaves the
+    everyday-word ones out."""
+    return [
+        m
+        for m in missing
+        if (common or not is_common_word(m)) and _mentions(sentence, m)
+    ]
 
 
 def team_greeting(company: str) -> str:
@@ -197,7 +257,21 @@ def greeting_fix(first_line: str, posting: str, company: str) -> str | None:
 
 
 def _sentences(paragraph: str) -> list[str]:
-    return [s for s in _SENTENCE_END.split(paragraph.strip()) if s.strip()]
+    """The paragraph's sentences, never split after an abbreviation or an
+    initial ("Mr. Smith", "U.S.", "e.g.", "J. Smith")."""
+    text = paragraph.strip()
+    out: list[str] = []
+    start = 0
+    for m in _SENTENCE_END.finditer(text):
+        before = text[start : m.start()]
+        if before.endswith("."):
+            word = before.split()[-1] if before.split() else ""
+            if word[:-1].lower() in _ABBREVIATIONS or _DOTTED.fullmatch(word):
+                continue
+        out.append(before)
+        start = m.end()
+    out.append(text[start:])
+    return [s for s in out if s.strip()]
 
 
 def _paragraphs(text: str) -> list[str]:
@@ -243,8 +317,11 @@ def problems(
         out.append(
             "These aren't in the résumé, so leave them out: " + ", ".join(certs) + "."
         )
-    claimed = sorted({c for c in _claims_missing(text, missing)})
+    # An everyday-word skill ("Go", "React") is named in the hint only when
+    # there's a real reason to ask again; on its own it never is one.
+    claimed = sorted(set(_claims_missing(text, missing, common=False)))
     if claimed:
+        claimed = sorted(set(_claims_missing(text, missing)))
         out.append(
             "The résumé doesn't show these, so don't mention them at all: "
             + ", ".join(claimed)
@@ -283,7 +360,7 @@ def _drop(sentence: str, resume_text: str, missing: list[str]) -> bool:
         or _GAP.search(sentence)
         or _PLAN.search(sentence)
         or _invented_certs(sentence, resume_text)
-        or _claims_missing(sentence, missing)
+        or _claims_missing(sentence, missing, common=False)
     )
 
 
@@ -328,46 +405,89 @@ def clean(
             paragraphs[0] = "\n".join(head)
     out: list[str] = []
     for para in paragraphs:
-        lines: list[str] = []
-        for line in para.split("\n"):
-            # A greeting, sign-off or name ("Sincerely,", "Jordan Vale") as is.
-            if len(line.strip()) < 40:
-                lines.append(line.strip())
-                continue
+        lines = [ln.strip() for ln in para.split("\n") if ln.strip()]
+        # The sign-off ("Sincerely,\n[Name]") and what follows stay lines.
+        cut = next(
+            (i for i, ln in enumerate(lines) if _SIGN_OFF_LINE.fullmatch(ln)), None
+        )
+        body, tail = (lines, []) if cut is None else (lines[:cut], lines[cut:])
+        # A greeting alone, or a name and contact block: no sentences in it.
+        if (len(body) == 1 and _GREETING.match(body[0])) or all(
+            len(ln) < 40 and not ln.endswith((".", "!", "?")) for ln in body
+        ):
+            kept_lines = body
+        else:
+            # A hard-wrapped paragraph is one paragraph: joined, then split
+            # into sentences, so none is cut in half or skipped.
             kept = []
-            for s in _sentences(line):
+            for s in _sentences(" ".join(body)):
                 s = _rewrite_opening(s)
                 if _drop(s, resume_text, missing):
                     continue
                 for pattern, plain in _SWAPS:
                     s = pattern.sub(plain, s)
                 kept.append(s)
-            if kept:
-                lines.append(" ".join(kept))
-        if any(lines):
-            out.append("\n".join(ln for ln in lines if ln))
+            kept_lines = [" ".join(kept)] if kept else []
+        if kept_lines:
+            out.append("\n".join(kept_lines))
+        if tail:
+            out.append("\n".join(tail))
     # The sign-off on its own, after a blank line ("…today.\nSincerely,").
     return _SIGN_OFF.sub(r"\1\n\n\2", "\n\n".join(out)).strip()
 
 
+_SKILLS_LABEL = re.compile(
+    r"^(?:#+\s*)?(?:\*\*)?(?:core\s+|key\s+|technical\s+|tech\s+)?"
+    r"(?:skills?|tools?|technolog(?:y|ies)|tech\s+stack|stack|competenc(?:y|ies))"
+    r"(?:\s*(?:&|and|/)\s*(?:skills?|tools?|technolog(?:y|ies)))?"
+    r"\s*:?(?:\*\*)?\s*:?$",
+    re.I,
+)
+# A bullet or numbered line ("- ", "• ", "* ", "1. "), never a skills list.
+_BULLET = re.compile(r"^(?:[-•–]|\*(?!\*)|\d+[.)])")
+# Another section's heading ("EXPERIENCE", "## Projects") ends the skills.
+_OTHER_HEADING = re.compile(r"^(?:#+\s+\S.*|[A-Z][A-Z &/]{2,40}:?)$")
+
+
 def drop_from_skill_lists(text: str, missing: list[str]) -> str:
-    """A tailored résumé with each list item ("Windows Server, VMware, …")
-    that names a skill the base résumé doesn't show taken out: the model
-    likes to add the job's skills to the person's."""
+    """A tailored résumé with each skills-list item ("Windows Server, VMware,
+    …") that names a skill the base résumé doesn't show taken out: the model
+    likes to add the job's skills to the person's. Only lines labelled as
+    skills ("Skills: …", "Tools & technologies: …") or under a skills heading
+    are touched, never a bullet, a numbered line or the summary (spec 069 B
+    review); everyday-word skills count only as written ("Go", "React")."""
     if not missing:
         return text
     out = []
+    in_skills = False
     for line in text.split("\n"):
-        head, sep, rest = line.partition(":")
-        body = rest if sep and len(head) < 40 else line
-        items = [i for i in re.split(r",|\s[·|]\s", body)]
-        if len(items) < 3:
+        stripped = line.strip()
+        if _SKILLS_LABEL.match(stripped):
+            in_skills = True
             out.append(line)
             continue
+        head, sep, rest = line.partition(":")
+        labelled = bool(sep) and bool(_SKILLS_LABEL.match(head.strip()))
+        if not stripped or _BULLET.match(stripped):
+            in_skills = False
+            out.append(line)
+            continue
+        if not labelled and _OTHER_HEADING.match(stripped):
+            in_skills = False
+            out.append(line)
+            continue
+        if not (labelled or in_skills):
+            out.append(line)
+            continue
+        # Under a skills heading, "**Cloud:** AWS, Azure" keeps its label.
+        has_label = bool(sep) and len(head) < 40
+        bold = "**" if has_label and rest.startswith("**") else ""
+        body = rest[len(bold) :] if has_label else line
+        items = re.split(r",|\s[·|]\s", body)
         kept = [i for i in items if not _claims_missing(i, missing)]
         if len(kept) == len(items):
             out.append(line)
             continue
-        joined = ",".join(kept).strip(" ,")
-        out.append(f"{head}: {joined.strip()}" if body is rest else joined)
+        joined = ", ".join(i.strip() for i in kept if i.strip())
+        out.append(f"{head}:{bold} {joined}" if has_label else joined)
     return "\n".join(out)
