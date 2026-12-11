@@ -23,6 +23,9 @@ export const WIDGETS = ["text", "textarea", "select", "combobox", "radio", "chec
 export const METHODS = ["set", "typed", "repicked", "trusted"];
 export const STEP_KINDS = ["signup", "contact", "resume", "experience", "questions", "eeo", "review", "other"];
 export const MAX_BOXES = 300;
+// Which widget driver a list is (072 D2, drivers/index.js): a short id of Job
+// Catcher's own ("react_select", "workday_list"), only for a box one knows.
+const DRIVER = /^[a-z][a-z0-9_]{0,23}$/;
 
 const ID = /^[a-z][a-z0-9_]{0,39}$/;
 const CODE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -136,6 +139,7 @@ function cleanBox(b) {
     outcome: b.outcome,
     reason_code: reason,
     method: METHODS.includes(b.method) ? b.method : null,
+    ...(typeof b.driver === "string" && DRIVER.test(b.driver) ? { driver: b.driver } : {}),
   };
 }
 

@@ -10,6 +10,10 @@ import { AGREEMENT_OPTION } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
+import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, standIn } from "./drivers/index.js";
+
+// The widget drivers' shapes, where the rest of Job Catcher has always found them.
+export { PROMPT_BOX, isListTrigger, standIn };
 
 /** A shadow root, including closed ones where the extension API allows. */
 export function shadowOf(el) {
@@ -659,31 +663,10 @@ export function uploadArea(el, getShadow = shadowOf) {
   return "";
 }
 
-// A dropdown a web component draws inside its own shadow root (spec 060 D):
-// the box a person presses is role="button" with aria-expanded (never a
-// <button> or a combobox), and its list ([role=listbox], hidden until the
-// press) sits beside it in the same shadow root. The question is on the
-// component itself — or on the component around it — never inside.
-const LIST_TRIGGER = '[role="button"][aria-expanded]:not(button), [role="button"][aria-haspopup="listbox"]:not(button)';
-const listTriggers = new WeakSet(); // once read as a list, a list while its pane is moved elsewhere (open)
+// A dropdown a web component draws inside its own shadow root (spec 060 D,
+// drivers/shadowList.js): the question is on the component itself — or on
+// the component around it — never inside.
 const listParts = new WeakSet(); // a drawn list's own boxes (its filter): never a question
-
-/** Is this the pressable box of a list drawn inside a shadow root? */
-export function isListTrigger(el) {
-  if (listTriggers.has(el)) return true;
-  if (!el.matches?.(LIST_TRIGGER)) return false;
-  const root = el.getRootNode?.();
-  if (!root?.host || root.querySelector(LIST_TRIGGER) !== el || !root.querySelector('[role="listbox"]')) return false;
-  listTriggers.add(el);
-  return true;
-}
-
-/** The components a shadow-root list sits in, innermost first (at most 3). */
-function listHosts(el) {
-  const hosts = [];
-  for (let host = el.getRootNode?.()?.host; host && hosts.length < 3; host = host.getRootNode?.()?.host) hosts.push(host);
-  return hosts;
-}
 
 /** What a shadow-root list asks: its component's label, as a person reads it. */
 function listQuestion(el) {
@@ -917,31 +900,6 @@ export function collectFields(root, opts = {}) {
   return fields.sort((a, b) => (order.get(a.el) ?? 0) - (order.get(b.el) ?? 0));
 }
 
-// A list drawn over a hidden <select> (iCIMS: select.dropdown-hide, then
-// a[role=combobox] "…_icimsDropdown" and its pop-up with a search box): the
-// drawn list is the box a person uses, and the one filled (spec 044).
-const HIDDEN_CLASS = /(^|\s)(dropdown-hide|hidden|sr-only|visually-hidden|d-none)(\s|$)/;
-const DRAWN = '[role=combobox]:not(input):not(select), button[aria-haspopup="listbox"]';
-
-/** The drawn list standing in for this hidden-by-class <select>, if any. */
-export function standIn(select) {
-  if (!HIDDEN_CLASS.test(select.getAttribute?.("class") || "")) return null;
-  const kids = [...(select.parentElement?.children || [])];
-  const next = kids[kids.indexOf(select) + 1];
-  if (next?.matches?.(DRAWN)) return next;
-  return (select.id && select.parentElement?.querySelector?.(`[id^="${esc(select.id)}"]:is(${DRAWN})`)) || null;
-}
-
-/** A drawn list's own search box, inside its pop-up (iCIMS's "— Type to Search —"): part of that list. */
-function inStandInList(el) {
-  for (let n = el.parentElement, hop = 0; n && hop < 3; n = n.parentElement, hop++) {
-    const kids = [...(n.parentElement?.children || [])];
-    const at = kids.indexOf(n);
-    if (at >= 2 && kids[at - 1].matches?.(DRAWN) && kids[at - 2].tagName === "SELECT") return true;
-  }
-  return false;
-}
-
 const PHONEISH = /\btel\b|phone|mobile|\bcell\b/i;
 const DIAL_ONLY = /^\+\s?\d{1,4}$/;
 const DIAL_WORDS = /country\s*code|dial(ing)?\s*code|\+\d{1,4}\b/i;
@@ -1010,16 +968,10 @@ export function sectionHeading(el) {
   return "";
 }
 
-/** Where Workday draws a search prompt (its real markup, spec 036:
- * formField-… > multiselectInputContainer > ul[selectedItemList] + input). */
-export const PROMPT_BOX = '[data-automation-id="multiselectInputContainer"], [data-automation-id="multiSelectContainer"], [data-uxi-widget-type="multiselect"]';
-
 /** The visible box of an input combobox: a known control wrapper, or its
  *  parent when that holds nothing else (never a whole form or its label). */
 export function comboBox(el) {
-  const known = el.closest?.(
-    "[class*=select__control], [class*=-control], [class*=Select-control], [class*=combobox], .ant-select-selector, .rc-select-selector, [data-automation-id^=formField]",
-  );
+  const known = el.closest?.(KNOWN_BOX);
   if (known) return known;
   const p = el.parentElement;
   if (p && !p.querySelector("label") && p.querySelectorAll("input, select, textarea, button").length <= 2) return p;

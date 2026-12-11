@@ -105,6 +105,7 @@ async def store(
             outcome=b["outcome"],
             reason_code=b.get("reason_code") or None,
             method=b.get("method") or None,
+            driver=b.get("driver") or None,
         )
         for i, b in enumerate(boxes)
     ]

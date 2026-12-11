@@ -9,6 +9,9 @@
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
+import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, reactSelect } from "./drivers/index.js";
+import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
+import { LEAF, OPTION_BODY, POPUPS } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -43,8 +46,8 @@ export function writtenValue(el) {
 export function shownValue(el) {
   if (!el) return "";
   // Ant Design's search box shows its choice beside it (Dayforce, spec 041).
-  if (el.matches?.('.ant-select input[role="combobox"], .rc-select input[role="combobox"]')) {
-    return (comboBox(el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item")?.textContent || "").trim();
+  if (el.matches?.(RC_SEARCH)) {
+    return (comboBox(el).querySelector?.(RC_CHOSEN)?.textContent || "").trim();
   }
   if (el.type === "checkbox" || el.type === "radio") return el.checked ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
@@ -1325,8 +1328,7 @@ function pressed(el) {
 // only then the next. Never the "first option" as a guess. (Event orders and
 // Workday's popup markup from working open-source fillers: research R5.)
 
-/** Lists a page has open right now: Workday's active popups, expanded controls' lists. */
-const POPUPS = '[data-automation-activepopup="true"], [data-automation-id="activeListContainer"]';
+/** Lists a page has open right now: Workday's active popups (POPUPS, drivers/workdayList.js), expanded controls' lists. */
 const EXPANDED = '[aria-expanded="true"]:is([aria-haspopup], [role="combobox"], input[aria-autocomplete])';
 
 const shown = (el) => !el.getClientRects || el.getClientRects().length > 0;
@@ -1445,13 +1447,10 @@ async function until(test, ms) {
   }
 }
 
-// Ant Design's Select (Dayforce, spec 041): the list its box points at is a
-// hidden one for screen readers that holds a few values; the options people
-// see and click are rows beside it in the same pop-up.
-const RC_POPUP = ".ant-select-dropdown, .rc-select-dropdown";
-const RC_OPTION = ".ant-select-item-option, .rc-select-item-option";
-const CLOSING = /-leave\b|-dropdown-hidden\b/;
-const OPTION = `[role="option"], [data-automation-id="promptOption"], [data-automation-id="promptLeafNode"], ${RC_OPTION}`;
+// Ant Design's Select (Dayforce, spec 041; drivers/rcSelect.js): the list its
+// box points at is a hidden one for screen readers that holds a few values;
+// the options people see and click are rows beside it in the same pop-up.
+// A list's options (OPTION): drivers/index.js.
 
 /** Where this dropdown's options are: its own list, else the open popup, else the page. */
 function optionScopes(field) {
@@ -1480,21 +1479,21 @@ export function visibleOptions(field, before = null) {
   const take = (o, own) => {
     // A search prompt's chosen items (Workday's chips are role="option"
     // too, spec 055) are no list's options: never "a list still open".
-    if (o.closest('[data-automation-id="selectedItemList"]')) return;
+    if (o.closest(CHIP_LIST)) return;
     // Ant Design's screen-reader copies of its options are never the ones
     // clicked; a list on its way out (its closing animation) is closed.
     const rc = o.closest(RC_OPTION);
     const popup = o.closest(RC_POPUP);
-    if (popup && (!rc || CLOSING.test(popup.className || ""))) return;
+    if (popup && (!rc || RC_CLOSING.test(popup.className || ""))) return;
     // One option drawn as li > promptOption > promptLeafNode counts once.
-    const top = rc || o.closest('[role="option"]') || o.closest('[data-automation-id="promptOption"]') || o;
-    if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || /-item-option-disabled\b/.test(top.className || "")) return;
+    const top = rc || o.closest('[role="option"]') || o.closest(OPTION_BODY) || o;
+    if (seen.has(top) || top.getAttribute("aria-disabled") === "true" || RC_DISABLED.test(top.className || "")) return;
     if (before?.has(top) && !own) return;
     if (!shown(top)) return; // a closed menu's options
     seen.add(top);
     // Click the innermost part that listens: Workday's leaf node, else its option body.
-    const leaf = top.matches('[data-automation-id="promptLeafNode"]') ? top : top.querySelector('[data-automation-id="promptLeafNode"]');
-    const body = leaf || top.querySelector('[data-automation-id="promptOption"]') || top;
+    const leaf = top.matches(LEAF) ? top : top.querySelector(LEAF);
+    const body = leaf || top.querySelector(OPTION_BODY) || top;
     const label = (top.getAttribute("data-automation-label") || textOf(body)).trim();
     if (label && !isPlaceholderOption(label)) out.push({ el: top, label, click: body });
   };
@@ -1510,8 +1509,8 @@ export function visibleOptions(field, before = null) {
   return out;
 }
 
-// A list that says it found nothing ("No data", "No options"): no need to wait on.
-const EMPTY_LIST = '.ant-select-item-empty, .rc-select-item-empty, [class*="menu-notice--no-options"], [class*="noOptionsMessage"]';
+// A list that says it found nothing ("No data", "No options": EMPTY_LIST,
+// drivers/index.js): no need to wait on.
 
 async function waitForOptions(field, ms, before = null) {
   const start = Date.now();
@@ -1706,7 +1705,7 @@ export function dialShort(actual, label, shown = []) {
  * chosen: Dayforce's "🇺🇸 +1" for "🇺🇸 + 1 United States" (spec 041) — the
  * start of its words. Never what's typed in the box. */
 function shortFor(field, label) {
-  const chosen = comboBox(field.el).querySelector?.(".ant-select-selection-item, .rc-select-selection-item");
+  const chosen = comboBox(field.el).querySelector?.(RC_CHOSEN);
   const a = norm(textOf(chosen || field.el.ownerDocument.createElement("i"))).replace(/\+\s+(?=\d)/g, "+");
   const l = norm(label).replace(/\+\s+(?=\d)/g, "+");
   return a.length >= 2 && a !== l && l.startsWith(`${a} `);
@@ -1728,7 +1727,7 @@ export function peekOptions(field) {
 
 // ---- Search prompts: Workday's multi-select (skills, schools, fields) -----
 
-const CHIP = '[data-automation-id="selectedItem"], ul[data-automation-id="selectedItemList"] > li';
+// A search prompt's chosen items: CHIP (drivers/workdayPrompt.js).
 
 // Workday draws a search prompt again when a chip is added (spec 040): the
 // box we held is then gone from the page, typing into it does nothing, and
@@ -2245,10 +2244,10 @@ export function readField(field) {
       // the input, which holds only what's being typed. Never the whole box's
       // text (it can hold the label or other fields).
       const box = comboBox(el);
-      const chosen = box === el ? null : box.querySelector('[class*="single-value"], [class*="singleValue"], [class*="selected-value"], .ant-select-selection-item, .rc-select-selection-item');
+      const chosen = box === el ? null : box.querySelector(CHOSEN);
       // A list you may pick several in (Greenhouse's "Race/Ethnicity, check
       // all that apply", 053): each choice is a chip of its own.
-      const many = !chosen && box !== el ? [...box.querySelectorAll('[class*="multi-value__label"]')].map(textOf).filter(Boolean) : [];
+      const many = !chosen && box !== el ? [...box.querySelectorAll(reactSelect.many)].map(textOf).filter(Boolean) : [];
       const shown = chosen ? textOf(chosen) : many.join(", ");
       return (shown && !isPlaceholderOption(shown) ? shown : "") || el.value || "";
     }
@@ -2315,13 +2314,13 @@ async function chooseNoChoice(field) {
   let row = null;
   for (let t = 0; t < 15 && !row; t++) {
     await sleep(100);
-    row = [...doc.querySelectorAll('[role="option"], [data-automation-id="promptOption"]')].find((o) => shown(o) && isPlaceholderOption(textOf(o)));
+    row = [...doc.querySelectorAll(`[role="option"], ${OPTION_BODY}`)].find((o) => shown(o) && isPlaceholderOption(textOf(o)));
   }
   if (!row) {
     await closeOpenLists(doc);
     return false;
   }
-  pointerClick(row.querySelector('[data-automation-id="promptLeafNode"]') || row.querySelector('[data-automation-id="promptOption"]') || row);
+  pointerClick(row.querySelector(LEAF) || row.querySelector(OPTION_BODY) || row);
   await sleep(80);
   await closeOpenLists(doc);
   return !readField(field).trim();

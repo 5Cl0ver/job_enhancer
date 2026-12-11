@@ -128,6 +128,41 @@ async def test_chromes_own_keys_are_kept_as_trusted(
 
 
 @pytest.mark.asyncio
+async def test_the_widget_driver_is_kept_as_a_short_id(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """072 D2: which widget driver a list is, or none (a text box, an older
+    Job Catcher)."""
+    body = _record(
+        boxes=[
+            _box(meaning="country", widget="combobox", driver="react_select"),
+            _box(meaning="state", widget="combobox", driver="workday_list"),
+            _box(meaning="phone"),
+        ]
+    )
+    r = await client.post(URL, json=body)
+    assert r.status_code == 201, r.text
+    boxes = (
+        await db_session.scalars(
+            select(FillBoxOutcome).order_by(FillBoxOutcome.position)
+        )
+    ).all()
+    assert [b.driver for b in boxes] == ["react_select", "workday_list", None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad", ["Select...", "Oregon", "react-select", "React_select", "a" * 25, ""]
+)
+async def test_a_driver_that_isnt_a_short_id_is_refused(
+    client: AsyncClient, db_session: AsyncSession, bad
+):
+    r = await client.post(URL, json=_record(boxes=[_box(driver=bad)]))
+    assert r.status_code == 422, r.text
+    assert (await db_session.scalars(select(FillRecord))).all() == []
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("bad", ["Marisol", "TYPED", "debugger", "Trusted", ""])
 async def test_a_rung_that_isnt_one_of_the_words_is_refused(
     client: AsyncClient, db_session: AsyncSession, bad

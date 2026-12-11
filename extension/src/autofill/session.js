@@ -154,6 +154,7 @@ function profileSays(field, key, copy) {
 
 import { TRUSTED_KINDS as RUNG3_KINDS, TYPED_KINDS, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, widgetOf } from "./fillRecord.js";
+import { driverFor } from "./drivers/index.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // Boxes a page can quietly empty after taking a choice (Workday's search
@@ -1783,7 +1784,11 @@ export function createSession(deps) {
   function fillOutcomes() {
     const out = [];
     // `method`: which rung of the write ladder took (071 A) — only for a box that holds what was written.
-    const add = (field, source, outcome, reason, method = null) => out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method });
+    // `driver`: the widget driver a list is (072 D2), when one knows it.
+    const add = (field, source, outcome, reason, method = null) => {
+      const driver = driverFor(field)?.id;
+      out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}) });
+    };
     const read = (field) => {
       try {
         return readField(field);
