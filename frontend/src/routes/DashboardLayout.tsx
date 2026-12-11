@@ -5,6 +5,7 @@ import { RequireAuth } from "@/routes/RequireAuth";
 import { OfflineBanner } from "@/components/layout/OfflineBanner";
 import { ApplyBanner } from "@/components/apply/ApplyBanner";
 import { UpdateBanner } from "@/components/layout/UpdateBanner";
+import { JobCatcherAccountBanner } from "@/components/layout/JobCatcherAccountBanner";
 import { AppUpdateBar } from "@/components/layout/AppUpdateBar";
 import { TabBar, TopBar } from "@/components/layout/PhoneNav";
 import { JobCatcherStatusCard } from "@/components/layout/JobCatcherStatusCard";
@@ -135,6 +136,8 @@ function Frame() {
           <ApplyBanner />
           {/* An out-of-date Job Catcher, on every page (spec 034). */}
           <UpdateBanner />
+          {/* Job Catcher on another account than this one (069 C). */}
+          <JobCatcherAccountBanner />
           {/* This app itself was updated since the tab opened (spec 058). */}
           <AppUpdateBar />
           {/* On a phone: one 16px gutter (pages add none of their own), and

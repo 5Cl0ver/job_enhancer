@@ -17,6 +17,7 @@ import { Settings } from "@/views/Settings";
 import { ReportProblem } from "@/views/Report";
 import { AppRunCard } from "@/views/AppRun";
 import { BotCard } from "@/views/Bot";
+import { OtherAccountCard } from "@/views/Account";
 
 export type { View };
 
@@ -147,6 +148,12 @@ export function App() {
         </Button>
       </header>
       {updateLine}
+      {/* Another account than the app's (069 C): said on every view, with Switch. */}
+      {auth.otherAccount && (
+        <div className="px-4 pt-1">
+          <OtherAccountCard email={auth.email} />
+        </div>
+      )}
       <BotCard />
 
       {/* Every view stays mounted and is only hidden, so work in progress (a

@@ -117,6 +117,8 @@ test("sign in, then sign out from Me", async () => {
   await nav(panel, "Me");
   await expect(panel.getByText("wren@example.com")).toBeVisible();
   await panel.getByRole("button", { name: "Sign out" }).click();
+  // It asks first (069 C).
+  await panel.getByTestId("sign-out-confirm").getByRole("button", { name: "Sign out" }).click();
   await expect(panel.getByRole("heading", { name: "Sign in to Job Catcher" })).toBeVisible();
   expect(errors).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
@@ -312,6 +314,7 @@ test("Indeed My jobs: read the applications, choose, sync", async () => {
 
 test("Write with the free AI: a cover letter, then a tailored résumé made that job's own", async () => {
   api.state.aiWriting = true; // the switch on (it's off live, spec 041)
+  api.state.smartBoost = true; // and this person's Smart boost (069 C)
   const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
   await ext.bg({ type: "refreshAutofillCopy" });
   await nav(panel, "Write");
@@ -336,6 +339,38 @@ test("Write with the free AI: a cover letter, then a tailored résumé made that
   const used = api.calls().filter((c) => /\/v1\/saved-jobs\/[^/]+\/resume\/document$/.test(c.path));
   expect(used.map((c) => [c.path, c.body])).toEqual([["/v1/saved-jobs/s1/resume/document", { document_id: api.state.documents.at(-1).id }]]);
   expect(api.state.jobs.find((j) => j.id === "s1").resume_id).toBe(`r-${api.state.documents.at(-1).id}`);
+  expect(errors).toEqual([]);
+  await Promise.all([tab.close(), panel.close()]);
+});
+
+test("Write: the free AI follows this person's Smart boost, as the app says it now (069 C)", async () => {
+  api.state.aiWriting = true;
+  api.state.smartBoost = false;
+  const { tab, panel, errors } = await panelFor(lab.url("/lab/posting.html"));
+  await ext.bg({ type: "refreshAutofillCopy" });
+  await nav(panel, "Write");
+  const who = panel.getByRole("radiogroup", { name: "Who writes it" });
+  // Boost off: the AI choice is there, turned off, saying how to turn it on.
+  await expect(who.getByRole("radio", { name: "Free AI" })).toBeDisabled();
+  await expect(panel.getByTestId("boost-off")).toContainText("Turn on Smart boost in the app to use this.");
+  await expect(panel.getByRole("button", { name: "Write my cover letter" })).toHaveCount(0);
+  // Turned on in the app: Write reads it again when it opens, nothing else to do.
+  api.state.smartBoost = true;
+  await nav(panel, "Me");
+  await nav(panel, "Write");
+  await expect(who.getByRole("radio", { name: "Free AI" })).toBeEnabled();
+  await expect(panel.getByTestId("boost-off")).toHaveCount(0);
+  await who.getByRole("radio", { name: "Free AI" }).click();
+  await panel.getByRole("button", { name: "Write my cover letter" }).click();
+  await expect(panel.getByLabel("Your cover letter")).toHaveValue(/Dear Hiring Team/);
+  await expect(panel.getByText("Turn on Smart boost first")).toHaveCount(0);
+  // Turned off again in the app while Write was open: the server refuses, and
+  // Write turns the choice off with how to turn it on, not a bare error.
+  api.state.smartBoost = false;
+  await panel.getByRole("button", { name: "Write my cover letter" }).click();
+  await expect(panel.getByTestId("boost-off")).toBeVisible();
+  await expect(who.getByRole("radio", { name: "Free AI" })).toBeDisabled();
+  await expect(panel.getByText("Turn on Smart boost first")).toHaveCount(0);
   expect(errors).toEqual([]);
   await Promise.all([tab.close(), panel.close()]);
 });
@@ -394,6 +429,7 @@ for (const scheme of ["light", "dark"]) {
 
 test("work in progress survives switching views", async () => {
   api.state.aiWriting = true;
+  api.state.smartBoost = true;
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
   await ext.bg({ type: "refreshAutofillCopy" });
   await nav(panel, "Write");

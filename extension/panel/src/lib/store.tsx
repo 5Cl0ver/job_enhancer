@@ -14,7 +14,8 @@ import { CHECK_EVERY_MS } from "./update";
 // `version`: this Job Catcher's own version (the update card says both).
 // `isOwner`: the app's owner, who gets "Report a problem here" (spec 032).
 // `mustUpdate`: this Job Catcher is older than the app still lets fill (spec 060).
-type Auth = { state: "loading" | "in" | "out"; email: string; latest?: string | null; version?: string; isOwner?: boolean; mustUpdate?: boolean };
+// `otherAccount`: signed in to another account than the app in this browser (069 C).
+type Auth = { state: "loading" | "in" | "out"; email: string; latest?: string | null; version?: string; isOwner?: boolean; mustUpdate?: boolean; otherAccount?: boolean };
 
 /** One field autofill filled, in one frame of the tab (session.js report). */
 export interface FillEntry {
@@ -87,6 +88,8 @@ export interface FillCheck {
   readonly?: boolean;
   /** Nothing in the profile for it (an old draft's phone extension, spec 056): why it's listed; no "Use mine". */
   note?: string;
+  /** Required by the page and still empty after a fill (069 C): "Required, still empty". */
+  required?: boolean;
 }
 /** A Submit just tracked on this tab (spec 034): saved now (`created`) or moved. */
 export interface Tracked {
@@ -347,6 +350,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
         version: res.version || "",
         isOwner: res.isOwner === true,
         mustUpdate: res.mustUpdate === true,
+        otherAccount: res.otherAccount === true,
       });
       sync.reset();
       sync.check({ force: true });

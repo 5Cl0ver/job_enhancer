@@ -90,6 +90,28 @@ export function buildResumeUrl(appUrl: string, jobListingId: string): string {
   return `${appUrl.replace(/\/+$/, "")}/jobs/${encodeURIComponent(jobListingId)}?build=resume`;
 }
 
+/**
+ * The free AI in Write (069 C): "paused" (the app's writer is off for
+ * everyone: not shown), "locked" (on, but this person's Smart boost is off:
+ * shown turned off, with how to turn it on) or "ready". Unknown (null) is
+ * never ready.
+ */
+export type FreeAi = "paused" | "locked" | "ready";
+export function freeAiState(opts: { aiWriting?: boolean; smartBoost?: boolean } | null | undefined): FreeAi {
+  if (opts?.aiWriting !== true) return "paused";
+  return opts.smartBoost === true ? "ready" : "locked";
+}
+
+/** What Write says under a locked free AI, with a link to the app's Smart boost page. */
+export const BOOST_OFF = "Turn on Smart boost in the app to use this.";
+/** The server's refusal while Smart boost is off (ai.py generate). */
+export const BOOST_REFUSED = /turn on smart boost/i;
+
+/** The app's Smart boost page (Me › Smart boost). "" without the app's address. */
+export function boostUrl(appUrl: string): string {
+  return appUrl ? `${appUrl.replace(/\/+$/, "")}/me/boost` : "";
+}
+
 /** Who can write it: the free AI only while it's on; "Myself" for a cover letter. */
 export function enginesFor(docType: DocType, aiWriting: boolean): Engine[] {
   return [...(aiWriting ? (["nvidia"] as const) : []), "claude" as const, ...(docType === "cover_letter" ? (["self"] as const) : [])];

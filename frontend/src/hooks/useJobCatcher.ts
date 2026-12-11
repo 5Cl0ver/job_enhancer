@@ -2,10 +2,11 @@
  * TanStack Query hooks for Job Catcher (spec 019): the newest release, the
  * computers it's connected on, disconnecting one, and approving a Connect.
  */
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import type { FillHistory } from "@/lib/fillHistory";
-import { askHere, type HereJobCatcher } from "@/lib/jobCatcher";
+import { accountTag, askHere, type HereJobCatcher } from "@/lib/jobCatcher";
+import { useProfile } from "@/hooks/useProfile";
 
 export interface JobCatcherRelease {
   version: string | null;
@@ -50,9 +51,14 @@ export function useJobCatcherInstalls(enabled = true) {
  * the new version, not the old one for minutes (spec 041). It's a local
  * question, never the server. */
 export function useJobCatcherHere() {
+  // This app's account goes with the question (069 C), so Job Catcher says
+  // whether it's on the same one (`account`).
+  const email = useProfile().data?.email ?? "";
   return useQuery<HereJobCatcher | null>({
-    queryKey: ["job-catcher", "here"],
-    queryFn: () => askHere(),
+    queryKey: ["job-catcher", "here", email],
+    queryFn: async () => askHere(1500, 2, await accountTag(email)),
+    // The answer before the account was known stands until the new one comes.
+    placeholderData: keepPreviousData,
     staleTime: 10_000,
     refetchOnWindowFocus: true,
     retry: false,
