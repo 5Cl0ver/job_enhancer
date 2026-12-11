@@ -6,7 +6,7 @@
 // Invented pages only.
 import { describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
-import { advanceButtonIn, buttonLabel, createCapture, isAdvanceLabel, plainLabel, watchCapture } from "../src/autofill/capture.js";
+import { HIDDEN_QUIET_MS, advanceButtonIn, buttonLabel, createCapture, isAdvanceLabel, plainLabel, watchCapture } from "../src/autofill/capture.js";
 
 // The exact-label rule autofill.entry.js used before 071 C-2 (kept here to show what it missed).
 const OLD_ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
@@ -88,10 +88,11 @@ describe("createCapture: when a moment learns", () => {
     expect(notice).toHaveBeenCalledTimes(1);
   });
 
-  it("the tab hidden learns only after a change", () => {
+  it("the tab hidden learns only after a change, once the answers were left alone 5 s", () => {
     const { doc } = page('<input id="t">');
     const notice = vi.fn();
-    const c = createCapture({ notice });
+    let t0 = 1000;
+    const c = createCapture({ notice, now: () => t0 });
     c.onHidden();
     expect(notice).not.toHaveBeenCalled();
     const t = doc.getElementById("t");
@@ -99,8 +100,42 @@ describe("createCapture: when a moment learns", () => {
     expect(c.dirty).toBe(false); // still typing
     c.onEvent(ev("focusout", t)); // left the box: that's a change
     expect(c.dirty).toBe(true);
+    t0 += HIDDEN_QUIET_MS;
     c.onHidden();
     expect(notice).toHaveBeenCalledTimes(1);
+    expect(notice).toHaveBeenCalledWith("hidden");
+  });
+
+  it("a tab switch mid-typing never learns a half-typed answer (review S4)", () => {
+    const { doc } = page('<input id="a"><input id="b">');
+    const notice = vi.fn();
+    let t0 = 1000;
+    const c = createCapture({ notice, now: () => t0 });
+    c.onEvent(ev("change", doc.getElementById("a"))); // one answer done
+    t0 += 10_000;
+    c.onEvent(ev("input", doc.getElementById("b"))); // "Tor…" typed, then the tab is switched
+    c.onHidden();
+    expect(notice).not.toHaveBeenCalled();
+    // The box left (the switch blurs it): still too fresh.
+    c.onEvent(ev("focusout", doc.getElementById("b")));
+    t0 += 1000;
+    c.onHidden();
+    expect(notice).not.toHaveBeenCalled();
+    // Left alone long enough, or Next pressed: learned.
+    t0 += HIDDEN_QUIET_MS;
+    c.onHidden();
+    expect(notice).toHaveBeenCalledTimes(1);
+  });
+
+  it("each moment says why (the step change learns only what was read before it)", () => {
+    const { doc } = page('<input id="t">');
+    const notice = vi.fn();
+    const c = createCapture({ notice });
+    c.onAdvance();
+    c.onLeave();
+    c.onEvent(ev("change", doc.getElementById("t")));
+    c.onStepChange();
+    expect(notice.mock.calls.map((x) => x[0])).toEqual(["advance", "leave", "step"]);
   });
 
   it("Job Catcher's own writes (untrusted, or its own trusted keys) never make the page dirty", () => {
@@ -138,9 +173,10 @@ describe("watchCapture: wired into a page", () => {
   function wired(html, ours = () => false) {
     const { win, doc } = page(html);
     const notice = vi.fn();
-    const capture = createCapture({ notice });
+    const clock = { t: 1000 };
+    const capture = createCapture({ notice, now: () => clock.t });
     const off = watchCapture({ doc, win, capture, ours });
-    return { win, doc, notice, capture, off };
+    return { win, doc, notice, capture, off, clock };
   }
 
   it("'Next →' clicked by the user learns (fails with the old exact label)", () => {
@@ -152,7 +188,7 @@ describe("watchCapture: wired into a page", () => {
   });
 
   it("the user's change then a hidden tab learns; a hidden tab alone doesn't", () => {
-    const { doc, notice } = wired('<input id="t">');
+    const { doc, notice, clock } = wired('<input id="t">');
     const hide = () => {
       Object.defineProperty(doc, "visibilityState", { value: "hidden", configurable: true });
       doc.dispatchEvent(new doc.defaultView.Event("visibilitychange"));
@@ -164,6 +200,9 @@ describe("watchCapture: wired into a page", () => {
     const change = new doc.defaultView.Event("change", { bubbles: true });
     Object.defineProperty(change, "isTrusted", { value: true });
     t.dispatchEvent(change);
+    hide();
+    expect(notice).not.toHaveBeenCalled(); // just changed: not yet
+    clock.t += HIDDEN_QUIET_MS;
     hide();
     expect(notice).toHaveBeenCalledTimes(1);
   });

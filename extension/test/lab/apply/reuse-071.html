@@ -1,0 +1,30 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 C-2 review: a one-page application
+     that RE-USES the same box for its next step's question, the way React
+     keeps an element: "Onward" changes the step marker, the box's label to
+     another question, and puts the page's own default in it. The answer
+     typed on the first step is learned; the page's default under the new
+     question never is. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Quillmere Logistics</title></head>
+  <body>
+    <ol aria-label="Steps"><li aria-current="step" id="step">Questions</li></ol>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="q" id="qlabel">Which tool do you use most at work?</label><input id="q"></p>
+      <button type="button" id="onward">Onward</button>
+      <button type="button" id="next" hidden>Next →</button>
+    </form>
+    <script>
+      document.getElementById("onward").addEventListener("click", () => {
+        document.getElementById("step").textContent = "Equipment";
+        document.getElementById("qlabel").textContent = "Which forklift brands have you driven?";
+        document.getElementById("q").value = "None yet";
+        document.getElementById("onward").hidden = true;
+        document.getElementById("next").hidden = false;
+      });
+    </script>
+  </body>
+</html>

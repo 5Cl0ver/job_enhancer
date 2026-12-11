@@ -11,14 +11,17 @@
 // into the copy autofill fills from, so the very next box asking the same
 // question fills — even for someone with no account yet.
 //
-// One entry per question (its key): a newer answer replaces an older one.
-// Sent on sign-in, when the browser is back online, on a timer, and when the
-// panel opens (the background calls flush() at each of those).
+// One entry per question (its key): a newer answer replaces an older one,
+// and a newer answer the app took (saved straight away) drops the older
+// waiting one (`settle`), so an old answer never beats a newer one.
 //
-// An entry remembers whose it is: `owner` is the account's email when it was
-// given signed in, null when signed out. A signed-out answer goes to the
-// first account that signs in on this browser; one account's waiting answers
-// are never filled or sent for another account.
+// Whose it is (`owner`): the account's email when it was given with an
+// account on this browser (signed in, or only offline / its sign-in expired),
+// null when given signed out. An account's answers fill and are sent only
+// for that account. Answers given signed out ("ownerless") fill only while
+// signed out, and are never sent by themselves: after a sign-in the panel
+// asks once whether to add them to that account (`adopt`) or not (`drop`).
+// Signing out drops the account's waiting answers and the ownerless ones.
 
 import { withoutSecrets } from "../autofill/classify/secrets.js";
 
@@ -33,14 +36,18 @@ export const QUEUE_EVERY_MIN = 5;
  * small. Far above any one person's distinct questions (never the old 40).
  */
 export const QUEUE_MAX = 2000;
+/** The app's own limit on a question's key. */
+export const KEY_MAX = 255;
 
 /** The fields of an answer the app keeps (anything else is dropped). */
 const MORE = ["options", "widget", "host"];
 
+const keyOf = (k) => String(k).slice(0, KEY_MAX);
+
 /** One queued answer, cleaned: the fields the app takes, plus whose and when. */
 function entryOf(a, owner, at) {
   const out = {
-    question_key: String(a.question_key).slice(0, 500),
+    question_key: keyOf(a.question_key),
     question_text: String(a.question_text || a.question_key).slice(0, 500),
     answer: String(a.answer).slice(0, 4000),
     owner: owner || null,
@@ -57,50 +64,72 @@ export function toSave(e) {
   return out;
 }
 
-/** May this account fill from / send this entry? Its own, or one given signed out. */
-export const visibleTo = (e, owner) => e.owner == null || (!!owner && e.owner === owner);
-
 /**
- * The copy autofill fills from, with the waiting answers on top: a waiting
- * answer is the user's newest, so it wins over the app's older one for the
- * same question. Pure: returns a new copy.
- * @param {object|null} copy  the held copy ({answers, …}) or null
- * @param {object[]} entries  the queue
- * @param {string|null} owner  the signed-in account's email, null signed out
+ * May this be filled from / sent for this account? Signed in (or with a
+ * last-known account): only that account's own. Signed out: only the
+ * answers given signed out.
  */
-export function mergeQueued(copy, entries, owner) {
-  // One per question, the newest (a signed-out answer and the account's own may both wait).
+export const visibleTo = (e, owner) => (owner ? e.owner === owner : e.owner == null);
+
+/** The newest entry per question among those this account may use. */
+function newestOf(entries, owner) {
   const newest = new Map();
   for (const e of (entries || []).filter((x) => visibleTo(x, owner))) {
     const had = newest.get(e.question_key);
     if (!had || (e.at || 0) >= (had.at || 0)) newest.set(e.question_key, e);
   }
-  const mine = [...newest.values()];
+  return newest;
+}
+
+/** When the app's answer was last changed (ms), or 0 when it doesn't say. */
+const savedAt = (a) => {
+  const t = Date.parse(a?.updated_at || "");
+  return Number.isFinite(t) ? t : 0;
+};
+
+/**
+ * The copy autofill fills from, with the waiting answers on top: a waiting
+ * answer is newer than the app's for the same question — unless the app's
+ * says it was changed after it (another computer, the app itself). Pure:
+ * returns a new copy.
+ * @param {object|null} copy  the held copy ({answers, …}) or null
+ * @param {object[]} entries  the queue
+ * @param {string|null} owner  the account's email, null signed out
+ */
+export function mergeQueued(copy, entries, owner) {
   const base = copy || {};
+  const held = new Map(withoutSecrets(base.answers).map((a) => [a.question_key, a]));
+  const mine = [...newestOf(entries, owner).values()].filter((e) => !(savedAt(held.get(e.question_key)) > (e.at || 0)));
   if (!mine.length) return copy;
-  const keys = new Set(newest.keys());
+  const keys = new Set(mine.map((e) => e.question_key));
   const answers = [...withoutSecrets(base.answers).filter((a) => !keys.has(a.question_key)), ...withoutSecrets(mine.map(toSave))];
   return { ...base, answers };
 }
 
 /**
- * A copy for someone with no account (or signed out): only the answers they
- * gave on this browser, nothing else. Null when there are none (nothing to fill).
+ * A copy with no account (signed out, or the sign-in expired): only the
+ * answers this browser may use for `owner` (null: the ones given signed
+ * out), nothing else. Null when there are none (nothing to fill).
  */
-export function signedOutCopy(entries) {
-  const merged = mergeQueued({ profile: {}, email: "", answers: [], taught: [], history: null, years_experience: null }, entries, null);
+export function signedOutCopy(entries, owner = null) {
+  const merged = mergeQueued({ profile: {}, email: "", answers: [], taught: [], history: null, years_experience: null }, entries, owner);
   return merged?.answers?.length ? merged : null;
+}
+
+/** How many answers were given signed out (the panel's "Add them to this account?"). */
+export function ownerlessCount(entries) {
+  return new Set((entries || []).filter((e) => e.owner == null).map((e) => e.question_key)).size;
 }
 
 /**
  * @param {{
  *   storage: {get: (key: string) => Promise<object>, set: (items: object) => Promise<void>},
- *   save: (answers: object[]) => Promise<{saved?: number, error?: string, failed?: string[], partly?: boolean}>,
+ *   save: (answers: object[]) => Promise<{saved?: number, error?: string, failed?: string[], refused?: string[], partly?: boolean}>,
  *   now?: () => number,
  *   onChange?: () => void,
  * }} deps  `storage`: chrome.storage.local; `save`: the background's
- *   saveCustomAnswers (its reply shape); `onChange`: the queue changed (the
- *   panel's lists, the copy refresh).
+ *   saveCustomAnswers (its reply shape: `failed` stay for the next try,
+ *   `refused` the app will never take); `onChange`: the queue changed.
  */
 export function createAnswerQueue({ storage, save, now = Date.now, onChange = () => {} }) {
   // Every read-change-write in order: two answers given at once never lose one.
@@ -132,6 +161,12 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
     return run;
   }
 
+  /** Remove the entries `hit` says, and say what was taken. */
+  const without = (hit) => (list) => {
+    const gone = list.filter(hit);
+    return { list: list.filter((e) => !hit(e)), changed: gone.length > 0, result: gone };
+  };
+
   /**
    * Keep answers until the app has them. Newest wins per question; never a
    * secret (a code, a password), never an empty answer.
@@ -145,7 +180,7 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
     return change((list) => {
       const at = now();
       const fresh = new Map();
-      for (const a of good) fresh.set(String(a.question_key).slice(0, 500), entryOf(a, owner, at));
+      for (const a of good) fresh.set(keyOf(a.question_key), entryOf(a, owner, at));
       // The same question from the same account (or signed out) is replaced; another account's stays its own.
       const kept = list.filter((e) => !(fresh.has(e.question_key) && (e.owner || null) === (owner || null)));
       return { list: [...kept, ...fresh.values()], changed: true, result: fresh.size };
@@ -163,56 +198,87 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
   }
 
   /**
-   * Take a waiting answer back (the card's Undo): it is never sent.
-   * @returns {Promise<object|null>} the entry taken out, or null
+   * The app took newer answers to these questions (saved straight away):
+   * any older one still waiting — the account's own, or given signed out —
+   * is dropped, so it never fills again nor overwrites them at the next send.
+   * @param {string[]} keys
+   * @param {string|null} owner
+   * @param {number} before  only entries given at or before this time (a newer one stays)
    */
-  function forget(questionKey, owner = null) {
-    return change((list) => {
-      const hit = list.find((e) => e.question_key === questionKey && visibleTo(e, owner));
-      return hit ? { list: list.filter((e) => e !== hit), changed: true, result: hit } : { list, changed: false, result: null };
-    });
-  }
-
-  /** Drop one account's waiting answers (it was removed from this browser). */
-  function drop(owner) {
-    if (!owner) return Promise.resolve(0);
-    return change((list) => {
-      const left = list.filter((e) => e.owner !== owner);
-      return { list: left, changed: left.length !== list.length, result: list.length - left.length };
-    });
+  function settle(keys, owner, before = now()) {
+    const ks = new Set((keys || []).map(keyOf));
+    if (!ks.size) return Promise.resolve([]);
+    return change(without((e) => ks.has(e.question_key) && (e.owner == null || e.owner === owner) && (e.at || 0) <= before));
   }
 
   /**
-   * Send what waits to the app, for this account (null = signed out:
-   * nothing is sent, all stays). What the app took leaves the queue — unless
-   * a newer answer to that question came in meanwhile; a piece it refused
-   * stays for the next try. One flush at a time.
-   * @returns {Promise<{sent: number, left: number}>}
+   * Take a waiting answer back (a card's Undo): every entry for the
+   * question, the account's own and any given signed out — never sent.
+   * Waits for a send under way first, so it can't slip out meanwhile.
+   * @returns {Promise<object|null>} the newest entry taken out, or null
+   */
+  async function forget(questionKey, owner = null) {
+    await idle();
+    const k = keyOf(questionKey);
+    const gone = await change(without((e) => e.question_key === k && (e.owner == null || (!!owner && e.owner === owner))));
+    return gone.sort((a, b) => (b.at || 0) - (a.at || 0))[0] || null;
+  }
+
+  /** Drop one account's waiting answers (it signed out); null: the ones given signed out. */
+  async function drop(owner) {
+    return (await change(without((e) => (owner ? e.owner === owner : e.owner == null)))).length;
+  }
+
+  /** "Add them to this account": the answers given signed out become this account's. */
+  function adopt(owner) {
+    if (!owner) return Promise.resolve(0);
+    return change((list) => {
+      let n = 0;
+      const next = list.map((e) => (e.owner == null ? (n++, { ...e, owner }) : e));
+      // One per question for the account: the newest.
+      const newest = newestOf(next, owner);
+      const out = next.filter((e) => e.owner !== owner || newest.get(e.question_key) === e);
+      return { list: out, changed: n > 0, result: n };
+    });
+  }
+
+  /** A send under way, if any (resolves at once when none). */
+  function idle() {
+    return (flushing || Promise.resolve()).catch(() => {});
+  }
+
+  /**
+   * Send this account's waiting answers (null = signed out: nothing is
+   * sent). What the app took leaves the queue — unless a newer answer to
+   * that question came in meanwhile; a piece that failed stays for the next
+   * try; one the app refuses for good (`refused`: a bad answer) is dropped
+   * and counted. One flush at a time.
+   * @returns {Promise<{sent: number, left: number, dropped: number}>}
    */
   function flush(owner = null) {
     if (flushing) return flushing;
     flushing = (async () => {
       const mine = await pending(owner);
-      if (!owner || !mine.length) return { sent: 0, left: mine.length };
+      if (!owner || !mine.length) return { sent: 0, left: mine.length, dropped: 0 };
       // One per question, the newest (an older one for the same question goes with it).
-      const answers = mergeQueued({ answers: [] }, mine, owner).answers;
+      const answers = [...newestOf(mine, owner).values()].map(toSave);
       const out = await save(answers).catch(() => ({ error: "unreachable" }));
-      const failed = out?.error ? new Set(out.failed || mine.map((e) => e.question_key)) : new Set();
-      const sentNow = mine.filter((e) => !failed.has(e.question_key));
-      // Taken: gone from the queue, only as sent (a newer answer given meanwhile stays).
-      const taken = new Set(sentNow.map((e) => `${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
+      const refused = new Set(out?.refused || []);
+      const failed = out?.error ? new Set(out.failed || answers.map((a) => a.question_key).filter((k) => !refused.has(k))) : new Set();
+      // Taken or refused: gone from the queue, only as sent (a newer answer given meanwhile stays).
+      const taken = new Set(mine.filter((e) => !failed.has(e.question_key)).map((e) => `${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
       const left = await change((list) => {
         const rest = list.filter((e) => !taken.has(`${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
         return { list: rest, changed: rest.length !== list.length, result: rest.filter((e) => visibleTo(e, owner)).length };
       });
-      return { sent: answers.filter((a) => !failed.has(a.question_key)).length, left };
+      return { sent: answers.filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length, left, dropped: refused.size };
     })().finally(() => {
       flushing = null;
     });
     return flushing;
   }
 
-  return { add, pending, merged, forget, drop, flush, read };
+  return { add, pending, merged, settle, forget, drop, adopt, idle, flush, read };
 }
 
 /**

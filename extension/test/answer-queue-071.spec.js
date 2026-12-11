@@ -4,7 +4,8 @@
 // once, even with no account), and are sent on sign-in / back online / a
 // timer / the panel opening. Invented answers only.
 import { describe, expect, it, vi } from "vitest";
-import { QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, signedOutCopy } from "../src/background/answerQueue.js";
+import { KEY_MAX, QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, ownerlessCount, signedOutCopy, visibleTo } from "../src/background/answerQueue.js";
+import { refusedStatus, saveInChunks } from "../src/background/answerSaves.js";
 
 /** chrome.storage.local as a disk: what's set stays for the next "browser". */
 function disk(start = {}) {
@@ -26,7 +27,7 @@ describe("answer queue: a signed-out answer is never lost", () => {
     // Browser 1: signed out, the user answers.
     const q1 = createAnswerQueue({ storage, save });
     await q1.add([SHIFT], { owner: null });
-    expect(await q1.flush(null)).toEqual({ sent: 0, left: 1 });
+    expect(await q1.flush(null)).toEqual({ sent: 0, left: 1, dropped: 0 });
     expect(save).not.toHaveBeenCalled(); // signed out: nothing is sent, all stays
     // Browser restarted: a new worker, the same disk.
     const q2 = createAnswerQueue({ storage, save });
@@ -67,12 +68,17 @@ describe("answer queue: a signed-out answer is never lost", () => {
 });
 
 describe("flush: sent on sign-in, back online, a timer, the panel opening", () => {
-  it("on sign-in the signed-out answers go to the account, and leave the queue", async () => {
+  it("answers given signed out are never sent by themselves; added to the account (the panel's Add), they go and leave the queue", async () => {
     const storage = disk();
     const save = vi.fn(async () => ({ saved: 2 }));
     const q = createAnswerQueue({ storage, save });
     await q.add([SHIFT, TOOL], { owner: null });
-    expect(await q.flush(OWNER)).toEqual({ sent: 2, left: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0 });
+    expect(save).not.toHaveBeenCalled();
+    expect(ownerlessCount(await q.read())).toBe(2);
+    expect(await q.adopt(OWNER)).toBe(2);
+    expect(ownerlessCount(await q.read())).toBe(0);
+    expect(await q.flush(OWNER)).toEqual({ sent: 2, left: 0, dropped: 0 });
     expect(save).toHaveBeenCalledTimes(1);
     const sent = save.mock.calls[0][0];
     expect(sent.map((a) => a.question_key).sort()).toEqual([SHIFT.question_key, TOOL.question_key].sort());
@@ -87,14 +93,14 @@ describe("flush: sent on sign-in, back online, a timer, the panel opening", () =
   it("a piece the app refused stays for the next try; the rest leave", async () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => ({ error: "Couldn't save answers", failed: [TOOL.question_key], partly: true }) });
     await q.add([SHIFT, TOOL], { owner: OWNER });
-    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 1 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 1, dropped: 0 });
     expect((await q.pending(OWNER)).map((e) => e.question_key)).toEqual([TOOL.question_key]);
   });
 
   it("offline (the save throws): all stay", async () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => { throw new Error("offline"); } });
     await q.add([SHIFT], { owner: OWNER });
-    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 1 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 1, dropped: 0 });
   });
 
   it("a newer answer given while a flush was out stays (never lost to the older one's success)", async () => {
@@ -130,7 +136,7 @@ describe("flush: sent on sign-in, back online, a timer, the panel opening", () =
     const save = vi.fn(async () => ({ saved: 1 }));
     const q = createAnswerQueue({ storage: disk(), save });
     await q.add([SHIFT], { owner: "ash@example.com" });
-    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0 });
     expect(save).not.toHaveBeenCalled();
     expect(mergeQueued({ answers: [] }, await q.read(), OWNER)).toEqual({ answers: [] });
     expect(signedOutCopy(await q.read())).toBeNull();
@@ -149,10 +155,25 @@ describe("mergeQueued: the copy a fill uses", () => {
     expect(copy.answers[0].answer).toBe("Days"); // the held copy itself is never changed
   });
 
-  it("a signed-out answer and the account's own for one question: the newest", () => {
-    const out = mergeQueued({ answers: [] }, [{ ...SHIFT, answer: "Days", owner: null, at: 9 }, { ...SHIFT, owner: OWNER, at: 3 }], OWNER);
-    expect(out.answers).toHaveLength(1);
-    expect(out.answers[0].answer).toBe("Days");
+  it("signed in, only the account's own waiting answers fill; signed out, only the ones given signed out (review B2)", () => {
+    const entries = [{ ...SHIFT, answer: "Days", owner: null, at: 9 }, { ...SHIFT, owner: OWNER, at: 3 }];
+    expect(mergeQueued({ answers: [] }, entries, OWNER).answers.map((a) => a.answer)).toEqual(["Nights"]);
+    expect(signedOutCopy(entries).answers.map((a) => a.answer)).toEqual(["Days"]);
+    // A sign-in that only expired: that account's own, never the signed-out ones.
+    expect(signedOutCopy(entries, OWNER).answers.map((a) => a.answer)).toEqual(["Nights"]);
+    expect(visibleTo({ owner: null }, OWNER)).toBe(false);
+    expect(visibleTo({ owner: OWNER }, null)).toBe(false);
+  });
+
+  it("an app answer changed after the waiting one was given wins (review B1)", () => {
+    const at = Date.parse("2026-12-11T10:00:00Z");
+    const copy = (when) => ({ answers: [{ question_key: "desired salary", question_text: "Desired salary?", answer: "95k", updated_at: when }] });
+    const waiting = [{ question_key: "desired salary", question_text: "Desired salary?", answer: "80k", owner: OWNER, at }];
+    expect(mergeQueued(copy("2026-12-11T10:05:00+00:00"), waiting, OWNER).answers.map((a) => a.answer)).toEqual(["95k"]);
+    // The app's answer is the older one: the waiting answer fills.
+    expect(mergeQueued(copy("2026-12-11T09:55:00+00:00"), waiting, OWNER).answers.map((a) => a.answer)).toEqual(["80k"]);
+    // No date on the app's answer: the waiting one (newer by rule: the save drops older waiting ones, below).
+    expect(mergeQueued({ answers: [{ question_key: "desired salary", answer: "95k" }] }, waiting, OWNER).answers.map((a) => a.answer)).toEqual(["80k"]);
   });
 
   it("nothing waiting: the copy as it was", () => {
@@ -165,11 +186,32 @@ describe("forget: a card's Undo takes a waiting answer back", () => {
   it("never sent once forgotten", async () => {
     const save = vi.fn(async () => ({ saved: 1 }));
     const q = createAnswerQueue({ storage: disk(), save });
-    await q.add([SHIFT, TOOL]);
-    expect((await q.forget(SHIFT.question_key)).answer).toBe("Nights");
-    expect(await q.forget("not here")).toBeNull();
+    await q.add([SHIFT, TOOL], { owner: OWNER });
+    expect((await q.forget(SHIFT.question_key, OWNER)).answer).toBe("Nights");
+    expect(await q.forget("not here", OWNER)).toBeNull();
     await q.flush(OWNER);
     expect(save.mock.calls[0][0].map((a) => a.question_key)).toEqual([TOOL.question_key]);
+  });
+
+  it("takes back every waiting entry for the question (the account's and a signed-out one), after a send under way (review S6)", async () => {
+    let release;
+    const save = vi.fn(() => new Promise((r) => (release = () => r({ saved: 1 }))));
+    const storage = disk();
+    const q = createAnswerQueue({ storage, save });
+    await q.add([SHIFT], { owner: null });
+    await q.add([{ ...SHIFT, answer: "Days" }], { owner: OWNER });
+    const flushing = q.flush(OWNER);
+    await vi.waitFor(() => expect(release).toBeTypeOf("function"));
+    let forgotten = null;
+    const undo = q.forget(SHIFT.question_key, OWNER).then((x) => (forgotten = x));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(forgotten).toBeNull(); // waits for the send
+    release();
+    await flushing;
+    await undo;
+    // The account's was sent before the Undo (the caller then restores it on the app); the signed-out one is taken back.
+    expect(forgotten?.owner ?? null).toBeNull();
+    expect(storage.held[QUEUE_KEY]).toEqual([]);
   });
 });
 
@@ -183,5 +225,92 @@ describe("keepTimer: the retry timer only while answers wait", () => {
     expect(alarms.create).toHaveBeenCalledTimes(1);
     await keepTimer(alarms, 0);
     expect(alarms.clear).toHaveBeenCalledWith(QUEUE_ALARM);
+  });
+});
+
+describe("settle: a newer answer the app took drops the older waiting one (review B1)", () => {
+  it("queued 80k (save failed), then 95k saved straight away: 80k never fills again nor is sent", async () => {
+    let t = 100;
+    const save = vi.fn(async () => ({ saved: 1 }));
+    const q = createAnswerQueue({ storage: disk(), save, now: () => t });
+    const SALARY = { question_key: "desired salary", question_text: "Desired salary?", answer: "80k" };
+    await q.add([SALARY], { owner: OWNER });
+    await q.add([{ ...SALARY, answer: "70k" }], { owner: null });
+    t = 200;
+    // The direct save of 95k started at 150, after both were given.
+    await q.settle([SALARY.question_key], OWNER, 150);
+    expect(await q.read()).toEqual([]);
+    expect(mergeQueued({ answers: [{ ...SALARY, answer: "95k" }] }, await q.read(), OWNER).answers.map((a) => a.answer)).toEqual(["95k"]);
+    await q.flush(OWNER);
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it("a waiting answer given after the save started stays", async () => {
+    let t = 300;
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({}), now: () => t });
+    await q.add([{ question_key: "desired salary", question_text: "Desired salary?", answer: "99k" }], { owner: OWNER });
+    await q.settle(["desired salary"], OWNER, 250);
+    expect((await q.read()).map((e) => e.answer)).toEqual(["99k"]);
+  });
+
+  it("another account's waiting answer is never touched", async () => {
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({}) });
+    await q.add([SHIFT], { owner: "ash@example.com" });
+    await q.settle([SHIFT.question_key], OWNER, Date.now() + 1);
+    expect(await q.read()).toHaveLength(1);
+  });
+});
+
+describe("sign-out and Don't add (review B2)", () => {
+  it("drop(owner) and drop(null): the account's and the signed-out ones go; another account's stay", async () => {
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({}) });
+    await q.add([SHIFT], { owner: OWNER });
+    await q.add([TOOL], { owner: null });
+    await q.add([TOOL], { owner: "ash@example.com" });
+    expect(await q.drop(OWNER)).toBe(1);
+    expect(await q.drop(null)).toBe(1);
+    expect((await q.read()).map((e) => e.owner)).toEqual(["ash@example.com"]);
+  });
+
+  it("adopt keeps one per question for the account: the newest", async () => {
+    let t = 1;
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({}), now: () => t++ });
+    await q.add([{ ...SHIFT, answer: "Days" }], { owner: OWNER });
+    await q.add([SHIFT], { owner: null }); // newer, given signed out
+    await q.adopt(OWNER);
+    expect((await q.read()).map((e) => `${e.owner}:${e.answer}`)).toEqual([`${OWNER}:Nights`]);
+  });
+});
+
+describe("poison answers (review S5)", () => {
+  it("a piece the app refuses is split until the bad answer is alone: it's refused, every other one saved", async () => {
+    const answers = Array.from({ length: 7 }, (_, i) => ({ question_key: `q${i}`, answer: i === 4 ? "BAD" : `a${i}` }));
+    const calls = [];
+    const out = await saveInChunks(answers, async (chunk) => {
+      calls.push(chunk.length);
+      return chunk.some((a) => a.answer === "BAD") ? "refused" : true;
+    });
+    expect(out.saved).toBe(6);
+    expect(out.failed).toEqual([]);
+    expect(out.refused.map((a) => a.question_key)).toEqual(["q4"]);
+    expect(calls.length).toBeLessThanOrEqual(7);
+  });
+
+  it("not now (signed out, offline, too many) is never 'refused'", () => {
+    for (const st of [401, 403, 408, 429, 500, 503]) expect(refusedStatus(st)).toBe(false);
+    for (const st of [400, 413, 422]) expect(refusedStatus(st)).toBe(true);
+  });
+
+  it("flush drops a refused answer (counted) and keeps sending the rest", async () => {
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({ saved: 1, refused: [TOOL.question_key] }) });
+    await q.add([SHIFT, TOOL], { owner: OWNER });
+    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 0, dropped: 1 });
+    expect(await q.read()).toEqual([]);
+  });
+
+  it("a question's key is never longer than the app takes", async () => {
+    const q = createAnswerQueue({ storage: disk(), save: async () => ({}) });
+    await q.add([{ question_key: "k".repeat(400), question_text: "Long?", answer: "Yes" }], { owner: OWNER });
+    expect((await q.read())[0].question_key).toHaveLength(KEY_MAX);
   });
 });

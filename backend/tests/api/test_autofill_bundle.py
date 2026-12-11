@@ -38,6 +38,8 @@ class TestBundle:
         assert b["email"] == "user@test.dev"
         assert b["profile"]["first_name"] == "Wren"
         assert b["profile"]["authorized_to_work"] is True
+        # When it last changed (071 C-2): a browser's older waiting answer never fills over it.
+        assert b["answers"][0].pop("updated_at")
         assert b["answers"] == [
             {
                 "question_key": "how did you hear about us",

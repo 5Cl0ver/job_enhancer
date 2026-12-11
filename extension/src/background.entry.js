@@ -33,8 +33,8 @@ import { accountAnswer, accountsDiffer, accountTag, isTag } from "./background/a
 import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
-import { saveInChunks } from "./background/answerSaves.js";
-import { QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, signedOutCopy } from "./background/answerQueue.js";
+import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
+import { QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerlessCount, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
@@ -157,7 +157,11 @@ async function storePass(token, email) {
   // Another account's copy must never fill this one's forms: cleared FIRST,
   // so a wipe that fails never leaves the new pass stored (Connect then says
   // it failed).
-  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) await autofill.wipe();
+  if ((before || "").toLowerCase() !== (email || "").toLowerCase()) {
+    await autofill.wipe();
+    // Another account was on this browser (071 C-2): its waiting answers go with it.
+    if (before) await dropQueuedFor(String(before).toLowerCase());
+  }
   // Owner or not is the app's to say again (the hello below), per account.
   await chrome.storage.local.remove(["je_refresh", "je_is_owner"]);
   await chrome.storage.local.set({
@@ -167,7 +171,8 @@ async function storePass(token, email) {
   });
   autofill.refresh();
   hello(true).catch(() => {});
-  flushQueue().catch(() => {}); // answers given signed out reach the account (071 C-2)
+  // This account's own waiting answers go; any given signed out wait for the panel's "Add them?".
+  flushQueue().catch(() => {});
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
 }
 
@@ -248,6 +253,8 @@ async function otherAccount(email) {
 
 /** Sign out here (the pass revoked, every copy of the account's data wiped). */
 async function signOutHere() {
+  // The account's waiting answers, and any given signed out, go with it (071 C-2).
+  await dropQueuedFor(await queueOwner());
   await revokePass();
   await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE]);
   await autofill.wipe();
@@ -674,17 +681,30 @@ const autofill = createAutofillCopy({
 // fills the next box that asks it straight away, and is sent once it can be.
 const answerQueue = createAnswerQueue({ storage: chrome.storage.local, save: (answers) => saveCustomAnswers(answers) });
 
-/** Whose answers these are: the signed-in account's email (lower case), or null signed out. */
+/**
+ * Whose answers these are: the account on this browser (its email, lower
+ * case) — also while it's only offline or its sign-in expired, so an
+ * account's answers never become "given signed out" — or null signed out.
+ */
 async function queueOwner() {
-  if (!(await getValidToken())) return null;
   const { je_email } = await chrome.storage.local.get("je_email");
   return String(je_email || "").toLowerCase() || null;
 }
 
-/** Send the waiting answers, for the signed-in account (sign-in, back online, the timer, the panel opening). */
+/** An account leaves this browser (sign-out, another account): its waiting answers and the ones given signed out are dropped. */
+async function dropQueuedFor(owner) {
+  if (owner) await answerQueue.drop(owner);
+  await answerQueue.drop(null);
+  chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
+}
+
+/**
+ * Send the account's waiting answers (sign-in, back online, the timer, the
+ * panel opening). Never the ones given signed out: the panel asks first.
+ */
 async function flushQueue() {
-  const owner = await queueOwner();
-  const out = owner ? await answerQueue.flush(owner) : { sent: 0, left: (await answerQueue.pending(null)).length };
+  const owner = (await getValidToken()) ? await queueOwner() : null;
+  const out = owner ? await answerQueue.flush(owner) : { sent: 0, left: (await answerQueue.read()).length, dropped: 0 };
   if (out.sent) autofill.refresh();
   await keepTimer(chrome.alarms, out.left).catch(() => {});
   return out;
@@ -706,6 +726,7 @@ async function queueAnswers(answers) {
 async function keepCustomAnswers(answers) {
   const out = await saveCustomAnswers(answers);
   if (!out.error) return out;
+  // Only what didn't go through for now (never an answer the app refused).
   const failed = new Set(out.failed || (answers || []).map((a) => a.question_key));
   const queued = await queueAnswers((answers || []).filter((a) => failed.has(a.question_key) && !a.confirmed));
   return queued ? { saved: out.saved || 0, queued } : out;
@@ -723,7 +744,8 @@ async function withQueued(got) {
   if (!entries.length) return got;
   if (got?.signedIn && got.copy) return { ...got, copy: mergeQueued(got.copy, entries, String(got.copy.email || "").toLowerCase() || null) };
   if (got && !got.signedIn) {
-    const copy = signedOutCopy(entries);
+    // Signed out: the answers given signed out; a sign-in that only expired: that account's own.
+    const copy = signedOutCopy(entries, await queueOwner());
     return copy ? { ...got, copy, resume: null, coverLetter: null } : got;
   }
   return got;
@@ -1108,7 +1130,8 @@ async function getFillSession(tabId) {
     pick: pick || null,
     // The box the user is in (spec 057 J3).
     focus: focus || null,
-    saved: saved || [],
+    // Answers saved on this tab, for "Saved N answers" (one kept as it already was isn't new: not listed).
+    saved: (saved || []).filter((x) => !x.same),
     // A Submit just tracked on this tab (spec 034): the panel says so.
     tracked: tracked && Date.now() - tracked.at < 15 * 60_000 ? tracked : null,
     // What the site said after a Submit (spec 052): an error, or a
@@ -1764,15 +1787,17 @@ async function saveCustomAnswers(answers) {
   // Never a code the site sent, a password, a PIN… (spec 055): the one
   // way answers reach the app, so nothing else can send one.
   const kept = withoutSecrets(answers);
-  if (!kept.length) return { saved: 0, refused: (answers || []).length };
+  if (!kept.length) return { saved: 0, secrets: (answers || []).length };
   answers = kept;
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
+  // When this save started: a waiting answer given before it is older than what this sends (071 C-2).
+  const started = Date.now();
   // In pieces (spec 060): the app refuses a save of more than 200 answers
   // whole; a long application's answers go 100 at a time, in order, and a
   // piece that fails is the only one not saved (`failed`).
   let kept_now = 0; // how many answers the app holds after the last piece
-  const { failed } = await saveInChunks(answers, async (chunk) => {
+  const { failed, refused } = await saveInChunks(answers, async (chunk) => {
     // Never longer than a box write is given (071 P): a stuck save is a failed
     // piece, said as one, never a Fix left waiting behind it. 25 s: under
     // Chrome's 30 s stop for a worker's fetch.
@@ -1785,13 +1810,24 @@ async function saveCustomAnswers(answers) {
       },
       SAVE_ANSWERS_MS,
     );
-    if (!res.ok) return false;
+    // A bad answer in the piece (071 C-2): split until it's alone, the rest go through.
+    if (!res.ok) return refusedStatus(res.status) ? "refused" : false;
     const saved = await res.json().catch(() => []);
     kept_now = Array.isArray(saved) ? saved.length : 0;
     return true;
   });
-  if (failed.length) return { error: "Couldn't save answers", failed: failed.map((a) => a.question_key), ...(failed.length < answers.length ? { partly: true } : {}) };
-  return { saved: kept_now };
+  // The app has these now: an older answer to the same question still
+  // waiting on this browser never fills again nor overwrites them (071 C-2).
+  // (A kept answer only seen again, `confirmed`, says nothing new.)
+  const out = new Set([...failed, ...refused]);
+  const took = answers.filter((a) => !out.has(a) && !a.confirmed).map((a) => a.question_key);
+  if (took.length) await answerQueue.settle(took, await queueOwner(), started).catch(() => {});
+  const refusedKeys = refused.map((a) => a.question_key);
+  if (refused.length) console.warn("JE answers refused by the app", refused.length);
+  if (failed.length) return { error: "Couldn't save answers", failed: failed.map((a) => a.question_key), ...(refused.length ? { refused: refusedKeys } : {}), ...(failed.length < answers.length ? { partly: true } : {}) };
+  // Every answer refused: said as an error, never queued to be refused again.
+  if (refused.length && refused.length === answers.length) return { error: "The app didn't take this answer", failed: [], refused: refusedKeys };
+  return { saved: kept_now, ...(refused.length ? { refused: refusedKeys } : {}) };
 }
 
 // Bump usage insights for remembered answers autofill just reused. Best-effort —
@@ -2471,10 +2507,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const { je_email: before } = await chrome.storage.local.get("je_email");
         await login(msg.email, msg.password);
         await chrome.storage.local.remove("je_is_owner"); // the hello says again
-        if ((before || "").toLowerCase() !== (msg.email || "").toLowerCase()) await autofill.wipe();
+        if ((before || "").toLowerCase() !== (msg.email || "").toLowerCase()) {
+          await autofill.wipe();
+          // Another account was on this browser (071 C-2): its waiting answers go with it.
+          if (before) await dropQueuedFor(String(before).toLowerCase());
+        }
         autofill.refresh();
         hello(true).catch(() => {});
-        flushQueue().catch(() => {}); // answers given signed out reach the account (071 C-2)
+        // This account's own waiting answers go; any given signed out wait for the panel's "Add them?".
+        flushQueue().catch(() => {});
         sendResponse({ ok: true });
       } else if (msg.type === "authStatus") {
         const token = await getValidToken();
@@ -2769,21 +2810,51 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true });
       } else if (msg.type === "undoSavedAnswer") {
-        // Back to what it was before (an older answer is restored, not lost).
+        // Back to what it was before this answer (an older answer is restored,
+        // never lost). 071 C-2: only from the record of this very answer —
+        // with none, nothing on the account is touched; one still waiting on
+        // this browser is taken back (after any send under way), never sent.
         const { [savedKey(msg.tabId)]: list = [] } = await chrome.storage.session.get(savedKey(msg.tabId));
         const entry = list.find((x) => x.question_key === msg.question_key);
-        // Still waiting on this browser (071 C-2): taken back here, never sent.
         const queued = await answerQueue.forget(msg.question_key, await queueOwner());
-        const out = entry?.previous
-          ? await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true }))
-          : queued
-            ? { ok: true }
-            : await forgetCustomAnswer(msg.question_key);
+        let out;
+        if (!entry) out = { ok: true, untouched: !queued };
+        else if (entry.previous != null && entry.previous === entry.answer)
+          // The same answer as it already was: nothing changed, nothing to put back
+          // (unless it only waited here: then the older one waits again).
+          out = queued ? await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true })) : { ok: true };
+        else if (entry.previous != null)
+          out = await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true }));
+        // A new answer (nothing before it): taken back here if it only waited, else forgotten on the account.
+        else out = queued ? { ok: true } : await forgetCustomAnswer(msg.question_key);
         if (out.ok) {
           autofill.refresh();
           await updateSaved(msg.tabId, (list) => list.filter((x) => x.question_key !== msg.question_key));
         }
         sendResponse(out);
+      } else if (msg.type === "signedOutAnswers") {
+        // How many answers were given on this browser while signed out (071 C-2): the panel asks once.
+        const signedIn = !!(await getValidToken());
+        sendResponse({ ok: true, count: signedIn ? ownerlessCount(await answerQueue.read()) : 0 });
+      } else if (msg.type === "adoptSignedOutAnswers") {
+        // "Add them to this account" → they're this account's and go now; "Don't add" → dropped.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const owner = (await getValidToken()) ? await queueOwner() : null;
+        if (!owner) {
+          sendResponse({ ok: false, error: "NOT_SIGNED_IN" });
+          return;
+        }
+        if (msg.add === true) {
+          await answerQueue.adopt(owner);
+          const out = await flushQueue();
+          sendResponse({ ok: true, sent: out.sent, left: out.left });
+        } else {
+          sendResponse({ ok: true, dropped: await answerQueue.drop(null) });
+        }
+        chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
       } else if (msg.type === "forgetStaleAnswer") {
         // An old saved answer the profile overrode (0.55.1): the user said forget it.
         const key = String(msg.question_key || "");
@@ -3301,8 +3372,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const scopeOf = (k) => (k.startsWith("essay|") ? "essay" : k.includes("|") ? "site" : "all");
             const items = answers
               .filter((a) => a?.question_key && String(a.answer ?? "").trim())
+              // Recorded even when it's the answer already kept (071 C-2): its Undo
+              // then changes nothing, never deletes it. Not listed as a new one (`same`).
               .map((a) => ({ question_key: a.question_key, question_text: String(a.question_text || a.question_key).slice(0, 500), answer: String(a.answer).slice(0, 2000), scope: scopeOf(a.question_key), previous: before.get(a.question_key) ?? null, at: Date.now() }))
-              .filter((x) => x.previous !== x.answer);
+              .map((x) => (x.previous === x.answer ? { ...x, same: true } : x));
             if (items.length) await updateSaved(sender.tab.id, (list) => [...list.filter((y) => !items.some((x) => x.question_key === y.question_key)), ...items]);
           }
         }

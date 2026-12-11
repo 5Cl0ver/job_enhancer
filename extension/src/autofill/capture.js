@@ -72,27 +72,37 @@ function answerBox(el) {
   return el.matches('input, select, textarea, [contenteditable=""], [contenteditable="true"], [role="combobox"], [role="listbox"], [role="radio"], [role="checkbox"], [role="textbox"]');
 }
 
+/** The tab hidden learns only answers left as they are this long after the last edit (071 C-2 review): never a half-typed one. */
+export const HIDDEN_QUIET_MS = 5000;
+
 /**
  * The learning moments, without the DOM: `dirty` is set by the user's own
  * change to a box (trusted, never Job Catcher's write), and a moment that
  * isn't a press (step change, tab hidden) learns only when it's set.
- * `onDirty`: the user just changed a box — the caller keeps what they
+ * `notice(reason)` is told why: "advance" (Next / Continue / Submit),
+ * "leave" (the form's submit, the page going away), "step" (a one-page
+ * application drew its next step: the caller learns only what was read
+ * before it), "hidden" (the tab hidden, the answers untouched for
+ * HIDDEN_QUIET_MS).
+ * `onDirty`: the user just changed a box — the caller reads what they
  * answered now, while this step's boxes are still on the page (a one-page
  * application can swap them out before its step change is seen).
- * @param {{notice: () => void, onDirty?: () => void}} deps
+ * @param {{notice: (reason: string) => void, onDirty?: () => void, now?: () => number}} deps
  */
-export function createCapture({ notice, onDirty = () => {} }) {
+export function createCapture({ notice, onDirty = () => {}, now = Date.now }) {
   let dirty = false;
+  let editedAt = 0;
   const dirtied = () => {
     dirty = true;
+    editedAt = now();
     onDirty();
   };
   // Boxes typed in since their last change / blur.
   const typing = new Set();
-  const learn = () => {
+  const learn = (reason) => {
     dirty = false;
     typing.clear();
-    notice();
+    notice(reason);
   };
   return {
     get dirty() {
@@ -111,28 +121,34 @@ export function createCapture({ notice, onDirty = () => {} }) {
       if (!e?.isTrusted || ours) return;
       const el = e.composedPath?.()[0] || e.target;
       if (!answerBox(el)) return;
-      if (e.type === "input") typing.add(el);
-      else if (e.type === "change") dirtied();
+      if (e.type === "input") {
+        typing.add(el);
+        editedAt = now();
+      } else if (e.type === "change") dirtied();
       else if (e.type === "focusout" && typing.has(el)) {
         typing.delete(el);
         dirtied();
       }
     },
     /** A press of the page's Next / Continue / Submit…: always a moment to learn (as before). */
-    onAdvance: learn,
+    onAdvance: () => learn("advance"),
     /** The form's own submit, the page going away: always (as before). */
-    onLeave: learn,
+    onLeave: () => learn("leave"),
     /**
      * The step on show changed (a one-page application's next step). Call it
      * BEFORE the session forgets the old step's boxes. Learns only when the
      * user changed something.
      */
     onStepChange() {
-      if (dirty) learn();
+      if (dirty) learn("step");
     },
-    /** The tab was hidden: learns only when the user changed something. */
+    /**
+     * The tab was hidden: learns only when the user changed something, and
+     * nothing was typed or changed in the last HIDDEN_QUIET_MS (a half-typed
+     * answer is never learned; it stays for the next moment).
+     */
     onHidden() {
-      if (dirty) learn();
+      if (dirty && typing.size === 0 && now() - editedAt >= HIDDEN_QUIET_MS) learn("hidden");
     },
   };
 }

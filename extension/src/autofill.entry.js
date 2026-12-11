@@ -204,8 +204,36 @@ function noteUser(e) {
   const el = controlOf(e);
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
+  noteQuestion(el);
   if (e.type === "change") rememberEdit(el);
   refreshReport();
+}
+
+// The question each box was answered under (071 C-2 review): a page that
+// re-uses the same box for another question on its next step (React) never
+// passes the old answer's "the user's own" on to the new question's default.
+const editedAs = new WeakMap();
+function noteQuestion(el) {
+  if (editedAs.has(el)) return;
+  try {
+    editedAs.set(el, questionFor(el));
+  } catch {
+    /* no question to read: nothing to compare later */
+  }
+}
+/** A new step drawn in place: a box re-used for another question is no longer the user's. */
+function forgetReusedBoxes() {
+  for (const el of document.querySelectorAll(CONTROLS)) {
+    if (!editedAs.has(el)) continue;
+    let now = "";
+    try {
+      now = questionFor(el);
+    } catch {}
+    if (now === editedAs.get(el)) continue;
+    editedAs.delete(el);
+    userEdited.delete(el);
+    beforeUser.delete(el);
+  }
 }
 for (const type of ["input", "change"]) document.addEventListener(type, noteUser, true);
 // A list drawn as a button: its choice shows in the button once made.
@@ -313,6 +341,8 @@ const steps = createStepWatch({
     // C-2), before the session forgets its boxes — a one-page application's
     // next step with no Next press we saw.
     capture.onStepChange();
+    // A box the page re-used for another question is no longer the user's (071 C-2 review).
+    forgetReusedBoxes();
     // The step was left: its fill record is done, as it last was (spec 060).
     syncRecord({ final: true });
     stepSeq++;
@@ -870,14 +900,21 @@ let noticedProfile = "";
 // application can swap the step's boxes out before its step change is seen,
 // so the answers are read while they're still on the page.
 let typedSnap = null;
+let profileSnap = null;
 let snapTimer = null;
 /** Read what the user answered now (`wait` ms later for a drawn list's pick, whose value shows a moment after). */
 function snapTyped(wait = 0) {
   clearTimeout(snapTimer);
   const read = () => {
-    if (!isCurrent() || state === "busy") return;
+    if (!isCurrent()) return;
+    // A fill still checking its boxes: read once it's done (never a half-written page).
+    if (state === "busy") {
+      snapTimer = setTimeout(read, 300);
+      return;
+    }
     try {
       typedSnap = session.typedAnswers(lastCopy?.values || null);
+      profileSnap = lastCopy ? session.typedProfile(lastCopy.values) : null;
     } catch {
       /* a page mid-redraw: the next change reads it again */
     }
@@ -885,9 +922,13 @@ function snapTyped(wait = 0) {
   if (wait > 0) snapTimer = setTimeout(read, wait);
   else read();
 }
-const answerId = (a) => `${a.question_key}|${a.company ? 1 : 0}|${a.essay ? 1 : 0}|${a.confirm || ""}|${a.fact || ""}`;
-
-function notice() {
+/**
+ * Learn what the user answered. `reason` (capture.js): "step" — a one-page
+ * application drew its next step: ONLY what was read before it (the boxes
+ * on the page now are the new step's, maybe the same boxes re-used for
+ * other questions); any other moment: the boxes on the page now.
+ */
+function notice(reason = "") {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
   // Only on an application — never a checkout or any other form that merely
@@ -896,19 +937,18 @@ function notice() {
   // only on a page that clearly is one: an applicant system or an apply
   // address (hosts.js learnsHere).
   if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
-  const fresh = session.typedAnswers(lastCopy?.values || null);
-  // The boxes on the page now win; an answer whose box is gone (the step
-  // swapped out) comes from the last read (071 C-2).
-  const have = new Set(fresh.map(answerId));
-  const answers = [...fresh, ...(typedSnap || []).filter((a) => !have.has(answerId(a)))];
+  const step = reason === "step";
+  const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null);
+  const profileNow = step ? profileSnap || {} : lastCopy ? session.typedProfile(lastCopy.values) : {};
   typedSnap = null;
+  profileSnap = null;
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
     send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
   }
   if (lastCopy) {
-    const fields = session.typedProfile(lastCopy.values);
+    const fields = profileNow;
     const f = JSON.stringify(fields);
     if (Object.keys(fields).length && f !== noticedProfile) {
       noticedProfile = f;
@@ -971,7 +1011,10 @@ try {
       }
       writingBoxes.add(boxKey);
       fillPickedNow(msg)
-        .finally(() => writingBoxes.delete(boxKey))
+        .finally(() => {
+          writingBoxes.delete(boxKey);
+          if (typedSnap) snapTyped(); // read again: the box is the panel's answer now (071 C-2 review)
+        })
         .then(reply, () => reply({ ok: false }));
       return true;
     }
@@ -1026,6 +1069,8 @@ try {
         .catch(() => ({ ok: false }))
         .finally(() => boxKey && writingBoxes.delete(boxKey))
         .then(async (r) => {
+          // A box the panel just wrote (or put back) is no longer what the user typed: read again (071 C-2 review).
+          if (boxKey && typedSnap) snapTyped();
           // A box written from the panel is read again once the page has
           // settled, like a fill's (spec 060; a Fix does its own).
           if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});

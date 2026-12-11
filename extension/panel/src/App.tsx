@@ -10,6 +10,7 @@ import { PANEL_TABS, myJobsUrl, type View } from "@/lib/nav";
 import { usePageJob } from "@/lib/pageJob";
 import { usePanel } from "@/lib/store";
 import { SignIn } from "@/views/SignIn";
+import { SignedOutAnswers } from "@/views/SignedOutAnswers";
 import { ThisPage } from "@/views/ThisPage";
 import { MyJobs } from "@/views/MyJobs";
 import { Write, type WriteAsk } from "@/views/Write";
@@ -155,6 +156,8 @@ export function App() {
         </div>
       )}
       <BotCard />
+      {/* Answers given on this browser while signed out (071 C-2): add them to this account, or not. */}
+      <SignedOutAnswers email={auth.email} />
 
       {/* Every view stays mounted and is only hidden, so work in progress (a
           letter just written, a job being checked) survives switching views. */}
