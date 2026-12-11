@@ -57,7 +57,7 @@ export function createFillAssist({ post, isOn = async () => true, store = null, 
         await Promise.resolve(
           store.set(seenKey(tabId), {
             at: now(),
-            questions: packet.questions.map((q) => ({ text: q.text, kind: q.kind, options: q.options.map((o) => o.label) })),
+            questions: packet.questions.map((q) => ({ text: q.text, options: q.options.map((o) => o.label) })),
             resume: reply.seen.resume ?? null,
             posting: reply.seen.posting ?? { source: "none", title: null },
             prompt: String(reply.seen.prompt ?? ""),

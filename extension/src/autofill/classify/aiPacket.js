@@ -198,3 +198,39 @@ export function readReply(reply, map) {
   }
   return out;
 }
+
+/**
+ * The posting's own words on this page, when it says them in its job data
+ * (schema.org JobPosting, as most applicant systems do), for a page no saved
+ * job is linked to: plain text, at most 1500 characters, or "". Never the
+ * page's other text.
+ * @param {Document} doc
+ */
+export function postingTextOf(doc) {
+  const found = [];
+  const walk = (node, depth = 0) => {
+    if (!node || typeof node !== "object" || depth > 4 || found.length) return;
+    if (Array.isArray(node)) return node.forEach((n) => walk(n, depth + 1));
+    const type = [].concat(node["@type"] || []).map(String);
+    if (type.includes("JobPosting") && typeof node.description === "string") found.push(node.description);
+    else if (node["@graph"]) walk(node["@graph"], depth + 1);
+  };
+  for (const s of doc?.querySelectorAll?.('script[type="application/ld+json"]') || []) {
+    try {
+      walk(JSON.parse(s.textContent || ""));
+    } catch {
+      /* not JSON: skipped */
+    }
+    if (found.length) break;
+  }
+  const html = found[0] || "";
+  const text = html
+    .replace(/<[^>]*>/g, " ")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'");
+  return clean(text).slice(0, POSTING_CHARS);
+}

@@ -7,6 +7,8 @@ import { keptOptions, noMatchNote, readsAsKind } from "./classify/optionMatch.js
 import { LEGAL_KEYS, LEGAL_QUESTION, PRIVATE, addressParts, fieldGuard, isPhoneExtension, otherPhoneBoxes, profileKeyFor } from "./classify/profileKeys.js";
 import { withKeptLocations } from "./classify/jobPlaces.js";
 import { secretField } from "./classify/secrets.js";
+import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
+import { combine } from "./classify/combine.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
@@ -520,6 +522,8 @@ export function createSession(deps) {
   let attachedName = "";
   /** Fields already put to the AI: never asked twice (each step, each run). */
   const aiAsked = new Set();
+  // id → a near wording's answer the rules only offered (071 C): the AI may agree with it.
+  const tentative = new Map();
   // Rung 3 (071 B): Chrome's own keys and clicks, only while a fill press
   // the user made runs (`allowTrusted`), never on a step filled by itself.
   let trustedOn = false;
@@ -1177,7 +1181,13 @@ export function createSession(deps) {
         // A list on its first choice, or a box nobody's (a work phone), with
         // nothing to put there: as it was (spec 044).
         if (d.quiet || browserDefault(field) || (NEVER_LISTED.has(d.key) && !field.hints?.required)) return;
-        if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) leftovers.push(field);
+        if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
+          leftovers.push(field);
+          // A near wording's answer (offered, never filled by the rules): the
+          // AI's reading may confirm it (071 C). Never sent to the AI.
+          if (d.hint?.how === "near" && d.hint.answer) tentative.set(field.id, String(d.hint.answer));
+          else tentative.delete(field.id);
+        }
         // An optional box with nothing to put in it (Middle Name, a third
         // address line, a past job's supervisor or a school's GPA): left empty.
         // A phone extension nobody requires (Workday's optional "Phone
@@ -1552,32 +1562,61 @@ export function createSession(deps) {
     return res;
   }
 
-  /** One request for everything left: the app's AI answers from the user's data. */
-  async function fillWithAi(leftovers) {
-    if (!leftovers.length) return 0;
-    const asked = [];
-    for (const f of leftovers.slice(0, 40)) {
-      aiAsked.add(f.id);
-      const options = f.kind === "combobox" && asked.filter((a) => a.f.kind === "combobox").length < 12 ? await peekOptions(f) : optionLabels(f);
-      asked.push({ f, q: { id: f.id, label: f.question.slice(0, 500), type: f.kind === "text" || f.kind === "date" ? "text" : "select", options } });
+  /**
+   * One sealed AI pass for what the rules left (071 C): the questions that
+   * may go (`aiAskable`: never a personal question, a profile box, a tick,
+   * a file or an essay) go to the background once, as rows with their own
+   * choices only — never the hint the rules offered, never a value. What
+   * comes back is combined with the rules (`combine`: the rules win; an AI
+   * answer is always marked to check) and written by the same ladder as any
+   * value. A box the user is in or answered meanwhile is never touched, and
+   * an AI answer the user leaves as it is is never learned as theirs.
+   * `about`: {ats, resume_id, posting_text} for the packet. `onAsking(n)`:
+   * said before the request. Returns {asked, filled, reason}.
+   */
+  async function assist(leftovers, about = {}, { onAsking } = {}) {
+    const ask = [];
+    let peeked = 0;
+    for (const f of leftovers || []) {
+      if (ask.length >= PACKET_MAX) break;
+      if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el)) continue;
+      // A drawn list shows its choices only when opened: a look at a few.
+      let field = f;
+      if (f.kind === "combobox" && !realOptions(f).length && peeked < 12) {
+        peeked++;
+        const labels = await peekOptions(f).catch(() => []);
+        field = { ...f, options: labels.map((label) => ({ label })) };
+      }
+      if (!aiAskable(field, { personal: personalQuestion(f) })) continue;
+      ask.push({ f, row: askRow(field) });
     }
-    const res = await send({ type: "aiMapFields", fields: asked.map((a) => a.q) }).catch(() => null);
-    const mappings = res?.mappings || {};
-    const confidence = res?.confidence || {};
+    if (!ask.length) return { asked: 0, filled: 0, reason: null };
+    for (const { f } of ask) aiAsked.add(f.id);
+    onAsking?.(ask.length);
+    const res = await send({ type: "fillAssist", rows: ask.map((x) => x.row), ats: about.ats || "other", resume_id: about.resume_id || null, posting_text: about.posting_text || null }).catch(() => null);
     let n = 0;
-    for (const { f } of asked) {
-      const v = mappings[f.id];
-      if (v == null || v === "" || hasValue(f)) continue;
-      // Only a sure answer fills; an unsure (or unscored) one is offered as a
-      // suggestion the user can Use (spec 015, Story 5).
-      if ((confidence[f.id] ?? 0.5) < 0.75) {
-        suggestions.set(f.id, { field: f, item: { id: f.id, label: shortLabel(f.question), value: String(v), kind: f.kind } });
+    for (const { f } of ask) {
+      const hint = tentative.get(f.id);
+      const got = res?.answers?.[f.id] ?? null;
+      const c = combine(hint ? { state: "tentative", value: hint, source: "learned" } : { state: "none" }, got);
+      // The AI's reading for the panel's card (071 C-2): `pick` is one of the
+      // page's own choices (our label for the id it gave), never its words.
+      const ai = got ? { pick: got.labels?.[0] ? String(got.labels[0]).slice(0, 200) : null, ...(got.text ? { text: String(got.text).slice(0, 500) } : {}), sure: !!got.sure, evidence: String(got.evidence || "").slice(0, 160), basis: got.basis === "posting" ? "posting" : "resume" } : null;
+      if (c.action !== "fill" || !onPage(f) || hasValue(f) || userEdited(f.el) || filled.has(f.id)) {
+        // A card: the AI's reading marked on it, nothing written.
+        const left = needYou.get(f.id);
+        if (left && ai) left.item.ai = ai;
         continue;
       }
-      const r = await fillOne(f, [String(v)], "ai");
-      if (r.ok) n++;
+      const r = await fillOne(f, c.value, c.source);
+      if (!r.ok) continue;
+      n++;
+      const e = filled.get(f.id)?.entry;
+      if (e && c.unsure) Object.assign(e, { unsure: true, check_note: c.note });
+      // "ai_guess": the AI filled it; "ai_disagrees": the rules did and the AI read it differently.
+      if (e && ai && c.flag) Object.assign(e, { ai, flag: c.flag });
     }
-    return n;
+    return { asked: ask.length, filled: n, reason: res?.reason ?? null };
   }
 
   /**
@@ -2367,7 +2406,7 @@ export function createSession(deps) {
     seedTried,
     fillKnown,
     sameConfirmEmail,
-    fillWithAi,
+    assist,
     verifySettled,
     allowTrusted,
     retryTrusted,

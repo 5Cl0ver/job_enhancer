@@ -256,6 +256,11 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       signedIn: true,
       waited,
       resumeId: chosen ? resumeId : null,
+      // The résumé this fill uses, for the AI pass (071 C): the chosen one,
+      // else the usual one when it is the file sent; never one not sent.
+      aiResumeId: chosen ? resumeId : r && r === usual ? held.resume?.id || null : null,
+      // Is this person's Smart boost on (071 C): the AI pass runs only then.
+      smartBoost: held.smart_boost === true,
       copy: { profile: held.profile, email: held.email, answers: withoutSecrets(held.answers), taught: held.taught || [], history, years_experience: held.years_experience ?? null },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.

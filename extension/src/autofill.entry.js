@@ -26,7 +26,7 @@ import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
-import { AI_IN_AUTOFILL } from "./autofill/flags.js";
+import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
 import { watchSubmits } from "./autofill/submitWatch.js";
@@ -631,6 +631,10 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     // Its text, for a "paste your résumé" box (spec 040).
     resumeText: res.resume?.text || "",
     resumeId: res.resumeId || null,
+    // The résumé the AI pass may read (071 C): only one this fill really
+    // sends — none while the files wait for the user's pick.
+    aiResumeId: res.resume && !res.holdFiles ? res.aiResumeId || null : null,
+    smartBoost: res.smartBoost === true,
     coverLetterFile,
     coverLetterText: res.coverLetter?.text || "",
     // A job is suggested here and no files were chosen for this fill (spec
@@ -827,14 +831,26 @@ async function fill(auto, nonce = null) {
   // The kept answers this fill put in (and that held): counted as used (spec 060).
   const used = session.usedAnswers();
   if (used.length) send({ type: "markAnswersUsed", question_keys: used.slice(0, 200) });
-  if (AI_IN_AUTOFILL && leftovers.length) {
-    const n = Math.min(leftovers.length, 40);
-    const asking = { phase: "filling", done: lastReport.filled, total: lastReport.filled + n, note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` };
-    status(asking, { now: true });
-    // Still working: the panel's "taking too long" only fires on real silence.
-    await stillFilling(() => session.fillWithAi(leftovers));
-    await settled();
-    report();
+  // One sealed AI pass (071 C), only with Smart boost on: what the rules
+  // left goes once, with this job's résumé and posting only (the app 10 s,
+  // here 13 s at most); its answers are written like any other and always
+  // marked to check. Off, a timeout or a failure: those stay for the user.
+  // (A run the user isn't at fills the same way, by the same rules; Chrome's
+  // own typing stays off there, 071 B.)
+  if (copy.smartBoost && leftovers.length) {
+    const out = await stillFilling(() =>
+      session.assist(
+        leftovers,
+        { ats: atsOf(location.href), resume_id: copy.aiResumeId, posting_text: postingTextOf(document) },
+        {
+          onAsking: (n) => status({ phase: "filling", done: lastReport.filled, total: lastReport.filled + Math.min(n, PACKET_MAX), note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` }, { now: true }),
+        },
+      ),
+    ).catch(() => null);
+    if (out?.asked) {
+      if (out.filled) await settled();
+      report();
+    }
   }
   // The page moved to another step while this fill ran (Save and Continue
   // pressed mid-fill): no "Done" for a step it didn't fill (spec 053); the
