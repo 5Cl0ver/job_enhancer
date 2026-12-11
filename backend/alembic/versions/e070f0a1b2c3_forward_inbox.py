@@ -1,7 +1,7 @@
 """Forward your job emails (spec 070)
 
 Revision ID: e070f0a1b2c3
-Revises: d066a1b2c3d4
+Revises: e070a1b2c3d4
 Create Date: 2026-12-10
 
 - email_forwards: new, one private forwarding address per user (a random,
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e070f0a1b2c3"
-down_revision = "d066a1b2c3d4"
+down_revision = "e070a1b2c3d4"
 branch_labels = None
 depends_on = None
 

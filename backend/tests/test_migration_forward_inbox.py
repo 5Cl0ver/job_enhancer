@@ -9,7 +9,7 @@ import pytest
 
 from tests.test_migration_email_sync import _alembic, _cols, _ok
 
-PREV, HEAD = "d066a1b2c3d4", "e070f0a1b2c3"
+PREV, HEAD = "e070a1b2c3d4", "e070f0a1b2c3"
 URL = "postgresql+asyncpg://offline:offline@offline.invalid:5432/none"
 
 _OLD = """
