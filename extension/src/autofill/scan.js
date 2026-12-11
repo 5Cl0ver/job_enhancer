@@ -1003,6 +1003,11 @@ function comboQuestion(el) {
   // button): that label, never the "Select..." the button shows.
   const around = boxLabel(el, root);
   if (around) return around;
+  // A label right beside the list, in the wrapper that holds only it: nearer
+  // than the legend of the group around it ("Work authorization" names a
+  // section, never "Will you require visa sponsorship?", 072 D2c review).
+  const near = nearLabel(el);
+  if (near) return near;
   const legend = el.closest?.("fieldset")?.querySelector?.("legend, label");
   return (legend && textOf(legend)) || questionFor(el);
 }
@@ -1022,6 +1027,18 @@ function boxLabel(el, root) {
     if (n.querySelectorAll(ONE_CONTROL).length > 1 || n.querySelector("label, legend")) return "";
     const label = n.id ? root.querySelector?.(`label[for="${esc(n.id)}"]`) : null;
     const t = (label && !label.contains(el) && textOf(label)) || byIds(root, n.getAttribute?.("aria-labelledby"), n);
+    if (t) return t;
+  }
+  return "";
+}
+
+/** A label (with no `for`, or for this box) in a wrapper around a list that holds only that list, at most 3 levels up. */
+function nearLabel(el) {
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("fieldset, form, body") || n.querySelectorAll(ONE_CONTROL).length > 1) return "";
+    const label = [...n.children].find((c) => c.tagName === "LABEL" && !c.querySelector(ONE_CONTROL) && (!c.htmlFor || c.htmlFor === el.id));
+    const t = label ? textOf(label) : "";
     if (t) return t;
   }
   return "";

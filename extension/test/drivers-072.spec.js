@@ -230,3 +230,16 @@ describe("a select2 list is told apart, asked by its own question, and filled on
     }
   });
 });
+
+// 072 D2c review: a list's own label beside it wins over its fieldset's legend (the reviewer's repro, as sent).
+describe("a list's own label wins over the legend of the group around it (review repro)", () => {
+  it("'Will you require visa sponsorship?', never 'Work authorization'", () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><fieldset><legend>Work authorization</legend><div><label>Will you require visa sponsorship?</label><div><div role="combobox">Select...</div></div></div></fieldset></body></html>',
+      "text/html",
+    );
+    const [f] = collectFields(doc, { visible: () => true }).filter((x) => x.kind === "combobox");
+    expect(f.question).toBe("Will you require visa sponsorship?");
+    expect(profileKeyFor(f)).toBe("requires_sponsorship");
+  });
+});
