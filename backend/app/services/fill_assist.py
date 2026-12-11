@@ -54,7 +54,7 @@ from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from typing import Protocol
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer
@@ -125,6 +125,17 @@ class FillAnswer(BaseModel):
     sure: bool = False
     basis: str = Field(default="resume", max_length=16)
     evidence: str = Field(default="", max_length=1000)
+
+    @field_validator("option_ids", "sure", "basis", "evidence", mode="before")
+    @classmethod
+    def _null_is_default(cls, v, info):
+        # Models write null where they have nothing (seen live): one null
+        # must not throw the whole reply away.
+        if v is None:
+            return cls.model_fields[info.field_name].get_default(
+                call_default_factory=True
+            )
+        return v
 
 
 class FillReply(BaseModel):

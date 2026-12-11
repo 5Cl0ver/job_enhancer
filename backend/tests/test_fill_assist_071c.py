@@ -1133,3 +1133,45 @@ def test_a_yes_no_shaped_pair_counts_too():
     )
     [kept] = fa.keep_answers(reply, {"q1": q}, EV_RESUME, EV_POSTING)
     assert kept.sure is False
+
+
+def test_a_real_reply_with_nulls_is_read_not_thrown_away() -> None:
+    """The real model (2026-12-11) writes null where it has nothing: an
+    evidence of null threw the whole reply away as junk."""
+    raw = json.dumps(
+        {
+            "answers": [
+                {
+                    "id": "q1",
+                    "option_ids": ["o1"],
+                    "text": None,
+                    "sure": True,
+                    "basis": "resume",
+                    "evidence": "Certified forklift operator",
+                },
+                {
+                    "id": "q10",
+                    "option_ids": ["o2"],
+                    "text": None,
+                    "sure": False,
+                    "basis": "resume",
+                    "evidence": None,
+                },
+                {
+                    "id": "q11",
+                    "text": None,
+                    "sure": None,
+                    "basis": None,
+                    "evidence": None,
+                    "option_ids": None,
+                },
+            ]
+        }
+    )
+    reply = ai_boost.parse_reply(raw, fa.FillReply)
+    assert reply is not None
+    assert [a.id for a in reply.answers] == ["q1", "q10", "q11"]
+    assert reply.answers[1].evidence == ""
+    assert reply.answers[2].sure is False
+    assert reply.answers[2].basis == "resume"
+    assert reply.answers[2].option_ids == []
