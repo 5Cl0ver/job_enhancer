@@ -4,7 +4,8 @@ question asks for, as hashes only, and the few that enough people agree on.
 A meaning is promoted into the rule map when:
 
 - at least ``MIN_PEOPLE`` (3) different people said yes,
-- fewer than 10% of the people who spoke said no (a fill from it changed),
+- it is not the case that 2 or more people, and 10% or more of those who
+  spoke, said no (a fill from it changed),
 - no other meaning for the same question (label and choices) has 2 or more
   yes votes (a question people read two ways is nobody's to guess),
 - only accounts at least ``MIN_AGE_DAYS`` (7) old, not deleted, count,
@@ -25,6 +26,8 @@ from app.models.user import User
 
 MIN_PEOPLE = 3
 MAX_NO_SHARE = 0.10
+# ...and at least this many different people: one account can't keep a meaning out.
+MIN_NO_PEOPLE = 2
 COMPETING_MIN = 2
 MIN_AGE_DAYS = 7
 MAX_PER_CALL = 50
@@ -39,8 +42,8 @@ def vote_key(label_sha: str, options_sha: str, meaning: str) -> str:
 
 
 async def record(db: AsyncSession, user_id: uuid.UUID, votes: list[dict]) -> int:
-    """Keep each vote (one per person per question and meaning: a newer one
-    replaces the older). Returns how many were kept."""
+    """Keep each vote (one per person per question, kind of box and meaning:
+    a newer one replaces the older). Returns how many were kept."""
     kept = 0
     for v in votes:
         where = (
@@ -48,6 +51,7 @@ async def record(db: AsyncSession, user_id: uuid.UUID, votes: list[dict]) -> int
             MeaningVote.system == v["system"],
             MeaningVote.label_sha == v["label_sha"],
             MeaningVote.options_sha == v["options_sha"],
+            MeaningVote.kind == v["kind"],
             MeaningVote.meaning == v["meaning"],
         )
         row = await db.scalar(select(MeaningVote).where(*where))
@@ -60,7 +64,6 @@ async def record(db: AsyncSession, user_id: uuid.UUID, votes: list[dict]) -> int
                 continue
         else:
             row.polarity = v["polarity"]
-            row.kind = v["kind"]
             row.created_at = datetime.now(UTC)
         kept += 1
     await db.flush()
@@ -68,7 +71,9 @@ async def record(db: AsyncSession, user_id: uuid.UUID, votes: list[dict]) -> int
 
 
 async def tallies(db: AsyncSession, now: datetime | None = None) -> list[dict]:
-    """Yes and no counts per (system, question, choices, meaning), counting
+    """Yes and no counts per (system, question, choices, kind, meaning): a
+    kind is counted on its own, so no one voter decides the kind served.
+    Counting
     only accounts old enough and not deleted."""
     cutoff = (now or datetime.now(UTC)) - timedelta(days=MIN_AGE_DAYS)
     yes = func.sum(case((MeaningVote.polarity > 0, 1), else_=0))
@@ -80,7 +85,7 @@ async def tallies(db: AsyncSession, now: datetime | None = None) -> list[dict]:
                 MeaningVote.label_sha,
                 MeaningVote.options_sha,
                 MeaningVote.meaning,
-                func.max(MeaningVote.kind),
+                MeaningVote.kind,
                 yes,
                 no,
             )
@@ -91,6 +96,7 @@ async def tallies(db: AsyncSession, now: datetime | None = None) -> list[dict]:
                 MeaningVote.label_sha,
                 MeaningVote.options_sha,
                 MeaningVote.meaning,
+                MeaningVote.kind,
             )
         )
     ).all()
@@ -129,7 +135,7 @@ def judge(rows: list[dict], blocked: set[str]) -> list[dict]:
             why = "disputed"
         elif r["yes"] < MIN_PEOPLE:
             why = "too_few"
-        elif spoke and r["no"] / spoke >= MAX_NO_SHARE:
+        elif r["no"] >= MIN_NO_PEOPLE and r["no"] / spoke >= MAX_NO_SHARE:
             why = "changed_too_often"
         else:
             why = ""

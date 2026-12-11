@@ -166,11 +166,45 @@ async def test_a_question_read_two_ways_is_never_served(
 async def test_changed_too_often_is_not_served(
     client: AsyncClient, db_session: AsyncSession
 ):
+    people = [await _person(db_session, i) for i in range(5)]
+    for p in people[:3]:
+        await _send(client, p, _vote())
+    for p in people[3:]:
+        await _send(client, p, _vote(polarity=-1))
+    assert await _served(client) == []
+
+
+@pytest.mark.asyncio
+async def test_one_account_saying_no_cannot_keep_a_meaning_out(
+    client: AsyncClient, db_session: AsyncSession
+):
     people = [await _person(db_session, i) for i in range(4)]
     for p in people[:3]:
         await _send(client, p, _vote())
+    # 1 of 4 changed it (25%), but it takes 2 different people.
     await _send(client, people[3], _vote(polarity=-1))
-    assert await _served(client) == []
+    assert [v["meaning"] for v in await _served(client)] == ["github_url"]
+
+
+@pytest.mark.asyncio
+async def test_one_voter_cannot_change_the_served_kind(
+    client: AsyncClient, db_session: AsyncSession
+):
+    people = [await _person(db_session, i) for i in range(4)]
+    for p in people[:3]:
+        await _send(client, p, _vote())
+    # A fourth person's vote for another kind of box counts on its own.
+    await _send(client, people[3], _vote(kind="textarea"))
+    served = await _served(client)
+    assert [(v["kind"], v["meaning"]) for v in served] == [("text", "github_url")]
+    # The same person may say so for both kinds of box.
+    await _send(client, people[0], _vote(kind="textarea"))
+    rows = (
+        await db_session.scalars(
+            select(MeaningVote).where(MeaningVote.user_id == people[0].id)
+        )
+    ).all()
+    assert sorted(r.kind for r in rows) == ["text", "textarea"]
 
 
 @pytest.mark.asyncio

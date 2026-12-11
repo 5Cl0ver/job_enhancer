@@ -6,7 +6,8 @@ Create Date: 2026-12-11
 
 - meaning_votes: one person's word on which profile answer a question asks
   for, as hashes and ids only (system, label_sha, options_sha, kind, meaning,
-  polarity ±1). Unique per (user, system, label_sha, options_sha, meaning);
+  polarity ±1). Unique per (user, system, label_sha, options_sha, kind,
+  meaning);
   deleted with the account.
 
 Note: chained after f072d2a1b2c3 (072 D2a, fill_box_outcomes.driver); if
@@ -51,6 +52,7 @@ def upgrade() -> None:
             "system",
             "label_sha",
             "options_sha",
+            "kind",
             "meaning",
             name="uq_meaning_votes_user_question_meaning",
         ),

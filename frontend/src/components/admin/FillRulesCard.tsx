@@ -93,7 +93,7 @@ export function FillRulesCard() {
             <RowList>
               {data.votes.map((v) => (
                 <Row
-                  key={v.key}
+                  key={`${v.key}|${v.kind}`}
                   title={`${v.system} · ${v.kind} → ${v.meaning}`}
                   detail={
                     <>

@@ -35,6 +35,7 @@ class MeaningVote(Base):
             "system",
             "label_sha",
             "options_sha",
+            "kind",
             "meaning",
             name="uq_meaning_votes_user_question_meaning",
         ),
