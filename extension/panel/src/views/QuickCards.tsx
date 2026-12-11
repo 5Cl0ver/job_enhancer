@@ -9,17 +9,31 @@
 // matched this one to; only the wording of questions is ever sent) only
 // MARKS a choice. Nothing is written to the page without a tap, nothing is
 // ever submitted, and it all works with no AI. Shown in the panel only.
+//
+// 071 C: every answer given here is learned (no extra step) and can be taken
+// back for a few seconds with Undo — the box as it was, the kept answer as it
+// was. The one sealed AI pass's guess, when there is one, is marked "AI's
+// guess" with the line it read; a box the AI filled is a card to check, and
+// "Keep" makes it the user's own answer. "What the AI saw" shows exactly what
+// was sent.
 import * as React from "react";
-import { ChevronLeft, LocateFixed, Sparkles } from "lucide-react";
+import { ChevronLeft, LocateFixed, Sparkles, Undo2 } from "lucide-react";
 import { Button, ChoicePicker, ClampText, Input, Switch } from "@/ui";
 import { TAP_MAX } from "@/lib/choices";
 import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { PROFILE_LABELS, buildCards, deckReducer, hintLine, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
+import { PROFILE_LABELS, UNDO_MS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
+import { AiSeenLink } from "@/views/AiSeen";
 import { usePanel, type FillNeed } from "@/lib/store";
 
-type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean } | null;
+type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean; saved?: string[] } | null;
+
+/** The answer just given, for its Undo (071 C): the box, what went in, the kept answers it made. `said`: how the Undo went. */
+type JustAnswered = { key: string; frameId: number; id: string; label: string; value: string; saved: string[]; said?: string };
+
+const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
+const AI_TAG = "AI's guess";
 
 /** Why a tap didn't go in, in plain words. */
 function whyNot(r: Answered, value: string): string {
@@ -46,7 +60,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     }
     return out;
   }, [needs, ai]);
-  const cards = React.useMemo(() => buildCards(needs, suggestions), [needs, suggestions]);
+  // Skipped with nothing else to go to (071 C): out of the deck, still listed under Need you.
+  const [skipped, setSkipped] = React.useState<ReadonlySet<string>>(() => new Set());
+  const cards = React.useMemo(() => buildCards(needs, suggestions).filter((c) => !skipped.has(c.key)), [needs, suggestions, skipped]);
   const keys = React.useMemo(() => cards.map((c) => c.key), [cards]);
   const [deck, move] = React.useReducer(deckReducer, { key: null, index: 0 });
   React.useEffect(() => move({ type: "sync", keys }), [keys]);
@@ -86,6 +102,14 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   // "Use all": closed → the list to look over → what it did.
   const [all, setAll] = React.useState<"closed" | "review" | "running">("closed");
   const [did, setDid] = React.useState<{ filled: string[]; missed: string[] } | null>(null);
+  // Undo, for a few seconds after an answer (071 C).
+  const [undo, setUndo] = React.useState<JustAnswered | null>(null);
+  const [undoing, setUndoing] = React.useState(false);
+  React.useEffect(() => {
+    if (!undo || undoing) return;
+    const t = setTimeout(() => setUndo(null), UNDO_MS);
+    return () => clearTimeout(t);
+  }, [undo, undoing]);
   React.useEffect(() => {
     setError("");
     setText("");
@@ -128,6 +152,8 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       setError(whyNot(r, value));
       return false;
     }
+    // Undo for a few seconds (071 C): never for a profile answer (the profile has its own page).
+    if (c.mode !== "profile") setUndo({ key: c.key, frameId: c.need.frameId, id: c.need.id, label: c.need.label, value, saved: Array.isArray(r.saved) ? r.saved : [] });
     if (r.verify) {
       setProblem({
         label: c.need.label,
@@ -137,6 +163,32 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       });
     }
     return true;
+  }
+
+  /** Take the last answer back: the box as it was, and the kept answer as it was (or forgotten). */
+  async function takeBack() {
+    if (!undo || tab.id == null || undoing) return;
+    const u = undo;
+    setUndoing(true);
+    const r = (await send({ type: "fillAction", tabId: tab.id, frameId: u.frameId, action: "undo", id: u.id })) as { ok?: boolean; failed?: string[]; timedOut?: boolean; reason?: string; undone?: number } | null;
+    // Still going in, or no answer in time: nothing taken back yet, said so (071 P).
+    const busyNow = noWriteSays(r);
+    if (busyNow) {
+      setUndoing(false);
+      setUndo({ ...u, said: busyNow });
+      return;
+    }
+    let said = !r || r.failed?.length ? "Couldn't empty it on the page: change it there." : "";
+    const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key })));
+    if (forgot.some((x) => !x?.ok)) said = `${said ? `${said} ` : ""}The kept answer couldn't be taken back: change it in Autofill memory.`;
+    setUndoing(false);
+    setUndo({ ...u, said: said || (u.saved.length ? "Undone. It isn't kept." : "Undone.") });
+  }
+
+  function skip() {
+    if (!card) return;
+    if (cards.length > 1) move({ type: "next", keys });
+    else setSkipped((held) => new Set([...held, card.key]));
   }
 
   const sure = sureCards(cards);
@@ -167,7 +219,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       const a = keyAction(e, card, typing, buttons);
       if (!a) return;
       e.preventDefault();
-      if (a.type === "skip") move({ type: "next", keys });
+      if (a.type === "skip") skip();
       else press(card, a.value);
     };
     window.addEventListener("keydown", onKey);
@@ -177,11 +229,15 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
 
   const show = (frameId: number, id: string) => tab.id != null && send({ type: "fillAction", tabId: tab.id, frameId, action: "show", id });
 
-  if (!card && !problem && !did) return null;
+  if (!card && !problem && !did && !undo) return null;
   const label = card ? card.need.label : "";
   // What the card is: a question new to Job Catcher, one asked before (a kept
   // answer no choice here says), or a profile answer still missing.
-  const kind = !card ? "" : card.mode === "profile" ? "For your profile" : card.hint?.how === "kept" ? "Asked before" : "New question";
+  const kind = !card ? "" : card.mode === "profile" ? "For your profile" : card.flag === "ai_guess" ? "AI's guess · check it" : card.flag === "ai_disagrees" ? "Check this" : card.hint?.how === "kept" ? "Asked before" : "New question";
+  // What a choice is marked as: in the box now (a card to check), the AI's guess, or a suggestion.
+  const tagOf = (c: string): string => (!card ? "" : card.flag && c === card.pick ? "in the box" : !card.hint && card.aiPick && c === card.aiPick ? AI_TAG : c === card.pick ? "suggested" : "");
+  const keep1 = card ? keepValue(card) : null;
+  const aiSays = card && !card.hint ? aiLine(card) : "";
   const boosted = card?.hint?.how === "ai";
   // Spec 061: the deck is the hero. In the dark theme the card is paper (the
   // `light` scope gives its insides the light tokens); a stack shows under it
@@ -207,10 +263,22 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                   <ChevronLeft />
                 </Button>
               )}
-              <Button variant="ghost" size="sm" disabled={cards.length < 2 || busy !== null} onClick={() => move({ type: "next", keys })} data-testid="quick-skip" title="Skip (→)" className="text-[13px] text-quiet">
+              <Button variant="ghost" size="sm" disabled={busy !== null} onClick={skip} data-testid="quick-skip" title="Skip (→)" className="text-[13px] text-quiet">
                 Skip
               </Button>
             </div>
+          </div>
+        )}
+
+        {undo && (
+          <div className="flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-1.5 text-[13px]" data-testid="quick-undo" role="status">
+            <p className="min-w-0 break-words">{undo.said || `“${short(undo.value)}” went in${undo.saved.length ? " and is kept for next time" : ""}.`}</p>
+            {!undo.said && (
+              <Button variant="ghost" size="sm" busy={undoing} onClick={takeBack} aria-label={`Undo ${undo.label}`} data-testid="quick-undo-go" className="shrink-0 text-[13px]">
+                <Undo2 />
+                Undo
+              </Button>
+            )}
           </div>
         )}
 
@@ -258,6 +326,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
               <div role="group" aria-label={`Choices for ${label}`} className={cn("grid gap-2", card.choices.every((c) => c.length <= 18) && card.choices.length > 2 ? "grid-cols-2" : "grid-cols-1")}>
                 {card.choices.map((c, i) => {
                   const marked = c === card.pick;
+                  const tag = tagOf(c);
                   return (
                     <Button
                       key={c}
@@ -266,6 +335,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                       disabled={busy !== null}
                       title={i < 9 ? `Press ${i + 1}` : undefined}
                       data-suggested={marked ? "true" : undefined}
+                      data-ai={tag === AI_TAG ? "true" : undefined}
                       onClick={() => press(card, c)}
                       className={cn(
                         "h-auto min-h-12 justify-between gap-2 whitespace-normal break-words rounded-xl bg-card px-4 py-2.5 text-left text-base font-medium shadow-none",
@@ -273,7 +343,11 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                       )}
                     >
                       <span className="min-w-0 flex-1">{c}</span>
-                      {marked && <span className="shrink-0 text-[13px] font-normal text-new">suggested</span>}
+                      {tag && (
+                        <span className={cn("shrink-0 text-[13px] font-normal", marked ? "text-new" : "text-boost")} data-testid={tag === AI_TAG ? "quick-ai-chip" : undefined}>
+                          {tag}
+                        </span>
+                      )}
                     </Button>
                   );
                 })}
@@ -284,7 +358,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                 {card.pick && (
                   <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-suggested="true" onClick={() => press(card, card.pick!)} className="h-auto min-h-12 justify-between gap-2 whitespace-normal break-words rounded-xl border-primary bg-primary px-4 py-2.5 text-left text-base text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
                     <span className="min-w-0 flex-1">{card.pick}</span>
-                    <span className="shrink-0 text-[13px] font-normal text-new">suggested</span>
+                    <span className="shrink-0 text-[13px] font-normal text-new" data-testid={tagOf(card.pick) === AI_TAG ? "quick-ai-chip" : undefined}>
+                      {tagOf(card.pick)}
+                    </span>
                   </Button>
                 )}
                 <ChoicePicker key={card.key} options={card.choices} label={label} onPick={(v) => press(card, v)} />
@@ -312,9 +388,27 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                 {card.hint.how === "kept" && card.choices.length > 0 && !card.pick && ": none of these choices says exactly that. Tap the one that means it."}
               </p>
             )}
-            {card.choices.length === 0 && card.pick && (
-              <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-testid="quick-use" data-suggested="true" onClick={() => press(card, card.pick!, true)} className="h-auto min-h-12 justify-start whitespace-normal break-words rounded-xl border-primary bg-primary px-4 py-2.5 text-left text-base text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
-                Use “{card.pick}”
+            {card.choices.length === 0 && card.pick && !card.flag && (
+              <Button variant="outline" busy={busy === card.pick} disabled={busy !== null} data-testid="quick-use" data-suggested="true" onClick={() => press(card, card.pick!, true)} className="h-auto min-h-12 justify-between gap-2 whitespace-normal break-words rounded-xl border-primary bg-primary px-4 py-2.5 text-left text-base text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground">
+                <span className="min-w-0 flex-1">Use “{card.pick}”</span>
+                {tagOf(card.pick) === AI_TAG && (
+                  <span className="shrink-0 text-[13px] font-normal text-new" data-testid="quick-ai-chip">
+                    {AI_TAG}
+                  </span>
+                )}
+              </Button>
+            )}
+            {/* The AI's reading: what it read and where, or that it isn't sure (071 C). */}
+            {aiSays && (
+              <p className="flex items-start gap-2 break-words text-[13px] leading-snug text-boost" data-testid="quick-ai-evidence">
+                <Sparkles className="mt-0.5 size-4 shrink-0" aria-hidden />
+                <span className="min-w-0">{aiSays}</span>
+              </p>
+            )}
+            {/* A box filled for you to check: Keep makes it your own answer, kept for next time. */}
+            {keep1 && (
+              <Button busy={busy === keep1} disabled={busy !== null} data-testid="quick-keep" onClick={() => press(card, keep1, !card.choices.length)} className="h-auto min-h-12 whitespace-normal break-words rounded-xl px-4 py-2.5 text-base">
+                Keep “{short(keep1)}”
               </Button>
             )}
             {error && (
@@ -380,11 +474,12 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
         {boost === false && asking.length > 0 && (
           <p className="text-xs text-quiet" data-testid="quick-boost-off">
             Want suggestions for new questions?{" "}
-            <button type="button" className="cursor-pointer font-medium text-foreground underline underline-offset-2" onClick={() => appUrl() && chrome.tabs.create({ url: `${appUrl().replace(/\/+$/, "")}/me/ai` })}>
+            <button type="button" className="inline-flex min-h-11 cursor-pointer items-center font-medium text-foreground underline underline-offset-2" onClick={() => appUrl() && chrome.tabs.create({ url: `${appUrl().replace(/\/+$/, "")}/me/ai` })}>
               Turn on Smart boost
             </button>
           </p>
         )}
+        <AiSeenLink tabId={tab.id} />
         {boost === true && <BoostSaw questions={asking.slice(0, 20).map((q) => q.question)} />}
       </div>
     </section>

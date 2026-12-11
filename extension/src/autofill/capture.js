@@ -1,0 +1,165 @@
+// When the user's answers are learned (071 C-2). Learning is always
+// automatic: what the user typed or picked on an application is kept as they
+// move on — no extra press. This module says WHEN "moving on" happened:
+//
+//   - a press of the page's own Next / Continue / Save and continue / Review
+//     / Submit / Apply button — "Next →", "Continue ›", "Save & continue to
+//     next step", an icon button labelled "Next" included (the old exact
+//     label missed them);
+//   - the form's own submit, and the page going away (pagehide), as before;
+//   - a one-page application moving to its next step with no click we saw
+//     (stepName / address changed), and the tab hidden (visibilitychange):
+//     only when the user changed something on this step ("dirty"), so a tab
+//     switch never sends anything new.
+//
+// The Submit and Apply buttons were already moments to learn (the click
+// below, and the form's submit event): they stay exactly so — never a new
+// meaning. A box counts as changed only by the user's own trusted events,
+// never Job Catcher's writes.
+//
+// PURE helpers + one wiring function that takes the document and window:
+// unit-tested in test/capture-071.spec.js. `notice` (autofill.entry.js) does
+// the learning itself: what changed, on an application only, sent once.
+
+// The whole label, after its arrows and chevrons are taken off: "Save job",
+// "Apply filters", "Next job" never count.
+const ADVANCE =
+  /^(?:next(?: step| page| section)?|(?:go|continue|proceed|move) (?:on )?to (?:the )?next(?: step| page| section)?|continue|save and continue(?: to (?:the )?next(?: step| page| section)?)?|save and next|save and proceed|review(?: (?:my |your )?application)?|submit(?: (?:my|your|the)? ?application)?|apply|send(?: (?:my|your)? ?application)?|proceed)$/;
+
+// Arrows, chevrons and the like at either end of a label ("Next →", "‹ Back").
+const EDGE = /^[\s→›»>❯➜➔➝⟶⇒▶►▸〉⟩➔➜\-–—:.!]+|[\s→›»>❯➜➔➝⟶⇒▶►▸〉⟩➔➜\-–—:.!]+$/gu;
+
+/** A button's words, plain: lower case, "&" said "and", the arrows and chevrons at its ends gone. */
+export function plainLabel(label) {
+  return String(label || "")
+    .replace(/\s+/g, " ")
+    .replace(EDGE, "")
+    .replace(/\s*&\s*/g, " and ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+}
+
+/** Does this label move an application on? (Its whole wording, never part of a longer one.) */
+export function isAdvanceLabel(label) {
+  const raw = String(label || "").replace(/\s+/g, " ").trim();
+  if (!raw || raw.length > 48) return false;
+  return ADVANCE.test(plainLabel(raw));
+}
+
+/** The words a button shows, or, when it shows only an icon or an arrow, its aria-label / title. */
+export function buttonLabel(el) {
+  if (!el) return "";
+  const shown = String(el.value && el.tagName === "INPUT" ? el.value : el.textContent || "").replace(/\s+/g, " ").trim();
+  if (plainLabel(shown)) return shown;
+  return String(el.getAttribute?.("aria-label") || el.getAttribute?.("title") || "").replace(/\s+/g, " ").trim();
+}
+
+const BUTTONS = 'button, [role="button"], input[type="submit"], input[type="button"]';
+
+/** The page's own button in a click's path (never Job Catcher's own on-page UI), or null. */
+export function advanceButtonIn(path) {
+  const list = Array.isArray(path) ? path : [];
+  if (list.some((n) => /^JEC-UI-/i.test(n?.tagName || ""))) return null;
+  const b = list.find((n) => n?.matches?.(BUTTONS));
+  return b && isAdvanceLabel(buttonLabel(b)) ? b : null;
+}
+
+/** A box the user answers in (never a button, never a hidden or file box). */
+function answerBox(el) {
+  if (!el?.matches) return false;
+  if (el.matches('input[type="hidden"], input[type="file"], input[type="submit"], input[type="button"], input[type="reset"], input[type="image"], button')) return false;
+  return el.matches('input, select, textarea, [contenteditable=""], [contenteditable="true"], [role="combobox"], [role="listbox"], [role="radio"], [role="checkbox"], [role="textbox"]');
+}
+
+/**
+ * The learning moments, without the DOM: `dirty` is set by the user's own
+ * change to a box (trusted, never Job Catcher's write), and a moment that
+ * isn't a press (step change, tab hidden) learns only when it's set.
+ * @param {{notice: () => void}} deps
+ */
+export function createCapture({ notice }) {
+  let dirty = false;
+  // Boxes typed in since their last change / blur.
+  const typing = new Set();
+  const learn = () => {
+    dirty = false;
+    typing.clear();
+    notice();
+  };
+  return {
+    get dirty() {
+      return dirty;
+    },
+    /** The user changed this step's answers (a trusted change / blur). */
+    markDirty() {
+      dirty = true;
+    },
+    /**
+     * A trusted event in the page. `ours`: Job Catcher wrote / typed into
+     * that box itself (its keys are trusted too: widgets.js trustedFor).
+     * input → typing; change, or leaving a box typed in → dirty.
+     */
+    onEvent(e, { ours = false } = {}) {
+      if (!e?.isTrusted || ours) return;
+      const el = e.composedPath?.()[0] || e.target;
+      if (!answerBox(el)) return;
+      if (e.type === "input") typing.add(el);
+      else if (e.type === "change") dirty = true;
+      else if (e.type === "focusout" && typing.has(el)) {
+        typing.delete(el);
+        dirty = true;
+      }
+    },
+    /** A press of the page's Next / Continue / Submit…: always a moment to learn (as before). */
+    onAdvance: learn,
+    /** The form's own submit, the page going away: always (as before). */
+    onLeave: learn,
+    /**
+     * The step on show changed (a one-page application's next step). Call it
+     * BEFORE the session forgets the old step's boxes. Learns only when the
+     * user changed something.
+     */
+    onStepChange() {
+      if (dirty) learn();
+    },
+    /** The tab was hidden: learns only when the user changed something. */
+    onHidden() {
+      if (dirty) learn();
+    },
+  };
+}
+
+/**
+ * Wire the learning moments into a page. Replaces autofill.entry.js's old
+ * watchForAdvance (click + submit + pagehide); adds tab-hidden and the
+ * user's change / blur (the step change is the caller's: its step watch
+ * calls capture.onStepChange()).
+ * @param {{doc: Document, win: Window, capture: ReturnType<typeof createCapture>, ours?: (el: Element) => boolean}} deps
+ *   `ours`: Job Catcher is writing that box (widgets.js trustedFor / writingNow).
+ * @returns {() => void} unwire
+ */
+export function watchCapture({ doc, win, capture, ours = () => false }) {
+  // As before: any press of the page's own button (Job Catcher never presses Next itself).
+  const onClick = (e) => {
+    if (advanceButtonIn(e.composedPath?.() || [])) capture.onAdvance();
+  };
+  const onSubmit = () => capture.onLeave();
+  const onHide = () => capture.onLeave();
+  const onVisible = () => {
+    if (doc.visibilityState === "hidden") capture.onHidden();
+  };
+  const onEdit = (e) => capture.onEvent(e, { ours: !!ours(e.composedPath?.()[0] || e.target) });
+  doc.addEventListener("click", onClick, true);
+  doc.addEventListener("submit", onSubmit, true);
+  win.addEventListener("pagehide", onHide);
+  doc.addEventListener("visibilitychange", onVisible);
+  for (const t of ["input", "change", "focusout"]) doc.addEventListener(t, onEdit, true);
+  return () => {
+    doc.removeEventListener("click", onClick, true);
+    doc.removeEventListener("submit", onSubmit, true);
+    win.removeEventListener("pagehide", onHide);
+    doc.removeEventListener("visibilitychange", onVisible);
+    for (const t of ["input", "change", "focusout"]) doc.removeEventListener(t, onEdit, true);
+  };
+}

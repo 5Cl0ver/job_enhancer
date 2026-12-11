@@ -63,6 +63,25 @@ export interface FillNeed {
   own_ok?: boolean;
   /** The user's own earlier answer, shown on the card: to this question ("kept": no choice here matched it) or to a similar one ("near"). */
   hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
+  /** 071 C: the one sealed AI pass's reading of this box (never a personal question). Absent: no AI (off, or not asked). */
+  ai?: CardAi;
+  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. */
+  flag?: "ai_guess" | "ai_disagrees";
+  /** What the box holds now (a flagged row): "Keep" keeps it as the user's own answer. */
+  value?: string;
+}
+/**
+ * The AI's reading of a box (071 C): `pick` is one of the page's own
+ * choices (mapped back by the background from its own list, never the AI's
+ * words), or null; `text` for a box to type in. `sure` only with `evidence`
+ * quoted word for word from the résumé or the posting it was sent.
+ */
+export interface CardAi {
+  pick: string | null;
+  text?: string;
+  sure: boolean;
+  evidence: string;
+  basis: "resume" | "posting";
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {

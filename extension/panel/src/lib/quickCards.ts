@@ -6,7 +6,9 @@
 // A card is the same row as in "Need you" (same data, another view). A hint
 // or a suggestion only ever marks a choice: nothing is filled without a tap.
 import { tapChoices } from "./choices";
-import type { FillNeed } from "./store";
+import type { CardAi, FillNeed } from "./store";
+
+export type { CardAi };
 
 /** Profile answers "Add to profile" can save (the profile's own fields), by their words. */
 export const PROFILE_LABELS: Record<string, string> = {
@@ -88,7 +90,16 @@ export interface Card {
   hint: CardHint | null;
   /** The choice the hint points at (marked, never chosen), or the text it offers. */
   pick: string | null;
+  /** 071 C: the AI's reading (optional: a card renders the same without it). */
+  ai?: CardAi;
+  /** 071 C: "ai_guess" — the AI filled this box (check it); "ai_disagrees" — the rules filled it, the AI read it differently. */
+  flag?: "ai_guess" | "ai_disagrees";
+  /** 071 C: the choice (or text) the AI picked, when it is one of this card's; it carries the "AI's guess" chip. */
+  aiPick?: string | null;
 }
+
+/** How long a card's Undo stays after a tap or a typed answer (071 C). */
+export const UNDO_MS = 6000;
 
 export const cardKey = (n: { frameId: number; id: string }) => `${n.frameId}:${n.id}`;
 
@@ -145,7 +156,18 @@ export function buildCards(needs: readonly FillNeed[], ai: Record<string, AiSugg
       pick = choices.length ? (s.pick && choices.includes(s.pick) ? s.pick : null) : s.answer;
       hint = { how: "ai", answer: s.answer, question: s.from_question, ...(s.sure && pick ? { sure: true } : {}) };
     }
-    cards.push({ key, need, mode, choices, hint, pick });
+    // 071 C: the AI's reading, only for a card nothing else marks (the user's own answers win).
+    let aiPick: string | null = null;
+    if (need.ai && mode !== "profile") {
+      aiPick = choices.length ? (need.ai.pick && choices.includes(need.ai.pick) ? need.ai.pick : null) : need.ai.text?.trim() || null;
+    }
+    const flag = need.flag === "ai_guess" || need.flag === "ai_disagrees" ? need.flag : undefined;
+    if (!hint && mode !== "profile") {
+      // What the box holds (a flagged row): kept by "Keep". Else the AI's guess, marked, never filled.
+      const held = flag && need.value?.trim() ? (choices.length ? sameChoice(choices, need.value) : need.value.trim()) : null;
+      pick = held ?? (flag === "ai_disagrees" ? null : aiPick);
+    }
+    cards.push({ key, need, mode, choices, hint, pick, ...(need.ai ? { ai: need.ai, aiPick } : {}), ...(flag ? { flag } : {}) });
   }
   return cards;
 }
@@ -167,6 +189,7 @@ export function hintLine(hint: CardHint, marked = true): string {
 
 /** Where a tap's answer came from, for the fill record: a suggestion, the user's earlier answer, or just theirs. */
 export function viaOf(card: Card, value: string): "ai" | "hint" | undefined {
+  if (!card.hint && card.aiPick && fold(card.aiPick) === fold(value)) return "ai";
   if (!card.hint || !card.pick || fold(card.pick) !== fold(value)) return undefined;
   return card.hint.how === "ai" ? "ai" : "hint";
 }
@@ -183,7 +206,8 @@ export function sureCards(cards: readonly Card[]): Card[] {
  */
 export function toAsk(cards: readonly Card[]): { id: string; question: string; options: string[]; widget: string; personal: boolean }[] {
   return cards
-    .filter((c) => c.mode === "answer" && !c.need.hint && c.need.personal === false)
+    // 071 C: a box the sealed AI pass already read is never asked again.
+    .filter((c) => c.mode === "answer" && !c.need.hint && c.need.personal === false && !c.need.ai && !c.need.flag)
     .map((c) => ({ id: c.key, question: c.need.label, options: c.choices, widget: c.need.kind, personal: false }));
 }
 
@@ -218,4 +242,28 @@ export function keyAction(e: { key: string; ctrlKey?: boolean; metaKey?: boolean
     return i < Math.min(buttons, card.choices.length) ? { type: "pick", value: card.choices[i] } : null;
   }
   return null;
+}
+
+const BASIS: Record<CardAi["basis"], string> = { resume: "your résumé", posting: "the job posting" };
+
+/**
+ * The line under an AI's guess (071 C), in plain words: what it read, from
+ * where — or that it isn't sure.
+ */
+export function aiLine(card: Card): string {
+  const ai = card.ai;
+  if (!ai) return "";
+  const quote = ai.evidence.trim();
+  if (card.flag === "ai_disagrees") {
+    const other = card.aiPick || ai.text || ai.pick || "";
+    return other ? `The AI read this differently: “${cut(other, 80)}”${quote ? `, from ${BASIS[ai.basis]}: “${cut(quote, 160)}”` : ""}.` : "";
+  }
+  if (quote) return `From ${BASIS[ai.basis]}: “${cut(quote, 160)}”${ai.sure ? "" : ". Not sure: check it."}`;
+  return "The AI isn't sure about this one: check it.";
+}
+
+/** What "Keep" keeps on a flagged card: what the box holds now (the user's own from now on). */
+export function keepValue(card: Card): string | null {
+  if (!card.flag) return null;
+  return card.need.value?.trim() || card.pick || null;
 }
