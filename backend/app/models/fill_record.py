@@ -118,5 +118,9 @@ class FillBoxOutcome(Base):
     source: Mapped[str] = mapped_column(String(16), nullable=False)
     outcome: Mapped[str] = mapped_column(String(24), nullable=False)
     reason_code: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    # Which rung of Job Catcher's write ladder put the answer in (071 A):
+    # set | typed | repicked; None for a box it didn't fill (or a Job Catcher
+    # before 0.68.0).
+    method: Mapped[str | None] = mapped_column(String(16), nullable=True)
 
     record: Mapped[FillRecord] = relationship(back_populates="boxes")

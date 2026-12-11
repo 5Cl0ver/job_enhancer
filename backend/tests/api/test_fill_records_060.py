@@ -81,6 +81,40 @@ async def test_a_record_is_kept_with_its_counts(
 
 
 @pytest.mark.asyncio
+async def test_which_rung_wrote_a_box_is_kept_as_a_fixed_word(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """071 A: the write ladder's rung (set / typed / repicked), or none."""
+    body = _record(
+        boxes=[
+            _box(method="set"),
+            _box(meaning="first_name", method="typed"),
+            _box(meaning="state", widget="combobox", method="repicked"),
+            _box("did_not_stick", meaning="city", method=None),
+            _box(meaning="last_name"),  # a Job Catcher before 0.68.0 says none
+        ]
+    )
+    r = await client.post(URL, json=body)
+    assert r.status_code == 201, r.text
+    boxes = (
+        await db_session.scalars(
+            select(FillBoxOutcome).order_by(FillBoxOutcome.position)
+        )
+    ).all()
+    assert [b.method for b in boxes] == ["set", "typed", "repicked", None, None]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad", ["Marisol", "TYPED", "trusted", ""])
+async def test_a_rung_that_isnt_one_of_the_words_is_refused(
+    client: AsyncClient, db_session: AsyncSession, bad
+):
+    r = await client.post(URL, json=_record(boxes=[_box(method=bad)]))
+    assert r.status_code == 422, r.text
+    assert (await db_session.scalars(select(FillRecord))).all() == []
+
+
+@pytest.mark.asyncio
 async def test_the_same_record_sent_twice_is_kept_once(
     client: AsyncClient, db_session: AsyncSession
 ):
