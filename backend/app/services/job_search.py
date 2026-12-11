@@ -32,7 +32,6 @@ from app.services.dedup import is_duplicate, job_content_hash, normalize
 from app.services.scout_rules.text import table
 from app.services.sources import get_sources
 from app.services.sources.base import web_url
-from app.utils.company_name import clean_company
 
 logger = logging.getLogger(__name__)
 
@@ -54,7 +53,7 @@ async def _upsert_listing(db: AsyncSession, data: dict[str, Any]) -> uuid.UUID |
     data = {
         **data,
         "apply_url": web_url(data.get("apply_url")),
-        "company": clean_company(data.get("company")),
+        "company": data.get("company"),
     }
     title_norm = normalize(data["title"])
     company_norm = normalize(data["company"])

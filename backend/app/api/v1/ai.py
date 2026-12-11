@@ -62,6 +62,7 @@ from app.services.personal_answers import is_personal_key
 from app.services.resume_pdf import _render_markdown, render_pdf  # noqa: F401
 from app.services.secret_answers import is_secret_answer
 from app.utils import uploads
+from app.utils.company_name import clean_company
 from app.utils.content_disposition import content_disposition, file_headers
 from app.utils.rate_limit import rate_limit_key
 
@@ -423,7 +424,7 @@ async def _load_resume_and_job(
             # The user's own name for the job, if they fixed it.
             own = await sj_svc.own_names(db, user.id, listing.id)
             job_title = own.get("title") or listing.title
-            company = own.get("company") or listing.company
+            company = own.get("company") or clean_company(listing.company)
             job_description = listing.description or job_title
     return resume, job_description, job_title, company
 

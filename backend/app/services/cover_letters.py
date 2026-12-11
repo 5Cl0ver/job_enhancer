@@ -28,6 +28,7 @@ from app.models.saved_job import SavedJob
 from app.models.user import User
 from app.services import person_names
 from app.services.resume_pdf import render_letter_pdf
+from app.utils.company_name import clean_company
 
 KIND = "cover_letter"
 MODEL = "claude-connector"
@@ -383,7 +384,7 @@ async def listed(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
             "job_listing_id": r.job_listing_id,
             "created_at": r.created_at,
             "job_title": r.title or "",
-            "company": r.company or "",
+            "company": clean_company(r.company) or "",
             "file_name": r.file_name,
         }
         for r in rows

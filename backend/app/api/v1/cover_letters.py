@@ -39,6 +39,7 @@ from app.services import (
 )
 from app.services import saved_jobs as sj_svc
 from app.utils import uploads
+from app.utils.company_name import clean_company
 from app.utils.rate_limit import rate_limit_key
 
 logger = logging.getLogger(__name__)
@@ -138,7 +139,7 @@ async def _job_of(
     listing = row[1]
     own = await sj_svc.own_names(db, user.id, listing.id)
     title = own.get("title") or listing.title or ""
-    company = own.get("company") or listing.company or ""
+    company = own.get("company") or clean_company(listing.company) or ""
     return title, company, listing.description or title
 
 

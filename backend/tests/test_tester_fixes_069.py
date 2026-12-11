@@ -134,8 +134,11 @@ async def test_an_email_made_job_keeps_saying_email(client, db_session):
     ("raw", "shown"),
     [
         ("100 Intel Corporation", "Intel Corporation"),
-        ("25 Brightwater Systems, Inc.", "Brightwater Systems, Inc."),
-        ("7 Quillfeather Labs LLC", "Quillfeather Labs LLC"),
+        ("250 Brightwater Systems, Inc.", "Brightwater Systems, Inc."),
+        # Short numbers are real names (review of #196).
+        ("7 Quillfeather Labs LLC", "7 Quillfeather Labs LLC"),
+        ("2 Brothers Moving LLC", "2 Brothers Moving LLC"),
+        ("360 Group LLC", "360 Group LLC"),
         ("3M", "3M"),
         ("7-Eleven", "7-Eleven"),
         ("84 Lumber", "84 Lumber"),
@@ -150,7 +153,9 @@ async def test_clean_company(raw, shown):
     assert clean_company(raw) == shown
 
 
-async def test_a_listing_is_stored_and_shown_without_the_number(client, db_session):
+async def test_a_listing_is_stored_as_sent_and_shown_without_the_number(
+    client, db_session
+):
     new_id = await job_search._upsert_listing(
         db_session,
         {
@@ -164,8 +169,10 @@ async def test_a_listing_is_stored_and_shown_without_the_number(client, db_sessi
         },
     )
     stored = await db_session.get(JobListing, new_id)
-    assert stored.company == "Intel Corporation"
-    # A row stored before this fix is shown clean too.
+    # Stored as the feed sent it, so de-duplication and matching never change.
+    assert stored.company == "100 Intel Corporation"
+    shown = (await client.get(f"/v1/jobs/{new_id}")).json()
+    assert shown["company"] == "Intel Corporation"
     old = await _listing(db_session, company="100 Orchard Row Corporation")
     shown = (await client.get(f"/v1/jobs/{old.id}")).json()
     assert shown["company"] == "Orchard Row Corporation"
