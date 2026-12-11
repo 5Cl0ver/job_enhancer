@@ -55,7 +55,7 @@ async def test_served_to_anyone_then_304_with_its_etag(
     assert r.status_code == 200, r.text
     etag = r.headers["etag"]
     assert etag.startswith('"') and len(etag) > 10
-    assert r.headers["cache-control"] == "public, max-age=3600"
+    assert r.headers["cache-control"] == "no-cache"
     body = r.json()
     assert body["schema"] == 1 and body["enabled"] is True
     assert [f["id"] for f in body["fields"]] == ["acme-code", "acme-site"]

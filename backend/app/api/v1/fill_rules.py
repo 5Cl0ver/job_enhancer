@@ -15,7 +15,9 @@ from app.utils.rate_limit import rate_limit_key
 router = APIRouter()
 _limiter = Limiter(key_func=rate_limit_key)
 
-CACHE = "public, max-age=3600"
+# no-cache: a browser may keep the map but must ask (a 304 when unchanged), so a
+# map the owner turned off is never served from an old copy.
+CACHE = "no-cache"
 
 
 @router.get("")
