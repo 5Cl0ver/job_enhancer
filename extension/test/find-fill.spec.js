@@ -136,14 +136,16 @@ describe("phone beside a country-code picker", () => {
   });
 
   it("fills the national number there, the full one elsewhere — and a lone '+1' counts as empty", async () => {
+    // (Two pages: with two phone boxes on one, only the main one gets the number, 071 A.)
     const doc = parse(`<form>
       <div><label for="cc">Country code</label><select id="cc"><option>+1</option><option>+44</option></select>
         <label for="p1">Mobile phone</label><input id="p1" type="tel"></div>
-      <div><label for="p2">Phone number</label><input id="p2" type="tel" value="+1"></div>
     </form>`);
     await session(doc).fillKnown(copy());
     expect(doc.querySelector("#p1").value).toBe("(555) 010-4477");
-    expect(doc.querySelector("#p2").value).toBe("(555) 010-4477");
+    const lone = parse(`<form><div><label for="p2">Phone number</label><input id="p2" type="tel" value="+1"></div></form>`);
+    await session(lone).fillKnown(copy());
+    expect(lone.querySelector("#p2").value).toBe("(555) 010-4477");
     const plain = parse(`<form><label for="p">Phone</label><input id="p" type="tel"></form>`);
     const f = fieldsOf(plain)[0];
     expect(resolve(f, copy()).values[0]).toBe("+1 (555) 010-4477");

@@ -17,6 +17,9 @@ import { applicantHost } from "./hosts.js";
 export const OUTCOMES = ["verified", "did_not_stick", "invalid", "left_no_answer", "left_risky", "left_unsure", "changed_by_user"];
 export const SOURCES = ["profile", "learned", "job_files", "ai", "none"];
 export const WIDGETS = ["text", "textarea", "select", "combobox", "radio", "checkbox", "file", "date", "chips", "other"];
+// Which rung of the write ladder put the answer in (071 A, widgets.js): set
+// as a script does, typed like a person, or a list's choice clicked again.
+export const METHODS = ["set", "typed", "repicked"];
 export const STEP_KINDS = ["signup", "contact", "resume", "experience", "questions", "eeo", "review", "other"];
 export const MAX_BOXES = 300;
 
@@ -131,6 +134,7 @@ function cleanBox(b) {
     source: SOURCES.includes(b.source) ? b.source : "none",
     outcome: b.outcome,
     reason_code: reason,
+    method: METHODS.includes(b.method) ? b.method : null,
   };
 }
 

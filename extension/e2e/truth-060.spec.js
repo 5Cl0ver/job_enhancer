@@ -194,7 +194,7 @@ test("every fill is measured: one record when the step is left, outcomes per box
   for (const secret of [P.first_name, P.last_name, "Call", P.phone, "555", P.address_line1, "Ferry", P.postal_code, PERSON.email, "Marrow", "Address line", "truth-060", "/lab/"]) {
     expect(sent.includes(secret), `a fill record must never hold "${secret}"`).toBe(false);
   }
-  for (const b of rec.boxes) expect(Object.keys(b).sort()).toEqual(["meaning", "outcome", "reason_code", "source", "widget"]);
+  for (const b of rec.boxes) expect(Object.keys(b).sort()).toEqual(["meaning", "method", "outcome", "reason_code", "source", "widget"]);
 });
 
 test("offline or asleep: the record waits in storage and goes later, once", async () => {

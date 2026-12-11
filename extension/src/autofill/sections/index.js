@@ -6,6 +6,7 @@
 import { addRows, fillLinks, linksOf, listAddOnly } from "./generic.js";
 import { checkOracleTiles, isOracleTiles } from "./oracle.js";
 import { normalizeQuestion } from "../classify/answers.js";
+import { withKeptLocations } from "../classify/jobPlaces.js";
 import { questionFor, sectionHeading } from "../scan.js";
 import { shownValue } from "../widgets.js";
 import { fillWorkday, inWorkdaySection, isWorkdaySections, workdayAddress } from "./workday.js";
@@ -35,7 +36,8 @@ export { shownValue };
 
 /** What the sections are filled from. */
 export function sectionData(copy) {
-  const h = copy?.history || {};
+  // A past job with no location: the user's own kept answer for it (071 A).
+  const h = withKeptLocations(copy?.history, copy?.answers) || {};
   return {
     work: h.work || [],
     education: h.education || [],

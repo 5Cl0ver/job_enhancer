@@ -216,6 +216,9 @@ export function learnKeyFor(field, site) {
   return { scope: "all", key: answerKey("all", site, field.key) };
 }
 
+/** A phone box that isn't the page's main one (071 A): a second number, which the profile doesn't keep. */
+const mainPhoneOnly = (key, field, copy) => (key === "phone" && copy?.otherPhones?.has?.(field.id) ? "other_phone" : key);
+
 /**
  * A remembered answer for this question, with where it came from (spec 018,
  * 020), in this order:
@@ -630,7 +633,9 @@ function decide(field, copy) {
   if (CHOICE_KINDS.has(field.kind) && isTiesQuestion(field.question)) return tiesAnswer(field, copy);
   const years = yearsAnswer(field, copy);
   if (years) return years;
-  const key = profileKeyFor(field); // never the user's own details for someone else
+  // never the user's own details for someone else; with several phone boxes,
+  // the number in the main one only (071 A: the page's others are `otherPhones`)
+  const key = mainPhoneOnly(profileKeyFor(field), field, copy);
   if (key === "how_heard") return heardAnswer(field, copy);
   // "What is your current immigration status?" for someone who needs no
   // sponsorship: Not Applicable, when the list says so (spec 053).

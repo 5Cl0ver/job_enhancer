@@ -43,7 +43,8 @@ describe("B1: a veteran who is not protected is not 'not a protected veteran'", 
     expect(pick({ answer: "I am not a veteran" }, both, vet)).toBe("I am not a veteran");
     // With only one of them on the list, the other answer is never taken for it.
     expect(pick(NOT_PROTECTED, ["I am a veteran", "I am not a veteran"], vet)).toBeNull();
-    expect(pick({ answer: "I am not a veteran" }, ["I am a protected veteran", "I am not a protected veteran"], vet)).toBeNull();
+    // …except the one way that always holds (071 A): not a veteran is not a protected veteran.
+    expect(pick({ answer: "I am not a veteran" }, ["I am a protected veteran", "I am not a protected veteran"], vet)).toBe("I am not a protected veteran");
   });
 });
 
