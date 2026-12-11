@@ -660,6 +660,12 @@ async def generate_document(
             content, model_used, generation_ms = await ai_service.generate_cover_letter(
                 resume.extracted_text, job_description, job_title, company
             )
+    if data.document_type == "cover_letter":
+        # The letter ends "Sincerely,\n[Name]": signed with the name the user
+        # goes by, like a Smart boost draft (cover_letters.py).
+        content = cover_letters.signed(
+            content, await cover_letters.signer_name(db, user.id)
+        )
 
     doc = GeneratedDocument(
         id=uuid.uuid4(),

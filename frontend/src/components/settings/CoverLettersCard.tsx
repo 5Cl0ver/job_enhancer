@@ -1,6 +1,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { CoverLetterRow, NO_LETTER_YET, letterFileName } from "@/components/jobs/JobCoverLetterPicker";
+import { CoverLetterRow, letterFileName, noLetterYet } from "@/components/jobs/JobCoverLetterPicker";
 import { useCoverLetters } from "@/hooks/useCoverLetters";
+import { useUsesClaude } from "@/hooks/useUsesClaude";
 
 const day = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
@@ -12,13 +13,16 @@ const day = (iso: string) =>
  */
 export function CoverLettersCard() {
   const { data, isError } = useCoverLetters();
+  const usesClaude = useUsesClaude();
   const letters = data ?? [];
   return (
     <Card>
       <CardHeader>
         <CardTitle>Cover letters</CardTitle>
         <CardDescription>
-          Claude writes one when an application asks for it. Pick which one a job uses on the job's page.
+          {usesClaude
+            ? "Claude writes one when an application asks for it. Pick which one a job uses on the job's page."
+            : "Every letter you wrote, uploaded or had written. Pick which one a job uses on the job's page."}
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -38,7 +42,7 @@ export function CoverLettersCard() {
           </ul>
         ) : (
           <p className="text-sm text-muted-foreground">
-            {isError ? "Couldn't load your cover letters. Try again later." : NO_LETTER_YET}
+            {isError ? "Couldn't load your cover letters. Try again later." : noLetterYet(usesClaude)}
           </p>
         )}
       </CardContent>

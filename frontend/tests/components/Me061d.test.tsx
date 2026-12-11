@@ -25,6 +25,8 @@ vi.mock("@/lib/api", () => ({
   ApiError: class ApiError extends Error {},
   getAccessToken: vi.fn().mockResolvedValue("token"),
   API_BASE: "http://localhost:8000",
+  AI_WRITING_TIMEOUT_MS: 90_000,
+  withDeadline: (work: (s: AbortSignal) => Promise<unknown>) => work(new AbortController().signal),
 }));
 vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: { signOut: vi.fn() } }) }));
 vi.mock("sonner", () => ({ toast: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }) }));
@@ -317,7 +319,7 @@ describe("a cover letter from the first day (US9)", () => {
     wrap(<LetterStartCard />);
     await userEvent.click(screen.getByRole("button", { name: "Write a draft" }));
     await userEvent.click(screen.getByRole("button", { name: "Write my draft" }));
-    expect(post).toHaveBeenCalledWith("/v1/cover-letters/draft", {});
+    expect(post).toHaveBeenCalledWith("/v1/cover-letters/draft", {}, expect.objectContaining({ signal: expect.anything() }));
     expect(await screen.findByText("Smart boost is off, so here's a letter to fill in.")).toBeInTheDocument();
     const keep = screen.getByRole("button", { name: "Keep this letter" });
     expect(keep).toBeDisabled();
@@ -345,7 +347,7 @@ describe("a cover letter from the first day (US9)", () => {
     wrap(<LetterStartCard startJob="sj1" />);
     await screen.findByRole("option", { name: "Help Desk Analyst · Northwind Labs" });
     await userEvent.click(screen.getByRole("button", { name: "Write my draft" }));
-    expect(post).toHaveBeenCalledWith("/v1/cover-letters/draft", { saved_job_id: "sj1" });
+    expect(post).toHaveBeenCalledWith("/v1/cover-letters/draft", { saved_job_id: "sj1" }, expect.anything());
     expect(await screen.findByText("Smart boost wrote this.")).toBeInTheDocument();
   });
 });

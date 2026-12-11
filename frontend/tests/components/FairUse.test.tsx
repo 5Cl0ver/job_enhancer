@@ -74,9 +74,9 @@ describe("what's left today", () => {
 
   it("an over-the-allowance error reads as its plain message", () => {
     const body = JSON.stringify({
-      detail: { code: "ALLOWANCE", message: "You've used today's 10 free AI documents." },
+      detail: { code: "ALLOWANCE", message: "You've used today's 10 tailored résumés and letters." },
     });
-    expect(readableError(body)).toBe("You've used today's 10 free AI documents.");
+    expect(readableError(body)).toBe("You've used today's 10 tailored résumés and letters.");
     expect(readableError(JSON.stringify({ detail: "Not found" }))).toBe("Not found");
     expect(readableError(JSON.stringify({ error: "Rate limit exceeded: 5 per 1 minute" }))).toBe(
       "Rate limit exceeded: 5 per 1 minute",

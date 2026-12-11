@@ -3,7 +3,9 @@ import { useUsage, type AllowanceKind } from "@/hooks/useUsage";
 import { cn } from "@/lib/utils";
 
 const WHAT: Record<AllowanceKind, string> = {
-  ai_document: "free AI documents",
+  // What it counts, in words (spec 069 B): not to be mixed up with the
+  // 3 AI letter drafts a day (LetterAllowanceNote).
+  ai_document: "tailored résumés and letters",
   ai_read: "free résumé reads",
   ai_autofill: "free AI autofill helps",
   live_search: "live searches",

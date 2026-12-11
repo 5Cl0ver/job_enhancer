@@ -19,13 +19,19 @@ import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { api } from "@/lib/api";
 import { localDay } from "@/lib/dates";
 import { groupLetters } from "@/lib/jobFiles";
+import { useUsesClaude } from "@/hooks/useUsesClaude";
 import { cn } from "@/lib/utils";
 import type { GeneratedDocument } from "@/types/api";
 
 const MAX_CHARS = 10_000;
 
-/** What the job page and Settings say when there's no letter at all. */
-export const NO_LETTER_YET = "None yet. Claude writes one when an application asks for it.";
+/** What the job page and Settings say when there's no letter at all. Claude
+ * is named only for someone who uses it (spec 069 B, `useUsesClaude`). */
+export function noLetterYet(usesClaude: boolean): string {
+  return usesClaude
+    ? "None yet. Claude writes one when an application asks for it."
+    : "None yet. Write a draft, or upload a letter of your own.";
+}
 
 const day = (iso: string) => localDay(iso);
 
@@ -293,6 +299,7 @@ export function JobCoverLetterPicker({
   bare?: boolean;
 }) {
   const { data: saved } = useSavedJobs();
+  const usesClaude = useUsesClaude();
   const { data: listed, isError: listFailed } = useCoverLetters();
   const letters = listed ?? [];
   const setLetter = useSetJobCoverLetter();
@@ -404,8 +411,10 @@ export function JobCoverLetterPicker({
             : listFailed
               ? "Couldn't load your cover letters. Try again later."
               : job
-                ? "None yet. Write your own or upload a file, or Claude writes one when an application asks for it."
-                : NO_LETTER_YET}
+                ? usesClaude
+                  ? "None yet. Write your own or upload a file, or Claude writes one when an application asks for it."
+                  : "None yet. Write your own, build one, or upload a file."
+                : noLetterYet(usesClaude)}
         </p>
       )}
       {job && (

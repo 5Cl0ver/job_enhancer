@@ -12,6 +12,7 @@ import { useEffect, useState } from "react";
 import { Loader2, PenLine, Upload } from "lucide-react";
 import { toast } from "sonner";
 import { FileButton } from "@/components/common/FileButton";
+import { LetterAllowanceNote } from "@/components/common/LetterAllowanceNote";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Textarea } from "@/components/ui/textarea";
@@ -82,6 +83,7 @@ export function LetterStartCard({ startJob }: { startJob?: string | null }) {
         <p className="text-sm text-muted-foreground">
           A PDF, Word or .txt file. No stories needed for a draft: it starts from the job and your Main résumé.
         </p>
+        <LetterAllowanceNote className="-mt-2" />
 
         {open && (
           <div className="flex flex-col gap-3 border-t border-divider pt-4">
@@ -100,11 +102,18 @@ export function LetterStartCard({ startJob }: { startJob?: string | null }) {
                 ))}
               </select>
             </label>
-            <div>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <Button onClick={write} disabled={draft.isPending}>
                 {draft.isPending && <Loader2 className="animate-spin" aria-hidden />}
                 {got ? "Start over" : "Write my draft"}
               </Button>
+              {draft.isPending ? (
+                <p role="status" className="text-xs text-muted-foreground">
+                  Writing… this can take up to a minute.
+                </p>
+              ) : (
+                <LetterAllowanceNote />
+              )}
             </div>
             {draft.isError && (
               <p role="alert" className="text-sm text-problem">

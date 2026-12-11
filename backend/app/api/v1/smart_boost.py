@@ -29,18 +29,30 @@ class SmartBoostIn(BaseModel):
 class SmartBoostOut(BaseModel):
     on: bool
     consented_at: datetime | None
-    # Each helper's calls left today: titles, look, answer, reword, suggest.
+    # Each helper's calls left today: titles, look, answer, reword, suggest,
+    # letter.
     caps_left: dict[str, int]
+    # Each helper's calls a day, so the app can say "2 of 3 AI letters left
+    # today" before the last one is used (spec 069 B).
+    caps: dict[str, int]
+    # The owner is counted, never stopped: no "left today" for them.
+    exempt: bool
+    # Letter drafts also need the server's AI writing on (settings).
+    writing_on: bool
     # False when the server has no AI key: the switch is shown greyed.
     available: bool
 
 
 async def _out(db: AsyncSession, user: User) -> SmartBoostOut:
     left = await allowance.boost_left(db, user)
+    cfg = await allowance.limits(db)
     return SmartBoostOut(
         on=bool(user.smart_boost),
         consented_at=user.smart_boost_consented_at,
         caps_left={k.removeprefix("boost_"): v for k, v in left.items()},
+        caps={k.removeprefix("boost_"): cfg[k] for k in allowance.BOOST_KINDS},
+        exempt=user.role == "admin",
+        writing_on=settings.ai_writing_on,
         available=bool(settings.nvidia_api_key.strip()),
     )
 
