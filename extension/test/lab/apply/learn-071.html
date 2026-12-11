@@ -1,0 +1,17 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 C-2: an applicant system whose Next
+     button says "Next →". The user answers by hand and presses it: the
+     answer is learned (signed in, or kept on this browser signed out). -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Fernbrook Supply</title></head>
+  <body>
+    <h1>Job application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="last">Last Name</label><input id="last" autocomplete="family-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="tool">Which tool do you use most at work?</label><input id="tool"></p>
+      <button type="button" id="next">Next →</button>
+    </form>
+  </body>
+</html>

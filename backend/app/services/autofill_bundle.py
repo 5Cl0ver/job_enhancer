@@ -135,6 +135,9 @@ async def build_bundle(db: AsyncSession, user_id: uuid.UUID, email: str) -> dict
                 # personal question).
                 **({"options": a.options} if a.options else {}),
                 **({"source": a.source} if a.source else {}),
+                # When it last changed (071 C-2): an answer waiting on a
+                # browser that is older never fills over it.
+                **({"updated_at": a.updated_at.isoformat()} if a.updated_at else {}),
             }
             for a in answers
             # Never a one-time code, password, PIN, card or SSN, even one an

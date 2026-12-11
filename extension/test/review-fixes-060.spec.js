@@ -157,7 +157,7 @@ describe("S5: a big batch of answers is sent in pieces", () => {
     const out = await saveInChunks(answers, async (chunk) => (sent.push(chunk), true));
     expect(sent.map((c) => c.length)).toEqual([100, 100, 50]);
     expect(sent.flat().map((a) => a.question_key)).toEqual(answers.map((a) => a.question_key));
-    expect(out).toEqual({ saved: 250, failed: [] });
+    expect(out).toEqual({ saved: 250, failed: [], refused: [] });
   });
 
   it("a piece that fails is the only one kept for later", async () => {

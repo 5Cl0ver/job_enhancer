@@ -32,6 +32,7 @@ import { pageFacts } from "./pageFacts.js";
 import { watchSubmits } from "./autofill/submitWatch.js";
 import { createStepWatch, sameStep, stepOf } from "./autofill/pageStep.js";
 import { watchApplyPresses } from "./autofill/applyClick.js";
+import { createCapture, watchCapture } from "./autofill/capture.js";
 import { extractFromJsonLd } from "./extract/jsonld.js";
 
 /** The hiring company in the page's own job data (JSON-LD), or "". */
@@ -203,8 +204,36 @@ function noteUser(e) {
   const el = controlOf(e);
   if (!el || !reallyChanged(el)) return;
   userEdited.add(el);
+  noteQuestion(el);
   if (e.type === "change") rememberEdit(el);
   refreshReport();
+}
+
+// The question each box was answered under (071 C-2 review): a page that
+// re-uses the same box for another question on its next step (React) never
+// passes the old answer's "the user's own" on to the new question's default.
+const editedAs = new WeakMap();
+function noteQuestion(el) {
+  if (editedAs.has(el)) return;
+  try {
+    editedAs.set(el, questionFor(el));
+  } catch {
+    /* no question to read: nothing to compare later */
+  }
+}
+/** A new step drawn in place: a box re-used for another question is no longer the user's. */
+function forgetReusedBoxes() {
+  for (const el of document.querySelectorAll(CONTROLS)) {
+    if (!editedAs.has(el)) continue;
+    let now = "";
+    try {
+      now = questionFor(el);
+    } catch {}
+    if (now === editedAs.get(el)) continue;
+    editedAs.delete(el);
+    userEdited.delete(el);
+    beforeUser.delete(el);
+  }
 }
 for (const type of ["input", "change"]) document.addEventListener(type, noteUser, true);
 // A list drawn as a button: its choice shows in the button once made.
@@ -217,7 +246,10 @@ document.addEventListener(
     setTimeout(() => {
       if (writingNow() || !btn.isConnected || !reallyChanged(btn)) return;
       userEdited.add(btn);
+      noteQuestion(btn);
       rememberEdit(btn);
+      capture.markDirty(); // a choice the page sees no change for: still the user's (071 C-2)
+      snapTyped(400);
     }, 1500);
   },
   true,
@@ -231,6 +263,9 @@ document.addEventListener(
 function antChoice(box) {
   if (!box) return;
   userEdited.add(box);
+  noteQuestion(box);
+  capture.markDirty(); // 071 C-2: the user's own pick, learned as they move on
+  snapTyped(400);
   // Kept for the tab once the choice shows (a redrawn step still knows it's theirs).
   setTimeout(() => rememberEdit(box), 300);
 }
@@ -304,6 +339,12 @@ const stepNow = () => stepOf(location.href, document);
 const steps = createStepWatch({
   read: stepNow,
   onChange: () => {
+    // What the user answered on the step just left is learned FIRST (071
+    // C-2), before the session forgets its boxes — a one-page application's
+    // next step with no Next press we saw.
+    capture.onStepChange();
+    // A box the page re-used for another question is no longer the user's (071 C-2 review).
+    forgetReusedBoxes();
     // The step was left: its fill record is done, as it last was (spec 060).
     syncRecord({ final: true });
     stepSeq++;
@@ -562,7 +603,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   // This Job Catcher is too old to fill (spec 060): nothing is filled.
   // (`unreachable` too: every caller that has no copy to read stops there.)
   if (res?.outdated) return { outdated: true, unreachable: true };
-  if (!res?.signedIn) return { signedOut: true };
+  // Signed out with answers given on this browser (071 C-2): those fill, nothing else.
+  if (!res?.signedIn && !res?.copy) return { signedOut: true };
   if (!res.copy) return { unreachable: true };
   const fileOf = (f, fallback) => {
     if (!f?.b64) return null;
@@ -841,23 +883,54 @@ async function superAutofill() {
   }
 }
 
-// ---- Learning (spec 015, Story 3) -------------------------------------------
-// When the user moves on (Next, Continue, Submit, leaving the page), what they
-// typed into questions the app didn't know — and profile answers it didn't have
-// — is offered in the side panel to remember. Nothing is saved without a press.
-// Spec 060: every answered question on an application is kept as they move
-// on, whether or not Job Catcher filled anything there — an answer given
-// once fills every later application that asks it.
-
-// The whole label, exactly: "Save job", "Apply filters", "Next job" don't count.
-const ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
+// ---- Learning (spec 015, Story 3; 071 C-2) ------------------------------------
+// Learning is always automatic: what the user typed or picked on an
+// application is kept as they move on — Next / Continue in any wording
+// ("Next →", "Continue ›", an icon button), Submit, the form's submit, the page
+// going away, a one-page application's next step, the tab hidden
+// (src/autofill/capture.js says when). Spec 060: whether or not Job Catcher
+// filled anything there — an answer given once fills every later
+// application that asks it. Signed out or offline, the background keeps it
+// on this browser until it can be saved (background/answerQueue.js).
 
 let noticedAt = 0;
 // What this page last sent (spec 041): moving on and then closing the page
 // saves the same answers once, not twice.
 let noticedAnswers = "";
 let noticedProfile = "";
-function notice() {
+// What the user had answered at their last change (071 C-2): a one-page
+// application can swap the step's boxes out before its step change is seen,
+// so the answers are read while they're still on the page.
+let typedSnap = null;
+let profileSnap = null;
+let snapTimer = null;
+/** Read what the user answered now (`wait` ms later for a drawn list's pick, whose value shows a moment after). */
+function snapTyped(wait = 0) {
+  clearTimeout(snapTimer);
+  const read = () => {
+    if (!isCurrent()) return;
+    // A fill still checking its boxes: read once it's done (never a half-written page).
+    if (state === "busy") {
+      snapTimer = setTimeout(read, 300);
+      return;
+    }
+    try {
+      typedSnap = session.typedAnswers(lastCopy?.values || null);
+      profileSnap = lastCopy ? session.typedProfile(lastCopy.values) : null;
+    } catch {
+      /* a page mid-redraw: the next change reads it again */
+    }
+  };
+  if (wait > 0) snapTimer = setTimeout(read, wait);
+  else read();
+}
+/**
+ * Learn what the user answered. `reason` (capture.js): "step" — a one-page
+ * application drew its next step: ONLY what was read before it (the boxes
+ * on the page now are the new step's, maybe the same boxes re-used for
+ * other questions); any other moment: the boxes on the page now.
+ */
+function notice(reason = "") {
   if (!isCurrent() || Date.now() - noticedAt < 500) return;
   noticedAt = Date.now();
   // Only on an application — never a checkout or any other form that merely
@@ -866,14 +939,18 @@ function notice() {
   // only on a page that clearly is one: an applicant system or an apply
   // address (hosts.js learnsHere).
   if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
-  const answers = session.typedAnswers(lastCopy?.values || null);
+  const step = reason === "step";
+  const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null);
+  const profileNow = step ? profileSnap || {} : lastCopy ? session.typedProfile(lastCopy.values) : {};
+  typedSnap = null;
+  profileSnap = null;
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
     send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
   }
   if (lastCopy) {
-    const fields = session.typedProfile(lastCopy.values);
+    const fields = profileNow;
     const f = JSON.stringify(fields);
     if (Object.keys(fields).length && f !== noticedProfile) {
       noticedProfile = f;
@@ -882,20 +959,12 @@ function notice() {
   }
 }
 
+// When to learn (071 C-2): src/autofill/capture.js. A box counts as the
+// user's change only from their own trusted events — never Job Catcher's
+// writes, nor the keys it sent through Chrome (071 B, trustedFor).
+const capture = createCapture({ notice, onDirty: () => snapTyped() });
 function watchForAdvance() {
-  document.addEventListener(
-    "click",
-    (e) => {
-      const path = e.composedPath?.() || [];
-      if (path.some((n) => /^JEC-UI-/i.test(n?.tagName || ""))) return; // our own on-page UI
-      const b = path.find((n) => n?.matches?.('button, [role="button"], input[type="submit"]'));
-      const label = (b?.value || b?.textContent || "").replace(/\s+/g, " ").trim();
-      if (label && label.length <= 40 && ADVANCE.test(label)) notice();
-    },
-    true,
-  );
-  document.addEventListener("submit", notice, true);
-  window.addEventListener("pagehide", notice);
+  watchCapture({ doc: document, win: window, capture, ours: (el) => writingNow() || trustedFor(el) });
 }
 
 // ---- Messages from the panel / background -----------------------------------
@@ -944,7 +1013,10 @@ try {
       }
       writingBoxes.add(boxKey);
       fillPickedNow(msg)
-        .finally(() => writingBoxes.delete(boxKey))
+        .finally(() => {
+          writingBoxes.delete(boxKey);
+          if (typedSnap) snapTyped(); // read again: the box is the panel's answer now (071 C-2 review)
+        })
         .then(reply, () => reply({ ok: false }));
       return true;
     }
@@ -999,6 +1071,8 @@ try {
         .catch(() => ({ ok: false }))
         .finally(() => boxKey && writingBoxes.delete(boxKey))
         .then(async (r) => {
+          // A box the panel just wrote (or put back) is no longer what the user typed: read again (071 C-2 review).
+          if (boxKey && typedSnap) snapTyped();
           // A box written from the panel is read again once the page has
           // settled, like a fill's (spec 060; a Fix does its own).
           if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});

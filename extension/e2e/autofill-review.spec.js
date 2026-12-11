@@ -1,6 +1,6 @@
 // Review everything, in one place (spec 015, Story 2): after a fill, the side
 // panel lists every field with where its answer came from; Fix, Undo, Undo all
-// and Answer change what the PAGE holds; answers given are remembered.
+// and Answer change what the PAGE holds; answers given are remembered by themselves.
 import { test, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
@@ -74,9 +74,11 @@ test("buttons keep their place (spec 044): above the lists, voluntary questions 
   const needs = panel.getByRole("heading", { name: /Need you/ });
   await expect(needs).toBeVisible();
   await openList(panel, /^Need you/);
-  // Remember and Undo all sit above the lists, so answering never moves them.
-  const remember = panel.getByRole("button", { name: "Remember what I typed" });
-  expect((await remember.boundingBox()).y).toBeLessThan((await needs.boundingBox()).y);
+  // Undo all sits above the lists, so answering never moves it. (What you
+  // type is kept by itself as you move on: no Remember button, 071 C-2.)
+  const undoAll = panel.getByRole("button", { name: "Undo all" });
+  expect((await undoAll.boundingBox()).y).toBeLessThan((await needs.boundingBox()).y);
+  await expect(panel.getByRole("button", { name: "Remember what I typed" })).toHaveCount(0);
   // "Only you answer this" questions come after the ones the page needs.
   const items = panel.getByRole("list").filter({ has: panel.getByText("How did you hear about this job?") }).getByRole("listitem");
   const texts = await items.allInnerTexts();
@@ -132,18 +134,15 @@ test("answering a question from the panel fills the page and is remembered", asy
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("Remember what I typed: answers given on the page are kept after a press", async () => {
+test("answers given on the page are kept by themselves as the user moves on (no Remember press, 071 C-2)", async () => {
   const { page, panel } = await filledWithPanel();
   await page.getByLabel("How did you hear about this job?").fill("Career fair");
-  await panel.getByRole("button", { name: "Remember what I typed" }).click();
-  const row = panel.getByLabel("Answer to How did you hear about this job?");
-  await expect(row).toHaveValue("Career fair");
-  await panel.getByRole("button", { name: "Save answers" }).click();
-  // It says exactly what it kept (spec 044).
-  await expect(panel.getByText("Saved: How did you hear about this job? → Career fair. They fill in next time.")).toBeVisible();
-  expect(api.state.answers).toContainEqual(
-    expect.objectContaining({ question_key: "@how_heard", answer: "Career fair" }),
-  );
+  await page.keyboard.press("Tab");
+  // Leaving the page is moving on: kept, with nothing to press.
+  await page.close();
+  await expect
+    .poll(() => api.state.answers, { timeout: 8000 })
+    .toContainEqual(expect.objectContaining({ question_key: "@how_heard", answer: "Career fair" }));
 
   // ...and the next application leaves it for the user: how heard is where
   // THAT job was found, so another job's answer is never typed (spec 053) or
@@ -159,5 +158,5 @@ test("Remember what I typed: answers given on the page are kept after a press", 
   await expect.poll(offered, { timeout: 15000 }).toBe("none offered");
   expect(await next.evaluate(() => window.__formData().hearAbout || "")).toBe("");
   expect(PERSON.email).toBeTruthy();
-  await Promise.all([page.close(), panel.close(), next.close()]);
+  await Promise.all([panel.close(), next.close()]);
 });

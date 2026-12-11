@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 C-2: a one-page application. Its
+     button ("Onward", no Next / Continue in its words) draws the next step
+     in place: the step marker changes and the first step's boxes are gone.
+     What the user answered on the first step is still learned. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Quillmere Logistics</title></head>
+  <body>
+    <ol aria-label="Steps"><li aria-current="step" id="step">Questions</li></ol>
+    <h1>Application</h1>
+    <form id="form" onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="tool">Which tool do you use most at work?</label><input id="tool"></p>
+      <button type="button" id="onward">Onward</button>
+    </form>
+    <script>
+      document.getElementById("onward").addEventListener("click", () => {
+        document.getElementById("step").textContent = "Experience";
+        document.getElementById("form").innerHTML =
+          '<p><label for="years">Years of warehouse experience</label><input id="years"></p>' +
+          '<p><label for="cert">Certifications you hold</label><input id="cert"></p>';
+      });
+    </script>
+  </body>
+</html>

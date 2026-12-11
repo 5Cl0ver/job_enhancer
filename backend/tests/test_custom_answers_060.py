@@ -185,6 +185,9 @@ async def test_bundle_carries_choices_and_whose_answer_it_is(
     )
     await db_session.commit()
     answers = _by_key((await client.get("/v1/autofill/bundle")).json()["answers"])
+    # When each last changed (071 C-2): said with every answer.
+    for a in answers.values():
+        assert a.pop("updated_at")
     assert answers["@sensitive_veteran"] == {
         "question_key": "@sensitive_veteran",
         "question_text": "Veteran status",

@@ -63,6 +63,25 @@ export interface FillNeed {
   own_ok?: boolean;
   /** The user's own earlier answer, shown on the card: to this question ("kept": no choice here matched it) or to a similar one ("near"). */
   hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
+  /** 071 C: the one sealed AI pass's reading of this box (never a personal question). Absent: no AI (off, or not asked). */
+  ai?: CardAi;
+  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. */
+  flag?: "ai_guess" | "ai_disagrees";
+  /** What the box holds now (a flagged row): "Keep" keeps it as the user's own answer. */
+  value?: string;
+}
+/**
+ * The AI's reading of a box (071 C): `pick` is one of the page's own
+ * choices (mapped back by the background from its own list, never the AI's
+ * words), or null; `text` for a box to type in. `sure` only with `evidence`
+ * quoted word for word from the résumé or the posting it was sent.
+ */
+export interface CardAi {
+  pick: string | null;
+  text?: string;
+  sure: boolean;
+  evidence: string;
+  basis: "resume" | "posting";
 }
 /** A box that already held the right answer (Chrome's own autofill): "Already filled". */
 export interface FillAlready {
@@ -116,8 +135,8 @@ export interface FillSuggestion {
   value: string;
 }
 /** What the user typed that could be remembered (saved only on their press). */
+/** Profile answers typed on a page that wait for one tap (answers to questions are kept by themselves, 071 C-2). */
 export interface Pending {
-  answers: { question_key: string; question_text: string; answer: string }[];
   profile: Record<string, string | number | boolean>;
 }
 /** What a press is doing, or did (background/fillPresence.js). */
@@ -208,7 +227,7 @@ export type Fill = {
   tracked: Tracked | null;
   submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
 
@@ -279,7 +298,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       needYou,
       suggestions,
       frameIds: Object.keys(frames).map(Number),
-      pending: (res?.pending as Pending) || { answers: [], profile: {} },
+      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {} },
       keep: !!res?.keep,
       presence: (res?.presence as Presence) || { form: false, app: false, fields: 0, status: null },
       pick: (res?.pick as Pick) || null,
