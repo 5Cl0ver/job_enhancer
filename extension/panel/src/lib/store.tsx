@@ -135,8 +135,8 @@ export interface FillSuggestion {
   value: string;
 }
 /** What the user typed that could be remembered (saved only on their press). */
+/** Profile answers typed on a page that wait for one tap (answers to questions are kept by themselves, 071 C-2). */
 export interface Pending {
-  answers: { question_key: string; question_text: string; answer: string }[];
   profile: Record<string, string | number | boolean>;
 }
 /** What a press is doing, or did (background/fillPresence.js). */
@@ -227,7 +227,7 @@ export type Fill = {
   tracked: Tracked | null;
   submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { answers: [], profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
 
@@ -298,7 +298,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       needYou,
       suggestions,
       frameIds: Object.keys(frames).map(Number),
-      pending: (res?.pending as Pending) || { answers: [], profile: {} },
+      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {} },
       keep: !!res?.keep,
       presence: (res?.presence as Presence) || { form: false, app: false, fields: 0, status: null },
       pick: (res?.pick as Pick) || null,

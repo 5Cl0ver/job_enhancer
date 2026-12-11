@@ -488,3 +488,17 @@ describe("cards", () => {
     expect(keyAction({ key: "1" }, null, false, 2)).toBeNull();
   });
 });
+
+describe("071 C-2: a card's Undo brings its question back", () => {
+  it("answered from a card, then undone: the box is empty and the question is listed again (its card comes back)", async () => {
+    const { s, doc, fill } = session(text("tool", "Which tool do you use most at work?"), []);
+    await fill();
+    const need = needOf(s, "Which tool do you use most at work?");
+    expect((await s.fix(need.id, "Torque wrench", { remember: false })).ok).toBe(true);
+    expect(s.report().need_you).toEqual([]);
+    const r = await s.undoDetail(need.id);
+    expect(r).toEqual({ undone: 1, failed: [] });
+    expect(doc.getElementById("tool").value).toBe("");
+    expect(needOf(s, "Which tool do you use most at work?")).toMatchObject({ id: need.id, reason: need.reason });
+  });
+});

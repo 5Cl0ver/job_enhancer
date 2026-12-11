@@ -1988,7 +1988,10 @@ export function createSession(deps) {
     const source = had?.entry.source === "profile" ? "profile" : "learned";
     // Where a card's answer came from (spec 060 B), for the fill record only.
     const from = via === "ai" || via === "hint" ? { via } : {};
+    // The question it answered (071 C-2): an Undo puts it back as a question for the user.
+    const asked = needYou.get(id) || had?.asked;
     filled.set(id, {
+      ...(asked ? { asked } : {}),
       field,
       snap,
       entry: { ...entryFor(field, source, res.actual, snap), fixed: true },
@@ -2095,6 +2098,12 @@ export function createSession(deps) {
         declined.add(k);
         unmark(x.field);
         undone++;
+        // A question the user answered from the panel (071 C-2): back as a
+        // question (its card, its row in Need you), never silently gone.
+        if (x.asked) {
+          needYou.set(k, x.asked);
+          if (x.asked.item?.reason !== "sensitive") mark(x.field, "need");
+        }
         // An undone file may go in again on the next press (spec 037).
         if (x.field.kind === "file") forgetFile(x.field);
       } else failed.push(x.entry.label);

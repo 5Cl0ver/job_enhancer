@@ -114,6 +114,17 @@ describe("createCapture: when a moment learns", () => {
     expect(c.dirty).toBe(false);
   });
 
+  it("onDirty: told at the user's change, while the step's boxes are still on the page", () => {
+    const { doc } = page('<input id="t">');
+    const onDirty = vi.fn();
+    const c = createCapture({ notice: () => {}, onDirty });
+    const t = doc.getElementById("t");
+    c.onEvent(ev("input", t));
+    expect(onDirty).not.toHaveBeenCalled();
+    c.onEvent(ev("change", t));
+    expect(onDirty).toHaveBeenCalledTimes(1);
+  });
+
   it("a button or a file box is no answer", () => {
     const { doc } = page('<button id="b">Next</button><input type="file" id="f">');
     const c = createCapture({ notice: () => {} });

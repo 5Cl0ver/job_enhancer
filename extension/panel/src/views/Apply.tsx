@@ -1,8 +1,9 @@
 // "This page" on any page with a form: Autofill, with one status line that
 // always says what's happening (spec 016), then review EVERYTHING it did —
 // each field with where its answer came from, Fix (with the page's real
-// options), Show, Undo — the questions left for you, Undo all, and Remember
-// what you typed. Every frame of the tab is covered (spec 015, Story 2).
+// options), Show, Undo — the questions left for you, and Undo all. What you
+// type is kept by itself as you move on (071 C-2). Every frame of the tab is
+// covered (spec 015, Story 2).
 import * as React from "react";
 import {
   CheckCircle2,
@@ -12,7 +13,6 @@ import {
   LocateFixed,
   PenLine,
   Pencil,
-  Save,
   Undo2,
   Zap,
 } from "lucide-react";
@@ -312,7 +312,7 @@ export function Apply({
 
       {/* Above the lists, so they shrinking as you answer never moves these
           buttons from under the cursor (spec 044). */}
-      {(entries.length > 0 || needYou.length > 0) && (
+      {entries.some((e) => e.can_undo) && (
         <div className="flex flex-wrap items-center gap-2">
           {entries.some((e) => e.can_undo) && (
             <Button variant="ghost" size="sm" className="-ml-3" onClick={undoAll}>
@@ -320,7 +320,6 @@ export function Apply({
               Undo all
             </Button>
           )}
-          <Remember />
         </div>
       )}
       {undoNote && (
@@ -1483,98 +1482,6 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   );
 }
 
-/** "How did you hear about us? → LinkedIn; …": what a Remember press kept, in words. */
-function said(list: { question_text: string; answer: string }[]): string {
-  const cut = (s: string, n: number) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
-  const shown = list.slice(0, 3).map((a) => `${cut(a.question_text, 60)} → ${cut(a.answer, 40)}`);
-  return shown.join("; ") + (list.length > 3 ? ` and ${list.length - 3} more` : "");
-}
-
-/** "Remember what I typed": the answers you gave, kept for next time. */
-function Remember() {
-  const { tab, fill } = usePanel();
-  const [rows, setRows] = React.useState<{ question_key: string; question_text: string; answer: string; keep: boolean }[] | null>(null);
-  const [busy, setBusy] = React.useState(false);
-  const [note, setNote] = React.useState("");
-
-  async function look() {
-    if (!tab.id) return;
-    setBusy(true);
-    setNote("");
-    const found: NonNullable<typeof rows> = [];
-    const known: { question_text: string; answer: string }[] = [];
-    for (const frameId of fill.frameIds) {
-      const r = await send({ type: "fillAction", tabId: tab.id, frameId, action: "typed" });
-      for (const a of (r?.answers || []) as { question_key: string; question_text: string; answer: string; known?: boolean }[]) {
-        if (found.some((f) => f.question_key === a.question_key) || known.some((k) => k.question_text === a.question_text)) continue;
-        // Kept already, just so (answered in the panel, or saved when you moved on): said, not asked again (spec 044).
-        if (a.known) known.push(a);
-        else found.push({ question_key: a.question_key, question_text: a.question_text, answer: a.answer, keep: true });
-      }
-    }
-    setBusy(false);
-    if (!found.length) setNote(known.length ? `Already saved: ${said(known)}.` : "Nothing new to remember yet: answer a question on the page first.");
-    setRows(found.length ? found : null);
-  }
-
-  async function save() {
-    const answers = (rows || []).filter((r) => r.keep && r.answer.trim()).map(({ question_key, question_text, answer }) => ({ question_key, question_text, answer: answer.trim() }));
-    if (!answers.length) return setRows(null);
-    setBusy(true);
-    const r = await send({ type: "saveCustomAnswers", answers });
-    setBusy(false);
-    setRows(null);
-    // Exactly what was kept (spec 044).
-    setNote(r?.ok ? `Saved: ${said(answers)}. They fill in next time.` : "Couldn't save them. Try again.");
-  }
-
-  return (
-    <>
-      {!rows && (
-        <Button variant="ghost" size="sm" onClick={look} busy={busy}>
-          {!busy && <Save />}Remember what I typed
-        </Button>
-      )}
-      {note && <p className="w-full text-xs text-muted-foreground">{note}</p>}
-      {rows && (
-        <Card className="flex w-full flex-col gap-2">
-          <SectionTitle className="text-sm">Remember these answers?</SectionTitle>
-          <Muted>Uncheck anything you don't want kept. Edit an answer if needed.</Muted>
-          <ul className="flex flex-col gap-2.5">
-            {rows.map((r, i) => (
-              <li key={r.question_key} className="flex flex-col gap-1">
-                <label className="flex cursor-pointer items-start gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-4 accent-[var(--primary)]"
-                    checked={r.keep}
-                    onChange={(e) => setRows((rs) => rs && rs.map((x, j) => (j === i ? { ...x, keep: e.target.checked } : x)))}
-                  />
-                  {r.question_text}
-                </label>
-                <Input
-                  aria-label={`Answer to ${r.question_text}`}
-                  className="ml-6 w-auto"
-                  value={r.answer}
-                  onChange={(e) => setRows((rs) => rs && rs.map((x, j) => (j === i ? { ...x, answer: e.target.value } : x)))}
-                />
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-2">
-            <Button onClick={save} busy={busy} className="flex-1">
-              Save answers
-            </Button>
-            <Button variant="ghost" onClick={() => setRows(null)}>
-              Cancel
-            </Button>
-          </div>
-        </Card>
-      )}
-    </>
-  );
-}
-
 /** An unsure AI answer: shown, never filled until the user taps Use. */
 function SuggestionRow({ suggestion }: { suggestion: FillSuggestion }) {
   const act = useAction();
@@ -1613,76 +1520,31 @@ function SuggestionRow({ suggestion }: { suggestion: FillSuggestion }) {
 
 const show = (v: string | number | boolean) => (v === true ? "Yes" : v === false ? "No" : String(v));
 
-/** What the user typed as they moved on: remember it (their press) or not. */
+/**
+ * A profile answer typed on a page that differs from the profile's: one tap
+ * to keep it (a typo never spreads). Answers to questions need no tap: they
+ * are kept by themselves as the user moves on (071 C-2).
+ */
 function Learned() {
   const { tab, fill } = usePanel();
-  const { answers, profile } = fill.pending;
+  const { profile } = fill.pending;
   const profileKeys = Object.keys(profile);
-  const [keepA, setKeepA] = React.useState<Record<string, boolean>>({});
-  const [edits, setEdits] = React.useState<Record<string, string>>({});
   const [keepP, setKeepP] = React.useState<Record<string, boolean>>({});
-  const [busy, setBusy] = React.useState<"" | "a" | "p">("");
+  const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
-  if (!tab.id || (!answers.length && !profileKeys.length && !note)) return null;
-
-  async function saveAnswers() {
-    const chosen = answers
-      .filter((x) => keepA[x.question_key] !== false)
-      .map((x) => ({ ...x, answer: (edits[x.question_key] ?? x.answer).trim() }))
-      .filter((x) => x.answer);
-    const dismiss = answers.filter((x) => keepA[x.question_key] === false).map((x) => x.question_key);
-    setBusy("a");
-    const r = await send({ type: "savePendingAnswers", tabId: tab.id, answers: chosen, dismiss });
-    setBusy("");
-    setNote(r?.ok ? `Remembered ${chosen.length}. They fill in next time.` : "Couldn't save them. Try again.");
-  }
+  if (!tab.id || (!profileKeys.length && !note)) return null;
 
   async function saveProfile() {
     const fields = Object.fromEntries(profileKeys.filter((k) => keepP[k] !== false).map((k) => [k, profile[k]]));
-    setBusy("p");
+    setBusy(true);
     const r = await send({ type: "savePendingProfile", tabId: tab.id, fields });
-    setBusy("");
+    setBusy(false);
     setNote(r?.ok ? "Saved to your profile. Every application uses it now." : "Couldn't save your profile. Try again.");
   }
 
   return (
     <>
       {note && <Alert tone="success">{note}</Alert>}
-      {answers.length > 0 && (
-        <Card className="flex flex-col gap-2.5">
-          <SectionTitle className="text-sm">New answers to remember</SectionTitle>
-          <Muted>From what you typed. Uncheck any you don't want kept.</Muted>
-          <ul className="flex flex-col gap-2.5">
-            {answers.map((x) => (
-              <li key={x.question_key} className="flex flex-col gap-1">
-                <label className="flex cursor-pointer items-start gap-2 text-xs font-medium">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5 size-4 accent-[var(--primary)]"
-                    checked={keepA[x.question_key] !== false}
-                    onChange={(e) => setKeepA((k) => ({ ...k, [x.question_key]: e.target.checked }))}
-                  />
-                  {x.question_text}
-                </label>
-                <Input
-                  aria-label={`Answer to ${x.question_text}`}
-                  className="ml-6 w-auto"
-                  value={edits[x.question_key] ?? x.answer}
-                  onChange={(e) => setEdits((m) => ({ ...m, [x.question_key]: e.target.value }))}
-                />
-              </li>
-            ))}
-          </ul>
-          <div className="flex gap-2">
-            <Button onClick={saveAnswers} busy={busy === "a"} className="flex-1">
-              Remember these
-            </Button>
-            <Button variant="ghost" onClick={() => send({ type: "dismissPending", tabId: tab.id, kind: "answers" })}>
-              Not now
-            </Button>
-          </div>
-        </Card>
-      )}
       {profileKeys.length > 0 && (
         <Card className="flex flex-col gap-2.5">
           <SectionTitle className="text-sm">Update your profile?</SectionTitle>
@@ -1704,7 +1566,7 @@ function Learned() {
             ))}
           </ul>
           <div className="flex gap-2">
-            <Button onClick={saveProfile} busy={busy === "p"} className="flex-1">
+            <Button onClick={saveProfile} busy={busy} className="flex-1">
               Save to my profile
             </Button>
             <Button variant="ghost" onClick={() => send({ type: "dismissPending", tabId: tab.id, kind: "profile" })}>

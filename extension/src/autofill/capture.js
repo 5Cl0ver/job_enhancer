@@ -76,10 +76,17 @@ function answerBox(el) {
  * The learning moments, without the DOM: `dirty` is set by the user's own
  * change to a box (trusted, never Job Catcher's write), and a moment that
  * isn't a press (step change, tab hidden) learns only when it's set.
- * @param {{notice: () => void}} deps
+ * `onDirty`: the user just changed a box — the caller keeps what they
+ * answered now, while this step's boxes are still on the page (a one-page
+ * application can swap them out before its step change is seen).
+ * @param {{notice: () => void, onDirty?: () => void}} deps
  */
-export function createCapture({ notice }) {
+export function createCapture({ notice, onDirty = () => {} }) {
   let dirty = false;
+  const dirtied = () => {
+    dirty = true;
+    onDirty();
+  };
   // Boxes typed in since their last change / blur.
   const typing = new Set();
   const learn = () => {
@@ -93,7 +100,7 @@ export function createCapture({ notice }) {
     },
     /** The user changed this step's answers (a trusted change / blur). */
     markDirty() {
-      dirty = true;
+      dirtied();
     },
     /**
      * A trusted event in the page. `ours`: Job Catcher wrote / typed into
@@ -105,10 +112,10 @@ export function createCapture({ notice }) {
       const el = e.composedPath?.()[0] || e.target;
       if (!answerBox(el)) return;
       if (e.type === "input") typing.add(el);
-      else if (e.type === "change") dirty = true;
+      else if (e.type === "change") dirtied();
       else if (e.type === "focusout" && typing.has(el)) {
         typing.delete(el);
-        dirty = true;
+        dirtied();
       }
     },
     /** A press of the page's Next / Continue / Submit…: always a moment to learn (as before). */

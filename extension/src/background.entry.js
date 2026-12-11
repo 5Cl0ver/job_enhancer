@@ -34,6 +34,7 @@ import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { saveInChunks } from "./background/answerSaves.js";
+import { QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
@@ -166,6 +167,7 @@ async function storePass(token, email) {
   });
   autofill.refresh();
   hello(true).catch(() => {});
+  flushQueue().catch(() => {}); // answers given signed out reach the account (071 C-2)
   chrome.runtime.sendMessage({ type: "authChanged" }).catch(() => {});
 }
 
@@ -270,7 +272,12 @@ chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === APPLY_ALARM) applyRun.wake().catch(() => {});
   // Job bots (spec 046): any board searches to read in this browser?
   if (alarm.name === BOT_ALARM) bot.poll().catch(() => {});
+  // Answers waiting on this browser (071 C-2): try again.
+  if (alarm.name === QUEUE_ALARM) flushQueue().catch(() => {});
 });
+// Back online, or the browser started: answers waiting on this browser go (071 C-2).
+self.addEventListener?.("online", () => flushQueue().catch(() => {}));
+chrome.runtime.onStartup?.addListener(() => flushQueue().catch(() => {}));
 
 function browserName() {
   const brands = navigator.userAgentData?.brands || [];
@@ -662,6 +669,66 @@ const autofill = createAutofillCopy({
   onFresh: (copy) => promoteOnce(copy),
 });
 
+// Every answer the user gives is learned (071 C-2): one the app can't take now
+// (signed out, offline, asleep) waits on this browser (background/answerQueue.js),
+// fills the next box that asks it straight away, and is sent once it can be.
+const answerQueue = createAnswerQueue({ storage: chrome.storage.local, save: (answers) => saveCustomAnswers(answers) });
+
+/** Whose answers these are: the signed-in account's email (lower case), or null signed out. */
+async function queueOwner() {
+  if (!(await getValidToken())) return null;
+  const { je_email } = await chrome.storage.local.get("je_email");
+  return String(je_email || "").toLowerCase() || null;
+}
+
+/** Send the waiting answers, for the signed-in account (sign-in, back online, the timer, the panel opening). */
+async function flushQueue() {
+  const owner = await queueOwner();
+  const out = owner ? await answerQueue.flush(owner) : { sent: 0, left: (await answerQueue.pending(null)).length };
+  if (out.sent) autofill.refresh();
+  await keepTimer(chrome.alarms, out.left).catch(() => {});
+  return out;
+}
+
+/** Keep answers until the app has them (071 C-2), with the retry timer on. */
+async function queueAnswers(answers) {
+  const n = await answerQueue.add(answers, { owner: await queueOwner() });
+  if (n) await keepTimer(chrome.alarms, n).catch(() => {});
+  return n;
+}
+
+/**
+ * Save the user's answers — or, when the app can't take them now, keep them
+ * on this browser until it can (071 C-2). Never fails for being signed out
+ * or offline: `queued` says how many wait. (A kept answer only seen again,
+ * `confirmed`, is never queued.)
+ */
+async function keepCustomAnswers(answers) {
+  const out = await saveCustomAnswers(answers);
+  if (!out.error) return out;
+  const failed = new Set(out.failed || (answers || []).map((a) => a.question_key));
+  const queued = await queueAnswers((answers || []).filter((a) => failed.has(a.question_key) && !a.confirmed));
+  return queued ? { saved: out.saved || 0, queued } : out;
+}
+
+/** The answers a fill would use now: the held copy's, with the waiting ones on top. */
+async function keptAnswersNow() {
+  const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
+  return (await answerQueue.merged(copy || { answers: [] }, await queueOwner()))?.answers || [];
+}
+
+/** The copy a fill gets, with the answers waiting on this browser (071 C-2): signed out, those alone fill. */
+async function withQueued(got) {
+  const entries = await answerQueue.read();
+  if (!entries.length) return got;
+  if (got?.signedIn && got.copy) return { ...got, copy: mergeQueued(got.copy, entries, String(got.copy.email || "").toLowerCase() || null) };
+  if (got && !got.signedIn) {
+    const copy = signedOutCopy(entries);
+    return copy ? { ...got, copy, resume: null, coverLetter: null } : got;
+  }
+  return got;
+}
+
 // Spec 020: answers taught on one site before 0.36 become answers for every
 // site, once per ACCOUNT (src/autofill/promote.js): recorded on the account,
 // so another computer never repeats it and an answer deleted in the app stays
@@ -1034,7 +1101,8 @@ async function getFillSession(tabId) {
   const { [key]: held, [pk]: pending, [kk]: keep, [ik]: pick, [sk]: saved, [tk]: tracked, [xk]: submitState, [fk]: focus } = await chrome.storage.session.get([key, pk, kk, ik, sk, tk, xk, fk]);
   return {
     ...(held || { frames: {} }),
-    pending: pending || { answers: [], profile: {} },
+    // What the profile was missing, typed on a page: one tap to keep (answers are kept by themselves, 071 C-2).
+    pending: { profile: pending?.profile || {} },
     keep: !!keep?.on,
     presence: await presence.get(tabId),
     pick: pick || null,
@@ -1073,7 +1141,8 @@ function updateSaved(tabId, change) {
  */
 async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
   const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
-  const before = new Map((copy?.answers || []).map((a) => [a.question_key, a.answer]));
+  // What each question held before, the waiting answers included (071 C-2): Undo puts it back.
+  const before = new Map((await keptAnswersNow()).map((a) => [a.question_key, a.answer]));
   // A profile fact typed into a box Job Catcher didn't know (spec 057 J3):
   // that box is the fact's on this site (taught), never a copy of the value.
   for (const a of answers) {
@@ -1121,19 +1190,11 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
   const out = await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
   if (!items.length) return;
   if (out.error) {
-    // Not saved (signed out, the app asleep): kept for the panel's "Remember"
-    // — only the piece that failed, when the rest went through.
+    // Not saved now (signed out, offline, the app asleep): kept on this
+    // browser until it can be (071 C-2) — and used for the next fill at once.
+    // Only the piece that failed, when the rest went through.
     const unsaved = out.failed ? items.filter((x) => out.failed.includes(x.question_key)) : items;
-    await updatePending(tabId, (held) => {
-      for (const x of unsaved) {
-        held.answers = held.answers.filter((y) => y.question_key !== x.question_key);
-        held.answers.push({ question_key: x.question_key, question_text: x.question_text, answer: x.answer });
-      }
-      held.answers = held.answers.slice(-40);
-    });
-    if (!out.partly) return;
-    // The pieces that went through are saved: listed and used as usual.
-    items.splice(0, items.length, ...items.filter((x) => !unsaved.includes(x)));
+    await queueAnswers(unsaved.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })));
   }
   autofill.refresh();
   await updateSaved(tabId, (list) => [
@@ -1559,7 +1620,7 @@ function updatePending(tabId, change) {
     .catch(() => {})
     .then(async () => {
       const key = pendingKey(tabId);
-      const { [key]: held = { answers: [], profile: {} } } = await chrome.storage.session.get(key);
+      const { [key]: held = { profile: {} } } = await chrome.storage.session.get(key);
       change(held);
       await chrome.storage.session.set({ [key]: held });
       chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
@@ -2413,12 +2474,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if ((before || "").toLowerCase() !== (msg.email || "").toLowerCase()) await autofill.wipe();
         autofill.refresh();
         hello(true).catch(() => {});
+        flushQueue().catch(() => {}); // answers given signed out reach the account (071 C-2)
         sendResponse({ ok: true });
       } else if (msg.type === "authStatus") {
         const token = await getValidToken();
         const { je_email, je_latest, je_is_owner, je_min_fill } = await chrome.storage.local.get(["je_email", "je_latest", "je_is_owner", "je_min_fill"]);
         if (token) hello().catch(() => {});
         if (token) fillRecords.flush().catch(() => {});
+        if (token) flushQueue().catch(() => {}); // the panel opened: waiting answers go (071 C-2)
         const version = chrome.runtime.getManifest().version;
         sendResponse({
           ok: true,
@@ -2587,14 +2650,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // Its jobs and schools never come from the usual (master) résumé
           // either (spec 029): with this one's not loaded, they're read from
           // it by id (getWorkHistory), else left for Claude.
-          const got = await autofill.get({ resumeId: runResume, coverLetterId });
+          const got = await withQueued(await autofill.get({ resumeId: runResume, coverLetterId }));
           const failed = got.chosenFailed ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {};
           sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
         } else {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
           const resumeId = picked ? picked.resume_id || null : chosen;
-          const got = await autofill.get({ resumeId, coverLetterId });
+          const got = await withQueued(await autofill.get({ resumeId, coverLetterId }));
           // An application no saved job is surely, with no résumé chosen for
           // it (spec 053): the résumé and letter boxes, and the jobs and
           // schools read from a résumé, wait for the user's pick in the panel
@@ -2699,7 +2762,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "fixSavedJob") {
         sendResponse(await fixSavedJob(msg.id, msg.patch));
       } else if (msg.type === "editSavedAnswer") {
-        const out = await saveCustomAnswers([{ question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) }]);
+        const out = await keepCustomAnswers([{ question_key: msg.question_key, question_text: msg.question_text, answer: String(msg.answer || "").slice(0, 4000) }]);
         if (!out.error) {
           autofill.refresh();
           await updateSaved(msg.tabId, (list) => list.map((x) => (x.question_key === msg.question_key ? { ...x, answer: msg.answer } : x)));
@@ -2709,9 +2772,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Back to what it was before (an older answer is restored, not lost).
         const { [savedKey(msg.tabId)]: list = [] } = await chrome.storage.session.get(savedKey(msg.tabId));
         const entry = list.find((x) => x.question_key === msg.question_key);
+        // Still waiting on this browser (071 C-2): taken back here, never sent.
+        const queued = await answerQueue.forget(msg.question_key, await queueOwner());
         const out = entry?.previous
-          ? await saveCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true }))
-          : await forgetCustomAnswer(msg.question_key);
+          ? await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true }))
+          : queued
+            ? { ok: true }
+            : await forgetCustomAnswer(msg.question_key);
         if (out.ok) {
           autofill.refresh();
           await updateSaved(msg.tabId, (list) => list.filter((x) => x.question_key !== msg.question_key));
@@ -2726,26 +2793,6 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "dismissSaved") {
         await updateSaved(msg.tabId, () => []);
         sendResponse({ ok: true });
-      } else if (msg.type === "savePendingAnswers") {
-        const tabUrl = (await chrome.tabs.get(msg.tabId).catch(() => null))?.url || "";
-        const site = siteKey(tabUrl);
-        const out = await saveCustomAnswers(
-          (msg.answers || [])
-            .filter((a) => !(a.company && !a.essay && !site))
-            .map((a) => ({
-              question_key: a.essay || a.company ? answerKey(a.essay ? "essay" : "site", site, a.question_key) : a.question_key,
-              question_text: a.question_text,
-              answer: a.answer,
-            })),
-        );
-        if (!out.error) {
-          autofill.refresh();
-          const keys = new Set((msg.answers || []).map((a) => a.question_key));
-          await updatePending(msg.tabId, (held) => {
-            held.answers = held.answers.filter((a) => !keys.has(a.question_key) && !(msg.dismiss || []).includes(a.question_key));
-          });
-        }
-        sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
       } else if (msg.type === "savePendingProfile") {
         const fields = msg.fields || {};
         const out = Object.keys(fields).length ? await saveProfileFields(fields) : { ok: true };
@@ -2793,8 +2840,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
       } else if (msg.type === "dismissPending") {
         await updatePending(msg.tabId, (held) => {
-          if (msg.kind === "profile") held.profile = {};
-          else held.answers = [];
+          held.profile = {};
         });
         sendResponse({ ok: true });
       } else if (msg.type === "setKeepFilling") {
@@ -3243,8 +3289,23 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "saveClaudeProjectUrl") {
         sendResponse(await saveClaudeProjectUrl(msg.url || ""));
       } else if (msg.type === "saveCustomAnswers") {
-        const out = await saveCustomAnswers(msg.answers || []);
-        if (!out.error) autofill.refresh(); // the next fill knows them
+        // A box answered from the panel (a card, Need you): kept — or waiting
+        // on this browser until it can be (071 C-2) — and listed with what it
+        // was before, so its Undo puts the older answer back, never deletes it.
+        const answers = msg.answers || [];
+        const before = new Map((await keptAnswersNow()).map((a) => [a.question_key, a.answer]));
+        const out = await keepCustomAnswers(answers);
+        if (!out.error) {
+          autofill.refresh(); // the next fill knows them
+          if (sender.tab?.id != null) {
+            const scopeOf = (k) => (k.startsWith("essay|") ? "essay" : k.includes("|") ? "site" : "all");
+            const items = answers
+              .filter((a) => a?.question_key && String(a.answer ?? "").trim())
+              .map((a) => ({ question_key: a.question_key, question_text: String(a.question_text || a.question_key).slice(0, 500), answer: String(a.answer).slice(0, 2000), scope: scopeOf(a.question_key), previous: before.get(a.question_key) ?? null, at: Date.now() }))
+              .filter((x) => x.previous !== x.answer);
+            if (items.length) await updateSaved(sender.tab.id, (list) => [...list.filter((y) => !items.some((x) => x.question_key === y.question_key)), ...items]);
+          }
+        }
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true, ...out });
       } else if (msg.type === "markAnswersUsed") {
         sendResponse(await markAnswersUsed(msg.question_keys || []));
