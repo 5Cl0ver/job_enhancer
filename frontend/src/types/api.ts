@@ -95,6 +95,14 @@ export interface SavedJob {
   /** The user has fixed or confirmed this job's name (shown in place of the
    * posting's own). */
   renamed?: boolean;
+  /** Is the posting still open? (spec 070 B) The last check of the link
+   * "Open application" opens: "open" | "closed" | "unknown"; null = never
+   * checked. Closed only on a strong signal (see lib/postingCheck). */
+  posting_status?: "open" | "closed" | "unknown" | null;
+  /** When that check ran (ISO, UTC). */
+  posting_checked_at?: string | null;
+  /** What the check saw: a status code, the site's own words or its job API. */
+  posting_closed_reason?: string | null;
   notes: string | null;
   applied_at: string | null;
   last_stage_change: string;

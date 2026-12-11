@@ -97,6 +97,13 @@ class SavedJob(Base):
     apply_url_learned: Mapped[bool] = mapped_column(
         Boolean, nullable=False, default=False, server_default="false"
     )
+    # Is the posting still open? (spec 070 B, ``services.posting_check``): the
+    # last check of the link the user opens. "open" | "closed" | "unknown";
+    # null = never checked. Reset when the job's link changes.
+    posting_status: Mapped[str | None] = mapped_column(String(10))
+    posting_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # What the check saw: a status code, the site's own words or its job API.
+    posting_closed_reason: Mapped[str | None] = mapped_column(String(300))
     notes: Mapped[str | None] = mapped_column(Text)
     applied_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # How the app knows it was sent (spec 045, Apply for me): {at,

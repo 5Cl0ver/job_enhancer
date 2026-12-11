@@ -394,6 +394,14 @@ _APPLICANT_SYSTEM = re.compile(
 )
 
 
+def forget_posting_check(sj: SavedJob) -> None:
+    """The job's link changed: what the last posting check saw (spec 070 B)
+    was about another link, so it's forgotten until the next check."""
+    sj.posting_status = None
+    sj.posting_checked_at = None
+    sj.posting_closed_reason = None
+
+
 async def learn_company_link(
     db: AsyncSession, user_id: uuid.UUID, saved_job_id: uuid.UUID, url: str
 ) -> bool:
@@ -435,6 +443,7 @@ async def learn_company_link(
         return False
     sj.custom_apply_url = link
     sj.apply_url_learned = True
+    forget_posting_check(sj)
     sj.updated_at = datetime.now(UTC)
     await db.flush()
     return True
@@ -465,6 +474,7 @@ async def forget_company_link(
         return False
     sj.custom_apply_url = None
     sj.apply_url_learned = False
+    forget_posting_check(sj)
     sj.updated_at = datetime.now(UTC)
     await db.flush()
     return True
@@ -1146,6 +1156,8 @@ async def rename_listing(
     if data.location is not None:
         sj.custom_location = data.location or None
     if data.apply_url is not None:
+        if data.apply_url != sj.custom_apply_url:
+            forget_posting_check(sj)  # another link: not checked yet
         sj.custom_apply_url = data.apply_url
         sj.apply_url_learned = False  # the user's own: never replaced
     await db.flush()

@@ -130,6 +130,21 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         id="ingest_curated_jobs",
         replace_existing=True,
     )
+    from app.services.posting_check import check_due as check_postings
+
+    # Is the posting still open? (spec 070 B): saved jobs not applied to yet,
+    # each at most once a day, a small batch an hour, never on a page load.
+    scheduler.add_job(
+        check_postings,
+        trigger="interval",
+        hours=1,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=5),
+        args=[AsyncSessionLocal],
+        id="posting_check",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     from app.services.resume_history import read_unread_resumes
 
     # Résumés never read into details (spec 020): soon after start, then hourly.

@@ -19,6 +19,7 @@ import { useApplyForMe } from "@/components/apply/ApplyForMeButton";
 import { ApplyWithClaudeDialog } from "@/components/apply/ApplyWithClaudeButton";
 import type { ActionMenuItem } from "@/components/kit";
 import { ApplyButton, useOpenPosting, webUrl } from "@/components/jobs/ApplyButton";
+import { PostingCheckLine } from "@/components/jobs/PostingCheck";
 import { AddPostingLink } from "@/components/jobs/RenameJob";
 import { Button } from "@/components/ui/button";
 import { useJobApplyRuns } from "@/hooks/useApply";
@@ -88,7 +89,13 @@ export function useOpenApplication(job: JobListing, savedJob: SavedJob | null | 
       )}
     </>
   );
-  const hint = href && !fromEmail && !going ? <CatcherHint href={href} /> : null;
+  const hint =
+    href && !fromEmail && !going ? (
+      <>
+        {savedJob && <PostingCheckLine savedJob={savedJob} href={href} applied={applied} />}
+        <CatcherHint href={href} />
+      </>
+    ) : null;
   return { main, menuItems, extras, applied, hint };
 }
 

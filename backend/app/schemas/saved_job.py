@@ -323,6 +323,11 @@ class SavedJobBase(BaseModel):
     custom_apply_url: str | None = Field(None, exclude=True)
     # The user has fixed or confirmed this job's name.
     renamed: bool = False
+    # Is the posting still open? (spec 070 B): "open" | "closed" | "unknown",
+    # null = never checked; when, and what the check saw.
+    posting_status: str | None = None
+    posting_checked_at: datetime | None = None
+    posting_closed_reason: str | None = None
     notes: str | None
     applied_at: datetime | None
     last_stage_change: datetime
@@ -335,7 +340,12 @@ class SavedJobBase(BaseModel):
     model_config = {"from_attributes": True}
 
     @field_validator(
-        "applied_at", "last_stage_change", "emailed_at", "created_at", "updated_at"
+        "applied_at",
+        "last_stage_change",
+        "emailed_at",
+        "created_at",
+        "updated_at",
+        "posting_checked_at",
     )
     @classmethod
     def _utc(cls, v: datetime | None) -> datetime | None:
@@ -449,6 +459,19 @@ class SavedJobSummaryResponse(BaseModel):
     version: str
     changed: bool
     jobs: list[SavedJobSummary] | None = None
+
+
+class PostingCheckOut(BaseModel):
+    """What "Check if it's still open" saw (spec 070 B)."""
+
+    posting_status: str
+    posting_checked_at: datetime
+    posting_closed_reason: str | None = None
+
+    @field_validator("posting_checked_at")
+    @classmethod
+    def _utc(cls, v: datetime) -> datetime:
+        return as_utc(v)
 
 
 class SavedJobListItem(SavedJobBase):

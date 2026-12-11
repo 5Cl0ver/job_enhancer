@@ -23,6 +23,7 @@ import {
   stageCounts,
 } from "@/lib/today";
 import { dateTimeText } from "@/lib/inboxChecks";
+import { closedHiddenText, postingClosed } from "@/lib/postingCheck";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
@@ -159,16 +160,21 @@ export function RecentlyMoved() {
  * each with when you saved it, how fresh the posting is, whether its résumé
  * and letter are ready, and one Apply button to the job (its files sit there). */
 export function NextToApply() {
+  const [showClosed, setShowClosed] = useState(false);
   const { data: saved, isLoading } = useSavedJobs();
   const { data: stages, isLoading: stagesLoading } = usePipelineStages();
   const { data: resumes = [] } = useResumes({ withMade: true });
   // Wait for the stage names too: without them every job looks unapplied.
   if (isLoading || !saved || stagesLoading || !stages) return null;
   const names = new Map(stages.map((s) => [s.id, s.name]));
-  const rows = readyToApply(saved, names, 5);
-  if (rows.length === 0) return null;
+  // A posting that looks closed (spec 070 B) drops out; one line says how
+  // many, and "show" brings them back, marked.
+  const all = readyToApply(saved, names, Infinity);
+  const closed = all.filter(postingClosed).length;
+  const rows = (showClosed ? all : all.filter((j) => !postingClosed(j))).slice(0, 5);
+  if (rows.length === 0 && closed === 0) return null;
   const now = new Date();
-  const waiting = readyToApply(saved, names, Infinity).length;
+  const waiting = all.length - (showClosed ? 0 : closed);
   return (
     <Section
       label="Next to apply"
@@ -180,9 +186,22 @@ export function NextToApply() {
         )
       }
     >
+      {closed > 0 && (
+        <p data-testid="closed-hidden" className="-mt-1 mb-2 text-sm text-quiet">
+          {closedHiddenText(closed, showClosed)} ·{" "}
+          <button
+            type="button"
+            className="min-h-11 font-medium text-foreground underline-offset-4 hover:underline md:min-h-0"
+            onClick={() => setShowClosed((s) => !s)}
+          >
+            {showClosed ? "hide" : "show"}
+          </button>
+        </p>
+      )}
       <RowList>
         {rows.map((j) => {
           const age = postedAge(j.job_listing?.posted_at, now);
+          const gone = postingClosed(j);
           // Its own résumé, else your usual one (if you have any).
           const resume = j.resume_id ? "Its own résumé" : resumes.length > 0 ? "Your usual résumé" : "No résumé yet";
           const letter = `${resume} · ${j.cover_letter_id ? "letter ready" : "no letter yet"}`;
@@ -200,7 +219,12 @@ export function NextToApply() {
               }
               trailing={
                 <>
-                  {age && (
+                  {gone && (
+                    <StatusChip tone="problem" className="max-sm:order-2">
+                      Closed
+                    </StatusChip>
+                  )}
+                  {age && !gone && (
                     <StatusChip tone={age.fresh ? "done" : "neutral"} className="max-sm:order-2">
                       {age.text}
                     </StatusChip>

@@ -13,8 +13,10 @@ import { Bookmark, Check, Loader2, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useJobSearch, useRefreshSearch } from "@/hooks/useJobs";
 import { useSaveWithUndo } from "@/hooks/useSaveWithUndo";
+import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { useUsage } from "@/hooks/useUsage";
 import { FIND } from "@/lib/find";
+import { postingClosed } from "@/lib/postingCheck";
 import { formatSalary } from "@/lib/utils";
 import { WORKPLACE_LABEL, workplaceOf } from "@/lib/workplace";
 import type { JobListing } from "@/types/api";
@@ -83,11 +85,14 @@ function LiveLine({ total, busy, onAsk }: { total: number; busy: boolean; onAsk:
 function ResultRow({
   job,
   saved,
+  closed = false,
   busy,
   onSave,
 }: {
   job: JobListing;
   saved: boolean;
+  /** You saved it and its posting looks closed (spec 070 B). */
+  closed?: boolean;
   busy: boolean;
   onSave: () => void;
 }) {
@@ -105,6 +110,11 @@ function ResultRow({
         </Link>
         <p className="text-[15px] text-muted-foreground">{resultLine(job)}</p>
         {job.is_expired && <p className="text-sm font-medium text-needs">This listing has expired.</p>}
+        {closed && !job.is_expired && (
+          <p data-testid="result-closed" className="text-sm font-medium text-needs">
+            Closed: this posting looks closed.
+          </p>
+        )}
       </div>
       <div className="flex shrink-0 gap-2 max-md:w-full">
         <Button asChild variant="ghost" className="h-11 text-muted-foreground max-md:flex-1 md:h-10">
@@ -161,6 +171,11 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
   const { data, isLoading, isError, isFetching } = useJobSearch(params, !!query);
   const refresh = useRefreshSearch();
   const saving = useSaveWithUndo({ fromFind: true });
+  // Your saved jobs whose posting looks closed (spec 070 B): marked here too.
+  const { data: savedJobs } = useSavedJobs();
+  const closedListings = new Set(
+    (Array.isArray(savedJobs) ? savedJobs : []).filter(postingClosed).map((s) => s.job_listing_id),
+  );
   // A "used up" note belongs to the search it came from, not the next one.
   const searchKey = JSON.stringify(params);
   const { reset } = refresh;
@@ -244,6 +259,7 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
             key={job.id}
             job={job}
             saved={!!saving.savedId(job.id)}
+            closed={closedListings.has(job.id)}
             busy={saving.busy.has(job.id)}
             onSave={() => saving.saveOne(job)}
           />
