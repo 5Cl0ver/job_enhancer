@@ -1,7 +1,7 @@
 """Where it's been: stage history (spec 070 A)
 
 Revision ID: e070a1b2c3d4
-Revises: d066a1b2c3d4
+Revises: e070b1c2d3e4
 Create Date: 2026-12-10
 
 - stage_changes: one row per real stage move of a saved job (and a first
@@ -16,7 +16,7 @@ from sqlalchemy.dialects import postgresql
 from alembic import op
 
 revision = "e070a1b2c3d4"
-down_revision = "d066a1b2c3d4"
+down_revision = "e070b1c2d3e4"
 branch_labels = None
 depends_on = None
 
