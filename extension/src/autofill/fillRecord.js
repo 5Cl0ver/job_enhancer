@@ -15,7 +15,8 @@ import { profileKeyFor, sensitiveKind } from "./classify/profileKeys.js";
 import { applicantHost } from "./hosts.js";
 
 export const OUTCOMES = ["verified", "did_not_stick", "invalid", "left_no_answer", "left_risky", "left_unsure", "changed_by_user"];
-export const SOURCES = ["profile", "learned", "job_files", "ai", "none"];
+// "rule": filled from the shared rule map (072 D1).
+export const SOURCES = ["profile", "learned", "job_files", "ai", "rule", "none"];
 export const WIDGETS = ["text", "textarea", "select", "combobox", "radio", "checkbox", "file", "date", "chips", "other"];
 // Which rung of the write ladder put the answer in (071 A, widgets.js): set
 // as a script does, typed like a person, a list's choice clicked again, or
@@ -41,6 +42,8 @@ const RECORD_ID = /^[A-Za-z0-9_-]{8,64}$/;
  */
 export function meaningId(field) {
   let id = "";
+  // Filled from a shared rule (072 D1): the rule's own profile key.
+  if (typeof field?.ruleKey === "string" && ID.test(field.ruleKey)) return field.ruleKey;
   try {
     id = profileKeyFor(field) || sensitiveKind(field) || questionKind(field?.question || "", field?.kind || "");
     if (!id) {

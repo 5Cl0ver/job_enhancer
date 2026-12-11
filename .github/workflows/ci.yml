@@ -51,6 +51,9 @@ jobs:
               - 'extension/**'
               # test/theme-drift.spec.js checks the panel's colors against the app's.
               - 'frontend/src/globals.css'
+              # Job Catcher ships the rule map inside (072 D1): a rule change is
+              # replayed on the saved real pages.
+              - 'backend/app/services/fill_rules/**'
 
   # ── Backend ──────────────────────────────────────────────────────────────────
   backend:

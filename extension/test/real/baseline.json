@@ -20,7 +20,7 @@
     ]
   },
   "ashby-a-2": {
-    "press": "filled 7, left 13",
+    "press": "filled 8, left 12",
     "boxes": [
       "Overview Application | file | would fill: profile (resume_file)",
       "Name | text | filled (profile)",
@@ -32,7 +32,7 @@
       "Website | text | filled (profile)",
       "What is your most significant technical achievement? | text | left for you (unknown)",
       "Please provide an example or evidence of your exceptional ability. | text | left for you (unknown)",
-      "Where can we find samples of your code? | text | left for you (unknown)",
+      "Where can we find samples of your code? | text | filled (rule)",
       "Where can we find your publications, papers or research? | text | left for you (unknown)",
       "Are there areas of research you are particularly interested in? If so, please l… | text | left for you (unknown)",
       "How many years of relevant experience do you have outside internships/academia? | radio (4) | left for you (unknown)",

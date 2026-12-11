@@ -13,6 +13,7 @@ import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
 import { siteKey } from "./hosts.js";
+import { rulesHere } from "./rulesSchema.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { workdayFormDates } from "./sections/workday.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
@@ -316,6 +317,46 @@ export function taughtDecision(field, t, copy) {
   return t.answer ? { values: [t.answer], source: "learned" } : { skip: "unknown" };
 }
 
+/**
+ * A shared rule's decision for a box (072 D1), or null. A rule fills only
+ * where Job Catcher's own reading has nothing (`base` skipped as unknown, no
+ * profile key), or — marked `override` — instead of a profile reading; never
+ * over the user's own answer or past a guard (taughtDecision + gate, like a
+ * taught box). Filled from a rule, the source says "rule".
+ */
+export function ruleDecision(field, rule, copy, base) {
+  if (!rule) return null;
+  const open = base?.skip === "unknown" && !base.key;
+  const over = rule.override === true && !!base && !base.skip && base.source === "profile";
+  if (!open && !over) return null;
+  const d = gate(field, copy, taughtDecision(field, rule, copy));
+  return d.skip ? d : { ...d, source: "rule" };
+}
+
+/**
+ * The shared rule for `field` on this page (072 D1), as a decision, or null
+ * (the panel's focus card) — worked out as a fill does: the user's own
+ * answers for this site first (resolve sees the site), boxes taught here are
+ * never a rule's.
+ */
+export function ruleDecisionFor(field, fields, copy, url) {
+  const entries = rulesHere(copy?.rules, url);
+  if (!entries.length) return null;
+  const site = siteKey(url);
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    host = "";
+  }
+  const taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), fields);
+  if (taught.has(field.id)) return null;
+  const rule = matchTaught(entries, fields.filter((f) => !taught.has(f.id))).get(field.id);
+  if (!rule) return null;
+  const here = { ...copy, site, host };
+  return ruleDecision(field, rule, here, resolve(field, here));
+}
+
 /** Is `el` inside `box`, across shadow-root boundaries? */
 function within(box, el) {
   for (let n = el; n; n = n.parentNode || n.host) if (n === box) return true;
@@ -513,6 +554,8 @@ export function createSession(deps) {
   let runId = ""; // the Apply with Claude run this tab is filling, if any
   /** Which fill made a record (spec 041): a box saved off the page counts only while its fill's step is still there. */
   let fillNo = 0;
+  // Boxes a shared rule matched where Job Catcher's own reading named another answer (072 D1): counted, never filled.
+  const ruleConflicts = new Set();
   /** Every box a fill has seen (069 C): a required one still empty after it is said. */
   const inAFill = new Set();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
@@ -1046,12 +1089,15 @@ export function createSession(deps) {
     // Catcher has nothing for is left empty quietly, never "for you".
     const marksRequired = list.some((f) => f.hints?.required);
     let taught = new Map();
+    // Boxes the shared rule map knows on this site (072 D1), after the taught ones.
+    let ruled = new Map();
     let places = new Map();
     // Where each box sits: taught boxes, and which past job or school each
     // "retype your résumé" box belongs to (spec 018, 020) — worked out over
     // the whole page in order, so a box that shows up later finds its block.
     const place = (all) => {
       taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), all);
+      ruled = matchTaught(rulesHere(copy.rules, doc.location?.href || ""), all.filter((f) => !taught.has(f.id)));
       const sections = classifySections(all);
       const blockOf = createJobBlocks();
       const schoolOf = createJobBlocks();
@@ -1153,11 +1199,20 @@ export function createSession(deps) {
       // A taught box passes the same last look as any other (spec 053):
       // never a taught amount of pay, a taught name, or a legal answer by a
       // loose match.
-      const d = taught.has(field.id)
+      let d = taught.has(field.id)
         ? gate(field, fieldCopy, taughtDecision(field, taught.get(field.id), fieldCopy))
         : section
           ? sectionDecision(field, section, part, entry, fieldCopy)
           : resolve(field, fieldCopy);
+      // The shared rule map (072 D1): only where the reading above has nothing.
+      const rule = !taught.has(field.id) && !section ? ruled.get(field.id) : null;
+      if (rule) {
+        const r = ruleDecision(field, rule, fieldCopy, d);
+        if (r) {
+          d = r;
+          field.ruleKey = rule.profile_key; // the fill record's meaning
+        } else if (d.key && d.key !== rule.profile_key) ruleConflicts.add(field.id);
+      }
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
         return;
@@ -1230,7 +1285,7 @@ export function createSession(deps) {
       // A place box may be a typeahead (Lever's location): its suggestion is picked.
       field.place = PLACE_KEYS.has(d.key);
       // A City list's choice must be the user's town in their state (053).
-      field.placeAs = d.key === "city" && d.source === "profile" ? fieldCopy.values?.location || null : null;
+      field.placeAs = d.key === "city" && (d.source === "profile" || d.source === "rule") ? fieldCopy.values?.location || null : null;
       let res;
       try {
         res = await fillOne(field, d.values, d.source);
@@ -1905,6 +1960,7 @@ export function createSession(deps) {
         .concat(requiredEmpty()),
       ...(reviewed.url && reviewed.url === doc.location?.href ? { review: true } : {}),
       ...(isSignupPage(everything) ? { signup: true } : {}),
+      ...(ruleConflicts.size ? { rule_conflicts: ruleConflicts.size } : {}),
       // Boxes only Chrome's own typing could fill, waiting for the user's "Allow typing" (071 B).
       ...(trustedWaiting().length ? { typing: trustedWaiting().length } : {}),
     };
