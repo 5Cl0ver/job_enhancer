@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.models.bots import Bot
 from app.models.email_account import EmailAccount
+from app.models.email_forward import EmailForward
 from app.models.extension import ExtensionInstall
 from app.models.onboarding import UserOnboarding
 from app.models.resume import Resume
@@ -82,7 +83,18 @@ async def state(db: AsyncSession, user: User) -> OnboardingOut:
         or await _has(db, SavedSearch, user.id),
         "job_catcher": await _has(db, ExtensionInstall, user.id),
         "first_job": await _has(db, SavedJob, user.id),
-        "email": await _has(db, EmailAccount, user.id),
+        # A connected inbox, or a forwarding address that got an email (070).
+        "email": await _has(db, EmailAccount, user.id)
+        or bool(
+            await db.scalar(
+                select(
+                    exists().where(
+                        EmailForward.user_id == user.id,
+                        EmailForward.received_count > 0,
+                    )
+                )
+            )
+        ),
         # Only the connector's use ticks it; a pasted link alone is not connecting.
         "claude": row.claude_seen_at is not None,
     }

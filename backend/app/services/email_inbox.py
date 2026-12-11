@@ -51,6 +51,8 @@ OTHER_NEW_DAYS = 14
 PAGE_SIZE = 200
 
 STATE_NEW, STATE_DONE = "new", "done"
+# The group of emails the user forwarded to the app (spec 070).
+FORWARDED = "forwarded"
 GROUP_SCAN, GROUP_JOB = "scan", "job"
 
 
@@ -99,22 +101,28 @@ def _aware(dt: datetime) -> datetime:
 def group_by_scan(
     rows: Iterable[DetectedEvent], runs: dict[uuid.UUID, EmailScanRun]
 ) -> list[Group]:
-    """One group per check, newest check first; rows from before checks were
-    kept (or whose check is gone) last, under "Earlier"."""
+    """One group per check, newest check first; emails the user forwarded
+    (spec 070) under one "Forwarded" group, placed by the newest one; rows
+    from before checks were kept (or whose check is gone) last, under
+    "Earlier"."""
     groups: dict[str, Group] = {}
     for ev in rows:
         run = runs.get(ev.scan_run_id) if ev.scan_run_id else None
-        key = str(run.id) if run else "earlier"
+        if ev.email_forward_id is not None:
+            key, kind = FORWARDED, FORWARDED
+        else:
+            key = str(run.id) if run else "earlier"
+            kind = "scan" if run else "earlier"
         if key not in groups:
-            groups[key] = Group(key, "scan" if run else "earlier", run=run)
+            groups[key] = Group(key, kind, run=run if kind == "scan" else None)
         groups[key].events.append(ev)
-    out = sorted(
-        groups.values(),
-        key=lambda g: (
-            g.run is None,
-            -_aware(g.run.started_at).timestamp() if g.run else 0,
-        ),
-    )
+
+    def when(g: Group) -> float:
+        if g.run is not None:
+            return _aware(g.run.started_at).timestamp()
+        return max(_aware(e.created_at).timestamp() for e in g.events)
+
+    out = sorted(groups.values(), key=lambda g: (g.kind == "earlier", -when(g)))
     for g in out:
         g.events = order_rows(g.events)
     return out

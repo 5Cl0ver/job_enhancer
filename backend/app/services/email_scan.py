@@ -34,6 +34,7 @@ from app.models.detected_event import (
     DetectedEvent,
 )
 from app.models.email_account import EmailAccount
+from app.models.email_forward import EmailForward
 from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import SavedJob
@@ -97,6 +98,10 @@ class EmailMessage:
     # Mailing-list headers present (List-Id / List-Unsubscribe / Precedence bulk)
     list_mail: bool = False
     reply_to: str = ""  # Reply-To header (decoded), a matching signal
+    # Identity set by whoever built the message (a forwarded email, spec 070,
+    # whose key can't come from a folder or the server); "" = worked out by
+    # :func:`logical_key`. IMAP never sets it.
+    key: str = ""
 
     @property
     def classify_text(self) -> str:
@@ -297,6 +302,8 @@ def logical_key(msg: EmailMessage) -> str | None:
     *different* email gets a different key and can't suppress it. An email with
     neither ID gets no key, so ID-less emails never collapse together.
     """
+    if msg.key:
+        return msg.key[:255]
     if msg.email_id:
         return f"emailid:{msg.email_id}"[:255]
     mid = (msg.message_id or "").strip().strip("<>").lower()
@@ -359,12 +366,12 @@ class _Seen:
         }
 
     @classmethod
-    async def load(cls, db: AsyncSession, account_id: uuid.UUID) -> _Seen:
+    async def load(
+        cls, db: AsyncSession, account: EmailAccount | EmailForward
+    ) -> _Seen:
         rows = list(
             await db.scalars(
-                select(DetectedEvent).where(
-                    DetectedEvent.email_account_id == account_id
-                )
+                select(DetectedEvent).where(_owner_column(account) == account.id)
             )
         )
         return cls(rows)
@@ -404,6 +411,19 @@ class _Seen:
         del self.legacy[msg.uid]
         self.add(msg, key)
         return True
+
+
+def _owner_column(account: EmailAccount | EmailForward):
+    """The column naming where an email came from: the inbox, or the user's
+    forwarding address (spec 070)."""
+    if isinstance(account, EmailForward):
+        return DetectedEvent.email_forward_id
+    return DetectedEvent.email_account_id
+
+
+def _owner(account: EmailAccount | EmailForward) -> dict:
+    """What every stored row records about where its email came from."""
+    return {_owner_column(account).key: account.id}
 
 
 async def _stage_orders(
@@ -466,7 +486,7 @@ def _read(msg: EmailMessage, jobs: list[dict]):
 
 
 def _looked_at(
-    account: EmailAccount,
+    account: EmailAccount | EmailForward,
     msg: EmailMessage,
     key: str | None,
     event_type: str,
@@ -478,7 +498,7 @@ def _looked_at(
     return DetectedEvent(
         id=uuid.uuid4(),
         user_id=account.user_id,
-        email_account_id=account.id,
+        **_owner(account),
         from_addr=(msg.from_addr or "")[:255],
         subject=(msg.subject or "")[:500],
         folder=msg.folder,
@@ -496,7 +516,7 @@ def _looked_at(
 
 async def detect_events(
     db: AsyncSession,
-    account: EmailAccount,
+    account: EmailAccount | EmailForward,
     messages: list[EmailMessage],
 ) -> DetectResult:
     """Classify + match each message; record new pending DetectedEvents.
@@ -506,12 +526,15 @@ async def detect_events(
     view). Messages already detected — by location or by identity (see
     :func:`logical_key`) — and pure spam (``UNKNOWN`` with no match) are skipped
     silently. Rows from before folders were tracked are adopted, not repeated.
+
+    ``account`` is a connected inbox, or the user's forwarding address (spec
+    070): a forwarded email goes down this same path, one message at a time.
     """
-    seen = await _Seen.load(db, account.id)
+    seen = await _Seen.load(db, account)
     jobs = await _candidate_jobs(db, account.user_id)
     stage_orders, order_of_id = await _stage_orders(db, account.user_id)
     result = DetectResult(scanned=len(messages), candidates=len(jobs))
-    own_address = (account.email_address or "").lower()
+    own_address = (getattr(account, "email_address", "") or "").lower()
 
     for msg in messages:
         if not msg.uid:
@@ -582,7 +605,7 @@ async def detect_events(
         # What every stored row records about the email and how it was matched.
         common = {
             "user_id": account.user_id,
-            "email_account_id": account.id,
+            **_owner(account),
             "from_addr": (msg.from_addr or "")[:255],
             "subject": (msg.subject or "")[:500],
             "folder": msg.folder,

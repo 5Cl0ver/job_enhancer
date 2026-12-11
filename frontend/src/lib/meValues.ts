@@ -5,7 +5,7 @@
  * wrong value.
  */
 import type { ResumeRecord } from "@/hooks/useAI";
-import type { EmailAccount } from "@/hooks/useEmailAccount";
+import type { EmailAccount, EmailForward } from "@/hooks/useEmailAccount";
 import type { JobCatcherInstall } from "@/hooks/useJobCatcher";
 import type { LookingFor } from "@/hooks/useLookingFor";
 import type { ApplicationProfile } from "@/hooks/useApplicationProfile";
@@ -52,6 +52,17 @@ export function jobCatcherValue(installs: JobCatcherInstall[] | undefined): stri
 const PROVIDERS: Record<string, string> = { yahoo: "Yahoo", gmail: "Gmail", outlook: "Outlook", icloud: "iCloud", aol: "AOL" };
 
 /** "Yahoo · checked 9:14" (today), "… checked Dec 8" (before), or what's wrong. */
+/** Forwarding only, no inbox (spec 070): "Forwarding · last email Dec 8". */
+export function forwardValue(fwd: Pick<EmailForward, "last_received_at">, now = new Date()): string {
+  if (!fwd.last_received_at) return "Forwarding · no email yet";
+  const at = new Date(fwd.last_received_at);
+  const when =
+    at.toDateString() === now.toDateString()
+      ? "today"
+      : at.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+  return `Forwarding · last email ${when}`;
+}
+
 export function emailValue(account: EmailAccount | null | undefined, now = new Date()): string | undefined {
   if (account === undefined) return undefined;
   if (!account || !account.email_address) return "Not connected";

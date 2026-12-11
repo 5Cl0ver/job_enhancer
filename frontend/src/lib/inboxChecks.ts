@@ -31,7 +31,9 @@ export function dateTimeText(iso: string, now: Date = new Date()): string {
  * check) only from the updates it found. */
 export interface CheckInfo {
   id: string;
-  kind: "scan" | "look_back";
+  /** "forwarded": the emails you forwarded to the app (spec 070), one group
+   * whose started_at is when the newest came. */
+  kind: "scan" | "look_back" | "forwarded";
   started_at: string;
   state?: ScanRun["state"] | null;
   finished_at?: string | null;
@@ -48,13 +50,19 @@ export interface Check {
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-/** "Email check" or "Looked 30 days back". */
+/** "Email check", "Looked further back" or "Forwarded". */
 export function checkKind(c: CheckInfo): string {
+  if (c.kind === "forwarded") return "Forwarded";
   return c.kind === "look_back" ? "Looked further back" : "Email check";
 }
 
+/** The id of the one group of forwarded emails (spec 070). */
+export const FORWARDED_ID = "forwarded";
+
 /** Under a check's time: "Read 120 emails · 3 about your jobs · moved 1 job". */
 export function checkSummary(c: CheckInfo, shown: number): string {
+  if (c.kind === "forwarded")
+    return `${plural(c.found ?? shown, "email")} you forwarded · last received ${dateTimeText(c.started_at)}`;
   if (c.state === "queued" || c.state === "running") return `Checking now… ${c.read_count ?? 0} read so far`;
   const parts: string[] = [];
   if (c.read_count) parts.push(`Read ${plural(c.read_count, "email")}`);
@@ -71,11 +79,16 @@ export function buildChecks(runs: ScanRun[], groups: UpdatesGroup[]): Check[] {
   const byId = new Map<string, Check>();
   for (const r of runs) byId.set(r.id, { check: { ...r }, events: [] });
   const earlier: DetectedEvent[] = [];
+  const forwarded: DetectedEvent[] = [];
   const seen = new Set<string>();
   for (const g of groups) {
     for (const ev of g.events) {
       if (seen.has(ev.id)) continue;
       seen.add(ev.id);
+      if (ev.source === "forward" || g.kind === "forwarded") {
+        forwarded.push(ev);
+        continue;
+      }
       const id = ev.scan_run_id ?? g.scan?.id ?? null;
       if (!id) {
         earlier.push(ev);
@@ -91,6 +104,14 @@ export function buildChecks(runs: ScanRun[], groups: UpdatesGroup[]): Check[] {
     }
   }
   const at = (ev: DetectedEvent) => ev.email_date ?? ev.created_at;
+  if (forwarded.length) {
+    // Placed among the checks by when the newest forwarded email came in.
+    const newest = forwarded.map((e) => e.created_at).sort().at(-1)!;
+    byId.set(FORWARDED_ID, {
+      check: { id: FORWARDED_ID, kind: "forwarded", started_at: newest, found: forwarded.length },
+      events: forwarded,
+    });
+  }
   const out = [...byId.values()].sort((a, b) => b.check!.started_at.localeCompare(a.check!.started_at));
   if (earlier.length) out.push({ check: null, events: earlier });
   for (const c of out) c.events.sort((a, b) => at(b).localeCompare(at(a)));

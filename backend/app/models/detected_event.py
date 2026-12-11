@@ -13,6 +13,10 @@ only identifies a message within one folder and one UIDVALIDITY. The logical key
 mail that moves between inbox and spam (and gets a new UID) can't be detected
 twice. Rows from before folders were tracked have ``uidvalidity`` NULL and are
 adopted by the next scan that reaches them (see ``email_scan``).
+
+A forwarded email (spec 070) has ``email_forward_id`` instead of an inbox,
+folder ``FORWARDED`` and no UIDVALIDITY; ``(email_forward_id, logical_key)``
+is unique, so a provider's retry or a second forward is stored once.
 """
 
 import uuid
@@ -77,10 +81,17 @@ class DetectedEvent(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    email_account_id: Mapped[uuid.UUID] = mapped_column(
+    # Where the email came from: a connected inbox (IMAP), or the user's
+    # forwarding address (spec 070). Exactly one is set.
+    email_account_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("email_accounts.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+    )
+    email_forward_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("email_forwards.id", ondelete="CASCADE"),
+        nullable=True,
     )
     # The saved job this email is about (matcher's pick). NULL only for a
     # needs_review item whose job the user hasn't chosen yet. CASCADE: if the job
@@ -169,6 +180,10 @@ class DetectedEvent(Base):
         UniqueConstraint(
             "email_account_id", "logical_key", name="uq_detected_event_logical"
         ),
+        # A forwarded email has no folder or UID: its identity is its key.
+        UniqueConstraint(
+            "email_forward_id", "logical_key", name="uq_detected_event_forward"
+        ),
         Index("ix_detected_events_user_status", "user_id", "status"),
         Index("ix_detected_events_user_cleared", "user_id", "cleared_at"),
     )
@@ -176,6 +191,11 @@ class DetectedEvent(Base):
     # Set (not stored) when Undo left the job alone because it had moved on
     # since, so the page can say so.
     moved_since = False
+
+    @property
+    def source(self) -> str:
+        """ "forward" for an email the user forwarded, else "imap"."""
+        return "forward" if self.email_forward_id is not None else "imap"
 
     def __repr__(self) -> str:
         return (

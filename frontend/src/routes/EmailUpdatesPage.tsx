@@ -23,6 +23,7 @@ import { ArrowLeft, CheckCircle2, ChevronDown, ChevronRight, Loader2 } from "luc
 import {
   mergePages,
   useEmailAccount,
+  useEmailForward,
   useEmailProviders,
   useEmailUpdates,
   useHiddenEmails,
@@ -56,6 +57,9 @@ export default function EmailUpdatesPage() {
   const [params, setParams] = useSearchParams();
   const all = params.get("view") === "all";
   const { data: account, isLoading: accountLoading } = useEmailAccount();
+  // Forwarding only, no inbox (spec 070): emails come when the user forwards them.
+  const { data: fwd } = useEmailForward();
+  const forwarding = !account && !!fwd?.address;
   const { data: providers } = useEmailProviders();
   const check = useScanRun();
 
@@ -71,7 +75,9 @@ export default function EmailUpdatesPage() {
     : null;
   const subtitle = account
     ? `${server} · ${checkedAt ? `last checked ${dateTimeText(checkedAt)}` : "not checked yet"}`
-    : "Connect your email and updates about your jobs show up here.";
+    : forwarding
+      ? `Forwarded emails · ${fwd?.last_received_at ? `last received ${dateTimeText(fwd.last_received_at)}` : "none received yet"}`
+      : "Connect your email and updates about your jobs show up here.";
 
   const setAll = (on: boolean) =>
     setParams(
@@ -88,7 +94,15 @@ export default function EmailUpdatesPage() {
       title="Inbox"
       subtitle={subtitle}
       width="read"
-      action={account ? <CheckNowButton check={check} /> : undefined}
+      action={
+        account ? (
+          <CheckNowButton check={check} />
+        ) : forwarding ? (
+          <Button asChild variant="outline" className="h-11 md:h-9">
+            <Link to="/me/email">Your forwarding address</Link>
+          </Button>
+        ) : undefined
+      }
       // The phone's top bar already says Inbox.
       barTitle
     >
@@ -105,7 +119,8 @@ export default function EmailUpdatesPage() {
           <ScanStatus check={check} provider={account.provider} />
         </div>
       )}
-      {!accountLoading && !account && <EmailConnectCard />}
+      {/* Shown until an email comes in; then the address lives under Me → Email. */}
+      {!accountLoading && !account && !fwd?.received_count && <EmailConnectCard />}
 
       {all ? (
         <div className="flex flex-col gap-4">

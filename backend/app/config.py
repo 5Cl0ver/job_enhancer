@@ -102,6 +102,16 @@ class Settings(BaseSettings):
     # = keeps and applies are not counted into shared title links at all.
     title_links_key: str = ""
 
+    # Forward your job emails (spec 070). Both OPTIONAL: forwarding is off
+    # (POST /v1/email/inbound answers 404 and the app hides the choice) until
+    # both are set.
+    # - inbound_domain: the domain mail is received on ("in.example.com"); each
+    #   user forwards to jobs-<token>@<inbound_domain>.
+    # - inbound_secret: the long random string the mail service (the
+    #   Cloudflare Email Worker) sends with each message. Never in the repo.
+    inbound_domain: str = ""
+    inbound_secret: str = ""
+
     # Server
     debug: bool = False
     # Comma-separated origins in .env (e.g. "http://localhost:5173,http://x.com").

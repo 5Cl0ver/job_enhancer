@@ -18,12 +18,15 @@ is one change here. Pure data and functions, no network.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 
 # connect_method values the frontend branches on.
 APP_PASSWORD = "app_password"  # app password + IMAP (the secure path we have)
 OAUTH = "oauth"  # a provider sign-in (none yet; kept for later connectors)
 FORWARD = "forward"  # no IMAP: forward job emails to an inbox we can read
+# Forward job emails to the user's own address at the app (spec 070); listed
+# only while the server has forwarding set up.
+FORWARD_ADDRESS = "forward_address"
 NOT_YET = "not_yet"  # can't connect today; the picker explains why
 
 # Methods that can't connect with an app password alone.
@@ -233,7 +236,29 @@ def provider_for_connect(email_address: str, picked: str | None) -> ProviderInfo
     return _PROVIDERS[picked]
 
 
-def picker() -> list[ProviderInfo]:
-    """The connect picker, in order."""
+# Forward your job emails (spec 070): first in the picker when it's on.
+FORWARD_CHOICE = ProviderInfo(
+    "forward",
+    "Forward your job emails",
+    FORWARD_ADDRESS,
+    "",
+    0,
+    "",
+    order=0,
+    note="Any email, no password",
+)
+# With forwarding on, Outlook and Proton point at it instead of another inbox.
+_FORWARD_NOTE = "Use “Forward your job emails” instead: it works with any email."
+
+
+def picker(forwarding: bool = False) -> list[ProviderInfo]:
+    """The connect picker, in order. ``forwarding``: the server can receive
+    forwarded email, so that choice comes first and Outlook / Proton say so."""
     shown = [p for k, p in _PROVIDERS.items() if k not in _HIDDEN_FROM_PICKER]
+    if forwarding:
+        shown = [
+            replace(p, note=_FORWARD_NOTE) if p.connect_method in CANT_CONNECT else p
+            for p in shown
+        ]
+        shown.append(FORWARD_CHOICE)
     return sorted(shown, key=lambda p: p.order)

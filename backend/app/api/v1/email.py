@@ -60,6 +60,7 @@ from app.schemas.email_account import (
 from app.schemas.job_link import JobOption, LinkEventRequest, UnlinkUndo
 from app.services import email_accounts as svc
 from app.services import (
+    email_forward,
     email_inbox,
     email_review,
     email_scan_runs,
@@ -194,7 +195,10 @@ async def list_providers(
     """The connect picker: every provider in order, each with its own steps.
     Public facts only (nothing about the user), so it can be cached."""
     response.headers["Cache-Control"] = "private, max-age=3600"
-    return [ProviderInfoOut(**p.as_dict()) for p in picker()]
+    return [
+        ProviderInfoOut(**p.as_dict())
+        for p in picker(forwarding=email_forward.enabled())
+    ]
 
 
 @router.get("/provider", response_model=ProviderInfoOut)
@@ -573,6 +577,13 @@ async def view_event_email(
     )
     if ev is None:
         raise HTTPException(status_code=404, detail="Detected event not found")
+    if ev.email_forward_id is not None:
+        # Forwarded emails aren't kept (spec 070): only who, what and when.
+        raise HTTPException(
+            status_code=404,
+            detail="The app doesn't keep emails you forward. It's in your own "
+            "email, in Sent.",
+        )
     account = await svc.get_account(db, user.id)
     if account is None or account.id != ev.email_account_id:
         raise HTTPException(status_code=404, detail="That mailbox isn't connected")

@@ -40,6 +40,7 @@ from app.models.custom_answer import CustomAnswer  # noqa: E402, F401
 from app.models.detected_event import DetectedEvent  # noqa: E402, F401
 from app.models.email_account import EmailAccount  # noqa: E402, F401
 from app.models.email_folder_state import EmailFolderState  # noqa: E402, F401
+from app.models.email_forward import EmailForward  # noqa: E402, F401
 from app.models.email_scan_run import EmailScanRun  # noqa: E402, F401
 from app.models.extension import (  # noqa: E402, F401
     ExtensionConnectRequest,
@@ -98,6 +99,7 @@ __all__ = [
     "TaughtField",
     "DetectedEvent",
     "EmailAccount",
+    "EmailForward",
     "User",
     "UserOnboarding",
     "UsageCounter",

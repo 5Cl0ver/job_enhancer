@@ -78,7 +78,9 @@ export function InboxChecks() {
     [runs.data, fresh.data, done.data, hidden],
   );
   // Only as many checks as asked for; the emails before them stay in All updates.
-  const withCheck = checks.filter((c) => c.check);
+  // Forwarded emails (spec 070) are one group, always shown.
+  const forwarded = checks.find((c) => c.check?.kind === "forwarded");
+  const withCheck = checks.filter((c) => c.check && c.check.kind !== "forwarded");
   const shown = withCheck.slice(0, limit);
   const earlier = checks.find((c) => !c.check);
   const more = withCheck.length > limit || (runs.data?.length ?? 0) >= limit;
@@ -94,14 +96,19 @@ export function InboxChecks() {
         <Skeleton className="h-28 w-full rounded-card" />
       </Section>
     );
-  if (shown.length === 0 && !earlier) return null;
+  if (shown.length === 0 && !earlier && !forwarded) return null;
+  // The forwarded group opens when it's newer than the newest check.
+  const forwardedFirst =
+    !!forwarded && (!shown[0] || forwarded.check!.started_at > shown[0].check!.started_at);
 
   return (
     <Section label="Your email checks">
       <div className="flex flex-col gap-2.5">
+        {forwarded && forwardedFirst && <CheckCard check={forwarded} open />}
         {shown.map((c, i) => (
-          <CheckCard key={c.check!.id} check={c} open={i === 0} />
+          <CheckCard key={c.check!.id} check={c} open={i === 0 && !forwardedFirst} />
         ))}
+        {forwarded && !forwardedFirst && <CheckCard check={forwarded} open={false} />}
         {more && limit < MOST && (
           <Button
             variant="outline"
@@ -124,7 +131,12 @@ function CheckCard({ check, open: startOpen }: { check: Check; open: boolean }) 
   const [showOther, setShowOther] = useState(false);
   const { main, other } = splitCheck(check.events);
   const c = check.check;
-  const title = c ? dateTimeText(c.finished_at ?? c.started_at) : "Before checks were kept";
+  const isForwarded = c?.kind === "forwarded";
+  const title = isForwarded
+    ? "Forwarded"
+    : c
+      ? dateTimeText(c.finished_at ?? c.started_at)
+      : "Before checks were kept";
   const summary = c
     ? checkSummary(c, main.length)
     : `${check.events.length} email${check.events.length === 1 ? "" : "s"} found before the app kept a list of checks`;
@@ -133,7 +145,7 @@ function CheckCard({ check, open: startOpen }: { check: Check; open: boolean }) 
   const unseen = check.events.filter((e) => !e.cleared_at && inboxSection(e) !== "needs").map((e) => e.id);
   const clear = useClearUpdates();
   return (
-    <section aria-label={c ? `${checkKind(c)}, ${title}` : title} className="rounded-card border bg-card">
+    <section aria-label={isForwarded ? "Forwarded emails" : c ? `${checkKind(c)}, ${title}` : title} className="rounded-card border bg-card">
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -143,7 +155,7 @@ function CheckCard({ check, open: startOpen }: { check: Check; open: boolean }) 
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="text-base font-semibold">
             {title}
-            {c && <span className="font-normal text-quiet"> · {checkKind(c)}</span>}
+            {c && !isForwarded && <span className="font-normal text-quiet"> · {checkKind(c)}</span>}
           </span>
           <span className="flex items-center gap-1.5 text-sm text-muted-foreground">
             {busy && <Loader2 className="h-3.5 w-3.5 shrink-0 animate-spin" aria-hidden />}
@@ -267,6 +279,7 @@ export function CheckRow({ ev }: { ev: DetectedEvent }) {
         <span className="text-[13px] text-muted-foreground">
           {emailLabel(ev.event_type)} · came{" "}
           {ev.email_date ? dateTimeText(ev.email_date) : "(date not known)"}
+          {ev.source === "forward" && <> · received {dateTimeText(ev.created_at)}</>}
         </span>
       </div>
       <p className={cn("flex items-start gap-1.5 text-sm font-medium", tone.className)}>
