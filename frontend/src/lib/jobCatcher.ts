@@ -122,9 +122,10 @@ export async function accountTag(email?: string | null): Promise<string> {
 /**
  * "Switch it to this one" (069 C): the Job Catcher in this browser signs out
  * and starts the usual Connect, which opens a Connect tab in this app. True
- * when it started.
+ * when it started. Waits up to a minute: a sleeping server takes ~50 s to
+ * wake and answer Connect.
  */
-export async function askSwitch(timeoutMs = 30_000): Promise<boolean> {
+export async function askSwitch(timeoutMs = 60_000): Promise<boolean> {
   const rt = runtime();
   if (!rt) return false;
   for (const id of jobCatcherIds()) {
