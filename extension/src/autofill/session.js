@@ -778,9 +778,9 @@ export function createSession(deps) {
    * "Allow typing" pressed (071 B): just the boxes that needed rung 3, filled
    * again with it, then the same check. Returns how many now hold.
    */
-  async function retryTrusted() {
-    const list = trustedWaiting();
-    wantsTrusted.clear();
+  async function retryTrusted({ only = null } = {}) {
+    const list = trustedWaiting().filter((x) => !only || only.has(String(x.field.id)));
+    for (const x of list) wantsTrusted.delete(x.field.id);
     let n = 0;
     for (const x of list) {
       const res = await fillOne(x.field, x.values, x.source);
@@ -2357,6 +2357,8 @@ export function createSession(deps) {
     verifySettled,
     allowTrusted,
     retryTrusted,
+    /** The boxes waiting for "Allow typing" (their ids, as the panel names them). */
+    trustedIds: () => trustedWaiting().map((x) => String(x.field.id)),
     fillOutcomes,
     report,
     fix,

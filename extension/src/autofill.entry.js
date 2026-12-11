@@ -676,7 +676,16 @@ async function runTrusted() {
   session.allowTrusted(true);
   try {
     status({ phase: "filling", done: 0, total: 0, note: TYPING_NOTE }, { now: true });
-    const typed = await session.retryTrusted();
+    // One write per box at a time (071 P): a box the panel is writing now is
+    // left to that write; the ones typed here are held the same way.
+    const ids = session.trustedIds().filter((id) => !writingBoxes.has(id));
+    for (const id of ids) writingBoxes.add(id);
+    let typed = 0;
+    try {
+      typed = await session.retryTrusted({ only: new Set(ids) });
+    } finally {
+      for (const id of ids) writingBoxes.delete(id);
+    }
     await settled();
     report();
     status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });

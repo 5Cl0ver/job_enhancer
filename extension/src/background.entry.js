@@ -3015,7 +3015,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const { frames } = await typingNeed(tabId);
         typingRetry.add(tabId);
         try {
-          const replies = await Promise.all(frames.map((frameId) => chrome.tabs.sendMessage(tabId, { type: "trustedRetry" }, { frameId }).catch(() => null)));
+          // Each frame gets the panel's usual time for a page action (071 P); the typing itself is capped at 20 s.
+          const replies = await Promise.all(frames.map((frameId) => toFrame(tabId, { type: "trustedRetry" }, { frameId })));
           sendResponse({ ok: replies.some((r) => r?.ok), typed: replies.reduce((n, r) => n + (r?.typed || 0), 0) });
         } finally {
           typingRetry.delete(tabId);

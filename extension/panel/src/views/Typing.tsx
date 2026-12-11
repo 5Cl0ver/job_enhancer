@@ -59,7 +59,7 @@ export function TypingCard({ tabId }: { tabId: number | null }) {
     setBusy(true);
     const r = await send({ type: "typeLikeYou", tabId });
     setBusy(false);
-    if (!r?.ok) setNote("Couldn't type here. Those boxes are left for you.");
+    if (!r?.ok) setNote(r?.timedOut ? String(r.error || "The page didn't answer in time.") : "Couldn't type here. Those boxes are left for you.");
     await reload();
   }
 

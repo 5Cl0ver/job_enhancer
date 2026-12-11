@@ -292,6 +292,10 @@ describe("rung 3 in the fill: only when rungs 1–2 didn't stick, only in a pres
     expect(drv.run).not.toHaveBeenCalled();
     expect(doc.getElementById("zip").value).toBe("");
     expect(s.report().typing).toBe(1);
+    expect(s.trustedIds()).toEqual(["f2"].map(() => expect.any(String)));
+    // A box the panel is writing right now (071 P) is left to that write.
+    expect(await s.retryTrusted({ only: new Set() })).toBe(0);
+    expect(s.report().typing).toBe(1);
     // The user pressed Allow typing and Chrome granted it.
     trustedState.mockResolvedValue("granted");
     s.allowTrusted(true);
