@@ -39,9 +39,12 @@ const PERSONAL = new RegExp(
     "marital|married|\\bsingle\\b|spouse|children|\\bkids?\\b|dependents?|pregnan|faith|religio|\\bunion\\b|\\bborn\\b|birth|\\bage\\b|\\bold\\b|\\b(18|21)\\b|\\bminor\\b",
     "citizen|nationalit|resident|residency|green card|visa\\b|sponsor|immigra|authori[sz]|legally|right to work|eligib|work permit|clearance|criminal|convict|guilty|felon|misdemeanou?r|arrest|offen[cs]e|incarcerat|probation|parole|\\bcourt\\b|background check",
     "medical|health|vaccin|immuni[sz]|smok|tobacco|\\bdrugs?\\b|alcohol|accommodat|injur|illness|impairment|limitations?|restrictions?|conditions?\\b|medication|surger|doctor|physician|diagnos|therap|allerg|respirator",
-    "salary|\\bpay\\b|\\bpaid\\b|compensation|remuneration|income|\\bctc\\b|looking to make|\\bearn|\\boffers?\\b|\\brate\\b|\\bwages?\\b|\\bbonus\\b|\\bequity\\b|\\$",
+    "salary|\\bpay\\b|\\bpaid\\b|compensation|remuneration|income|\\bctc\\b|looking to make|\\bearn|\\boffers?\\b|\\brate\\b|\\bwages?\\b|\\bbonus\\b|\\bequity\\b|\\bbase\\b|\\bpackage\\b|total comp|\\bote\\b|\\$",
     "\\bsocial\\b|\\bssn\\b|passport|licen[cs]e (number|no)|\\bnumber\\b|\\b(id|identification)\\b|\\baccount\\b|\\bbank\\b|routing|\\btax\\b|\\bcard\\b|password|passcode|\\bpin\\b|\\bcode\\b|\\botp\\b|signature|\\bsign(ed|ing)?\\b|\\binitials?\\b|today'?s date|current date|date (signed|of sign)|^\\W*date\\W*$",
     "\\bi (agree|accept|consent|certify|acknowledge|attest|understand|have read)\\b|\\bterms\\b|\\bconsent\\b|\\breferences?\\b|terminat|\\bfired\\b|\\bdismissed\\b",
+    // 071 C review: pay asked without the word, legal standing by its
+    // letters, contact permissions, age in words, family at work.
+    "\\brange\\b|expectation|\\bhourly\\b|\\bannual|\\bfigure\\b|minimum acceptable|\\bh-?1b\\b|\\bopt\\b|\\bcpt\\b|\\bitar\\b|\\bu\\.?s\\.? person|\\bnational\\b|\\bcharges\\b|essential functions|\\btext you\\b|\\bsms\\b|\\bpermit us\\b|\\ballow us\\b|\\bcontact your\\b|\\beighteen\\b|\\brelatives?\\b|\\brelated to (any|an?|one of)\\b|\\bscreen(ing)?\\b|\\braces\\b",
   ].join("|"),
   "i",
 );
@@ -49,12 +52,55 @@ const PERSONAL_CHOICES = /\b(male|female|non-?binary|man|woman)\b|\b(decline|pre
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
 
+// The SHAPE of a list of choices, whatever its words (071 C review; the
+// app's `private_choices`, kept in step): money or pay bands ("$40k",
+// "50k - 70k", "60,000-80,000", a number of 1000 or more that isn't a year),
+// a set of genders or pronouns ("M / F / X", "He/him"), a set of races,
+// veteran or disability statuses, titles ("Mr / Ms / Mx"). ANY one such
+// choice makes the question private (plain Yes and No never do); single
+// letters (M / F / X) count as a set of two.
+const MONEY = /[$€£¥]|\b\d+(\.\d+)?\s?k\b|\b\d{1,3}(,\d{3})+\b|\b\d{1,3}(\.\d{3})+\b|\b\d{5,}\b|\b(eur|gbp|usd|cad|aud|chf|jpy|inr|nzd|sek|nok|dkk)\b/i;
+const PRONOUN = "(he|she|they|ze|xe|ey|it|him|her|them|hir|zir|xem|em|his|hers|theirs)";
+// Two pronoun words joined by "/": "she/they", "xe/xem", "he / him".
+const PRONOUNS = new RegExp(`\\b${PRONOUN}\\s*/\\s*${PRONOUN}\\b`, "i");
+const STATUS = /\b(asian|white|black|hispanic|latin[oax]|caucasian|races?|ethnic\w*|pacific islander|alaska native|american indian|two or more|veterans?|disabilit\w*|disabled|protected)\b/i;
+const GENDERS = new Set(["male", "female", "man", "woman", "men", "women", "non-binary", "nonbinary", "transgender", "intersex", "genderqueer", "agender"]);
+const GENDER_LETTERS = new Set(["m", "f", "x"]);
+const HONORIFICS = new Set(["mr", "ms", "mrs", "mx", "miss"]);
+const YES_NO = new Set(["yes", "no"]);
+const low = (l) => l.toLowerCase().replace(/[ .]+$/, "");
+
+/** Money, or a number that looks like pay ("$", "50k", "60,000", "90.000", a currency code, 1000+ that isn't a year). */
+export function payLike(text) {
+  const t = String(text ?? "");
+  if (MONEY.test(t)) return true;
+  return (t.match(/\b\d{4}\b/g) || []).some((n) => Number(n) < 1900 || Number(n) > 2099);
+}
+
+/** A pronoun pair ("she/her"), or a pronoun as the whole answer. */
+export function pronounLike(text) {
+  const t = String(text ?? "");
+  return PRONOUNS.test(t) || ["he", "him", "his", "she", "her", "hers", "they", "them", "theirs"].includes(t.trim().replace(/[ .]+$/, "").toLowerCase());
+}
+
+/** One choice that, by itself, says the question is personal. */
+function sensitiveOption(l) {
+  return payLike(l) || PRONOUNS.test(l) || STATUS.test(l) || GENDERS.has(low(l)) || HONORIFICS.has(low(l));
+}
+
+/** Do the choices themselves say the question is about pay, gender, pronouns, a title, race, a veteran or disability status? */
+export function privateChoices(options = []) {
+  const labels = (options || []).map(clean).filter(Boolean);
+  if (labels.some((l) => !YES_NO.has(low(l)) && sensitiveOption(l))) return true;
+  return labels.filter((l) => GENDER_LETTERS.has(low(l))).length >= 2;
+}
+
 /** Do a question's words (or its choices) look personal? When unsure: yes. */
 export function looksPersonal(question, options = []) {
   const q = clean(question);
   if (!q || PERSONAL.test(q)) return true;
   const listed = (options || []).map(clean).join(" / ");
-  return !!listed && (PERSONAL.test(listed) || PERSONAL_CHOICES.test(listed));
+  return !!listed && (PERSONAL.test(listed) || PERSONAL_CHOICES.test(listed) || privateChoices(options));
 }
 
 /** A question's own key: its words and its choices (never the box's id). */

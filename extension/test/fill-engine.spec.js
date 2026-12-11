@@ -466,10 +466,11 @@ describe("PR #32 review", () => {
 
   it("the AI is never asked the same question twice", async () => {
     const doc = parse(`<label for="fn">First name</label><input id="fn"><label for="q">Favorite tool?</label><input id="q">`);
-    const send = vi.fn(async () => ({ mappings: {}, confidence: {} }));
+    const send = vi.fn(async () => ({ answers: {}, skipped: {}, reason: null }));
     const s = session(doc, send);
     const a = await s.fillKnown(copy());
-    await s.fillWithAi(a.leftovers);
+    await s.assist(a.leftovers, { resume_id: "3f2c8f0e-1b2a-4c3d-9e8f-0a1b2c3d4e5f" });
+    expect(send.mock.calls.filter(([m]) => m.type === "fillAssist")).toHaveLength(1);
     const b = await s.fillKnown(copy(), { auto: true });
     expect(b.leftovers).toEqual([]);
   });

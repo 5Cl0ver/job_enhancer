@@ -23,15 +23,11 @@ from sqlalchemy.orm import defer
 from app.config import settings
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
-from app.models.application_profile import ApplicationProfile
-from app.models.custom_answer import CustomAnswer
 from app.models.generated_document import GeneratedDocument
 from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.resume import (
-    AutofillMapRequest,
-    AutofillMapResponse,
     CoverLetterItem,
     GeneratedDocumentCreate,
     GeneratedDocumentSchema,
@@ -58,9 +54,7 @@ from app.services import (
 from app.services import saved_jobs as sj_svc
 from app.services.bots import rescore
 from app.services.match import skills_in_resume
-from app.services.personal_answers import is_personal_key
 from app.services.resume_pdf import _render_markdown, render_pdf  # noqa: F401
-from app.services.secret_answers import is_secret_answer
 from app.utils import uploads
 from app.utils.company_name import clean_company
 from app.utils.content_disposition import content_disposition, file_headers
@@ -451,56 +445,6 @@ async def build_document_prompt(
     return PromptResponse(prompt=prompt, job_title=job_title, company=company)
 
 
-def _user_data_text(
-    profile: ApplicationProfile | None,
-    answers: list[CustomAnswer],
-    resume_text: str | None = None,
-) -> str:
-    """Compact, grounded 'here is everything we know about the user' block."""
-    p = profile
-    tri = lambda v: "Yes" if v is True else "No" if v is False else None  # noqa: E731
-    pairs = [
-        (
-            "Full name",
-            " ".join(x for x in [p and p.first_name, p and p.last_name] if x) or None,
-        ),
-        ("Email", None),  # email lives on the user row; the extension fills it directly
-        ("Phone", p and p.phone),
-        ("Address", p and p.address_line1),
-        ("Address line 2", p and p.address_line2),
-        ("City", p and p.city),
-        ("State/Region", p and p.state),
-        ("Postal code", p and p.postal_code),
-        ("Country", p and p.country),
-        ("LinkedIn", p and p.linkedin_url),
-        ("GitHub", p and p.github_url),
-        ("Portfolio", p and p.portfolio_url),
-        ("Authorized to work", tri(p and p.authorized_to_work)),
-        ("Requires visa sponsorship", tri(p and p.requires_sponsorship)),
-        ("Willing to relocate", tri(p and p.willing_to_relocate)),
-        ("Citizen of their country", tri(p and p.citizen)),
-        ("Lives in their country", tri(p and p.based_in_country)),
-        ("Desired salary (USD/yr)", p and p.desired_salary),
-        ("Notice period / earliest start", p and p.notice_period),
-    ]
-    lines = [f"- {k}: {v}" for k, v in pairs if v not in (None, "")]
-    if answers:
-        lines.append("Previously answered questions:")
-        lines += [f'- "{a.question_text}" -> {a.answer}' for a in answers]
-    # The résumé is the source of truth for work history: job titles, employers,
-    # locations, and employment dates. Include it so the mapper can fill an
-    # application's "Work Experience" section (Workday et al.) from real data —
-    # still grounded (it must only use what's actually written here).
-    if resume_text and resume_text.strip():
-        lines.append("")
-        lines.append(
-            "Résumé (source of truth for work history — job titles, employers, "
-            "locations, employment dates, education, skills):"
-        )
-        lines.append(resume_text.strip()[:6000])
-    return "\n".join(lines) or "(no saved data)"
-
-
 AI_PAUSED = (
     "AI writing is paused for now. Use My Claude in Job Catcher, or write your own."
 )
@@ -511,53 +455,6 @@ def _ai_on() -> None:
     spent or sent to the model."""
     if not settings.ai_writing_on:
         raise HTTPException(status_code=503, detail=AI_PAUSED)
-
-
-@router.post("/autofill-map", response_model=AutofillMapResponse)
-@_limiter.limit("20/minute")
-async def autofill_map(
-    request: Request,
-    data: AutofillMapRequest,
-    user: User = Depends(get_user_or_pass),
-    db: AsyncSession = Depends(get_db),
-) -> AutofillMapResponse:
-    """AI field mapper: the extension sends the fields its deterministic pass
-    couldn't fill; we ground the model on the user's profile + learned answers
-    and return {field_id: value}. Only the user's own data is used."""
-    if not data.fields:
-        return AutofillMapResponse(mappings={})
-    profile = await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
-    )
-    # Only everyday answers: one company's answers ("site|question") and saved
-    # essays ("essay|question") never ground the AI for another application.
-    answers = [
-        a
-        for a in await db.scalars(
-            select(CustomAnswer).where(CustomAnswer.user_id == user.id)
-        )
-        if "|" not in a.question_key
-        # Never a one-time code, password… (spec 055).
-        and not is_secret_answer(a.question_key, a.question_text)
-        # Never the user's own self-identification, health or legal answers
-        # (spec 060).
-        and not is_personal_key(a.question_key)
-    ]
-    # The active résumé's text — lets the mapper fill work-experience sections
-    # (job title / employer / location / dates) from the user's real history.
-    resume_text = await db.scalar(
-        select(Resume.extracted_text).where(
-            Resume.user_id == user.id, Resume.is_active.is_(True)
-        )
-    )
-    user_data = _user_data_text(profile, answers, resume_text)
-    fields = [f.model_dump() for f in data.fields]
-    _ai_on()
-    # Every call counts, an empty answer too: the model ran either way, and an
-    # empty answer can't be told apart from one nobody could use (spec 019).
-    async with allowance.spending(db, user, "ai_autofill"):
-        mappings, confidence = await ai_service.map_fields_scored(user_data, fields)
-    return AutofillMapResponse(mappings=mappings, confidence=confidence)
 
 
 @router.post("/work-history", response_model=WorkHistoryResponse)

@@ -281,13 +281,8 @@ async def test_paused_ai_is_refused_and_nothing_is_spent(client: AsyncClient):
         json={"resume_id": resume_id, "document_type": "cover_letter"},
     )
     assert r.status_code == 503 and "paused" in r.json()["detail"]
-    r = await client.post(
-        "/v1/ai/autofill-map",
-        json={"fields": [{"id": "f1", "label": "Why us?", "type": "text"}]},
-    )
-    assert r.status_code == 503
     kinds = (await client.get("/v1/usage")).json()["kinds"]
-    assert kinds["ai_document"]["used"] == 0 and kinds["ai_autofill"]["used"] == 0
+    assert kinds["ai_document"]["used"] == 0
 
 
 async def test_one_person_gets_30_automatic_fetches_a_day(
@@ -311,20 +306,6 @@ async def test_one_person_gets_30_automatic_fetches_a_day(
     await db_session.commit()
     r = await client.get("/v1/jobs/", params={"q": "zz-random-1"})
     assert r.status_code == 200 and fetched == []  # the day's 30 are used
-
-
-async def test_an_empty_ai_answer_still_counts(ai_on, client: AsyncClient):
-    with patch(
-        "app.api.v1.ai.ai_service.map_fields_scored",
-        new=AsyncMock(return_value=({}, {})),
-    ):
-        r = await client.post(
-            "/v1/ai/autofill-map",
-            json={"fields": [{"id": "f1", "label": "Why us?", "type": "text"}]},
-        )
-    assert r.status_code == 200 and r.json()["mappings"] == {}
-    used = (await client.get("/v1/usage")).json()["kinds"]["ai_autofill"]["used"]
-    assert used == 1  # the model ran: an empty answer can't be a free retry
 
 
 async def test_health_never_spends_a_jsearch_request(

@@ -16,6 +16,7 @@ import { createFillPresence } from "./background/fillPresence.js";
 import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
+import { SEEN_PREFIX, createFillAssist } from "./background/fillAssist.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -844,9 +845,40 @@ const suggester = createSuggester({
   },
 });
 chrome.tabs.onRemoved.addListener((tabId) => suggester.forget(tabId));
+// One sealed AI pass per page (071 C, background/fillAssist.js): only while
+// Smart boost is on; only the packet leaves (questions, their choices, which
+// résumé and saved job); what the AI saw is kept for the tab's panel.
+const fillAssist = createFillAssist({
+  isOn: async () => (await chrome.storage.local.get("je_autofill")).je_autofill?.smart_boost === true,
+  post: async (packet, signal) => {
+    const token = await getValidToken();
+    if (!token) return null;
+    const res = await fetch(`${cfg.API_BASE}/v1/answers/fill-assist`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(packet),
+      signal,
+    });
+    return res.ok ? await res.json().catch(() => null) : null;
+  },
+  store: {
+    set: (key, value) => chrome.storage.session.set({ [key]: value }),
+    remove: (key) => chrome.storage.session.remove(key),
+    // Every tab's "What the AI saw" (signed out, or another account).
+    clear: async () => {
+      const all = await chrome.storage.session.get(null).catch(() => ({}));
+      const keys = Object.keys(all).filter((k) => k.startsWith(SEEN_PREFIX));
+      if (keys.length) await chrome.storage.session.remove(keys);
+    },
+  },
+});
+chrome.tabs.onRemoved.addListener((tabId) => fillAssist.forget(tabId));
 chrome.storage.onChanged.addListener((changes, area) => {
-  // Signed out, or another account: nothing asked before is kept.
-  if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) suggester.forget(null);
+  // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
+  if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
+    suggester.forget(null);
+    fillAssist.forget(null);
+  }
 });
 
 const fillRecords = createFillRecords({
@@ -1730,20 +1762,6 @@ try {
   });
 } catch {
   /* commands API unavailable */
-}
-
-// AI field mapper: send the fields the deterministic pass couldn't fill; the
-// backend grounds the model on the user's data and returns { mappings }.
-async function aiMapFields(fields) {
-  const token = await getValidToken();
-  if (!token) return { mappings: {} };
-  const res = await fetch(`${cfg.API_BASE}/v1/ai/autofill-map`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ fields }),
-  });
-  if (!res.ok) return { mappings: {} };
-  return res.json().catch(() => ({ mappings: {} }));
 }
 
 // The résumé parsed into structured work history — the extension fills Workday
@@ -3355,8 +3373,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const out = await suggester.ask(msg.tabId, msg.questions || [], host);
         const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
         sendResponse({ ok: true, on: out.on, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
-      } else if (msg.type === "aiMapFields") {
-        sendResponse({ ok: true, ...(await aiMapFields(msg.fields || [])) });
+      } else if (msg.type === "fillAssist") {
+        // One sealed AI pass for a page's open questions (071 C). The saved
+        // job is the one this fill was for (never a guess); the résumé is the
+        // one the fill sent (none while the files wait for the user's pick).
+        const tabId = sender.tab?.id;
+        const job = tabId != null ? fillJobs.get(tabId) : null;
+        const about = { ats: String(msg.ats || "other"), resume_id: msg.resume_id || null, saved_job_id: job?.saved_job_id || null, posting_text: msg.posting_text || null };
+        sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about)) });
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });
       } else if (msg.type === "getClaudeProjectUrl") {

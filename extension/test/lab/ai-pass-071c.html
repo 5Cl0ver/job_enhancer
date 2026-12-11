@@ -1,0 +1,33 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 C: one sealed AI pass per page. The
+     profile fills the name and email; a veteran list and a gender list are
+     never sent to any AI; the forklift and tools questions are nobody's but
+     the résumé's; the weekends question has a near wording the user answered
+     before. The posting's own words are in its job data. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply - Larkhollow Freight</title>
+    <script type="application/ld+json">
+      {"@context": "https://schema.org", "@type": "JobPosting", "title": "Dock Coordinator", "description": "<p>Dock Coordinator at Larkhollow Freight. Full-time, on site. Requires a forklift certificate.</p>"}
+    </script>
+  </head>
+  <body>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="vet">Veteran status</label>
+        <select id="vet"><option value="">Please select</option><option>I am a veteran</option><option>I am not a veteran</option></select></p>
+      <p><label for="sex">Please select</label>
+        <select id="sex"><option value="">Choose</option><option>Male</option><option>Female</option></select></p>
+      <p><label for="forklift">Do you have a forklift certificate?</label>
+        <select id="forklift"><option value="">Please select</option><option>Yes</option><option>No</option></select></p>
+      <p><label for="weekends">Are you able to work weekends?</label>
+        <select id="weekends"><option value="">Please select</option><option>Yes</option><option>No</option></select></p>
+      <p><label for="tools">Which inventory tool do you use most?</label>
+        <select id="tools"><option value="">Please select</option><option>Excel</option><option>SAP</option><option>Other</option></select></p>
+      <button type="button" id="next">Next</button>
+    </form>
+  </body>
+</html>

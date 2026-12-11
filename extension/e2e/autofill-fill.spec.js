@@ -27,7 +27,7 @@ test.beforeEach(async () => {
   api.reset();
   api.setDelay(0);
   api.clearCalls();
-  api.state.aiAnswers = {};
+  api.state.aiFill = {};
 });
 
 // The panel's Autofill button (a real message to the background), once the
@@ -149,14 +149,14 @@ test("a sleeping server doesn't slow a press: it fills from the copy the extensi
 });
 
 test("no AI (spec 020): what Job Catcher doesn't know is left for you, and the AI is never asked", async () => {
-  api.state.aiAnswers = { "How did you hear about this job?": { value: "LinkedIn", confidence: 0.92 } };
-  const before = api.calls("/v1/ai/autofill-map").length;
+  api.state.aiFill = { "How did you hear about this job?": { labels: ["LinkedIn"], sure: true } };
+  const before = api.calls("/v1/answers/fill-assist").length;
   const page = await ext.context.newPage();
   await page.goto(lab.url("/lab/react-form/index.html"));
   await press(page);
   await expect.poll(() => page.evaluate(() => window.__formData().phone)).toBe(PERSON.profile.phone);
   await page.waitForTimeout(800);
   expect(await page.evaluate(() => window.__formData().hearAbout)).toBeFalsy();
-  expect(api.calls("/v1/ai/autofill-map").length).toBe(before);
+  expect(api.calls("/v1/answers/fill-assist").length).toBe(before);
   await page.close();
 });

@@ -78,7 +78,7 @@ api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(smart_boost.router, prefix="/me", tags=["Smart boost"])
 api_router.include_router(looking_for.router, prefix="/users", tags=["Users"])
 api_router.include_router(boost.router, prefix="/boost", tags=["Smart boost"])
-# Quick-card suggestions from the user's own answers (spec 060 B).
+# One sealed AI pass per page (071 C); the retired suggestions (spec 060 B).
 api_router.include_router(answers.router, prefix="/answers", tags=["Smart boost"])
 api_router.include_router(admin.router, prefix="/admin", tags=["Admin"])
 api_router.include_router(
