@@ -34,7 +34,7 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   // Buttons keep their place (spec 044): once the fill card shows on a page,
   // where it sits and whether Save is folded stay put. A press, or the lists
   // changing under it, never moves Autofill from under the cursor.
-  const placed = React.useRef<{ url: string; top: boolean; compact: boolean } | null>(null);
+  const placed = React.useRef<{ url: string; matched: boolean; top: boolean; compact: boolean } | null>(null);
 
   if (ctx.kind === "none") return <Elsewhere />;
   if (ctx.kind === "indeed-myjobs") return <IndeedSync key={tab.url} />;
@@ -57,7 +57,9 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   const workdayJob = !!workday?.posting;
   let place = { top: applying, compact: applying || !!match || fill.entries.length > 0 || workdayJob };
   if (apply) {
-    if (placed.current?.url !== tab.url) placed.current = { url: tab.url, ...place };
+    // Kept for the page (no jumping while it fills) — unless its saved job is
+    // found after the first look: then it is placed as a saved job's page.
+    if (placed.current?.url !== tab.url || placed.current.matched !== !!match) placed.current = { url: tab.url, matched: !!match, ...place };
     place = placed.current;
   }
   // An application no saved job is surely (spec 053): ask which, before any
