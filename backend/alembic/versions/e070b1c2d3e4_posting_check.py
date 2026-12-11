@@ -1,7 +1,7 @@
 """Is the posting still open? (spec 070 B)
 
 Revision ID: e070b1c2d3e4
-Revises: d066a1b2c3d4
+Revises: e070c1d2e3f4
 Create Date: 2026-12-10
 
 - saved_jobs.posting_status: "open" | "closed" | "unknown", from the last
@@ -24,7 +24,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "e070b1c2d3e4"
-down_revision = "d066a1b2c3d4"
+down_revision = "e070c1d2e3f4"
 branch_labels = None
 depends_on = None
 
