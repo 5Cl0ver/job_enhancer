@@ -43,7 +43,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlsplit, urlunsplit
 
 import httpx
-from sqlalchemy import or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from sqlalchemy.orm import selectinload
 
@@ -363,7 +363,9 @@ def _quote_back(text: str, pattern: re.Pattern) -> str:
 
 def classify_page(url: str, answer: Answer) -> Verdict:
     """What the posting's page said (after redirects): see the module."""
-    site = site_of(answer.url) or site_of(url)
+    # The page the link ENDED on decides which site's rules apply: an iCIMS
+    # link sent on to another site's 404 isn't iCIMS saying the job is gone.
+    site = site_of(answer.url)
     name = _SITE_NAMES.get(site or "", "The page")
     status = answer.status
     final = answer.url
@@ -568,6 +570,32 @@ _PAST_SAVED = re.compile(
 )
 
 
+#: The same, as plain words SQL can match (``check_due`` filters with them so
+#: jobs past Saved never fill its batch; ``still_to_apply`` is the last word).
+_PAST_SAVED_WORDS = (
+    "reject",
+    "declin",
+    "withdraw",
+    "ghost",
+    "closed",
+    "not moving",
+    "no longer",
+    "offer",
+    "hired",
+    "accepted",
+    "interview",
+    "screen",
+    "assessment",
+    "assignment",
+    "take-home",
+    "take home",
+    "challenge",
+    "applied",
+    "submitted",
+    "under review",
+)
+
+
 def still_to_apply(stage_name: str | None, applied_at: datetime | None) -> bool:
     """Saved and not applied to (Today's Next to apply)."""
     return applied_at is None and not _PAST_SAVED.search(stage_name or "")
@@ -590,14 +618,25 @@ async def check_saved_job(
 ) -> SavedJob | None:
     """Check one of the user's saved jobs now ("Check if it's still open")
     and keep what it saw. None when it isn't theirs."""
+    mine = (SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
     sj = await db.scalar(
-        select(SavedJob)
-        .options(selectinload(SavedJob.job_listing))
-        .where(SavedJob.id == saved_job_id, SavedJob.user_id == user_id)
+        select(SavedJob).options(selectinload(SavedJob.job_listing)).where(*mine)
     )
     if sj is None:
         return None
-    verdict = await check_url(link_of(sj))
+    link = link_of(sj)
+    # Let go of the connection while the site answers (up to TOTAL_TIMEOUT,
+    # twice with an API): a slow job site must not hold the database.
+    await db.commit()  # nothing written yet; ends the read, keeps loaded rows
+    verdict = await check_url(link)
+    sj = await db.scalar(
+        select(SavedJob)
+        .options(selectinload(SavedJob.job_listing))
+        .where(*mine)
+        .execution_options(populate_existing=True)
+    )
+    if sj is None:
+        return None  # removed meanwhile
     record(sj, verdict)
     await db.commit()
     return sj
@@ -613,6 +652,9 @@ async def check_due(
     checked in the last day, oldest check first. The network is used with no
     database session open. Returns how many were checked."""
     now = datetime.now(UTC)
+    link = func.coalesce(
+        func.nullif(SavedJob.custom_apply_url, ""), JobListing.apply_url
+    )
     async with session_factory() as db:
         rows = (
             await db.execute(
@@ -630,6 +672,16 @@ async def check_due(
                 .where(
                     SavedJob.is_archived.is_(False),
                     SavedJob.applied_at.is_(None),
+                    func.lower(func.coalesce(link, "")).like("http%"),
+                    or_(
+                        PipelineStage.name.is_(None),
+                        and_(
+                            *[
+                                ~func.lower(PipelineStage.name).like(f"%{w}%")
+                                for w in _PAST_SAVED_WORDS
+                            ]
+                        ),
+                    ),
                     or_(
                         SavedJob.posting_checked_at.is_(None),
                         SavedJob.posting_checked_at < now - RECHECK_AFTER,
@@ -639,11 +691,27 @@ async def check_due(
                 .limit(limit * 4)
             )
         ).all()
-    due = [
-        (r[0], r[1] or r[2])
-        for r in rows
-        if still_to_apply(r[4], r[3]) and _web(r[1] or r[2])
-    ][:limit]
+    due: list[tuple[uuid.UUID, str]] = []
+    skipped: list[uuid.UUID] = []
+    for r in rows:
+        if len(due) >= limit:
+            break
+        if still_to_apply(r[4], r[3]) and _web(r[1] or r[2]):
+            due.append((r[0], r[1] or r[2]))
+        else:
+            skipped.append(r[0])
+    if skipped:
+        # Looked at and passed over (a stage SQL can't read as past Saved):
+        # stamped, status untouched, so they move to the back of the queue
+        # and never hold up the jobs behind them.
+        async with session_factory() as db:
+            await db.execute(
+                update(SavedJob)
+                .where(SavedJob.id.in_(skipped))
+                .values(posting_checked_at=now)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
     if not due:
         return 0
 

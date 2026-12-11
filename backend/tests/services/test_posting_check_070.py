@@ -540,3 +540,86 @@ def test_names_ending_in_s_read_right():
     got = ans(SR_API, 404, fx("smartrecruiters_api_closed.json"))
     assert pc.classify_api(SR, got).reason.startswith("SmartRecruiters' job API")
     assert pc.classify_api(GH, ans(GH_API, 200, "{}")).reason.startswith("Greenhouse's")
+
+
+# --------------------------------------------------------------------------- #
+# Review fixes (PR #199)
+# --------------------------------------------------------------------------- #
+async def test_ineligible_rows_never_block_the_queue(engine, db_session, test_user):
+    """101 never-checked rows the batch skips (an interview stage with no
+    applied date, a mail link) sit ahead of one due job: it is still checked,
+    and the skipped ones rotate out of the front of the queue."""
+    now = datetime.now(UTC)
+    for i in range(101):
+        if i % 2:
+            await _job(db_session, test_user, ASHBY, stage="Interview")
+        else:
+            await _job(db_session, test_user, "mailto:jobs@example.org")
+    due = await _job(
+        db_session,
+        test_user,
+        GH,
+        posting_status="open",
+        posting_checked_at=now - timedelta(hours=30),
+    )
+    get = FakeGet({GH_API: ans(GH_API, 404, fx("greenhouse_api_closed.json"))})
+    maker = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    assert await pc.check_due(maker, get=get) == 1
+    async with maker() as db:
+        got = await db.get(SavedJob, due.id)
+        assert got.posting_status == pc.CLOSED
+        rows = (await db.execute(select(SavedJob))).scalars().all()
+    skipped = [r for r in rows if r.id != due.id]
+    # Never fetched, never given a status; stamped only if they were looked at.
+    assert all(r.posting_status is None for r in skipped)
+    assert get.asked == [GH_API]
+
+
+async def test_skipped_rows_in_the_batch_are_stamped(engine, db_session, test_user):
+    """A row SQL lets through but the closer stage reading skips (a custom
+    stage "Final round") is stamped so it rotates out; its status is left."""
+    stage = PipelineStage(user_id=test_user.id, name="Final round", sort_order=99)
+    db_session.add(stage)
+    await db_session.commit()
+    sj = await _job(db_session, test_user, ASHBY)
+    sj.pipeline_stage_id = stage.id
+    await db_session.commit()
+    maker = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    get = FakeGet({})
+    assert await pc.check_due(maker, get=get) == 0
+    assert get.asked == []
+    async with maker() as db:
+        got = await db.get(SavedJob, sj.id)
+    assert got.posting_status is None
+    assert got.posting_checked_at is not None
+
+
+def test_a_404_after_a_redirect_to_another_site_is_unknown():
+    # An iCIMS link sent on to the company's own site, which 404s: that's not
+    # iCIMS saying the posting is gone.
+    final = "https://www.harbor-example.org/careers/old-link"
+    v = pc.classify_page(ICIMS, ans(final, 404, fx("generic_404.html")))
+    assert v.status == pc.UNKNOWN
+    # Nor do iCIMS's own words count on another site's page (a long page).
+    body = "<p>" + "Our team builds invented widgets. " * 80 + "</p>"
+    body += "<p>The requested job could not be found</p>"
+    v = pc.classify_page(ICIMS, ans(final, 200, body))
+    assert v.status != pc.CLOSED
+
+
+async def test_check_saved_job_lets_go_of_the_database_while_fetching(
+    db_session, test_user, monkeypatch
+):
+    sj = await _job(db_session, test_user, ICIMS)
+    seen = []
+
+    async def get(url, accept):
+        seen.append(db_session.in_transaction())
+        return ans(url, 200, fx("icims_closed.html"))
+
+    monkeypatch.setattr(pc, "fetch", get)
+    got = await pc.check_saved_job(db_session, test_user.id, sj.id)
+    assert seen == [False]  # no transaction (so no connection) held
+    assert got.posting_status == pc.CLOSED
+    await db_session.refresh(got)
+    assert got.posting_status == pc.CLOSED
