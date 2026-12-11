@@ -4,7 +4,8 @@ import * as React from "react";
 import { ExternalLink, FileText, MousePointerClick, RefreshCw, Save } from "lucide-react";
 import { Alert, Badge, Button, Card, Field, Input, Label, Muted, SectionTitle, Select, Textarea } from "@/ui";
 import { filesLabel, findDuplicate, samePosting, type SavedJob } from "@/lib/context";
-import { appUrl, send } from "@/lib/chrome";
+import { appUrl, send, type Reply } from "@/lib/chrome";
+import { pressSays } from "@/lib/press";
 import { usePageJob } from "@/lib/pageJob";
 import { jobName, useJobSuggestion } from "@/lib/suggestion";
 import { usePanel } from "@/lib/store";
@@ -257,17 +258,26 @@ function WhichJob({
 }
 
 /** No form here (yet): say so plainly, and still let the user try. */
-function NoForm({ known }: { known: boolean }) {
+export function NoForm({ known }: { known: boolean }) {
   const { tab } = usePanel();
   const [busy, setBusy] = React.useState(false);
   // The job an Apply press suggests here, when it has files of its own.
   const { suggestion } = useJobSuggestion();
   const choice = suggestion ? filesLabel(suggestion) : null;
+  // Never a silent press (071 P): what the status line can't say is said here.
+  const [note, setNote] = React.useState("");
+  React.useEffect(() => setNote(""), [tab.url]);
   const fill = async (withJob: string | null) => {
     if (tab.id == null) return;
     setBusy(true);
-    await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) });
-    setBusy(false);
+    setNote("");
+    let r: Reply = null;
+    try {
+      r = await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) });
+    } finally {
+      setBusy(false);
+    }
+    setNote(r?.problem === "moved" ? "The page changed. Choose again for this page." : pressSays(r));
   };
   return (
     <div className="flex flex-col gap-2 px-1">
@@ -289,6 +299,11 @@ function NoForm({ known }: { known: boolean }) {
           </Button>
         ))}
       </div>
+      {note && (
+        <span className="text-xs text-destructive" role="status" data-testid="press-note">
+          {note}
+        </span>
+      )}
       {/* Can see a form Job Catcher can't? Never stuck (spec 017). */}
       {known && <Trouble key={tab.url} tabId={tab.id} onPoint={() => startPointing(tab.id)} />}
     </div>

@@ -13,17 +13,19 @@ import * as React from "react";
 import { ChevronLeft, LocateFixed, Sparkles } from "lucide-react";
 import { Button, ChoicePicker, ClampText, Input, Switch } from "@/ui";
 import { TAP_MAX } from "@/lib/choices";
-import { appUrl, send } from "@/lib/chrome";
+import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { PROFILE_LABELS, buildCards, deckReducer, hintLine, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { usePanel, type FillNeed } from "@/lib/store";
 
-type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string } | null;
+type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean } | null;
 
 /** Why a tap didn't go in, in plain words. */
 function whyNot(r: Answered, value: string): string {
   if (r?.reason === "update") return UPDATE_TO_FILL;
+  // An earlier answer to this box still going in, or no answer in time (071 P).
+  if (noWriteSays(r)) return noWriteSays(r);
   if (r?.error) return r.error;
   if (r?.reason === "didnt_stick") return "The page emptied it after it was filled. Try again, or answer it on the page.";
   return `The page didn't take “${value.length > 60 ? `${value.slice(0, 59)}…` : value}”. Pick another, or answer it on the page.`;

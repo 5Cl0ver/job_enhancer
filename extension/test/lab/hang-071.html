@@ -1,0 +1,31 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 P: a site that hangs. Typing into the
+     "Which tool" box makes the page's own script busy for a long while
+     (?hang=ms, default 20 s), the way a heavy applicant system can freeze
+     on a box. Job Catcher's write into that box waits with it: the side
+     panel must stay usable and say so, never sit on a spinning button. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Fernbrook Supply</title></head>
+  <body>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <p><label for="tool">Which tool do you use most at work?</label><input id="tool"></p>
+      <p><label for="shift">Which shift would you prefer?</label><input id="shift"></p>
+      <button type="button" id="next">Next</button>
+    </form>
+    <script>
+      const HANG = Number(new URLSearchParams(location.search).get("hang") || 20000);
+      let hung = false;
+      document.getElementById("tool").addEventListener("input", (e) => {
+        if (hung || !e.target.value) return;
+        hung = true; // once: the page then works again
+        const end = Date.now() + HANG;
+        while (Date.now() < end) {
+          /* the site's own script, stuck */
+        }
+      });
+    </script>
+  </body>
+</html>

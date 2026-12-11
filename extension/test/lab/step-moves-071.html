@@ -1,0 +1,26 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 P: an applicant system whose own step
+     marker moves on while a fill runs (its script re-draws the progress bar
+     once the first box changes). The fill's result is for a step that's no
+     longer on show, so it says no "Done": the panel must still say what
+     happened, never sit exactly as it was before the press. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Apply - Fernbrook Supply</title></head>
+  <body>
+    <ol aria-label="Steps">
+      <li data-automation-id="progressBarActiveStep" id="step">My Information</li>
+    </ol>
+    <h1>Application</h1>
+    <form onsubmit="return false">
+      <p><label for="first">First Name</label><input id="first" autocomplete="given-name"></p>
+      <p><label for="last">Last Name</label><input id="last" autocomplete="family-name"></p>
+      <p><label for="email">Email</label><input id="email" type="email" autocomplete="email"></p>
+      <button type="button" id="next">Save and Continue</button>
+    </form>
+    <script>
+      document.getElementById("first").addEventListener("input", () => {
+        document.getElementById("step").textContent = "My Experience";
+      });
+    </script>
+  </body>
+</html>

@@ -20,14 +20,16 @@ import { Alert, Badge, Button, Card, ChoicePicker, ClampText, InfoBubble, Input,
 import { TAP_MAX, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
-import { appUrl, send } from "@/lib/chrome";
+import { NO_ANSWER, appUrl, noWriteSays, send } from "@/lib/chrome";
 import { UPDATE_TO_FILL } from "@/lib/update";
+import { pressSays } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards } from "@/lib/quickCards";
 import { QuickCards } from "@/views/QuickCards";
 import { Trouble } from "@/views/Trouble";
+import { SavePage } from "@/views/SavePage";
 import { startPointing } from "@/views/Point";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
@@ -125,21 +127,38 @@ export function Apply({
   const ownFillAt = React.useRef(0);
   React.useEffect(() => setPressedWith(null), [tab.url]);
   const fillJob = match || (pressedWith ? saved.jobs.find((j) => j.id === pressedWith) || null : null);
+  // A press always ends with something on screen (071 P): what the status
+  // line can't say (no answer, a fill already going, the page moved on) is
+  // said under the button, until the page says more or the next press.
+  const [pressNote, setPressNote] = React.useState("");
+  React.useEffect(() => setPressNote(""), [tab.url]);
   async function autofill(withJob: string | null = null) {
     if (!tab.id) return;
     setBusy(true);
     setMoved(false);
+    setPressNote("");
     ownFillAt.current = Date.now();
     setPressedWith(null);
-    const r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as { ok?: boolean; problem?: string; filledWith?: string | null } | null;
-    ownFillAt.current = Date.now();
-    setBusy(false);
+    type Pressed = { ok?: boolean; problem?: string; filledWith?: string | null; busy?: boolean; stepMoved?: boolean; timedOut?: boolean } | null;
+    let r = null as Pressed;
+    try {
+      r = (await send({ type: "pressAutofill", tabId: tab.id, ...(withJob ? { withJob } : {}) })) as Pressed;
+    } finally {
+      // Never a button left on "Filling…" by a press that went wrong.
+      ownFillAt.current = Date.now();
+      setBusy(false);
+    }
     setPressedWith(r?.ok !== false && typeof r?.filledWith === "string" ? r.filledWith : null);
     if (r?.problem === "moved") setMoved(true); // the page changed under the panel: choose again
+    else setPressNote(pressSays(r));
     refresh();
   }
   // A status that went silent (STUCK_MS) no longer holds the button: press again.
   const st = fill.presence?.status;
+  // The page said more after the press (a fill that went on after all): its line says it.
+  React.useEffect(() => {
+    if (st?.at && st.at > ownFillAt.current) setPressNote("");
+  }, [st?.at]);
   React.useEffect(() => {
     if (st?.phase === "filling" && !busy && st.at > ownFillAt.current + 1000) setPressedWith(null);
   }, [st?.phase, st?.at, busy]);
@@ -165,7 +184,9 @@ export function Apply({
     if (!tab.id) return;
     const failed: string[] = [];
     for (const frameId of new Set(entries.map((e) => e.frameId))) {
-      const r = (await send({ type: "fillAction", tabId: tab.id, frameId, action: "undo" })) as { failed?: string[] } | null;
+      const r = (await send({ type: "fillAction", tabId: tab.id, frameId, action: "undo" })) as { failed?: string[]; timedOut?: boolean } | null;
+      // No answer from the page (071 P): said, never a silent no.
+      if (r?.timedOut) return setUndoNote(NO_ANSWER);
       failed.push(...(r?.failed || []));
     }
     setUndoNote(failed.length ? `Couldn't undo ${failed.join(", ")}. Change ${failed.length === 1 ? "it" : "those"} on the page.` : "");
@@ -262,6 +283,11 @@ export function Apply({
             {!filling && <Zap />}
             {filling ? (review ? "Checking…" : "Filling…") : review ? "Check against my profile" : entries.length ? "Fill again" : "Autofill this page"}
           </Button>
+        )}
+        {pressNote && !filling && (
+          <span className="text-xs text-destructive" role="status" data-testid="press-note">
+            {pressNote}
+          </span>
         )}
         {mustUpdate && (
           <span className="text-xs text-destructive" data-testid="fill-needs-update">
@@ -414,6 +440,10 @@ export function Apply({
         {/* Only while the button is there to press (spec 052). */}
         {canMark && " If it doesn't, press Mark applied."}
       </p>
+      {/* "Save this page for testing" (spec 053), any time on a page with a
+          form (071 P): before a fill too, not only under "Something not
+          filled?". Its own key per page: a preview is for the page it was made on. */}
+      {tab.id != null && <SavePage key={tab.url} tabId={tab.id} />}
     </div>
   );
 }
@@ -570,7 +600,7 @@ function StatusLine({
       />
       {text}
     </p>
-    {(trouble || quiet) && <Trouble key={presence?.status?.at ?? 0} tabId={tabId} quiet={quiet} onPoint={() => startPointing(tabId)} />}
+    {(trouble || quiet) && <Trouble key={presence?.status?.at ?? 0} tabId={tabId} quiet={quiet} withSave={false} onPoint={() => startPointing(tabId)} />}
     </>
   );
 }
@@ -895,7 +925,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     const r = (await send({ type: "focusAction", tabId: tab.id, action, answer: text.trim() })) as { ok?: boolean; reason?: string; remembered?: boolean } | null;
     setBusy("");
     if (action === "dismiss") return;
-    if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
+    if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : noWriteSays(r) ? noWriteSays(r) : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
   const label = focus.field?.label || "This box";
@@ -1033,13 +1063,14 @@ function Editor({
   options: string[];
   initial: string;
   label: string;
-  onSave: (v: string, o?: { exact?: boolean }) => Promise<boolean>;
+  /** A string back: why it didn't go in (071 P), said instead of "didn't take that". */
+  onSave: (v: string, o?: { exact?: boolean }) => Promise<boolean | string>;
   onCancel: () => void;
   saveLabel?: string;
 }) {
   const [value, setValue] = React.useState(initial);
   const [busy, setBusy] = React.useState(false);
-  const [error, setError] = React.useState(false);
+  const [error, setError] = React.useState<false | string>(false);
   // A list's choices: one tap each (a search over many), no dropdown (spec 050).
   if (tapChoices(options).length) {
     return (
@@ -1058,7 +1089,8 @@ function Editor({
     setError(false);
     const ok = await onSave(value);
     setBusy(false);
-    if (!ok) setError(true);
+    if (typeof ok === "string") setError(ok);
+    else if (!ok) setError("");
   }
   return (
     <form onSubmit={save} className="flex flex-col gap-1.5 pt-2">
@@ -1071,7 +1103,7 @@ function Editor({
           Cancel
         </Button>
       </div>
-      {error && <p className="text-xs text-destructive">The page didn't take that. Pick another or fill it on the page.</p>}
+      {error !== false && <p className="text-xs text-destructive" data-testid="editor-error">{error || "The page didn't take that. Pick another or fill it on the page."}</p>}
     </form>
   );
 }
@@ -1153,7 +1185,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           onSave={async (v, o) => {
             const r = await act(entry.frameId, "fix", entry.id, v, { exact: o?.exact });
             if (r?.ok) setEditing(false);
-            return !!r?.ok;
+            return !!r?.ok || noWriteSays(r) || false;
           }}
         />
       )}
@@ -1340,7 +1372,8 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const choices = CHOICE_KINDS.has(need.kind) && need.reason !== "sensitive" ? tapChoices(need.options) : [];
   // Its choices are right here as taps (spec 050): no Answer press, no dropdown.
   const tap = canAnswer && choices.length > 0;
-  const answer = (v: string, o?: { exact?: boolean }) => act(need.frameId, "fix", need.id, v, { remember: keep, exact: o?.exact }).then((r) => !!r?.ok);
+  // Not in: the page refused it ("didn't take"), or no answer / still busy (071 P), said as such.
+  const answer = (v: string, o?: { exact?: boolean }) => act(need.frameId, "fix", need.id, v, { remember: keep, exact: o?.exact }).then((r) => !!r?.ok || noWriteSays(r) || false);
   return (
     <li className="px-4 py-2.5">
       <div className="flex items-start gap-2">
@@ -1430,7 +1463,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           onCancel={() => setEditing(false)}
           onSave={async (v) => {
             const ok = await answer(v);
-            if (ok) setEditing(false);
+            if (ok === true) setEditing(false);
             return ok;
           }}
         />

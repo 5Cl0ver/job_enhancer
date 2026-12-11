@@ -850,6 +850,10 @@ function watchForAdvance() {
 
 // ---- Messages from the panel / background -----------------------------------
 
+// The panel actions that write into one box, and the boxes being written now.
+const BOX_WRITES = new Set(["fix", "useWanted", "undo", "use", "useText", "useProfile"]);
+const writingBoxes = new Set();
+
 try {
   chrome.runtime.onMessage.addListener((msg, _sender, reply) => {
     if (!isCurrent()) {
@@ -882,7 +886,16 @@ try {
     }
     if (msg?.type === "fillPicked") {
       if (!picked.has(msg.fieldId)) return; // another frame's box
-      fillPickedNow(msg).then(reply, () => reply({ ok: false }));
+      // One write per box at a time (071 P), whichever card it came from.
+      const boxKey = String(msg.fieldId);
+      if (writingBoxes.has(boxKey)) {
+        reply({ ok: false, busy: true, reason: "busy" });
+        return;
+      }
+      writingBoxes.add(boxKey);
+      fillPickedNow(msg)
+        .finally(() => writingBoxes.delete(boxKey))
+        .then(reply, () => reply({ ok: false }));
       return true;
     }
     if (msg?.type === "runAutofill") {
@@ -893,6 +906,15 @@ try {
       return true;
     }
     if (msg?.type === "fillAction") {
+      // One write per box at a time (071 P): a second answer to a box whose
+      // first is still going in (the panel stopped waiting on it) never
+      // interleaves with it; the panel says it's still working on that box.
+      const boxKey = BOX_WRITES.has(msg.action) && msg.id ? String(msg.id) : "";
+      if (boxKey && writingBoxes.has(boxKey)) {
+        reply({ ok: false, busy: true, reason: "busy" });
+        return;
+      }
+      if (boxKey) writingBoxes.add(boxKey);
       const act = async () => {
         if (msg.action === "fix") {
           // A Needs-you answer is kept for next time unless the user said no (spec 044).
@@ -917,13 +939,22 @@ try {
         }
         return { ok: false };
       };
-      act().then(async (r) => {
-        // A box written from the panel is read again once the page has
-        // settled, like a fill's (spec 060; a Fix does its own).
-        if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
-        if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
-        reply(r);
-      });
+      // Always an answer (071 P): an action that throws (a box the site
+      // pulled away mid-write) says so, never leaves the panel waiting.
+      act()
+        .catch(() => ({ ok: false }))
+        .finally(() => boxKey && writingBoxes.delete(boxKey))
+        .then(async (r) => {
+          // A box written from the panel is read again once the page has
+          // settled, like a fill's (spec 060; a Fix does its own).
+          if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
+          try {
+            if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
+          } catch {
+            /* the lists catch up on the next look */
+          }
+          reply(r);
+        });
       return true;
     }
   });

@@ -179,6 +179,20 @@ describe("the recorder: prepare, preview, send only on press", () => {
     expect(await r.send(7)).toEqual({ ok: true });
   });
 
+  it("a second Send while the first is still uploading never sends it twice (071 P)", async () => {
+    let finish;
+    const post = vi.fn(() => new Promise((r) => (finish = r)));
+    const { r } = make({ post });
+    await r.prepare(7);
+    const first = r.send(7); // the panel stopped waiting on this one…
+    const again = await r.send(7); // …and the user pressed Send again
+    expect(again).toMatchObject({ ok: false, busy: true });
+    expect(post).toHaveBeenCalledTimes(1);
+    finish({ ok: true });
+    expect(await first).toEqual({ ok: true });
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
   it("signed out, or a page with no reader: says so, holds nothing", async () => {
     expect((await make({ readCopy: async () => null }).r.prepare(7)).error).toMatch(/Sign in/);
     expect((await make({ collect: async () => ({ url: "", frames: [] }) }).r.prepare(7)).error).toMatch(/Refresh/);
