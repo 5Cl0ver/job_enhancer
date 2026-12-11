@@ -246,6 +246,7 @@ document.addEventListener(
     setTimeout(() => {
       if (writingNow() || !btn.isConnected || !reallyChanged(btn)) return;
       userEdited.add(btn);
+      noteQuestion(btn);
       rememberEdit(btn);
       capture.markDirty(); // a choice the page sees no change for: still the user's (071 C-2)
       snapTyped(400);
@@ -262,6 +263,7 @@ document.addEventListener(
 function antChoice(box) {
   if (!box) return;
   userEdited.add(box);
+  noteQuestion(box);
   capture.markDirty(); // 071 C-2: the user's own pick, learned as they move on
   snapTyped(400);
   // Kept for the tab once the choice shows (a redrawn step still knows it's theirs).

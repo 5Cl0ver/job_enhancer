@@ -4,7 +4,7 @@
 // once, even with no account), and are sent on sign-in / back online / a
 // timer / the panel opening. Invented answers only.
 import { describe, expect, it, vi } from "vitest";
-import { KEY_MAX, QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, ownerlessCount, signedOutCopy, visibleTo } from "../src/background/answerQueue.js";
+import { KEY_MAX, QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, signedOutCopy, visibleTo } from "../src/background/answerQueue.js";
 import { refusedStatus, saveInChunks } from "../src/background/answerSaves.js";
 
 /** chrome.storage.local as a disk: what's set stays for the next "browser". */
@@ -27,7 +27,7 @@ describe("answer queue: a signed-out answer is never lost", () => {
     // Browser 1: signed out, the user answers.
     const q1 = createAnswerQueue({ storage, save });
     await q1.add([SHIFT], { owner: null });
-    expect(await q1.flush(null)).toEqual({ sent: 0, left: 1, dropped: 0 });
+    expect(await q1.flush(null)).toEqual({ sent: 0, left: 1, dropped: 0, stale: 0 });
     expect(save).not.toHaveBeenCalled(); // signed out: nothing is sent, all stays
     // Browser restarted: a new worker, the same disk.
     const q2 = createAnswerQueue({ storage, save });
@@ -73,12 +73,12 @@ describe("flush: sent on sign-in, back online, a timer, the panel opening", () =
     const save = vi.fn(async () => ({ saved: 2 }));
     const q = createAnswerQueue({ storage, save });
     await q.add([SHIFT, TOOL], { owner: null });
-    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0, stale: 0 });
     expect(save).not.toHaveBeenCalled();
     expect(ownerlessCount(await q.read())).toBe(2);
     expect(await q.adopt(OWNER)).toBe(2);
     expect(ownerlessCount(await q.read())).toBe(0);
-    expect(await q.flush(OWNER)).toEqual({ sent: 2, left: 0, dropped: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 2, left: 0, dropped: 0, stale: 0 });
     expect(save).toHaveBeenCalledTimes(1);
     const sent = save.mock.calls[0][0];
     expect(sent.map((a) => a.question_key).sort()).toEqual([SHIFT.question_key, TOOL.question_key].sort());
@@ -93,14 +93,14 @@ describe("flush: sent on sign-in, back online, a timer, the panel opening", () =
   it("a piece the app refused stays for the next try; the rest leave", async () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => ({ error: "Couldn't save answers", failed: [TOOL.question_key], partly: true }) });
     await q.add([SHIFT, TOOL], { owner: OWNER });
-    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 1, dropped: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 1, dropped: 0, stale: 0 });
     expect((await q.pending(OWNER)).map((e) => e.question_key)).toEqual([TOOL.question_key]);
   });
 
   it("offline (the save throws): all stay", async () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => { throw new Error("offline"); } });
     await q.add([SHIFT], { owner: OWNER });
-    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 1, dropped: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 1, dropped: 0, stale: 0 });
   });
 
   it("a newer answer given while a flush was out stays (never lost to the older one's success)", async () => {
@@ -136,7 +136,7 @@ describe("flush: sent on sign-in, back online, a timer, the panel opening", () =
     const save = vi.fn(async () => ({ saved: 1 }));
     const q = createAnswerQueue({ storage: disk(), save });
     await q.add([SHIFT], { owner: "ash@example.com" });
-    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 0, left: 0, dropped: 0, stale: 0 });
     expect(save).not.toHaveBeenCalled();
     expect(mergeQueued({ answers: [] }, await q.read(), OWNER)).toEqual({ answers: [] });
     expect(signedOutCopy(await q.read())).toBeNull();
@@ -304,7 +304,7 @@ describe("poison answers (review S5)", () => {
   it("flush drops a refused answer (counted) and keeps sending the rest", async () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => ({ saved: 1, refused: [TOOL.question_key] }) });
     await q.add([SHIFT, TOOL], { owner: OWNER });
-    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 0, dropped: 1 });
+    expect(await q.flush(OWNER)).toEqual({ sent: 1, left: 0, dropped: 1, stale: 0 });
     expect(await q.read()).toEqual([]);
   });
 
@@ -312,5 +312,40 @@ describe("poison answers (review S5)", () => {
     const q = createAnswerQueue({ storage: disk(), save: async () => ({}) });
     await q.add([{ question_key: "k".repeat(400), question_text: "Long?", answer: "Yes" }], { owner: OWNER });
     expect((await q.read())[0].question_key).toHaveLength(KEY_MAX);
+  });
+});
+
+describe("re-check: a dead session never owns the queue", () => {
+  it("the account owns answers only while its session is still held (signed in, or a refresh to come back with)", () => {
+    expect(ownerFrom({ je_email: "Wren@Example.com", je_token: "t" })).toBe(OWNER);
+    // Token expired, refresh still held: only offline, still the account's.
+    expect(ownerFrom({ je_email: OWNER, je_refresh: "r" })).toBe(OWNER);
+    // A 401 / revoke removed the session but left the email: no one's (signed out).
+    expect(ownerFrom({ je_email: OWNER })).toBeNull();
+    expect(ownerFrom({})).toBeNull();
+  });
+});
+
+describe("re-check: a waiting answer never overwrites a newer one from another computer", () => {
+  it("flush skips and drops an entry older than the app's answer for that question; sends the rest", async () => {
+    const save = vi.fn(async () => ({ saved: 1 }));
+    const at = Date.parse("2026-12-11T10:00:00Z");
+    const q = createAnswerQueue({ storage: disk(), save, now: () => at });
+    await q.add([{ question_key: "desired salary", question_text: "Desired salary?", answer: "80k" }, TOOL], { owner: OWNER });
+    const held = [{ question_key: "desired salary", answer: "95k", updated_at: "2026-12-11T11:00:00+00:00" }, { question_key: TOOL.question_key, answer: "Hammer", updated_at: "2026-12-11T09:00:00+00:00" }];
+    expect(await q.flush(OWNER, { held })).toEqual({ sent: 1, left: 0, dropped: 0, stale: 1 });
+    expect(save.mock.calls[0][0].map((a) => a.question_key)).toEqual([TOOL.question_key]);
+    expect(await q.read()).toEqual([]);
+  });
+
+  it("the same after Add (adopted answers go through the same check)", async () => {
+    const save = vi.fn(async () => ({ saved: 1 }));
+    const at = Date.parse("2026-12-11T10:00:00Z");
+    const q = createAnswerQueue({ storage: disk(), save, now: () => at });
+    await q.add([{ question_key: "desired salary", question_text: "Desired salary?", answer: "80k" }], { owner: null });
+    await q.adopt(OWNER);
+    const out = await q.flush(OWNER, { held: [{ question_key: "desired salary", answer: "95k", updated_at: "2026-12-11T11:00:00+00:00" }] });
+    expect(out).toMatchObject({ sent: 0, stale: 1 });
+    expect(save).not.toHaveBeenCalled();
   });
 });

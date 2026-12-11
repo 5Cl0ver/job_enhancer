@@ -209,6 +209,14 @@ describe("the deck (071 C)", () => {
     expect($('[data-testid="quick-undo"]')).toBeNull();
   });
 
+  it("Undo with nothing on record for the kept answer says it didn't change (never 'It isn't kept')", async () => {
+    chromeWith((m) => (m.type === "fillAction" && m.action === "fix" ? { ok: true, saved: ["k1"] } : m.type === "fillAction" && m.action === "undo" ? { undone: 1, failed: [] } : m.type === "undoSavedAnswer" ? { ok: true, untouched: true } : { ok: true, on: false, suggestions: {} }));
+    await render([SHIFT]);
+    await act(async () => buttonNamed("Days").click());
+    await act(async () => $('[data-testid="quick-undo-go"]').click());
+    expect($('[data-testid="quick-undo"]').textContent).toBe("Undone on the page. Your kept answer didn't change.");
+  });
+
   it("Undo while the box is still busy says so (071 P) and never forgets the kept answer", async () => {
     const sent = chromeWith((m) => (m.type === "fillAction" && m.action === "fix" ? { ok: true, saved: ["k1"] } : m.type === "fillAction" && m.action === "undo" ? { ok: false, busy: true, reason: "busy" } : { ok: true, on: false, suggestions: {} }));
     await render([SHIFT]);

@@ -34,7 +34,7 @@ import { sameBox } from "./autofill/fingerprint.js";
 import { answerKey } from "./autofill/classify/answers.js";
 import { keptOptions } from "./autofill/classify/optionMatch.js";
 import { refusedStatus, saveInChunks } from "./background/answerSaves.js";
-import { QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerlessCount, signedOutCopy } from "./background/answerQueue.js";
+import { QUEUE_ALARM, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, signedOutCopy } from "./background/answerQueue.js";
 import { secretAnswer, withoutSecrets } from "./autofill/classify/secrets.js";
 import { applicantHost, pageId, postingKey, siteKey } from "./autofill/hosts.js";
 import { addressNamesJob, answerLasts, bestJobMatch, carriedJob, memoLasts } from "../panel/src/lib/context.ts";
@@ -687,8 +687,9 @@ const answerQueue = createAnswerQueue({ storage: chrome.storage.local, save: (an
  * account's answers never become "given signed out" — or null signed out.
  */
 async function queueOwner() {
-  const { je_email } = await chrome.storage.local.get("je_email");
-  return String(je_email || "").toLowerCase() || null;
+  // Only while the account's session is still here (a token, or a refresh to
+  // come back with): a session a 401 or a revoke removed owns nothing.
+  return ownerFrom(await chrome.storage.local.get(["je_email", "je_token", "je_refresh"]));
 }
 
 /** An account leaves this browser (sign-out, another account): its waiting answers and the ones given signed out are dropped. */
@@ -704,7 +705,10 @@ async function dropQueuedFor(owner) {
  */
 async function flushQueue() {
   const owner = (await getValidToken()) ? await queueOwner() : null;
-  const out = owner ? await answerQueue.flush(owner) : { sent: 0, left: (await answerQueue.read()).length, dropped: 0 };
+  // The app's answers this browser holds (for this account): a waiting one older than the app's is never sent over it.
+  const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
+  const held = owner && String(copy?.email || "").toLowerCase() === owner ? copy.answers || [] : [];
+  const out = owner ? await answerQueue.flush(owner, { held }) : { sent: 0, left: (await answerQueue.read()).length, dropped: 0 };
   if (out.sent) autofill.refresh();
   await keepTimer(chrome.alarms, out.left).catch(() => {});
   return out;
@@ -2822,7 +2826,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         else if (entry.previous != null && entry.previous === entry.answer)
           // The same answer as it already was: nothing changed, nothing to put back
           // (unless it only waited here: then the older one waits again).
-          out = queued ? await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true })) : { ok: true };
+          out = queued ? await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true })) : { ok: true, untouched: true };
         else if (entry.previous != null)
           out = await keepCustomAnswers([{ question_key: entry.question_key, question_text: entry.question_text, answer: entry.previous }]).then((r) => (r.error ? { ok: false, error: r.error } : { ok: true }));
         // A new answer (nothing before it): taken back here if it only waited, else forgotten on the account.

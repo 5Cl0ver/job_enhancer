@@ -181,8 +181,10 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     let said = !r || r.failed?.length ? "Couldn't empty it on the page: change it there." : "";
     const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key })));
     if (forgot.some((x) => !x?.ok)) said = `${said ? `${said} ` : ""}The kept answer couldn't be taken back: change it in Autofill memory.`;
+    // Nothing on record for this answer: the kept answer is as it was (071 C-2).
+    const untouched = u.saved.length > 0 && forgot.every((x) => x?.ok && x.untouched);
     setUndoing(false);
-    setUndo({ ...u, said: said || (u.saved.length ? "Undone. It isn't kept." : "Undone.") });
+    setUndo({ ...u, said: said || (untouched ? "Undone on the page. Your kept answer didn't change." : u.saved.length ? "Undone. It isn't kept." : "Undone.") });
   }
 
   function skip() {

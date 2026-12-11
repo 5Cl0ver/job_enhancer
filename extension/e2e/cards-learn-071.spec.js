@@ -241,3 +241,21 @@ test("a box the page re-uses for its next question: the first answer is learned,
   expect(api.state.answers.map((a) => a.answer)).not.toContain("None yet");
   await page.close();
 });
+
+test("a session a 401 or revoke removed owns nothing: answers given then are kept as signed out (re-check)", async () => {
+  const out = await launchExtension({ apiUrl: api.url });
+  try {
+    // The app said 401: the session is gone, the email stays behind.
+    await out.worker.evaluate(() => chrome.storage.local.remove(["je_token", "je_expires", "je_refresh"]));
+    const page = await out.context.newPage();
+    await page.goto(lab.url("/lab/apply/learn-071.html"));
+    await expect.poll(async () => !!(await out.fillState(page))?.form, { timeout: 10000 }).toBe(true);
+    await page.locator("#tool").fill("Torque wrench");
+    await page.locator("#next").click();
+    const queued = () => out.worker.evaluate(async () => ((await chrome.storage.local.get("je_answer_queue")).je_answer_queue || []).map((e) => `${e.owner || "-"}:${e.answer}`));
+    await expect.poll(queued, { timeout: 8000 }).toEqual(["-:Torque wrench"]);
+    await page.close();
+  } finally {
+    await out.close();
+  }
+});

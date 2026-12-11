@@ -116,6 +116,19 @@ export function signedOutCopy(entries, owner = null) {
   return merged?.answers?.length ? merged : null;
 }
 
+/**
+ * Whose answers are given now, from what this browser holds: the account's
+ * email (lower case) while its session is still here — signed in, or only
+ * offline / its token expired with a refresh still held — else null
+ * (signed out, or the session was revoked: a dead session never owns
+ * anything, so its answers never fill or go to another account).
+ * @param {{je_email?: string, je_token?: string, je_refresh?: string}} held  chrome.storage.local's
+ */
+export function ownerFrom(held) {
+  const email = String(held?.je_email || "").toLowerCase();
+  return email && (held?.je_token || held?.je_refresh) ? email : null;
+}
+
 /** How many answers were given signed out (the panel's "Add them to this account?"). */
 export function ownerlessCount(entries) {
   return new Set((entries || []).filter((e) => e.owner == null).map((e) => e.question_key)).size;
@@ -252,14 +265,26 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
    * sent). What the app took leaves the queue — unless a newer answer to
    * that question came in meanwhile; a piece that failed stays for the next
    * try; one the app refuses for good (`refused`: a bad answer) is dropped
-   * and counted. One flush at a time.
-   * @returns {Promise<{sent: number, left: number, dropped: number}>}
+   * and counted. `held`: the app's answers this browser holds (with
+   * `updated_at`): a waiting answer older than the app's for the same
+   * question (changed on another computer since) is never sent over it —
+   * dropped instead. One flush at a time.
+   * @returns {Promise<{sent: number, left: number, dropped: number, stale: number}>}
    */
-  function flush(owner = null) {
+  function flush(owner = null, { held = [] } = {}) {
     if (flushing) return flushing;
     flushing = (async () => {
-      const mine = await pending(owner);
-      if (!owner || !mine.length) return { sent: 0, left: mine.length, dropped: 0 };
+      let mine = await pending(owner);
+      if (!owner || !mine.length) return { sent: 0, left: mine.length, dropped: 0, stale: 0 };
+      // Older than the app's own answer to the question: dropped, never sent over it.
+      const appAt = new Map((held || []).map((a) => [keyOf(a.question_key), savedAt(a)]));
+      const older = mine.filter((e) => (appAt.get(e.question_key) || 0) > (e.at || 0));
+      if (older.length) {
+        const gone = new Set(older);
+        await change(without((e) => older.some((o) => o.question_key === e.question_key && o.at === e.at && o.owner === e.owner)));
+        mine = mine.filter((e) => !gone.has(e));
+        if (!mine.length) return { sent: 0, left: (await pending(owner)).length, dropped: 0, stale: older.length };
+      }
       // One per question, the newest (an older one for the same question goes with it).
       const answers = [...newestOf(mine, owner).values()].map(toSave);
       const out = await save(answers).catch(() => ({ error: "unreachable" }));
@@ -271,7 +296,7 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
         const rest = list.filter((e) => !taken.has(`${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
         return { list: rest, changed: rest.length !== list.length, result: rest.filter((e) => visibleTo(e, owner)).length };
       });
-      return { sent: answers.filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length, left, dropped: refused.size };
+      return { sent: answers.filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length, left, dropped: refused.size, stale: older.length };
     })().finally(() => {
       flushing = null;
     });
