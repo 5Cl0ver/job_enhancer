@@ -12,16 +12,14 @@ import { toast } from "sonner";
 import { ArrowLeft, ArrowUpRight, Copy, Loader2, RefreshCw } from "lucide-react";
 import {
   useEmailForward,
-  useForwardSettings,
   useMakeForward,
   useRotateForward,
   type EmailForward,
 } from "@/hooks/useEmailAccount";
-import { FORWARD_APPS, lastReceivedText, type MailApp } from "@/lib/forwardSteps";
+import { FORWARD_APPS, confirmLinkOk, lastReceivedText, type MailApp } from "@/lib/forwardSteps";
 import { dateTimeText } from "@/lib/inboxChecks";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/utils";
 
 export function ForwardEmail({ onBack }: { onBack?: () => void }) {
@@ -81,6 +79,8 @@ function ForwardDetails({ fwd }: { fwd: EmailForward }) {
   const [app, setApp] = useState<MailApp>("gmail");
   const how = FORWARD_APPS.find((a) => a.app === app) ?? FORWARD_APPS[0];
   const address = fwd.address ?? "";
+  // Only Gmail's own confirm page, checked here too: anything else, the code alone.
+  const link = fwd.confirm_link && confirmLinkOk(fwd.confirm_link) ? fwd.confirm_link : null;
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(address);
@@ -109,7 +109,7 @@ function ForwardDetails({ fwd }: { fwd: EmailForward }) {
         <p className="text-xs text-muted-foreground">Private to you. Anyone with it can send you job emails, so keep it to yourself.</p>
       </div>
 
-      {(fwd.confirm_code || fwd.confirm_link) && (
+      {(fwd.confirm_code || link) && (
         <div role="status" className="space-y-1 rounded-lg bg-needs-soft px-4 py-3 text-sm">
           <p className="font-medium">Your email asked to confirm this address.</p>
           {fwd.confirm_code && (
@@ -117,9 +117,9 @@ function ForwardDetails({ fwd }: { fwd: EmailForward }) {
               Code: <span className="font-mono text-base font-semibold">{fwd.confirm_code}</span>
             </p>
           )}
-          {fwd.confirm_link && (
+          {link && (
             <a
-              href={fwd.confirm_link}
+              href={link}
               target="_blank"
               rel="noreferrer"
               className="inline-flex min-h-11 items-center gap-1 font-medium underline md:min-h-8"
@@ -182,31 +182,11 @@ function ForwardDetails({ fwd }: { fwd: EmailForward }) {
         </p>
       </div>
 
-      {!fwd.inbox_connected && <ForwardAutoMove fwd={fwd} />}
+      <p className="border-t pt-3 text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">Forwarded emails always wait for you to OK them.</span> The app
+        never moves a job by itself for a forwarded email: anyone could send one to your address.
+      </p>
       <NewAddress />
-    </div>
-  );
-}
-
-function ForwardAutoMove({ fwd }: { fwd: EmailForward }) {
-  const settings = useForwardSettings();
-  return (
-    <div className="flex items-center justify-between gap-3 border-t pt-3">
-      <span className="min-w-0">
-        <Label htmlFor="forward-auto-move" className="text-sm font-medium">
-          Move jobs automatically
-        </Label>
-        <span className="block text-xs text-muted-foreground">
-          Only when the app is sure which job an email is about. You can undo any move.
-        </span>
-        {settings.isError && <span className="block text-xs text-problem">Couldn&apos;t save that. Try again.</span>}
-      </span>
-      <Switch
-        id="forward-auto-move"
-        checked={fwd.auto_move}
-        disabled={settings.isPending}
-        onCheckedChange={(checked) => settings.mutate({ auto_move: checked })}
-      />
     </div>
   );
 }

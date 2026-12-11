@@ -92,3 +92,20 @@ export function lastReceivedText(fwd: Pick<EmailForward, "last_received_at" | "l
   const what = resultText(fwd.last_result);
   return `Last email received: ${when(fwd.last_received_at)}${what ? ` · ${what}` : ""}`;
 }
+
+/** Gmail's own forwarding-confirm page, exactly (no other google.com site):
+ * the server only keeps such a link; the card checks again. */
+export function confirmLinkOk(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return (
+      u.protocol === "https:" &&
+      (u.hostname === "mail-settings.google.com" || u.hostname === "mail.google.com") &&
+      u.port === "" &&
+      u.username === "" &&
+      /^\/mail(\/u\/\d+)?\/vf-/.test(u.pathname)
+    );
+  } catch {
+    return false;
+  }
+}

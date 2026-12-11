@@ -62,7 +62,6 @@ const FWD = {
   last_received_at: null,
   last_result: null,
   received_count: 0,
-  auto_move: true,
   inbox_connected: false,
   confirm_code: null,
   confirm_link: null,
@@ -162,6 +161,21 @@ describe("forwarding on", () => {
       "href",
       "https://mail-settings.google.com/mail/vf-invented",
     );
+  });
+
+  it("says forwarded emails always wait, with no auto-move switch", async () => {
+    renderCard({ on: true, forward: FWD });
+    expect(await screen.findByText("Forwarded emails always wait for you to OK them.")).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+  });
+
+  it("never links a confirm page that isn't Gmail's own, but still shows the code", async () => {
+    renderCard({
+      on: true,
+      forward: { ...FWD, confirm_code: "912345678", confirm_link: "https://sites.google.com/view/invented" },
+    });
+    expect(await screen.findByText("912345678")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Open the confirm link/ })).toBeNull();
   });
 
   it("Outlook offers forwarding instead of a dead end", async () => {

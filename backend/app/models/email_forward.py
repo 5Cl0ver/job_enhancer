@@ -11,13 +11,14 @@ The token is random (``secrets``), never derived from the user id, and can be
 replaced ("New address"): the old address then stops working at once. The
 updates found keep pointing at this row, so a new address never loses them.
 Nothing of the email itself is stored here: only when the last one came and
-what became of it.
+what became of it. A forwarded update never moves a job by itself (anyone who
+knows the address could forge one): it always waits for the user's OK.
 """
 
 import uuid
 from datetime import datetime
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, func
+from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -42,11 +43,6 @@ class EmailForward(Base):
     )
     # The private part of the address: 10 random lowercase letters and digits.
     token: Mapped[str] = mapped_column(String(32), nullable=False, unique=True)
-    # Move jobs by themselves when sure (used only while no inbox is connected;
-    # a connected inbox's own switch decides otherwise — one setting per user).
-    auto_move: Mapped[bool] = mapped_column(
-        Boolean, nullable=False, default=True, server_default="true"
-    )
     last_received_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # What became of the last email: update | nothing_new | duplicate |
     # no_text | confirmation (shown as one plain line).

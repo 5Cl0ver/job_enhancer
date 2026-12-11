@@ -46,7 +46,6 @@ def upgrade() -> None:
             unique=True,
         ),
         sa.Column("token", sa.String(32), nullable=False, unique=True),
-        sa.Column("auto_move", sa.Boolean(), nullable=False, server_default=sa.true()),
         sa.Column("last_received_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("last_result", sa.String(20), nullable=True),
         sa.Column("received_count", sa.Integer(), nullable=False, server_default="0"),

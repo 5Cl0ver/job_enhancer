@@ -438,3 +438,68 @@ def test_a_confirmation_link_to_another_site_is_not_shown():
         _raw(body, subject="Verify your forwarding address")
     ).confirmation
     assert c is not None and c.code == "4455" and c.link is None
+
+
+# --- Review blockers (070 D review) ---------------------------------------- #
+def test_a_huge_body_of_markers_is_read_fast():
+    import time as _time
+
+    marker = "---------- Forwarded message ---------\n"
+    body = marker * (2_000_000 // len(marker))
+    start = _time.perf_counter()
+    fwd.read_email(_raw(body))
+    assert _time.perf_counter() - start < 1.0
+
+
+def test_unwrap_alone_on_a_huge_body_is_fast():
+    import time as _time
+
+    from app.services.email_scan import EmailMessage
+
+    marker = "----- Forwarded Message -----\nnot a header\n"
+    msg = EmailMessage(
+        uid="x",
+        from_addr="a@b.example",
+        subject="Fwd: x",
+        body=marker * (2_000_000 // len(marker)),
+    )
+    start = _time.perf_counter()
+    fwd.unwrap(msg)
+    assert _time.perf_counter() - start < 1.0
+
+
+def _confirm(link: str, sender: str = "Gmail Team <forwarding-noreply@google.com>"):
+    body = f"Confirmation code: 912345678\n\n{link}\n"
+    return fwd.read_email(
+        _raw(
+            body,
+            subject="(#912345678) Gmail Forwarding Confirmation - Receive Mail from "
+            "sam.rivera@mailbox.example",
+            sender=sender,
+        )
+    ).confirmation
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://sites.google.com/view/invented-phish",
+        "https://script.google.com/macros/s/invented/exec",
+        "https://www.google.com/url?q=https://phish.example",
+        "https://google.com/url?q=https://phish.example",
+        "https://docs.google.com/forms/d/invented",
+        "https://mail-settings.google.com.phish.example/mail/vf-x",
+        "http://mail-settings.google.com/mail/vf-x",
+    ],
+)
+def test_only_the_exact_gmail_confirm_link_is_kept(link):
+    c = _confirm(link)
+    assert c is not None and c.code == "912345678" and c.link is None
+
+
+def test_a_real_looking_link_from_another_sender_is_dropped():
+    c = _confirm(
+        "https://mail-settings.google.com/mail/vf-invented",
+        sender="Gmail Team <forwarding-noreply@google.com.phish.example>",
+    )
+    assert c is not None and c.code == "912345678" and c.link is None

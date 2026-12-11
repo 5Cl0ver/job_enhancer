@@ -2,8 +2,8 @@
 
 - ``GET/POST /v1/email/forward``: the user's private forwarding address (made
   on POST), what last came to it, and a Gmail/Yahoo confirmation code if one
-  came. ``POST /forward/rotate`` replaces the address; ``PATCH /forward``
-  sets whether sure updates move jobs (while no inbox is connected).
+  came. ``POST /forward/rotate`` replaces the address. Forwarded updates
+  never move a job by themselves: they always wait for the user's OK.
 - ``POST /v1/email/inbound``: the mail service (Cloudflare Email Worker, or
   Mailgun / Postmark / Forward Email, or Resend's signed webhook) posts each
   received email here. No user
@@ -27,7 +27,6 @@ from app.models.email_forward import EmailForward
 from app.models.user import User
 from app.schemas.email_account import (
     EmailForwardOut,
-    EmailForwardSettings,
     InboundOut,
 )
 from app.services import email_accounts
@@ -56,7 +55,6 @@ async def _out(
         last_received_at=row.last_received_at,
         last_result=row.last_result,
         received_count=row.received_count,
-        auto_move=row.auto_move,
         inbox_connected=connected,
         confirm_code=row.confirm_code,
         confirm_link=row.confirm_link,
@@ -95,19 +93,6 @@ async def rotate_forward(
     """A new address; the old one stops working. Updates found are kept."""
     _require_on()
     row = await fwd_svc.rotate(db, user.id)
-    await db.commit()
-    return await _out(db, user, row)
-
-
-@router.patch("/forward", response_model=EmailForwardOut)
-async def forward_settings(
-    data: EmailForwardSettings,
-    user: User = Depends(get_current_user),
-    db: AsyncSession = Depends(get_db),
-) -> EmailForwardOut:
-    _require_on()
-    row = await fwd_svc.get_or_create(db, user.id)
-    row.auto_move = data.auto_move
     await db.commit()
     return await _out(db, user, row)
 
@@ -195,7 +180,5 @@ async def inbound(request: Request, db: AsyncSession = Depends(get_db)) -> Inbou
         # The same email delivered twice at once: the other request stored it.
         await db.rollback()
         return InboundOut(result=fwd_svc.RESULT_DUPLICATE)
-    logger.info(
-        "inbound email: %s, %d stored, %d moved", got.result, got.stored, got.moved
-    )
-    return InboundOut(result=got.result, stored=got.stored, moved=got.moved)
+    logger.info("inbound email: %s, %d stored", got.result, got.stored)
+    return InboundOut(result=got.result, stored=got.stored)

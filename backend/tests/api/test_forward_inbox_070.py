@@ -133,11 +133,6 @@ class TestAddress:
         )
         assert r.status_code == 404 and r.json()["detail"] == "Unknown address"
 
-    async def test_auto_move_setting(self, client):
-        await _address(client)
-        r = await client.patch("/v1/email/forward", json={"auto_move": False})
-        assert r.status_code == 200 and r.json()["auto_move"] is False
-
 
 @pytest.mark.asyncio
 @pytest.mark.usefixtures("forwarding_on")
@@ -172,11 +167,19 @@ class TestInboundAuth:
         r = await anon_client.post("/v1/email/inbound", content=big, headers=AUTH)
         assert r.status_code == 413
 
-    async def test_not_an_email_is_400(self, anon_client):
+    async def test_not_an_email_is_400(self, client, anon_client):
+        addr = await _address(client)
+        r = await anon_client.post(
+            "/v1/email/inbound",
+            content=b"\x89PNG\r\n\x1a\n\x00",
+            headers={**AUTH, "X-Envelope-To": addr},
+        )
+        assert r.status_code == 400
+        # To no one: refused as an unknown address before it's read at all.
         r = await anon_client.post(
             "/v1/email/inbound", content=b"\x89PNG\r\n\x1a\n\x00", headers=AUTH
         )
-        assert r.status_code == 400
+        assert r.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -240,26 +243,6 @@ class TestInbound:
         # Found by forwarding: no inbox, folder or UID of its own.
         assert got.email_account_id is None and got.folder == "FORWARDED"
         assert got.uidvalidity is None and got.source == "forward"
-
-    async def test_auto_move_without_an_inbox(
-        self, client, anon_client, db_session, test_user
-    ):
-        job, _ = await _applied_job(db_session, test_user)
-        listing = await db_session.get(JobListing, job.job_listing_id)
-        listing.apply_url = "https://jobs.acmecorp.example/postings/4471"
-        await db_session.commit()
-        addr = await _address(client)
-        # The posting's own link in the email: sure which job it is.
-        sure = _forwarded(addr).replace(
-            b"candidates.",
-            b"candidates.\r\n\r\nhttps://jobs.acmecorp.example/postings/4471",
-        )
-        r = await anon_client.post("/v1/email/inbound", content=sure, headers=AUTH)
-        assert r.status_code == 200 and r.json()["moved"] == 1
-        row = await db_session.scalar(
-            select(DetectedEvent).where(DetectedEvent.saved_job_id == job.id)
-        )
-        assert row.status == "auto_applied" and row.match_evidence == "job_url"
 
     async def test_dedupe(self, client, anon_client, db_session, test_user):
         await _applied_job(db_session, test_user)
@@ -489,3 +472,54 @@ class TestResend:
             "/v1/email/inbound", content=body, headers=_svix(body)
         )
         assert r.status_code == 200 and r.json()["result"] == "unknown_address"
+
+
+@pytest.mark.asyncio
+@pytest.mark.usefixtures("forwarding_on")
+class TestReviewBlockers:
+    async def test_forwarded_mail_never_moves_a_job(
+        self, client, anon_client, db_session, test_user
+    ):
+        # Anyone with the address can forge the "original" inside a forward:
+        # even sure evidence and IMAP auto-move on, it waits for the user.
+        job, applied = await _applied_job(db_session, test_user)
+        listing = await db_session.get(JobListing, job.job_listing_id)
+        listing.apply_url = "https://jobs.acmecorp.example/postings/4471"
+        acct = await _make_account(db_session, test_user)
+        acct.auto_move = True
+        await db_session.commit()
+        addr = await _address(client)
+        forged = _forwarded(addr).replace(
+            b"candidates.",
+            b"candidates.\r\n\r\nhttps://jobs.acmecorp.example/postings/4471",
+        )
+        r = await anon_client.post("/v1/email/inbound", content=forged, headers=AUTH)
+        assert r.status_code == 200 and r.json()["result"] == "update"
+        row = await db_session.scalar(
+            select(DetectedEvent).where(DetectedEvent.saved_job_id == job.id)
+        )
+        assert row.status == STATUS_PENDING and row.match_evidence == "job_url"
+        await db_session.refresh(job)
+        assert job.pipeline_stage_id == applied.id
+        # Nor does a later IMAP check's auto-move pick it up.
+        from app.services import email_review
+
+        assert await email_review.auto_apply(db_session, test_user.id, [row]) == []
+        assert row.status == STATUS_PENDING
+
+    async def test_the_forward_has_no_auto_move_switch(self, client):
+        await _address(client)
+        assert "auto_move" not in (await client.get("/v1/email/forward")).json()
+        r = await client.patch("/v1/email/forward", json={"auto_move": True})
+        assert r.status_code == 405
+
+    async def test_unknown_address_is_refused_before_the_body_is_read(
+        self, anon_client, monkeypatch
+    ):
+        def boom(*a, **k):
+            raise AssertionError("parsed the body of an email to no one")
+
+        monkeypatch.setattr(fwd, "_parse_message", boom)
+        big = _forwarded(f"jobs-zzzzzzzzzz@{DOMAIN}") + b"x" * 2_000_000
+        r = await anon_client.post("/v1/email/inbound", content=big, headers=AUTH)
+        assert r.status_code == 404

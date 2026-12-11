@@ -107,3 +107,22 @@ describe("the Forwarded group", () => {
     expect(foundText(ev("i1"))).toMatch(/Found by the app/);
   });
 });
+
+describe("the confirm link (070 review)", () => {
+  it("is only Gmail's own confirm page", async () => {
+    const { confirmLinkOk } = await import("@/lib/forwardSteps");
+    expect(confirmLinkOk("https://mail-settings.google.com/mail/vf-invented")).toBe(true);
+    expect(confirmLinkOk("https://mail.google.com/mail/u/0/vf-invented")).toBe(true);
+    for (const bad of [
+      "https://sites.google.com/view/invented",
+      "https://script.google.com/macros/s/invented/exec",
+      "https://www.google.com/url?q=https://phish.example",
+      "https://google.com/url?q=https://phish.example",
+      "http://mail-settings.google.com/mail/vf-invented",
+      "https://mail-settings.google.com.phish.example/mail/vf-invented",
+      "https://mail-settings.google.com/settings/other",
+      "javascript:alert(1)",
+    ])
+      expect(confirmLinkOk(bad), bad).toBe(false);
+  });
+});

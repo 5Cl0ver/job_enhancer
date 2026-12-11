@@ -183,8 +183,6 @@ export interface EmailForward {
   last_received_at: string | null;
   last_result: "update" | "nothing_new" | "duplicate" | "no_text" | "confirmation" | null;
   received_count: number;
-  /** Used only while no inbox is connected (else the inbox's switch decides). */
-  auto_move: boolean;
   inbox_connected: boolean;
   /** A mail service asked to confirm the address (Gmail, Yahoo forwarding). */
   confirm_code: string | null;
@@ -225,14 +223,6 @@ export function useRotateForward() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => api.post<EmailForward>("/v1/email/forward/rotate", {}),
-    onSuccess: (row) => qc.setQueryData(["email-forward"], row),
-  });
-}
-
-export function useForwardSettings() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (settings: { auto_move: boolean }) => api.patch<EmailForward>("/v1/email/forward", settings),
     onSuccess: (row) => qc.setQueryData(["email-forward"], row),
   });
 }

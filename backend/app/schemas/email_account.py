@@ -344,8 +344,6 @@ class EmailForwardOut(BaseModel):
     # update | nothing_new | duplicate | no_text | confirmation
     last_result: str | None = None
     received_count: int = 0
-    # Used only while no inbox is connected (else the inbox's switch decides).
-    auto_move: bool = True
     inbox_connected: bool = False
     # A mail service asked to confirm the address (Gmail, Yahoo forwarding).
     confirm_code: str | None = None
@@ -354,13 +352,8 @@ class EmailForwardOut(BaseModel):
     confirm_at: datetime | None = None
 
 
-class EmailForwardSettings(BaseModel):
-    auto_move: bool
-
-
 class InboundOut(BaseModel):
     """What became of one received email (for the mail service's logs)."""
 
     result: str
     stored: int = 0
-    moved: int = 0

@@ -187,6 +187,9 @@ async def auto_apply(
         for ev in events
         if ev.status == STATUS_PENDING
         and ev.saved_job_id is not None
+        # Never a forwarded email (spec 070): its "original" can be forged
+        # by anyone who knows the address, so it always waits for the user.
+        and ev.email_forward_id is None
         and ev.match_evidence in SURE_EVIDENCE
         # A placement by company alone waits for a click (spec 028): only one
         # that also named this job's role moves by itself. The role is read

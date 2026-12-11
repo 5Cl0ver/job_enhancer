@@ -33,11 +33,14 @@ import secrets
 import string
 import time
 import uuid
+from bisect import bisect_right
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from email.message import Message
+from email.parser import BytesParser
 from email.utils import getaddresses, parseaddr, parsedate_to_datetime
+from itertools import accumulate
 from urllib.parse import parse_qsl, urlsplit
 
 import httpx
@@ -47,9 +50,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import settings
 from app.models.detected_event import STATUS_SKIPPED, DetectedEvent
-from app.models.email_account import EmailAccount
 from app.models.email_forward import EmailForward
-from app.services import email_review, job_links
+from app.services import job_links
 from app.services.email_imap import _parse_message
 from app.services.email_scan import SCAN_TEXT_LIMIT, EmailMessage, detect_events
 from app.services.email_text import PARSE_FAILED, clean_header, newest_text
@@ -436,6 +438,16 @@ def recipients_of(msg: Message) -> list[str]:
     return [a for _, a in getaddresses(values) if a]
 
 
+def header_recipients(raw: bytes) -> list[str]:
+    """Recipients from the headers alone: the body isn't parsed, so an email
+    to no one costs next to nothing."""
+    try:
+        head = BytesParser().parsebytes(raw, headersonly=True)
+    except Exception:  # noqa: BLE001 — a broken header block names no one
+        return []
+    return recipients_of(head)
+
+
 def first_token(candidates: Iterable[str]) -> str | None:
     for c in candidates:
         for _, addr in getaddresses([c]):
@@ -468,6 +480,12 @@ _FWD_PREFIX = re.compile(r"^(?:\s*(?:fwd?|fw|tr|wg|rv|enc)\s*:\s*)+", re.I)
 # A From: line in plain text with no marker above it (Outlook on the web, or
 # a client that dropped the marker): only trusted on a "Fwd:" subject.
 _BARE_FROM = re.compile(r"^[ \t>*]*From[ \t*]*:", re.I | re.M)
+
+
+# How much of the text is searched for a forward wrapper, and how many
+# wrapper candidates are tried (spec 070 review: no quadratic work).
+UNWRAP_LIMIT = 200_000
+_MAX_WRAPPERS = 25
 
 
 @dataclass
@@ -629,13 +647,25 @@ def _unquote(text: str) -> str:
 def unwrap(msg: EmailMessage) -> Original:
     """The original email inside a forward, else the email as it is (a
     forwarding rule usually resends it untouched)."""
-    text = msg.body or ""
+    # Only the top is searched (a wrapper sits near it), and each line's
+    # number is worked out once: a body of nothing but markers stays cheap.
+    text = (msg.body or "")[:UNWRAP_LIMIT]
     lines = text.split("\n")
+    line_starts = list(accumulate((len(ln) + 1 for ln in lines[:-1]), initial=0))
+
+    def line_of(pos: int) -> int:
+        return bisect_right(line_starts, pos) - 1
+
     starts: list[int] = []
     for m in _MARKER.finditer(text):
-        starts.append(text.count("\n", 0, m.end()) + 1)
+        starts.append(line_of(m.end()) + 1)
+        if len(starts) >= _MAX_WRAPPERS:
+            break
     if not starts and _FWD_PREFIX.match(msg.subject or ""):
-        starts = [text.count("\n", 0, m.start()) for m in _BARE_FROM.finditer(text)]
+        for m in _BARE_FROM.finditer(text):
+            starts.append(line_of(m.start()))
+            if len(starts) >= _MAX_WRAPPERS:
+                break
     for start in starts:
         found = _header_block(lines, start)
         if found is None:
@@ -650,7 +680,8 @@ def unwrap(msg: EmailMessage) -> Original:
             body=body,
             wrapped=True,
         )
-    return Original(msg.from_addr, msg.subject, msg.date, text, wrapped=False)
+    body = msg.body or ""
+    return Original(msg.from_addr, msg.subject, msg.date, body, wrapped=False)
 
 
 def _newest(full: str) -> str:
@@ -680,20 +711,27 @@ _CONFIRM_SUBJECT = re.compile(
 _CODE = re.compile(r"(?:confirmation|verification)\s+code\s*:?\s*([0-9]{4,20})", re.I)
 _SUBJECT_CODE = re.compile(r"\(#\s*([0-9]{4,20})\)")
 _URL = re.compile(r"https://[^\s<>\"')\]]+")
-# Only a link to the mail service itself is shown to the user.
-_CONFIRM_HOSTS = (
-    "google.com",
-    "yahoo.com",
-    "aol.com",
-    "outlook.com",
-    "live.com",
-    "microsoft.com",
-    "proton.me",
-    "icloud.com",
-    "apple.com",
-    "zoho.com",
-    "fastmail.com",
-)
+# Only Gmail's own confirm link is ever shown, and only from Gmail itself:
+# exact hosts (no subdomains: sites.google.com, script.google.com and
+# google.com/url redirects can host anything), https, the /mail/vf- path, and
+# a sender at google.com. Anything else shows the code alone (spec 070 review).
+_CONFIRM_LINK_HOSTS = frozenset({"mail-settings.google.com", "mail.google.com"})
+_CONFIRM_LINK_PATH = re.compile(r"^/mail(?:/u/\d+)?/vf-")
+_CONFIRM_SENDER_DOMAIN = "google.com"
+
+
+def confirm_link_ok(url: str, sender: str) -> bool:
+    """Gmail's own forwarding-confirm link, from Gmail itself."""
+    parts = urlsplit(url)
+    domain = parseaddr(sender or "")[1].rpartition("@")[2].lower()
+    return (
+        parts.scheme == "https"
+        and (parts.hostname or "").lower() in _CONFIRM_LINK_HOSTS
+        and parts.port is None
+        and not parts.username
+        and bool(_CONFIRM_LINK_PATH.match(parts.path))
+        and domain == _CONFIRM_SENDER_DOMAIN
+    )
 
 
 @dataclass
@@ -709,12 +747,11 @@ def confirmation_of(msg: EmailMessage) -> Confirmation | None:
         return None
     text = msg.body or ""
     code = _CODE.search(text) or _SUBJECT_CODE.search(msg.subject or "")
-    link = None
-    for url in _URL.findall(text):
-        host = (urlsplit(url).hostname or "").lower()
-        if any(host == h or host.endswith("." + h) for h in _CONFIRM_HOSTS):
-            link = url[:500]
-            break
+    link = next(
+        (u for u in _URL.findall(text) if confirm_link_ok(u, msg.from_addr)), None
+    )
+    if link is not None and len(link) > 500:
+        link = None  # never a cut-off link
     if code is None and link is None:
         return None
     return Confirmation(code.group(1) if code else None, link, msg.from_addr[:255])
@@ -812,16 +849,7 @@ class UnknownAddress(LookupError):
 class Received:
     result: str
     stored: int = 0
-    moved: int = 0
     event_ids: list[uuid.UUID] = field(default_factory=list)
-
-
-async def _auto_move(db: AsyncSession, fwd: EmailForward) -> bool:
-    """One setting per user: a connected inbox's switch, else the forward's."""
-    account = await db.scalar(
-        select(EmailAccount).where(EmailAccount.user_id == fwd.user_id)
-    )
-    return account.auto_move if account is not None else fwd.auto_move
 
 
 def _note(fwd: EmailForward, result: str) -> None:
@@ -833,9 +861,9 @@ def _note(fwd: EmailForward, result: str) -> None:
 async def receive(db: AsyncSession, payload: Payload) -> Received:
     """Store one forwarded email like a scan stores an IMAP-found one. The
     caller commits. Raises :class:`NotAnEmail` or :class:`UnknownAddress`."""
-    # Parsing a big message is CPU work: off the event loop.
-    read = await asyncio.to_thread(read_email, payload.raw)
-    token = first_token([*payload.recipients, *read.recipients])
+    # Whose is it? From the envelope and the headers only: an email to no one
+    # is refused before its body is read (spec 070 review).
+    token = first_token([*payload.recipients, *header_recipients(payload.raw)])
     fwd = (
         await db.scalar(select(EmailForward).where(EmailForward.token == token))
         if token
@@ -843,6 +871,8 @@ async def receive(db: AsyncSession, payload: Payload) -> Received:
     )
     if fwd is None:
         raise UnknownAddress(token or "")
+    # Parsing a big message is CPU work: off the event loop.
+    read = await asyncio.to_thread(read_email, payload.raw)
 
     if read.confirmation is not None and not read.wrapped:
         c = read.confirmation
@@ -874,12 +904,11 @@ async def receive(db: AsyncSession, payload: Payload) -> Received:
         return Received(RESULT_DUPLICATE)
 
     detected = await detect_events(db, fwd, [msg])
-    placed = await job_links.promote_unsaved(db, fwd.user_id)
-    moved = []
-    if await _auto_move(db, fwd):
-        moved = await email_review.auto_apply(
-            db, fwd.user_id, [*detected.created, *placed]
-        )
+    # Placed on a saved job where it now fits one, like after a check. Never
+    # moved: anyone who knows the address can forge the "original" inside a
+    # forward, so a forwarded update always waits for the user's OK
+    # (``email_review.auto_apply`` skips them too).
+    await job_links.promote_unsaved(db, fwd.user_id)
     shown = [
         *detected.created,
         *detected.review,
@@ -893,6 +922,5 @@ async def receive(db: AsyncSession, payload: Payload) -> Received:
     return Received(
         fwd.last_result or RESULT_NOTHING,
         stored=len(stored),
-        moved=len(moved),
         event_ids=[r.id for r in stored],
     )
