@@ -81,7 +81,9 @@ export function createFillRules({ api, fetch, storage, defaults = null, now = ()
       if (!had?.off) await keep({ etag: typeof part.etag === "string" ? part.etag : "", fetched_at: now(), off: true, map: null });
       return "off";
     }
-    if (typeof part.etag === "string" && part.etag && part.etag !== had?.etag) return refresh();
+    // A weak ETag (W/"…", a compressing proxy) is the same map.
+    const strong = (e) => String(e || "").replace(/^W\//, "");
+    if (typeof part.etag === "string" && part.etag && strong(part.etag) !== strong(had?.etag)) return refresh();
     return "same";
   }
 

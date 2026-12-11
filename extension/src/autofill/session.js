@@ -333,12 +333,28 @@ export function ruleDecision(field, rule, copy, base) {
   return d.skip ? d : { ...d, source: "rule" };
 }
 
-/** The shared rule for `field` on this page (072 D1), as a decision, or null (the panel's focus card). */
+/**
+ * The shared rule for `field` on this page (072 D1), as a decision, or null
+ * (the panel's focus card) — worked out as a fill does: the user's own
+ * answers for this site first (resolve sees the site), boxes taught here are
+ * never a rule's.
+ */
 export function ruleDecisionFor(field, fields, copy, url) {
   const entries = rulesHere(copy?.rules, url);
   if (!entries.length) return null;
-  const rule = matchTaught(entries, fields).get(field.id);
-  return rule ? ruleDecision(field, rule, copy, resolve(field, copy)) : null;
+  const site = siteKey(url);
+  let host = "";
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    host = "";
+  }
+  const taught = matchTaught((copy.taught || []).filter((t) => t.site === site || t.site === host), fields);
+  if (taught.has(field.id)) return null;
+  const rule = matchTaught(entries, fields.filter((f) => !taught.has(f.id))).get(field.id);
+  if (!rule) return null;
+  const here = { ...copy, site, host };
+  return ruleDecision(field, rule, here, resolve(field, here));
 }
 
 /** Is `el` inside `box`, across shadow-root boundaries? */

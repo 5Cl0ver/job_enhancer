@@ -11,7 +11,9 @@ import { describe, expect, it, vi } from "vitest";
 import { ALLOWED_MEANINGS, rulesHere, systemFor, validateRuleMap } from "../src/autofill/rulesSchema.js";
 import { RULES_KEY, createFillRules } from "../src/background/fillRules.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
-import { createSession } from "../src/autofill/session.js";
+import { createSession, ruleDecisionFor } from "../src/autofill/session.js";
+import { answerKey } from "../src/autofill/classify/answers.js";
+import { siteKey } from "../src/autofill/hosts.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { meaningId, sourceOf, SOURCES } from "../src/autofill/fillRecord.js";
 import SHIPPED from "../../backend/app/services/fill_rules/rules.json";
@@ -242,5 +244,40 @@ describe("a real Ashby page (test/real/ashby-a-2.html)", () => {
     await session.fillKnown(copy);
     const box = collectFields(doc, { visible }).find((f) => /samples of your code/i.test(f.question));
     expect(box.el.value).toBe("");
+  });
+
+  it("the panel's This box card: the user's own answer for this site beats the rule (review of #211)", async () => {
+    const doc = realPage();
+    const own = { question_key: answerKey("site", siteKey(URL_ASHBY), "where can we find samples of your code"), question_text: "Where can we find samples of your code?", answer: "https://code.mine.example" };
+    const copy = { values: profileValues(PERSON, "wren@example.com", new Date("2026-12-11T12:00:00")), answers: [own], taught: [], history: null, rules: MAP };
+    const fields = collectFields(doc, { visible });
+    const box = fields.find((f) => /samples of your code/i.test(f.question));
+    // A press fills the user's own answer…
+    const { box: filled } = await fill(realPage(), { answers: [own], rules: MAP });
+    expect(filled.el.value).toBe("https://code.mine.example");
+    // …and the focus card agrees: no rule decision over it.
+    expect(ruleDecisionFor(box, fields, copy, URL_ASHBY)).toBe(null);
+    // Without the own answer, the card shows the rule's.
+    expect(ruleDecisionFor(box, fields, { ...copy, answers: [] }, URL_ASHBY)).toMatchObject({ source: "rule", values: [PERSON.github_url] });
+  });
+
+  it("the This box card: a box the user taught here is never a rule's", () => {
+    const doc = realPage();
+    const fields = collectFields(doc, { visible });
+    const box = fields.find((f) => /samples of your code/i.test(f.question));
+    const taught = [{ site: siteKey(URL_ASHBY), fingerprint: { label: "where can we find samples of your code", kind: "text" }, profile_key: "portfolio_url", answer: null }];
+    const copy = { values: profileValues(PERSON, "wren@example.com", new Date("2026-12-11T12:00:00")), answers: [], taught, history: null, rules: MAP };
+    expect(ruleDecisionFor(box, fields, copy, URL_ASHBY)).toBe(null);
+  });
+
+  it("a weak ETag from the bundle is the same map (no fetch every minute)", async () => {
+    const storage = disk({ [RULES_KEY]: { etag: '"e1"', fetched_at: 1, off: false, map: MAP } });
+    const fetch = vi.fn();
+    const r = createFillRules({ api: "https://app.example", fetch, storage, defaults: null });
+    expect(await r.onBundle({ etag: 'W/"e1"', enabled: true })).toBe("same");
+    const storage2 = disk({ [RULES_KEY]: { etag: 'W/"e1"', fetched_at: 1, off: false, map: MAP } });
+    const r2 = createFillRules({ api: "https://app.example", fetch, storage: storage2, defaults: null });
+    expect(await r2.onBundle({ etag: '"e1"', enabled: true })).toBe("same");
+    expect(fetch).not.toHaveBeenCalled();
   });
 });
