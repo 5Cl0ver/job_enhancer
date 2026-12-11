@@ -82,6 +82,7 @@ from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
 from app.models.resume import Resume
 from app.models.saved_job import SavedJob
+from app.models.stage_change import SOURCE_APPLY_FOR_ME
 from app.models.user import User
 from app.services import (
     apply_learn,
@@ -1701,7 +1702,14 @@ async def _end_sent(
             sj.applied_at = _now()
         if stage is not None:
             # Only forward: sent again later never pulls it back from Interview.
-            await tracker_svc.advance_to(db, sj, stage, run.user_id)
+            await tracker_svc.advance_to(
+                db,
+                sj,
+                stage,
+                run.user_id,
+                source=SOURCE_APPLY_FOR_ME,
+                detail=str(run.id),
+            )
     await db.flush()
 
 

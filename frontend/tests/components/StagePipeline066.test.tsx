@@ -139,6 +139,7 @@ describe("I applied", () => {
       expect(patch).toHaveBeenLastCalledWith("/v1/saved-jobs/s1", {
         applied_at: null,
         pipeline_stage_id: "st0",
+        stage_source: "undo",
       }),
     );
   });

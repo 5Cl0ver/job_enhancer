@@ -47,6 +47,7 @@ from app.schemas.saved_job import (
     SavedJobSummary,
     SavedJobSummaryResponse,
     SavedJobUpdate,
+    StageChangeOut,
 )
 from app.services import (
     apply_resume,
@@ -56,6 +57,7 @@ from app.services import (
     posting_check,
     resume_history,
     resume_parser,
+    stage_history,
 )
 from app.services import saved_jobs as svc
 from app.services.posting_refs import posting_refs
@@ -270,6 +272,20 @@ async def saved_job_source(
     """Where this job came from: its folder, and the Scout search or the email
     that put it in My Jobs."""
     return await job_source.job_source(db, user.id, saved_job_id)
+
+
+@router.get("/{saved_job_id}/history", response_model=list[StageChangeOut])
+async def saved_job_history(
+    saved_job_id: uuid.UUID,
+    tz: str | None = Query(None, max_length=64),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> list[dict]:
+    """Where it's been (spec 070 A): every stage move of the job, newest
+    first, with when, from, to and why. ``tz`` (an IANA zone such as
+    "America/Chicago") is the reader's, for the sentence's time; UTC without
+    it. Only the job's owner may read it (404 otherwise)."""
+    return await stage_history.history(db, saved_job_id, user.id, tz=tz)
 
 
 @router.patch("/{saved_job_id}/listing", response_model=SavedJobListItem)

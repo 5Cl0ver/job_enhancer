@@ -1,10 +1,12 @@
 /**
  * The right-hand side of a job's page (spec 061, US3): the Job Catcher card
  * (only when Job Catcher filled lately on a site that can only be this job's employer's) and "What
- * happened": the job's own story, newest first, then its emails.
+ * happened": the job's own story, newest first, then where it's been (every
+ * stage move, spec 070 A) and its emails.
  */
 import { Link } from "react-router-dom";
 import { JobEmails } from "@/components/email/JobEmails";
+import { StageHistory } from "@/components/jobs/StageHistory";
 import { useJobApplyRuns } from "@/hooks/useApply";
 import { useFillHistory } from "@/hooks/useJobCatcher";
 import { usePipelineStages } from "@/hooks/useTracker";
@@ -228,6 +230,9 @@ export function WhatHappened({ savedJob }: { savedJob: SavedJob }) {
           </li>
         ))}
       </ol>
+      <div className="border-t border-divider pt-3.5">
+        <StageHistory savedJobId={savedJob.id} />
+      </div>
       <div className="border-t border-divider pt-3.5">
         <JobEmails jobListingId={savedJob.job_listing_id} sayWhenNone flat />
       </div>

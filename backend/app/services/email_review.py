@@ -35,6 +35,7 @@ from app.models.detected_event import (
 from app.models.email_scan_run import EmailScanRun
 from app.models.pipeline_stage import PipelineStage
 from app.models.saved_job import ORIGIN_EMAIL, SavedJob
+from app.models.stage_change import SOURCE_EMAIL, SOURCE_UNDO
 from app.schemas.saved_job import ManualJobCreate
 from app.services.email_classify import (
     APPLIED,
@@ -212,7 +213,9 @@ async def auto_apply(
             continue  # already there or further on: leave it for the user
         ev.previous_stage_id = job.pipeline_stage_id
         ev.before_move = {"job_applied_at": _iso(job.applied_at)}
-        await move_job_to_stage(db, job.id, stage.id, user_id)
+        await move_job_to_stage(
+            db, job.id, stage.id, user_id, source=SOURCE_EMAIL, detail=ev.subject
+        )
         ev.status = STATUS_AUTO_APPLIED
         ev.applied_at = datetime.now(tz=UTC)
         moved.append(ev)
@@ -284,7 +287,14 @@ async def apply_event(
                 "status": (ev.before_move or {}).get("status", STATUS_PENDING),
                 "job_applied_at": _iso(job.applied_at),
             }
-        await move_job_to_stage(db, ev.saved_job_id, stage.id, user_id)
+        await move_job_to_stage(
+            db,
+            ev.saved_job_id,
+            stage.id,
+            user_id,
+            source=SOURCE_EMAIL,
+            detail=ev.subject,
+        )
 
     ev.status = STATUS_APPLIED
     ev.applied_at = datetime.now(tz=UTC)
@@ -398,7 +408,9 @@ async def track_event(
             )
         )
         if stage is not None:
-            await move_job_to_stage(db, sj.id, stage.id, user_id)
+            await move_job_to_stage(
+                db, sj.id, stage.id, user_id, source=SOURCE_EMAIL, detail=ev.subject
+            )
     ev.saved_job_id = sj.id
     ev.previous_stage_id = previous
     ev.job_company, ev.job_title = company[:255], title[:255]
@@ -451,7 +463,14 @@ async def undo_event(
         (target is not None and job.pipeline_stage_id == target)
         or (stage_gone and job.pipeline_stage_id != ev.previous_stage_id)
     ):
-        await move_job_to_stage(db, job.id, ev.previous_stage_id, user_id)
+        await move_job_to_stage(
+            db,
+            job.id,
+            ev.previous_stage_id,
+            user_id,
+            source=SOURCE_UNDO,
+            detail=ev.subject,
+        )
         if "job_applied_at" in before:
             # The applied date it had before this update moved it.
             job.applied_at = _from_iso(before["job_applied_at"])

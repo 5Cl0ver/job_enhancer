@@ -271,6 +271,9 @@ class SavedJobUpdate(BaseModel):
     # Outreach email tracking. Send an ISO timestamp to mark "emailed", or null
     # to clear it. The route accepts both since the field is Optional.
     emailed_at: datetime | None = None
+    # What a stage move in this update was, for the job's history (spec 070
+    # A): the user's own move, or an Undo putting it back.
+    stage_source: Literal["you", "undo"] | None = None
 
 
 class MoveJobsIn(BaseModel):
@@ -516,3 +519,21 @@ class JobSourceOut(BaseModel):
     collection: SourceFolder | None = None
     scout: SourceScout | None = None
     email: SourceEmail | None = None
+
+
+class StageChangeOut(BaseModel):
+    """One step of a job's "Where it's been" (spec 070 A), newest first.
+
+    ``from_name`` null = the first step, the job saved. ``sentence`` is the
+    step said in full, in the reader's time zone: "Moved to Interview by an
+    email: "Next steps" · Tue, Dec 8, 3:14 PM"."""
+
+    id: uuid.UUID
+    at: datetime
+    from_stage_id: uuid.UUID | None
+    to_stage_id: uuid.UUID | None
+    from_name: str | None
+    to_name: str | None
+    source: str
+    detail: str | None
+    sentence: str

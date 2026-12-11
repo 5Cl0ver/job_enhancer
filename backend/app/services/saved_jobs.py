@@ -35,6 +35,11 @@ from app.models.saved_job import (
     SavedJob,
 )
 from app.models.scout import SAVED, ScoutFinding
+from app.models.stage_change import (
+    SOURCE_JOB_CATCHER,
+    SOURCE_SYNC,
+    SOURCE_YOU,
+)
 from app.schemas.saved_job import (
     ApplicationSyncItem,
     ApplicationSyncOutcome,
@@ -46,6 +51,7 @@ from app.schemas.saved_job import (
     SavedJobUpdate,
     ScoutFit,
 )
+from app.services import stage_history
 from app.services import workplace as workplace_svc
 from app.services.dedup import job_content_hash, normalize
 from app.services.email_job_names import is_sender_person, role_doubtful
@@ -831,6 +837,11 @@ async def save_job(
     db.add(sj)
     try:
         await db.flush()
+        # Where it's been starts here (spec 070 A): saved, by whoever saved it.
+        await stage_history.record_saved(
+            db, sj, source=stage_history.source_for_origin(origin)
+        )
+        await db.flush()
     except IntegrityError as e:
         # Only a real duplicate (the user↔listing unique constraint) is a 409.
         # Any other integrity error is a genuine bug — don't disguise it as
@@ -1192,12 +1203,15 @@ async def mark_applied(
     saved_job_id: uuid.UUID | None = None,
     *,
     company_only: bool = True,
+    source: str = SOURCE_JOB_CATCHER,
 ) -> bool:
     """Auto-track: the extension saw the user SUBMIT an application — move the
     matching saved job to Applied. Prefers a title+company match; falls back to
     company-only (Indeed's confirmation states just the company) picking the
     most recent not-yet-applied saved job there (unless `company_only` is off:
     the title is known, so another job at that company is never the one).
+    ``source`` is what saw it sent, for the job's history (Job Catcher, or the
+    assistant's mark_applied).
     No match → no-op here (`track_applied` saves the job first when the page
     said what it is). With `saved_job_id`, that job or nothing (gone since the
     caller looked: never a guess at another job)."""
@@ -1261,11 +1275,13 @@ async def mark_applied(
         )
     if sj is None:
         return False
-    await _set_applied(db, user_id, sj)
+    await _set_applied(db, user_id, sj, source=source)
     return True
 
 
-async def _set_applied(db: AsyncSession, user_id: uuid.UUID, sj: SavedJob) -> None:
+async def _set_applied(
+    db: AsyncSession, user_id: uuid.UUID, sj: SavedJob, *, source: str
+) -> None:
     """Applied now (kept if it was already), in the Applied stage."""
     now = datetime.now(UTC)
     if sj.applied_at is None:
@@ -1277,7 +1293,7 @@ async def _set_applied(db: AsyncSession, user_id: uuid.UUID, sj: SavedJob) -> No
     )
     if stage:
         # Only forward: a job at Interview stays at Interview.
-        await advance_to(db, sj, stage, user_id)
+        await advance_to(db, sj, stage, user_id, source=source)
     await db.flush()
 
 
@@ -1306,13 +1322,13 @@ async def track_applied(
         .limit(1)
     )
     if sj is not None:
-        await _set_applied(db, user_id, sj)
+        await _set_applied(db, user_id, sj, source=SOURCE_JOB_CATCHER)
         return True, False
     # The same Workday posting saved from another address (the job page, a
     # board's link to it): same Workday site, same requisition id.
     sj = await _same_workday_posting(db, user_id, create.url)
     if sj is not None:
-        await _set_applied(db, user_id, sj)
+        await _set_applied(db, user_id, sj, source=SOURCE_JOB_CATCHER)
         return True, False
     if await mark_applied(
         db,
@@ -1327,7 +1343,7 @@ async def track_applied(
     # whose company that name could be short for, is this job.
     sj = await _only_by_title(db, user_id, title or create.title, create.url)
     if sj is not None:
-        await _set_applied(db, user_id, sj)
+        await _set_applied(db, user_id, sj, source=SOURCE_JOB_CATCHER)
         return True, False
     before = set(
         await db.scalars(select(SavedJob.id).where(SavedJob.user_id == user_id))
@@ -1343,7 +1359,7 @@ async def track_applied(
             origin="extension",
         ),
     )
-    await _set_applied(db, user_id, sj)
+    await _set_applied(db, user_id, sj, source=SOURCE_JOB_CATCHER)
     # Saved just now, or a job the user already had (same title, company and
     # place): the panel says "Saved and marked applied" only for a new one.
     return True, sj.id not in before
@@ -1642,7 +1658,7 @@ async def sync_applications(
             if match.applied_at is None:
                 match.applied_at = applied_ts
             if stage:
-                await advance_to(db, match, stage, user_id)
+                await advance_to(db, match, stage, user_id, source=SOURCE_SYNC)
             result.updated += 1
             result.outcomes.append(
                 ApplicationSyncOutcome(
@@ -1681,8 +1697,8 @@ async def sync_applications(
             continue
 
         if stage:
-            sj.pipeline_stage_id = stage.id
-            sj.last_stage_change = now
+            # Imported at the board's stage: a move, so it's in the history.
+            await move_job_to_stage(db, sj.id, stage.id, user_id, source=SOURCE_SYNC)
         sj.applied_at = applied_ts
         # Make it matchable for later items in the same batch (dedupes the list).
         candidates.append((sj, title_norm, company_norm))
@@ -1718,12 +1734,16 @@ async def update_saved_job(
         await get_collection(db, updates["collection_id"], user_id)
 
     stage_id = updates.pop("pipeline_stage_id", sj.pipeline_stage_id)
+    # An Undo in the app says so: its move reads "by Undo" (spec 070 A).
+    stage_source = updates.pop("stage_source", None)
     for key, value in updates.items():
         setattr(sj, key, value)
     if stage_id != sj.pipeline_stage_id:
         # The board's own move: only the user's stages, applied date and
         # follow-up clock kept the same way.
-        await move_job_to_stage(db, sj.id, stage_id, user_id)
+        await move_job_to_stage(
+            db, sj.id, stage_id, user_id, source=stage_source or SOURCE_YOU
+        )
         if "applied_at" in updates:
             # Sent with the move (an Undo putting back what the job had):
             # that date stands, the move doesn't clear or stamp it.
