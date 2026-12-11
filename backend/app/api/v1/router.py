@@ -22,6 +22,7 @@ from app.api.v1 import (
     email_forward,
     extension,
     fill_records,
+    fill_rules,
     jobs,
     letter_builder,
     looking_for,
@@ -99,6 +100,7 @@ api_router.include_router(attention.router, prefix="/attention", tags=["Attentio
 api_router.include_router(scout.router, prefix="/scout", tags=["Scout"])
 api_router.include_router(bots.router, prefix="/bots", tags=["Job Bots"])
 api_router.include_router(about.router, prefix="/about", tags=["About"])
+api_router.include_router(fill_rules.router, prefix="/fill-rules", tags=["Job Catcher"])
 api_router.include_router(notify.router, prefix="/notify", tags=["Morning summary"])
 api_router.include_router(actions.router, prefix="/actions", tags=["Assistant"])
 api_router.include_router(

@@ -72,6 +72,7 @@ async def test_the_bundle_says_whether_ai_writing_is_on(
     monkeypatch.setattr(settings, "ai_writing_on", True)
     again = (await client.get(f"/v1/autofill/bundle?version={first['version']}")).json()
     # Unchanged data, and still it says (a switch never changes the version).
+    again.pop("rules")  # the rule map's ETag (072 D1)
     assert again == {
         "changed": False,
         "version": first["version"],

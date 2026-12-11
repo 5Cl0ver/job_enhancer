@@ -164,6 +164,30 @@ export interface AdminUserRow extends UserProfile {
   usage_month: Record<string, number>;
 }
 
+/** One rule of Job Catcher's shared rule map (072 D1) and how its fills went. */
+export interface FillRuleRow {
+  id: string;
+  system: string;
+  meaning: string;
+  label: string;
+  kind: string;
+  override: boolean;
+  disabled: boolean;
+  /** Boxes filled from a rule on this system for this meaning, by outcome. */
+  stats: Record<string, number>;
+}
+
+/** The Admin view of the rule map (072 D1). */
+export interface FillRulesView {
+  version: string;
+  etag: string;
+  shipped_enabled: boolean;
+  enabled: boolean;
+  serving: boolean;
+  disabled_ids: string[];
+  rules: FillRuleRow[];
+}
+
 export type Allowances = Record<
   | "ai_document"
   | "ai_read"
