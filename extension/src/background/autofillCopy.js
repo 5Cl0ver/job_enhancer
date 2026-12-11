@@ -33,9 +33,11 @@ const REFRESH_MS = 60_000;
 const TEXT_RETRY_MS = 10 * 60_000; // a résumé's text that couldn't be read: asked again after this
 
 /**
- * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>}} deps
+ * `onRules` hears the bundle's word on the shared rule map (072 D1) every
+ * time; `rules` gives the map a fill uses (null: none).
+ * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>, onRules?: (part: object) => Promise<unknown>, rules?: () => Promise<object|null>}} deps
  */
-export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
+export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRules, rules }) {
   let inFlight = null;
   // Bumped by wipe(): a refresh that started before a sign-out (or another
   // account's sign-in) must never write the old account's data back.
@@ -100,6 +102,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       const aiWriting = b.ai_writing === true;
       // Is this person's Smart boost on (spec 060 B)? Quick-card suggestions are asked for only then.
       const smartBoost = b.smart_boost === true;
+      // The shared rule map changed, or was turned off (072 D1): said every time.
+      if (onRules && b.rules) onRules(b.rules).catch(() => {});
       if (b.changed === false) {
         await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost } });
         // A résumé that failed to download last time: try again.
@@ -252,6 +256,8 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
     const r = chosen || usual || null;
     const history = chosen ? chosen.history : held.history;
     const letter = coverLetterId ? await coverLetter(t, coverLetterId).catch(() => null) : null;
+    // The shared rule map (072 D1): the page works out which of its rules are this site's.
+    const ruleMap = rules ? await rules().catch(() => null) : null;
     return {
       signedIn: true,
       waited,
@@ -261,7 +267,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh }) {
       aiResumeId: chosen ? resumeId : r && r === usual ? held.resume?.id || null : null,
       // Is this person's Smart boost on (071 C): the AI pass runs only then.
       smartBoost: held.smart_boost === true,
-      copy: { profile: held.profile, email: held.email, answers: withoutSecrets(held.answers), taught: held.taught || [], history, years_experience: held.years_experience ?? null },
+      copy: { profile: held.profile, email: held.email, answers: withoutSecrets(held.answers), taught: held.taught || [], history, years_experience: held.years_experience ?? null, rules: ruleMap },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
       coverLetter: letter ? { b64: letter.b64, filename: letter.filename, mime: letter.mime, text: letter.text } : null,

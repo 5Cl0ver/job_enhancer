@@ -12,6 +12,9 @@ import { friendlyApiError } from "./errors.js";
 import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
+import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
+// The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
+import SHIPPED_RULES from "../../backend/app/services/fill_rules/rules.json";
 import { createFillPresence } from "./background/fillPresence.js";
 import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
@@ -282,6 +285,8 @@ chrome.alarms?.onAlarm.addListener((alarm) => {
   if (alarm.name === BOT_ALARM) bot.poll().catch(() => {});
   // Answers waiting on this browser (071 C-2): try again.
   if (alarm.name === QUEUE_ALARM) flushQueue().catch(() => {});
+  // The shared rule map (072 D1): asked again every 6 hours.
+  if (alarm.name === RULES_ALARM) fillRules.refresh().catch(() => {});
 });
 // Back online, or the browser started: answers waiting on this browser go (071 C-2).
 self.addEventListener?.("online", () => flushQueue().catch(() => {}));
@@ -669,12 +674,31 @@ async function scoutCapture(job) {
 
 // Everything autofill needs, held by the extension (spec 015): a press never
 // waits on the server. See background/autofillCopy.js.
+// The shared rule map (072 D1, background/fillRules.js): which box on which
+// applicant system asks for which profile answer. Public, no sign-in.
+const fillRules = createFillRules({
+  api: cfg.API_BASE,
+  fetch: (url, opts) => fetch(url, opts),
+  storage: chrome.storage.local,
+  defaults: SHIPPED_RULES,
+});
+/** Ask for the map every 6 hours (an alarm kept at that pace). */
+async function keepRulesFresh() {
+  const alarm = await chrome.alarms?.get(RULES_ALARM).catch(() => null);
+  if (!alarm || alarm.periodInMinutes !== RULES_EVERY_MIN) chrome.alarms?.create(RULES_ALARM, { delayInMinutes: 1, periodInMinutes: RULES_EVERY_MIN });
+}
+keepRulesFresh().catch(() => {});
+chrome.runtime.onStartup?.addListener(() => fillRules.refresh().catch(() => {}));
+
 const autofill = createAutofillCopy({
   api: cfg.API_BASE,
   token: () => getValidToken(),
   wakeFetch: (url, opts) => wakeFetch(url, opts),
   toB64: bytesToB64,
   onFresh: (copy) => promoteOnce(copy),
+  // The bundle says the map's ETag (and whether it is on) every time.
+  onRules: (part) => fillRules.onBundle(part),
+  rules: () => fillRules.current(),
 });
 
 // Every answer the user gives is learned (071 C-2): one the app can't take now

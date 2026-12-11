@@ -24,7 +24,7 @@ import { bareUrl, snapshotHtml } from "./autofill/recording.js";
 import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
 import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
-import { createSession, keptAnswers, pointRefusal } from "./autofill/session.js";
+import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
 import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
@@ -625,6 +625,8 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     // Never a code or password kept by an older version (spec 055).
     answers: withoutSecrets(copy.answers),
     taught: copy.taught || [],
+    // The shared rule map (072 D1): which box here asks for which profile answer.
+    rules: copy.rules || null,
     history: copy.history || null,
     languages: copy.profile?.languages || [],
     resumeFile,
@@ -1324,9 +1326,13 @@ async function reportFocus(control) {
     const copy = (lastCopyAt === location.href && lastCopy) || (await loadCopy());
     if (!copy.signedOut && !copy.unreachable) {
       const t = matchTaught((copy.taught || []).filter((x) => x.site === site || x.site === location.hostname), fields).get(field.id);
+      // The shared rule map (072 D1), after the user's own taught boxes: the same rule as a fill's.
+      const r = t ? null : ruleDecisionFor(field, fields, copy, location.href);
       if (t) {
         answer = t.profile_key ? copy.values[t.profile_key]?.[0] : t.answer;
         source = "taught";
+      } else if (r && !r.skip && r.values?.[0] != null) {
+        [answer, source] = [r.values[0], "rule"];
       } else {
         const d = resolve(field, { ...copy, site });
         const first = d.values?.[0];
