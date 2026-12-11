@@ -606,6 +606,7 @@ async def test_switch_is_off_by_default(client):
         "reword",
         "suggest",
         "letter",
+        "fill",
     }
 
 
