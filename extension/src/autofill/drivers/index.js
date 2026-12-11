@@ -9,6 +9,7 @@ import { icimsDrawn } from "./icimsDrawn.js";
 import { rcSelect } from "./rcSelect.js";
 import { reactDatepicker } from "./reactDatepicker.js";
 import { reactSelect } from "./reactSelect.js";
+import { select2 } from "./select2.js";
 import { shadowList } from "./shadowList.js";
 import { workdayList } from "./workdayList.js";
 import { workdayPrompt } from "./workdayPrompt.js";
@@ -17,19 +18,20 @@ export { icimsDrawn, standIn, inStandInList, DRAWN } from "./icimsDrawn.js";
 export { rcSelect } from "./rcSelect.js";
 export { reactDatepicker, pickerFormat, pickerLabel, pickerText, swappable } from "./reactDatepicker.js";
 export { reactSelect } from "./reactSelect.js";
+export { select2, select2Source, select2Chosen, searchBoxOpen } from "./select2.js";
 export { shadowList, isListTrigger, listHosts, LIST_TRIGGER } from "./shadowList.js";
 export { workdayList } from "./workdayList.js";
 export { workdayPrompt, PROMPT_BOX, CHIP, CHIP_LIST } from "./workdayPrompt.js";
 
 /** In the order they're told apart: the most particular shape first. */
-export const DRIVERS = [workdayPrompt, shadowList, icimsDrawn, rcSelect, workdayList, reactDatepicker, reactSelect];
+export const DRIVERS = [workdayPrompt, shadowList, select2, icimsDrawn, rcSelect, workdayList, reactDatepicker, reactSelect];
 
 /** The box around a list's input: a known library's control wrapper. */
 export const KNOWN_BOX = [reactSelect.box, rcSelect.box, workdayList.box].join(", ");
 /** Where a list's chosen option shows beside its input. */
 export const CHOSEN = [reactSelect.chosen, rcSelect.chosen].join(", ");
 /** A list's options: plain ARIA ones, and each library's own rows. */
-export const OPTION = `[role="option"], ${workdayList.option}, ${rcSelect.option}`;
+export const OPTION = `[role="option"], ${workdayList.option}, ${rcSelect.option}, ${select2.option}`;
 /** A list that says it found nothing ("No data", "No options"). */
 export const EMPTY_LIST = [rcSelect.empty, reactSelect.empty].join(", ");
 

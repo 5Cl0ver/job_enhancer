@@ -10,7 +10,7 @@ import { AGREEMENT_OPTION } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
-import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, standIn } from "./drivers/index.js";
+import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, select2Source, standIn } from "./drivers/index.js";
 
 // The widget drivers' shapes, where the rest of Job Catcher has always found them.
 export { PROMPT_BOX, isListTrigger, standIn };
@@ -982,6 +982,10 @@ export function comboBox(el) {
 }
 
 function comboQuestion(el) {
+  // select2 (072 D2c): the question is the hidden <select>'s, as the page labels it.
+  const src = select2Source(el);
+  const asked = src ? questionFor(src) : "";
+  if (asked) return asked;
   // Workday: the field's legend / label sits on the formField wrapper.
   const ff = el.closest?.("[data-automation-id^=formField]");
   const own = ff?.querySelector?.("legend, label");

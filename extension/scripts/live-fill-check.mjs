@@ -10,6 +10,8 @@
 //   node scripts/live-fill-check.mjs --place "Portland,OR"   a real city for the
 //                                         invented applicant (place boxes search
 //                                         real places: "Harborview" has none)
+//   node scripts/live-fill-check.mjs --school "Stanford University"  a real school for
+//                                         the invented applicant (school lists search real ones, 072 D2c)
 //   node scripts/live-fill-check.mjs --grant  Chrome's own typing allowed (071 B,
 //                                         rung 3: the "debugger" permission)
 //
@@ -42,6 +44,7 @@ const LEVER = ONLY_ASHBY ? [] : arg("lever", "palantir");
 const ASHBY = arg("ashby", "");
 const [PLACE_CITY, PLACE_STATE] = arg("place", "");
 const GRANT = process.argv.includes("--grant");
+const SCHOOL = arg("school", "").join(",");
 
 async function json(url) {
   const r = await fetch(url, { headers: { accept: "application/json" } });
@@ -120,6 +123,7 @@ try {
     api.reset();
     api.state.resume = null;
     if (PLACE_CITY) Object.assign(api.state.profile, { city: PLACE_CITY, state: PLACE_STATE || "" });
+    if (SCHOOL) api.state.history = { work: [], education: [{ school: SCHOOL, degree: "", field_of_study: "", end_year: "" }] };
     api.state.answers = [];
     api.state.fillRecords = [];
     await ext.seedSignedIn();
@@ -138,6 +142,9 @@ try {
       for (const line of boxLines(report)) console.log(`    - ${line}`);
       // A date picker filled leaves its calendar closed and shows the date (072 D2b).
       const pickers = await page.locator(".react-datepicker__input-container > input").evaluateAll((els) => els.map((e) => e.value));
+      // A select2 list shows its choice (072 D2c).
+      const s2 = await page.locator(".select2-selection__rendered").evaluateAll((els) => els.map((e) => e.getAttribute("title") || e.textContent.trim()));
+      if (s2.length) console.log(`    select2 lists show: ${JSON.stringify(s2)}`);
       if (pickers.length) console.log(`    date pickers: ${JSON.stringify(pickers)}, calendars left open: ${await page.locator(".react-datepicker-popper").count()}`);
       // The fill record goes when the tab closes: its per-box outcome and rung.
       await page.close();

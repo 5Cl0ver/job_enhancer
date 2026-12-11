@@ -200,6 +200,8 @@ const RULES = [
   { key: "field_of_study", re: /field[\s_-]*of[\s_-]*study|^\W*(major|academic discipline|area of study|concentration|course of study)\b/i },
   { key: "degree", re: /^\W*(degree( (type|level|earned|obtained|received))?|(highest )?(level of )?education( level)?|highest degree)\W*$/i },
   { key: "school", re: /^\W*((school|university|college|institution)( name| attended)?|school (or|\/) university|name of (school|university|college|institution))\W*$/i },
+  // Lever's school list (072 D2c): "Which school do you attend?"
+  { key: "school", re: /^\W*which (school|university|college)( or (university|college))? (do|are|did) you (currently )?(attend|attending)\b[^?]{0,40}\?/i },
   { key: "current_title", re: /^\W*(your )?(current|most recent) (job[\s_-]*)?(title|position|role)\W*$/i },
   { key: "current_company", re: /^\W*(your )?(current|most recent|present) (company|employer)( name)?\W*$/i },
   // Before the address rules: "Please state your salary…" is about salary.

@@ -9,7 +9,7 @@
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
-import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerFormat, pickerText, reactDatepicker, reactSelect, swappable } from "./drivers/index.js";
+import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerFormat, pickerText, reactDatepicker, reactSelect, searchBoxOpen, select2Chosen, select2Source, swappable } from "./drivers/index.js";
 import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
 import { LEAF, OPTION_BODY, POPUPS } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
@@ -1668,7 +1668,67 @@ async function scrollForMatch(field, pick, before) {
 }
 
 function writeCombo(field, candidates, opts = {}) {
-  return oneAtATime(() => writeComboNow(field, candidates, opts));
+  return oneAtATime(() => (select2Source(field.el) ? writeSelect2Now(field, candidates, opts) : writeComboNow(field, candidates, opts)));
+}
+
+// ---- select2 (072 D2c): Lever's school list ---------------------------------
+// The choice is found in the hidden <select>'s own options (every one of
+// them, never just the rows drawn), by the same matcher as a <select>. Then
+// as a person: the box opened, the choice typed in its search box, that very
+// row clicked. A page that didn't take the click: the hidden <select> set
+// and told (its "change": select2 draws the choice from it). Filled only
+// when the box SHOWS that choice.
+async function writeSelect2Now(field, candidates, { io = SCRIPT_IO } = {}) {
+  const el = field.el;
+  const doc = el.ownerDocument;
+  const src = select2Source(el);
+  const all = [...src.options].map((o) => ({ label: tidy(o.textContent), value: o.value })).filter((o) => o.label && o.value !== "" && !isPlaceholderOption(o.label));
+  const current = readField(field);
+  if (current && (field.pick ? field.pick([{ label: current }]) === 0 : candidates.some((c) => matchOption(String(c), [{ label: current }], { strict: true }) === 0))) {
+    return { ok: true, actual: current, already: true };
+  }
+  const i = field.pick ? field.pick(all) : firstMatch(candidates, all);
+  if (i < 0) return { ok: false, reason: "no_option" };
+  const { label, value } = all[i];
+  if (!field.sensitiveOk && untouchableChoice(label, field.kind, field.question)) return { ok: false, reason: "consent" };
+  // 1) As a person: open, search, click that row.
+  await closeOpenLists(doc);
+  const before = new Set(visibleOptions(field).map((o) => o.el));
+  if ((await io.open(field)) === false) return { ok: false, reason: "rejected" };
+  ours.set(el, before);
+  const box = (await until(() => !!searchBoxOpen(doc), 600)) ? searchBoxOpen(doc) : null;
+  if (box && (await io.type(box, label)) === false) {
+    await closeCombo(field, before);
+    return { ok: false, reason: "rejected" };
+  }
+  const row = (await waitForOptions(field, 1500, before)).find((o) => sameChoice(o.label, label));
+  if (row) {
+    row.click.scrollIntoView?.({ block: "nearest" });
+    await io.click(row.click);
+    await sleep(80);
+  }
+  await closeCombo(field, before);
+  // 2) Not taken: the hidden <select> set and told.
+  if (!sameChoice(readField(field), label)) {
+    const setter = nativeSetter(src);
+    if (setter) setter.call(src, value);
+    else src.value = value;
+    fire(src, "Event", "change");
+    await sleep(80);
+  }
+  const actual = readField(field);
+  field.options = all.slice(0, 60).map((o) => ({ el: src, label: o.label }));
+  return { ok: sameChoice(actual, label), actual };
+}
+
+/** A select2 box put back to no choice: its hidden <select> emptied and told. */
+function clearSelect2(field) {
+  const src = select2Source(field.el);
+  const setter = nativeSetter(src);
+  if (setter) setter.call(src, "");
+  else src.value = "";
+  fire(src, "Event", "change");
+  return !readField(field);
 }
 
 /** How a list is worked: by script (rungs 1–2), or by Chrome's own input (rung 3, `TRUSTED_IO`). */
@@ -2307,6 +2367,8 @@ export function readField(field) {
       return el.files?.[0]?.name || "";
     case "combobox": {
       if (el.tagName !== "INPUT") {
+        // select2: its rendered choice, never its placeholder (072 D2c).
+        if (select2Source(el)) return select2Chosen(el);
         const t = isListTrigger(el) ? chosenText(el) : textOf(el);
         return isPlaceholderOption(t) || DRAWN_NO_CHOICE.test(t) ? "" : t;
       }
@@ -2442,6 +2504,7 @@ async function restoreNow(field, snap) {
     }
     case "combobox": {
       if (!snap.shown) {
+        if (select2Source(field.el)) return clearSelect2(field);
         const clear = clearControl(field);
         if (clear) {
           pointerClick(clear);
