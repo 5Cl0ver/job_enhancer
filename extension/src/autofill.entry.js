@@ -529,7 +529,7 @@ function refreshReport() {
 let lastReported = "";
 function report({ action = false, refresh = false } = {}) {
   const r = session.report();
-  lastReport = { filled: r.entries.length, need: r.need_you.length, already: (r.already || []).length, ...(r.review ? { review: true, checks: (r.check || []).length } : {}) };
+  lastReport = { filled: r.entries.length, need: r.need_you.filter((n) => !(n.flag && n.reason === "check")).length, already: (r.already || []).length, ...(r.review ? { review: true, checks: (r.check || []).length } : {}) };
   const said = JSON.stringify(r);
   // The fill record follows the page while its step is on show (a box the
   // user changed since is "changed by you", spec 060).

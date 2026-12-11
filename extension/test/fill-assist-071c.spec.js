@@ -591,3 +591,25 @@ describe("071 C re-check: more shapes, and a Yes / No the AI can't prove", () =>
     expect(combine({ state: "none" }, out.answers.A)).toEqual({ action: "card", mark: ["No"] });
   });
 });
+
+describe("071 C with C-2: the AI's fills on cards, and what is learned", () => {
+  const FORK = sel("fk", "Do you have a forklift certificate?", ["Yes", "No"]);
+  const SURE = { "Do you have a forklift certificate?": { labels: ["Yes"], text: null, sure: true, evidence: "Certified forklift operator", basis: "resume" } };
+
+  it("a box the AI filled is a card to check or Keep (flag, what it holds, the AI's reading) — never a Need you question", async () => {
+    const { s, run } = aiSession(FORK, SURE);
+    await run();
+    const rows = s.report().need_you.filter((n) => n.label === "Do you have a forklift certificate?");
+    expect(rows).toEqual([expect.objectContaining({ reason: "check", flag: "ai_guess", value: "Yes", personal: false, options: ["Please select", "Yes", "No"], ai: { pick: "Yes", sure: true, evidence: "Certified forklift operator", basis: "resume" } })]);
+  });
+
+  it("an AI fill left alone is never captured (snapshot or move-on); one the user changes is theirs", async () => {
+    const { s, doc, run } = aiSession(FORK, SURE);
+    await run();
+    expect(s.typedAnswers().filter((a) => /forklift/i.test(a.question_text || ""))).toEqual([]);
+    expect(s.report().need_you.some((n) => n.flag)).toBe(true);
+    // The user changes it: theirs from now on (learned), no longer the AI's card.
+    doc.getElementById("fk").value = "No";
+    expect(s.typedAnswers().filter((a) => /forklift/i.test(a.question_text || "")).map((a) => a.answer)).toContain("No");
+  });
+});

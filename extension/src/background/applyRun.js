@@ -503,7 +503,8 @@ export function createApplyRun({ api, press, fillSession, onRunFill = async () =
     // No report from this fill: say so, never the last step's (spec 029).
     if (!frames.length) return { ok: false, reason: "no_report", filled: [], need: [] };
     const filled = frames.flatMap((f) => (f.entries || []).map((e) => e.label).filter(Boolean));
-    const need = frames.flatMap((f) => (f.need_you || []).map((n) => n.label).filter(Boolean));
+    // A box the AI filled is filled (its card only asks to check it, 071 C).
+    const need = frames.flatMap((f) => (f.need_you || []).filter((n) => !(n.flag && n.reason === "check")).map((n) => n.label).filter(Boolean));
     const best = (key) => RESUME_RANK.find((s) => frames.some((f) => f[key] === s)) || null;
     const resume = best("resume");
     const letter = best("cover_letter");

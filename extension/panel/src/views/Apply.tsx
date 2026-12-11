@@ -99,7 +99,10 @@ export function Apply({
   // "Workday didn't have these: …" (spec 050) is a note, not a question for
   // you: shown apart, never counted as one.
   const notOffered = fill.needYou.filter((n) => n.reason === "not_added");
-  const needYou = fill.needYou.filter((n) => n.reason !== "not_added");
+  // A box the AI filled (071 C, `flag`): its card asks to check or Keep it;
+  // it is filled, so never listed under Need you.
+  const flagged = fill.needYou.filter((n) => n.flag && n.reason === "check");
+  const needYou = fill.needYou.filter((n) => n.reason !== "not_added" && !(n.flag && n.reason === "check"));
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
   // A "Review your application" page (spec 056): a press checks it, nothing is filled.
@@ -331,7 +334,7 @@ export function Apply({
       {/* Quick answers (spec 060 B): the open questions one card at a time —
           the same rows as Need you below, answered with one tap. The hero
           of the panel (spec 061). */}
-      <QuickCards needs={needsFirst(needYou)} filling={filling} />
+      <QuickCards needs={[...needsFirst(needYou), ...flagged]} filling={filling} />
 
       {/* Boxes only Chrome's own typing can fill (071 B): asks once, from a press. */}
       {!filling && <TypingCard tabId={tab.id} />}

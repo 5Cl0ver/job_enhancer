@@ -1871,7 +1871,15 @@ export function createSession(deps) {
         // "Skills not added: …" stays listed beside the skills that were (spec 037).
         // So does a box the page filled with its own guess (a current job's end, spec 054).
         .filter((x) => (x.item.reason === "not_added" || x.item.page_value || !hasValue(x.field)) && !suggestions.has(x.field.id))
-        .map((x) => x.item),
+        .map((x) => x.item)
+        // A box the AI filled (071 C): a card to check it or Keep it as the
+        // user's own (`flag`, what it holds now, the AI's reading) — never
+        // once the user changed it (theirs from then on).
+        .concat(
+          here
+            .filter((x) => x.entry.flag && hasValue(x.field) && !userEdited(x.field.el))
+            .map((x) => ({ id: x.field.id, label: x.entry.label, reason: "check", kind: x.field.kind, options: optionLabels(x.field), personal: false, flag: x.entry.flag, value: String(readField(x.field) || x.entry.value || "").slice(0, 300), ...(x.entry.ai ? { ai: x.entry.ai } : {}) })),
+        ),
       suggestions: current(suggestions)
         .filter((x) => !hasValue(x.field))
         .map((x) => x.item),
