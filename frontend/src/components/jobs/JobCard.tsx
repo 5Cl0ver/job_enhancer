@@ -97,7 +97,7 @@ export function JobCard({
           ? await stageBeforeApplied(
               id,
               appliedStage.id,
-              new Set((stages ?? []).map((s) => s.id)),
+              new Map((stages ?? []).map((s) => [s.id, s.sort_order])),
               firstStage?.id ?? null,
             )
           : undefined;

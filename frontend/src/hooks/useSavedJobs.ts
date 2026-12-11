@@ -308,19 +308,28 @@ export function useStageHistory(savedJobId: string | null | undefined) {
   });
 }
 
-/** Where the newest move INTO `appliedStageId` came from, from the history
- * (newest first): its from_stage. `undefined` when nothing in the history
- * moved it to Applied. A from_stage since deleted counts as none. */
+/** Where the job was before it was applied, from its history (newest
+ * first): the from_stage of the newest move INTO `appliedStageId` that came
+ * from a stage before Applied (or from no stage). A move into Applied from a
+ * later stage (an Undo from Interview, a drag back) is skipped: going there
+ * would take "applied" back to Interview. `undefined` when no such move, or
+ * its stage is gone since. `orders` is each of the user's stages' sort order. */
 export function stageBeforeAppliedIn(
   rows: StageChange[] | undefined,
   appliedStageId: string,
-  stageIds?: Set<string>,
+  orders: Map<string, number>,
 ): string | null | undefined {
-  const into = rows?.find((r) => r.from_name !== null && r.to_stage_id === appliedStageId);
-  if (!into) return undefined;
-  const from = into.from_stage_id;
-  if (from && stageIds && !stageIds.has(from)) return undefined;
-  return from;
+  const applied = orders.get(appliedStageId);
+  if (applied === undefined) return undefined;
+  for (const r of rows ?? []) {
+    if (r.from_name === null || r.to_stage_id !== appliedStageId) continue;
+    const from = r.from_stage_id;
+    if (from === null) return null; // from no stage: shown in the first
+    const order = orders.get(from);
+    if (order === undefined) return undefined; // that stage is gone
+    if (order < applied) return from;
+  }
+  return undefined;
 }
 
 // The stage each job was in before it was marked applied here, so "Undo
@@ -346,7 +355,7 @@ export function useStageBeforeApplied() {
   return async (
     id: string,
     appliedStageId: string,
-    stageIds: Set<string>,
+    orders: Map<string, number>,
     fallback: string | null,
   ): Promise<string | null> => {
     if (stageBefore.has(id)) return stageBefore.get(id) ?? null;
@@ -356,7 +365,7 @@ export function useStageBeforeApplied() {
         queryFn: () => api.get<StageChange[]>(stageHistoryPath(id)),
         staleTime: 0,
       });
-      const from = stageBeforeAppliedIn(rows, appliedStageId, stageIds);
+      const from = stageBeforeAppliedIn(rows, appliedStageId, orders);
       if (from !== undefined) return from;
     } catch {
       // History not readable now: the first stage, as before.

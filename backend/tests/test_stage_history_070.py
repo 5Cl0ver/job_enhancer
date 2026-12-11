@@ -386,7 +386,7 @@ async def test_history_without_a_zone_is_utc(db_session, test_user):
         )
     )
     await db_session.flush()
-    for tz in (None, "Not/AZone"):
+    for tz in (None, "Not/AZone", "America", "../etc", ""):
         rows = await stage_history.history(db_session, job.id, test_user.id, tz=tz)
         assert (
             rows[0]["sentence"] == "Moved to Interested by Undo · Tue, Dec 8, 9:14 PM"

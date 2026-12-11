@@ -160,7 +160,8 @@ async def record_saved(
 def _zone(tz: str | None) -> ZoneInfo:
     try:
         return ZoneInfo(tz) if tz else ZoneInfo("UTC")
-    except (ZoneInfoNotFoundError, ValueError):
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        # Not a zone ("America" is a folder of them, which raises an OSError).
         return ZoneInfo("UTC")
 
 

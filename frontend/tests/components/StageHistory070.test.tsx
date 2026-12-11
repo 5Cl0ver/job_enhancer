@@ -302,6 +302,53 @@ describe("Undo applied after a reload", () => {
     );
   });
 
+  it("skips a move into Applied from a later stage, to the one before Applied", async () => {
+    // Interested → Applied, an email to Interview, then its Undo back to Applied.
+    history.r6 = [
+      step({
+        from_stage_id: "st3",
+        to_stage_id: "st2",
+        from_name: "Interview",
+        source: "undo",
+      }),
+      step({
+        from_stage_id: "st2",
+        to_stage_id: "st3",
+        from_name: "Applied",
+        to_name: "Interview",
+      }),
+      step({
+        from_stage_id: "st1",
+        to_stage_id: "st2",
+        at: "2026-12-01T12:00:00Z",
+      }),
+    ];
+    await undo("r6");
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        "/v1/saved-jobs/r6",
+        expect.objectContaining({ pipeline_stage_id: "st1" }),
+      ),
+    );
+  });
+
+  it("only later-stage moves into Applied: the first stage", async () => {
+    history.r7 = [
+      step({
+        from_stage_id: "st3",
+        to_stage_id: "st2",
+        from_name: "Interview",
+      }),
+    ];
+    await undo("r7");
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith(
+        "/v1/saved-jobs/r7",
+        expect.objectContaining({ pipeline_stage_id: "st1" }),
+      ),
+    );
+  });
+
   it("a job applied from no stage goes back to no stage", async () => {
     history.r2 = [step({ from_stage_id: null, from_name: "Interested" })];
     await undo("r2");
