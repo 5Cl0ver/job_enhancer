@@ -4,7 +4,7 @@ import hashlib
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import (
     parse_qsl,
     quote_plus,
@@ -22,6 +22,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import defer, selectinload, with_expression
 
+from app.models.collection import Collection
 from app.models.detected_event import DetectedEvent
 from app.models.job_listing import JobListing
 from app.models.pipeline_stage import PipelineStage
@@ -49,6 +50,7 @@ from app.services import workplace as workplace_svc
 from app.services.dedup import job_content_hash, normalize
 from app.services.email_job_names import is_sender_person, role_doubtful
 from app.services.scout_dedupe import posting_link, sure_posting_key
+from app.services.scout_rules.posted import days_ago
 from app.services.scout_tracks import get_track
 from app.services.site_names import site_listing_name
 from app.services.tracker import advance_to, move_job_to_stage
@@ -791,6 +793,18 @@ def listing_origin(listing: JobListing | None) -> str | None:
     return ORIGIN_EMAIL if host in MAIL_HOSTS else None
 
 
+async def default_collection_id(
+    db: AsyncSession, user_id: uuid.UUID
+) -> uuid.UUID | None:
+    """The user's default folder ("Saved"), or None for an account without one."""
+    return await db.scalar(
+        select(Collection.id)
+        .where(Collection.user_id == user_id, Collection.is_default.is_(True))
+        .order_by(Collection.sort_order, Collection.created_at)
+        .limit(1)
+    )
+
+
 async def save_job(
     db: AsyncSession,
     user_id: uuid.UUID,
@@ -1045,9 +1059,16 @@ async def _add_listing(db: AsyncSession, listing: JobListing) -> JobListing | No
 
 async def scout_fits(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, ScoutFit]:
     """Claude's fit score for each job Scout saved, by saved-job id (the newest
-    finding wins when a job was found twice)."""
+    finding wins when a job was found twice), with when the posting went up
+    as the finding read it."""
     rows = await db.execute(
-        select(ScoutFinding.saved_job_id, ScoutFinding.fit_score, ScoutFinding.run_id)
+        select(
+            ScoutFinding.saved_job_id,
+            ScoutFinding.fit_score,
+            ScoutFinding.run_id,
+            ScoutFinding.posted,
+            ScoutFinding.created_at,
+        )
         .where(
             ScoutFinding.user_id == user_id,
             ScoutFinding.saved_job_id.is_not(None),
@@ -1056,8 +1077,24 @@ async def scout_fits(db: AsyncSession, user_id: uuid.UUID) -> dict[uuid.UUID, Sc
         .order_by(ScoutFinding.created_at)
     )
     return {
-        sj_id: ScoutFit(fit_score=fit, run_id=run_id) for sj_id, fit, run_id in rows
+        sj_id: ScoutFit(
+            fit_score=fit, run_id=run_id, posted_at=posted_on(posted, found)
+        )
+        for sj_id, fit, run_id, posted, found in rows
     }
+
+
+def posted_on(posted: str | None, found: datetime | None) -> datetime | None:
+    """The day a posting went up, from what a finding read ("3 days ago",
+    "Just posted", a date) on the day it was found. None when it can't tell."""
+    if not posted or found is None:
+        return None
+    if found.tzinfo is None:
+        found = found.replace(tzinfo=UTC)
+    days = days_ago(posted, found.date())
+    if days is None:
+        return None
+    return found - timedelta(days=days)
 
 
 async def doubtful_names(db: AsyncSession, user_id: uuid.UUID) -> set[uuid.UUID]:

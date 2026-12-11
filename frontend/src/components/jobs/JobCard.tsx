@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Check, Undo2, Mail } from "lucide-react";
+import { Building2, MapPin, DollarSign, Clock, Wifi, Trash2, Undo2, Mail } from "lucide-react";
 import { ApplyChooser } from "@/components/apply/ApplyChooser";
 import { ActionMenu } from "@/components/kit";
 import { OriginLabel } from "@/components/jobs/OriginLabel";
@@ -137,7 +137,10 @@ export function JobCard({
               />
             )}
             {applied && (
-              <Badge className="bg-done text-xs hover:bg-done">✓ Applied</Badge>
+              // The state, with its day (069 A): "✓ Applied Dec 10".
+              <Badge className="bg-done text-xs hover:bg-done">
+                ✓ Applied{savedJob?.applied_at ? ` ${format(new Date(savedJob.applied_at), "MMM d")}` : ""}
+              </Badge>
             )}
             {savedJob ? (
               <>
@@ -235,7 +238,7 @@ export function JobCard({
         <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {/* One state and one action (spec 053): the "✓ Applied" badge up
               top is the state; down here, before you apply, the action is
-              Apply, with "I applied" as a plain text action beside it; after,
+              Apply, with "Mark as applied" as a plain text action beside it; after,
               only a quiet "Undo applied". Either also moves the stage so the
               board agrees with the list. Undo returns the job to the stage it
               came from (spec 066). */}
@@ -244,7 +247,7 @@ export function JobCard({
               variant="ghost"
               size="sm"
               disabled={toggleApplied.isPending}
-              aria-label={applied ? "Undo: I haven't applied" : "Mark as applied: I applied already"}
+              aria-label={applied ? "Undo: I haven't applied" : "Mark as applied"}
               onClick={() => (applied ? undoApplied(savedJobId) : markApplied(savedJobId))}
               className="h-7 text-xs text-muted-foreground max-md:min-h-11"
             >
@@ -254,10 +257,8 @@ export function JobCard({
                   Undo applied
                 </>
               ) : (
-                <>
-                  <Check className="mr-1 h-3.5 w-3.5" aria-hidden />
-                  I applied
-                </>
+                // An action, not a state (069 A): no tick, a verb.
+                "Mark as applied"
               )}
             </Button>
           )}

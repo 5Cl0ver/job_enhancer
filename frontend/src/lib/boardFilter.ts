@@ -93,3 +93,12 @@ export function highlightParts(text: string, words: string[]): TextPart[] {
     .filter(Boolean)
     .map((part) => ({ text: part, hit: words.includes(part.toLowerCase()) }));
 }
+
+/** The stage already called `name`, whatever its capitals or spaces (069 A):
+ * "Phone screen" when "Phone Screen" is there. Null when the name is free. */
+export function stageNamed<T extends { name: string }>(stages: T[], name: string): T | null {
+  const key = (s: string) => s.split(/\s+/).filter(Boolean).join(" ").toLocaleLowerCase();
+  const want = key(name);
+  if (!want) return null;
+  return stages.find((s) => key(s.name) === want) ?? null;
+}

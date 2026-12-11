@@ -160,7 +160,7 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
   };
   const { data, isLoading, isError, isFetching } = useJobSearch(params, !!query);
   const refresh = useRefreshSearch();
-  const saving = useSaveWithUndo();
+  const saving = useSaveWithUndo({ fromFind: true });
   // A "used up" note belongs to the search it came from, not the next one.
   const searchKey = JSON.stringify(params);
   const { reset } = refresh;

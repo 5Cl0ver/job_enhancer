@@ -18,7 +18,7 @@ describe("originText", () => {
     expect(originText(job("email"))).toBe("From an email");
     expect(originText(job("extension"))).toBe("Job Catcher");
     expect(originText(job("claude"))).toBe("Saved by Claude");
-    expect(originText(job("search"))).toBe("Job board search");
+    expect(originText(job("search"))).toBe("Saved from Find");
     expect(originText(job("manual"))).toBe("Added by you");
   });
 

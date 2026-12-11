@@ -53,10 +53,28 @@ async def get_stage(
     return stage
 
 
+async def _refuse_same_name(
+    db: AsyncSession, user_id: uuid.UUID, name: str, keep: uuid.UUID | None = None
+) -> None:
+    """One stage per name, whatever its capitals or spaces (069 A): "Phone
+    screen" next to "Phone Screen" is refused, naming the one there."""
+    want = " ".join(name.split()).casefold()
+    for stage in await list_stages(db, user_id):
+        if stage.id != keep and " ".join(stage.name.split()).casefold() == want:
+            raise HTTPException(
+                status_code=409,
+                detail=f"You already have a stage called {stage.name}",
+            )
+
+
 async def create_stage(
     db: AsyncSession, user_id: uuid.UUID, data: PipelineStageCreate
 ) -> PipelineStage:
     values = data.model_dump()
+    values["name"] = " ".join(values["name"].split())
+    if not values["name"]:
+        raise HTTPException(status_code=422, detail="Give the stage a name")
+    await _refuse_same_name(db, user_id, values["name"])
     if values.get("sort_order") is None:
         # No place given: after the last stage, so the first stage (where
         # new saves land) stays first.
@@ -84,7 +102,13 @@ async def update_stage(
     data: PipelineStageUpdate,
 ) -> PipelineStage:
     stage = await get_stage(db, stage_id, user_id)
-    for key, value in data.model_dump(exclude_unset=True).items():
+    values = data.model_dump(exclude_unset=True)
+    if values.get("name") is not None:
+        values["name"] = " ".join(values["name"].split())
+        if not values["name"]:
+            raise HTTPException(status_code=422, detail="Give the stage a name")
+        await _refuse_same_name(db, user_id, values["name"], keep=stage.id)
+    for key, value in values.items():
         setattr(stage, key, value)
     await db.flush()
     return stage

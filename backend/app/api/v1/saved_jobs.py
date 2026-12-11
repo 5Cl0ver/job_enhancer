@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.job_listing import JobListing
-from app.models.saved_job import ORIGIN_EXTENSION
+from app.models.saved_job import ORIGIN_EXTENSION, ORIGIN_SEARCH
 from app.models.user import User
 from app.schemas.job_link import JobOption, LinkJobRequest, LinkResult, LinkUndo
 from app.schemas.saved_job import (
@@ -85,6 +85,9 @@ async def list_saved_jobs(
     for r in rows:
         item = SavedJobListItem.model_validate(r)
         item.scout = fits.get(r.id)
+        if item.scout and item.job_listing.posted_at is None:
+            # A bot's kept job: its posting date as the bot read it (069 A).
+            item.job_listing.posted_at = item.scout.posted_at
         item.name_doubtful = r.id in doubtful
         out.append(item)
     return out
@@ -139,8 +142,20 @@ async def save_job(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> SavedJobSchema:
+    """The app's own Save (Find, a saved search's results, a job's page). With
+    no folder named it goes in the user's default one, so the toast and the
+    job's Folder line both name it. A save from Find's results is "from Find"
+    unless the listing says otherwise (an email's), so "How you found it"
+    shows (069 A); a person-made job saved again from its own page isn't."""
     listing = await db.get(JobListing, data.job_listing_id)
-    sj = await svc.save_job(db, user.id, data, origin=svc.listing_origin(listing))
+    if data.collection_id is None:
+        data = data.model_copy(
+            update={"collection_id": await svc.default_collection_id(db, user.id)}
+        )
+    origin = svc.listing_origin(listing)
+    if origin is None and data.from_find:
+        origin = ORIGIN_SEARCH
+    sj = await svc.save_job(db, user.id, data, origin=origin)
     await db.commit()
     return SavedJobSchema.model_validate(sj)
 

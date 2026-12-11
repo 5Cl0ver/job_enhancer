@@ -405,6 +405,9 @@ function FindingList({
   );
 }
 
+/** The one toast a results list shows at a time (069 A). */
+const RESULT_TOAST = "bot-result";
+
 const linkClass =
   "inline-flex items-center gap-1 text-sm text-primary underline-offset-2 hover:underline pointer-coarse:min-h-11 max-md:min-h-11";
 /** A phone gets finger-sized buttons (44px) even with a mouse. */
@@ -424,58 +427,59 @@ export function FindingCard({
   const phone = useIsPhone();
   const facts = findingFacts(f);
   const title = f.title || "Untitled job (open it to see)";
+  // Each action waits on its own promise: the shared mutation's callbacks
+  // only fire for its latest call, and not at all once this job has left
+  // the list, which lost an Undo (069 A). One toast id for the list, so an
+  // old Saved can't resurface behind a newer toast.
   const passOrUndo = (undo: boolean) =>
-    pass.mutate(
-      { id: f.id, undo },
-      {
+    pass
+      .mutateAsync({ id: f.id, undo })
+      .then(() => {
         // Skipped: say so, with Undo (spec 066).
-        onSuccess: () => {
-          if (!undo)
-            toast("Skipped", {
-              description: f.title,
-              action: { label: "Undo", onClick: () => passOrUndo(true) },
-            });
-        },
-        onError: (e) => toast.error(errorText(e, "Couldn't change that job.")),
-      },
-    );
+        if (!undo)
+          toast("Skipped", {
+            id: RESULT_TOAST,
+            description: f.title,
+            action: { label: "Undo", onClick: () => void passOrUndo(true) },
+          });
+      })
+      .catch((e) => toast.error(errorText(e, "Couldn't change that job.")));
   // Saved: off the list at once (spec 060), not after the server answers and
   // the list loads again; back if the save fails.
   const [kept, setKept] = useState(false);
   const keep = (anyway = false) => {
     setKept(true);
-    save.mutate(
-      anyway ? { findingId: f.id, anyway: true } : { findingId: f.id },
-      {
-        onSuccess: (r) => {
-          if (r.already) {
-            toast("Already in My Jobs", {
-              description: f.title,
-              cancel: r.job_listing_id
-                ? { label: "Open", onClick: () => navigate(`/jobs/${r.job_listing_id}`) }
-                : undefined,
-            });
-            return;
-          }
-          // One Saved toast everywhere (spec 066): where it went, Open, Undo.
-          savedToast({
-            folder: r.folder.name,
-            listingId: r.job_listing_id,
-            title: anyway ? "The full posting is added when you open it." : f.title,
-            open: navigate,
-            onUndo: () =>
-              unsave.mutate(f.id, {
-                onSuccess: () => setKept(false),
-                onError: (e) => toast.error(errorText(e, "Couldn't undo. Try again.")),
-              }),
+    save
+      .mutateAsync(anyway ? { findingId: f.id, anyway: true } : { findingId: f.id })
+      .then((r) => {
+        if (r.already) {
+          toast("Already in My Jobs", {
+            id: RESULT_TOAST,
+            description: f.title,
+            cancel: r.job_listing_id
+              ? { label: "Open", onClick: () => navigate(`/jobs/${r.job_listing_id}`) }
+              : undefined,
           });
-        },
-        onError: (e) => {
-          setKept(false);
-          toast.error(errorText(e, "Couldn't save that job."));
-        },
-      },
-    );
+          return;
+        }
+        // One Saved toast everywhere (spec 066): where it went, Open, Undo.
+        savedToast({
+          id: RESULT_TOAST,
+          folder: r.folder.name,
+          listingId: r.job_listing_id,
+          title: anyway ? "The full posting is added when you open it." : f.title,
+          open: navigate,
+          onUndo: () =>
+            unsave
+              .mutateAsync(f.id)
+              .then(() => setKept(false))
+              .catch((e) => toast.error(errorText(e, "Couldn't undo. Try again."))),
+        });
+      })
+      .catch((e) => {
+        setKept(false);
+        toast.error(errorText(e, "Couldn't save that job."));
+      });
   };
   const canKeep = f.status === "new" && (f.can_save || f.can_save_anyway);
   // On a phone a new job swipes: right keeps it, left skips it.

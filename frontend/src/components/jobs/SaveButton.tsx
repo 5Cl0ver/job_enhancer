@@ -14,10 +14,12 @@ interface SaveButtonProps {
   /** The job's title, for the toast. */
   title?: string;
   className?: string;
+  /** In Find's results: the job then says "Saved from Find" (069 A). */
+  fromFind?: boolean;
 }
 
-export function SaveButton({ jobId, title, className }: SaveButtonProps) {
-  const saving = useSaveWithUndo();
+export function SaveButton({ jobId, title, className, fromFind = false }: SaveButtonProps) {
+  const saving = useSaveWithUndo({ fromFind });
   const busy = saving.busy.has(jobId);
 
   if (saving.savedId(jobId)) {

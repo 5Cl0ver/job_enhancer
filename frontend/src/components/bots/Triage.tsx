@@ -109,6 +109,9 @@ function ReasonChips({
   );
 }
 
+/** The one toast a results list shows at a time (069 A). */
+const RESULT_TOAST = "bot-result";
+
 /** Save / skip with the mutations, removing the job from view at once. */
 function useTriage(where: Where) {
   const navigate = useNavigate();
@@ -123,57 +126,60 @@ function useTriage(where: Where) {
       n.delete(id);
       return n;
     });
+  // Each action waits on its own promise, not on the shared mutation's
+  // callbacks: those only fire for the latest call, so a Skip made while an
+  // Undo was still out lost the Undo (069 A). One toast id for the list: a
+  // new Saved or Skipped replaces the last, so an old one can't resurface.
   const keep = (f: FindingItem) => {
     hide(f.id);
-    save.mutate(
-      { findingId: f.id, ...whereBody(where) },
-      {
-        onSuccess: (r) =>
-          r.already
-            ? toast("Already in My Jobs", { description: f.title })
-            : savedToast({
-                folder: r.folder.name,
-                listingId: r.job_listing_id,
-                title: f.title,
-                open: navigate,
-                onUndo: () =>
-                  unsave.mutate(f.id, {
-                    onSuccess: () => unhide(f.id),
-                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
-                  }),
-              }),
-        onError: (e) => {
-          unhide(f.id);
-          toast.error(errorText(e, "Couldn't save it"));
-        },
-      },
-    );
+    save
+      .mutateAsync({ findingId: f.id, ...whereBody(where) })
+      .then((r) =>
+        r.already
+          ? toast("Already in My Jobs", { id: RESULT_TOAST, description: f.title })
+          : savedToast({
+              id: RESULT_TOAST,
+              folder: r.folder.name,
+              listingId: r.job_listing_id,
+              title: f.title,
+              open: navigate,
+              onUndo: () =>
+                unsave
+                  .mutateAsync(f.id)
+                  .then(() => unhide(f.id))
+                  .catch((e) => toast.error(errorText(e, "Couldn't undo"))),
+            }),
+      )
+      .catch((e) => {
+        unhide(f.id);
+        toast.error(errorText(e, "Couldn't save it"));
+      });
   };
   const skip = (f: FindingItem, reason?: string) => {
     hide(f.id);
-    pass.mutate(
-      { id: f.id, reason },
-      {
-        onSuccess: () =>
-          toast("Skipped", {
-            action: {
-              label: "Undo",
-              onClick: () =>
-                pass.mutate(
-                  { id: f.id, undo: true },
-                  {
-                    onSuccess: () => unhide(f.id),
-                    onError: (e) => toast.error(errorText(e, "Couldn't undo")),
-                  },
-                ),
+    pass
+      .mutateAsync({ id: f.id, reason })
+      .then(() =>
+        toast("Skipped", {
+          id: RESULT_TOAST,
+          description: f.title,
+          action: {
+            label: "Undo",
+            onClick: () => {
+              // Back on the list at once; hidden again if the undo fails.
+              unhide(f.id);
+              pass.mutateAsync({ id: f.id, undo: true }).catch((e) => {
+                hide(f.id);
+                toast.error(errorText(e, "Couldn't undo"));
+              });
             },
-          }),
-        onError: (e) => {
-          unhide(f.id);
-          toast.error(errorText(e, "Couldn't skip it"));
-        },
-      },
-    );
+          },
+        }),
+      )
+      .catch((e) => {
+        unhide(f.id);
+        toast.error(errorText(e, "Couldn't skip it"));
+      });
   };
   return { gone, keep, skip };
 }
