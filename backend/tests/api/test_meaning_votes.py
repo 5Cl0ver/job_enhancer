@@ -244,3 +244,54 @@ async def test_the_export_has_ones_own_votes_without_who(
             "created_at": body["meaning_votes"][0]["created_at"],
         }
     ]
+
+
+@pytest.mark.parametrize(
+    "system", ["greenhouse", "workday", "lever", "trinet_hire", "generic"]
+)
+@pytest.mark.asyncio
+async def test_votes_from_every_known_system_are_taken(
+    client: AsyncClient, db_session: AsyncSession, system: str
+):
+    r = await _send(client, await _person(db_session, 0), _vote(system=system))
+    assert r.status_code == 200, r.text
+
+
+@pytest.mark.asyncio
+async def test_a_vote_from_an_unknown_system_is_refused(
+    client: AsyncClient, db_session: AsyncSession
+):
+    r = await _send(client, await _person(db_session, 0), _vote(system="madeup_ats"))
+    assert r.status_code == 422
+
+
+def test_the_maps_systems_are_job_catchers_systems():
+    """rules.json's systems are exactly the applicant systems Job Catcher can
+    name (extension/src/autofill/hosts.js APPLICANT_HOSTS, as fillRecord.js
+    systemOf makes their ids), so the map, the vote check and the extension
+    never drift apart."""
+    import re
+    from pathlib import Path
+
+    hosts = (
+        Path(__file__).resolve().parents[3] / "extension/src/autofill/hosts.js"
+    ).read_text(encoding="utf-8")
+    block = hosts[hosts.index("export const APPLICANT_HOSTS") :]
+    block = block[: block.index("];")]
+    names = re.findall(r'name: "([^"]+)"', block)
+    assert names, "no APPLICANT_HOSTS names found"
+    ids = {re.sub(r"[^a-z0-9]+", "_", n.lower()).strip("_") for n in names}
+    assert {s.id for s in svc.curated().systems} == ids
+
+
+def test_a_served_vote_must_name_a_known_system():
+    from pydantic import ValidationError
+
+    from app.services.fill_rules.schema import RuleMap
+
+    base = svc.curated().body()
+    vote = {k: v for k, v in _vote(system="madeup_ats").items() if k != "polarity"}
+    with pytest.raises(ValidationError):
+        RuleMap.model_validate({**base, "votes": [vote]})
+    RuleMap.model_validate({**base, "votes": [{**vote, "system": "generic"}]})
+    RuleMap.model_validate({**base, "votes": [{**vote, "system": "lever"}]})

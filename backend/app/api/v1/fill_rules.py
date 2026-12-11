@@ -16,7 +16,7 @@ from app.models.user import User
 from app.services import allowance
 from app.services.fill_rules import service as svc
 from app.services.fill_rules import votes
-from app.services.fill_rules.schema import ALLOWED_MEANINGS
+from app.services.fill_rules.schema import ALLOWED_MEANINGS, GENERIC
 from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
@@ -59,6 +59,14 @@ class VoteIn(BaseModel):
     kind: Annotated[str, StringConstraints(pattern=r"^[a-z_]{1,20}$")]
     meaning: str
     polarity: Literal[1, -1]
+
+    @field_validator("system")
+    @classmethod
+    def _known_system(cls, v: str) -> str:
+        # The map's systems (every applicant system Job Catcher names) or "generic".
+        if v != GENERIC and v not in {s.id for s in svc.curated().systems}:
+            raise ValueError("not a system the rule map knows")
+        return v
 
     @field_validator("meaning")
     @classmethod

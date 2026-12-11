@@ -1,15 +1,43 @@
 {
   "schema": 1,
-  "version": "2026.12.11-1",
+  "version": "2026.12.11-2",
   "enabled": true,
   "systems": [
-    { "id": "ashby", "hosts": ["ashbyhq.com"], "paths": [] }
+    {"id": "workday", "hosts": ["myworkdayjobs.com", "myworkdaysite.com"], "paths": []},
+    {"id": "greenhouse", "hosts": ["greenhouse.io"], "paths": []},
+    {"id": "lever", "hosts": ["lever.co"], "paths": []},
+    {"id": "ashby", "hosts": ["ashbyhq.com"], "paths": []},
+    {"id": "icims", "hosts": ["icims.com"], "paths": []},
+    {"id": "smartrecruiters", "hosts": ["smartrecruiters.com"], "paths": []},
+    {"id": "jobvite", "hosts": ["jobvite.com"], "paths": []},
+    {"id": "workable", "hosts": ["workable.com"], "paths": []},
+    {"id": "taleo", "hosts": ["taleo.net"], "paths": []},
+    {"id": "successfactors", "hosts": ["successfactors.com", "successfactors.eu", "sapsf.com", "sapsf.eu"], "paths": []},
+    {"id": "paycom", "hosts": ["paycomonline.net", "paycomonline.com"], "paths": []},
+    {"id": "paylocity", "hosts": ["paylocity.com"], "paths": []},
+    {"id": "ukg", "hosts": ["ultipro.com", "ultipro.ca", "rec.pro.ukg.net"], "paths": []},
+    {"id": "adp", "hosts": ["workforcenow.adp.com", "myjobs.adp.com", "recruiting.adp.com", "tcs.adp.com"], "paths": []},
+    {"id": "dayforce", "hosts": ["dayforcehcm.com"], "paths": []},
+    {"id": "bamboohr", "hosts": ["bamboohr.com"], "paths": []},
+    {"id": "jazzhr", "hosts": ["applytojob.com"], "paths": []},
+    {"id": "breezy", "hosts": ["breezy.hr"], "paths": []},
+    {"id": "recruitee", "hosts": ["recruitee.com"], "paths": []},
+    {"id": "rippling", "hosts": ["ats.rippling.com", "rippling-ats.com"], "paths": []},
+    {"id": "oracle", "hosts": ["oraclecloud.com"], "paths": []},
+    {"id": "avature", "hosts": ["avature.net"], "paths": []},
+    {"id": "eightfold", "hosts": ["eightfold.ai"], "paths": []},
+    {"id": "brassring", "hosts": ["brassring.com"], "paths": []},
+    {"id": "pinpoint", "hosts": ["pinpointhq.com"], "paths": []},
+    {"id": "trinet_hire", "hosts": ["app.trinethire.com"], "paths": []}
   ],
   "fields": [
     {
       "id": "ashby-code-samples",
       "system": "ashby",
-      "match": { "label": "where can we find samples of your code", "kind": "text" },
+      "match": {
+        "label": "where can we find samples of your code",
+        "kind": "text"
+      },
       "meaning": "github_url",
       "override": false
     }
