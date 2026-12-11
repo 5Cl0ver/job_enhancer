@@ -20,7 +20,9 @@ export type ChecklistKey =
 export interface Onboarding {
   welcome: { step: number; done: boolean };
   checklist_hidden: boolean;
-  items: { key: ChecklistKey; done: boolean; required: boolean }[];
+  /** `here`: ticked only because this browser has Job Catcher (spec 070 C),
+   * not because it's connected to this account. */
+  items: { key: ChecklistKey; done: boolean; required: boolean; here?: boolean }[];
   required_done: number;
   required_total: number;
   /** An AI used the connector in the last 30 days (spec 049 F). */
@@ -46,7 +48,7 @@ export function withJobCatcherHere(data: Onboarding, here: boolean): Onboarding 
   if (!here || !item || item.done) return data;
   return {
     ...data,
-    items: data.items.map((i) => (i === item ? { ...i, done: true } : i)),
+    items: data.items.map((i) => (i === item ? { ...i, done: true, here: true } : i)),
     required_done: Math.min(data.required_total, data.required_done + (item.required ? 1 : 0)),
   };
 }

@@ -142,7 +142,7 @@ describe("Getting started knows this browser has Job Catcher", () => {
 
   it("ticks Get Job Catcher when it's here, even signed in elsewhere", () => {
     const out = withJobCatcherHere(base, true);
-    expect(out.items.find((i) => i.key === "job_catcher")?.done).toBe(true);
+    expect(out.items.find((i) => i.key === "job_catcher")).toMatchObject({ done: true, here: true });
     expect(out.required_done).toBe(2);
   });
 
