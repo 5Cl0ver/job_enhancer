@@ -36,6 +36,7 @@ from app.services import (
 )
 from app.services import autofill_bundle as svc
 from app.services.extension_connect import TOKEN_PREFIX
+from app.services.fill_rules import service as fill_rules
 from app.utils.content_disposition import file_headers
 
 router = APIRouter()
@@ -60,16 +61,21 @@ async def get_bundle(
     # Is this person's Smart boost on (spec 060 B)? Job Catcher asks for
     # quick-card suggestions only then. Sent every time, like the line above.
     boost = ai_boost.is_on(user)
+    # The shared rule map's ETag and switch (072 D1): Job Catcher fetches the
+    # map again when it changes, so turning it off reaches every browser fast.
+    rules = await fill_rules.bundle_part(db)
     if version and version == current:
         return {
             "changed": False,
             "version": current,
             "ai_writing": ai,
             "smart_boost": boost,
+            "rules": rules,
         }
     bundle = await svc.build_bundle(db, user.id, user.email or "")
     bundle["ai_writing"] = ai
     bundle["smart_boost"] = boost
+    bundle["rules"] = rules
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)

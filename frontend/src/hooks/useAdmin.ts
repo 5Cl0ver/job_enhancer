@@ -1,6 +1,6 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AdminUserRow, Allowances, UserProfile } from "@/types/api";
+import type { AdminUserRow, Allowances, FillRulesView, UserProfile } from "@/types/api";
 
 interface ServiceStatus {
   name: string;
@@ -83,5 +83,22 @@ export function useSaveAllowances() {
   return useMutation({
     mutationFn: (values: Partial<Allowances>) => api.put<Allowances>("/v1/admin/allowances", values),
     onSuccess: (saved) => qc.setQueryData(["admin", "allowances"], saved),
+  });
+}
+
+/** Job Catcher's shared rule map (072 D1): its version, switches and rules. */
+export function useFillRules() {
+  return useQuery<FillRulesView>({
+    queryKey: ["admin", "fill-rules"],
+    queryFn: () => api.get<FillRulesView>("/v1/admin/fill-rules"),
+  });
+}
+
+export function useSaveFillRules() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { enabled: boolean; disabled_ids: string[] }) =>
+      api.put<FillRulesView>("/v1/admin/fill-rules", body),
+    onSuccess: (saved) => qc.setQueryData(["admin", "fill-rules"], saved),
   });
 }

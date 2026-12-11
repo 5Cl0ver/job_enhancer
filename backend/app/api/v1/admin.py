@@ -1,8 +1,10 @@
 """Admin dashboard endpoints (US6 — Admin Dashboard)."""
 
 import uuid
+from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Query
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -11,6 +13,7 @@ from app.middleware.auth import require_admin
 from app.models.user import User
 from app.schemas.user import AdminUserRow, AdminUserUpdate, AllowancesIn, UserProfile
 from app.services import admin_service, ai_boost, allowance
+from app.services.fill_rules import service as fill_rules
 from app.services.users import soft_delete_user
 
 router = APIRouter()
@@ -124,3 +127,37 @@ async def put_allowances(
         )
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+
+class FillRulesIn(BaseModel):
+    """The owner's switches over the shared rule map (072 D1)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    enabled: StrictBool
+    disabled_ids: list[Annotated[str, StringConstraints(max_length=64)]] = Field(
+        default_factory=list, max_length=2000
+    )
+
+
+@router.get("/fill-rules")
+async def get_fill_rules(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Job Catcher's rule map: its version, the switches, each rule and how
+    its fills went. Rules change by pull request only, never here."""
+    return await fill_rules.admin_view(db)
+
+
+@router.put("/fill-rules")
+async def put_fill_rules(
+    data: FillRulesIn,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Turn the whole map, or single rules, off or on again. Every Job
+    Catcher picks it up on its next bundle check (about a minute)."""
+    await fill_rules.save_setting(db, data.enabled, data.disabled_ids)
+    await db.commit()
+    return await fill_rules.admin_view(db)

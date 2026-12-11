@@ -44,7 +44,8 @@ Widget = Literal[
     "chips",
     "other",
 ]
-Source = Literal["profile", "learned", "job_files", "ai", "none"]
+# "rule": a box filled from the shared rule map (072 D1).
+Source = Literal["profile", "learned", "job_files", "ai", "rule", "none"]
 Outcome = Literal[
     "verified",
     "did_not_stick",

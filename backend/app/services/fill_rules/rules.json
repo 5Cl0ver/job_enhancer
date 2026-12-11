@@ -1,0 +1,18 @@
+{
+  "schema": 1,
+  "version": "2026.12.11-1",
+  "enabled": true,
+  "systems": [
+    { "id": "ashby", "hosts": ["ashbyhq.com"], "paths": [] }
+  ],
+  "fields": [
+    {
+      "id": "ashby-code-samples",
+      "system": "ashby",
+      "match": { "label": "where can we find samples of your code", "kind": "text" },
+      "meaning": "github_url",
+      "override": false
+    }
+  ],
+  "votes": []
+}

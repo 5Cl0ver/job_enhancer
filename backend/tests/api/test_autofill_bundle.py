@@ -53,6 +53,8 @@ class TestBundle:
     async def test_unchanged_answers_with_version_only(self, client: AsyncClient):
         v = (await client.get("/v1/autofill/bundle")).json()["version"]
         again = (await client.get(f"/v1/autofill/bundle?version={v}")).json()
+        # The rule map's ETag and switch (072 D1): said every time.
+        assert set(again.pop("rules")) == {"etag", "enabled"}
         assert again == {
             "changed": False,
             "version": v,
