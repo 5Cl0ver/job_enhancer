@@ -1,24 +1,27 @@
 // The rules' answer and the AI's, combined into one decision a box (071 C).
 // PURE: unit-tested in test/fill-assist-071c.spec.js (the whole matrix).
 //
-// The rules always win; the AI only ever adds, and never quietly:
+// The owner's rule: a wrong fill is worse than an empty box. "The rules win"
+// means rules that would fill on their own (those boxes are never asked);
+// a near wording's answer the rules only OFFERED ("tentative") is not that:
 //
-// | Rules         | AI              | Result                                            |
-// |---------------|-----------------|---------------------------------------------------|
-// | sure          | (not asked)     | fill, as today                                    |
-// | tentative X   | sure X          | fill X, from what the user taught (learned)       |
-// | tentative X   | Y ≠ X           | fill X, unsure: "AI read this differently: “Y”"   |
-// | tentative X   | unsure / none   | card, X marked                                    |
-// | none          | sure Y          | fill Y, source ai, unsure: "AI guess — check"     |
-// | none          | unsure Y        | card, Y marked as the AI's guess, NOT filled      |
-// | none          | none            | card                                              |
-// | never-AI      | (not asked)     | card (the user's own tap)                         |
+// | Rules         | AI              | Result                                                    |
+// |---------------|-----------------|-----------------------------------------------------------|
+// | sure          | (not asked)     | fill, as today                                            |
+// | tentative X   | sure X          | fill X, to check: "AI agreed with your earlier answer"    |
+// | tentative X   | Y ≠ X           | NOT filled: a card, X marked ("your earlier answer"),     |
+// |               |                 | Y shown as the AI's guess (ai_disagrees)                  |
+// | tentative X   | unsure / none   | a card, X marked                                          |
+// | none          | sure Y          | fill Y, source ai, to check: "AI guess — check"           |
+// | none          | unsure Y        | a card, Y marked as the AI's guess, NOT filled            |
+// | none          | none            | a card                                                    |
+// | never-AI      | (not asked)     | a card (the user's own tap)                               |
 //
-// A fill the AI made and the user leaves alone is never learned as theirs
-// (source "ai"); one they edit or keep is (the panel's Keep, 071 C-2).
+// Every AI-touched fill is "check this" with Undo. A fill the AI made and the
+// user leaves alone is never learned as theirs; one they edit or keep is.
 
 export const AI_GUESS_NOTE = "AI guess — check";
-export const aiDiffersNote = (y) => `AI read this differently: “${y}”`;
+export const AI_AGREED_NOTE = "AI agreed with your earlier answer";
 
 const norm = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
 const asList = (v) => (Array.isArray(v) ? v : v == null || v === "" ? [] : [v]).map((x) => String(x));
@@ -50,13 +53,11 @@ export function combine(rule, ai) {
   if (state === "sure") return { action: "fill", value: mine, source: rule.source || "rules", unsure: false };
   if (state === "never") return { action: "card" };
   if (state === "tentative" && mine.length) {
-    if (aiSure && sameAnswer(mine, theirs)) return { action: "fill", value: mine, source: "learned", unsure: false, evidence: ai.evidence || "" };
-    if (theirs.length && !sameAnswer(mine, theirs)) {
-      return { action: "fill", value: mine, source: rule.source || "learned", unsure: true, note: aiDiffersNote(theirs.join(", ")), flag: "ai_disagrees" };
-    }
+    if (aiSure && sameAnswer(mine, theirs)) return { action: "fill", value: mine, source: rule.source || "learned", unsure: true, note: AI_AGREED_NOTE, flag: "ai_guess", evidence: ai.evidence || "" };
+    if (theirs.length && !sameAnswer(mine, theirs)) return { action: "card", mark: mine, flag: "ai_disagrees" };
     return { action: "card", mark: mine };
   }
   if (aiSure) return { action: "fill", value: theirs, source: "ai", unsure: true, note: AI_GUESS_NOTE, flag: "ai_guess", evidence: ai.evidence || "" };
-  if (theirs.length) return { action: "card", mark: theirs, flag: "ai_guess" };
+  if (theirs.length) return { action: "card", mark: theirs };
   return { action: "card" };
 }

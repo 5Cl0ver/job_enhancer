@@ -843,6 +843,8 @@ async function fill(auto, nonce = null) {
         leftovers,
         { ats: atsOf(location.href), resume_id: copy.aiResumeId, posting_text: postingTextOf(document) },
         {
+          // One write per box at a time (071 P): the panel's writes and these.
+          busy: writingBoxes,
           onAsking: (n) => status({ phase: "filling", done: lastReport.filled, total: lastReport.filled + Math.min(n, PACKET_MAX), note: `Asking the AI about ${n} question${n === 1 ? "" : "s"}…` }, { now: true }),
         },
       ),

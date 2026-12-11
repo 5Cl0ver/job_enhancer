@@ -26,7 +26,7 @@
 // strict same-label match.
 
 import { applicantHost } from "../hosts.js";
-import { looksPersonal } from "../../background/suggest.js";
+import { looksPersonal, payLike, pronounLike } from "../../background/suggest.js";
 import { isCompanySpecific, isPlaceholderOption } from "./answers.js";
 import { isHealthQuestion, isLegalQuestion } from "./learnMeaning.js";
 import { isMoneyBox } from "./precedence.js";
@@ -116,6 +116,9 @@ export function atsOf(url) {
   return name.toLowerCase().replace(/[^a-z0-9_-]/g, "").slice(0, 20) || "other";
 }
 
+// A date as an answer: 2024-05-01, 05/01/2024, 05/2024, May 2024, May 1, 2024.
+const MONTH = String.raw`(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?`;
+const DATE = new RegExp(String.raw`^(\d{4}-\d{1,2}(-\d{1,2})?|\d{1,2}/\d{1,2}/\d{2,4}|\d{1,2}/\d{4}|${MONTH}\s+\d{1,2},?\s+\d{4}|${MONTH}\s+\d{4}|\d{1,2}\s+${MONTH}\s+\d{4})$`, "i");
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idOrNull = (v) => (ID.test(String(v ?? "")) ? String(v).toLowerCase() : null);
 
@@ -185,7 +188,13 @@ export function readReply(reply, map) {
       if (text || !ids.length || ids.some((i) => !(i in q.options))) continue;
       if (q.kind === "choice" && ids.length !== 1) continue;
       labels = ids.map((i) => q.options[i]);
-    } else if (ids.length || !text || text.length > q.max_len) continue;
+    } else {
+      if (ids.length || !text || text.length > q.max_len) continue;
+      // Never pay, a pay-looking number or a pronoun as an answer (071 C review),
+      // and a date only as a date.
+      if (q.kind !== "date" && (payLike(text) || pronounLike(text))) continue;
+      if (q.kind === "date" && !DATE.test(text)) continue;
+    }
     const basis = a.basis === "posting" ? "posting" : "resume";
     out.answers[q.ref] = {
       labels,

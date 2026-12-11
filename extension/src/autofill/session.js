@@ -788,7 +788,11 @@ export function createSession(deps) {
     let n = 0;
     for (const x of list) {
       const res = await fillOne(x.field, x.values, x.source);
-      if (res.ok) n++;
+      if (!res.ok) continue;
+      n++;
+      // An AI answer typed now is still the AI's, to check (071 C).
+      const e = x.mark && filled.get(x.field.id)?.entry;
+      if (e) Object.assign(e, x.mark);
     }
     return n;
   }
@@ -1571,15 +1575,20 @@ export function createSession(deps) {
    * answer is always marked to check) and written by the same ladder as any
    * value. A box the user is in or answered meanwhile is never touched, and
    * an AI answer the user leaves as it is is never learned as theirs.
-   * `about`: {ats, resume_id, posting_text} for the packet. `onAsking(n)`:
-   * said before the request. Returns {asked, filled, reason}.
+   * `about`: {ats, resume_id, posting_text} for the packet — no résumé, no
+   * request. `onAsking(n)`: said before the request. `busy`: the boxes being
+   * written now from the panel (never two writes at once; the ones written
+   * here are held the same way). A question counts as asked only when the
+   * app really answered (never after "no résumé", a timeout, a cap, offline
+   * or an error: the next press asks again). Returns {asked, filled, reason}.
    */
-  async function assist(leftovers, about = {}, { onAsking } = {}) {
+  async function assist(leftovers, about = {}, { onAsking, busy = null } = {}) {
+    if (!about.resume_id) return { asked: 0, filled: 0, reason: "no_resume" };
     const ask = [];
     let peeked = 0;
     for (const f of leftovers || []) {
       if (ask.length >= PACKET_MAX) break;
-      if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el)) continue;
+      if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
       // A drawn list shows its choices only when opened: a look at a few.
       let field = f;
       if (f.kind === "combobox" && !realOptions(f).length && peeked < 12) {
@@ -1591,9 +1600,10 @@ export function createSession(deps) {
       ask.push({ f, row: askRow(field) });
     }
     if (!ask.length) return { asked: 0, filled: 0, reason: null };
-    for (const { f } of ask) aiAsked.add(f.id);
     onAsking?.(ask.length);
     const res = await send({ type: "fillAssist", rows: ask.map((x) => x.row), ats: about.ats || "other", resume_id: about.resume_id || null, posting_text: about.posting_text || null }).catch(() => null);
+    if (!res || res.ok === false || res.reason) return { asked: ask.length, filled: 0, reason: res?.reason || "unavailable" };
+    for (const { f } of ask) aiAsked.add(f.id);
     let n = 0;
     for (const { f } of ask) {
       const hint = tentative.get(f.id);
@@ -1602,19 +1612,31 @@ export function createSession(deps) {
       // The AI's reading for the panel's card (071 C-2): `pick` is one of the
       // page's own choices (our label for the id it gave), never its words.
       const ai = got ? { pick: got.labels?.[0] ? String(got.labels[0]).slice(0, 200) : null, ...(got.text ? { text: String(got.text).slice(0, 500) } : {}), sure: !!got.sure, evidence: String(got.evidence || "").slice(0, 160), basis: got.basis === "posting" ? "posting" : "resume" } : null;
-      if (c.action !== "fill" || !onPage(f) || hasValue(f) || userEdited(f.el) || filled.has(f.id)) {
-        // A card: the AI's reading marked on it, nothing written.
+      if (c.action !== "fill" || !onPage(f) || hasValue(f) || userEdited(f.el) || filled.has(f.id) || busy?.has(String(f.id))) {
+        // A card: the AI's reading on it, nothing written. "ai_disagrees":
+        // the user's earlier answer is marked, the AI's guess shown beside it.
         const left = needYou.get(f.id);
-        if (left && ai) left.item.ai = ai;
+        if (left && ai) Object.assign(left.item, { ai, ...(c.flag ? { flag: c.flag } : {}) });
         continue;
       }
-      const r = await fillOne(f, c.value, c.source);
-      if (!r.ok) continue;
+      // What marks this fill as the AI's, kept for a later "Allow typing" too.
+      const mark = { unsure: true, check_note: c.note, ...(ai ? { ai } : {}), ...(c.flag ? { flag: c.flag } : {}) };
+      busy?.add(String(f.id));
+      let r;
+      try {
+        r = await fillOne(f, c.value, c.source);
+      } finally {
+        busy?.delete(String(f.id));
+      }
+      if (!r.ok) {
+        // Waiting for Chrome's own typing (071 B): the mark goes with it.
+        const waiting = wantsTrusted.get(f.id);
+        if (waiting) waiting.mark = mark;
+        continue;
+      }
       n++;
       const e = filled.get(f.id)?.entry;
-      if (e && c.unsure) Object.assign(e, { unsure: true, check_note: c.note });
-      // "ai_guess": the AI filled it; "ai_disagrees": the rules did and the AI read it differently.
-      if (e && ai && c.flag) Object.assign(e, { ai, flag: c.flag });
+      if (e) Object.assign(e, mark);
     }
     return { asked: ask.length, filled: n, reason: res?.reason ?? null };
   }

@@ -16,7 +16,7 @@ import { createFillPresence } from "./background/fillPresence.js";
 import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
-import { createFillAssist } from "./background/fillAssist.js";
+import { SEEN_PREFIX, createFillAssist } from "./background/fillAssist.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -864,12 +864,21 @@ const fillAssist = createFillAssist({
   store: {
     set: (key, value) => chrome.storage.session.set({ [key]: value }),
     remove: (key) => chrome.storage.session.remove(key),
+    // Every tab's "What the AI saw" (signed out, or another account).
+    clear: async () => {
+      const all = await chrome.storage.session.get(null).catch(() => ({}));
+      const keys = Object.keys(all).filter((k) => k.startsWith(SEEN_PREFIX));
+      if (keys.length) await chrome.storage.session.remove(keys);
+    },
   },
 });
 chrome.tabs.onRemoved.addListener((tabId) => fillAssist.forget(tabId));
 chrome.storage.onChanged.addListener((changes, area) => {
-  // Signed out, or another account: nothing asked before is kept.
-  if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) suggester.forget(null);
+  // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
+  if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
+    suggester.forget(null);
+    fillAssist.forget(null);
+  }
 });
 
 const fillRecords = createFillRecords({

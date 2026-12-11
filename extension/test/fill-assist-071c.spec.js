@@ -8,7 +8,7 @@
 // the AI saw kept per tab). Invented people and pages only.
 import { describe, expect, it, vi } from "vitest";
 import { PACKET_MAX, aiAskable, askRow, atsOf, buildPacket, packetKind, readReply } from "../src/autofill/classify/aiPacket.js";
-import { AI_GUESS_NOTE, combine, sameAnswer } from "../src/autofill/classify/combine.js";
+import { AI_AGREED_NOTE, AI_GUESS_NOTE, combine, sameAnswer } from "../src/autofill/classify/combine.js";
 import { DEADLINE_MS, createFillAssist, seenKey } from "../src/background/fillAssist.js";
 
 const RESUME_ID = "3f2c8f0e-1b2a-4c3d-9e8f-0a1b2c3d4e5f";
@@ -181,19 +181,19 @@ describe("readReply: a closed world, read back as our labels", () => {
   });
 });
 
-describe("combine: the rules win, the AI only adds, never quietly", () => {
+describe("combine: a wrong fill is worse than an empty box", () => {
   const sure = (labels, evidence = "Certified forklift operator") => ({ labels, text: null, sure: true, evidence });
   const unsure = (labels) => ({ labels, text: null, sure: false, evidence: "" });
 
   it("rules sure, AI not asked: fill as today", () => {
     expect(combine({ state: "sure", value: "Yes", source: "profile" }, null)).toEqual({ action: "fill", value: ["Yes"], source: "profile", unsure: false });
   });
-  it("tentative X, AI sure X: fill X as learned", () => {
-    expect(combine({ state: "tentative", value: "Yes" }, sure(["yes"]))).toMatchObject({ action: "fill", value: ["Yes"], source: "learned", unsure: false });
+  it("tentative X, AI sure X: fill X, still to check ('AI agreed with your earlier answer')", () => {
+    expect(combine({ state: "tentative", value: "Yes" }, sure(["yes"]))).toEqual({ action: "fill", value: ["Yes"], source: "learned", unsure: true, note: AI_AGREED_NOTE, flag: "ai_guess", evidence: "Certified forklift operator" });
   });
-  it("tentative X, AI says Y: fill X, unsure, with the AI's reading", () => {
-    expect(combine({ state: "tentative", value: "Yes" }, sure(["No"]))).toEqual({ action: "fill", value: ["Yes"], source: "learned", unsure: true, note: "AI read this differently: “No”", flag: "ai_disagrees" });
-    expect(combine({ state: "tentative", value: "Yes" }, unsure(["No"]))).toMatchObject({ action: "fill", unsure: true, flag: "ai_disagrees" });
+  it("tentative X, AI says Y (sure or not): NOT filled — a card, X marked, the AI's guess beside it", () => {
+    expect(combine({ state: "tentative", value: "Yes" }, sure(["No"]))).toEqual({ action: "card", mark: ["Yes"], flag: "ai_disagrees" });
+    expect(combine({ state: "tentative", value: "Yes" }, unsure(["No"]))).toEqual({ action: "card", mark: ["Yes"], flag: "ai_disagrees" });
   });
   it("tentative X, AI unsure or none: a card with X marked", () => {
     expect(combine({ state: "tentative", value: "Yes" }, unsure(["Yes"]))).toEqual({ action: "card", mark: ["Yes"] });
@@ -204,7 +204,7 @@ describe("combine: the rules win, the AI only adds, never quietly", () => {
     expect(combine({ state: "none" }, { labels: [], text: "4", sure: true, evidence: "4 years" })).toMatchObject({ action: "fill", value: ["4"], source: "ai" });
   });
   it("none, AI unsure: a card with the AI's pick marked, nothing filled", () => {
-    expect(combine({ state: "none" }, unsure(["No"]))).toEqual({ action: "card", mark: ["No"], flag: "ai_guess" });
+    expect(combine({ state: "none" }, unsure(["No"]))).toEqual({ action: "card", mark: ["No"] });
   });
   it("none, AI nothing: a card", () => {
     expect(combine({ state: "none" }, null)).toEqual({ action: "card" });
@@ -303,12 +303,13 @@ describe("the background's request", () => {
 import { Window } from "happy-dom";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { createSession } from "../src/autofill/session.js";
+import { setTrustedDriver } from "../src/autofill/widgets.js";
 
 const VALUES = profileValues({ first_name: "Wren", last_name: "Calloway" }, "wren@example.com");
 const WEEKENDS = { question_key: "are you able to work weekends regularly", question_text: "Are you able to work weekends regularly?", answer: "Yes", options: ["Yes", "No"] };
 const sel = (id, label, options) => `<label for="${id}">${label}</label><select id="${id}"><option value="">Please select</option>${options.map((o) => `<option>${o}</option>`).join("")}</select>`;
 
-function aiSession(html, reply, saved = []) {
+function aiSession(html, reply, saved = [], { answer = null } = {}) {
   const w = new Window({ url: "https://jobs.larkhollow.example/apply/3" });
   w.document.body.innerHTML = `<form>${html}</form>`;
   const sent = [];
@@ -317,6 +318,7 @@ function aiSession(html, reply, saved = []) {
     send: async (msg) => {
       sent.push(msg);
       if (msg.type !== "fillAssist") return { ok: true };
+      if (answer) return answer(msg);
       const answers = {};
       for (const row of msg.rows) if (reply[row.question]) answers[row.ref] = reply[row.question];
       return { ok: true, asked: msg.rows.length, reason: null, answers, skipped: {} };
@@ -324,9 +326,9 @@ function aiSession(html, reply, saved = []) {
     visible: () => true,
     userEdited: () => false,
   });
-  const run = async () => {
+  const run = async (about = { ats: "other", resume_id: RESUME_ID }, opts = {}) => {
     const { leftovers } = await s.fillKnown({ values: VALUES, answers: saved, taught: [] });
-    return s.assist(leftovers, { ats: "other", resume_id: RESUME_ID });
+    return s.assist(leftovers, about, opts);
   };
   return { doc: w.document, s, sent, run, asked: () => sent.filter((m) => m.type === "fillAssist") };
 }
@@ -351,22 +353,20 @@ describe("the session's AI pass", () => {
     expect(need(s, "Do you have a forklift certificate?").flag).toBeUndefined();
   });
 
-  it("the rules' near answer and an AI that disagrees: the rules' answer, to check; the hint is never sent", async () => {
+  it("the rules' near answer and an AI that disagrees: nothing written; the card marks the earlier answer and shows the AI's; the hint is never sent", async () => {
     const { s, doc, run, asked } = aiSession(sel("wk", "Are you able to work weekends?", ["Yes", "No"]), { "Are you able to work weekends?": { labels: ["No"], text: null, sure: true, evidence: "weekdays only" } }, [WEEKENDS]);
     await run();
-    expect(doc.getElementById("wk").value).toBe("Yes");
-    expect(entry(s, "Are you able to work weekends?")).toMatchObject({ unsure: true, check_note: "AI read this differently: “No”", flag: "ai_disagrees", value: "Yes", ai: { pick: "No", sure: true } });
+    expect(doc.getElementById("wk").value).toBe("");
+    expect(need(s, "Are you able to work weekends?")).toMatchObject({ flag: "ai_disagrees", hint: { how: "near", answer: "Yes" }, ai: { pick: "No", sure: true } });
     expect(JSON.stringify(asked())).not.toMatch(/regularly/);
     expect(asked()[0].rows[0]).toEqual({ ref: expect.any(String), question: "Are you able to work weekends?", kind: "choice", options: ["Yes", "No"], max_len: 120 });
   });
 
-  it("the rules' near answer and an AI that agrees: filled, as learned, nothing to check", async () => {
+  it("the rules' near answer and an AI that agrees: filled, but still to check", async () => {
     const { s, doc, run } = aiSession(sel("wk", "Are you able to work weekends?", ["Yes", "No"]), { "Are you able to work weekends?": { labels: ["Yes"], text: null, sure: true, evidence: "weekend shifts" } }, [WEEKENDS]);
     await run();
     expect(doc.getElementById("wk").value).toBe("Yes");
-    const e = entry(s, "Are you able to work weekends?");
-    expect(e.source).toBe("learned");
-    expect(e.unsure).toBeFalsy();
+    expect(entry(s, "Are you able to work weekends?")).toMatchObject({ source: "learned", unsure: true, check_note: AI_AGREED_NOTE, flag: "ai_guess" });
   });
 
   it("never-list and profile boxes are never sent; nothing askable is no request", async () => {
@@ -388,5 +388,169 @@ describe("the session's AI pass", () => {
     const { leftovers } = await s.fillKnown({ values: VALUES, answers: [], taught: [] }, { auto: true });
     await s.assist(leftovers);
     expect(asked()).toHaveLength(1);
+  });
+});
+
+// --------------------------------------------------------------------------
+// 071 C review
+// --------------------------------------------------------------------------
+describe("071 C review: never sent by the SHAPE of the choices or the words", () => {
+  it.each([
+    ["Expected range", "radio", ["50k - 70k", "70k - 90k", "90k+"]],
+    ["Expected range", "radio", ["40,000-60,000", "60,000-80,000"]],
+    ["What are your expectations?", "text", []],
+    ["Desired hourly", "text", []],
+    ["Target annual figure (USD)", "text", []],
+    ["Gross annual figure expected", "text", []],
+    ["Minimum acceptable annual", "text", []],
+    ["Select one", "radio", ["M", "F", "X"]],
+    ["Select one", "radio", ["He/him", "She/her", "They/them"]],
+    ["Please indicate", "radio", ["Asian", "White", "Two or more"]],
+    ["Are you at least eighteen?", "radio", ["Yes", "No"]],
+    ["Will you now or in the future require us to support your H-1B?", "radio", ["Yes", "No"]],
+    ["Can you perform the essential functions of this job?", "radio", ["Yes", "No"]],
+    ["Any pending charges?", "radio", ["Yes", "No"]],
+    ["Do you permit us to text you?", "radio", ["Yes", "No"]],
+    ["Do you allow us to contact your current employer?", "radio", ["Yes", "No"]],
+    ["Are you a U.S. person under ITAR?", "radio", ["Yes", "No"]],
+    ["Are you a US national?", "radio", ["Yes", "No"]],
+    ["Do you have any relatives working here?", "radio", ["Yes", "No"]],
+  ])("never asks %s %j", (question, kind, options) => {
+    expect(aiAskable(field(question, kind, options))).toBe(false);
+    expect(buildPacket([{ ref: "r", question, kind: kind === "text" ? "text" : "choice", options }]).packet.questions).toEqual([]);
+  });
+
+  it("still asks everyday questions, a list of years included", () => {
+    expect(aiAskable(field("When did you graduate?", "radio", ["2019", "2020", "2021"]))).toBe(true);
+    expect(aiAskable(field("How many years of Python experience?", "text", []))).toBe(true);
+  });
+
+  it.each(["$150,000", "150000", "150k", "120,000", "she/her", "They"])("drops a typed answer that looks like pay or a pronoun: %s", (text) => {
+    const { map } = buildPacket([{ ref: "A", question: "Anything else to add?", kind: "text", options: [], max_len: 40 }]);
+    expect(readReply({ answers: [{ id: "q1", option_ids: [], text, sure: false }] }, map).answers).toEqual({});
+  });
+
+  it("a date answer must be a date", () => {
+    const { map } = buildPacket([{ ref: "A", question: "Start date", kind: "date", options: [], max_len: 20 }]);
+    expect(readReply({ answers: [{ id: "q1", text: "2024-05-01" }] }, map).answers.A.text).toBe("2024-05-01");
+    expect(readReply({ answers: [{ id: "q1", text: "May 2024" }] }, map).answers.A.text).toBe("May 2024");
+    expect(readReply({ answers: [{ id: "q1", text: "soon" }] }, map).answers).toEqual({});
+  });
+});
+
+describe("071 C review: when the pass runs, and what it keeps", () => {
+  const FORK = sel("fk", "Do you have a forklift certificate?", ["Yes", "No"]);
+  const SURE = { "Do you have a forklift certificate?": { labels: ["Yes"], text: null, sure: true, evidence: "Certified forklift operator" } };
+
+  it("no résumé for this fill: no request at all", async () => {
+    const { run, asked } = aiSession(FORK, SURE);
+    expect(await run({ ats: "other", resume_id: null })).toEqual({ asked: 0, filled: 0, reason: "no_resume" });
+    expect(asked()).toHaveLength(0);
+  });
+
+  it.each([["timeout"], ["cap"], ["off"], ["unavailable"]])("a reply that wasn't an answer (%s): asked again on the next press", async (reason) => {
+    let n = 0;
+    const { s, run, asked } = aiSession(FORK, SURE, [], { answer: () => (n++ ? { ok: true, reason: null, answers: {}, skipped: {} } : { ok: true, reason, answers: {}, skipped: {} }) });
+    expect((await run()).reason).toBe(reason);
+    const { leftovers } = await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    await s.assist(leftovers, { ats: "other", resume_id: RESUME_ID });
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("offline (no reply): asked again on the next press", async () => {
+    let n = 0;
+    const { s, run, asked } = aiSession(FORK, SURE, [], { answer: () => (n++ ? { ok: true, reason: null, answers: {}, skipped: {} } : null) });
+    await run();
+    const { leftovers } = await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+    await s.assist(leftovers, { ats: "other", resume_id: RESUME_ID });
+    expect(asked()).toHaveLength(2);
+  });
+
+  it("a box the panel is writing now is left to that write", async () => {
+    const { doc, run, asked } = aiSession(FORK, SURE);
+    const busy = { has: () => true, add: () => {}, delete: () => {} };
+    const out = await run({ ats: "other", resume_id: RESUME_ID }, { busy });
+    expect(out.asked).toBe(0);
+    expect(asked()).toHaveLength(0);
+    expect(doc.getElementById("fk").value).toBe("");
+  });
+
+  it("the boxes it writes are held while they're written, then let go", async () => {
+    const { run } = aiSession(FORK, SURE);
+    const held = [];
+    const busy = new Set();
+    const add = busy.add.bind(busy);
+    busy.add = (id) => (held.push(id), add(id));
+    await run({ ats: "other", resume_id: RESUME_ID }, { busy });
+    expect(held).toHaveLength(1);
+    expect(busy.size).toBe(0);
+  });
+});
+
+describe("071 C review: what the AI saw goes on sign-out", () => {
+  it("forget(null) clears every tab's", async () => {
+    const clear = vi.fn();
+    const fa = createFillAssist({ post: vi.fn(), store: { set: vi.fn(), remove: vi.fn(), clear } });
+    await fa.forget(null);
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("071 C review: an AI answer typed later with Chrome's own keys stays marked", () => {
+  it("not allowed yet, then 'Allow typing': the box is filled and still says 'AI guess — check'", async () => {
+    const w = new Window({ url: "https://jobs.larkhollow.example/apply/3" });
+    const doc = w.document;
+    doc.body.innerHTML = `<form><label for="m">Which forklift models have you driven?</label><input id="m"></form>`;
+    const drv = {
+      realInput: false,
+      run: vi.fn(async (ops) => {
+        for (const op of ops) {
+          const el = doc.activeElement;
+          if (op.op === "clear" && el) el.value = "";
+          if (op.op === "type" && el) {
+            for (const ch of op.text) {
+              drv.realInput = true;
+              el.value += ch;
+              el.dispatchEvent(new w.Event("input", { bubbles: true }));
+              drv.realInput = false;
+            }
+          }
+        }
+        return { ok: true };
+      }),
+    };
+    // The box keeps only real input.
+    const box = doc.getElementById("m");
+    let kept = "";
+    box.addEventListener("input", () => {
+      if (drv.realInput) kept = box.value;
+    });
+    box.addEventListener("blur", () => {
+      if (box.value !== kept) box.value = kept;
+    });
+    setTrustedDriver(drv);
+    const state = vi.fn(async () => "ask");
+    const s = createSession({
+      doc,
+      send: async (msg) => (msg.type === "fillAssist" ? { ok: true, reason: null, answers: { [msg.rows[0].ref]: { labels: [], text: "Hyster", sure: true, evidence: "Hyster" } }, skipped: {} } : { ok: true }),
+      visible: () => true,
+      trusted: { state },
+      onTrusted: vi.fn(),
+    });
+    try {
+      s.allowTrusted(true);
+      const { leftovers } = await s.fillKnown({ values: VALUES, answers: [], taught: [] });
+      expect((await s.assist(leftovers, { ats: "other", resume_id: RESUME_ID })).filled).toBe(0);
+      s.allowTrusted(false);
+      expect(s.report().typing).toBe(1);
+      state.mockResolvedValue("granted");
+      s.allowTrusted(true);
+      expect(await s.retryTrusted()).toBe(1);
+      s.allowTrusted(false);
+      expect(box.value).toBe("Hyster");
+      expect(entry(s, "Which forklift models have you driven?")).toMatchObject({ source: "ai", unsure: true, check_note: AI_GUESS_NOTE, flag: "ai_guess" });
+    } finally {
+      setTrustedDriver(null);
+    }
   });
 });

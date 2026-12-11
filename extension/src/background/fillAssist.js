@@ -18,13 +18,14 @@
 import { buildPacket, readReply } from "../autofill/classify/aiPacket.js";
 
 export const DEADLINE_MS = 13_000;
-export const seenKey = (tabId) => `je_ai_seen:${tabId}`;
+export const SEEN_PREFIX = "je_ai_seen:";
+export const seenKey = (tabId) => `${SEEN_PREFIX}${tabId}`;
 const TIMED_OUT = Symbol("timed out");
 
 /**
  * @param {{post: (packet: object, signal: AbortSignal) => Promise<object|null>,
  *          isOn?: () => Promise<boolean>,
- *          store?: {set: (key: string, value: object) => Promise<void>|void, remove: (key: string) => Promise<void>|void},
+ *          store?: {set: (key: string, value: object) => Promise<void>|void, remove: (key: string) => Promise<void>|void, clear?: () => Promise<void>|void},
  *          now?: () => number, deadlineMs?: number}} deps
  *   post: the app's answer; null (or a throw) when the request didn't get
  *   through — offline, the app asleep, a server error.
@@ -73,7 +74,7 @@ export function createFillAssist({ post, isOn = async () => true, store = null, 
 
   return {
     assist,
-    /** A tab closed: what the AI saw there goes. */
-    forget: (tabId) => Promise.resolve(store?.remove(seenKey(tabId))).catch(() => {}),
+    /** A tab closed: what the AI saw there goes. null: every tab's (signed out, another account). */
+    forget: (tabId) => Promise.resolve(tabId == null ? store?.clear?.() : store?.remove(seenKey(tabId))).catch(() => {}),
   };
 }

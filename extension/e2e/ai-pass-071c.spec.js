@@ -3,8 +3,8 @@
 // with the page's open questions only — never a veteran or gender list,
 // never the user's earlier answers, never the site — and a sure answer is
 // filled and marked "AI guess — check"; where the rules had a near answer
-// and the AI reads it differently, the rules' answer stays, to check; an
-// unsure answer fills nothing. Real Chromium, the real panel, the lab, the
+// and the AI reads it differently, NOTHING is written (a wrong fill is worse
+// than an empty box): the card shows both; an unsure answer fills nothing. Real Chromium, the real panel, the lab, the
 // fake server. Invented applicant only.
 import { test, expect } from "@playwright/test";
 import { startFakeApi, PERSON } from "./support/fake-api.js";
@@ -77,16 +77,15 @@ test("Smart boost off: no request at all, and what the rules left stays for you"
   await Promise.all([page.close(), panel.close()]);
 });
 
-test("Smart boost on: one sealed request; a sure answer filled and marked to check; the rules win a disagreement", async () => {
+test("Smart boost on: one sealed request; a sure answer filled and marked to check; a disagreement fills nothing", async () => {
   api.state.smartBoost = true;
   const page = await open();
   const res = await ext.autofill(page);
   expect(res.ok).toBe(true);
   await expect(page.locator("#forklift")).toHaveValue("Yes", { timeout: 15000 });
-  // The near wording's answer stays (the AI read "No"), to check.
-  await expect(page.locator("#weekends")).toHaveValue("Yes");
+  // The near wording said Yes, the AI read No: nothing written, both on the card.
   // Unsure: nothing written. Personal lists: never touched.
-  for (const id of ["#tools", "#vet", "#sex"]) await expect(page.locator(id)).toHaveValue("");
+  for (const id of ["#weekends", "#tools", "#vet", "#sex"]) await expect(page.locator(id)).toHaveValue("");
   const calls = api.calls(ASSIST);
   expect(calls).toHaveLength(1);
   const body = calls[0].body;
@@ -102,9 +101,11 @@ test("Smart boost on: one sealed request; a sure answer filled and marked to che
   expect(body.posting_text).toContain("Requires a forklift certificate.");
   expect(Object.keys(body).sort()).toEqual(["ats", "posting_text", "questions", "resume_id", "saved_job_id", "v"]);
   const panel = await panelFor(page);
-  await openList(panel, /^Check these/);
-  await expect(panel.getByRole("listitem").filter({ hasText: FORKLIFT })).toContainText("AI guess — check", { timeout: 8000 });
-  await expect(panel.getByRole("listitem").filter({ hasText: WEEKENDS })).toContainText("AI read this differently", { timeout: 8000 });
+  // Filled by the AI: listed apart, to look over ("AI · check").
+  await expect(panel.getByText(/Smart boost answered/)).toBeVisible({ timeout: 8000 });
+  await expect(panel.getByRole("listitem").filter({ hasText: FORKLIFT })).toContainText("AI", { timeout: 8000 });
+  await openList(panel, /^Need you/);
+  await expect(panel.getByRole("listitem").filter({ hasText: WEEKENDS })).toBeVisible({ timeout: 8000 });
   // What the AI saw is kept for the tab's panel.
   const tabId = await ext.tabIdOf(page);
   const seen = await ext.worker.evaluate(async (k) => (await chrome.storage.session.get(k))[k], `je_ai_seen:${tabId}`);
