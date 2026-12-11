@@ -337,6 +337,11 @@ function writeText(field, [value]) {
     // Only a short one-line value in a plain input box; else it stays "rejected".
     if (typable && el.tagName === "INPUT" && v.length <= TYPE_KEYS_MAX && !same(readField(field), v)) typeKeys(el, v);
   }
+  return textHeld(field, value);
+}
+
+/** Does a typed box hold the answer now? {ok, actual, changed?}: the one check for every way it's written. */
+function textHeld(field, value) {
   const actual = readField(field);
   // A rich-text box drops paragraph breaks from its text: compare without
   // any spacing at all, so a letter pasted whole counts as taken (spec 031).
@@ -424,6 +429,76 @@ export function typeKeys(el, text) {
   fire(el, "FocusEvent", "blur", { bubbles: false });
   fire(el, "FocusEvent", "focusout");
   return true;
+}
+
+// ---- The write ladder (071 A) ----------------------------------------------
+// A box is written in rungs, each tried only when the one before didn't
+// stick (session.js climbs it, once per rung):
+//   1 "set"    each kind's own writer above (the native setter and the
+//              events a framework listens to; a text box's own fallbacks);
+//   2 "typed"  typed like a person: focus, empty it, then per character
+//              keydown → beforeinput → the character → input → keyup, then
+//              change and leave — for a box the page keeps only when it saw
+//              each key (a masked box, Workday's month / year parts);
+//   3 "trusted" (NOT BUILT) input the page can't tell from a person's, sent
+//              by Chrome itself (chrome.debugger's Input.insertText). It needs
+//              the debugger permission, a warning on install: `TRUSTED_RUNG`
+//              stays null until it's decided.
+// The same strict check follows every rung; a box the site only flags as not
+// valid is never climbed (it holds the answer: typing it again changes nothing).
+
+/** Kinds the typed rung can write: one-line boxes, text areas, Workday's date parts. */
+export const TYPED_KINDS = new Set(["text", "textarea", "spin"]);
+/** Longest answer typed key by key (a letter-length text area is the most). */
+const TYPED_MAX = 4000;
+/** Rung 3's hook (trusted input): null — not built. */
+export const TRUSTED_RUNG = null;
+
+/**
+ * Rung 2: type the answer like a person, then the same check as rung 1.
+ * Never in a password, code or card box, never a box that can't be typed in.
+ * @returns {Promise<{ok: boolean, actual?: string, changed?: boolean, reason?: string}>}
+ */
+export function typeLikePerson(field, [value]) {
+  return asWriter(field, () => typeLikePersonNow(field, value));
+}
+
+async function typeLikePersonNow(field, value) {
+  const el = field.el;
+  const setter = nativeSetter(el);
+  if (!TYPED_KINDS.has(field.kind) || !setter || !typableBox(el) || secretField(field) || value == null || String(value).length > TYPED_MAX) return { ok: false, reason: "rejected" };
+  const spin = field.kind === "spin";
+  const n = Number.parseInt(String(value).trim(), 10);
+  if (spin && !Number.isFinite(n)) return { ok: false, reason: "no_data" };
+  const text = spin ? String(value).trim() : cutTo(value, field.hints?.maxLength || 0);
+  try {
+    el.focus?.({ preventScroll: true });
+    el.select?.();
+  } catch {
+    /* not focusable */
+  }
+  // Emptied, as select-all and Delete would.
+  if (el.value !== "") {
+    setter.call(el, "");
+    fire(el, "InputEvent", "input", { inputType: "deleteContentBackward" });
+  }
+  for (const ch of String(text)) {
+    const code = ch.charCodeAt(0);
+    const keyCode = /[a-z]/i.test(ch) ? ch.toUpperCase().charCodeAt(0) : /\d/.test(ch) ? code : 0;
+    const opts = { key: ch, ...(keyCode ? { keyCode, which: keyCode } : {}) };
+    // A key the page takes over (its keydown or beforeinput cancelled) is the page's to put in.
+    if (fire(el, "KeyboardEvent", "keydown", opts) && fire(el, "InputEvent", "beforeinput", { data: ch, inputType: "insertText" })) {
+      setter.call(el, `${el.value}${ch}`);
+      fire(el, "InputEvent", "input", { data: ch, inputType: "insertText" });
+    }
+    fire(el, "KeyboardEvent", "keyup", opts);
+  }
+  fire(el, "Event", "change");
+  fire(el, "FocusEvent", "blur", { bubbles: false });
+  fire(el, "FocusEvent", "focusout");
+  // Read once the page has drawn it, as rung 1 does.
+  await sleep(40);
+  return spin ? spinHeld(el, n) : textHeld(field, value);
 }
 
 // ---- Place boxes that suggest as you type (0.55.1) -------------------------
@@ -585,12 +660,6 @@ async function writeSpin(field, [value]) {
   const n = Number.parseInt(want, 10);
   if (!Number.isFinite(n)) return { ok: false, reason: "no_data" };
   const num = () => Number.parseInt(el.value || "", 10);
-  // What the page SHOWS for this part (Workday draws it in a
-  // dateSection…-display beside the box): it must say the number too.
-  const shownNum = () => {
-    const d = spinDisplay(el);
-    return d ? Number.parseInt(d.textContent || "", 10) : num();
-  };
   try {
     el.focus?.({ preventScroll: true });
   } catch {
@@ -607,7 +676,16 @@ async function writeSpin(field, [value]) {
   // Read once the page has drawn it, after leaving the box (spec 054: dates
   // looked filled, then were gone).
   await sleep(40);
-  return { ok: num() === n && shownNum() === n, actual: el.value || "" };
+  return spinHeld(el, n);
+}
+
+/** Does a month / year box hold this number? Its value, and what the page SHOWS for it
+ * (Workday draws it in a dateSection…-display beside the box): both must say it. */
+function spinHeld(el, n) {
+  const num = Number.parseInt(el.value || "", 10);
+  const d = spinDisplay(el);
+  const shown = d ? Number.parseInt(d.textContent || "", 10) : num;
+  return { ok: num === n && shown === n, actual: el.value || "" };
 }
 
 /** Workday's drawn copy of a month/year box ("dateSectionMonth-display"), or null. */

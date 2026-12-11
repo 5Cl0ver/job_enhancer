@@ -100,7 +100,7 @@ describe("a card's tap on a personal question: that very choice, kept as the use
     for (const a of kept) expect(a).toMatchObject({ answer: "I am not a veteran", options: ["I am a veteran", "I am not a veteran"], widget: "select" });
     expect(s.report().need_you).toEqual([]);
     // The fill record: answered in the panel from the user's earlier answer; never a value.
-    expect(s.fillOutcomes()).toEqual([{ meaning: "veteran", widget: "select", source: "learned", outcome: "left_no_answer", reason_code: "answered_in_panel" }]);
+    expect(s.fillOutcomes()).toEqual([{ meaning: "veteran", widget: "select", source: "learned", outcome: "left_no_answer", reason_code: "answered_in_panel", method: null }]);
 
     // Next visit: the kept answers fill it — and this very question's own
     // answer still does after another site's wording became the status answer.

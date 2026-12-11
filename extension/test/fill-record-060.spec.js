@@ -67,7 +67,7 @@ describe("the last look before a record leaves the page", () => {
       profile: { first_name: "Marisol" },
     });
     expect(Object.keys(out).sort()).toEqual(["boxes", "boxes_seen", "client_record_id", "duration_ms", "host", "step_index", "step_kind", "system", "trigger"]);
-    expect(Object.keys(out.boxes[0]).sort()).toEqual(["meaning", "outcome", "reason_code", "source", "widget"]);
+    expect(Object.keys(out.boxes[0]).sort()).toEqual(["meaning", "method", "outcome", "reason_code", "source", "widget"]);
     expect(JSON.stringify(out)).not.toMatch(/503|Marisol|Phone number|someone@|My Information/);
   });
 

@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- Lab page (invented company), 071 A "Fills that stick": boxes whose own
+     scripts keep only what a person TYPED, key by key, the way masked boxes
+     and some applicant systems do. Each misbehaves in one way:
+       #first   keeps what it's given (the control)
+       #street  a text area that keeps only the keys it saw: a value set by
+                script is dropped the moment the box is left
+       #phone   keeps a value only if keys were typed since it was emptied:
+                otherwise emptied 150 ms after it's left
+       #mobile  / #home / #alt: three phone boxes; only the main one (Mobile)
+                is the user's number
+       #notes   a text area that mentions email: never the email -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply: Yard Coordinator at Marrow Bay Freight</title>
+  </head>
+  <body>
+    <h1>Yard Coordinator</h1>
+    <p>Marrow Bay Freight · Harborview, OR</p>
+    <form id="application" action="/__submit" method="post">
+      <label for="first">First name</label>
+      <input id="first" name="first_name" autocomplete="given-name" />
+
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" />
+
+      <label for="street">Street address</label>
+      <textarea id="street" name="street" rows="2"></textarea>
+
+      <label for="phone">Phone</label>
+      <input id="phone" name="phone" type="tel" />
+
+      <fieldset>
+        <legend>Other ways to reach you</legend>
+        <label for="home">Home phone</label>
+        <input id="home" name="home_phone" type="tel" />
+        <label for="alt">Alternate phone</label>
+        <input id="alt" name="alt_phone" type="tel" />
+      </fieldset>
+
+      <label for="notes">Email addresses used on past applications</label>
+      <textarea id="notes" name="notes"></textarea>
+
+      <button type="button" id="next">Next</button>
+      <button type="submit">Submit application</button>
+    </form>
+    <script>
+      const $ = (id) => document.getElementById(id);
+
+      // Keeps only the keys it saw; a value set by script is gone on leaving.
+      (() => {
+        const el = $("street");
+        let seen = "";
+        el.addEventListener("keydown", (e) => {
+          if (e.key.length === 1) seen += e.key;
+        });
+        el.addEventListener("input", () => {
+          if (el.value === "") seen = "";
+        });
+        el.addEventListener("blur", () => {
+          el.value = seen;
+        });
+      })();
+
+      // Kept only when keys were typed since it was last emptied.
+      (() => {
+        const el = $("phone");
+        let typed = false;
+        el.addEventListener("keydown", () => (typed = true));
+        el.addEventListener("input", () => {
+          if (el.value === "") typed = false;
+        });
+        el.addEventListener("blur", () => {
+          if (!typed) setTimeout(() => (el.value = ""), 150);
+        });
+      })();
+    </script>
+  </body>
+</html>

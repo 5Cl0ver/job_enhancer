@@ -30,9 +30,11 @@ describe("self-identification lists: closed world, identical meaning only", () =
     expect(pick(VET_A, ["Yes", "No"], { kind: "veteran", question: "Have you served in the military?" })).toBeNull();
   });
 
-  it("no meaning implies another: 'not a veteran' is not 'not a protected veteran', either way", () => {
-    expect(pick({ answer: "I am not a veteran", options: PLAIN_VET }, OFCCP, vet)).toBeNull();
-    expect(pick({ answer: "No", question: "Are you a veteran?" }, OFCCP, vet)).toBeNull();
+  it("one implication only (071 A): not a veteran is not a protected veteran — never the other way", () => {
+    // A list that asks only about protected veterans: its one "not protected" choice.
+    expect(pick({ answer: "I am not a veteran", options: PLAIN_VET }, OFCCP, vet)).toBe("I am not a protected veteran");
+    expect(pick({ answer: "No", question: "Are you a veteran?" }, OFCCP, vet)).toBe("I am not a protected veteran");
+    // Not a protected veteran says nothing about being a veteran at all.
     expect(pick(VET_A, PLAIN_VET, vet)).toBeNull();
     expect(pick(VET_A, WORKDAY, vet)).toBeNull();
     expect(pick({ answer: "I am a protected veteran" }, PLAIN_VET, vet)).toBeNull();

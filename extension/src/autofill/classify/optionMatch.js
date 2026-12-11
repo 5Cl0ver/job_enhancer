@@ -248,7 +248,22 @@ function mapByMeaning(kind, kept, labels, usable, pageQuestion) {
   const keptSiblings = (kept.options || []).map((o) => meaningOf(kind, o, kept.question || "")).filter(Boolean);
   const want = scoped(kind, mine, keptSiblings);
   const hits = usable.filter((_, k) => scoped(kind, read[k], read) === want);
-  return hits.length === 1 ? hits[0] : -1;
+  if (hits.length) return hits.length === 1 ? hits[0] : -1;
+  return notVeteranImplies(kind, want, read, usable);
+}
+
+// Someone who is not a veteran is not a protected veteran either (071 A) —
+// one way only, never the reverse. A kept "I am not a veteran" answers a list
+// that asks only about protected veterans: its ONE "not a protected veteran"
+// choice, when the list has no not-a-veteran choice of its own and no choice
+// that says the person is a veteran of any kind (on such a list "not a
+// protected veteran" may mean "a veteran, just not protected": the user's).
+const SAYS_VETERAN = new Set(["veteran", "veteran_not_protected", "disabled_veteran", "recently_separated", "campaign_badge", "service_medal"]);
+function notVeteranImplies(kind, want, read, usable) {
+  if (kind !== "veteran" || want !== "not_veteran") return -1;
+  if (read.some((m) => m === "not_veteran" || SAYS_VETERAN.has(m))) return -1;
+  const np = usable.filter((_, k) => read[k] === "not_protected");
+  return np.length === 1 ? np[0] : -1;
 }
 
 // ---- The mapper ----------------------------------------------------------------

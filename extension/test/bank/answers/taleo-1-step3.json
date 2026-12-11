@@ -50,7 +50,8 @@
     },
     {
       "label": "Home Phone Number",
-      "expect": "(503) 555-0142"
+      "expect": "leave",
+      "note": "the number goes in the Cellular box only (071 A: one phone box)"
     },
     {
       "label": "Work Phone Number",

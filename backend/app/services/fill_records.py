@@ -104,6 +104,7 @@ async def store(
             source=b["source"],
             outcome=b["outcome"],
             reason_code=b.get("reason_code") or None,
+            method=b.get("method") or None,
         )
         for i, b in enumerate(boxes)
     ]

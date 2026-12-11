@@ -261,10 +261,82 @@ export const LEGAL_QUESTION = /sponsor|authori[sz]ed to work|work authori[sz]ati
 // Address words are only the field's name when the question is short: "City"
 // yes, "Please state your salary expectations" no.
 
+// The email and the phone too (071 A): a long sentence that mentions email
+// ("If you were referred, tell us how by email…") isn't the email's box. (A
+// box marked type=email / type=tel or autocomplete still is.)
 const SHORT_ONLY = new Set([
   "city", "state", "country", "postal_code", "address_line1", "address_line2", "address_line3", "location",
-  "school", "degree", "field_of_study", "graduation_year",
+  "school", "degree", "field_of_study", "graduation_year", "email", "email_confirm", "phone",
 ]);
+
+// The email and the phone (071 A: an email went into a text area): only a
+// short one-line box that asks for them — never a text area, an editable box,
+// a list or choices, and never a yes/no or consent question that only
+// mentions them ("May we contact you by email?", "I consent to receive
+// emails"). A box for another address or number than the user's main one
+// ("other emails", "Alternate phone", a fax, an emergency line) has its own
+// key the profile keeps empty, so it stays empty (like a work line, spec 044).
+const CONTACT_KEYS = new Set(["email", "email_confirm", "phone"]);
+const CONSENT_WORDS = /\bconsent|\bopt[\s-]?(in|out)\b|\b(un)?subscri|\bpermission\b|\bnewsletters?\b|\bmarketing\b/i;
+const OTHER_ONE = /\b(alternate|alternative|alt|other|secondary|second|additional|another|backup|2nd|emergency)\b/i;
+const FAX = /\bfax\b/i;
+const NUMBERED_TWO = /\b(phone|telephone|tel|mobile|cell|number|e-?mail)\s*(number\s*)?#?\s*2\b/i;
+const WORK_LINE = /\b(work|business|office)[\s_-]*(phone|telephone|tel|number)\b/i;
+
+/** The box's own words (its name or id when it has no question), as words. */
+function ownWords(field) {
+  const q = cleanQuestion(field.question || "");
+  if (q) return q;
+  return [field.hints?.name, field.hints?.id].filter(Boolean).join(" ").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_.-]+/g, " ");
+}
+
+/**
+ * One phone box (071 A: the same number went into Home, Mobile and Other):
+ * with several of the user's phone boxes on a page, the number goes into the
+ * main one only — a "primary" one first, then one the page requires over an
+ * optional one, then the one for the profile's own kind of phone (a home
+ * phone: the Home box; else the first mobile / cell or plain "Phone" box, a
+ * Home box last). The others' ids come back (empty with one phone box: it's
+ * filled as always). A "confirm phone" box isn't another phone.
+ * @param {Array<{id: string, kind: string, question: string, hints?: object}>} fields the user's own boxes (no past job's or reference's)
+ * @param {{home?: boolean}} [kind] the profile's phone is a home phone
+ * @returns {Set<string>}
+ */
+export function otherPhoneBoxes(fields, { home = false } = {}) {
+  const phones = fields.filter((f) => f.kind === "text" && profileKeyFor(f) === "phone" && !/\b(confirm|re-?enter|re-?type|verify|repeat)\b/i.test(ownWords(f)));
+  if (phones.length < 2) return new Set();
+  const isMobile = (f) => /\b(mobile|cell(ular)?)\b/i.test(ownWords(f));
+  const isHome = (f) => /\bhome\b/i.test(ownWords(f)) && !isMobile(f);
+  const rank = (f) => [
+    /\b(primary|main|preferred)\b/i.test(ownWords(f)) ? 0 : 1,
+    f.hints?.required ? 0 : 1,
+    home ? (isHome(f) ? 0 : isMobile(f) ? 2 : 1) : isHome(f) ? 1 : 0,
+  ];
+  const better = (a, b) => {
+    const [x, y] = [rank(a), rank(b)];
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] < y[i];
+    return false; // a tie: the first on the page
+  };
+  const main = phones.reduce((best, f) => (better(f, best) ? f : best));
+  return new Set(phones.filter((f) => f !== main).map((f) => f.id));
+}
+
+/** The email's or the phone's key, or null / another key when this box isn't the user's main one. */
+function contactKey(key, field) {
+  if (field.kind && field.kind !== "text") return null;
+  const words = ownWords(field);
+  if (ASKS_YES_NO.test(words) || CONSENT_WORDS.test(words)) return null;
+  // What the box is, without its help in brackets ("Email (we never share it
+  // with other companies)", "Phone (mobile or other)" are the main ones).
+  const own = words.replace(/\([^)]*\)|\[[^\]]*\]/g, " ");
+  const other = OTHER_ONE.test(own) || NUMBERED_TWO.test(own);
+  if (key === "phone") {
+    if (WORK_LINE.test(own)) return "work_phone";
+    if (other || FAX.test(own)) return "other_phone";
+    return key;
+  }
+  return other ? "other_email" : key;
+}
 
 // A phone EXTENSION box ("Phone Extension", "Ext.", Workday's
 // "phone-extension", autocomplete "tel-extension"): never the phone number
@@ -296,7 +368,7 @@ const CONTACT_KINDS = new Set(["radio", "select", "buttons", "combobox", "text"]
 // ("Have you built CI/CD pipelines (e.g. GitHub Actions)?").
 const LINK_KEYS_ALL = new Set(["linkedin_url", "github_url", "portfolio_url"]);
 const NOT_LINK_BOX = new Set(["radio", "select", "buttons", "checkbox", "checkbox_list"]);
-const ASKS_YES_NO = /^\W*(have|has|do|does|did|are|is|was|were|can|could|will|would|should)\b/i;
+const ASKS_YES_NO = /^\W*(have|has|do|does|did|are|is|was|were|can|could|will|would|should|may|shall)\b/i;
 const ASKS_LINK = /\b(link|url|profile|share|website|site|page|handle|user ?name|address)\b/i;
 
 /** Is this box no place for a link, whatever site its words name? */
@@ -313,7 +385,8 @@ export function profileKeyFor(field) {
   // A list beside the number ("Phone Number" over Oracle's code picker):
   // its country code, never the number itself (spec 044).
   if (key === "phone" && (field.kind === "combobox" || field.kind === "select")) return "phone_country";
-  return (key === "phone" || key === "work_phone") && isPhoneExtension(field) ? null : key;
+  const own = CONTACT_KEYS.has(key) ? contactKey(key, field) : key;
+  return /^(phone|work_phone|other_phone)$/.test(own || "") && isPhoneExtension(field) ? null : own;
 }
 
 function profileKeyOf(field) {
@@ -353,7 +426,9 @@ function profileKeyOf(field) {
   if (lives) return lives;
   for (const { key, re, nameOnly } of RULES) {
     if (!((!nameOnly && re.test(q)) || (!q && re.test(text)))) continue;
-    if (SHORT_ONLY.has(key) && q.length > 45) continue;
+    // (The email's and the phone's help in brackets doesn't count: "Phone number (include the area code)".)
+    const asked = CONTACT_KEYS.has(key) ? q.replace(/\([^)]*\)/g, " ").replace(/\s+/g, " ").trim() : q;
+    if (SHORT_ONLY.has(key) && asked.length > 45) continue;
     return inPreferredBlock(field, key);
   }
   return null;
@@ -654,6 +729,9 @@ export function profileValues(profile, email, today = new Date(), history = null
     phone: list(p.phone),
     // Nobody's work line: the profile has none.
     work_phone: [],
+    // A second number or address (071 A): the profile keeps only the main one.
+    other_phone: [],
+    other_email: [],
     // The profile's phone type (spec 056): mobile unless it says home or work.
     phone_type: p.phone ? PHONE_TYPE_WORDS[String(p.phone_type || "").toLowerCase()] || PHONE_TYPE_WORDS.mobile : [],
     phone_country: list(...(p.phone_country ? (/^us$/i.test(p.phone_country) ? US_DIAL : [p.phone_country]) : usPhone(p) ? US_DIAL : [])),

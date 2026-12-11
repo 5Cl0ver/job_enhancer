@@ -54,6 +54,9 @@ Outcome = Literal[
     "left_unsure",
     "changed_by_user",
 ]
+# Which rung of the write ladder took (071 A): set as a script does, typed
+# like a person, a list's choice clicked again.
+Method = Literal["set", "typed", "repicked"]
 StepKind = Literal[
     "signup",
     "contact",
@@ -75,6 +78,7 @@ class BoxIn(BaseModel):
     source: Source
     outcome: Outcome
     reason_code: str | None = Field(None, pattern=_CODE)
+    method: Method | None = None
 
 
 class FillRecordIn(BaseModel):

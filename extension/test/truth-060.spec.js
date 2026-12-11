@@ -347,7 +347,7 @@ describe("what a fill record's boxes say", () => {
     s.report();
     const out = s.fillOutcomes();
     expect(out.length).toBeGreaterThanOrEqual(4);
-    for (const b of out) expect(Object.keys(b).sort()).toEqual(["meaning", "outcome", "reason_code", "source", "widget"]);
+    for (const b of out) expect(Object.keys(b).sort()).toEqual(["meaning", "method", "outcome", "reason_code", "source", "widget"]);
     expect(out.find((b) => b.meaning === "custom")).toMatchObject({ outcome: "left_no_answer", source: "none", widget: "text" });
     expect(out.find((b) => b.meaning === "veteran")).toMatchObject({ outcome: "left_risky", source: "none", widget: "radio" });
     const said = JSON.stringify(out);
