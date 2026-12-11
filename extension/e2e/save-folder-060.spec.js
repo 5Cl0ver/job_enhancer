@@ -181,3 +181,42 @@ test("the remembered folder was deleted in the app: saved to My Jobs, and forgot
   expect(await remembered()).toBeUndefined();
   await next.close();
 });
+
+// The panel's first look comes before the saved jobs do (a slow or waking
+// server): the save card first draws open, then the page turns out to be a
+// saved job. It folds to "Update this job from the page" — unless the user
+// already touched it (072 D2c: this race made the test above flaky).
+async function savedBefore() {
+  api.state.jobs.push({
+    id: "s-old",
+    job_listing_id: "l-old",
+    title: "Service Desk Technician",
+    company: "Quillon Company",
+    location: "Fernwick, QX",
+    url: "https://www.linkedin.com/jobs/view/4000000056/",
+    applied_at: null,
+    collection_id: LATER.id,
+  });
+  api.state.jobsVersion++;
+  // The saved jobs arrive late: the card draws before the page is known to be one of them.
+  api.override("/v1/saved-jobs/summary", { delay: 1500 });
+}
+
+test("saved jobs that arrive late: the untouched save card folds to 'Update this job from the page'", async () => {
+  await savedBefore();
+  const { panel, close } = await linkedin();
+  await expect(panel.getByRole("button", { name: "Update this job from the page" })).toBeVisible({ timeout: 8000 });
+  await expect(panel.getByLabel("Save to")).toHaveCount(0);
+  await close();
+});
+
+test("saved jobs that arrive late: a save card the user already touched stays open", async () => {
+  await savedBefore();
+  const { panel, close } = await linkedin();
+  // The user picks a folder before the saved jobs come back.
+  await panel.getByLabel("Save to").selectOption({ label: LATER.name });
+  await expect(panel.getByText("In My Jobs", { exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(panel.getByLabel("Save to")).toBeVisible();
+  await expect(panel.getByRole("button", { name: "Save this job" })).toBeVisible();
+  await close();
+});
