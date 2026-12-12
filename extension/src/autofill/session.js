@@ -172,7 +172,7 @@ export const SETTLE_MS = 450;
 const CHANGED_NOTE = "The site changed this after it was filled";
 const INVALID_NOTE = "The site says this isn't valid";
 // Left on purpose with nothing to say: never listed.
-const QUIET_REASONS = new Set(["fine", "noise"]);
+const QUIET_REASONS = new Set(["fine", "noise", "marketing"]);
 
 // How long a file try the page didn't confirm stays locked (spec 037): long
 // enough for its list to catch up, short enough for a redo after a sign-in.

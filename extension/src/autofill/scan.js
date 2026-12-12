@@ -6,7 +6,7 @@
 // the extension — closed). Frames are NOT walked: each frame runs its own copy
 // of the script, and one press fills them all.
 import { normalizeQuestion } from "./classify/answers.js";
-import { AGREEMENT_OPTION } from "./classify/profileKeys.js";
+import { AGREEMENT_OPTION, MARKETING } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
@@ -700,6 +700,8 @@ export function collectFields(root, opts = {}) {
   const buttonSets = new Map(); // parent -> pressable buttons
   const add = (f) => {
     f.key = normalizeQuestion(f.question);
+    // A box in a marketing sign-up form of its own (073): never filled (classify/profileKeys.js fieldGuard).
+    if (f.hints && signupForm(f.el)) f.hints.signup = true;
     if (f.kind === "text" && PHONEISH.test([f.hints.type, f.hints.name, f.hints.id, f.hints.autocomplete, f.question].join(" "))) {
       f.hints.dialCode = dialCodeBeside(f.el);
     }
@@ -1095,6 +1097,56 @@ function nearSignup(el) {
   return ALERT_WORDS.test(node ? textOf(node, 600) : "");
 }
 
+// A marketing sign-up form, by what it calls itself (its class, id, name,
+// address or label) or by its heading (073: Stripe's footer
+// "newsletter-signup__form", "Get industry insights and updates").
+const SIGNUP_NAME = /newsletter|subscri(be|ption)|mailing[-_\s]?list|talent[-_\s]?(community|network|pool)|marketing[-_\s]?(opt|consent|signup|sign-up|form)/i;
+const SIGNUP_HEADING = /\bnewsletter\b|\bsubscribe\b|\bindustry insights\b|\binsights and updates\b|\bstay in (touch|the loop)\b|\bkeep in touch\b|\bmailing list\b|\btalent (community|network|pool)\b|\bjoin our (community|network|list)\b/i;
+// What a person types or picks in (not a tick box, a button or a hidden value).
+const SIGNUP_CONTROL = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="checkbox"]):not([type="radio"]), textarea, select';
+
+/**
+ * Is this box in a marketing sign-up form of its own (073)? A small form —
+ * at most three boxes to type in, no file, no password — that calls itself a
+ * newsletter / subscribe / mailing-list / talent-community form, or whose
+ * heading says so. Never an application's own form (a résumé box or more
+ * than three boxes), whatever its tick boxes offer.
+ */
+function signupForm(el) {
+  const form = el?.closest?.("form, [role='form']");
+  if (!form) return false;
+  if (form.querySelector('input[type="file"], input[type="password"]')) return false;
+  if (form.querySelectorAll(SIGNUP_CONTROL).length > 3) return false;
+  const names = ["class", "id", "name", "action", "aria-label", "data-testid"].map((a) => form.getAttribute?.(a) || "").join(" ");
+  if (SIGNUP_NAME.test(names)) return true;
+  const heads = [...form.querySelectorAll("h1, h2, h3, h4, h5, h6, legend, [role='heading']")].map((h) => textOf(h, 200));
+  // A label over the email box itself ("Get industry insights and updates from Stripe").
+  const own = el.id ? [...form.querySelectorAll("label")].filter((l) => l.htmlFor === el.id).map((l) => textOf(l, 200)) : [];
+  return [...heads, ...own].some((t) => SIGNUP_HEADING.test(t));
+}
+
+// A list of filters ("Filter by", a "filters" area): a search page's, not a form's.
+const FILTER_AREA = /(^|[-_\s])(filters?|filter-chips?|facets?|search-?filters?)([-_\s]|$)/i;
+const FILTER_WORDS = /^\s*(filter( by)?|sort( by)?|refine( by)?)\b/i;
+
+/**
+ * Page furniture, not a form's box (073): a search box or a search page's
+ * filters, a marketing sign-up, anything in the page's footer.
+ */
+export function pageFurniture(f) {
+  const el = f?.el;
+  if (f?.hints?.signup || MARKETING.test(f?.question || "")) return true;
+  if (f?.hints?.type === "search" || FILTER_WORDS.test(f?.question || "")) return true;
+  if (!el?.closest) return false;
+  if (el.closest("footer, [role='contentinfo'], [role='search']")) return true;
+  let n = el.parentElement;
+  for (let i = 0; n && i < 4; i++, n = n.parentElement) {
+    if (n.matches?.("form, body")) break;
+    if (FILTER_AREA.test(`${typeof n.className === "string" ? n.className : ""} ${n.id || ""}`)) return true;
+  }
+  return false;
+}
+
 /** A box for an email address. */
 function emailBoxField(f) {
   return f.kind === "text" && (f.hints?.type === "email" || /\bemail\b/i.test(f.hints?.autocomplete || "") || EMAILISH.test(f.question || ""));
@@ -1107,7 +1159,8 @@ function emailBoxField(f) {
 export function looksLikeApplication(fields, { isIdentity, isMapped }) {
   const root = fields[0]?.el?.ownerDocument;
   if (passwordShown(root)) return isSignupPage(fields);
-  const mapped = fields.filter(isMapped);
+  // A newsletter's email box or a search page's filters never make a page an application (073).
+  const mapped = fields.filter((f) => !pageFurniture(f) && isMapped(f));
   if (mapped.length >= 2 && mapped.some(isIdentity)) return true;
   // A question-only step (Workday's "Application Questions", "Voluntary
   // Disclosures"…) on an application's own address.
@@ -1130,10 +1183,15 @@ export function hasFormHere(fields, { isApplication }) {
   const root = fields[0]?.el?.ownerDocument;
   if (!root) return false;
   if (passwordShown(root)) return fields.length >= 6 || isSignupPage(fields);
-  if (fields.length >= 3) return true;
-  if (fields.filter((f) => PERSON_AUTOCOMPLETE.test(f.hints?.autocomplete || "")).length >= 2) return true;
+  // A careers search page (073: Stripe's "Filter by" lists, its search box,
+  // a newsletter box and a country picker in its footer) is no form: only the
+  // page's own boxes count — never its search and filters, a marketing
+  // sign-up or the footer's.
+  const own = fields.filter((f) => !pageFurniture(f));
+  if (own.length >= 3) return true;
+  if (own.filter((f) => PERSON_AUTOCOMPLETE.test(f.hints?.autocomplete || "")).length >= 2) return true;
   const onSystem = applicantHost(root.defaultView?.location?.href || "");
-  if (fields.length >= 2 && onSystem) return true;
+  if (own.length >= 2 && onSystem) return true;
   // iCIMS's "Enter Your Information" login step: one email box and nothing
   // else is a form to fill (spec 044) — never a job-alert or newsletter
   // sign-up. It's offered for a press only: it never counts as an

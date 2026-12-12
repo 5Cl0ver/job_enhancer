@@ -50,6 +50,12 @@ export const ESSAY =
 export const NOISE =
   /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|promo(tion)? code|coupon/i;
 
+/** A marketing sign-up, by its words (073: Stripe's footer box "Get industry
+ * insights and updates from Stripe" got the profile email): never filled,
+ * offered or learned. ("What updates would you make to our API?" is a question.) */
+export const MARKETING =
+  /\bindustry insights\b|\binsights and updates\b|\b(news|product|company) updates\b|\bupdates from\b|\bstay in (touch|the loop)\b|\bkeep in touch\b|\bmailing list\b|\btalent (community|network|pool)\b|\bjoin our (community|network|list)\b/i;
+
 // An agreement in so many words (any kind of box, or a choice's own label).
 // ("Experience with electronic signature tools?" is not one.)
 const AGREEING =
@@ -99,6 +105,8 @@ export function fieldGuard(field) {
   if (guard === "sensitive" || guard === "consent") return guard;
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");
   if (around && SELF_ID.test(around)) return "sensitive";
+  // A box in a marketing sign-up form of its own (scan.js marks it, 073).
+  if (!guard && field?.hints?.signup) return "marketing";
   return guard;
 }
 
@@ -131,6 +139,7 @@ export function guardReason(question, kind, options = []) {
   // Agreeing, in any form (a box, a Yes/No question, a dropdown).
   if (CONSENT.test(q) && AGREEING.test(q)) return "consent";
   if (NOISE.test(q)) return "noise";
+  if (MARKETING.test(q)) return "marketing";
   if (ESSAY.test(q) && (kind === "textarea" || kind === "editable" || kind === "text")) return "essay";
   return null;
 }

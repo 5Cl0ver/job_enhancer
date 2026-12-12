@@ -69,6 +69,17 @@
       "Veteran Status | radio (3) | left for you (sensitive)"
     ]
   },
+  "careers-073-1": {
+    "press": "no fill: no form reported on https://kestrel.example/careers/search",
+    "boxes": [
+      "Filter by | combobox | not a profile question",
+      "(no label) | combobox | not a profile question",
+      "(no label) | combobox | not a profile question",
+      "(no label) | combobox | not a profile question",
+      "Get industry insights and updates from Kestrel | text | never filled (marketing)",
+      "United States. Choose your country | combobox | profile answer: country"
+    ]
+  },
   "greenhouse-a-1": {
     "press": "filled 6, left 5",
     "boxes": [
