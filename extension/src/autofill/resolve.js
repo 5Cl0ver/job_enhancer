@@ -849,6 +849,7 @@ export function keptChoice(field, kept, { kind = "", more = {} } = {}) {
 const STATUS_ASK_MAX = 140;
 const SOMEONE_ELSE = /\bspouses?\b|\bpartners?\b|\bdependents?\b|\bfamily\b|\brelat(ed|ives?)\b|\bcaregivers?\b|\bemergency\b|\bcontacts?\b|\bchild(ren)?\b|\banyone\b|\bmanagers?\b|\bsupervisors?\b|\bemployed here\b/i;
 const OFF_TOPIC = /\bprevent\w*|\bperform\w*|\bessential functions?\b|\baccommodat\w*|\bbenefits?\b|\binsurance\b|\binjur\w*|\bprograms?\b|\btraining\b/i;
+const SERVING_OR_GOVERNMENT = /\bgovernment\b|\bfederal\b|\bemploy\w*|\bmember of the\b|\bcurrently\b|\bofficers?\b/i;
 const NOT_STATUS = {
   veteran: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bcurrently serving\\b|\\bactive duty\\b|\\breserves?\\b|\\breservists?\\b|\\bbranch\\b|\\bdischarge\\w*|\\brank\\b|\\bdates?\\b|\\byears?\\b|\\bwhen\\b`, "i"),
   disability: new RegExp(`${SOMEONE_ELSE.source}|${OFF_TOPIC.source}|\\bassist\\w*|\\brequire\\w*|\\bneed\\w*\\b|\\bdescribe\\b|\\bspecify\\b|\\btype of\\b|\\bnature of\\b|\\bever been\\b`, "i"),
@@ -867,6 +868,11 @@ export function ownSensitiveKind(field) {
   const kind = sensitiveKind(field);
   if (!OWN_SENSITIVE.has(kind)) return "";
   const q = String(field.question || "");
+  // Serving in the military, or working for a government, now or lately
+  // (Peraton's "a member of the military or employee of the federal…
+  // government", 074 A5): a job question, whatever its length — never the
+  // veteran status, which says "veteran".
+  if (kind === "veteran" && !/veteran/i.test(q) && SERVING_OR_GOVERNMENT.test(q)) return "";
   return q.length <= STATUS_ASK_MAX && NOT_STATUS[kind]?.test(q) ? "" : kind;
 }
 

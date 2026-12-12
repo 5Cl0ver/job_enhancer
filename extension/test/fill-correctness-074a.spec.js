@@ -10,7 +10,9 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectFields, fieldId } from "../src/autofill/scan.js";
 import { mapKeptAnswer } from "../src/autofill/classify/optionMatch.js";
-import { ownSensitiveKind } from "../src/autofill/resolve.js";
+import { ownSensitiveKind, resolve } from "../src/autofill/resolve.js";
+import { normalizeQuestion } from "../src/autofill/classify/answers.js";
+import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { requiredErrors } from "../src/autofill/sections/workday.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { createSession } from "../src/autofill/session.js";
@@ -336,5 +338,41 @@ describe("074 A4: iCIMS' veteran radio group has its question (never 'Unlabelled
     const f = vet(parse(fr.html));
     expect(f.question).toBe("Veteran status");
     expect(ownSensitiveKind(f)).toBe("veteran");
+  });
+});
+
+// ---- 5. A military / government job question is no veteran status -----------
+
+describe("074 A5: 'a member of the military or a government employee' never takes the saved veteran answer", () => {
+  // Peraton's question, word for word (its iCIMS list: Yes / No).
+  const PERATON = "Are you currently a member of the military or employee of the federal or a state or local government, or have you held such a position in the past 5 years?";
+  const box = (question, options = ["Yes", "No"]) => ({ question, kind: "combobox", options: options.map((label) => ({ label })), hints: { required: true }, key: normalizeQuestion(question) });
+  const answers = [
+    { question_key: "@sensitive_veteran", answer: "I AM NOT A VETERAN", question_text: "Do you identify as one of the following protected veterans" },
+  ];
+
+  it("the tester's page asks it (the recording)", () => {
+    const rec = recording("1212-065240");
+    if (!rec) return;
+    expect(rec.frames.some((f) => (f.html || "").includes(PERATON))).toBe(true);
+  });
+
+  it("is not a veteran question: the saved veteran answer is neither filled, offered nor its hint", () => {
+    const f = box(PERATON);
+    expect(ownSensitiveKind(f)).toBe("");
+    const d = resolve(f, { values: profileValues({}, "wren@example.com"), answers });
+    expect(d.values).toBeUndefined();
+    expect(d.key).not.toBe("sensitive_veteran");
+    expect(d.hint?.answer).not.toBe("I AM NOT A VETERAN");
+  });
+
+  it("Intel's government-employee question neither", () => {
+    expect(ownSensitiveKind(box("7) Are you a current Federal, State or Local Government employee, or a former military officer?"))).toBe("");
+  });
+
+  it("the real veteran questions still are (the tester's own lists)", () => {
+    expect(ownSensitiveKind(box("Please indicate your veteran status.", ["I AM NOT A VETERAN", "I AM A VETERAN"]))).toBe("veteran");
+    expect(ownSensitiveKind(box("Do you identify as one of the following protected veterans (Disabled Veteran, Recently Separated Veteran, Active Duty Wartime or Campaign Badge Veteran, Armed Forces Service Medal Veteran)?", ["Yes", "No"]))).toBe("veteran");
+    expect(ownSensitiveKind(box("Veteran Status", ["I am not a protected veteran"]))).toBe("veteran");
   });
 });
