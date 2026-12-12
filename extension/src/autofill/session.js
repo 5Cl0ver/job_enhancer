@@ -826,16 +826,21 @@ export function createSession(deps) {
     return ok ? t : null;
   }
 
-  /** A fill press the user made starts (on) or ends (off): rung 3 only in between. */
-  function allowTrusted(on) {
+  /** A fill press the user made starts (on) or ends (off): rung 3 only in between.
+   * `retry`: Allow typing's retry, pressed in the panel after a fill. */
+  function allowTrusted(on, { retry = false } = {}) {
     trustedOn = !!on;
     trustedAsk = null;
     resetTrusted();
     // The box in focus when the press began is the user's — unless it's only
     // the last box Job Catcher itself wrote (focus stays there after a fill)
-    // and the user never touched it.
+    // and the user never touched it. For Allow typing's retry, the focus is
+    // where the fill left it (a list it tried to open keeps it, 0.78.1), so
+    // only a box the user touched counts.
     const at = on ? deepActive() : null;
-    pressFocus = at && (writtenValue(at) === undefined || deps.userTouchedSince?.(at, 0)) ? at : null;
+    // (Since 1, not 0: from 0 every box counts as touched.)
+    const users = retry ? !!at && (deps.userTouchedSince?.(at, 1) || deps.userStartedOn?.(at)) : writtenValue(at) === undefined || deps.userTouchedSince?.(at, 0);
+    pressFocus = at && users ? at : null;
     if (on) for (const [id, x] of wantsTrusted) if (!x.field.el?.isConnected) wantsTrusted.delete(id);
   }
 

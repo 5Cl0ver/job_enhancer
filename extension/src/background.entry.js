@@ -1140,6 +1140,7 @@ const recorder = createRecorder({
 // while a fill press (or "Allow typing"'s retry) runs on that tab: detached
 // as soon as it ends (background/trusted.js).
 const TYPING_OFF_KEY = "je_typing_off";
+const TYPING_ON_KEY = "je_typing_on";
 const TYPING_NOT_NOW_KEY = "je_typing_not_now";
 let trustedInst = null;
 /** The debugger driver, once the permission is there (chrome.debugger exists only then). */
@@ -1152,12 +1153,13 @@ function trustedApi() {
   });
   return trustedInst;
 }
-/** "granted" | "ask" (not allowed yet) | "off" (turned off in Settings). */
+/** "granted" | "ask" (not allowed yet) | "off" (turned off in Settings).
+ * The permission itself is a required one (Chrome drops "debugger" when it's
+ * listed as optional): the user's yes is kept here, given from the panel. */
 async function typingState() {
-  const { [TYPING_OFF_KEY]: off } = await chrome.storage.local.get(TYPING_OFF_KEY);
+  const { [TYPING_OFF_KEY]: off, [TYPING_ON_KEY]: on } = await chrome.storage.local.get([TYPING_OFF_KEY, TYPING_ON_KEY]);
   if (off) return "off";
-  const has = await chrome.permissions.contains({ permissions: ["debugger"] }).catch(() => false);
-  return has ? "granted" : "ask";
+  return on ? "granted" : "ask";
 }
 /** Tabs where "Allow typing"'s retry is running. */
 const typingRetry = new Set();
@@ -3470,13 +3472,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await endTyping(tabId);
         }
       } else if (msg.type === "setTyping") {
-        // Settings' switch (071 B): off is remembered (and the panel removes the permission).
+        // Settings' switch and Allow typing (071 B): the user's yes or no, remembered.
         if (!fromExtension(sender)) {
           sendResponse({ ok: false });
           return;
         }
-        if (msg.on) await chrome.storage.local.remove([TYPING_OFF_KEY, TYPING_NOT_NOW_KEY]);
-        else await chrome.storage.local.set({ [TYPING_OFF_KEY]: true });
+        if (msg.on) {
+          await chrome.storage.local.remove([TYPING_OFF_KEY, TYPING_NOT_NOW_KEY]);
+          await chrome.storage.local.set({ [TYPING_ON_KEY]: true });
+        } else {
+          await chrome.storage.local.remove(TYPING_ON_KEY);
+          await chrome.storage.local.set({ [TYPING_OFF_KEY]: true });
+        }
         sendResponse({ ok: true, state: await typingState() });
       } else if (msg.type === "startPick") {
         await startPick(msg.tabId);

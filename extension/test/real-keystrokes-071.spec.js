@@ -440,7 +440,7 @@ describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
     delete globalThis.chrome;
   });
 
-  function fakeChrome({ state = "ask", need = 2, notNowUntil = 0, grant = true } = {}) {
+  function fakeChrome({ state = "ask", need = 2, notNowUntil = 0, turnOn = true } = {}) {
     const sent = [];
     const order = [];
     globalThis.chrome = {
@@ -449,6 +449,11 @@ describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
           sent.push(m);
           order.push(m.type);
           if (m.type === "getTypingState") return { ok: true, state, need, notNowUntil };
+          if (m.type === "setTyping") {
+            if (!turnOn) return { ok: false };
+            state = m.on ? "granted" : "off";
+            return { ok: true, state };
+          }
           if (m.type === "typeLikeYou") {
             need = 0;
             return { ok: true, typed: 2 };
@@ -457,14 +462,8 @@ describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
         }),
         onMessage: { addListener: vi.fn(), removeListener: vi.fn() },
       },
-      permissions: {
-        request: vi.fn(async () => {
-          order.push("permissions.request");
-          if (grant) state = "granted";
-          return grant;
-        }),
-        remove: vi.fn(async () => true),
-      },
+      // Never asked any more (0.78.1): "debugger" is a required permission.
+      permissions: { request: vi.fn(async () => false), remove: vi.fn(async () => true) },
       storage: { local: { set: vi.fn(async () => {}) } },
     };
     return { sent, order };
@@ -481,27 +480,27 @@ describe("panel: 'Some boxes need Job Catcher to type like you'", () => {
   }
   const button = (name) => [...host.querySelectorAll("button")].find((b) => b.textContent.includes(name));
 
-  it("says how many boxes and about Chrome's bar; Allow typing asks Chrome first, then fills just those boxes", async () => {
+  it("says how many boxes and about Chrome's bar; Allow typing turns it on, then fills just those boxes", async () => {
     const { order } = fakeChrome();
     await render({ tabId: 5 });
     expect(host.textContent).toContain("2 boxes need Job Catcher to type like you.");
     expect(host.textContent).toContain('"debugging this browser" bar');
     await act(async () => button("Allow typing").click());
     await act(flush);
-    expect(globalThis.chrome.permissions.request).toHaveBeenCalledWith({ permissions: ["debugger"] });
-    // The permission is asked in the press itself, before anything else is sent.
-    expect(order.indexOf("permissions.request")).toBeLessThan(order.indexOf("typeLikeYou"));
-    expect(order.slice(order.indexOf("permissions.request") - 1, order.indexOf("permissions.request"))).not.toContain("typeLikeYou");
+    expect(globalThis.chrome.permissions.request).not.toHaveBeenCalled();
+    // The yes is kept first, then just those boxes are typed.
+    expect(order.indexOf("setTyping")).toBeGreaterThan(-1);
+    expect(order.indexOf("setTyping")).toBeLessThan(order.indexOf("typeLikeYou"));
     expect(host.querySelector('[data-testid="typing-card"]')).toBeNull();
   });
 
-  it("Chrome said no: nothing typed, said plainly", async () => {
-    const { sent } = fakeChrome({ grant: false });
+  it("couldn't turn it on: nothing typed, said plainly", async () => {
+    const { sent } = fakeChrome({ turnOn: false });
     await render({ tabId: 5 });
     await act(async () => button("Allow typing").click());
     await act(flush);
     expect(sent.some((m) => m.type === "typeLikeYou")).toBe(false);
-    expect(host.textContent).toContain("Chrome didn't allow it.");
+    expect(host.textContent).toContain("Couldn't turn it on.");
   });
 
   it("Not now: quiet for 7 days; no card while it's quiet, turned off, already allowed, or nothing needs it", async () => {
