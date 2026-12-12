@@ -40,14 +40,8 @@ test.beforeEach(async () => {
   });
 });
 
-/** Serve these saved pages (all at once: a tab can go from one to the next). */
-async function serveAll(...saved) {
-  const undos = [];
-  for (const s of saved) undos.push(await servePage(ext.context, s, api.url));
-  return async () => {
-    for (const u of undos) await u();
-  };
-}
+/** Serve these saved pages (all at once, one handler: a tab can go from one to the next). */
+const serveAll = (...saved) => servePage(ext.context, { frames: saved.flatMap((s) => s.frames) }, api.url);
 
 async function panelFor(page, height = 1400) {
   const panel = await ext.context.newPage();
@@ -145,5 +139,63 @@ test("4: Lever (saved page): saved from the panel, then the page reloaded: 'Upda
   await expect(panel.getByText(/^Saved: /)).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Save this job", exact: true })).toHaveCount(0);
   await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+/** The tab's "This box" record, as the panel reads it. */
+async function focusOf(page) {
+  const tabId = await ext.tabIdOf(page);
+  return (await ext.bg({ type: "getFillSession", tabId }))?.focus || null;
+}
+
+/** Workday's Save and Continue, as it is live: the next step drawn in place (same address). */
+async function nextStepInPlace(page, saved) {
+  const html = saved.frames[0].html.replace(/<script\b[\s\S]*?<\/script\s*>/gi, "");
+  await page.evaluate((h) => {
+    const doc = new DOMParser().parseFromString(h, "text/html");
+    document.body.innerHTML = doc.body.innerHTML;
+  }, html);
+}
+
+test("5: Workday (saved pages): 'This box: Type to Add Skills' goes when the next step is drawn in place", async () => {
+  const experience = recording("1212-062017");
+  const questions = recording("1212-062116");
+  test.skip(!experience || !questions, "The tester's Intel Workday pages aren't in test/real-private/.");
+  const a = atHome(experience);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  const skills = page.getByRole("textbox", { name: /skills/i }).first();
+  await skills.click();
+  await expect.poll(async () => (await focusOf(page))?.field?.label || "", { timeout: 8000 }).toMatch(/Skills/i);
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("focus-card")).toBeVisible({ timeout: 8000 });
+  // Save and Continue: Workday draws Application Questions in place.
+  await nextStepInPlace(page, atHome(questions));
+  await expect.poll(() => focusOf(page), { timeout: 8000 }).toBeNull();
+  await expect(panel.getByTestId("focus-card")).toHaveCount(0);
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+test("5: a box with no question of its own is named on the 'This box' card, never 'This box / This box'", async () => {
+  const myInfo = recording("1212-062742");
+  test.skip(!myInfo, "The tester's NVIDIA My Information page isn't in test/real-private/.");
+  const a = atHome(myInfo);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  // The phone box with its label taken off (Workday draws some boxes with only an aria-label).
+  await page.evaluate(() => {
+    document.querySelector('label[for="phoneNumber--phoneNumber"]')?.remove();
+    document.getElementById("phoneNumber--phoneNumber").setAttribute("aria-label", "Phone Number");
+  });
+  await page.locator('[id="phoneNumber--phoneNumber"]').click();
+  await expect.poll(async () => (await focusOf(page))?.field?.label ?? null, { timeout: 8000 }).toBe("Phone Number");
+  await page.close();
   await undo();
 });

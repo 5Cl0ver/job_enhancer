@@ -1640,6 +1640,14 @@ try {
 const pickKey = (tabId) => `je_pick:${tabId}`;
 // The box the user is in on the page (spec 057 J3): what the panel's "This box" card shows.
 const focusKey = (tabId) => `je_focus:${tabId}`;
+/** The "This box" card goes when its box's frame moved on, or the box left the page (074). `fieldId` null: any box of that frame. */
+async function forgetFocus(tabId, frameId, fieldId = null) {
+  const { [focusKey(tabId)]: focus } = await chrome.storage.session.get(focusKey(tabId));
+  if (!focus || (focus.frameId ?? 0) !== (frameId ?? 0)) return;
+  if (fieldId != null && focus.field?.id !== fieldId) return;
+  await chrome.storage.session.remove(focusKey(tabId));
+  changed(tabId);
+}
 const changed = (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
 // A panel press that reaches into one frame of the page (071 P): a site that
 // hangs, or a reader that never answers, gets this long, then the panel
@@ -3157,6 +3165,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             await presence.stepChanged(tabId);
             // What the AI saw was for the step just left (074).
             await fillAssist.forgetFrame(tabId, frameId);
+            // So was the box the user was in ("This box", 074): never a prompt from the last step.
+            await forgetFocus(tabId, frameId);
           }
         }
         sendResponse({ ok: true });
@@ -3299,6 +3309,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           await chrome.storage.session.set({ [focusKey(tabId)]: { frameId: sender.frameId ?? 0, site, field, refused: refused || "", value: value || "", answer: answer || "", source: source || "none", unsure: !!unsure, learn: learn || null, at: Date.now() } });
           changed(tabId);
         }
+        sendResponse({ ok: true });
+      } else if (msg.type === "boxLeft") {
+        // The box the "This box" card is for left the page (074).
+        if (sender.tab?.id != null) await forgetFocus(sender.tab.id, sender.frameId ?? 0, String(msg.id ?? ""));
         sendResponse({ ok: true });
       } else if (msg.type === "focusAction") {
         // The "This box" card's press: Fill it, Remember everywhere (fill and

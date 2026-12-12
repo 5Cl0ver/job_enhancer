@@ -195,7 +195,8 @@ export interface Focus {
   at: number;
   frameId: number;
   site: string;
-  field: { id: string; label: string; kind: string; options: string[] };
+  /** `key`: the profile field it asks for, when it is one (names a box with no question, 074). */
+  field: { id: string; label: string; kind: string; options: string[]; key?: string };
   /** Why Job Catcher never fills it (a password, self-ID, an agreement…); its value is never sent. */
   refused: string;
   /** What the box holds now (the user's own panel only). */

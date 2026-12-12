@@ -937,7 +937,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : noWriteSays(r) ? noWriteSays(r) : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
-  const label = focus.field?.label || "This box";
+  const label = focus.field?.label || (focus.field?.key && PROFILE_LABELS[focus.field.key]) || "This box";
   return (
     <Card className="flex flex-col gap-2 border-primary/50" data-testid="focus-card">
       <div className="flex items-start justify-between gap-2">
