@@ -2239,8 +2239,14 @@ export function createSession(deps) {
    * profile doesn't have, or has differently — offered as "Save to my
    * profile" (spec 015, FR-013a). Nothing is saved without a press.
    * @param {Record<string, string[]>} known  the profile's answers (profileValues)
+   * @param {{asked?: Record<string, string>, typedOnly?: boolean}} [opts]
+   *   `asked`: filled with each key's question as the page asks it (074 C);
+   *   `typedOnly`: no profile at hand (signed out): only what the user
+   *   themselves typed or chose, never a value the page or browser put there.
+   *   `skip(el)`: a box left out (074 C: one the user is still typing in);
+   *   `boxes`: filled with each key's box ("profile:<key>" → its element).
    */
-  function typedProfile(known) {
+  function typedProfile(known, { asked = null, typedOnly = false, skip = null, boxes = null } = {}) {
     const out = {};
     const seen = new Map(); // key → how many fields on the page ask for it
     const list = scan();
@@ -2256,6 +2262,7 @@ export function createSession(deps) {
       let flip = false;
       if (key === "no_sponsorship_needed") [key, flip] = ["requires_sponsorship", true];
       if (!LEARNABLE_PROFILE.has(key) || secretField(field)) continue;
+      if (skip?.(field.el)) continue;
       if (sections.has(field.id)) continue; // a past job's, a school's or a reference's — not the user's
       // Two fields asking the same (yours and a company's, a shipping address)
       // or a question about a business: not clearly the user's own.
@@ -2269,12 +2276,17 @@ export function createSession(deps) {
       // offered over the profile.
       // (Typed boxes only: a choice the user changes is a choice.)
       if (field.kind === "text" && (ours || (known[key] || []).length) && !userEdited(field.el)) continue;
+      if (typedOnly && !ours && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
       const yn = flip ? { yes: "No", no: "Yes" }[yesNo(value)] : null;
       if (flip && !yn) continue;
       const shown = flip ? yn : value;
       if ((known[key] || []).some((k) => same(shown, k))) continue; // already saved
       const v = profileValue(key, shown);
-      if (v !== null) out[key] = v;
+      if (v !== null) {
+        out[key] = v;
+        if (asked) asked[key] = String(field.question || "").slice(0, 200);
+        boxes?.set(`profile:${key}`, field.el);
+      }
     }
     return out;
   }
@@ -2492,7 +2504,7 @@ export function createSession(deps) {
    * didn't know comes back as `{fact, fingerprint}`: that box is that
    * fact's, on this site (spec 057 J3).
    */
-  function typedAnswers(known = null) {
+  function typedAnswers(known = null, { skip = null } = {}) {
     const out = [];
     const list = scan();
     const sections = classifySections(list);
@@ -2506,6 +2518,8 @@ export function createSession(deps) {
       // checkbox that isn't an agreement is a yes/no answer (spec 034).
       // A code the site sent, a password, a PIN… (spec 055): never, by any path below.
       if (secretField(field) || PRIVATE.test(field.question) || keyCount.get(field.key) > 1) continue;
+      // 074 C: a box left out by the caller (one the user is still typing in).
+      if (skip?.(field.el)) continue;
       if (field.kind === "checkbox" && fieldGuard(field)) continue;
       // Self-identification, work authorization, sponsorship, a conviction,
       // health (spec 060): only the user's OWN choice is kept — one they made

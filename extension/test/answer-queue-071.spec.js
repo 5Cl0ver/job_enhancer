@@ -4,7 +4,7 @@
 // once, even with no account), and are sent on sign-in / back online / a
 // timer / the panel opening. Invented answers only.
 import { describe, expect, it, vi } from "vitest";
-import { KEY_MAX, QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, signedOutCopy, visibleTo } from "../src/background/answerQueue.js";
+import { KEY_MAX, QUEUE_ALARM, QUEUE_KEY, createAnswerQueue, keepTimer, mergeQueued, ownerFrom, ownerlessCount, ownerlessList, signedOutCopy, visibleTo } from "../src/background/answerQueue.js";
 import { refusedStatus, saveInChunks } from "../src/background/answerSaves.js";
 
 /** chrome.storage.local as a disk: what's set stays for the next "browser". */
@@ -347,5 +347,51 @@ describe("re-check: a waiting answer never overwrites a newer one from another c
     const out = await q.flush(OWNER, { held: [{ question_key: "desired salary", answer: "95k", updated_at: "2026-12-11T11:00:00+00:00" }] });
     expect(out).toMatchObject({ sent: 0, stale: 1 });
     expect(save).not.toHaveBeenCalled();
+  });
+});
+
+describe("074 C: profile answers given signed out", () => {
+  const LINKEDIN = { question_key: "profile:linkedin_url", question_text: "LinkedIn Profile", answer: "https://www.linkedin.example/in/wren", value: "https://www.linkedin.example/in/wren" };
+  const RELOCATE = { question_key: "profile:willing_to_relocate", question_text: "Willing to relocate?", answer: "true", value: true };
+
+  it("fill the profile's box signed out, never as an answer", async () => {
+    const q = createAnswerQueue({ storage: disk(), save: vi.fn() });
+    await q.add([LINKEDIN, RELOCATE, TOOL], { owner: null });
+    const copy = signedOutCopy(await q.read());
+    expect(copy.profile).toEqual({ linkedin_url: LINKEDIN.value, willing_to_relocate: true });
+    expect(copy.answers.map((a) => a.question_key)).toEqual([TOOL.question_key]);
+  });
+
+  it("never over the account's own profile value", () => {
+    const entries = [{ ...LINKEDIN, owner: OWNER, at: 1 }];
+    const copy = mergeQueued({ profile: { linkedin_url: "https://kept.example" }, answers: [] }, entries, OWNER);
+    expect(copy.profile.linkedin_url).toBe("https://kept.example");
+  });
+
+  it("the card names each one, newest per question", async () => {
+    let t = 1;
+    const q = createAnswerQueue({ storage: disk(), save: vi.fn(), now: () => t++ });
+    await q.add([LINKEDIN], { owner: null });
+    await q.add([TOOL], { owner: null });
+    await q.add([{ ...LINKEDIN, answer: "https://www.linkedin.example/in/wren-2", value: "https://www.linkedin.example/in/wren-2" }], { owner: null });
+    await q.add([SHIFT], { owner: OWNER }); // the account's own: not on the card
+    expect(ownerlessList(await q.read())).toEqual([
+      { question_text: "Which tool do you use most?", answer: "Torque wrench" },
+      { question_text: "LinkedIn Profile", answer: "https://www.linkedin.example/in/wren-2" },
+    ]);
+  });
+
+  it("Add: profile answers go to the profile (typed values kept), the rest to the answers; a failed profile save stays", async () => {
+    const save = vi.fn(async (answers) => ({ saved: answers.length }));
+    const saveProfile = vi.fn(async () => ({ error: "Couldn't save your profile" }));
+    const q = createAnswerQueue({ storage: disk(), save, saveProfile });
+    await q.add([LINKEDIN, RELOCATE, TOOL], { owner: null });
+    await q.adopt(OWNER);
+    expect(await q.flush(OWNER)).toMatchObject({ sent: 1, left: 2 });
+    expect(save).toHaveBeenCalledWith([{ question_key: TOOL.question_key, question_text: TOOL.question_text, answer: TOOL.answer }]);
+    expect(saveProfile).toHaveBeenCalledWith({ linkedin_url: LINKEDIN.value, willing_to_relocate: true });
+    saveProfile.mockResolvedValue({ ok: true });
+    expect(await q.flush(OWNER)).toMatchObject({ sent: 2, left: 0 });
+    expect(save).toHaveBeenCalledTimes(1); // never a profile key sent as an answer
   });
 });
