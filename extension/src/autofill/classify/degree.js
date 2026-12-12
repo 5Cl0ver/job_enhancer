@@ -78,12 +78,16 @@ export function parseDegree(text) {
   const { s, w } = words(text);
   const levels = new Set();
   let kind = null;
+  // Every kind it names ("Bachelor's Degree (BA/BS)": arts and science, 074 A7 review).
+  const kinds = new Set();
   const setKind = (k) => {
+    if (k) kinds.add(k);
     if (k && !kind) kind = k;
   };
   w.forEach((x, i) => {
     const abbr = ABBR[x];
-    if (abbr && (!FIRST_ONLY.has(x) || i === 0)) {
+    // ("AS" / "MA" after another of the same level too: "(AA/AS)", "(MS/MA)".)
+    if (abbr && (!FIRST_ONLY.has(x) || i === 0 || ABBR[w[i - 1]]?.[0] === abbr[0])) {
       levels.add(abbr[0]);
       setKind(abbr[1]);
     }
@@ -105,10 +109,17 @@ export function parseDegree(text) {
       setKind(hit ? hit[1] : w[i + 2] || null);
     }
   });
-  if (/\bhigh school\b/.test(s) || /^secondary\b/.test(s)) levels.add("high_school");
+  const highSchool = /\bhigh school\b/.test(s) || /^secondary\b/.test(s);
+  if (highSchool) levels.add("high_school");
+  // "High School Diploma/GED", "High School / GED": either one, so no kind of its own.
+  if (highSchool && kinds.has("ged")) {
+    kinds.delete("ged");
+    kind = null;
+  }
   return {
     level: levels.size === 1 ? [...levels][0] : null,
     kind,
+    kinds,
     clean: w.length > 0 && w.every((x) => DEGREE_WORDS.has(x)),
   };
 }
@@ -136,8 +147,13 @@ export function degreePick(degree, options) {
   // 2. By level and kind, only when sure.
   if (!want.level) return -1;
   const same = options.map((o, i) => ({ i, d: parseDegree(o.label) })).filter((x) => x.d.level === want.level);
-  const exact = same.filter((x) => x.d.clean && want.kind && x.d.kind === want.kind);
+  // A choice naming several kinds of its level ("Bachelor's Degree (BA/BS)")
+  // covers each of them — never one it doesn't name ("AA/AS" is no A.A.S.).
+  const exact = same.filter((x) => x.d.clean && want.kind && x.d.kinds.has(want.kind));
   if (exact.length === 1) return exact[0].i;
-  if (!exact.length && same.length === 1 && same[0].d.clean && !same[0].d.kind) return same[0].i;
+  // The level's one choice naming no kind — or, for a degree naming none
+  // either ("Bachelor's"), one naming several.
+  const open = (d) => d.kinds.size === 0 || (!want.kind && d.kinds.size > 1);
+  if (!exact.length && same.length === 1 && same[0].d.clean && open(same[0].d)) return same[0].i;
   return -1;
 }

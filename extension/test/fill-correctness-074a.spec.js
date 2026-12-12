@@ -10,6 +10,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { collectFields, fieldId } from "../src/autofill/scan.js";
 import { mapKeptAnswer } from "../src/autofill/classify/optionMatch.js";
+import { degreePick } from "../src/autofill/classify/degree.js";
 import { ownSensitiveKind, resolve } from "../src/autofill/resolve.js";
 import { normalizeQuestion } from "../src/autofill/classify/answers.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
@@ -142,6 +143,18 @@ describe("074 A1: Workday's date card writes the date through its parts, and che
     expect(r.say).toMatch(/didn't show 01\/2023/);
     expect(doc.getElementById("workExperience-22--startDate-dateSectionMonth-input").value).toBe("");
     expect(doc.getElementById("workExperience-22--startDate-dateSectionYear-input").value).toBe("");
+  });
+
+  it("a date Workday drew again (or dropped) after the write is never checked on the removed boxes (review)", async () => {
+    const doc = workdayParts(parse(WD_FROM));
+    const s = session(doc);
+    const card = fromCard(doc);
+    // Workday takes the year, then throws the whole date away (a re-draw gone wrong).
+    const year = doc.getElementById("workExperience-22--startDate-dateSectionYear-input");
+    year.addEventListener("focusout", () => setTimeout(() => doc.getElementById("workExperience-22--startDate")?.remove(), 0));
+    const r = await s.fix(card.id, "01/2023");
+    expect(r.ok).toBe(false);
+    expect(r.say).toMatch(/didn't show 01\/2023/);
   });
 
   it("'Use saved answer' and 'Add to profile' take the same path", async () => {
@@ -414,5 +427,47 @@ describe("074 A7: a degree list never takes a near degree (A.A.S. is not 'Associ
   it("an A.S. still picks Associate of Science; a B.S. Bachelor of Science", async () => {
     expect((await fill("A.S.")).picked).toBe("Associate of Science (AS)");
     expect((await fill("Bachelor of Science")).picked).toBe("Bachelor of Science (BS)");
+  });
+});
+
+describe("074 A7 review: a choice naming several kinds of one level still picks (no loss from the strict chooser)", () => {
+  const pick = (degree, labels) => {
+    const i = degreePick(degree, labels.map((label) => ({ label })));
+    return i < 0 ? null : labels[i];
+  };
+  const LISTS = [
+    ["— Select —", "High School Diploma/GED", "Associate's Degree (AA/AS)", "Bachelor's Degree (BA/BS)", "Masters (MS/MA)", "Doctorate (PhD)"],
+    ["Select...", "High School Diploma or GED", "Associate's Degree (AA/AS)", "Bachelor's Degree (BA/BS)", "Masters (MS/MA)"],
+    ["Select...", "High School / GED", "Associate's Degree (AA/AS)", "Bachelor's Degree (BA/BS)", "Masters (MS/MA)"],
+  ];
+  const rows = [
+    ["BS", "Bachelor's Degree (BA/BS)"],
+    ["B.S.", "Bachelor's Degree (BA/BS)"],
+    ["Bachelor's", "Bachelor's Degree (BA/BS)"],
+    ["Bachelor of Science", "Bachelor's Degree (BA/BS)"],
+    ["Bachelor of Arts", "Bachelor's Degree (BA/BS)"],
+    ["Associate of Science", "Associate's Degree (AA/AS)"],
+    ["Master's", "Masters (MS/MA)"],
+    ["Master of Science", "Masters (MS/MA)"],
+  ];
+  for (const list of LISTS) {
+    for (const [degree, want] of rows) it(`"${degree}" → ${want} (${list[1]})`, () => expect(pick(degree, list)).toBe(want));
+    for (const degree of ["High School", "High School Diploma", "GED"]) it(`"${degree}" → ${list[1]}`, () => expect(pick(degree, list)).toBe(list[1]));
+  }
+
+  it("still never a near kind: A.A.S. is not 'Associate of Science (AS)', nor 'Associate's Degree (AA/AS)'", () => {
+    expect(pick("A.A.S.", ["Associate of Science (AS)", "Bachelor of Science (BS)"])).toBeNull();
+    expect(pick("A.A.S.", ["Associate's Degree (AA/AS)", "Bachelor's Degree (BA/BS)"])).toBeNull();
+    expect(pick("Bachelor of Fine Arts", ["Bachelor's Degree (BA/BS)"])).toBeNull();
+    expect(pick("High School Diploma", ["GED", "Bachelor's Degree"])).toBeNull();
+  });
+
+  it("the plain wordings still pick", () => {
+    const plain = ["High School Diploma", "Associate's Degree", "Bachelor's Degree", "Master's Degree", "Doctorate"];
+    expect(pick("B.S. Computer Science", plain)).toBe("Bachelor's Degree");
+    expect(pick("Associate of Applied Science", plain)).toBe("Associate's Degree");
+    expect(pick("M.S.", plain)).toBe("Master's Degree");
+    expect(pick("PhD", plain)).toBe("Doctorate");
+    expect(pick("High School Diploma", plain)).toBe("High School Diploma");
   });
 });

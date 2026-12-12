@@ -2119,7 +2119,14 @@ export function createSession(deps) {
     const pad = (n) => String(n).padStart(2, "0");
     const text = [wd.month ? pad(want.month) : "", wd.day ? pad(want.day) : "", String(want.year)].filter(Boolean).join("/");
     const wrapperId = wd.wrapper.id;
-    const live = () => (wd.wrapper.isConnected || !wrapperId ? workdayDateOf(field.el) || wd : workdayDateOf(doc.getElementById(wrapperId)?.querySelector("input")) || wd);
+    // The date on the page now: Workday may draw it again as a part changes.
+    // Gone from the page: no parts (never the removed boxes, 074 A review).
+    const none = { wrapper: wd.wrapper, month: null, day: null, year: null };
+    const PART = '[data-automation-id^="dateSection"][data-automation-id$="-input"]';
+    const live = () => {
+      const w = wd.wrapper.isConnected ? wd.wrapper : wrapperId ? doc.getElementById(wrapperId) : null;
+      return (w && workdayDateOf(w.querySelector(PART))) || none;
+    };
     const plan = [
       ["month", wd.month && pad(want.month)],
       ["day", wd.day && pad(want.day)],
@@ -2145,10 +2152,10 @@ export function createSession(deps) {
     // Read back: every part's box and what Workday draws for it.
     const now = live();
     const shows = (el, v) => {
-      if (!el) return false;
+      if (!el?.isConnected) return false;
       const n = Number.parseInt(v, 10);
       const d = el.parentElement?.querySelector?.('[data-automation-id$="-display"]');
-      return Number.parseInt(el.value || "", 10) === n && (!d || Number.parseInt(d.textContent || "", 10) === n);
+      return Number.parseInt(el.value || "", 10) === n && (!d || (d.isConnected && Number.parseInt(d.textContent || "", 10) === n));
     };
     if (ok && plan.every(([name, v]) => shows(now[name], v))) {
       needYou.delete(field.id);
