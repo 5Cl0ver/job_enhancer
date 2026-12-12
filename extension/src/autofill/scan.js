@@ -1101,7 +1101,7 @@ function nearSignup(el) {
 // address or label) or by its heading (073: Stripe's footer
 // "newsletter-signup__form", "Get industry insights and updates").
 const SIGNUP_NAME = /newsletter|subscri(be|ption)|mailing[-_\s]?list|talent[-_\s]?(community|network|pool)|marketing[-_\s]?(opt|consent|signup|sign-up|form)/i;
-const SIGNUP_HEADING = /\bnewsletter\b|\bsubscribe\b|\bindustry insights\b|\binsights and updates\b|\bstay in (touch|the loop)\b|\bkeep in touch\b|\bmailing list\b|\btalent (community|network|pool)\b|\bjoin our (community|network|list)\b/i;
+const SIGNUP_HEADING = /\bnewsletters?\b|\bsubscribe\b|\bmailing list\b|\bjoin our talent (community|network|pool)\b|\bstay in (touch|the loop)\b|\binsights and updates\b/i;
 // What a person types or picks in (not a tick box, a button or a hidden value).
 const SIGNUP_CONTROL = 'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]):not([type="checkbox"]):not([type="radio"]), textarea, select';
 
@@ -1109,25 +1109,47 @@ const SIGNUP_CONTROL = 'input:not([type="hidden"]):not([type="submit"]):not([typ
  * Is this box in a marketing sign-up form of its own (073)? A small form —
  * at most three boxes to type in, no file, no password — that calls itself a
  * newsletter / subscribe / mailing-list / talent-community form, or whose
- * heading says so. Never an application's own form (a résumé box or more
- * than three boxes), whatever its tick boxes offer.
+ * heading says so (never one that also says apply). A form around the whole
+ * page (ASP.NET's aspnetForm, PR #215 review) is judged by the box's own
+ * part of it only — its footer, aside or section —, never the whole form:
+ * the apply step's Email in <main> is never the footer newsletter's.
  */
 function signupForm(el) {
   const form = el?.closest?.("form, [role='form']");
   if (!form) return false;
-  if (form.querySelector('input[type="file"], input[type="password"]')) return false;
-  if (form.querySelectorAll(SIGNUP_CONTROL).length > 3) return false;
-  const names = ["class", "id", "name", "action", "aria-label", "data-testid"].map((a) => form.getAttribute?.(a) || "").join(" ");
+  const pageWide = !!form.querySelector(PAGE_PARTS);
+  const part = pageWide ? el.closest(OWN_PART) : form;
+  // (A part around the form itself is not the box's own part of it.)
+  if (!part || (part !== form && part.contains(form))) return false;
+  if (part.querySelector('input[type="file"], input[type="password"]')) return false;
+  if (part.querySelectorAll(SIGNUP_CONTROL).length > 3) return false;
+  const names = ["class", "id", "name", "action", "aria-label", "data-testid"].map((a) => part.getAttribute?.(a) || "").join(" ");
   if (SIGNUP_NAME.test(names)) return true;
-  const heads = [...form.querySelectorAll("h1, h2, h3, h4, h5, h6, legend, [role='heading']")].map((h) => textOf(h, 200));
+  const heads = [...part.querySelectorAll("h1, h2, h3, h4, h5, h6, legend, [role='heading']")].map((h) => textOf(h, 200));
   // A label over the email box itself ("Get industry insights and updates from Stripe").
-  const own = el.id ? [...form.querySelectorAll("label")].filter((l) => l.htmlFor === el.id).map((l) => textOf(l, 200)) : [];
-  return [...heads, ...own].some((t) => SIGNUP_HEADING.test(t));
+  const own = el.id ? [...part.querySelectorAll("label")].filter((l) => l.htmlFor === el.id).map((l) => textOf(l, 200)) : [];
+  return [...heads, ...own].some((t) => (SIGNUP_HEADING.test(t) || MARKETING.test(t)) && !APPLYING.test(t));
 }
 
-// A list of filters ("Filter by", a "filters" area): a search page's, not a form's.
-const FILTER_AREA = /(^|[-_\s])(filters?|filter-chips?|facets?|search-?filters?)([-_\s]|$)/i;
+// The page's own parts: a form holding one of them wraps the whole page.
+const PAGE_PARTS = "main, header, footer, nav, aside, section, [role='main'], [role='contentinfo'], [role='complementary']";
+// The part of a page-wide form a sign-up can be (never <main>).
+const OWN_PART = "footer, aside, section, nav, header, [role='contentinfo'], [role='complementary']";
+const APPLYING = /\bappl(y|ying|ication)\b/i;
+
+// A list of filters ("Filter by", a "filters" area, Stripe's
+// "open-roles-section__filter-chip"): a search page's, not a form's. One
+// class name at a time — never a bare "filter" or Tailwind's "backdrop-filter".
+const FILTER_CLASS = /^(filters|facets|search-?filters|filter-(chips?|bar|panel|list|group)s?|filters-[\w-]+)$|__(filters?|facets?)(-[\w-]*)?$|__filters?-/i;
 const FILTER_WORDS = /^\s*(filter( by)?|sort( by)?|refine( by)?)\b/i;
+const filterArea = (n) => [...(typeof n.className === "string" ? n.className.split(/\s+/) : []), n.id || ""].some((c) => c && FILTER_CLASS.test(c));
+
+/** A search box: type=search and not a list's own search (Ant Design's selects are type=search comboboxes). */
+function searchBox(f) {
+  if (f?.hints?.type !== "search" || f.kind === "combobox") return false;
+  const el = f.el;
+  return !(el?.getAttribute?.("role") === "combobox" || el?.hasAttribute?.("aria-haspopup") || el?.hasAttribute?.("aria-autocomplete") || el?.hasAttribute?.("aria-controls"));
+}
 
 /**
  * Page furniture, not a form's box (073): a search box or a search page's
@@ -1136,13 +1158,13 @@ const FILTER_WORDS = /^\s*(filter( by)?|sort( by)?|refine( by)?)\b/i;
 export function pageFurniture(f) {
   const el = f?.el;
   if (f?.hints?.signup || MARKETING.test(f?.question || "")) return true;
-  if (f?.hints?.type === "search" || FILTER_WORDS.test(f?.question || "")) return true;
+  if (searchBox(f) || FILTER_WORDS.test(f?.question || "")) return true;
   if (!el?.closest) return false;
   if (el.closest("footer, [role='contentinfo'], [role='search']")) return true;
   let n = el.parentElement;
   for (let i = 0; n && i < 4; i++, n = n.parentElement) {
     if (n.matches?.("form, body")) break;
-    if (FILTER_AREA.test(`${typeof n.className === "string" ? n.className : ""} ${n.id || ""}`)) return true;
+    if (filterArea(n)) return true;
   }
   return false;
 }

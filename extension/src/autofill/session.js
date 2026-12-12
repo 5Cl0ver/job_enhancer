@@ -172,7 +172,7 @@ export const SETTLE_MS = 450;
 const CHANGED_NOTE = "The site changed this after it was filled";
 const INVALID_NOTE = "The site says this isn't valid";
 // Left on purpose with nothing to say: never listed.
-const QUIET_REASONS = new Set(["fine", "noise", "marketing"]);
+const QUIET_REASONS = new Set(["fine", "noise"]);
 
 // How long a file try the page didn't confirm stays locked (spec 037): long
 // enough for its list to catch up, short enough for a redo after a sign-in.
@@ -434,7 +434,7 @@ const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["secret", "sensitive","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
+const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -968,6 +968,8 @@ export function createSession(deps) {
     // on purpose with nothing to say stays out (and a file box that is
     // neither the résumé's nor the letter's, unless the page requires it).
     if (!reason || QUIET_REASONS.has(reason)) return;
+    // A box in a marketing sign-up form of its own (a footer newsletter, 073): left quietly.
+    if (reason === "marketing" && field.hints?.signup) return;
     if (reason === "other_file" && !field.hints?.required) return;
     const tried = triedWith.get(field.id);
     triedWith.delete(field.id);

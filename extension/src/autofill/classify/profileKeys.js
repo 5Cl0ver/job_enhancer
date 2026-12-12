@@ -51,10 +51,14 @@ export const NOISE =
   /cookie|newsletter|subscribe|marketing|notification|preference|personaliz|search jobs|keyword|job alert|captcha|promo(tion)? code|coupon/i;
 
 /** A marketing sign-up, by its words (073: Stripe's footer box "Get industry
- * insights and updates from Stripe" got the profile email): never filled,
- * offered or learned. ("What updates would you make to our API?" is a question.) */
+ * insights and updates from Stripe" got the profile email): only sign-up
+ * wording — getting or receiving news / updates / insights, a mailing list,
+ * joining a talent community. Never filled; listed for the user (a box in a
+ * sign-up form of its own is left quietly: scan.js `hints.signup`).
+ * ("Referred by someone in our talent network?", "product updates from your
+ * last role" are questions.) */
 export const MARKETING =
-  /\bindustry insights\b|\binsights and updates\b|\b(news|product|company) updates\b|\bupdates from\b|\bstay in (touch|the loop)\b|\bkeep in touch\b|\bmailing list\b|\btalent (community|network|pool)\b|\bjoin our (community|network|list)\b/i;
+  /\b(get|receive|sign up for|send me)\b[^.?!]{0,30}\b(news|updates|insights|newsletters?)\b|\bmailing list\b|\bjoin our talent (community|network|pool)\b|\bstay in (touch|the loop)\b/i;
 
 // An agreement in so many words (any kind of box, or a choice's own label).
 // ("Experience with electronic signature tools?" is not one.)
@@ -106,7 +110,7 @@ export function fieldGuard(field) {
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");
   if (around && SELF_ID.test(around)) return "sensitive";
   // A box in a marketing sign-up form of its own (scan.js marks it, 073).
-  if (!guard && field?.hints?.signup) return "marketing";
+  if ((!guard || guard === "noise") && field?.hints?.signup) return "marketing";
   return guard;
 }
 

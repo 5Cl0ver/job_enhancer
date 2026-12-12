@@ -143,3 +143,61 @@ describe("073 bug 2: a careers search page's newsletter box is never filled (rea
     }
   });
 });
+
+// PR #215 review: the guards above must never catch an application's own
+// boxes. The review's repros (markup shapes from the review, not saved pages).
+describe("073 review: a sign-up or a search page is told apart from the application around it", () => {
+  const all = () => true;
+  const mk = (html) => new DOMParser().parseFromString(`<html><body>${html}</body></html>`, "text/html");
+  const sess = (doc) => createSession({ doc, send: vi.fn(async () => ({ ok: true })), visible: all });
+
+  it("a page-wide form (ASP.NET's aspnetForm): the apply step's Email fills; only the footer's newsletter box is a sign-up", () => {
+    const doc = mk(`<form id=aspnetForm action="/apply.aspx"><main><h1>Apply: Enter your email</h1><label for=e>Email address</label><input id=e type=email autocomplete=email></main>
+      <footer><h3>Subscribe to our newsletter</h3><label for=n>Your email</label><input id=n type=email></footer></form>`);
+    const [email, footer] = collectFields(doc, { visible: all });
+    expect(email.hints.signup).toBeFalsy();
+    expect(fieldGuard(email)).toBe(null);
+    expect(fieldGuard(footer)).toBe("marketing");
+  });
+
+  it("a step whose heading offers the talent community too ('Apply or join…') is still the application", () => {
+    const doc = mk(`<form class="apply-step"><h2>Apply or join our talent community</h2><label for=e>Email</label><input id=e type=email autocomplete=email><label for=f>First name</label><input id=f autocomplete=given-name></form>`);
+    const fields = collectFields(doc, { visible: all });
+    expect(fields.map(fieldGuard)).toEqual([null, null]);
+    expect(sess(doc).presence().form).toBe(true);
+  });
+
+  it("an apply pop-up with no <form> inside Tailwind's 'backdrop-filter' wrapper is a form, never a search page's filters", () => {
+    const doc = mk(`<div class="fixed inset-0"><div class="panel backdrop-filter backdrop-blur"><div class=row><label for=q1>Expected salary</label><input id=q1></div><div class=row><label for=q2>Notice period</label><input id=q2></div><div class=row><label for=q3>Visa</label><input id=q3></div></div></div>`);
+    const fields = collectFields(doc, { visible: all });
+    expect(fields.map(pageFurniture)).toEqual([false, false, false]);
+    expect(sess(doc).presence().form).toBe(true);
+    // A bare "filter" class is no filters area either.
+    const bare = mk(`<div class="filter"><div class=row><label for=q1>Expected salary</label><input id=q1></div><div class=row><label for=q2>Notice period</label><input id=q2></div><div class=row><label for=q3>Visa</label><input id=q3></div></div>`);
+    expect(collectFields(bare, { visible: all }).map(pageFurniture)).toEqual([false, false, false]);
+  });
+
+  it("Ant Design's lists (an input type=search that is a combobox) are questions, not a search box", () => {
+    const doc = mk(`<form><h2>A few questions</h2>
+      <label for=a>Years of experience</label><input id=a type=search role=combobox aria-haspopup=listbox>
+      <label for=b>Preferred office</label><input id=b type=search role=combobox aria-haspopup=listbox>
+      <label for=c>Why us?</label><textarea id=c></textarea></form>`);
+    // However scan reads them, a combobox typed into to search its own choices is never furniture.
+    for (const id of ["a", "b"]) expect(pageFurniture({ el: doc.getElementById(id), kind: "combobox", question: "Years of experience", hints: { type: "search" } })).toBe(false);
+    expect(collectFields(doc, { visible: all }).some(pageFurniture)).toBe(false);
+  });
+
+  it("only sign-up wording is marketing by its words, and such a box is listed for the user, never left quietly", async () => {
+    const guard = (q) => fieldGuard(collectFields(mk(`<form><label for=a>${q}</label><input id=a type=text></form>`), { visible: all })[0]);
+    expect(guard("Were you referred by someone in our talent network?")).not.toBe("marketing");
+    expect(guard("Please list any product updates from your last role you led")).not.toBe("marketing");
+    expect(guard("Would you like to receive updates from Acme about future roles?")).toBe("marketing");
+    expect(guard("Join our talent community")).toBe("marketing");
+    const doc = mk(`<form><label for=n>Name</label><input id=n autocomplete=name><label for=e>Email</label><input id=e type=email autocomplete=email><label for=u>Would you like to receive updates from Acme about future roles?</label><input id=u type=text><input type=file></form>`);
+    const s = sess(doc);
+    await s.fillKnown({ values: profileValues({ first_name: "Marisol", last_name: "Okafor" }, "marisol.okafor@example.com"), answers: [], site: "careers.example" });
+    expect(doc.getElementById("e").value).toBe("marisol.okafor@example.com");
+    expect(doc.getElementById("u").value).toBe("");
+    expect(s.report().need_you.map((n) => n.reason)).toContain("marketing");
+  });
+});
