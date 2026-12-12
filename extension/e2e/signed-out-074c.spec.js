@@ -159,3 +159,111 @@ test("signed in: a pause never saves (no half-typed answers, no double save) —
     await out.close();
   }
 });
+
+// ---- Review of #216 ---------------------------------------------------------
+
+test("review 1: signed in with no copy held yet, a hand-typed profile value never replaces the profile without a tap", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: true });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    api.state.profile.linkedin_url = "https://www.linkedin.example/in/kept";
+    // The copy can't be read yet (just signed in, the app slow): none held.
+    api.override("/v1/autofill/bundle", { status: 500 });
+    await out.worker.evaluate(() => chrome.storage.local.remove("je_autofill"));
+    const a = await open(out, APP_A);
+    const tabId = await out.tabIdOf(a);
+    await a.locator(A_LINKEDIN).click();
+    await a.keyboard.type(LINKEDIN);
+    await a.locator(A_SITE).click();
+    await a.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+    // Offered for a tap instead.
+    await expect.poll(async () => (await out.bg({ type: "getFillSession", tabId }))?.pending?.profile?.linkedin_url, { timeout: 8000 }).toBe(LINKEDIN);
+    expect(api.calls("/v1/users/me/application-profile").filter((c) => c.method === "PUT")).toEqual([]);
+    expect(api.state.profile.linkedin_url).toBe("https://www.linkedin.example/in/kept");
+    await a.close();
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
+
+test("review 2: an answer noticed before the sign-in but arriving after it waits for Add (never saved by itself)", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    const a = await open(out, APP_A);
+    const tabId = await out.tabIdOf(a);
+    const before = Date.now() - 1000;
+    expect(await out.bg({ type: "login", email: "wren@example.com", password: "pw" })).toMatchObject({ ok: true });
+    // The page's send, made before the sign-in, lands now.
+    await out.worker.evaluate(
+      ({ tabId, at, heard }) =>
+        chrome.scripting.executeScript({
+          target: { tabId },
+          args: [at, heard],
+          func: (at, heard) => chrome.runtime.sendMessage({ type: "answersNoticed", answers: [{ question_key: "@how_heard", question_text: "How did you hear about this job?", answer: heard }], site: location.host, at }),
+        }),
+      { tabId, at: before, heard: HEARD },
+    );
+    await expect.poll(() => queued(out), { timeout: 8000 }).toEqual([`-:@how_heard=${HEARD}`]);
+    expect(api.state.answers).toEqual([]);
+    await a.close();
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
+
+test("review 3: Add fills only the profile's empty fields; a different value waits for its own tap", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    api.state.profile.linkedin_url = "https://www.linkedin.example/in/kept";
+    const a = await open(out, APP_A);
+    await a.locator(A_LINKEDIN).click();
+    await a.keyboard.type(LINKEDIN);
+    await a.locator(A_SITE).click();
+    await a.keyboard.type(SITE);
+    await a.locator(A_HEARD).click();
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual(expect.arrayContaining([`-:profile:linkedin_url=${LINKEDIN}`, `-:profile:portfolio_url=${SITE}`]));
+    expect(await out.bg({ type: "login", email: "wren@example.com", password: "pw" })).toMatchObject({ ok: true });
+    const panel = await panelFor(out, a);
+    const ask = panel.getByTestId("signed-out-answers");
+    await ask.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(() => api.state.profile.portfolio_url, { timeout: 8000 }).toBe(SITE);
+    expect(api.calls("/v1/users/me/application-profile").filter((c) => c.method === "PUT").map((c) => c.body)).toEqual([{ portfolio_url: SITE }]);
+    expect(api.state.profile.linkedin_url).toBe("https://www.linkedin.example/in/kept");
+    const tabId = await out.tabIdOf(a);
+    await expect.poll(async () => (await out.bg({ type: "getFillSession", tabId }))?.pending?.profile?.linkedin_url).toBe(LINKEDIN);
+    await Promise.all([a.close(), panel.close()]);
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
+
+test("review 4: a pause while still in the box keeps nothing; a box finished is kept; a box emptied is taken back", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    const a = await open(out, APP_A);
+    await a.locator(A_HEARD).click();
+    await a.keyboard.type("Job bo"); // a pause mid-word, still in the box
+    await a.waitForTimeout(3500);
+    expect(await queued(out)).toEqual([]);
+    await a.keyboard.type("ard");
+    await a.locator(A_LINKEDIN).click(); // finished
+    await expect.poll(() => queued(out), { timeout: 8000 }).toEqual(["-:@how_heard=Job board"]);
+    await a.locator(A_HEARD).fill("");
+    await a.locator(A_LINKEDIN).click();
+    await expect.poll(() => queued(out), { timeout: 8000 }).toEqual([]);
+    await a.close();
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
