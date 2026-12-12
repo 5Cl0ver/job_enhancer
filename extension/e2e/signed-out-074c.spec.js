@@ -1,0 +1,138 @@
+// 074 C: learning while signed out. A new user with only Job Catcher, not
+// signed in: what they type on an application is kept on this browser a
+// moment after they finish a box (no Next, no leaving the page: a
+// force-closed Chrome keeps it), fills the next application, and on sign-in
+// one card names each answer and asks once whether to add them to the
+// account. The panel signed out still has Fill. Real Greenhouse pages
+// (test/real, structure real, text invented) at a Greenhouse address; the
+// fake server; an invented applicant.
+import { test, expect } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { startFakeApi } from "./support/fake-api.js";
+import { launchExtension } from "./support/launch.js";
+import { PUBLIC_DIR, servePage } from "./support/real-pages.js";
+
+const page = (file, url) => ({ url, frames: [{ url, html: readFileSync(join(PUBLIC_DIR, file), "utf8") }] });
+// App A: LinkedIn, Website, How did you hear (like Grok's Discord). App B: LinkedIn, Website (like Datadog's embed).
+const APP_A = page("greenhouse-c1-3.html", "https://job-boards.greenhouse.io/brightloop/jobs/4000000301");
+const APP_B = page("greenhouse-c2-2.html", "https://job-boards.greenhouse.io/fernhillmedia/jobs/4000000302");
+const LINKEDIN = "https://www.linkedin.example/in/alex-rivera-jc077";
+const SITE = "https://alexrivera-qa.example.com";
+const HEARD = "Job board (QA test)";
+const A_LINKEDIN = "#question_68870544";
+const A_SITE = "#question_68870545";
+const A_HEARD = "#question_68870547";
+
+let api;
+
+test.beforeAll(async () => {
+  api = await startFakeApi();
+});
+
+test.afterAll(async () => {
+  await api?.close();
+});
+
+test.beforeEach(() => {
+  api.reset();
+  api.clearCalls();
+  api.state.answers = [];
+  api.state.promoted = true;
+  // A new account: nothing in the profile's links yet.
+  api.state.profile = { ...api.state.profile, linkedin_url: null, portfolio_url: null };
+  api.state.bundleVersion++;
+});
+
+const queued = (out) => out.worker.evaluate(async () => ((await chrome.storage.local.get("je_answer_queue")).je_answer_queue || []).map((e) => `${e.owner || "-"}:${e.question_key}=${e.answer}`));
+
+async function panelFor(out, tabPage) {
+  const p = await out.context.newPage();
+  await p.setViewportSize({ width: 380, height: 900 });
+  await p.goto(`chrome-extension://${out.extensionId}/dist/panel/index.html?tab=${await out.tabIdOf(tabPage)}`);
+  return p;
+}
+
+async function open(out, real) {
+  const p = await out.context.newPage();
+  await p.goto(real.url, { waitUntil: "domcontentloaded" });
+  await expect.poll(async () => !!(await out.fillState(p))?.form, { timeout: 10000 }).toBe(true);
+  return p;
+}
+
+test("signed out: typed answers are kept a moment after each box is finished (no Next, no leaving), survive a restart, and fill the next application from the panel's Fill", async () => {
+  test.setTimeout(90_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  // Both pages served by one route (a second route would refuse the first's).
+  const undo = await servePage(out.context, { frames: [...APP_A.frames, ...APP_B.frames] }, api.url);
+  try {
+    const a = await open(out, APP_A);
+    await a.locator(A_LINKEDIN).click();
+    await a.keyboard.type(LINKEDIN);
+    await a.locator(A_SITE).click(); // the LinkedIn box is finished
+    await a.keyboard.type(SITE);
+    await a.locator(A_HEARD).click();
+    await a.keyboard.type(HEARD); // still in this box: kept once the typing stops
+    // Kept on this browser while the page is still open: nothing pressed, nothing left.
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual(expect.arrayContaining([`-:profile:linkedin_url=${LINKEDIN}`, `-:profile:portfolio_url=${SITE}`, `-:@how_heard=${HEARD}`]));
+    // Never a half-typed value along the way.
+    expect((await queued(out)).filter((e) => e.includes("linkedin_url"))).toHaveLength(1);
+
+    // Chrome force-closed: no pagehide ever comes. (The worker starts again; storage stays.)
+    await out.reload();
+
+    // Another company's application, still signed out: the panel has Fill.
+    const b = await open(out, APP_B);
+    const panel = await panelFor(out, b);
+    await expect(panel.getByText("Signed out: answers you type are kept on this browser.")).toBeVisible({ timeout: 8000 });
+    await expect(panel.getByRole("button", { name: "Connect to Job Enhancer" })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /Save this page/ })).toHaveCount(0); // needs an account
+    await panel.getByRole("button", { name: "Fill", exact: true }).click();
+    await expect(b.locator("#question_70137789")).toHaveValue(LINKEDIN, { timeout: 15000 });
+    await expect(b.locator("#question_70137790")).toHaveValue(SITE);
+    // Nothing reached any account.
+    expect(api.calls("/v1/users/me/custom-answers").filter((c) => c.method === "PUT")).toEqual([]);
+    expect(api.calls("/v1/users/me/application-profile").filter((c) => c.method === "PUT")).toEqual([]);
+    await Promise.all([a.close(), b.close(), panel.close()]);
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
+
+test("signing in while still on the page: what was just typed is kept first, the card names each answer, and Add puts them in the account", async () => {
+  test.setTimeout(90_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    const a = await open(out, APP_A);
+    await a.locator(A_HEARD).click();
+    await a.keyboard.type(HEARD);
+    await a.locator(A_LINKEDIN).click();
+    await a.keyboard.type(LINKEDIN); // still typing in it: never blurred, never idle
+    // Signed in from the panel right away, without leaving the page.
+    const panel = await panelFor(out, a);
+    expect(await out.bg({ type: "login", email: "wren@example.com", password: "pw" })).toMatchObject({ ok: true });
+    await panel.reload();
+    const ask = panel.getByTestId("signed-out-answers");
+    await expect(ask).toContainText("2 answers were given on this browser while signed out", { timeout: 10000 });
+    await expect(ask).toContainText(`LinkedIn Profile: ${LINKEDIN}`);
+    await expect(ask).toContainText(`How did you hear about this job?: ${HEARD}`);
+    // Nothing added by itself.
+    expect(api.state.profile.linkedin_url).toBeNull();
+    await ask.getByRole("button", { name: "Add", exact: true }).click();
+    await expect(ask).toContainText("Added to your account.");
+    // Really in the account: the profile's LinkedIn, and the answer in My answers.
+    await expect.poll(() => api.state.profile.linkedin_url, { timeout: 8000 }).toBe(LINKEDIN);
+    await expect.poll(() => api.state.answers.find((x) => x.question_key === "@how_heard")?.answer).toBe(HEARD);
+    const puts = api.calls("/v1/users/me/application-profile").filter((c) => c.method === "PUT");
+    expect(puts.map((c) => c.body)).toEqual([{ linkedin_url: LINKEDIN }]);
+    // Never a profile key sent as an answer.
+    expect(api.state.answers.some((x) => x.question_key.startsWith("profile:"))).toBe(false);
+    await expect.poll(() => queued(out)).toEqual([]);
+    await Promise.all([a.close(), panel.close()]);
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
