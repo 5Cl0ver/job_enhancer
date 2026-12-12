@@ -40,7 +40,18 @@ export function createFillAssist({ post, isOn = async () => true, store = null, 
    * @param {{frameId?: number, url?: string}} [page] the frame that asked, and its address
    * @returns {Promise<{asked: number, reason: string|null, answers: Record<string, object>, skipped: Record<string, string>}>}
    */
+  // Each tab's page generation (074): a page or step change bumps it, and a
+  // reply that comes back after that is never kept as the new page's.
+  const gens = new Map();
+  let allGen = 0;
+  const genOf = (tabId) => `${allGen}:${gens.get(tabId) || 0}`;
+  const bump = (tabId) => {
+    if (tabId == null) allGen++;
+    else gens.set(tabId, (gens.get(tabId) || 0) + 1);
+  };
+
   async function assist(tabId, rows, about = {}, page = {}) {
+    const gen = genOf(tabId);
     const none = (reason, asked = 0) => ({ asked, reason, answers: {}, skipped: {} });
     try {
       if (!(await isOn())) return none("off");
@@ -57,7 +68,7 @@ export function createFillAssist({ post, isOn = async () => true, store = null, 
       const reply = await Promise.race([Promise.resolve().then(() => post(packet, abort.signal)).catch(() => null), late]).finally(() => clearTimeout(timer));
       if (reply === TIMED_OUT) return none("timeout", packet.questions.length);
       const read = readReply(reply, map);
-      if (reply?.seen && store) {
+      if (reply?.seen && store && genOf(tabId) === gen) {
         await Promise.resolve(
           store.set(seenKey(tabId), {
             at: now(),
@@ -80,9 +91,14 @@ export function createFillAssist({ post, isOn = async () => true, store = null, 
   return {
     assist,
     /** A tab closed or moved to another page: what the AI saw there goes. null: every tab's (signed out, another account). */
-    forget: (tabId) => Promise.resolve(tabId == null ? store?.clear?.() : store?.remove(seenKey(tabId))).catch(() => {}),
+    forget: (tabId) => {
+      bump(tabId);
+      return Promise.resolve(tabId == null ? store?.clear?.() : store?.remove(seenKey(tabId))).catch(() => {});
+    },
     /** A frame moved to another step in place (074): what the AI saw for that frame's last step goes. */
     async forgetFrame(tabId, frameId) {
+      // A pass still out for this tab was for the step just left.
+      bump(tabId);
       try {
         const held = await store?.get?.(seenKey(tabId));
         if (held && (held.frameId ?? 0) === (frameId ?? 0)) await store.remove(seenKey(tabId));

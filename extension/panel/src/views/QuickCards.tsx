@@ -29,7 +29,7 @@ import { AiSeenLink } from "@/views/AiSeen";
 import { usePanel, type FillNeed } from "@/lib/store";
 import { addAnswered, sayAnswered, useJustAnswered, type JustAnswered } from "@/lib/justAnswered";
 
-type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean; saved?: string[]; previous?: string | boolean | null } | null;
+type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean; saved?: string[]; previous?: string | number | boolean | null; answered?: string | number | boolean | null; account?: string } | null;
 
 const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
 const AI_TAG = "AI's guess";
@@ -45,7 +45,9 @@ function whyNot(r: Answered, value: string): string {
 }
 
 export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boolean }) {
-  const { tab, fill } = usePanel();
+  const { tab, fill, auth } = usePanel();
+  // Whose answers these are (074): another account on this tab never sees, nor undoes, them.
+  const account = (auth?.email || "").toLowerCase();
   // Suggestions from the app, by card — each with the question it was for
   // (a box's id can come back on the next step with another question).
   const [ai, setAi] = React.useState<Record<string, { question: string; s: AiSuggestion }>>({});
@@ -102,7 +104,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   const [all, setAll] = React.useState<"closed" | "review" | "running">("closed");
   const [did, setDid] = React.useState<{ filled: string[]; missed: string[] } | null>(null);
   // Just answered (074): each answer's Undo, kept for this page load.
-  const page = `${tab.url}#${(tab as { loads?: number }).loads ?? 0}`;
+  const page = `${account}|${tab.url}#${(tab as { loads?: number }).loads ?? 0}`;
   const allAnswered = useJustAnswered(tab.id, page);
   // Only the boxes the page still has (a step drawn in place takes its own away).
   const answered = React.useMemo(() => {
@@ -155,8 +157,8 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     }
     // Every answer keeps its Undo (074): a profile answer too (the box, and the profile field as it was).
     if (tab.id != null) {
-      const profile = c.mode === "profile" && c.need.key ? { profile: { key: c.need.key, previous: r.previous ?? null } } : {};
-      addAnswered(tab.id, page, { key: c.key, frameId: c.need.frameId, id: c.need.id, label: c.need.label, value, saved: Array.isArray(r.saved) ? r.saved : [], ...profile });
+      const profile = c.mode === "profile" && c.need.key ? { profile: { key: c.need.key, previous: r.previous ?? null, answered: r.answered ?? value } } : {};
+      addAnswered(tab.id, page, { key: c.key, frameId: c.need.frameId, id: c.need.id, label: c.need.label, value, saved: Array.isArray(r.saved) ? r.saved : [], account: r.account ?? account, ...profile });
     }
     if (r.verify) {
       setProblem({
@@ -181,13 +183,22 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       sayAnswered(tab.id, page, u, busyNow);
       return;
     }
-    let said = !r || r.failed?.length ? "Couldn't empty it on the page: change it there." : "";
-    const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key })));
+    // The box wasn't put back (changed since, the page moved on, a list that
+    // can't be emptied): nothing else is touched (074) — the kept answer and
+    // the profile stay as the box is.
+    if (!r || r.failed?.length || !r.undone) {
+      setUndoing(null);
+      sayAnswered(tab.id, page, u, r?.failed?.length ? "Couldn't empty it on the page: change it there. Nothing else was changed." : "Not undone: the box changed since. Nothing else was changed.");
+      return;
+    }
+    let said = "";
+    const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key, account: u.account })));
     if (forgot.some((x) => !x?.ok)) said = `${said ? `${said} ` : ""}The kept answer couldn't be taken back: change it in Autofill memory.`;
     // A profile answer: the profile field as it was (074).
     if (u.profile) {
-      const back = await send({ type: "undoProfileAnswer", tabId: tab.id, key: u.profile.key, previous: u.profile.previous });
+      const back = await send({ type: "undoProfileAnswer", tabId: tab.id, key: u.profile.key, previous: u.profile.previous, answered: u.profile.answered, account: u.account });
       if (!back?.ok) said = `${said ? `${said} ` : ""}Your profile couldn't be put back: change it in your profile.`;
+      else if (back.changed) said = `${said ? `${said} ` : "Undone on the page. "}Your profile changed since: left as it is.`;
     }
     // Nothing on record for this answer: the kept answer is as it was (071 C-2).
     const untouched = u.saved.length > 0 && forgot.every((x) => x?.ok && x.untouched);

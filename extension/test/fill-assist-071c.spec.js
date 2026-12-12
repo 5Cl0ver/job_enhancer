@@ -282,6 +282,21 @@ describe("the background's request", () => {
     expect(store.kept.has(seenKey(7))).toBe(false);
   });
 
+  it("074: a reply that comes back after the page or step changed is never kept as the new page's", async () => {
+    for (const leave of [(fa) => fa.forget(7), (fa) => fa.forgetFrame(7, 0)]) {
+      const store = memory();
+      let answer;
+      const post = () => new Promise((r) => (answer = r));
+      const fa = createFillAssist({ post, store, now: () => 1 });
+      const out = fa.assist(7, rows, { ats: "lever", resume_id: RESUME_ID }, { frameId: 0, url: "https://a.example/apply" });
+      await new Promise((r) => setTimeout(r, 0));
+      await leave(fa);
+      answer({ available: true, reason: null, answers: [], skipped: [], seen: { resume: null, posting: { source: "none" }, prompt: "x", tokens_est: 1 } });
+      await out;
+      expect(store.kept.has(seenKey(7))).toBe(false);
+    }
+  });
+
   it("stops waiting at the deadline and aborts the request", async () => {
     expect(DEADLINE_MS).toBe(13_000);
     let aborted = false;

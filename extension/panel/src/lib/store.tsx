@@ -9,6 +9,7 @@ import { detectContext, type PageContext, type SavedJob } from "./context";
 import { appUrl, send, targetTab } from "./chrome";
 import { useClaudeUrlState } from "./claudeUrl";
 import { CHECK_EVERY_MS } from "./update";
+import { resetAnswered } from "./justAnswered";
 
 // `latest`: the newest Job Catcher release, when this one is older (spec 019).
 // `version`: this Job Catcher's own version (the update card says both).
@@ -255,6 +256,9 @@ export function usePanel(): Panel {
   return p;
 }
 
+/** Page loads per tab (074): a tab switched away from and back keeps its count, so last load's answers never come back. */
+const loadsByTab = new Map<number, number>();
+
 const NO_TAB: Tab = { id: null, url: "", title: "", ctx: { kind: "none" }, loads: 0 };
 
 export function PanelProvider({ children }: { children: React.ReactNode }) {
@@ -333,6 +337,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
 
   const signedOut = React.useCallback(() => {
     emailRef.current = "";
+    // Never another account's Undo (074).
+    resetAnswered();
     setAuth({ state: "out", email: "" });
     setSaved({ jobs: [], loaded: false, error: null });
   }, []);
@@ -362,7 +368,11 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       // Another account: its jobs never show under this one, not even for a
       // moment (spec 041).
       const email = res.email || "";
-      if (email !== emailRef.current) setSaved({ jobs: [], loaded: false, error: null });
+      if (email !== emailRef.current) {
+        setSaved({ jobs: [], loaded: false, error: null });
+        // Another account: the last one's answers and their Undo go (074).
+        if (emailRef.current) resetAnswered();
+      }
       emailRef.current = email;
       setAuth({
         state: "in",
@@ -389,7 +399,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     setTab((prev) =>
       prev.id === (t?.id ?? null) && prev.url === url && prev.title === title
         ? prev
-        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()), loads: prev.id === (t?.id ?? null) ? prev.loads : 0 },
+        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()), loads: t?.id != null ? loadsByTab.get(t.id) || 0 : 0 },
     );
   }, []);
 
@@ -430,7 +440,10 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     };
     const onUpdated = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
       // The page beside the panel loads again (a reload, the same address too).
-      if (info.status === "loading") setTab((prev) => (prev.id === id ? { ...prev, loads: prev.loads + 1 } : prev));
+      if (info.status === "loading") {
+        loadsByTab.set(id, (loadsByTab.get(id) || 0) + 1);
+        setTab((prev) => (prev.id === id ? { ...prev, loads: loadsByTab.get(id) || 0 } : prev));
+      }
       if (info.status === "complete" || info.title || info.url) refreshTab();
       if (info.status === "complete") switched();
     };

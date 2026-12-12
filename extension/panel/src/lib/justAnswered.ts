@@ -14,8 +14,10 @@ export interface JustAnswered {
   value: string;
   /** The kept answers this answer made (question keys), put back by Undo. */
   saved: string[];
-  /** A profile card's answer: the profile field and what it held before (null: empty). */
-  profile?: { key: string; previous: string | boolean | null };
+  /** The account it was given under (its email, "" signed out): Undo is for that one only. */
+  account: string;
+  /** A profile card's answer: the profile field, what it held before (null: empty), and what went in. */
+  profile?: { key: string; previous: string | number | boolean | null; answered: string | number | boolean | null };
   said?: string;
   at: number;
 }

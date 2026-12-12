@@ -1746,6 +1746,29 @@ function updatePending(tabId, change) {
 }
 
 /** Merge profile fields onto the saved profile (never wiping other fields). */
+/** The account signed in now (its email), "" when none: an Undo is refused for another one (074). */
+async function accountNow() {
+  if (!(await getValidToken())) return "";
+  return String((await chrome.storage.local.get("je_email")).je_email || "").toLowerCase();
+}
+// Signed out then and now (answers kept on this browser) is the same one.
+const sameAccount = async (account) => String(account ?? "").toLowerCase() === (await accountNow());
+
+/** A profile field as the app holds it now: read fresh, else this browser's copy. */
+async function profileFieldNow(key) {
+  const token = await getValidToken();
+  if (token) {
+    const res = await fetch(`${cfg.API_BASE}/v1/users/me/application-profile`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (res?.ok) {
+      const body = await res.json().catch(() => null);
+      if (body && typeof body === "object") return { value: body[key] ?? null };
+    }
+  }
+  const copy = (await chrome.storage.local.get("je_autofill")).je_autofill?.profile;
+  return copy ? { value: copy[key] ?? null } : null;
+}
+const sameValue = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
 async function saveProfileFields(fields) {
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
@@ -2898,6 +2921,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true });
       } else if (msg.type === "undoSavedAnswer") {
+        // Only for the account the answer was given under (074): never another one's.
+        if (!(await sameAccount(msg.account))) {
+          sendResponse({ ok: false, reason: "account" });
+          return;
+        }
         // Back to what it was before this answer (an older answer is restored,
         // never lost). 071 C-2: only from the record of this very answer —
         // with none, nothing on the account is touched; one still waiting on
@@ -2997,7 +3025,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const filled = await chrome.tabs
               .sendMessage(msg.tabId, { type: "fillAction", action: "useProfile", id: msg.id, value: valueForms(key, shown) }, opts)
               .catch(() => null);
-            sendResponse({ ok: true, filled: !!filled?.ok, previous });
+            // What Undo needs (074): the account it was saved under, what it held, what went in.
+            sendResponse({ ok: true, filled: !!filled?.ok, previous, answered: value, account: await accountNow() });
           }
         }
       } else if (msg.type === "undoProfileAnswer") {
@@ -3006,6 +3035,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const key = String(msg.key || "");
         if (!fromExtension(sender) || !LEARNABLE_PROFILE.has(key)) {
           sendResponse({ ok: false });
+          return;
+        }
+        // Only for the account it was given under (074), and only while the
+        // profile still holds what this answer put there: a value changed
+        // since (in the app, on another tab) is left as it is.
+        if (!(await sameAccount(msg.account))) {
+          sendResponse({ ok: false, reason: "account" });
+          return;
+        }
+        const now = await profileFieldNow(key);
+        if (!now) {
+          sendResponse({ ok: false, error: "Couldn't read your profile" });
+          return;
+        }
+        if (!sameValue(now.value, msg.answered)) {
+          sendResponse({ ok: true, changed: true });
           return;
         }
         const previous = msg.previous === undefined ? null : msg.previous;

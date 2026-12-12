@@ -836,6 +836,7 @@ function SavedNow() {
 }
 
 function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
+  const { auth } = usePanel();
   const [value, setValue] = React.useState(saved.answer);
   const [busy, setBusy] = React.useState("");
   const [msg, setMsg] = React.useState("");
@@ -848,7 +849,7 @@ function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
   }
   async function undo() {
     setBusy("undo");
-    const r = await send({ type: "undoSavedAnswer", tabId, question_key: saved.question_key });
+    const r = await send({ type: "undoSavedAnswer", tabId, question_key: saved.question_key, account: (auth?.email || "").toLowerCase() });
     setBusy("");
     if (!r?.ok) setMsg("Couldn't undo it. Try again.");
   }

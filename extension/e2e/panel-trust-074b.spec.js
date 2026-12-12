@@ -237,3 +237,29 @@ test("3: Canon (saved page): two cards answered: both keep their Undo past a few
   await Promise.all([page.close(), panel.close()]);
   await undo();
 });
+
+test("3 (review): an Undo is refused for another account, and a profile changed since is left as it is", async () => {
+  const page = await ext.context.newPage();
+  await page.goto("about:blank");
+  // A answered; now B is signed in on this browser.
+  api.state.answers = [{ question_key: "which shift would you prefer", question_text: "Which shift would you prefer?", answer: "Nights" }];
+  await ext.worker.evaluate(() => chrome.storage.local.set({ je_email: "someone.else@example.com" }));
+  const refused = await ext.bg({ type: "undoSavedAnswer", tabId: 1, question_key: "which shift would you prefer", account: "wren@example.com" });
+  expect(refused).toMatchObject({ ok: false, reason: "account" });
+  const before = api.state.profile.desired_salary;
+  const refusedProfile = await ext.bg({ type: "undoProfileAnswer", tabId: 1, key: "desired_salary", previous: null, answered: before, account: "wren@example.com" });
+  expect(refusedProfile).toMatchObject({ ok: false, reason: "account" });
+  expect(api.calls("/v1/users/me/application-profile").filter((c) => c.method === "PUT")).toHaveLength(0);
+  expect(api.state.answers).toHaveLength(1);
+  await ext.seedSignedIn();
+  // The same account: a profile value changed since (in the app) is left as it is.
+  api.state.profile = { ...api.state.profile, desired_salary: 80000 };
+  const changed = await ext.bg({ type: "undoProfileAnswer", tabId: 1, key: "desired_salary", previous: null, answered: 75000, account: "wren@example.com" });
+  expect(changed).toMatchObject({ ok: true, changed: true });
+  expect(api.state.profile.desired_salary).toBe(80000);
+  // Still what this answer put there: put back.
+  const back = await ext.bg({ type: "undoProfileAnswer", tabId: 1, key: "desired_salary", previous: null, answered: 80000, account: "wren@example.com" });
+  expect(back).toMatchObject({ ok: true });
+  expect(api.state.profile.desired_salary).toBeNull();
+  await page.close();
+});
