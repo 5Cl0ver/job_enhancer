@@ -159,7 +159,10 @@ const TEN_YEARS = 10 * 365 * 24 * 3600;
 
 async function storePass(token, email) {
   // What's typed on the open application is kept first, as given signed out (074 C).
-  await keepTypedBeforeSignIn().catch(() => {});
+  return signInKeeping(() => storePassNow(token, email));
+}
+
+async function storePassNow(token, email) {
   const { je_email: before } = await chrome.storage.local.get("je_email");
   // Another account's copy must never fill this one's forms: cleared FIRST,
   // so a wipe that fails never leaves the new pass stored (Connect then says
@@ -730,13 +733,75 @@ const autofill = createAutofillCopy({
 const answerQueue = createAnswerQueue({
   storage: chrome.storage.local,
   save: (answers) => saveCustomAnswers(answers),
-  // Profile answers given signed out (074 C) go to the profile on "Add".
-  saveProfile: async (fields) => {
-    const out = await saveProfileFields(fields);
-    if (out.ok) autofill.refresh();
-    return out;
-  },
+  // Profile answers given signed out (074 C) go to the profile on "Add":
+  // only into its empty fields; a different value waits for its own tap.
+  saveProfile: (fields) => adoptProfile(fields),
 });
+
+/** The tab the panel's "Add" was pressed for (074 C): where "Update your profile?" shows. */
+let adoptTab = null;
+
+/**
+ * Profile answers added to the account (074 C review): like autoSaveProfile,
+ * the profile's empty fields are filled; a value that differs (or any, while
+ * the account's profile isn't held yet) waits for the user's one tap in the
+ * panel ("Update your profile?"), never replaces what the profile says.
+ */
+async function adoptProfile(fields) {
+  const owner = await queueOwner();
+  const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
+  const profile = owner && held && String(held.email || "").toLowerCase() === owner ? held.profile || {} : null;
+  const fresh = {};
+  const changed = {};
+  for (const [k, v] of Object.entries(fields || {})) {
+    if (profile && sameProfileValue(profile[k], v)) continue;
+    if (profile && (profile[k] == null || profile[k] === "")) fresh[k] = v;
+    else changed[k] = v;
+  }
+  if (Object.keys(changed).length) {
+    const tabId = adoptTab ?? (await chrome.tabs.query({ active: true, lastFocusedWindow: true }).catch(() => []))[0]?.id ?? null;
+    if (tabId == null) return { error: "no tab" }; // stays waiting: never lost, never written
+    await updatePending(tabId, (p) => {
+      p.profile = { ...p.profile, ...changed };
+    });
+  }
+  if (Object.keys(fresh).length) {
+    const out = await saveProfileFields(fresh);
+    if (!out.ok) return out;
+    autofill.refresh();
+  }
+  return { ok: true };
+}
+
+/** The same profile answer (case and spaces aside). */
+const sameProfileValue = (a, b) => a != null && a !== "" && String(a).trim().toLowerCase() === String(b).trim().toLowerCase();
+
+// A sign-in under way (074 C review): what the open pages send meanwhile is
+// given signed out, and so is anything noticed before the account took over
+// (`at` earlier than the sign-in) that lands after it.
+let signingIn = 0;
+const SIGNED_IN_AT = "je_signed_in_at";
+
+/** Whose an answer the page noticed is: read once, when its message arrives. */
+async function ownerOfNotice(msg) {
+  if (signingIn) return null;
+  const { [SIGNED_IN_AT]: since = 0 } = await chrome.storage.local.get(SIGNED_IN_AT);
+  if (Number(msg?.at) > 0 && Number(msg.at) < Number(since)) return null;
+  return queueOwner();
+}
+
+/** Sign in (`run`) with what's typed on the open pages kept first, as given signed out. */
+async function signInKeeping(run) {
+  signingIn++;
+  try {
+    await keepTypedBeforeSignIn().catch(() => {});
+    const out = await run();
+    await chrome.storage.local.set({ [SIGNED_IN_AT]: Date.now() });
+    return out;
+  } finally {
+    signingIn--;
+  }
+}
 
 /**
  * Before an account takes over this browser (a sign-in, a Connect), what the
@@ -745,7 +810,7 @@ const answerQueue = createAnswerQueue({
  * no one is signed in yet. Only when signed out; never waits long.
  */
 async function keepTypedBeforeSignIn() {
-  if (await queueOwner()) return;
+  if (await queueOwner()) return; // only from signed out
   const tabs = await chrome.tabs.query({}).catch(() => []);
   const asks = tabs
     .filter((t) => t.id != null && /^https?:/i.test(t.url || ""))
@@ -795,8 +860,8 @@ async function flushQueue() {
 }
 
 /** Keep answers until the app has them (071 C-2), with the retry timer on. */
-async function queueAnswers(answers) {
-  const n = await answerQueue.add(answers, { owner: await queueOwner() });
+async function queueAnswers(answers, owner) {
+  const n = await answerQueue.add(answers, { owner: owner === undefined ? await queueOwner() : owner });
   if (n) await keepTimer(chrome.alarms, n).catch(() => {});
   return n;
 }
@@ -1277,14 +1342,17 @@ function updateSaved(tabId, change) {
  * kept for this site only ("site|question"); an essay as a saved answer
  * offered with "Use saved answer" ("essay|question"), never filled by itself.
  */
-async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
+async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner = undefined) {
+  // Whose these are, read when the page's message came (074 C review): given
+  // signed out (null), they're only kept on this browser, never saved.
+  if (owner === undefined) owner = await queueOwner();
   const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
   // What each question held before, the waiting answers included (071 C-2): Undo puts it back.
   const before = new Map((await keptAnswersNow()).map((a) => [a.question_key, a.answer]));
   // A profile fact typed into a box Job Catcher didn't know (spec 057 J3):
   // that box is the fact's on this site (taught), never a copy of the value.
   for (const a of answers) {
-    if (!a?.fact || !a.fingerprint || !site) continue;
+    if (!owner || !a?.fact || !a.fingerprint || !site) continue;
     const have = (copy?.taught || []).some((t) => t.site === site && t.profile_key === a.fact && sameBox(t.fingerprint, a.fingerprint));
     if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact });
   }
@@ -1325,14 +1393,17 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
     });
   }
   if (!items.length && !confirmed.length) return;
-  const out = await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
+  const out = !owner ? { error: "NOT_SIGNED_IN" } : await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
   if (!items.length) return;
   if (out.error) {
     // Not saved now (signed out, offline, the app asleep): kept on this
     // browser until it can be (071 C-2) — and used for the next fill at once.
     // Only the piece that failed, when the rest went through.
     const unsaved = out.failed ? items.filter((x) => out.failed.includes(x.question_key)) : items;
-    await queueAnswers(unsaved.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })));
+    await queueAnswers(
+      unsaved.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })),
+      owner,
+    );
   }
   autofill.refresh();
   await updateSaved(tabId, (list) => [
@@ -1342,25 +1413,29 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true) {
 }
 
 /** Profile answers typed on a page: the profile's empty fields are filled; changes wait for a tap. */
-async function autoSaveProfile(tabId, fields, asked = {}) {
+async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined) {
+  if (owner === undefined) owner = await queueOwner();
   // Signed out (074 C): kept on this browser like any answer — it fills the
   // next application's box, and goes to the profile only on the sign-in
   // card's "Add". (`asked`: the page's question, for the card.)
-  if (!(await queueOwner())) {
+  if (!owner) {
     const items = Object.entries(fields)
       .filter(([, v]) => v != null && String(v).trim())
       .map(([k, v]) => ({ question_key: `${PROFILE_PREFIX}${k}`, question_text: String(asked?.[k] || k.replace(/_/g, " ")).slice(0, 500), answer: String(v), value: v }));
-    if (items.length) await queueAnswers(items);
+    if (items.length) await queueAnswers(items, null);
     return;
   }
   const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
+  // The account's profile not held yet (just signed in, the copy still on
+  // its way): nothing is saved by itself; every field waits for a tap (074 C review).
+  const mine = !!held && String(held.email || "").toLowerCase() === owner;
   const profile = held?.profile || {};
   const fresh = {};
   let changed = {};
   for (const [k, v] of Object.entries(fields)) {
     // The same as the profile already says (read with no copy at hand): nothing new.
-    if (profile[k] != null && String(profile[k]).trim().toLowerCase() === String(v).trim().toLowerCase()) continue;
-    if (profile[k] == null || profile[k] === "") fresh[k] = v;
+    if (mine && sameProfileValue(profile[k], v)) continue;
+    if (mine && (profile[k] == null || profile[k] === "")) fresh[k] = v;
     else changed[k] = v;
   }
   if (Object.keys(fresh).length) {
@@ -2619,8 +2694,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // Another account's copy must never fill this one's forms.
         const { je_email: before } = await chrome.storage.local.get("je_email");
         // What's typed on the open application is kept first, as given signed out (074 C).
-        await keepTypedBeforeSignIn().catch(() => {});
-        await login(msg.email, msg.password);
+        await signInKeeping(() => login(msg.email, msg.password));
         await chrome.storage.local.remove("je_is_owner"); // the hello says again
         if ((before || "").toLowerCase() !== (msg.email || "").toLowerCase()) {
           await autofill.wipe();
@@ -2910,18 +2984,28 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // `idle` (074 C): read a moment after the user finished a box, so a
         // force-closed browser never loses it — kept only while signed out
         // (signed in, the answers are saved as they move on, as before).
-        const skipIdle = msg.idle === true && !!(await queueOwner());
+        const owner = await ownerOfNotice(msg);
+        const skipIdle = msg.idle === true && !!owner;
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
-          await autoSaveAnswers(sender.tab.id, msg.answers || [], msg.site || "", msg.companyKnown !== false);
+          await autoSaveAnswers(sender.tab.id, msg.answers || [], msg.site || "", msg.companyKnown !== false, owner);
         }
         sendResponse({ ok: true });
       } else if (msg.type === "profileNoticed") {
         // What the profile was missing is saved; a DIFFERENT value waits for
         // the user's one tap ("Update your profile?"), so a typo never spreads.
         // Never while an Apply with Claude run is open (spec 029).
-        const skipIdle = msg.idle === true && !!(await queueOwner());
+        const owner = await ownerOfNotice(msg);
+        const skipIdle = msg.idle === true && !!owner;
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
-          await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {});
+          await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner);
+        }
+        sendResponse({ ok: true });
+      } else if (msg.type === "idleEmptied") {
+        // A box kept a moment after it was finished, emptied since (074 C
+        // review): taken back off this browser; only answers given signed out.
+        if (sender.tab?.id != null && !(await ownerOfNotice(msg))) {
+          for (const k of (msg.keys || []).slice(0, 50)) await answerQueue.forget(String(k), null);
+          chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
         }
         sendResponse({ ok: true });
       } else if (msg.type === "listFolders") {
@@ -2977,7 +3061,14 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         if (msg.add === true) {
           await answerQueue.adopt(owner);
-          const out = await flushQueue();
+          // A profile answer that differs from the profile waits on this tab's "Update your profile?".
+          adoptTab = Number.isInteger(msg.tabId) ? msg.tabId : null;
+          let out;
+          try {
+            out = await flushQueue();
+          } finally {
+            adoptTab = null;
+          }
           sendResponse({ ok: true, sent: out.sent, left: out.left });
         } else {
           sendResponse({ ok: true, dropped: await answerQueue.drop(null) });

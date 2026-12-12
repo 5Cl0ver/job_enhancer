@@ -982,7 +982,7 @@ function notice(reason = "") {
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
-    sends.push(send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) }));
+    sends.push(send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href), at: Date.now() }));
   }
   // Which profile answer the questions asked for (072 D4): hashes only, made here.
   const cands = session.voteCandidates();
@@ -996,7 +996,7 @@ function notice(reason = "") {
   const f = JSON.stringify(fields);
   if (Object.keys(fields).length && f !== noticedProfile) {
     noticedProfile = f;
-    sends.push(send({ type: "profileNoticed", fields, asked }));
+    sends.push(send({ type: "profileNoticed", fields, asked, at: Date.now() }));
   }
   noticeSends = Promise.all(sends).then(() => {});
   return noticeSends;
@@ -1008,20 +1008,45 @@ function notice(reason = "") {
  * out (the background ignores it signed in). It never counts as a learning
  * moment here: the next Next / leaving still learns (and saves) as before.
  */
+// The boxes the idle reads last kept, by key (074 C): one the user empties
+// since is taken back off this browser.
+const idleKept = new Map();
+/** A box the user is still in: focused, or typed in and not left nor changed yet. */
+function stillTyping(el) {
+  if (!el) return false;
+  if (capture.typingIn(el)) return true;
+  const active = el.getRootNode?.()?.activeElement || document.activeElement;
+  return !!active && active !== document.body && (active === el || el.contains?.(active));
+}
 function noticeIdle() {
   if (!isCurrent() || state === "busy") return;
   if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
   let answers;
-  let profile;
+  let fields = {};
+  const asked = {};
+  const boxes = new Map();
   try {
-    answers = session.typedAnswers(lastCopy?.values || null);
-    profile = typedProfileNow();
+    answers = session.typedAnswers(lastCopy?.values || null, { skip: stillTyping });
+    fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy, skip: stillTyping, boxes });
   } catch {
     return; // a page mid-redraw: the next pause reads it again
   }
+  const at = Date.now();
   const site = siteKey(location.href);
-  if (answers.length) send({ type: "answersNoticed", answers, site, companyKnown: companyKnown(location.href), idle: true });
-  if (profile) send({ type: "profileNoticed", fields: profile.fields, asked: profile.asked, idle: true });
+  // A box kept before that the user has since emptied (and left): taken back.
+  const kept = new Set([...answers.map((x) => x.question_key), ...boxes.keys()]);
+  const emptied = [...idleKept].filter(([k, el]) => !kept.has(k) && el?.isConnected && !stillTyping(el) && !String(el.value ?? el.textContent ?? "").trim()).map(([k]) => k);
+  for (const k of emptied) idleKept.delete(k);
+  if (emptied.length) send({ type: "idleEmptied", keys: emptied, at });
+  // Each answer's box, by its question as asked here.
+  const list = answers.length ? session.scan() : [];
+  for (const x of answers) {
+    const el = list.find((f) => String(f.question || "").slice(0, 500) === x.question_text)?.el;
+    if (el) idleKept.set(x.question_key, el);
+  }
+  for (const [k, el] of boxes) idleKept.set(k, el);
+  if (answers.length) send({ type: "answersNoticed", answers, site, companyKnown: companyKnown(location.href), idle: true, at });
+  if (Object.keys(fields).length) send({ type: "profileNoticed", fields, asked, idle: true, at });
 }
 
 // When to learn (071 C-2): src/autofill/capture.js. A box counts as the

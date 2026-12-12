@@ -291,3 +291,18 @@ describe("createCapture: kept a moment after the user stops (074 C)", () => {
     expect(k.waiting).toBe(false);
   });
 });
+
+describe("createCapture: typingIn (074 C review)", () => {
+  it("a box typed in counts as still being typed until it's left or changed", () => {
+    const { doc } = page('<input id="t">');
+    const c = createCapture({ notice: vi.fn() });
+    const t = doc.getElementById("t");
+    c.onEvent(ev("input", t));
+    expect(c.typingIn(t)).toBe(true);
+    c.onEvent(ev("change", t));
+    expect(c.typingIn(t)).toBe(false);
+    c.onEvent(ev("input", t));
+    c.onEvent(ev("focusout", t));
+    expect(c.typingIn(t)).toBe(false);
+  });
+});

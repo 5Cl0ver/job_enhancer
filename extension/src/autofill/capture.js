@@ -130,6 +130,10 @@ export function createCapture({ notice, onDirty = () => {}, onIdle = null, now =
     get dirty() {
       return dirty;
     },
+    /** Is the user still typing in this box (typed in, not left nor changed yet)? (074 C) */
+    typingIn(el) {
+      return typing.has(el);
+    },
     /** The user changed this step's answers (a trusted change / blur). */
     markDirty() {
       dirtied();
@@ -147,7 +151,10 @@ export function createCapture({ notice, onDirty = () => {}, onIdle = null, now =
         typing.add(el);
         editedAt = now();
         waitIdle();
-      } else if (e.type === "change") dirtied();
+      } else if (e.type === "change") {
+        typing.delete(el); // changed: that box is finished
+        dirtied();
+      }
       else if (e.type === "focusout" && typing.has(el)) {
         typing.delete(el);
         dirtied();

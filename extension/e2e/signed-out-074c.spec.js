@@ -72,7 +72,8 @@ test("signed out: typed answers are kept a moment after each box is finished (no
     await a.locator(A_SITE).click(); // the LinkedIn box is finished
     await a.keyboard.type(SITE);
     await a.locator(A_HEARD).click();
-    await a.keyboard.type(HEARD); // still in this box: kept once the typing stops
+    await a.keyboard.type(HEARD);
+    await a.mouse.click(5, 5); // left the box (a box still being typed in is never kept)
     // Kept on this browser while the page is still open: nothing pressed, nothing left.
     await expect.poll(() => queued(out), { timeout: 10000 }).toEqual(expect.arrayContaining([`-:profile:linkedin_url=${LINKEDIN}`, `-:profile:portfolio_url=${SITE}`, `-:@how_heard=${HEARD}`]));
     // Never a half-typed value along the way.

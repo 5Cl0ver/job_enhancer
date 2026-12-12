@@ -6,8 +6,10 @@
 import * as React from "react";
 import { Button } from "@/ui";
 import { send } from "@/lib/chrome";
+import { usePanel } from "@/lib/store";
 
 export function SignedOutAnswers({ email }: { email: string }) {
+  const { tab } = usePanel();
   const [count, setCount] = React.useState(0);
   const [answers, setAnswers] = React.useState<{ question_text: string; answer: string }[]>([]);
   const [busy, setBusy] = React.useState<"" | "add" | "drop">("");
@@ -30,7 +32,7 @@ export function SignedOutAnswers({ email }: { email: string }) {
 
   async function choose(add: boolean) {
     setBusy(add ? "add" : "drop");
-    const r = await send({ type: "adoptSignedOutAnswers", add });
+    const r = await send({ type: "adoptSignedOutAnswers", add, tabId: tab.id ?? null });
     setBusy("");
     if (!r?.ok) {
       setSaid("Couldn't do that. Try again.");
