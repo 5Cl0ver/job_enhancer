@@ -1137,6 +1137,8 @@ function scanReportNow() {
     if (filled.has(f.id)) return `filled (${filled.get(f.id)})`;
     if (need.has(f.id)) return `left for you (${need.get(f.id)})`;
     if (!lastCopy) {
+      // A box no fill ever writes (a marketing sign-up, 073) says so, never its profile key.
+      if (fieldGuard(f) === "marketing") return "never filled (marketing)";
       const key = profileKeyFor(f);
       return key ? `profile answer: ${key}` : "not a profile question";
     }

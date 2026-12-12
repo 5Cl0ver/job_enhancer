@@ -458,7 +458,7 @@ export const TYPED_KINDS = new Set(["text", "textarea", "spin"]);
 /** Longest answer typed key by key (a letter-length text area is the most). */
 const TYPED_MAX = 4000;
 /** Rung 3's kinds: the typed ones, and lists. */
-export const TRUSTED_KINDS = new Set([...TYPED_KINDS, "combobox"]);
+export const TRUSTED_KINDS = new Set([...TYPED_KINDS, "combobox", "buttons"]);
 /** Can rung 3 write this box: a kind above, or a date picker typed into (072 D2b). */
 export const trustedKind = (field) => TRUSTED_KINDS.has(field?.kind) || pickerDate(field);
 
@@ -826,6 +826,7 @@ async function writeTrustedNow(field, values) {
     if (!values?.length) return { ok: false, reason: "no_data" };
     return writeCombo(field, values, { io: TRUSTED_IO });
   }
+  if (field.kind === "buttons") return trustedButtons(field, values);
   // A date picker takes the date typed as it shows one (072 D2b).
   const picker = pickerDate(field) ? pickerAnswer(field, values?.[0]) : null;
   if (picker && !picker.text) return { ok: false, reason: picker.reason, ...(picker.note ? { note: picker.note } : {}) };
@@ -852,6 +853,24 @@ async function writeTrustedNow(field, values) {
   await sleep(60);
   if (picker) return pickerHeld(field, picker);
   return spin ? spinHeld(el, n) : textHeld(field, text === String(value) ? value : text);
+}
+
+/**
+ * Rung 3 for pressable buttons (073: a Yes/No that takes only a person's
+ * click): the ONE answer the strict matcher picks, clicked with Chrome's own
+ * click — never one only the user chooses, never one already chosen (a
+ * second press un-chooses it) — then read back as rung 1 reads it.
+ */
+async function trustedButtons(field, values) {
+  const options = field.options || [];
+  const i = firstMatch(values || [], options, { strictOnly: true });
+  if (i < 0) return { ok: false, reason: "no_option" };
+  if (!field.sensitiveOk && untouchableChoice(options[i].label, field.kind, field.question)) return { ok: false, reason: "consent" };
+  const pick = options[i].el;
+  if (!pressed(pick) && (stopped || !(await trustedClick(pick)))) return { ok: false, reason: "rejected" };
+  await until(() => pressed(pick), CHOICE_SETTLE_MS);
+  const actual = readField(field);
+  return sameChoice(actual, options[i].label) ? { ok: true, actual } : { ok: false, reason: "rejected", actual };
 }
 
 // ---- Place boxes that suggest as you type (0.55.1) -------------------------
@@ -1356,7 +1375,10 @@ function clickChoice(el) {
   else pointerClick(el);
 }
 
-function writeChoice(field, candidates) {
+/** How long a drawn choice (a pressable button) is given to show it's chosen after its click. */
+const CHOICE_SETTLE_MS = 400;
+
+async function writeChoice(field, candidates) {
   const options = field.options || [];
   if (field.kind === "checkbox_list") {
     // "LinkedIn, Referral" → tick each; leave others as they are. Never an
@@ -1376,7 +1398,16 @@ function writeChoice(field, candidates) {
   const i = firstMatch(candidates, options);
   if (i < 0) return { ok: false, reason: "no_option" };
   if (!field.sensitiveOk && untouchableChoice(options[i].label, field.kind, field.question)) return { ok: false, reason: "consent" };
-  clickChoice(options[i].el);
+  const pick = options[i].el;
+  if (pick.tagName === "INPUT") clickChoice(pick);
+  else {
+    // A drawn choice (a <button> with aria-pressed: Ashby's Yes/No, 073):
+    // already chosen, it's never pressed again — a second press un-chooses
+    // it. The page may mark it chosen a moment after the click (Ashby: a
+    // microtask later), so it's waited for before it's read.
+    if (!pressed(pick)) clickChoice(pick);
+    await until(() => pressed(pick), CHOICE_SETTLE_MS);
+  }
   const actual = readField(field);
   // The chosen one is this very choice (spec 060): never one that only says its words.
   return { ok: sameChoice(actual, options[i].label), actual };

@@ -49,6 +49,8 @@ export const WHY: Record<string, string> = {
   sensitive: "Only you answer this",
   pay_range: "Your saved pay doesn't fit this job",
   consent: "An agreement only you can tick",
+  // A marketing sign-up ("Receive updates from…", 073): never filled for you.
+  marketing: "A sign-up for emails: only you choose to subscribe",
   job_history: "From your job history: yours to fill",
   not_on_resume: "Your résumé doesn't say: yours to fill",
   check_entry: "The site added this from its own reading: check it",
