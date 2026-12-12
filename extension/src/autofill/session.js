@@ -16,7 +16,7 @@ import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
-import { workdayFormDates } from "./sections/workday.js";
+import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
@@ -957,6 +957,19 @@ export function createSession(deps) {
     if (filled.has(field.id) || hasValue(field)) return;
     field.hints = { ...(field.hints || {}), required: true };
     leave(field, "required");
+  }
+
+  /**
+   * A Workday date the résumé gives only the year of (074 A2): listed with
+   * that year ready ("MM/2023"), so the user adds just the month. Nothing is
+   * written: a month is never made up.
+   */
+  function dateYearOnly(field, year) {
+    if (filled.has(field.id) || declined.has(field.id) || userEdited(field.el)) return;
+    field.hints = { ...(field.hints || {}), required: true };
+    leave(field, "required", undefined, undefined, `Your résumé gives only the year, ${year}. Add the month.`);
+    const x = needYou.get(field.id);
+    if (x) x.item.prefill = `MM/${year}`;
   }
 
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
@@ -2015,10 +2028,72 @@ export function createSession(deps) {
     };
   }
 
+  /**
+   * A Workday date answered from the panel (074 A1): the typed date read
+   * ("01/2023", "Jan 2023", "2023-01"…) and written part by part — month,
+   * day, year, each found afresh (Workday redraws the date as a part
+   * changes) — the way a fill writes one. Then what the page SHOWS must be
+   * that date; if it isn't, what went in is put back and the card says so
+   * (`say`), never "went in". A date is the user's for this job: never kept.
+   */
+  async function writeDateParts(field, value, source) {
+    const wd = workdayDateOf(field.el);
+    const want = readTypedDate(value, { month: !!wd.month, day: !!wd.day });
+    if (want.say) return { ok: false, reason: "date", say: want.say };
+    const pad = (n) => String(n).padStart(2, "0");
+    const text = [wd.month ? pad(want.month) : "", wd.day ? pad(want.day) : "", String(want.year)].filter(Boolean).join("/");
+    const wrapperId = wd.wrapper.id;
+    const live = () => (wd.wrapper.isConnected || !wrapperId ? workdayDateOf(field.el) || wd : workdayDateOf(doc.getElementById(wrapperId)?.querySelector("input")) || wd);
+    const plan = [
+      ["month", wd.month && pad(want.month)],
+      ["day", wd.day && pad(want.day)],
+      ["year", wd.year && String(want.year)],
+    ].filter(([, v]) => v);
+    const wrote = [];
+    let ok = true;
+    for (const [name, v] of plan) {
+      const el = live()[name];
+      if (!el) {
+        ok = false;
+        break;
+      }
+      const box = { id: fieldId(el), el, mark: live().wrapper, kind: "spin", question: `${field.question} · ${name}`, hints: {}, options: [] };
+      const res = await fillOne(box, [v], source);
+      if (!res.ok) {
+        ok = false;
+        break;
+      }
+      wrote.push(box);
+      await sleep(60);
+    }
+    // Read back: every part's box and what Workday draws for it.
+    const now = live();
+    const shows = (el, v) => {
+      if (!el) return false;
+      const n = Number.parseInt(v, 10);
+      const d = el.parentElement?.querySelector?.('[data-automation-id$="-display"]');
+      return Number.parseInt(el.value || "", 10) === n && (!d || Number.parseInt(d.textContent || "", 10) === n);
+    };
+    if (ok && plan.every(([name, v]) => shows(now[name], v))) {
+      needYou.delete(field.id);
+      return { ok: true, actual: text };
+    }
+    for (const box of wrote.reverse()) {
+      const x = filled.get(box.id);
+      if (x) {
+        await restore(x.field, x.snap).catch(() => {});
+        filled.delete(box.id);
+        unmark(x.field);
+      }
+    }
+    return { ok: false, reason: "date", say: `The page didn't show ${text}. Type it on the page: month first, then year.` };
+  }
+
   /** Put text in a box from the panel ("Use saved answer"): filled, not remembered again. */
   async function useText(id, value) {
     const field = find(id);
     if (!field || !value) return { ok: false };
+    if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     const res = await fillOne(field, [value], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2033,6 +2108,7 @@ export function createSession(deps) {
     const field = find(id);
     const list = (values || []).map(String).filter(Boolean);
     if (!field || !list.length || pointRefusal(field)) return { ok: false };
+    if (workdayDateOf(field.el)) return writeDateParts(field, list[0], "profile");
     const res = await fillOne(field, list, "profile");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2139,6 +2215,8 @@ export function createSession(deps) {
     if (!field) return { ok: false };
     // A code the site sent, a password…: only ever typed on the page (spec 055).
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // A Workday date: its parts, each as a fill writes one (074 A1).
+    if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
     delete field.pick;
     // A personal question answered on its card: only a box with choices, only that very choice.
@@ -2536,6 +2614,7 @@ export function createSession(deps) {
     alreadyFilled,
     leaveField: leave,
     flagRequired,
+    dateYearOnly,
     isApplication,
     hasForm,
     presence,
