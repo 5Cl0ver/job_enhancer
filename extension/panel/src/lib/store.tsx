@@ -229,7 +229,8 @@ export type Fill = {
 };
 const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
-type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
+/** `loads`: how many times the page beside the panel loaded (a reload too, 074): what belongs to one load starts fresh on the next. */
+type Tab = { id: number | null; url: string; title: string; ctx: PageContext; loads: number };
 
 interface Panel {
   auth: Auth;
@@ -253,7 +254,7 @@ export function usePanel(): Panel {
   return p;
 }
 
-const NO_TAB: Tab = { id: null, url: "", title: "", ctx: { kind: "none" } };
+const NO_TAB: Tab = { id: null, url: "", title: "", ctx: { kind: "none" }, loads: 0 };
 
 export function PanelProvider({ children }: { children: React.ReactNode }) {
   const [auth, setAuth] = React.useState<Auth>({ state: "loading", email: "" });
@@ -387,7 +388,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     setTab((prev) =>
       prev.id === (t?.id ?? null) && prev.url === url && prev.title === title
         ? prev
-        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()) },
+        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()), loads: prev.id === (t?.id ?? null) ? prev.loads : 0 },
     );
   }, []);
 
@@ -426,7 +427,9 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       refreshTab();
       switched();
     };
-    const onUpdated = (_id: number, info: chrome.tabs.OnUpdatedInfo) => {
+    const onUpdated = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
+      // The page beside the panel loads again (a reload, the same address too).
+      if (info.status === "loading") setTab((prev) => (prev.id === id ? { ...prev, loads: prev.loads + 1 } : prev));
       if (info.status === "complete" || info.title || info.url) refreshTab();
       if (info.status === "complete") switched();
     };

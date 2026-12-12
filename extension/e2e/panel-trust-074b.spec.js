@@ -1,0 +1,149 @@
+// 074 B "panel you can trust", in real Chromium with the real panel, on the
+// 0.77.0 tester's own saved pages (Grok, 2026-12-11: test/real-private/,
+// git-ignored; each test is skipped when its page is missing). The pages are
+// served at their real addresses; nothing reaches a real site. Invented
+// applicant (the fake server's) only.
+import { test, expect } from "@playwright/test";
+import { startFakeApi } from "./support/fake-api.js";
+import { launchExtension } from "./support/launch.js";
+import { privateRecordings, servePage } from "./support/real-pages.js";
+
+let api;
+let ext;
+
+const recording = (prefix) => privateRecordings().find((r) => r.name.startsWith(prefix)) || null;
+const fix = (u) => String(u || "").replace(/\[[A-Z_]+\]/g, "tenant");
+const atHome = (saved) => ({ ...saved, url: fix(saved.url), frames: saved.frames.map((f) => ({ ...f, url: fix(f.url) })) });
+
+test.describe.configure({ timeout: 120_000 });
+
+test.beforeAll(async () => {
+  api = await startFakeApi();
+  ext = await launchExtension({ apiUrl: api.url });
+});
+
+test.afterAll(async () => {
+  await ext?.close();
+  await api?.close();
+});
+
+test.beforeEach(async () => {
+  api.reset();
+  api.clearCalls();
+  api.state.answers = [];
+  api.state.jobs = [];
+  api.state.jobsVersion++;
+  api.state.bundleVersion++;
+  await ext.worker.evaluate(async () => {
+    await chrome.storage.local.remove(["je_autofill", "je_autofill_pending", "je_autofill_saved"]);
+    await chrome.storage.sync.set({ je_super: false });
+  });
+});
+
+/** Serve these saved pages (all at once: a tab can go from one to the next). */
+async function serveAll(...saved) {
+  const undos = [];
+  for (const s of saved) undos.push(await servePage(ext.context, s, api.url));
+  return async () => {
+    for (const u of undos) await u();
+  };
+}
+
+async function panelFor(page, height = 1400) {
+  const panel = await ext.context.newPage();
+  await panel.setViewportSize({ width: 400, height });
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${await ext.tabIdOf(page)}`);
+  return panel;
+}
+
+const TRAVEL = "There is overnight travel necessary for this role. What percentage of time are you willing to travel?";
+
+test("1: What the AI saw is for THIS page: Canon's travel question is gone once the tab moves on to Peraton", async () => {
+  const canon = recording("1212-064737");
+  const peraton = recording("1212-065830");
+  test.skip(!canon || !peraton, "The tester's Canon and Peraton iCIMS pages aren't in test/real-private/.");
+  api.state.smartBoost = true;
+  api.state.aiFill = { [TRAVEL]: { labels: ["up to 25%"], sure: false } };
+  api.state.bundleVersion++;
+  const a = atHome(canon);
+  const b = atHome(peraton);
+  const undo = await serveAll(a, b);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  // The Canon question frame is what fills (iCIMS draws the form in a frame).
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  await expect.poll(() => api.calls("/v1/answers/fill-assist").length, { timeout: 15000 }).toBe(1);
+  const tabId = await ext.tabIdOf(page);
+  const seenNow = () => ext.worker.evaluate(async (k) => (await chrome.storage.session.get(k))[k] || null, `je_ai_seen:${tabId}`);
+  await expect.poll(async () => (await seenNow())?.questions?.[0]?.text, { timeout: 8000 }).toBe(TRAVEL);
+  // On Canon's page, the panel shows it.
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("ai-seen-link")).toBeVisible({ timeout: 8000 });
+  // The same tab goes on to another company's application.
+  await page.goto(b.url, { waitUntil: "domcontentloaded" });
+  await expect.poll(seenNow, { timeout: 8000 }).toBeNull();
+  await panel.waitForTimeout(1500);
+  await expect(panel.getByTestId("ai-seen-link")).toHaveCount(0);
+  await expect(panel.locator("body")).not.toContainText("overnight travel");
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+test("2: Smart boost on: the cards never say 'Turn on Smart boost' (the app's retired suggestions always answer 'off')", async () => {
+  const canon = recording("1212-064631");
+  test.skip(!canon, "The tester's Canon Candidate Questions page isn't in test/real-private/.");
+  api.state.smartBoost = true;
+  api.state.bundleVersion++;
+  // What the real app answers since 071 C, whatever the switch.
+  api.override("/v1/answers/suggest", { status: 200, body: { available: false, reason: "off", suggestions: [] } });
+  const a = atHome(canon);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("quick-cards")).toBeVisible({ timeout: 10000 });
+  await expect.poll(() => api.calls("/v1/answers/suggest").length, { timeout: 10000 }).toBeGreaterThan(0);
+  await panel.waitForTimeout(800);
+  await expect(panel.getByTestId("quick-boost-off")).toHaveCount(0);
+  await expect(panel.getByText("Turn on Smart boost")).toHaveCount(0);
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+test("2: Smart boost off: the cards still offer to turn it on", async () => {
+  const canon = recording("1212-064631");
+  test.skip(!canon, "The tester's Canon Candidate Questions page isn't in test/real-private/.");
+  api.state.smartBoost = false;
+  api.state.bundleVersion++;
+  const a = atHome(canon);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("quick-boost-off")).toBeVisible({ timeout: 10000 });
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+test("4: Lever (saved page): saved from the panel, then the page reloaded: 'Update this job from the page', never the old 'Save this job' card", async () => {
+  const lever = recording("1212-070527");
+  test.skip(!lever, "The tester's Lever application page isn't in test/real-private/.");
+  const a = atHome(lever);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const panel = await panelFor(page);
+  await panel.getByRole("button", { name: "Not saved yet? Save this job" }).click({ timeout: 10000 });
+  await expect(panel.getByText(/^Saved: Help Desk Support Technician at Redhorse Corporation/)).toBeVisible({ timeout: 10000 });
+  await page.reload({ waitUntil: "domcontentloaded" });
+  await expect(panel.getByRole("button", { name: "Update this job from the page" })).toBeVisible({ timeout: 10000 });
+  await expect(panel.getByText(/^Saved: /)).toHaveCount(0);
+  await expect(panel.getByRole("button", { name: "Save this job", exact: true })).toHaveCount(0);
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});

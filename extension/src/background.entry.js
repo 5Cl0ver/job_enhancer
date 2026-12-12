@@ -913,6 +913,7 @@ const fillAssist = createFillAssist({
   store: {
     set: (key, value) => chrome.storage.session.set({ [key]: value }),
     remove: (key) => chrome.storage.session.remove(key),
+    get: async (key) => (await chrome.storage.session.get(key))[key] || null,
     // Every tab's "What the AI saw" (signed out, or another account).
     clear: async () => {
       const all = await chrome.storage.session.get(null).catch(() => ({}));
@@ -1786,6 +1787,8 @@ try {
     // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
     dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);
+    // What the AI saw was for the last page (074): never shown on this one.
+    fillAssist.forget(tabId);
     // The box the user was in was on the last page (spec 057 J3).
     chrome.storage.session.remove(focusKey(tabId)).catch(() => {});
     // Pointing ends with the page (an in-page step change keeps the old copy).
@@ -3152,6 +3155,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (mine) {
             await dropFrameSession(tabId, frameId);
             await presence.stepChanged(tabId);
+            // What the AI saw was for the step just left (074).
+            await fillAssist.forgetFrame(tabId, frameId);
           }
         }
         sendResponse({ ok: true });
@@ -3427,7 +3432,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch {}
         const out = await suggester.ask(msg.tabId, msg.questions || [], host);
         const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
-        sendResponse({ ok: true, on: out.on, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
+        // On or off is the user's own switch (074): the app's suggestions
+        // were retired in 071 C and always answer "off", which made the cards
+        // offer "Turn on Smart boost" with it on.
+        sendResponse({ ok: true, on: copy?.smart_boost === true, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
       } else if (msg.type === "fillAssist") {
         // One sealed AI pass for a page's open questions (071 C). The saved
         // job is the one this fill was for (never a guess); the résumé is the
@@ -3435,7 +3443,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const tabId = sender.tab?.id;
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { ats: String(msg.ats || "other"), resume_id: msg.resume_id || null, saved_job_id: job?.saved_job_id || null, posting_text: msg.posting_text || null };
-        sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about)) });
+        sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about, { frameId: sender.frameId ?? 0, url: sender.url || "" })) });
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });
       } else if (msg.type === "getClaudeProjectUrl") {

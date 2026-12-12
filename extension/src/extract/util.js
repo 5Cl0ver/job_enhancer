@@ -398,12 +398,40 @@ export function noSiteSuffix(company, url) {
  * ("US-OR-Maplewood") reads "Maplewood, OR, US".
  */
 export function cleanLocation(s) {
-  let t = clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, "");
+  let t = withoutPlaceholders(clean(s).replace(/^(?:job\s+)?locations?\s*:?\s*(?=\S)/i, ""));
   // A job type is never a place ("Full-time" read off a details line, spec 054).
   if (isJobTypeOnly(t)) return "";
   const code = /^([A-Z]{2,3})-([A-Z]{2,3})-([A-Za-z][\w .'-]*)$/.exec(t);
   if (code) t = `${code[3].replace(/-/g, " ").trim()}, ${code[2]}, ${code[1]}`;
   return t;
+}
+
+// A place's part a posting system writes when it has none ("UNAVAILABLE,
+// UNAVAILABLE, US" on iCIMS, 074): never a place.
+const NO_PLACE = /^(unavailable|not available|n\/?a|tbd|tba|to be determined|none|null|undefined|unknown|not specified|-+)$/i;
+
+/** A place with its placeholder parts taken out (each of "; "-separated places). */
+export function withoutPlaceholders(s) {
+  return String(s || "")
+    .split(/\s*;\s*/)
+    .map((place) =>
+      place
+        .split(/\s*,\s*/)
+        .filter((part) => part && !NO_PLACE.test(part))
+        .join(", "),
+    )
+    .filter(Boolean)
+    .join("; ");
+}
+
+/** Only a country ("US", "United States"): the place a remote job names. */
+const COUNTRY_ONLY = /^([A-Z]{2,3}|united states( of america)?|usa|canada|united kingdom)$/i;
+
+/** A remote job whose place is only its country: "Remote, US" (074). */
+export function remotePlace(location, isRemote) {
+  const t = clean(location);
+  if (!isRemote || /remote/i.test(t)) return t;
+  return COUNTRY_ONLY.test(t) ? `Remote, ${t}` : t;
 }
 
 /** The same tidy-up on a whole job, for readers outside mergeJob (the panel). */
@@ -482,6 +510,8 @@ export function mergeJob(candidates, url) {
   out.is_remote = candidates.some((c) => c.data?.is_remote === true);
   // The page's own workplace field (spec 055): the first reader that read one.
   out.workplace = candidates.map((c) => c.data?.workplace).find((w) => ["remote", "hybrid", "onsite"].includes(w)) || "";
+  // A remote job that names only its country (or no place): "Remote, US" (074).
+  if (out.location) out.location = remotePlace(out.location, out.is_remote || out.workplace === "remote");
   if (!out.url) out.url = url;
   return out;
 }
