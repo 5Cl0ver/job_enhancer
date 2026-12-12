@@ -227,7 +227,7 @@ describe("the background's request", () => {
   ];
   const memory = () => {
     const kept = new Map();
-    return { kept, set: (k, v) => void kept.set(k, v), remove: (k) => void kept.delete(k) };
+    return { kept, set: (k, v) => void kept.set(k, v), remove: (k) => void kept.delete(k), get: async (k) => kept.get(k) ?? null };
   };
 
   it("off: no request at all", async () => {
@@ -254,7 +254,7 @@ describe("the background's request", () => {
       seen: { resume: { id: RESUME_ID, filename: "wren-cv.pdf" }, posting: { source: "page", title: null }, prompt: "RESUME:\n…", tokens_est: 900 },
     }));
     const fa = createFillAssist({ post, store, now: () => 1234 });
-    const out = await fa.assist(7, rows, { ats: "lever", resume_id: RESUME_ID, posting_text: "Night shift." });
+    const out = await fa.assist(7, rows, { ats: "lever", resume_id: RESUME_ID, posting_text: "Night shift." }, { frameId: 3, url: "https://jobs.lever.co/acme/1/apply" });
     expect(post).toHaveBeenCalledTimes(1);
     const [packet, signal] = post.mock.calls[0];
     expect(signal).toBeInstanceOf(AbortSignal);
@@ -263,12 +263,21 @@ describe("the background's request", () => {
     expect(out).toEqual({ asked: 1, reason: null, answers: { "field-a": { labels: ["Yes"], text: null, sure: true, basis: "resume", evidence: "Certified forklift operator", cached: false } }, skipped: {} });
     expect(store.kept.get(seenKey(7))).toEqual({
       at: 1234,
+      // The frame and page it was for (074): it goes when they do.
+      frameId: 3,
+      url: "https://jobs.lever.co/acme/1/apply",
       questions: [{ text: "Do you have a forklift certificate?", options: ["Yes", "No"] }],
       resume: { id: RESUME_ID, filename: "wren-cv.pdf" },
       posting: { source: "page", title: null },
       prompt: "RESUME:\n…",
       tokens_est: 900,
     });
+    // Another frame's step change leaves it; its own frame's takes it away (074).
+    await fa.forgetFrame(7, 0);
+    expect(store.kept.has(seenKey(7))).toBe(true);
+    await fa.forgetFrame(7, 3);
+    expect(store.kept.has(seenKey(7))).toBe(false);
+    await fa.assist(7, rows, { ats: "lever", resume_id: RESUME_ID });
     await fa.forget(7);
     expect(store.kept.has(seenKey(7))).toBe(false);
   });

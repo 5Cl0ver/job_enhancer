@@ -1854,7 +1854,8 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
     return { ok: false, reason: "rejected" };
   }
   await sleep(80);
-  const closed = await closeCombo(field, before);
+  // Never left open behind us (074): Workday's own list too.
+  const closed = (await closeCombo(field, before)) || (await closeOpenLists(doc));
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
@@ -1889,12 +1890,18 @@ function shortFor(field, label) {
 export function peekOptions(field) {
   if (field.kind !== "combobox") return Promise.resolve((field.options || []).map((o) => o.label));
   return oneAtATime(() => asWriter(null, async () => {
-    await closeOpenLists(field.el.ownerDocument);
+    const doc = field.el.ownerDocument;
+    await closeOpenLists(doc);
+    const hadFocus = doc.activeElement === field.el;
     const before = new Set(visibleOptions(field).map((o) => o.el));
     openCombo(field);
     ours.set(field.el, before);
     const opts = await waitForOptions(field, 1500, before);
-    await closeCombo(field, before);
+    // Leaving the box: the list it opened is closed, whatever it takes (074:
+    // Workday's Gender list was left open after a fill read its choices),
+    // and the focus it was given goes with it.
+    if (!(await closeCombo(field, before))) await closeOpenLists(doc);
+    if (!hadFocus && doc.activeElement === field.el) field.el.blur?.();
     return opts.map((o) => o.label).slice(0, 60);
   }));
 }
