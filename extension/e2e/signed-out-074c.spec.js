@@ -268,3 +268,24 @@ test("review 4: a pause while still in the box keeps nothing; a box finished is 
     await out.close();
   }
 });
+
+test("re-check 2: a box emptied is taken back also when its answer is kept for this company only", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    const a = await open(out, APP_A);
+    await a.locator("#question_68870548").click();
+    await a.keyboard.type("90,000 per year");
+    await a.mouse.click(5, 5);
+    // Kept for this company only (a pay question): "<site>|question".
+    await expect.poll(async () => (await queued(out)).some((e) => /\|what is your desired salary/.test(e)), { timeout: 8000 }).toBe(true);
+    await a.locator("#question_68870548").fill("");
+    await a.mouse.click(5, 5);
+    await expect.poll(() => queued(out), { timeout: 8000 }).toEqual([]);
+    await a.close();
+  } finally {
+    await undo();
+    await out.close();
+  }
+});

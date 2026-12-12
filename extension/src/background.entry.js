@@ -1354,7 +1354,7 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
   for (const a of answers) {
     if (!owner || !a?.fact || !a.fingerprint || !site) continue;
     const have = (copy?.taught || []).some((t) => t.site === site && t.profile_key === a.fact && sameBox(t.fingerprint, a.fingerprint));
-    if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact });
+    if (!have) await saveTaught({ site, fingerprint: a.fingerprint, profile_key: a.fact }, { owner });
   }
   // Where the answer was given (spec 060): the page's host, shown in My answers.
   const host = String(site || "").split("/")[0].slice(0, 255);
@@ -1393,7 +1393,7 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
     });
   }
   if (!items.length && !confirmed.length) return;
-  const out = !owner ? { error: "NOT_SIGNED_IN" } : await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed]);
+  const out = !owner ? { error: "NOT_SIGNED_IN" } : await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed], { owner });
   if (!items.length) return;
   if (out.error) {
     // Not saved now (signed out, offline, the app asleep): kept on this
@@ -1439,7 +1439,12 @@ async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined) {
     else changed[k] = v;
   }
   if (Object.keys(fresh).length) {
-    const out = await saveProfileFields(fresh);
+    const out = await saveProfileFields(fresh, { owner });
+    if (out.error === "OWNER_CHANGED") {
+      // Another account signed in meanwhile: kept for the one it was given with, never shown to this one.
+      await queueAnswers(Object.entries({ ...fresh, ...changed }).map(([k, v]) => ({ question_key: `${PROFILE_PREFIX}${k}`, question_text: String(asked?.[k] || k.replace(/_/g, " ")).slice(0, 500), answer: String(v), value: v })), owner);
+      return;
+    }
     if (out.ok) {
       autofill.refresh();
       await updateSaved(tabId, (list) => [
@@ -1783,9 +1788,10 @@ async function stopPick(tabId) {
 }
 
 /** Remember a taught box in the account (it rides in the autofill bundle). */
-async function saveTaught({ site, fingerprint, profile_key, answer }) {
+async function saveTaught({ site, fingerprint, profile_key, answer }, { owner } = {}) {
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
+  if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
   const res = await fetch(`${cfg.API_BASE}/v1/autofill/taught`, {
     method: "POST",
     headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
@@ -1854,9 +1860,10 @@ function updatePending(tabId, change) {
 }
 
 /** Merge profile fields onto the saved profile (never wiping other fields). */
-async function saveProfileFields(fields) {
+async function saveProfileFields(fields, { owner } = {}) {
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
+  if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
   // Only the chosen fields: the profile save merges, so nothing else changes.
   const res = await fetch(`${cfg.API_BASE}/v1/users/me/application-profile`, {
     method: "PUT",
@@ -1971,7 +1978,7 @@ async function saveClaudeProjectUrl(url) {
 
 // Save answers the user just taught us (learn-as-you-go). Returns { saved }.
 const SAVE_ANSWERS_MS = 25_000;
-async function saveCustomAnswers(answers) {
+async function saveCustomAnswers(answers, { owner } = {}) {
   // Never a code the site sent, a password, a PIN… (spec 055): the one
   // way answers reach the app, so nothing else can send one.
   const kept = withoutSecrets(answers);
@@ -1979,6 +1986,8 @@ async function saveCustomAnswers(answers) {
   answers = kept;
   const token = await getValidToken();
   if (!token) return { error: "NOT_SIGNED_IN" };
+  // Given by another account than the one signed in now (074 C review): never sent with this one's token.
+  if (owner !== undefined && (await queueOwner()) !== owner) return { error: "OWNER_CHANGED" };
   // When this save started: a waiting answer given before it is older than what this sends (071 C-2).
   const started = Date.now();
   // In pieces (spec 060): the app refuses a save of more than 200 answers
@@ -3004,7 +3013,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // A box kept a moment after it was finished, emptied since (074 C
         // review): taken back off this browser; only answers given signed out.
         if (sender.tab?.id != null && !(await ownerOfNotice(msg))) {
-          for (const k of (msg.keys || []).slice(0, 50)) await answerQueue.forget(String(k), null);
+          // The key it was kept under ("essay|…", "<site>|…", or the question's own).
+          for (const it of (msg.items || []).slice(0, 50)) {
+            const scope = it?.scope === "essay" || it?.scope === "site" ? it.scope : "all";
+            await answerQueue.forget(answerKey(scope, msg.site || "", String(it?.question_key || "")), null);
+          }
           chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
         }
         sendResponse({ ok: true });

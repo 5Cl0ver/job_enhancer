@@ -1034,17 +1034,20 @@ function noticeIdle() {
   const at = Date.now();
   const site = siteKey(location.href);
   // A box kept before that the user has since emptied (and left): taken back.
-  const kept = new Set([...answers.map((x) => x.question_key), ...boxes.keys()]);
-  const emptied = [...idleKept].filter(([k, el]) => !kept.has(k) && el?.isConnected && !stillTyping(el) && !String(el.value ?? el.textContent ?? "").trim()).map(([k]) => k);
-  for (const k of emptied) idleKept.delete(k);
-  if (emptied.length) send({ type: "idleEmptied", keys: emptied, at });
+  // Each by how it's kept (all sites, this company's, an essay): the queue's own key is made from it.
+  const scopeOf = (x) => (x.essay ? "essay" : x.company ? "site" : "all");
+  const idOf = (scope, key) => `${scope}\u0001${key}`;
+  const kept = new Set([...answers.map((x) => idOf(scopeOf(x), x.question_key)), ...[...boxes.keys()].map((k) => idOf("all", k))]);
+  const emptied = [...idleKept].filter(([id, box]) => !kept.has(id) && box.el?.isConnected && !stillTyping(box.el) && !String(box.el.value ?? box.el.textContent ?? "").trim());
+  for (const [id] of emptied) idleKept.delete(id);
+  if (emptied.length) send({ type: "idleEmptied", items: emptied.map(([, box]) => ({ question_key: box.key, scope: box.scope })), site, at });
   // Each answer's box, by its question as asked here.
   const list = answers.length ? session.scan() : [];
   for (const x of answers) {
     const el = list.find((f) => String(f.question || "").slice(0, 500) === x.question_text)?.el;
-    if (el) idleKept.set(x.question_key, el);
+    if (el) idleKept.set(idOf(scopeOf(x), x.question_key), { el, key: x.question_key, scope: scopeOf(x) });
   }
-  for (const [k, el] of boxes) idleKept.set(k, el);
+  for (const [k, el] of boxes) idleKept.set(idOf("all", k), { el, key: k, scope: "all" });
   if (answers.length) send({ type: "answersNoticed", answers, site, companyKnown: companyKnown(location.href), idle: true, at });
   if (Object.keys(fields).length) send({ type: "profileNoticed", fields, asked, idle: true, at });
 }
