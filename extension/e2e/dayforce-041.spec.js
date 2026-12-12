@@ -83,10 +83,11 @@ test("one press fills Dayforce's Candidate Info, Education and Employment the wa
   expect(p.candidateSource ?? "").toBe("");
   // The City the page emptied when the State changed is back (1e1b1eae).
   expect(p.city).toBe("Harborview");
-  // Dayforce read the résumé's address into the Email box: it's left, and
-  // Confirm Email says the same — no "Email does not match" (bfb50b44).
-  expect(p.email).toBe(RESUME_EMAIL);
-  expect(p.confirmEmail).toBe(RESUME_EMAIL);
+  // Dayforce read the résumé's address into the Email box after Job
+  // Catcher's upload: the user's own goes back (074 A3), and Confirm Email
+  // says the same — no "Email does not match" (bfb50b44).
+  expect(p.email).toBe(PERSON.email);
+  expect(p.confirmEmail).toBe(PERSON.email);
   // No third address line copied from the first (bf359553); no prefix or suffix.
   expect(p.address3 ?? "").toBe("");
   expect(p.prefixId).toBeUndefined();
@@ -116,7 +117,7 @@ test("the résumé goes up once, and the fill waits for Dayforce to read it (1e1
   // Two "Import Resume" boxes, one résumé.
   expect(await page.evaluate(() => window.__uploads)).toBe(1);
   const p = await page.evaluate(() => window.__formData().personalInfo);
-  expect(p).toMatchObject({ email: RESUME_EMAIL, confirmEmail: RESUME_EMAIL, city: "Harborview", stateCode: "OR" });
+  expect(p).toMatchObject({ email: PERSON.email, confirmEmail: PERSON.email, city: "Harborview", stateCode: "OR" });
   // Its reading came first: no box was filled before it landed.
   const t = await page.evaluate(() => ({ read: window.__readAt, fill: window.__firstFillAt }));
   expect(t.read).toBeLessThan(t.fill);
