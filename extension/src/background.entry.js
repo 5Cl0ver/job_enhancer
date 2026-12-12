@@ -266,7 +266,7 @@ async function signOutHere() {
   // The account's waiting answers, and any given signed out, go with it (071 C-2).
   await dropQueuedFor(await queueOwner());
   await revokePass();
-  await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", SAVED_CACHE, VOTES_KEY]);
+  await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", "je_typing_on", SAVED_CACHE, VOTES_KEY]);
   await autofill.wipe();
   await saveFolder.forget().catch(() => {});
 }
@@ -1135,8 +1135,8 @@ const recorder = createRecorder({
 });
 
 // ---- Rung 3: Chrome's own keys and clicks (071 B) ---------------------------
-// Only with the optional "debugger" permission the user allowed from the
-// panel ("Allow typing"), never when they turned it off in Settings, and only
+// Only after the user said yes in the panel ("Allow typing" or Settings;
+// "debugger" is a required permission since 0.78.1), never when they turned it off in Settings, and only
 // while a fill press (or "Allow typing"'s retry) runs on that tab: detached
 // as soon as it ends (background/trusted.js).
 const TYPING_OFF_KEY = "je_typing_off";

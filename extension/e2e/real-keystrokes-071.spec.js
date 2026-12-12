@@ -283,4 +283,22 @@ test.describe("0.69.0 before it's allowed", () => {
     await expect(page.locator("#country")).toHaveText("United States");
     await page.close();
   });
+  test("Allow typing never types into a box the user tabbed into after the fill", async () => {
+    test.setTimeout(60_000);
+    await fresh(ext);
+    await ext.worker.evaluate(() => chrome.storage.local.remove("je_typing_on"));
+    const page = await ext.context.newPage();
+    await page.goto(lab.url("/lab/real-keystrokes-071.html"));
+    expect((await ext.autofill(page)).ok).toBe(true);
+    // Keyboard only: into the box before the zip, then Tab onto the zip.
+    await page.locator("#first").focus();
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("zip");
+    const tabId = await ext.tabIdOf(page);
+    await ext.bg({ type: "setTyping", on: true });
+    await page.bringToFront();
+    await ext.bg({ type: "typeLikeYou", tabId });
+    expect((await page.evaluate(() => window.__formData())).zip).toBeUndefined();
+    await page.close();
+  });
 });
