@@ -4,7 +4,7 @@
 // pages: the private recordings in test/real-private/ are read when present
 // (never in CI); the markup inlined below is cut from them, every name and
 // address replaced. Invented applicant only.
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -12,6 +12,7 @@ import { fieldId } from "../src/autofill/scan.js";
 import { requiredErrors } from "../src/autofill/sections/workday.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { createSession } from "../src/autofill/session.js";
+import { FILE_WAITS } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PRIVATE = join(here, "real-private");
@@ -178,5 +179,96 @@ describe("074 A2: a résumé date with only a year: the card comes with the year
     const card = s.report().need_you.find((n) => n.label === "Work Experience 1 · From");
     const r = await s.fix(card.id, card.prefill);
     expect(r).toMatchObject({ ok: false, say: "Add the month, e.g. 01/2023" });
+  });
+});
+
+// ---- 3. The site's résumé reader never leaves its email in the boxes ---------
+
+describe("074 A3: after Job Catcher's résumé upload, the site's reading never keeps the résumé's email", () => {
+  beforeEach(() => Object.assign(FILE_WAITS, { listMs: 300, stepMs: 20 }));
+  const PROFILE_EMAIL = "wren@example.com";
+  const RESUME_EMAIL = "wren.resume@example.org";
+  const seen = (el) => !el.closest("[hidden], [data-jec-hidden]");
+  const resumeFile = () => new File(["%PDF-1.4 r"], "Wren_Calloway_Resume.pdf", { type: "application/pdf" });
+  const copy = () => ({ values: { first_name: ["Wren"], last_name: ["Calloway"], email: [PROFILE_EMAIL] }, answers: [], resumeFile: resumeFile() });
+  /** iCIMS's own résumé reading, as it acts live: once the file is in, Email AND Login get the résumé's address. */
+  const readsResume = (doc) => {
+    doc.getElementById("PortalProfileFields.Resume_File").addEventListener("change", () => {
+      doc.getElementById("PersonProfileFields.Email").value = RESUME_EMAIL;
+      doc.getElementById("PersonProfileFields.Login").value = RESUME_EMAIL;
+    });
+    return doc;
+  };
+  // Canon's Basic Info step (cut from the recording: its résumé box, Email and Login, names replaced).
+  const CANON = `<form>
+    <div class="iCIMS_ResumeSection" role="group" aria-labelledby="label_PortalProfileFields.Resume_File"><label id="label_PortalProfileFields.Resume_File">Or please select your resume from one of the following:</label>
+      <label for="PortalProfileFields.Resume_File">My Computer</label><input id="PortalProfileFields.Resume_File" name="PortalProfileFields.Resume_File" type="file" class="iCIMS_Forms_Global iCIMS_Forms_File"></div>
+    <div class="iCIMS_FieldRow_PersonProfileFields.Email"><label tabindex="-1" id="label_PersonProfileFields.Email" for="PersonProfileFields.Email">Email</label><span class="Field_Required"><span class="Field_RequiredStar">* </span></span>
+      <input type="email" id="PersonProfileFields.Email" name="PersonProfileFields.Email" class="iCIMS_Forms_EmailField form-control" aria-required="true" maxlength="128" autocomplete="email" value="${PROFILE_EMAIL}"></div>
+    <div role="group"><h2>Create a login</h2><div class="iCIMS_FieldRow_PersonProfileFields.Login"><label tabindex="-1" id="label_PersonProfileFields.Login" for="PersonProfileFields.Login">Login</label><span class="Field_Required"><span class="Field_RequiredStar">* </span></span>
+      <input type="text" id="PersonProfileFields.Login" name="PersonProfileFields.Login" class="iCIMS_Forms_TextField form-control" aria-required="true" maxlength="128" autocomplete="username"></div>
+      <label for="pw">Password</label><input type="password" id="pw" name="PersonProfileFields.Password" autocomplete="new-password"></div>
+  </form>`;
+  const run = async (doc, edited = new Set()) => {
+    const s = createSession({ doc, send: vi.fn(async () => ({})), visible: seen, userEdited: (el) => edited.has(el) });
+    const c = copy();
+    await s.uploadResume(c);
+    await s.fillKnown(c);
+    return s;
+  };
+
+  it("the tester's page holds the résumé box, Email (type=email) and Login (autocomplete=username)", () => {
+    const rec = recording("1212-064234");
+    if (!rec) return;
+    const doc = parse(rec.frames.find((f) => f.html.includes("PersonProfileFields.Login")).html);
+    expect(doc.getElementById("PortalProfileFields.Resume_File").type).toBe("file");
+    expect(doc.getElementById("PersonProfileFields.Email").type).toBe("email");
+    expect(doc.getElementById("PersonProfileFields.Login").getAttribute("autocomplete")).toBe("username");
+  });
+
+  it("Email and Login both hold the user's address again after the fill", async () => {
+    const doc = readsResume(parse(CANON));
+    doc.getElementById("pw").value = "";
+    await run(doc);
+    expect(doc.getElementById("PersonProfileFields.Email").value).toBe(PROFILE_EMAIL);
+    expect(doc.getElementById("PersonProfileFields.Login").value).toBe(PROFILE_EMAIL);
+    // A password box is never touched.
+    expect(doc.getElementById("pw").value).toBe("");
+  });
+
+  it("the same on the tester's real Canon and Peraton pages", { timeout: 60_000 }, async () => {
+    for (const prefix of ["1212-064234", "1212-065240"]) {
+      const rec = recording(prefix);
+      if (!rec) continue;
+      const doc = readsResume(parse(rec.frames.find((f) => f.html.includes("PersonProfileFields.Login")).html));
+      doc.getElementById("PersonProfileFields.Email").value = PROFILE_EMAIL;
+      await run(doc);
+      expect(doc.getElementById("PersonProfileFields.Email").value, prefix).toBe(PROFILE_EMAIL);
+      expect(doc.getElementById("PersonProfileFields.Login").value, prefix).toBe(PROFILE_EMAIL);
+    }
+  });
+
+  it("a box the user typed in is theirs: never put back", async () => {
+    const doc = readsResume(parse(CANON));
+    const login = doc.getElementById("PersonProfileFields.Login");
+    const edited = new Set([login]);
+    doc.getElementById("PortalProfileFields.Resume_File").addEventListener("change", () => (login.value = "wren-own-login"));
+    await run(doc, edited);
+    expect(login.value).toBe("wren-own-login");
+  });
+
+  it("'Use mine' on the Email box puts the user's address in the Login box the reader changed too", async () => {
+    const doc = parse(CANON);
+    const s = createSession({ doc, send: vi.fn(async () => ({})), visible: seen, userEdited: () => false });
+    // The reading landed after the fill (not caught by it): both hold the résumé's address.
+    await s.fillKnown(copy());
+    doc.getElementById("PersonProfileFields.Email").value = RESUME_EMAIL;
+    doc.getElementById("PersonProfileFields.Login").value = RESUME_EMAIL;
+    await s.fillKnown(copy());
+    const check = s.report().check.find((c) => c.label === "Email");
+    expect(check).toBeTruthy();
+    expect((await s.useWanted(check.id)).ok).toBe(true);
+    expect(doc.getElementById("PersonProfileFields.Email").value).toBe(PROFILE_EMAIL);
+    expect(doc.getElementById("PersonProfileFields.Login").value).toBe(PROFILE_EMAIL);
   });
 });

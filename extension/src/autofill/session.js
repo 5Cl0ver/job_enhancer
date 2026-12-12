@@ -431,6 +431,10 @@ const REVEALS = new Set(["select", "combobox", "radio", "buttons", "checkbox", "
  * anything a guard keeps for the user.
  */
 const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !fieldGuard(f);
+/** An email address, nothing else. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** A sign-in name box ("Login", "Username"): on iCIMS it takes the email (074 A3). */
+const loginBox = (f) => f.kind === "text" && !fieldGuard(f) && (/^username$/i.test(f.hints?.autocomplete || "") || /^\s*(log\s*-?in|user\s*name|user\s*id|login (id|name))\s*\*?\s*$/i.test(f.question || ""));
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
@@ -563,6 +567,9 @@ export function createSession(deps) {
   const inAFill = new Set();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
+  // What the boxes meaning the user's email held just before a résumé went
+  // up on this press (074 A3): the site's own reading of it changes them.
+  let emailsAtUpload = null;
   /** Where the résumé went up, and its name: a site may swap its box for the
    * file's name (Workday), but later steps at the same address aren't it. */
   let attachedOn = "";
@@ -1060,6 +1067,18 @@ export function createSession(deps) {
       filled.get(x.field.id).entry.corrected = true;
       differs.delete(id);
       viaPanel(x.field.id, "left_unsure", "page_differs");
+      // The email: every box meaning it that held the same other address
+      // (iCIMS' Login beside its Email, 074 A3) gets the user's too.
+      if (emailLike(x.field, "email") && EMAIL_SHAPE.test(String(x.values[0] || "").trim())) {
+        for (const f of emailBoxes()) {
+          if (f.id === x.field.id || userEdited(f.el) || !sameEmail(readField(f), x.item.value)) continue;
+          const r = await fillOne(f, [String(x.values[0]).trim()], "profile");
+          if (r.ok) {
+            filled.get(f.id).entry.corrected = true;
+            differs.delete(f.id);
+          }
+        }
+      }
     }
     return res;
   }
@@ -1383,6 +1402,9 @@ export function createSession(deps) {
     // Confirm Email says what the Email box says now, whoever filled it (the
     // site's reading of the résumé may have, mid-fill): on a press only
     // (spec 041). The Email box itself is never written over.
+    // The site's reading of the résumé Job Catcher just put up wrote its
+    // email into the user's boxes (Email, iCIMS' Login, 074 A3): put back.
+    if (sameStep()) await emailsBack(copy);
     if (!auto) await sameConfirmEmail();
     // The focus is never left in a box Job Catcher wrote (it moves into each
     // box it writes): the user's next keys go where they choose (spec 041 review).
@@ -1512,6 +1534,42 @@ export function createSession(deps) {
     return n;
   }
 
+  /**
+   * The boxes that mean the user's own email address (074 A3): the page's
+   * Email box, and a sign-in name box (iCIMS' "Login", autocomplete
+   * "username") — never a password (scan.js never sees one), never a past
+   * job's or a reference's box.
+   */
+  function emailBoxes() {
+    const all = scan();
+    const sections = classifySections(all);
+    return all.filter((f) => f.kind === "text" && !sections.has(f.id) && !secretField(f) && onPage(f) && (emailLike(f, "email") || loginBox(f)));
+  }
+
+  /**
+   * After Job Catcher's résumé upload on this press (074 A3): a box meaning
+   * the user's email that the site's résumé reading changed to another
+   * address gets back what it held ("the account's address") — or, empty
+   * before, the profile's email. Each one checked like any fill; the user's
+   * own typing is never touched, a box nobody changed neither.
+   */
+  async function emailsBack(copy) {
+    const at = emailsAtUpload;
+    emailsAtUpload = null;
+    const mine = String(copy.values?.email?.[0] || "").trim();
+    if (!at || !mine) return;
+    for (const f of emailBoxes()) {
+      if (!at.has(f.id) || userEdited(f.el) || declined.has(f.id)) continue;
+      const before = at.get(f.id);
+      const now = readField(f).trim();
+      if (!EMAIL_SHAPE.test(now) || now === before) continue;
+      const want = EMAIL_SHAPE.test(before) ? before : mine;
+      if (sameEmail(now, want)) continue;
+      const res = await fillOne(f, [want], "profile");
+      if (res.ok) filled.get(f.id).entry.corrected = true;
+    }
+  }
+
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
   const letterBox = (f) => (f.kind === "file" ? isCoverLetterUpload(f) || isSharedUpload(f) : isCoverLetterText(f));
 
@@ -1587,7 +1645,9 @@ export function createSession(deps) {
     uploadRan = true;
     coverState = null;
     const boxes = scan().filter((f) => f.kind === "file" && isResumeUpload(f));
+    const before = new Map(emailBoxes().map((f) => [f.id, readField(f).trim()]));
     const sent = await putResume(boxes, copy);
+    emailsAtUpload = sent ? before : null;
     // The letter in the box it shares with the résumé (found again: Workday
     // may have re-drawn it), once, and only after the résumé went in.
     const shared = scan().find((f) => isSharedUpload(f) && !declined.has(f.id));
