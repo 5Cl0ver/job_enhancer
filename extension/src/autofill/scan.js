@@ -10,7 +10,7 @@ import { AGREEMENT_OPTION } from "./classify/profileKeys.js";
 import { applicantHost, isApplyUrl } from "./hosts.js";
 import { isOnScreen } from "./visible.js";
 import { uploadKind } from "./resolve.js";
-import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, standIn } from "./drivers/index.js";
+import { KNOWN_BOX, PROMPT_BOX, inStandInList, isListTrigger, listHosts, pickerLabel, reactDatepicker, select2Source, standIn } from "./drivers/index.js";
 
 // The widget drivers' shapes, where the rest of Job Catcher has always found them.
 export { PROMPT_BOX, isListTrigger, standIn };
@@ -982,6 +982,10 @@ export function comboBox(el) {
 }
 
 function comboQuestion(el) {
+  // select2 (072 D2c): the question is the hidden <select>'s, as the page labels it.
+  const src = select2Source(el);
+  const asked = src ? questionFor(src) : "";
+  if (asked) return asked;
   // Workday: the field's legend / label sits on the formField wrapper.
   const ff = el.closest?.("[data-automation-id^=formField]");
   const own = ff?.querySelector?.("legend, label");
@@ -999,6 +1003,12 @@ function comboQuestion(el) {
   // button): that label, never the "Select..." the button shows.
   const around = boxLabel(el, root);
   if (around) return around;
+  // A label right beside the list, in the wrapper that holds only it: nearer
+  // than the legend of the group around it ("Work authorization" names a
+  // section, never "Will you require visa sponsorship?", 072 D2c review).
+  // (A date part's own "Month" / "Year" / "Day" is no question: the legend is.)
+  const near = nearLabel(el);
+  if (near && !(DATE_PART.test(near) && el.closest?.("fieldset")?.querySelector?.("legend"))) return near;
   const legend = el.closest?.("fieldset")?.querySelector?.("legend, label");
   return (legend && textOf(legend)) || questionFor(el);
 }
@@ -1018,6 +1028,20 @@ function boxLabel(el, root) {
     if (n.querySelectorAll(ONE_CONTROL).length > 1 || n.querySelector("label, legend")) return "";
     const label = n.id ? root.querySelector?.(`label[for="${esc(n.id)}"]`) : null;
     const t = (label && !label.contains(el) && textOf(label)) || byIds(root, n.getAttribute?.("aria-labelledby"), n);
+    if (t) return t;
+  }
+  return "";
+}
+
+const DATE_PART = /^\W*(month|year|day|mm|dd|yy|yyyy)\W*$/i;
+
+/** A label (with no `for`, or for this box) in a wrapper around a list that holds only that list, at most 3 levels up. */
+function nearLabel(el) {
+  let n = el.parentElement;
+  for (let hop = 0; n && hop < 3; hop++, n = n.parentElement) {
+    if (n.matches?.("fieldset, form, body") || n.querySelectorAll(ONE_CONTROL).length > 1) return "";
+    const label = [...n.children].find((c) => c.tagName === "LABEL" && !c.querySelector(ONE_CONTROL) && (!c.htmlFor || c.htmlFor === el.id));
+    const t = label ? textOf(label) : "";
     if (t) return t;
   }
   return "";

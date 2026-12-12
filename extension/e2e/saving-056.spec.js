@@ -162,7 +162,8 @@ test("the same posting saved again: the panel says it updates the job, never a s
   const { html, url } = posting("linkedin-056c-1.html");
   const { panel, errors, close } = await panelBeside(url, html, "/jobs/");
   await expect(panel.getByRole("heading", { name: "Service Desk Technician" })).toBeVisible();
-  await panel.getByRole("button", { name: "Save this job" }).click();
+  // A saved job's page: the save card is folded to its update (save-folder-060).
+  await panel.getByRole("button", { name: "Update this job from the page" }).click();
   await expect(panel.getByText(/You saved this job before as Service Desk Technician at Quillon Company\. Saving updates it/)).toBeVisible();
   await expect(panel.getByText(/Saving again makes a second copy/)).toHaveCount(0);
   await expect(panel.getByRole("button", { name: "Save a second copy" })).toHaveCount(0);

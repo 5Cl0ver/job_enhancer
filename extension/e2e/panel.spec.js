@@ -171,7 +171,8 @@ test("saving a job you already have warns first", async () => {
   });
   api.state.jobsVersion++;
   const { tab, panel } = await panelFor(lab.url("/lab/posting.html"));
-  await panel.getByRole("button", { name: "Save this job" }).click();
+  // A page like a saved job: the save card is folded ("Save this page as a new job").
+  await panel.getByRole("button", { name: "Save this page as a new job" }).click();
   await expect(panel.getByText(/You already saved/)).toBeVisible();
   await expect(panel.getByRole("button", { name: "Save a second copy" })).toBeVisible();
   await panel.getByRole("button", { name: "Cancel" }).click();

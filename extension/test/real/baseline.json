@@ -147,6 +147,29 @@
       "What is your current U.S. work authorization status? | select (8) | would leave: unknown (work_auth_status)"
     ]
   },
+  "lever-072-1": {
+    "press": "filled 6, left 10",
+    "boxes": [
+      "Resume/CV ATTACH RESUME/CV | file | would fill: profile (resume_file)",
+      "Full name | text | filled (profile)",
+      "Pronouns | checkbox_list (10) | left for you (sensitive)",
+      "Custom | checkbox (1) | would leave: unknown",
+      "Email | text | filled (profile)",
+      "Phone | text | filled (profile)",
+      "Current location | text | filled (profile)",
+      "Current company | text | left for you (no_data)",
+      "LinkedIn URL | text | filled (profile)",
+      "Other website | text | filled (profile)",
+      "Export Control & Compliance: for the sole purpose of determining export licensi… | textarea | left for you (unknown)",
+      "Which school do you attend? | combobox | left for you (no_data)",
+      "When are you graduating? Please list the full month and year (e.g. December 202… | text | left for you (unknown)",
+      "How did you hear about us? | radio (6) | left for you (unknown)",
+      "If you attended an on-campus or virtual event, which did you attend? | text | left for you (unknown)",
+      "Gender | select (4) | left for you (sensitive)",
+      "Race | select (9) | left for you (sensitive)",
+      "Veteran status | select (4) | left for you (sensitive)"
+    ]
+  },
   "lever-a-1": {
     "press": "filled 11, left 9",
     "boxes": [

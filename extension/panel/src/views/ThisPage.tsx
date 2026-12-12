@@ -471,6 +471,18 @@ function SaveJob({
   const [saving, setSaving] = React.useState(false);
   const [note, setNote] = React.useState<{ tone: "info" | "success" | "warning" | "error"; text: string } | null>(null);
   const [open, setOpen] = React.useState(!compact);
+  // The page found to be a saved job only after the card drew open (its list
+  // came late): folded to "Update this job from the page" — never a card the
+  // user pressed, picked in or typed in (072 D2c).
+  const touched = React.useRef(false);
+  const touch = () => {
+    touched.current = true;
+  };
+  React.useEffect(() => {
+    if (compact && !touched.current && !draft && !reading && !saving) setOpen(false);
+    // Only when compact changes: the user's own presses decide after that.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [compact]);
   const [savedLink, setSavedLink] = React.useState<string | null>(null);
   const [savedCard, setSavedCard] = React.useState<SavedDetails | null>(null);
   // "Save to: <folder>" (spec 060 D): the folder chosen last, until another is chosen.
@@ -598,7 +610,7 @@ function SaveJob({
   }
 
   return (
-    <Card className="flex flex-col gap-3">
+    <Card className="flex flex-col gap-3" onPointerDownCapture={touch} onKeyDownCapture={touch} onFocusCapture={touch} onChangeCapture={touch} onInputCapture={touch}>
       {!draft && (
         <>
           <div className="flex flex-col gap-0.5">

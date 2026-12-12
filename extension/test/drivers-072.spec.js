@@ -12,7 +12,7 @@ import { collectFields } from "../src/autofill/scan.js";
 import { driverFor } from "../src/autofill/drivers/index.js";
 import { cleanRecord } from "../src/autofill/fillRecord.js";
 import { profileKeyFor } from "../src/autofill/classify/profileKeys.js";
-import { writeField } from "../src/autofill/widgets.js";
+import { readField, writeField } from "../src/autofill/widgets.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const page = (path) => new DOMParser().parseFromString(readFileSync(join(here, path), "utf8"), "text/html");
@@ -173,5 +173,117 @@ describe("a section's heading never names the lists inside it (review repro)", (
     const found = collectFields(doc, { visible: () => true }).filter((f) => f.kind === "combobox");
     expect(found.map((f) => f.question)).toEqual(["Will you require visa sponsorship?", "Are you willing to relocate?"]);
     expect(found.map((f) => profileKeyFor(f))).toEqual(["requires_sponsorship", "willing_to_relocate"]);
+  });
+});
+
+// 072 D2c — select2 (Lever's school list, test/real/lever-072-1.html: a live
+// Lever apply page saved after its scripts drew the list).
+describe("a select2 list is told apart, asked by its own question, and filled only when it shows the choice", () => {
+  const school = () => lists("real/lever-072-1.html").find((f) => f.el.matches(".select2-selection"));
+
+  it("is the select2 driver's, asked 'Which school do you attend?' (never 'no label'), the profile's school", () => {
+    const f = school();
+    expect(f.kind).toBe("combobox");
+    expect(driverFor(f)?.id).toBe("select2");
+    expect(f.question).toBe("Which school do you attend?");
+    expect(profileKeyFor(f)).toBe("school");
+  });
+
+  it("its placeholder is no choice", () => {
+    expect(readField(school())).toBe("");
+  });
+
+  it("a page that doesn't draw the choice: never 'filled' (the box must SHOW it)", async () => {
+    const f = school();
+    const res = await writeField(f, ["Stanford University"]);
+    expect(res.ok).toBe(false);
+    expect(readField(f)).toBe("");
+  });
+
+  it("the choice is found among ALL the hidden list's schools and shown as select2 shows it", async () => {
+    const f = school();
+    const src = f.el.closest(".select2-container").previousElementSibling;
+    expect(src.options.length).toBeGreaterThan(2000);
+    // select2's own part: on its <select>'s change it draws the chosen option's words.
+    src.addEventListener("change", () => {
+      const r = f.el.querySelector(".select2-selection__rendered");
+      const label = src.options[src.selectedIndex]?.textContent || "";
+      r.textContent = label;
+      r.setAttribute("title", label);
+    });
+    const res = await writeField(f, ["Stanford University"]);
+    expect(res).toMatchObject({ ok: true, actual: "Stanford University" });
+    expect(src.value).toBe("Stanford University");
+  });
+
+  it("a school that isn't in its list: nothing chosen", async () => {
+    const f = school();
+    expect(await writeField(f, ["Harborview Community College of Nowhere"])).toMatchObject({ ok: false, reason: "no_option" });
+  });
+
+  it("Lever's school questions are the profile's school", () => {
+    for (const q of ["Which school do you attend?", "Which university do you currently attend?", "Which college did you attend?"]) {
+      expect(profileKeyFor({ question: q, kind: "combobox", hints: {} })).toBe("school");
+    }
+    for (const q of ["Which school would you like to visit?", "Did you attend a coding bootcamp?"]) {
+      expect(profileKeyFor({ question: q, kind: "combobox", hints: {} })).not.toBe("school");
+    }
+  });
+});
+
+// 072 D2c review: a list's own label beside it wins over its fieldset's legend (the reviewer's repro, as sent).
+describe("a list's own label wins over the legend of the group around it (review repro)", () => {
+  it("'Will you require visa sponsorship?', never 'Work authorization'", () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><fieldset><legend>Work authorization</legend><div><label>Will you require visa sponsorship?</label><div><div role="combobox">Select...</div></div></div></fieldset></body></html>',
+      "text/html",
+    );
+    const [f] = collectFields(doc, { visible: () => true }).filter((x) => x.kind === "combobox");
+    expect(f.question).toBe("Will you require visa sponsorship?");
+    expect(profileKeyFor(f)).toBe("requires_sponsorship");
+  });
+});
+
+// 072 D2c review: only the very school, never one sharing words with it.
+describe("a select2 school is the school itself, never a look-alike (review repro)", () => {
+  const school = () => lists("real/lever-072-1.html").find((f) => f.el.matches(".select2-selection"));
+  const drawn = (f) => {
+    const src = f.el.closest(".select2-container").previousElementSibling;
+    src.addEventListener("change", () => {
+      const r = f.el.querySelector(".select2-selection__rendered");
+      const label = src.options[src.selectedIndex]?.textContent || "";
+      r.textContent = label;
+      r.setAttribute("title", label);
+    });
+    return src;
+  };
+
+  it("'Clark College' (not in the list) is never 'Lewis & Clark College': no choice, the box left alone", async () => {
+    const f = school();
+    const src = drawn(f);
+    expect(await writeField(f, ["Clark College"])).toMatchObject({ ok: false, reason: "no_option" });
+    expect(src.value).toBe("");
+    expect(readField(f)).toBe("");
+  });
+
+  it("'Community College' is never 'Lethbridge Community College'", async () => {
+    expect(await writeField(school(), ["Community College"])).toMatchObject({ ok: false, reason: "no_option" });
+  });
+
+  it("'Lewis and Clark College' is 'Lewis & Clark College'", async () => {
+    const f = school();
+    drawn(f);
+    expect(await writeField(f, ["Lewis and Clark College"])).toMatchObject({ ok: true, actual: "Lewis & Clark College" });
+  });
+});
+
+describe("a date's Month / Year lists keep the fieldset's question (review)", () => {
+  it("'When did you graduate?', never 'Month' or 'Year'", () => {
+    const doc = new DOMParser().parseFromString(
+      '<!doctype html><html><body><fieldset><legend>When did you graduate?</legend><div><label>Month</label><div><div role="combobox">Select...</div></div></div><div><label>Year</label><div><div role="combobox">Select...</div></div></div></fieldset></body></html>',
+      "text/html",
+    );
+    const found = collectFields(doc, { visible: () => true }).filter((x) => x.kind === "combobox");
+    expect(found.map((f) => f.question)).toEqual(["When did you graduate?", "When did you graduate?"]);
   });
 });
