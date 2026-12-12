@@ -2980,6 +2980,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (value === null || value === "") {
           sendResponse({ ok: false, error: "That doesn't look right for this box. Check it and try again." });
         } else {
+          // What the profile held before, for the card's Undo (074).
+          const before = (await chrome.storage.local.get("je_autofill")).je_autofill?.profile?.[key];
+          const previous = before === undefined || before === "" ? null : before;
           const out = await saveProfileFields({ [key]: value });
           if (!out.ok) {
             sendResponse({ ok: false, error: out.error || "Couldn't save your profile. Try again." });
@@ -2994,9 +2997,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const filled = await chrome.tabs
               .sendMessage(msg.tabId, { type: "fillAction", action: "useProfile", id: msg.id, value: valueForms(key, shown) }, opts)
               .catch(() => null);
-            sendResponse({ ok: true, filled: !!filled?.ok });
+            sendResponse({ ok: true, filled: !!filled?.ok, previous });
           }
         }
+      } else if (msg.type === "undoProfileAnswer") {
+        // A profile card's Undo (074): the profile field back to what it was
+        // (empty when it was), and the answer off this tab's saved list.
+        const key = String(msg.key || "");
+        if (!fromExtension(sender) || !LEARNABLE_PROFILE.has(key)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        const previous = msg.previous === undefined ? null : msg.previous;
+        const out = await saveProfileFields({ [key]: previous });
+        if (out.ok) {
+          autofill.refresh();
+          await updateSaved(msg.tabId, (list) => list.filter((x) => x.question_key !== `profile:${key}`));
+        }
+        sendResponse(out.ok ? { ok: true } : { ok: false, error: out.error });
       } else if (msg.type === "dismissPending") {
         await updatePending(msg.tabId, (held) => {
           held.profile = {};

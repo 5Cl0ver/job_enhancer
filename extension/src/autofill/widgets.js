@@ -2432,8 +2432,33 @@ export function readField(field) {
   }
 }
 
+// A file shown as attached beside its box (074: Ashby empties its file box
+// once it has read the résumé and shows "Resume.pdf · Delete file · Replace"
+// instead): a leaf that is a file's name, and a button to take it off.
+const SHOWN_FILE = /^[^\s/\\][^/\\]{0,150}\S\.(pdf|docx?|odt|rtf|txt|md|pages)$/i;
+const TAKE_OFF = /\b(delete|remove)\b/i;
+
+/** The name of the file the page shows attached beside this file box, or "". */
+export function shownAttached(field) {
+  if (field?.kind !== "file" || !field.el) return "";
+  let n = field.el.parentElement;
+  for (let i = 0; n && i < 3; i++, n = n.parentElement) {
+    // Never another box's file: stop at a part holding more than one.
+    if (n.querySelectorAll('input[type="file"]').length > 1) break;
+    const off = [...n.querySelectorAll("button, [role=button]")].some((b) => TAKE_OFF.test(`${b.getAttribute("aria-label") || ""} ${b.textContent || ""}`));
+    if (!off) continue;
+    for (const el of n.querySelectorAll("p, span, a, div")) {
+      if (el.children.length) continue;
+      const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (SHOWN_FILE.test(t)) return t;
+    }
+  }
+  return "";
+}
+
 /** Does the field already hold something (the user's or the page's)? */
 export function hasValue(field) {
+  if (field?.kind === "file" && !field.el?.files?.length && shownAttached(field)) return true;
   const v = readField(field).trim();
   // A phone box that holds only its country code ("+1") is still empty.
   return v !== "" && !(field.hints?.dialCode && /^\+\s?\d{1,4}$/.test(v));

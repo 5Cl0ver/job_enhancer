@@ -12,9 +12,10 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { act } from "react";
 import { BOX_BUSY } from "../panel/src/lib/chrome.ts";
-import { UNDO_MS, aiLine, buildCards, keepValue, sureCards, toAsk, viaOf } from "../panel/src/lib/quickCards.ts";
+import { aiLine, buildCards, keepValue, sureCards, toAsk, viaOf } from "../panel/src/lib/quickCards.ts";
 import { aiSeenKey, postingLine, readSeen } from "../panel/src/lib/aiSeen.ts";
 import { QuickCards } from "../panel/src/views/QuickCards.tsx";
+import { resetAnswered } from "../panel/src/lib/justAnswered.ts";
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -149,6 +150,7 @@ describe("the deck (071 C)", () => {
   afterEach(() => {
     act(() => root?.unmount());
     host?.remove();
+    resetAnswered();
     vi.useRealTimers();
     delete globalThis.chrome;
   });
@@ -176,7 +178,7 @@ describe("the deck (071 C)", () => {
     for (const b of host.querySelectorAll("button")) expect(b.className).toMatch(/\b(h-11|size-11|min-h-11|min-h-12|h-12)\b/);
   });
 
-  it("a tap fills and is kept; Undo for 6 s takes back the box AND the kept answer", async () => {
+  it("a tap fills and is kept; its Undo takes back the box AND the kept answer", async () => {
     vi.useFakeTimers();
     const sent = chromeWith((m) => (m.type === "fillAction" && m.action === "fix" ? { ok: true, saved: ["which shift would you prefer"] } : m.type === "fillAction" && m.action === "undo" ? { undone: 1, failed: [] } : m.type === "undoSavedAnswer" ? { ok: true } : { ok: true, on: false, suggestions: {} }));
     await render([SHIFT, TOOL]);
@@ -188,11 +190,12 @@ describe("the deck (071 C)", () => {
     expect(sent.find((m) => m.action === "undo")).toMatchObject({ type: "fillAction", tabId: 7, frameId: 0, id: "shift" });
     expect(sent.find((m) => m.type === "undoSavedAnswer")).toEqual({ type: "undoSavedAnswer", tabId: 7, question_key: "which shift would you prefer" });
     expect($('[data-testid="quick-undo"]').textContent).toBe("Undone. It isn't kept.");
-    await act(async () => vi.advanceTimersByTimeAsync(UNDO_MS));
-    expect($('[data-testid="quick-undo"]')).toBeNull();
+    // Said until the next answer or page (074), never wiped by a timer.
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
+    expect($('[data-testid="quick-undo"]').textContent).toBe("Undone. It isn't kept.");
   });
 
-  it("Undo goes away by itself after 6 s", async () => {
+  it("074: Undo stays until the page changes, never gone after a few seconds", async () => {
     vi.useFakeTimers();
     chromeWith((m) => (m.type === "fillAction" ? { ok: true, saved: [] } : { ok: true, on: false, suggestions: {} }));
     await render([TOOL, SHIFT]);
@@ -203,10 +206,46 @@ describe("the deck (071 C)", () => {
     });
     await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
     expect($('[data-testid="quick-undo-go"]')).not.toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(UNDO_MS - 10));
+    await act(async () => vi.advanceTimersByTimeAsync(60_000));
     expect($('[data-testid="quick-undo-go"]')).not.toBeNull();
-    await act(async () => vi.advanceTimersByTimeAsync(20));
-    expect($('[data-testid="quick-undo"]')).toBeNull();
+  });
+
+  it("074: each answer keeps its own Undo in 'Just answered', and a redraw of the cards keeps them", async () => {
+    const sent = chromeWith((m) => (m.type === "fillAction" && m.action === "fix" ? { ok: true, saved: [`k-${m.id}`] } : m.type === "fillAction" && m.action === "undo" ? { undone: 1, failed: [] } : m.type === "undoSavedAnswer" ? { ok: true } : { ok: true, on: false, suggestions: {} }));
+    await render([SHIFT, FORKLIFT]);
+    await act(async () => buttonNamed("Nights").click());
+    // The next card: the first answer's Undo is still there.
+    await act(async () => $('[data-testid="quick-skip"]').click());
+    await act(async () => buttonNamed("Yes").click());
+    expect(host.querySelectorAll('[data-testid="quick-undo-go"]')).toHaveLength(2);
+    // The panel redraws the cards (a refill): the list is kept.
+    act(() => root.unmount());
+    host.remove();
+    await render([]);
+    const rows = [...host.querySelectorAll('[data-testid="quick-undo"]')].map((r) => r.textContent);
+    expect(rows[0]).toContain("“Yes” went in");
+    expect(rows[1]).toContain("“Nights” went in");
+    // The older one's Undo takes back THAT box and its kept answer.
+    await act(async () => host.querySelectorAll('[data-testid="quick-undo-go"]')[1].click());
+    expect(sent.filter((m) => m.action === "undo").map((m) => m.id)).toEqual(["shift"]);
+    expect(sent.filter((m) => m.type === "undoSavedAnswer").map((m) => m.question_key)).toEqual(["k-shift"]);
+  });
+
+  it("074: a profile card's answer has an Undo too: the box, and the profile field as it was", async () => {
+    const SALARY = { id: "pay", frameId: 0, label: "Desired salary", kind: "text", reason: "no_data", key: "desired_salary", options: [], personal: false };
+    const sent = chromeWith((m) => (m.type === "addToProfile" ? { ok: true, filled: true, previous: null } : m.type === "fillAction" && m.action === "undo" ? { undone: 1, failed: [] } : m.type === "undoProfileAnswer" ? { ok: true } : { ok: true, on: false, suggestions: {} }));
+    await render([SALARY]);
+    const input = $('input[aria-label^="Answer for"]');
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(input, "75000");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => host.querySelector("form").dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect($('[data-testid="quick-undo"]').textContent).toContain("“75000” went in and is in your profile.");
+    await act(async () => $('[data-testid="quick-undo-go"]').click());
+    expect(sent.find((m) => m.action === "undo")).toMatchObject({ id: "pay" });
+    expect(sent.find((m) => m.type === "undoProfileAnswer")).toEqual({ type: "undoProfileAnswer", tabId: 7, key: "desired_salary", previous: null });
+    expect($('[data-testid="quick-undo"]').textContent).toBe("Undone. Your profile is as it was.");
   });
 
   it("Undo with nothing on record for the kept answer says it didn't change (never 'It isn't kept')", async () => {

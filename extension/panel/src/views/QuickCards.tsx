@@ -11,8 +11,9 @@
 // ever submitted, and it all works with no AI. Shown in the panel only.
 //
 // 071 C: every answer given here is learned (no extra step) and can be taken
-// back for a few seconds with Undo — the box as it was, the kept answer as it
-// was. The one sealed AI pass's guess, when there is one, is marked "AI's
+// back with Undo — the box as it was, the kept answer as it was. 074: each
+// answer keeps its Undo in a short "Just answered" list until the page
+// changes (a refill or the next card never takes it away). The one sealed AI pass's guess, when there is one, is marked "AI's
 // guess" with the line it read; a box the AI filled is a card to check, and
 // "Keep" makes it the user's own answer. "What the AI saw" shows exactly what
 // was sent.
@@ -23,14 +24,12 @@ import { TAP_MAX } from "@/lib/choices";
 import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
-import { PROFILE_LABELS, UNDO_MS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
+import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { AiSeenLink } from "@/views/AiSeen";
 import { usePanel, type FillNeed } from "@/lib/store";
+import { addAnswered, sayAnswered, useJustAnswered, type JustAnswered } from "@/lib/justAnswered";
 
-type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean; saved?: string[] } | null;
-
-/** The answer just given, for its Undo (071 C): the box, what went in, the kept answers it made. `said`: how the Undo went. */
-type JustAnswered = { key: string; frameId: number; id: string; label: string; value: string; saved: string[]; said?: string };
+type Answered = { ok: boolean; reason?: string; error?: string; verify?: string; check_note?: string; timedOut?: boolean; saved?: string[]; previous?: string | boolean | null } | null;
 
 const short = (v: string, n = 60) => (v.length > n ? `${v.slice(0, n - 1)}…` : v);
 const AI_TAG = "AI's guess";
@@ -46,7 +45,7 @@ function whyNot(r: Answered, value: string): string {
 }
 
 export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boolean }) {
-  const { tab } = usePanel();
+  const { tab, fill } = usePanel();
   // Suggestions from the app, by card — each with the question it was for
   // (a box's id can come back on the next step with another question).
   const [ai, setAi] = React.useState<Record<string, { question: string; s: AiSuggestion }>>({});
@@ -102,14 +101,16 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   // "Use all": closed → the list to look over → what it did.
   const [all, setAll] = React.useState<"closed" | "review" | "running">("closed");
   const [did, setDid] = React.useState<{ filled: string[]; missed: string[] } | null>(null);
-  // Undo, for a few seconds after an answer (071 C).
-  const [undo, setUndo] = React.useState<JustAnswered | null>(null);
-  const [undoing, setUndoing] = React.useState(false);
-  React.useEffect(() => {
-    if (!undo || undoing) return;
-    const t = setTimeout(() => setUndo(null), UNDO_MS);
-    return () => clearTimeout(t);
-  }, [undo, undoing]);
+  // Just answered (074): each answer's Undo, kept for this page load.
+  const page = `${tab.url}#${(tab as { loads?: number }).loads ?? 0}`;
+  const allAnswered = useJustAnswered(tab.id, page);
+  // Only the boxes the page still has (a step drawn in place takes its own away).
+  const answered = React.useMemo(() => {
+    if (!fill) return allAnswered;
+    const here = new Set([...fill.entries, ...fill.needYou, ...fill.already, ...fill.check].map((x) => `${x.frameId}:${x.id}:${x.label}`));
+    return allAnswered.filter((r) => here.has(`${r.frameId}:${r.id}:${r.label}`));
+  }, [allAnswered, fill]);
+  const [undoing, setUndoing] = React.useState<JustAnswered | null>(null);
   React.useEffect(() => {
     setError("");
     setText("");
@@ -152,8 +153,11 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       setError(whyNot(r, value));
       return false;
     }
-    // Undo for a few seconds (071 C): never for a profile answer (the profile has its own page).
-    if (c.mode !== "profile") setUndo({ key: c.key, frameId: c.need.frameId, id: c.need.id, label: c.need.label, value, saved: Array.isArray(r.saved) ? r.saved : [] });
+    // Every answer keeps its Undo (074): a profile answer too (the box, and the profile field as it was).
+    if (tab.id != null) {
+      const profile = c.mode === "profile" && c.need.key ? { profile: { key: c.need.key, previous: r.previous ?? null } } : {};
+      addAnswered(tab.id, page, { key: c.key, frameId: c.need.frameId, id: c.need.id, label: c.need.label, value, saved: Array.isArray(r.saved) ? r.saved : [], ...profile });
+    }
     if (r.verify) {
       setProblem({
         label: c.need.label,
@@ -165,26 +169,30 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     return true;
   }
 
-  /** Take the last answer back: the box as it was, and the kept answer as it was (or forgotten). */
-  async function takeBack() {
-    if (!undo || tab.id == null || undoing) return;
-    const u = undo;
-    setUndoing(true);
+  /** Take an answer back: the box as it was, and the kept answer (or profile field) as it was. */
+  async function takeBack(u: JustAnswered) {
+    if (tab.id == null || undoing) return;
+    setUndoing(u);
     const r = (await send({ type: "fillAction", tabId: tab.id, frameId: u.frameId, action: "undo", id: u.id })) as { ok?: boolean; failed?: string[]; timedOut?: boolean; reason?: string; undone?: number } | null;
     // Still going in, or no answer in time: nothing taken back yet, said so (071 P).
     const busyNow = noWriteSays(r);
     if (busyNow) {
-      setUndoing(false);
-      setUndo({ ...u, said: busyNow });
+      setUndoing(null);
+      sayAnswered(tab.id, page, u, busyNow);
       return;
     }
     let said = !r || r.failed?.length ? "Couldn't empty it on the page: change it there." : "";
     const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key })));
     if (forgot.some((x) => !x?.ok)) said = `${said ? `${said} ` : ""}The kept answer couldn't be taken back: change it in Autofill memory.`;
+    // A profile answer: the profile field as it was (074).
+    if (u.profile) {
+      const back = await send({ type: "undoProfileAnswer", tabId: tab.id, key: u.profile.key, previous: u.profile.previous });
+      if (!back?.ok) said = `${said ? `${said} ` : ""}Your profile couldn't be put back: change it in your profile.`;
+    }
     // Nothing on record for this answer: the kept answer is as it was (071 C-2).
     const untouched = u.saved.length > 0 && forgot.every((x) => x?.ok && x.untouched);
-    setUndoing(false);
-    setUndo({ ...u, said: said || (untouched ? "Undone on the page. Your kept answer didn't change." : u.saved.length ? "Undone. It isn't kept." : "Undone.") });
+    setUndoing(null);
+    sayAnswered(tab.id, page, u, said || (untouched ? "Undone on the page. Your kept answer didn't change." : u.profile ? "Undone. Your profile is as it was." : u.saved.length ? "Undone. It isn't kept." : "Undone."));
   }
 
   function skip() {
@@ -231,7 +239,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
 
   const show = (frameId: number, id: string) => tab.id != null && send({ type: "fillAction", tabId: tab.id, frameId, action: "show", id });
 
-  if (!card && !problem && !did && !undo) return null;
+  if (!card && !problem && !did && !answered.length) return null;
   const label = card ? card.need.label : "";
   // What the card is: a question new to Job Catcher, one asked before (a kept
   // answer no choice here says), or a profile answer still missing.
@@ -272,15 +280,19 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
           </div>
         )}
 
-        {undo && (
-          <div className="flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-1.5 text-[13px]" data-testid="quick-undo" role="status">
-            <p className="min-w-0 break-words">{undo.said || `“${short(undo.value)}” went in${undo.saved.length ? " and is kept for next time" : ""}.`}</p>
-            {!undo.said && (
-              <Button variant="ghost" size="sm" busy={undoing} onClick={takeBack} aria-label={`Undo ${undo.label}`} data-testid="quick-undo-go" className="shrink-0 text-[13px]">
-                <Undo2 />
-                Undo
-              </Button>
-            )}
+        {answered.length > 0 && (
+          <div className="flex flex-col gap-1" aria-label="Just answered">
+            {answered.map((u) => (
+              <div key={`${u.frameId}:${u.id}:${u.at}`} className="flex items-center justify-between gap-2 rounded-xl bg-muted px-3 py-1.5 text-[13px]" data-testid="quick-undo" role="status">
+                <p className="min-w-0 break-words">{u.said || `“${short(u.value)}” went in${u.profile ? " and is in your profile" : u.saved.length ? " and is kept for next time" : ""}.`}</p>
+                {!u.said && (
+                  <Button variant="ghost" size="sm" busy={undoing === u} disabled={undoing !== null && undoing !== u} onClick={() => takeBack(u)} aria-label={`Undo ${u.label}`} data-testid="quick-undo-go" className="shrink-0 text-[13px]">
+                    <Undo2 />
+                    Undo
+                  </Button>
+                )}
+              </div>
+            ))}
           </div>
         )}
 

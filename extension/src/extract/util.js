@@ -430,7 +430,7 @@ const COUNTRY_ONLY = /^([A-Z]{2,3}|united states( of america)?|usa|canada|united
 /** A remote job whose place is only its country: "Remote, US" (074). */
 export function remotePlace(location, isRemote) {
   const t = clean(location);
-  if (!isRemote || /remote/i.test(t)) return t;
+  if (!isRemote || /\bremote\b/i.test(t)) return t;
   return COUNTRY_ONLY.test(t) ? `Remote, ${t}` : t;
 }
 

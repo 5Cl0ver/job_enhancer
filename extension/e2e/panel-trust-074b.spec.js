@@ -199,3 +199,41 @@ test("5: a box with no question of its own is named on the 'This box' card, neve
   await page.close();
   await undo();
 });
+
+const answerFor = (key) => api.state.answers.find((a) => a.question_key === key)?.answer;
+
+test("3: Canon (saved page): two cards answered: both keep their Undo past a few seconds, and the first one's Undo puts back its box AND its kept answer", async () => {
+  const canon = recording("1212-064631");
+  test.skip(!canon, "The tester's Canon Candidate Questions page isn't in test/real-private/.");
+  const a = atHome(canon);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  const panel = await panelFor(page);
+  const card = panel.getByTestId("quick-card");
+  await expect(card).toContainText("close personal relationship", { timeout: 10000 });
+  await card.getByRole("group").getByRole("button", { name: /^No/ }).click();
+  let q7 = null;
+  for (const f of page.frames()) if (await f.locator("#Q7").count()) q7 = f.locator("#Q7");
+  expect(q7).toBeTruthy();
+  await expect.poll(async () => (await q7.evaluate((el) => el.options[el.selectedIndex]?.text || "")).trim(), { timeout: 8000 }).toBe("No");
+  // The next card is answered too.
+  await expect(card).toContainText("non-competition", { timeout: 8000 });
+  await card.getByRole("group").getByRole("button", { name: /^No/ }).click();
+  // Seconds later (a refill, the next card): both still have their Undo.
+  await panel.waitForTimeout(8000);
+  await expect(panel.getByTestId("quick-undo-go")).toHaveCount(2);
+  const keyOf = () => api.state.answers.find((x) => /close personal relationship/.test(x.question_text))?.question_key;
+  await expect.poll(keyOf, { timeout: 8000 }).toBeTruthy();
+  const key = keyOf();
+  expect(answerFor(key)).toBe("No");
+  // The first answer's Undo (the older row): its box as it was, its kept answer gone.
+  await panel.getByRole("button", { name: /^Undo Do you have a close personal relationship/ }).click();
+  await expect(panel.getByTestId("quick-undo").filter({ hasText: "Undone" })).toHaveCount(1, { timeout: 8000 });
+  await expect.poll(async () => (await q7.evaluate((el) => el.value || "")).trim(), { timeout: 8000 }).toBe("");
+  await expect.poll(() => answerFor(key) ?? null, { timeout: 8000 }).toBeNull();
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
