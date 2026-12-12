@@ -8,7 +8,9 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fieldId } from "../src/autofill/scan.js";
+import { collectFields, fieldId } from "../src/autofill/scan.js";
+import { mapKeptAnswer } from "../src/autofill/classify/optionMatch.js";
+import { ownSensitiveKind } from "../src/autofill/resolve.js";
 import { requiredErrors } from "../src/autofill/sections/workday.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { createSession } from "../src/autofill/session.js";
@@ -270,5 +272,69 @@ describe("074 A3: after Job Catcher's résumé upload, the site's reading never 
     expect((await s.useWanted(check.id)).ok).toBe(true);
     expect(doc.getElementById("PersonProfileFields.Email").value).toBe(PROFILE_EMAIL);
     expect(doc.getElementById("PersonProfileFields.Login").value).toBe(PROFILE_EMAIL);
+  });
+});
+
+// ---- 4. Veteran: the saved "I am not a veteran" on lists about protected veterans
+
+describe("074 A4: a saved 'I am not a veteran' answers a protected-veteran list — negation always kept", () => {
+  // Ashby's (SugarAI) and Lever's (Redhorse) real lists, word for word.
+  const ASHBY = ["I identify as one or more of the classifications of protected veteran listed above", "I am not a protected veteran", "I decline to self-identify for protected veteran status"];
+  const LEVER = ["Select ...", ...ASHBY];
+  const ICIMS = ["I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN LISTED ABOVE", "I AM NOT A PROTECTED VETERAN", "I DON'T WISH TO ANSWER"];
+  const map = (answer, options, question = "Veteran Status") => mapKeptAnswer({ answer }, { options, question, kind: "veteran" })?.label ?? null;
+
+  it("the tester's saved 'I AM NOT A VETERAN' picks 'I am not a protected veteran' (Ashby, Lever, iCIMS)", () => {
+    for (const list of [ASHBY, LEVER, ICIMS]) expect(map("I AM NOT A VETERAN", list)).toMatch(/^I am not a protected veteran$/i);
+    expect(map("I am not a veteran", ASHBY)).toBe("I am not a protected veteran");
+    expect(map("Not a veteran", ASHBY)).toBe("I am not a protected veteran");
+  });
+
+  it("the lists' 'I decline to self-identify for protected veteran status' is their decline", () => {
+    expect(map("Decline to answer", ASHBY)).toBe("I decline to self-identify for protected veteran status");
+    expect(map("I DON'T WISH TO ANSWER", ASHBY)).toBe("I decline to self-identify for protected veteran status");
+  });
+
+  it("never the other way: 'not a veteran' is never 'protected' nor 'I identify as one or more…'", () => {
+    for (const list of [ASHBY, LEVER, ICIMS]) {
+      for (const a of ["I AM NOT A VETERAN", "I am not a protected veteran", "Not a veteran"]) expect(map(a, list), a).not.toMatch(/identify as one or more|^i am a protected/i);
+    }
+    expect(map("I AM NOT A VETERAN", ["I am a protected veteran", "I am not a protected veteran"])).toBe("I am not a protected veteran");
+  });
+
+  it("a veteran's answers never become 'not a protected veteran', nor 'not a veteran'", () => {
+    for (const a of ["I am a veteran", "Veteran", "I identify as one or more of the classifications of protected veteran listed above", "I am a protected veteran", "Yes"]) {
+      expect(map(a, ASHBY), a).not.toBe("I am not a protected veteran");
+    }
+    expect(map("I am a protected veteran", ASHBY)).toBe("I identify as one or more of the classifications of protected veteran listed above");
+    expect(map("I am a veteran", ASHBY)).toBeNull();
+    // "Not a protected veteran" never says "not a veteran" (a veteran may be one).
+    expect(map("I am not a protected veteran", ["I am a veteran", "I am not a veteran"])).toBeNull();
+  });
+
+  it("a list that also says 'a veteran, just not protected': 'not a veteran' is never guessed into it", () => {
+    expect(map("I AM NOT A VETERAN", [...ASHBY, "I identify as a veteran, just not a protected veteran"])).toBeNull();
+  });
+});
+
+describe("074 A4: iCIMS' veteran radio group has its question (never 'Unlabelled field')", () => {
+  // Canon's Self-ID step (cut from the recording: the group as drawn, in iCIMS' long notice).
+  const CANON_VET = `<form><span><br>2. If you believe you belong to any of the categories of protected veterans listed above, please indicate by checking the appropriate box below.<br><br><span class="iCIMS_Forms_Global customFieldContainer iCIMS_Forms_RadioGroup iCIMS_Forms_QVeteran"><input type="radio" id="icims_f_Veteran_ProtectedVeteran" name="icims_f_Veteran" value="ProtectedVeteran"></span> I IDENTIFY AS ONE OR MORE OF THE CLASSIFICATIONS OF PROTECTED VETERAN LISTED ABOVE<br><br><span class="iCIMS_Forms_Global customFieldContainer iCIMS_Forms_RadioGroup iCIMS_Forms_QVeteran"><input type="radio" id="icims_f_Veteran_NotProtectedVeteran" name="icims_f_Veteran" value="NotProtectedVeteran"></span> I AM NOT A PROTECTED VETERAN<br><br><span class="iCIMS_Forms_Global customFieldContainer iCIMS_Forms_RadioGroup iCIMS_Forms_QVeteran"><input type="radio" id="icims_f_Veteran_optout" name="icims_f_Veteran" value="optout"></span> I DON'T WISH TO ANSWER<br><br></span>
+    <span>3. Submission of this information is voluntary and refusal to provide it will not subject you to any adverse treatment. ${"The information provided will be used only in ways that are not inconsistent with the Act. ".repeat(6)}</span></form>`;
+  const vet = (doc) => collectFields(doc, { visible: (el) => !el.closest("[hidden], [data-jec-hidden]") }).find((f) => f.hints?.name === "icims_f_Veteran" || /icims_f_Veteran/.test(f.options?.[0]?.el?.name || ""));
+
+  it("reads as 'Veteran status', a veteran question (the user's own)", () => {
+    const f = vet(parse(CANON_VET));
+    expect(f.question).toBe("Veteran status");
+    expect(ownSensitiveKind(f)).toBe("veteran");
+  });
+
+  it("the same on the tester's recorded page", () => {
+    const rec = recording("1212-064938");
+    if (!rec) return;
+    const fr = rec.frames.find((x) => (x.html || "").includes("icims_f_Veteran"));
+    const f = vet(parse(fr.html));
+    expect(f.question).toBe("Veteran status");
+    expect(ownSensitiveKind(f)).toBe("veteran");
   });
 });
