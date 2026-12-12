@@ -102,6 +102,61 @@ export function workdayFormDates(doc) {
     .filter((d) => d.label && (d.month || d.day || d.year));
 }
 
+/**
+ * The Workday date a box is part of (074 A1: a card's answer typed into the
+ * month part alone garbled it, "MM/2012"): {wrapper, month, day, year} — a
+ * part missing is null — or null when the box is no date part.
+ */
+export function workdayDateOf(el) {
+  if (!/^dateSection\w+-input$/.test(el?.getAttribute?.("data-automation-id") || "")) return null;
+  const wrapper = el.closest?.('[data-automation-id="dateInputWrapper"]');
+  if (!wrapper) return null;
+  const part = (name) => wrapper.querySelector(`[data-automation-id="dateSection${name}-input"]`);
+  return { wrapper, month: part("Month"), day: part("Day"), year: part("Year") };
+}
+
+const MONTH_WORDS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+
+/**
+ * A date as the user typed it, read for a date with these parts: "01/2023",
+ * "1/2023", "2023-01", "Jan 2023", "January 2023" (and with a day: "01/15/2023",
+ * "2023-01-15", "Jan 15 2023"). {month, day, year} (numbers; a part the date
+ * doesn't have is null), or {say}: what to type instead — never a guessed
+ * month (074 A1: a year alone where the box needs a month is asked for).
+ * @param {string} text
+ * @param {{month: boolean, day: boolean}} needs
+ */
+export function readTypedDate(text, needs) {
+  const eg = needs.day ? "01/15/2023" : needs.month ? "01/2023" : "2023";
+  const bad = { say: `Type the date like ${eg}` };
+  let s = String(text || "").toLowerCase().trim();
+  if (!s || s.length > 40) return bad;
+  let month = null;
+  const named = /\b(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?/.exec(s);
+  if (named) {
+    month = MONTH_WORDS.indexOf(named[1]) + 1;
+    s = s.replace(named[0], " ");
+  }
+  // Nothing but numbers, separators and the box's own "MM / DD / YYYY" left.
+  if (/[a-z]/.test(s.replace(/\b(mm|dd|yyyy|yy)\b/g, ""))) return bad;
+  const nums = (s.match(/\d+/g) || []).map((d) => ({ d, n: Number.parseInt(d, 10) }));
+  const yearAt = nums.findIndex((x) => x.d.length === 4);
+  if (yearAt < 0 || nums.length > 3) return bad;
+  const year = nums[yearAt].n;
+  if (year < 1900 || year > 2100) return bad;
+  const rest = nums.filter((_, i) => i !== yearAt).map((x) => x.n);
+  let day = null;
+  if (month == null) [month = null, day = null] = rest;
+  else [day = null] = rest;
+  if (month != null && (month < 1 || month > 12)) return bad;
+  if (day != null && (day < 1 || day > 31)) return bad;
+  if (needs.month && month == null) return { say: needs.day ? "Add the month and day, e.g. 01/15/2023" : "Add the month, e.g. 01/2023" };
+  if (needs.day && day == null) return { say: "Add the day, e.g. 01/15/2023" };
+  // More than the box holds (a day for a month / year date): not what it asks.
+  if ((!needs.month && month != null) || (!needs.day && day != null)) return bad;
+  return { month, day, year };
+}
+
 /** A control inside a row this filler owns (the general engine skips these). */
 export function inWorkdaySection(el) {
   const row = el?.closest?.(ROW);
@@ -209,6 +264,9 @@ async function date(ctx, container, month, year, question) {
   }
   if (!month || !year) {
     await fixPartialDate(ctx, container);
+    // Only the year on the résumé ("2023 – present", 074 A2): never a month
+    // made up — the card comes with the year, for the user to add the month.
+    if (year && !month && ctx.yearOnly && !(mEl.value || "").trim()) ctx.yearOnly(box(mEl, "text", question), year);
     return false;
   }
   const mRes = await ctx.put(box(mEl, "spin", `${question} month`), [pad(month)]);

@@ -115,7 +115,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   const [undoing, setUndoing] = React.useState<JustAnswered | null>(null);
   React.useEffect(() => {
     setError("");
-    setText("");
+    // A date the résumé gives only the year of comes ready ("MM/2023", 074 A2).
+    setText(card?.need.prefill || "");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card?.key]);
 
   const answer = React.useCallback(

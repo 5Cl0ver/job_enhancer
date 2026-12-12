@@ -1078,16 +1078,18 @@ try {
           // `exact`: typed by the user ("Type it"): only a choice saying exactly that (spec 050).
           // `own` / `via`: a quick card's tap (spec 060 B); `verify`: what the re-check found.
           const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true, own: msg.own === true, via: msg.via === "ai" || msg.via === "hint" ? msg.via : "" });
-          return { ok: r.ok, saved: r.saved || [], ...(r.reason ? { reason: r.reason } : {}), ...(r.verify ? { verify: r.verify, check_note: r.check_note || "" } : {}) };
+          return { ok: r.ok, saved: r.saved || [], ...(r.reason ? { reason: r.reason } : {}), ...(r.say ? { say: r.say } : {}), ...(r.verify ? { verify: r.verify, check_note: r.check_note || "" } : {}) };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
         if (msg.action === "undo") return await session.undoDetail(msg.id || null);
         if (msg.action === "show") return { ok: session.show(msg.id) };
         if (msg.action === "typed") return { answers: session.rememberable(lastCopy?.answers || []) };
         if (msg.action === "use") return { ok: (await session.useSuggestion(msg.id)).ok };
-        if (msg.action === "useText") return { ok: (await session.useText(msg.id, msg.value)).ok };
+        // (A date the page didn't take says why, 074 A1.)
+        const said = (r) => ({ ok: r.ok, ...(r.say ? { reason: r.reason, say: r.say } : {}) });
+        if (msg.action === "useText") return said(await session.useText(msg.id, msg.value));
         // Add to profile (spec 034): the value just saved to the profile.
-        if (msg.action === "useProfile") return { ok: (await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value])).ok };
+        if (msg.action === "useProfile") return said(await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value]));
         if (msg.action === "keep") {
           keepOn = !!msg.value;
           keepAt = location.href;

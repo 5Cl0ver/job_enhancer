@@ -85,7 +85,13 @@ const DECLINES = [
   /^decline$/,
 ];
 // Workday's own decline in its self-identification lists.
-const SENSITIVE_DECLINES = [/^not declared$/];
+// A self-identification list's own decline, naming what it declines (074 A4:
+// Ashby's and Lever's "I decline to self-identify for protected veteran
+// status"): one choice the mapper couldn't read left the whole list empty.
+const SENSITIVE_DECLINES = [
+  /^not declared$/,
+  /^(i )?(decline|(do not|dont) wish|(would )?prefer not|choose not|elect not) to (self identify|identify|answer|disclose|state)( for| regarding| my)* (a )?(protected )?(veteran|disability|gender|race|ethnicity)( status)?$/,
+];
 
 /** Does this whole label (or answer) decline to answer? */
 export function isDecline(text, { sensitive = false } = {}) {

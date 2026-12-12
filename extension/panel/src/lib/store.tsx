@@ -70,6 +70,8 @@ export interface FillNeed {
   flag?: "ai_guess" | "ai_disagrees";
   /** What the box holds now (a flagged row): "Keep" keeps it as the user's own answer. */
   value?: string;
+  /** What the card's typing box starts with (074 A2: a date with only the résumé's year, "MM/2023"). */
+  prefill?: string;
 }
 /**
  * The AI's reading of a box (071 C): `pick` is one of the page's own

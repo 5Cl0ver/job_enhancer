@@ -276,6 +276,8 @@ function outerLegend(members) {
 }
 
 /** The question for a group of choices (radios, checkboxes, buttons). */
+const ICIMS_SELF_ID = { veteran: "Veteran status", disability: "Disability status", gender: "Gender", race: "Race", ethnicity: "Ethnicity" };
+
 function groupQuestion(members, optionLabels) {
   const first = members[0];
   const legend = first.closest?.("fieldset")?.querySelector?.("legend");
@@ -288,6 +290,10 @@ function groupQuestion(members, optionLabels) {
     const t = clean(group.getAttribute("aria-label")) || byIds(root, group.getAttribute("aria-labelledby"));
     if (t) return t;
   }
+  // iCIMS' self-identification groups (074 A4): named by their field only
+  // ("icims_f_Veteran"), the question lost in a long notice above them.
+  const icims = ICIMS_SELF_ID[/^icims_f_([a-z]+)$/i.exec(first.getAttribute?.("name") || "")?.[1]?.toLowerCase()];
+  if (icims) return icims;
   // The smallest box around every option, then upward: its own text minus the
   // option labels, or the text just above it.
   let box = first.parentElement;
