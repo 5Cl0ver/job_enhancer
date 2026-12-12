@@ -1854,7 +1854,8 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
     return { ok: false, reason: "rejected" };
   }
   await sleep(80);
-  const closed = await closeCombo(field, before);
+  // Never left open behind us (074): Workday's own list too.
+  const closed = (await closeCombo(field, before)) || (await closeOpenLists(doc));
   const actual = readField(field);
   // The choices it offered: Fix in the panel shows them.
   field.options = opts.map((o) => ({ el: o.el, label: o.label }));
@@ -1889,12 +1890,18 @@ function shortFor(field, label) {
 export function peekOptions(field) {
   if (field.kind !== "combobox") return Promise.resolve((field.options || []).map((o) => o.label));
   return oneAtATime(() => asWriter(null, async () => {
-    await closeOpenLists(field.el.ownerDocument);
+    const doc = field.el.ownerDocument;
+    await closeOpenLists(doc);
+    const hadFocus = doc.activeElement === field.el;
     const before = new Set(visibleOptions(field).map((o) => o.el));
     openCombo(field);
     ours.set(field.el, before);
     const opts = await waitForOptions(field, 1500, before);
-    await closeCombo(field, before);
+    // Leaving the box: the list it opened is closed, whatever it takes (074:
+    // Workday's Gender list was left open after a fill read its choices),
+    // and the focus it was given goes with it.
+    if (!(await closeCombo(field, before))) await closeOpenLists(doc);
+    if (!hadFocus && doc.activeElement === field.el) field.el.blur?.();
     return opts.map((o) => o.label).slice(0, 60);
   }));
 }
@@ -2432,8 +2439,35 @@ export function readField(field) {
   }
 }
 
+// A file shown as attached beside its box (074: Ashby empties its file box
+// once it has read the résumé and shows "Resume.pdf · Delete file · Replace"
+// instead): a leaf that is a file's name, and a button to take it off.
+const SHOWN_FILE = /^[^\s/\\][^/\\]{0,150}\S\.(pdf|docx?|odt|rtf|txt|md|pages)$/i;
+const TAKE_OFF = /\b(delete|remove)\b/i;
+
+/** The name of the file the page shows attached beside this file box, or "". */
+export function shownAttached(field) {
+  if (field?.kind !== "file" || !field.el) return "";
+  // Workday's upload card has its own reading (a same-named file may be another job's, spec 055).
+  if (field.el.closest?.('[data-automation-id^="file-upload"], [data-automation-id^="attachments"]')) return "";
+  let n = field.el.parentElement;
+  for (let i = 0; n && i < 3; i++, n = n.parentElement) {
+    // Never another box's file: stop at a part holding more than one.
+    if (n.querySelectorAll('input[type="file"]').length > 1) break;
+    const off = [...n.querySelectorAll("button, [role=button]")].some((b) => TAKE_OFF.test(`${b.getAttribute("aria-label") || ""} ${b.textContent || ""}`));
+    if (!off) continue;
+    for (const el of n.querySelectorAll("p, span, a, div")) {
+      if (el.children.length) continue;
+      const t = (el.textContent || "").replace(/\s+/g, " ").trim();
+      if (SHOWN_FILE.test(t)) return t;
+    }
+  }
+  return "";
+}
+
 /** Does the field already hold something (the user's or the page's)? */
 export function hasValue(field) {
+  if (field?.kind === "file" && !field.el?.files?.length && shownAttached(field)) return true;
   const v = readField(field).trim();
   // A phone box that holds only its country code ("+1") is still empty.
   return v !== "" && !(field.hints?.dialCode && /^\+\s?\d{1,4}$/.test(v));

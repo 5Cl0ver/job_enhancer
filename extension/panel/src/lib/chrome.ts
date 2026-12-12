@@ -19,6 +19,8 @@ export const BOX_BUSY = "Still working on that box. Check it on the page in a mo
 export function noWriteSays(r: Reply): string {
   if (r?.reason === "busy") return BOX_BUSY;
   if (r?.timedOut || r?.reason === "slow") return NO_ANSWER;
+  // A date the page didn't show, or typed without its month (074 A1): what to do.
+  if (r?.reason === "date" && typeof r.say === "string" && r.say) return r.say;
   return "";
 }
 

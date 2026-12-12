@@ -16,7 +16,8 @@ import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
-import { workdayFormDates } from "./sections/workday.js";
+import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
+import { degreePick } from "./classify/degree.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
@@ -299,6 +300,17 @@ function sectionDecision(field, section, part, entry, copy) {
   return d;
 }
 
+/** A degree list's one sure choice (degree.js), else left for the user with why (074 A7). */
+function degreeDecision(field, d) {
+  const degree = String(d.values?.[0] || "");
+  const pick = (opts) => degreePick(degree, opts);
+  const opts = (field.options || []).filter((o) => o?.label && !isPlaceholderOption(o.label));
+  if (!opts.length) return field.kind === "combobox" && !d.pick ? { ...d, pick } : d;
+  const i = pick(opts);
+  if (i >= 0) return { ...d, values: [opts[i].label] };
+  return { skip: "no_option", key: d.key, note: `None of these says your degree, ${degree.length > 60 ? `${degree.slice(0, 59)}…` : degree}. Pick it.` };
+}
+
 const CURRENT_END_NOTE = "Your current job: this site has no \"Present\", so its end date is yours to fill.";
 
 // About the job applied for, never a past one: a past job's Salary box is
@@ -431,6 +443,10 @@ const REVEALS = new Set(["select", "combobox", "radio", "buttons", "checkbox", "
  * anything a guard keeps for the user.
  */
 const emailLike = (f, key) => f.kind === "text" && profileKeyFor(f) === key && !fieldGuard(f);
+/** An email address, nothing else. */
+const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** A sign-in name box ("Login", "Username"): on iCIMS it takes the email (074 A3). */
+const loginBox = (f) => f.kind === "text" && !fieldGuard(f) && (/^username$/i.test(f.hints?.autocomplete || "") || /^\s*(log\s*-?in|user\s*name|user\s*id|login (id|name))\s*\*?\s*$/i.test(f.question || ""));
 /** Two addresses are the same address, whatever their case. */
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
@@ -563,6 +579,9 @@ export function createSession(deps) {
   const inAFill = new Set();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
+  // What the boxes meaning the user's email held just before a résumé went
+  // up on this press (074 A3): the site's own reading of it changes them.
+  let emailsAtUpload = null;
   /** Where the résumé went up, and its name: a site may swap its box for the
    * file's name (Workday), but later steps at the same address aren't it. */
   let attachedOn = "";
@@ -959,6 +978,19 @@ export function createSession(deps) {
     leave(field, "required");
   }
 
+  /**
+   * A Workday date the résumé gives only the year of (074 A2): listed with
+   * that year ready ("MM/2023"), so the user adds just the month. Nothing is
+   * written: a month is never made up.
+   */
+  function dateYearOnly(field, year) {
+    if (filled.has(field.id) || declined.has(field.id) || userEdited(field.el)) return;
+    field.hints = { ...(field.hints || {}), required: true };
+    leave(field, "required", undefined, undefined, `Your résumé gives only the year, ${year}. Add the month.`);
+    const x = needYou.get(field.id);
+    if (x) x.item.prefill = `MM/${year}`;
+  }
+
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
    * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052).
    * `hint`: the user's own earlier answer the quick card shows ({how: "kept" | "near", answer, question}, spec 060 B). */
@@ -1047,6 +1079,18 @@ export function createSession(deps) {
       filled.get(x.field.id).entry.corrected = true;
       differs.delete(id);
       viaPanel(x.field.id, "left_unsure", "page_differs");
+      // The email: every box meaning it that held the same other address
+      // (iCIMS' Login beside its Email, 074 A3) gets the user's too.
+      if (emailLike(x.field, "email") && EMAIL_SHAPE.test(String(x.values[0] || "").trim())) {
+        for (const f of emailBoxes()) {
+          if (f.id === x.field.id || userEdited(f.el) || !sameEmail(readField(f), x.item.value)) continue;
+          const r = await fillOne(f, [String(x.values[0]).trim()], "profile");
+          if (r.ok) {
+            filled.get(f.id).entry.corrected = true;
+            differs.delete(f.id);
+          }
+        }
+      }
     }
     return res;
   }
@@ -1230,6 +1274,10 @@ export function createSession(deps) {
           field.ruleVia = "vote";
         }
       }
+      // A degree in a list (074 A7: "A.A.S." took iCIMS' "Associate of
+      // Science (AS)" by its first word): only the choice that IS it, by
+      // level and kind; none sure — the user's, with why.
+      if (!d.skip && (d.key === "degree" || d.key === "edu_degree") && LIST_KINDS.has(field.kind)) d = degreeDecision(field, d);
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
         return;
@@ -1370,6 +1418,9 @@ export function createSession(deps) {
     // Confirm Email says what the Email box says now, whoever filled it (the
     // site's reading of the résumé may have, mid-fill): on a press only
     // (spec 041). The Email box itself is never written over.
+    // The site's reading of the résumé Job Catcher just put up wrote its
+    // email into the user's boxes (Email, iCIMS' Login, 074 A3): put back.
+    if (sameStep()) await emailsBack(copy);
     if (!auto) await sameConfirmEmail();
     // The focus is never left in a box Job Catcher wrote (it moves into each
     // box it writes): the user's next keys go where they choose (spec 041 review).
@@ -1499,6 +1550,42 @@ export function createSession(deps) {
     return n;
   }
 
+  /**
+   * The boxes that mean the user's own email address (074 A3): the page's
+   * Email box, and a sign-in name box (iCIMS' "Login", autocomplete
+   * "username") — never a password (scan.js never sees one), never a past
+   * job's or a reference's box.
+   */
+  function emailBoxes() {
+    const all = scan();
+    const sections = classifySections(all);
+    return all.filter((f) => f.kind === "text" && !sections.has(f.id) && !secretField(f) && onPage(f) && (emailLike(f, "email") || loginBox(f)));
+  }
+
+  /**
+   * After Job Catcher's résumé upload on this press (074 A3): a box meaning
+   * the user's email that the site's résumé reading changed to another
+   * address gets back what it held ("the account's address") — or, empty
+   * before, the profile's email. Each one checked like any fill; the user's
+   * own typing is never touched, a box nobody changed neither.
+   */
+  async function emailsBack(copy) {
+    const at = emailsAtUpload;
+    emailsAtUpload = null;
+    const mine = String(copy.values?.email?.[0] || "").trim();
+    if (!at || !mine) return;
+    for (const f of emailBoxes()) {
+      if (!at.has(f.id) || userEdited(f.el) || declined.has(f.id)) continue;
+      const before = at.get(f.id);
+      const now = readField(f).trim();
+      if (!EMAIL_SHAPE.test(now) || now === before) continue;
+      const want = EMAIL_SHAPE.test(before) ? before : mine;
+      if (sameEmail(now, want)) continue;
+      const res = await fillOne(f, [want], "profile");
+      if (res.ok) filled.get(f.id).entry.corrected = true;
+    }
+  }
+
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
   const letterBox = (f) => (f.kind === "file" ? isCoverLetterUpload(f) || isSharedUpload(f) : isCoverLetterText(f));
 
@@ -1574,7 +1661,9 @@ export function createSession(deps) {
     uploadRan = true;
     coverState = null;
     const boxes = scan().filter((f) => f.kind === "file" && isResumeUpload(f));
+    const before = new Map(emailBoxes().map((f) => [f.id, readField(f).trim()]));
     const sent = await putResume(boxes, copy);
+    emailsAtUpload = sent ? before : null;
     // The letter in the box it shares with the résumé (found again: Workday
     // may have re-drawn it), once, and only after the résumé went in.
     const shared = scan().find((f) => isSharedUpload(f) && !declined.has(f.id));
@@ -2015,10 +2104,79 @@ export function createSession(deps) {
     };
   }
 
+  /**
+   * A Workday date answered from the panel (074 A1): the typed date read
+   * ("01/2023", "Jan 2023", "2023-01"…) and written part by part — month,
+   * day, year, each found afresh (Workday redraws the date as a part
+   * changes) — the way a fill writes one. Then what the page SHOWS must be
+   * that date; if it isn't, what went in is put back and the card says so
+   * (`say`), never "went in". A date is the user's for this job: never kept.
+   */
+  async function writeDateParts(field, value, source) {
+    const wd = workdayDateOf(field.el);
+    const want = readTypedDate(value, { month: !!wd.month, day: !!wd.day });
+    if (want.say) return { ok: false, reason: "date", say: want.say };
+    const pad = (n) => String(n).padStart(2, "0");
+    const text = [wd.month ? pad(want.month) : "", wd.day ? pad(want.day) : "", String(want.year)].filter(Boolean).join("/");
+    const wrapperId = wd.wrapper.id;
+    // The date on the page now: Workday may draw it again as a part changes.
+    // Gone from the page: no parts (never the removed boxes, 074 A review).
+    const none = { wrapper: wd.wrapper, month: null, day: null, year: null };
+    const PART = '[data-automation-id^="dateSection"][data-automation-id$="-input"]';
+    const live = () => {
+      const w = wd.wrapper.isConnected ? wd.wrapper : wrapperId ? doc.getElementById(wrapperId) : null;
+      return (w && workdayDateOf(w.querySelector(PART))) || none;
+    };
+    const plan = [
+      ["month", wd.month && pad(want.month)],
+      ["day", wd.day && pad(want.day)],
+      ["year", wd.year && String(want.year)],
+    ].filter(([, v]) => v);
+    const wrote = [];
+    let ok = true;
+    for (const [name, v] of plan) {
+      const el = live()[name];
+      if (!el) {
+        ok = false;
+        break;
+      }
+      const box = { id: fieldId(el), el, mark: live().wrapper, kind: "spin", question: `${field.question} · ${name}`, hints: {}, options: [] };
+      const res = await fillOne(box, [v], source);
+      if (!res.ok) {
+        ok = false;
+        break;
+      }
+      wrote.push(box);
+      await sleep(60);
+    }
+    // Read back: every part's box and what Workday draws for it.
+    const now = live();
+    const shows = (el, v) => {
+      if (!el?.isConnected) return false;
+      const n = Number.parseInt(v, 10);
+      const d = el.parentElement?.querySelector?.('[data-automation-id$="-display"]');
+      return Number.parseInt(el.value || "", 10) === n && (!d || (d.isConnected && Number.parseInt(d.textContent || "", 10) === n));
+    };
+    if (ok && plan.every(([name, v]) => shows(now[name], v))) {
+      needYou.delete(field.id);
+      return { ok: true, actual: text };
+    }
+    for (const box of wrote.reverse()) {
+      const x = filled.get(box.id);
+      if (x) {
+        await restore(x.field, x.snap).catch(() => {});
+        filled.delete(box.id);
+        unmark(x.field);
+      }
+    }
+    return { ok: false, reason: "date", say: `The page didn't show ${text}. Type it on the page: month first, then year.` };
+  }
+
   /** Put text in a box from the panel ("Use saved answer"): filled, not remembered again. */
   async function useText(id, value) {
     const field = find(id);
     if (!field || !value) return { ok: false };
+    if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     const res = await fillOne(field, [value], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2033,6 +2191,7 @@ export function createSession(deps) {
     const field = find(id);
     const list = (values || []).map(String).filter(Boolean);
     if (!field || !list.length || pointRefusal(field)) return { ok: false };
+    if (workdayDateOf(field.el)) return writeDateParts(field, list[0], "profile");
     const res = await fillOne(field, list, "profile");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
     return res;
@@ -2151,6 +2310,8 @@ export function createSession(deps) {
     if (!field) return { ok: false };
     // A code the site sent, a password…: only ever typed on the page (spec 055).
     if (secretField(field)) return { ok: false, reason: "secret" };
+    // A Workday date: its parts, each as a fill writes one (074 A1).
+    if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     // The user's own choice: never a filler's chooser (a degree by its level, spec 050).
     delete field.pick;
     // A personal question answered on its card: only a box with choices, only that very choice.
@@ -2550,6 +2711,7 @@ export function createSession(deps) {
     alreadyFilled,
     leaveField: leave,
     flagRequired,
+    dateYearOnly,
     isApplication,
     hasForm,
     presence,

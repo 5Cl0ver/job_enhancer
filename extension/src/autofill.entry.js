@@ -351,6 +351,9 @@ const steps = createStepWatch({
     stepSeq++;
     sayStep();
     session.newStep();
+    // The box the user was in was on the last step (074).
+    focusedId = "";
+    clearInterval(leaveTimer);
     lastReported = "";
     lastReport = { filled: 0, need: 0, already: 0 };
     // Only a frame that showed a form or was filled speaks for the tab: an
@@ -1140,16 +1143,18 @@ try {
           // `exact`: typed by the user ("Type it"): only a choice saying exactly that (spec 050).
           // `own` / `via`: a quick card's tap (spec 060 B); `verify`: what the re-check found.
           const r = await session.fix(msg.id, msg.value, { remember: msg.remember !== false, exact: msg.exact === true, own: msg.own === true, via: msg.via === "ai" || msg.via === "hint" ? msg.via : "" });
-          return { ok: r.ok, saved: r.saved || [], ...(r.reason ? { reason: r.reason } : {}), ...(r.verify ? { verify: r.verify, check_note: r.check_note || "" } : {}) };
+          return { ok: r.ok, saved: r.saved || [], ...(r.reason ? { reason: r.reason } : {}), ...(r.say ? { say: r.say } : {}), ...(r.verify ? { verify: r.verify, check_note: r.check_note || "" } : {}) };
         }
         if (msg.action === "useWanted") return { ok: (await session.useWanted(msg.id)).ok };
         if (msg.action === "undo") return await session.undoDetail(msg.id || null);
         if (msg.action === "show") return { ok: session.show(msg.id) };
         if (msg.action === "typed") return { answers: session.rememberable(lastCopy?.answers || []) };
         if (msg.action === "use") return { ok: (await session.useSuggestion(msg.id)).ok };
-        if (msg.action === "useText") return { ok: (await session.useText(msg.id, msg.value)).ok };
+        // (A date the page didn't take says why, 074 A1.)
+        const said = (r) => ({ ok: r.ok, ...(r.say ? { reason: r.reason, say: r.say } : {}) });
+        if (msg.action === "useText") return said(await session.useText(msg.id, msg.value));
         // Add to profile (spec 034): the value just saved to the profile.
-        if (msg.action === "useProfile") return { ok: (await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value])).ok };
+        if (msg.action === "useProfile") return said(await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value]));
         if (msg.action === "keep") {
           keepOn = !!msg.value;
           keepAt = location.href;
@@ -1377,6 +1382,29 @@ function watchFocus() {
   );
 }
 
+// The box the "This box" card is for leaves the page (a step drawn in its
+// place, a section closed): the card goes too (074), never a stale prompt.
+let leaveTimer = 0;
+function watchLeaving(control, id) {
+  clearInterval(leaveTimer);
+  leaveTimer = setInterval(() => {
+    if (!isCurrent() || runtimeGone()) return clearInterval(leaveTimer);
+    if (control.isConnected && control.getClientRects?.().length) return;
+    clearInterval(leaveTimer);
+    if (focusedId === id) focusedId = "";
+    send({ type: "boxLeft", id });
+  }, 1000);
+}
+
+/** A box's own name when no question labels it (its aria-label, placeholder or title). */
+function boxName(control) {
+  for (const a of ["aria-label", "placeholder", "title"]) {
+    const v = String(control.getAttribute?.(a) || "").replace(/\s+/g, " ").trim();
+    if (v && !isPlaceholderOption(v)) return v;
+  }
+  return "";
+}
+
 async function reportFocus(control) {
   if (!isCurrent() || runtimeGone() || picker.on) return;
   // Job Catcher is writing a box right now: look again once it's done.
@@ -1390,6 +1418,7 @@ async function reportFocus(control) {
   const { field, fields } = fieldFor(control);
   if (field.id === focusedId) return; // still the same box
   focusedId = field.id;
+  watchLeaving(control, field.id);
   picked.set(field.id, field);
   const type = (control.getAttribute?.("type") || "").toLowerCase();
   const refused = type === "password" ? "password" : pointRefusal(field);
@@ -1430,7 +1459,9 @@ async function reportFocus(control) {
     site,
     field: {
       id: field.id,
-      label: (field.question || "").slice(0, 200),
+      // Never a nameless "This box" (074): the box's own name when it has no question.
+      label: (field.question || boxName(control) || "").slice(0, 200),
+      key: profileKeyFor(field) || "",
       kind: field.kind,
       options: field.kind === "checkbox" ? ["Yes", "No"] : (field.options || []).map((o) => o.label).filter(Boolean).slice(0, 60),
     },

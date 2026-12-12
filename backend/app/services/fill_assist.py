@@ -849,7 +849,9 @@ async def fill_assist(
             "source": "saved_job",
             "title": (saved.custom_title or listing.title or "")[:200] or None,
         }
-    elif (posting_text or "").strip():
+    # A saved job with no posting text (saved from an application page that
+    # shows none: Lever's /apply, 074): the posting the page itself says.
+    if not posting and (posting_text or "").strip():
         posting = strip(posting_text, POSTING_CHARS, posting=True)
         seen.posting = {"source": "page", "title": None}
     resume_text = strip(resume.extracted_text, RESUME_CHARS)

@@ -836,6 +836,7 @@ function SavedNow() {
 }
 
 function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
+  const { auth } = usePanel();
   const [value, setValue] = React.useState(saved.answer);
   const [busy, setBusy] = React.useState("");
   const [msg, setMsg] = React.useState("");
@@ -848,7 +849,7 @@ function SavedRow({ tabId, saved }: { tabId: number; saved: SavedAnswer }) {
   }
   async function undo() {
     setBusy("undo");
-    const r = await send({ type: "undoSavedAnswer", tabId, question_key: saved.question_key });
+    const r = await send({ type: "undoSavedAnswer", tabId, question_key: saved.question_key, account: (auth?.email || "").toLowerCase() });
     setBusy("");
     if (!r?.ok) setMsg("Couldn't undo it. Try again.");
   }
@@ -937,7 +938,7 @@ function FocusCard({ focus }: { focus: Focus }) {
     if (!r?.ok) setError(r?.reason === "update" ? UPDATE_TO_FILL : noWriteSays(r) ? noWriteSays(r) : r?.reason === "rejected" || r?.reason === "no_option" ? "The page didn't take that. Pick another." : r?.reason === "gone" ? "That box left the page. Click it again." : "Couldn't fill it. Click the box again.");
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
-  const label = focus.field?.label || "This box";
+  const label = focus.field?.label || (focus.field?.key && PROFILE_LABELS[focus.field.key]) || "This box";
   return (
     <Card className="flex flex-col gap-2 border-primary/50" data-testid="focus-card">
       <div className="flex items-start justify-between gap-2">

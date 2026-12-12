@@ -200,24 +200,27 @@ describe("Dayforce's Candidate Info boxes", () => {
   const withResume = (extra = {}) => copy({ resumeFile: new File(["%PDF"], "sam-rivera.pdf", { type: "application/pdf" }), ...extra });
   const needs = (s) => s.report().need_you.map((n) => `${n.label}:${n.reason}`);
 
-  it("the résumé's address read into the Email box before the fill: left, and Confirm Email says the same", async () => {
+  // 074 A3 (Grok, iCIMS and Ashby, 0.77.0): the résumé's address the
+  // site's reading put in after Job Catcher's upload is never kept — the
+  // user's own goes back (it was "left" since spec 041).
+  it("the résumé's address read into the Email box before the fill: the user's put back, and Confirm Email says the same", async () => {
     const doc = readsResume(10);
     const s = session(doc);
     await s.uploadResume(withResume());
     await new Promise((r) => setTimeout(r, 50));
     await s.fillKnown(withResume());
-    expect(doc.querySelector("#em").value).toBe("sam.r@resume.example");
-    expect(doc.querySelector("#cem").value).toBe("sam.r@resume.example");
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
   });
 
-  it("read in the middle of the press: the Email box keeps the résumé's address, Confirm Email matches it", async () => {
+  it("read in the middle of the press: the user's address put back, Confirm Email matches it", async () => {
     const doc = readsResume(0, { on: "city", extra: `<label for="city">City</label><input id="city">` });
     const s = session(doc);
     await s.uploadResume(withResume());
     await s.fillKnown(withResume());
     expect(doc.querySelector("#city").value).toBe("Harborview");
-    expect(doc.querySelector("#em").value).toBe("sam.r@resume.example");
-    expect(doc.querySelector("#cem").value).toBe("sam.r@resume.example");
+    expect(doc.querySelector("#em").value).toBe(EMAIL);
+    expect(doc.querySelector("#cem").value).toBe(EMAIL);
     expect(needs(s)).toEqual([]);
   });
 

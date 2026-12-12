@@ -1008,6 +1008,7 @@ const fillAssist = createFillAssist({
   store: {
     set: (key, value) => chrome.storage.session.set({ [key]: value }),
     remove: (key) => chrome.storage.session.remove(key),
+    get: async (key) => (await chrome.storage.session.get(key))[key] || null,
     // Every tab's "What the AI saw" (signed out, or another account).
     clear: async () => {
       const all = await chrome.storage.session.get(null).catch(() => ({}));
@@ -1761,6 +1762,14 @@ try {
 const pickKey = (tabId) => `je_pick:${tabId}`;
 // The box the user is in on the page (spec 057 J3): what the panel's "This box" card shows.
 const focusKey = (tabId) => `je_focus:${tabId}`;
+/** The "This box" card goes when its box's frame moved on, or the box left the page (074). `fieldId` null: any box of that frame. */
+async function forgetFocus(tabId, frameId, fieldId = null) {
+  const { [focusKey(tabId)]: focus } = await chrome.storage.session.get(focusKey(tabId));
+  if (!focus || (focus.frameId ?? 0) !== (frameId ?? 0)) return;
+  if (fieldId != null && focus.field?.id !== fieldId) return;
+  await chrome.storage.session.remove(focusKey(tabId));
+  changed(tabId);
+}
 const changed = (tabId) => chrome.runtime.sendMessage({ type: "sessionChanged", tabId }).catch(() => {});
 // A panel press that reaches into one frame of the page (071 P): a site that
 // hangs, or a reader that never answers, gets this long, then the panel
@@ -1859,6 +1868,29 @@ function updatePending(tabId, change) {
   return pendingWrites;
 }
 
+/** The account signed in now (its email), "" when none: an Undo is refused for another one (074). */
+async function accountNow() {
+  if (!(await getValidToken())) return "";
+  return String((await chrome.storage.local.get("je_email")).je_email || "").toLowerCase();
+}
+// Signed out then and now (answers kept on this browser) is the same one.
+const sameAccount = async (account) => String(account ?? "").toLowerCase() === (await accountNow());
+
+/** A profile field as the app holds it now: read fresh, else this browser's copy. */
+async function profileFieldNow(key) {
+  const token = await getValidToken();
+  if (token) {
+    const res = await fetch(`${cfg.API_BASE}/v1/users/me/application-profile`, { headers: { Authorization: `Bearer ${token}` } }).catch(() => null);
+    if (res?.ok) {
+      const body = await res.json().catch(() => null);
+      if (body && typeof body === "object") return { value: body[key] ?? null };
+    }
+  }
+  const copy = (await chrome.storage.local.get("je_autofill")).je_autofill?.profile;
+  return copy ? { value: copy[key] ?? null } : null;
+}
+const sameValue = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
+
 /** Merge profile fields onto the saved profile (never wiping other fields). */
 async function saveProfileFields(fields, { owner } = {}) {
   const token = await getValidToken();
@@ -1910,6 +1942,8 @@ try {
     // The job this tab knew ends on a page the carry refuses (spec 054), with the panel closed too.
     dropTabJob(tabId, { ...tab, id: tabId, url: info.url }).catch(() => {});
     clearFillSession(tabId);
+    // What the AI saw was for the last page (074): never shown on this one.
+    fillAssist.forget(tabId);
     // The box the user was in was on the last page (spec 057 J3).
     chrome.storage.session.remove(focusKey(tabId)).catch(() => {});
     // Pointing ends with the page (an in-page step change keeps the old copy).
@@ -3033,6 +3067,11 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         sendResponse(out.error ? { ok: false, error: out.error } : { ok: true });
       } else if (msg.type === "undoSavedAnswer") {
+        // Only for the account the answer was given under (074): never another one's.
+        if (!(await sameAccount(msg.account))) {
+          sendResponse({ ok: false, reason: "account" });
+          return;
+        }
         // Back to what it was before this answer (an older answer is restored,
         // never lost). 071 C-2: only from the record of this very answer —
         // with none, nothing on the account is touched; one still waiting on
@@ -3124,6 +3163,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (value === null || value === "") {
           sendResponse({ ok: false, error: "That doesn't look right for this box. Check it and try again." });
         } else {
+          // What the profile held before, for the card's Undo (074).
+          const before = (await chrome.storage.local.get("je_autofill")).je_autofill?.profile?.[key];
+          const previous = before === undefined || before === "" ? null : before;
           const out = await saveProfileFields({ [key]: value });
           if (!out.ok) {
             sendResponse({ ok: false, error: out.error || "Couldn't save your profile. Try again." });
@@ -3138,9 +3180,41 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             const filled = await chrome.tabs
               .sendMessage(msg.tabId, { type: "fillAction", action: "useProfile", id: msg.id, value: valueForms(key, shown) }, opts)
               .catch(() => null);
-            sendResponse({ ok: true, filled: !!filled?.ok });
+            // What Undo needs (074): the account it was saved under, what it held, what went in.
+            sendResponse({ ok: true, filled: !!filled?.ok, previous, answered: value, account: await accountNow() });
           }
         }
+      } else if (msg.type === "undoProfileAnswer") {
+        // A profile card's Undo (074): the profile field back to what it was
+        // (empty when it was), and the answer off this tab's saved list.
+        const key = String(msg.key || "");
+        if (!fromExtension(sender) || !LEARNABLE_PROFILE.has(key)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        // Only for the account it was given under (074), and only while the
+        // profile still holds what this answer put there: a value changed
+        // since (in the app, on another tab) is left as it is.
+        if (!(await sameAccount(msg.account))) {
+          sendResponse({ ok: false, reason: "account" });
+          return;
+        }
+        const now = await profileFieldNow(key);
+        if (!now) {
+          sendResponse({ ok: false, error: "Couldn't read your profile" });
+          return;
+        }
+        if (!sameValue(now.value, msg.answered)) {
+          sendResponse({ ok: true, changed: true });
+          return;
+        }
+        const previous = msg.previous === undefined ? null : msg.previous;
+        const out = await saveProfileFields({ [key]: previous });
+        if (out.ok) {
+          autofill.refresh();
+          await updateSaved(msg.tabId, (list) => list.filter((x) => x.question_key !== `profile:${key}`));
+        }
+        sendResponse(out.ok ? { ok: true } : { ok: false, error: out.error });
       } else if (msg.type === "dismissPending") {
         await updatePending(msg.tabId, (held) => {
           held.profile = {};
@@ -3307,6 +3381,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           if (mine) {
             await dropFrameSession(tabId, frameId);
             await presence.stepChanged(tabId);
+            // What the AI saw was for the step just left (074).
+            await fillAssist.forgetFrame(tabId, frameId);
+            // So was the box the user was in ("This box", 074): never a prompt from the last step.
+            await forgetFocus(tabId, frameId);
           }
         }
         sendResponse({ ok: true });
@@ -3450,6 +3528,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           changed(tabId);
         }
         sendResponse({ ok: true });
+      } else if (msg.type === "boxLeft") {
+        // The box the "This box" card is for left the page (074).
+        if (sender.tab?.id != null) await forgetFocus(sender.tab.id, sender.frameId ?? 0, String(msg.id ?? ""));
+        sendResponse({ ok: true });
       } else if (msg.type === "focusAction") {
         // The "This box" card's press: Fill it, Remember everywhere (fill and
         // keep for that question on every site), or Not this (close the card).
@@ -3582,7 +3664,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch {}
         const out = await suggester.ask(msg.tabId, msg.questions || [], host);
         const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
-        sendResponse({ ok: true, on: out.on, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
+        // On or off is the user's own switch (074): the app's suggestions
+        // were retired in 071 C and always answer "off", which made the cards
+        // offer "Turn on Smart boost" with it on.
+        sendResponse({ ok: true, on: copy?.smart_boost === true, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
       } else if (msg.type === "fillAssist") {
         // One sealed AI pass for a page's open questions (071 C). The saved
         // job is the one this fill was for (never a guess); the résumé is the
@@ -3590,7 +3675,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const tabId = sender.tab?.id;
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { ats: String(msg.ats || "other"), resume_id: msg.resume_id || null, saved_job_id: job?.saved_job_id || null, posting_text: msg.posting_text || null };
-        sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about)) });
+        sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about, { frameId: sender.frameId ?? 0, url: sender.url || "" })) });
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });
       } else if (msg.type === "getClaudeProjectUrl") {

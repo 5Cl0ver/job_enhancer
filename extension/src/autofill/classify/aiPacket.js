@@ -73,6 +73,18 @@ export function realOptions(field) {
   return out;
 }
 
+// The user's own accounts and links (074): a sign-in name ("Login",
+// autocomplete=username) or a social / web address ("Twitter URL") is
+// theirs to type, never a guess read off a résumé.
+const ACCOUNT_AUTOCOMPLETE = /^(username|email|url|impp|nickname)$/i;
+const ACCOUNT_WORDS = /\b(log ?in|user ?(name|id)|twitter|x\.com|facebook|instagram|tiktok|youtube|github|gitlab|linkedin|portfolio|website|web ?site|url)\b/i;
+function accountBox(field, q) {
+  const h = field.hints || {};
+  if (ACCOUNT_AUTOCOMPLETE.test(String(h.autocomplete || "").trim())) return true;
+  if (/^(url|email)$/i.test(String(h.type || ""))) return true;
+  return ACCOUNT_WORDS.test(q);
+}
+
 /**
  * May this open question go to the AI at all? `personal`: the session's own
  * reading (session.js `personalQuestion`), checked first. When unsure: no.
@@ -84,7 +96,7 @@ export function aiAskable(field, { personal = false } = {}) {
   const kind = packetKind(field);
   const q = clean(field.question);
   if (!kind || !q || q.length > QUESTION_CHARS) return false;
-  if (fieldGuard(field) || secretField(field) || profileKeyFor(field)) return false;
+  if (fieldGuard(field) || secretField(field) || profileKeyFor(field) || accountBox(field, q)) return false;
   if (isMoneyBox(field) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, field.kind) || isHealthQuestion(q) || isCompanySpecific(q)) return false;
   const options = realOptions(field);
   if (looksPersonal(q, options)) return false;
