@@ -85,7 +85,8 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
       )}
       {/* A fresh card per page: nothing carries over from the last one. Always
           there: a page linked to a saved job can still be saved as its own. */}
-      <SaveJob key={tab.url} compact={place.compact} site={ctx.site} match={match} onSaved={savedHere} />
+      {/* Per load (074): after a reload a saved job's page shows "Update this job", never the last load's "Save this job" card and its "Saved:". */}
+      <SaveJob key={`${tab.url}#${tab.loads}`} compact={place.compact} site={ctx.site} match={match} onSaved={savedHere} />
       {hidden.length > 0 && <Unlinked jobs={hidden} onLink={linkAgain} />}
       {!place.top && (apply || <NoForm known={!!p} />)}
     </div>

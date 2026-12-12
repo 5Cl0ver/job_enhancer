@@ -9,6 +9,7 @@ import { detectContext, type PageContext, type SavedJob } from "./context";
 import { appUrl, send, targetTab } from "./chrome";
 import { useClaudeUrlState } from "./claudeUrl";
 import { CHECK_EVERY_MS } from "./update";
+import { resetAnswered } from "./justAnswered";
 
 // `latest`: the newest Job Catcher release, when this one is older (spec 019).
 // `version`: this Job Catcher's own version (the update card says both).
@@ -195,7 +196,8 @@ export interface Focus {
   at: number;
   frameId: number;
   site: string;
-  field: { id: string; label: string; kind: string; options: string[] };
+  /** `key`: the profile field it asks for, when it is one (names a box with no question, 074). */
+  field: { id: string; label: string; kind: string; options: string[]; key?: string };
   /** Why Job Catcher never fills it (a password, self-ID, an agreement…); its value is never sent. */
   refused: string;
   /** What the box holds now (the user's own panel only). */
@@ -229,7 +231,8 @@ export type Fill = {
 };
 const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
-type Tab = { id: number | null; url: string; title: string; ctx: PageContext };
+/** `loads`: how many times the page beside the panel loaded (a reload too, 074): what belongs to one load starts fresh on the next. */
+type Tab = { id: number | null; url: string; title: string; ctx: PageContext; loads: number };
 
 interface Panel {
   auth: Auth;
@@ -253,7 +256,10 @@ export function usePanel(): Panel {
   return p;
 }
 
-const NO_TAB: Tab = { id: null, url: "", title: "", ctx: { kind: "none" } };
+/** Page loads per tab (074): a tab switched away from and back keeps its count, so last load's answers never come back. */
+const loadsByTab = new Map<number, number>();
+
+const NO_TAB: Tab = { id: null, url: "", title: "", ctx: { kind: "none" }, loads: 0 };
 
 export function PanelProvider({ children }: { children: React.ReactNode }) {
   const [auth, setAuth] = React.useState<Auth>({ state: "loading", email: "" });
@@ -331,6 +337,8 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
 
   const signedOut = React.useCallback(() => {
     emailRef.current = "";
+    // Never another account's Undo (074).
+    resetAnswered();
     setAuth({ state: "out", email: "" });
     setSaved({ jobs: [], loaded: false, error: null });
   }, []);
@@ -360,7 +368,11 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       // Another account: its jobs never show under this one, not even for a
       // moment (spec 041).
       const email = res.email || "";
-      if (email !== emailRef.current) setSaved({ jobs: [], loaded: false, error: null });
+      if (email !== emailRef.current) {
+        setSaved({ jobs: [], loaded: false, error: null });
+        // Another account: the last one's answers and their Undo go (074).
+        if (emailRef.current) resetAnswered();
+      }
       emailRef.current = email;
       setAuth({
         state: "in",
@@ -387,7 +399,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
     setTab((prev) =>
       prev.id === (t?.id ?? null) && prev.url === url && prev.title === title
         ? prev
-        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()) },
+        : { id: t?.id ?? null, url, title, ctx: detectContext(url, appUrl()), loads: t?.id != null ? loadsByTab.get(t.id) || 0 : 0 },
     );
   }, []);
 
@@ -426,7 +438,12 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       refreshTab();
       switched();
     };
-    const onUpdated = (_id: number, info: chrome.tabs.OnUpdatedInfo) => {
+    const onUpdated = (id: number, info: chrome.tabs.OnUpdatedInfo) => {
+      // The page beside the panel loads again (a reload, the same address too).
+      if (info.status === "loading") {
+        loadsByTab.set(id, (loadsByTab.get(id) || 0) + 1);
+        setTab((prev) => (prev.id === id ? { ...prev, loads: loadsByTab.get(id) || 0 } : prev));
+      }
       if (info.status === "complete" || info.title || info.url) refreshTab();
       if (info.status === "complete") switched();
     };

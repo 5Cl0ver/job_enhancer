@@ -663,6 +663,29 @@ async def test_posting_text_from_the_page_when_no_job_is_linked(
     assert res["seen"]["posting"] == {"source": "page", "title": None}
 
 
+async def test_saved_job_without_posting_text_uses_the_pages(
+    client, db_session, on, wire
+):
+    """074: a job saved from Lever's /apply page has no posting text; the
+    pass then sends the posting the page says (never "(none)" with one there)."""
+    resume = await _resume(db_session, on.id)
+    job = await _job(db_session, on.id, description="")
+    res = (
+        await client.post(
+            URL,
+            json=_body(
+                resume,
+                [FORKLIFT],
+                saved_job_id=str(job.id),
+                posting_text="Night shift role at Contoso.",
+            ),
+        )
+    ).json()
+    assert "Night shift role at Contoso." in wire.user_message()
+    assert "(none)" not in wire.user_message()
+    assert res["seen"]["posting"] == {"source": "page", "title": None}
+
+
 # --------------------------------------------------------------------------- #
 # Ownership, and the old route
 # --------------------------------------------------------------------------- #
