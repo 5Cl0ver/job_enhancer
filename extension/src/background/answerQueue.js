@@ -22,6 +22,11 @@
 // signed out, and are never sent by themselves: after a sign-in the panel
 // asks once whether to add them to that account (`adopt`) or not (`drop`).
 // Signing out drops the account's waiting answers and the ownerless ones.
+//
+// A profile answer (074 C: the LinkedIn, the website typed signed out) waits
+// here too, under "profile:<key>" with its value: it fills the profile's box
+// on the next application, and on "Add" goes to the profile (`saveProfile`),
+// never to the answers.
 
 import { withoutSecrets } from "../autofill/classify/secrets.js";
 
@@ -41,8 +46,14 @@ export const KEY_MAX = 255;
 
 /** The fields of an answer the app keeps (anything else is dropped). */
 const MORE = ["options", "widget", "host"];
+/** A profile answer's key: "profile:linkedin_url" (074 C). */
+export const PROFILE_PREFIX = "profile:";
 
 const keyOf = (k) => String(k).slice(0, KEY_MAX);
+/** The profile field a waiting entry is for, or "" for an answer. */
+export const profileKeyOf = (e) => (String(e?.question_key || "").startsWith(PROFILE_PREFIX) ? e.question_key.slice(PROFILE_PREFIX.length) : "");
+/** A profile entry's value as the profile takes it (a yes/no is true/false, pay a number). */
+const profileValueOf = (e) => (e.value !== undefined ? e.value : e.answer);
 
 /** One queued answer, cleaned: the fields the app takes, plus whose and when. */
 function entryOf(a, owner, at) {
@@ -54,6 +65,8 @@ function entryOf(a, owner, at) {
     at,
   };
   for (const k of MORE) if (a[k] != null && a[k] !== "") out[k] = a[k];
+  // A profile answer keeps its value as the profile takes it (true, 85000).
+  if (profileKeyOf(out) && ["string", "number", "boolean"].includes(typeof a.value)) out.value = a.value;
   return out;
 }
 
@@ -99,11 +112,22 @@ const savedAt = (a) => {
 export function mergeQueued(copy, entries, owner) {
   const base = copy || {};
   const held = new Map(withoutSecrets(base.answers).map((a) => [a.question_key, a]));
-  const mine = [...newestOf(entries, owner).values()].filter((e) => !(savedAt(held.get(e.question_key)) > (e.at || 0)));
-  if (!mine.length) return copy;
+  const newest = [...newestOf(entries, owner).values()];
+  // A waiting profile answer fills the profile's box only where the profile has none (074 C).
+  const profile = { ...(base.profile || {}) };
+  let profiled = 0;
+  for (const e of newest) {
+    const k = profileKeyOf(e);
+    if (k && (profile[k] == null || profile[k] === "")) {
+      profile[k] = profileValueOf(e);
+      profiled++;
+    }
+  }
+  const mine = newest.filter((e) => !profileKeyOf(e) && !(savedAt(held.get(e.question_key)) > (e.at || 0)));
+  if (!mine.length && !profiled) return copy;
   const keys = new Set(mine.map((e) => e.question_key));
   const answers = [...withoutSecrets(base.answers).filter((a) => !keys.has(a.question_key)), ...withoutSecrets(mine.map(toSave))];
-  return { ...base, answers };
+  return { ...base, answers, ...(profiled ? { profile } : {}) };
 }
 
 /**
@@ -113,7 +137,7 @@ export function mergeQueued(copy, entries, owner) {
  */
 export function signedOutCopy(entries, owner = null) {
   const merged = mergeQueued({ profile: {}, email: "", answers: [], taught: [], history: null, years_experience: null }, entries, owner);
-  return merged?.answers?.length ? merged : null;
+  return merged?.answers?.length || Object.keys(merged?.profile || {}).length ? merged : null;
 }
 
 /**
@@ -135,16 +159,28 @@ export function ownerlessCount(entries) {
 }
 
 /**
+ * The answers given signed out, as the panel's card names them (074 C):
+ * the newest per question, oldest first — {question_text, answer}.
+ */
+export function ownerlessList(entries) {
+  return [...newestOf(entries, null).values()]
+    .sort((a, b) => (a.at || 0) - (b.at || 0))
+    .map((e) => ({ question_text: String(e.question_text || e.question_key).slice(0, 200), answer: String(e.answer).slice(0, 200) }));
+}
+
+/**
  * @param {{
  *   storage: {get: (key: string) => Promise<object>, set: (items: object) => Promise<void>},
  *   save: (answers: object[]) => Promise<{saved?: number, error?: string, failed?: string[], refused?: string[], partly?: boolean}>,
+ *   saveProfile?: (fields: object) => Promise<{ok?: boolean, error?: string}>,
  *   now?: () => number,
  *   onChange?: () => void,
  * }} deps  `storage`: chrome.storage.local; `save`: the background's
  *   saveCustomAnswers (its reply shape: `failed` stay for the next try,
- *   `refused` the app will never take); `onChange`: the queue changed.
+ *   `refused` the app will never take); `saveProfile`: the background's
+ *   saveProfileFields (074 C: the profile answers); `onChange`: the queue changed.
  */
-export function createAnswerQueue({ storage, save, now = Date.now, onChange = () => {} }) {
+export function createAnswerQueue({ storage, save, saveProfile = null, now = Date.now, onChange = () => {} }) {
   // Every read-change-write in order: two answers given at once never lose one.
   let writes = Promise.resolve();
   let flushing = null;
@@ -286,17 +322,26 @@ export function createAnswerQueue({ storage, save, now = Date.now, onChange = ()
         if (!mine.length) return { sent: 0, left: (await pending(owner)).length, dropped: 0, stale: older.length };
       }
       // One per question, the newest (an older one for the same question goes with it).
-      const answers = [...newestOf(mine, owner).values()].map(toSave);
-      const out = await save(answers).catch(() => ({ error: "unreachable" }));
+      const newest = [...newestOf(mine, owner).values()];
+      const answers = newest.filter((e) => !profileKeyOf(e)).map(toSave);
+      const out = answers.length ? await save(answers).catch(() => ({ error: "unreachable" })) : {};
       const refused = new Set(out?.refused || []);
       const failed = out?.error ? new Set(out.failed || answers.map((a) => a.question_key).filter((k) => !refused.has(k))) : new Set();
+      // The profile answers (074 C) go to the profile, in one save; one that fails stays.
+      const profiled = newest.filter((e) => profileKeyOf(e));
+      if (profiled.length) {
+        const fields = Object.fromEntries(profiled.map((e) => [profileKeyOf(e), profileValueOf(e)]));
+        const got = saveProfile ? await saveProfile(fields).catch(() => ({ error: "unreachable" })) : { error: "no profile save" };
+        if (!got?.ok) for (const e of profiled) failed.add(e.question_key);
+      }
       // Taken or refused: gone from the queue, only as sent (a newer answer given meanwhile stays).
       const taken = new Set(mine.filter((e) => !failed.has(e.question_key)).map((e) => `${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
       const left = await change((list) => {
         const rest = list.filter((e) => !taken.has(`${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
         return { list: rest, changed: rest.length !== list.length, result: rest.filter((e) => visibleTo(e, owner)).length };
       });
-      return { sent: answers.filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length, left, dropped: refused.size, stale: older.length };
+      const sent = [...answers, ...profiled].filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length;
+      return { sent, left, dropped: refused.size, stale: older.length };
     })().finally(() => {
       flushing = null;
     });

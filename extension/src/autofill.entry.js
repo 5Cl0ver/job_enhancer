@@ -937,7 +937,7 @@ function snapTyped(wait = 0) {
     }
     try {
       typedSnap = session.typedAnswers(lastCopy?.values || null);
-      profileSnap = lastCopy ? session.typedProfile(lastCopy.values) : null;
+      profileSnap = typedProfileNow();
     } catch {
       /* a page mid-redraw: the next change reads it again */
     }
@@ -946,29 +946,43 @@ function snapTyped(wait = 0) {
   else read();
 }
 /**
+ * The profile answers the user typed here, with the page's question for each
+ * (`asked`). With no copy at hand (signed out, or never filled here, 074 C):
+ * only what the user themselves typed or chose; the background compares.
+ */
+function typedProfileNow() {
+  const asked = {};
+  const fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy });
+  return Object.keys(fields).length ? { fields, asked } : null;
+}
+
+// The sends of the last learning moment (074 C): a sign-in waits for them.
+let noticeSends = Promise.resolve();
+/**
  * Learn what the user answered. `reason` (capture.js): "step" — a one-page
  * application drew its next step: ONLY what was read before it (the boxes
  * on the page now are the new step's, maybe the same boxes re-used for
  * other questions); any other moment: the boxes on the page now.
  */
 function notice(reason = "") {
-  if (!isCurrent() || Date.now() - noticedAt < 500) return;
+  if (!isCurrent() || Date.now() - noticedAt < 500) return noticeSends;
   noticedAt = Date.now();
+  const sends = [];
   // Only on an application — never a checkout or any other form that merely
   // looks similar. Where Job Catcher filled, as before; where it never did
   // (spec 060: an application answered by hand teaches it just the same),
   // only on a page that clearly is one: an applicant system or an apply
   // address (hosts.js learnsHere).
-  if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
+  if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return noticeSends;
   const step = reason === "step";
   const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null);
-  const profileNow = step ? profileSnap || {} : lastCopy ? session.typedProfile(lastCopy.values) : {};
+  const profileNow = (step ? profileSnap : typedProfileNow()) || { fields: {}, asked: {} };
   typedSnap = null;
   profileSnap = null;
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
-    send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) });
+    sends.push(send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href) }));
   }
   // Which profile answer the questions asked for (072 D4): hashes only, made here.
   const cands = session.voteCandidates();
@@ -977,20 +991,43 @@ function notice(reason = "") {
       .then((votes) => votes.length && send({ type: "meaningVotes", votes }))
       .catch(() => {});
   }
-  if (lastCopy) {
-    const fields = profileNow;
-    const f = JSON.stringify(fields);
-    if (Object.keys(fields).length && f !== noticedProfile) {
-      noticedProfile = f;
-      send({ type: "profileNoticed", fields });
-    }
+  // Also with no copy at hand (074 C): signed out, they're kept on this browser.
+  const { fields, asked } = profileNow;
+  const f = JSON.stringify(fields);
+  if (Object.keys(fields).length && f !== noticedProfile) {
+    noticedProfile = f;
+    sends.push(send({ type: "profileNoticed", fields, asked }));
   }
+  noticeSends = Promise.all(sends).then(() => {});
+  return noticeSends;
+}
+
+/**
+ * A moment after the user finished a box (074 C, capture.js onIdle): what
+ * they answered so far is sent as `idle` — kept on this browser while signed
+ * out (the background ignores it signed in). It never counts as a learning
+ * moment here: the next Next / leaving still learns (and saves) as before.
+ */
+function noticeIdle() {
+  if (!isCurrent() || state === "busy") return;
+  if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return;
+  let answers;
+  let profile;
+  try {
+    answers = session.typedAnswers(lastCopy?.values || null);
+    profile = typedProfileNow();
+  } catch {
+    return; // a page mid-redraw: the next pause reads it again
+  }
+  const site = siteKey(location.href);
+  if (answers.length) send({ type: "answersNoticed", answers, site, companyKnown: companyKnown(location.href), idle: true });
+  if (profile) send({ type: "profileNoticed", fields: profile.fields, asked: profile.asked, idle: true });
 }
 
 // When to learn (071 C-2): src/autofill/capture.js. A box counts as the
 // user's change only from their own trusted events — never Job Catcher's
 // writes, nor the keys it sent through Chrome (071 B, trustedFor).
-const capture = createCapture({ notice, onDirty: () => snapTyped() });
+const capture = createCapture({ notice, onDirty: () => snapTyped(), onIdle: noticeIdle });
 function watchForAdvance() {
   watchCapture({ doc: document, win: window, capture, ours: (el) => writingNow() || trustedFor(el) });
 }
@@ -1380,6 +1417,9 @@ async function reportFocus(control) {
 
 globalThis.__jecAutofill = {
   alive: () => isCurrent() && !runtimeGone(),
+  // A sign-in is about to happen (074 C): learn what's typed here now, while
+  // still signed out; resolves once the background has it.
+  noticeNow: () => (isCurrent() ? notice("signin").then(() => true) : null),
   report: () => (isCurrent() ? scanReportNow().report : null),
   snapshot: () => (isCurrent() ? snapshotNow() : null),
   // "Read the page again" (spec 034): what this frame sees, even with no form

@@ -74,6 +74,11 @@ function answerBox(el) {
 
 /** The tab hidden learns only answers left as they are this long after the last edit (071 C-2 review): never a half-typed one. */
 export const HIDDEN_QUIET_MS = 5000;
+/**
+ * How long after the user's last keystroke or pick their answers are read
+ * and kept anyway (074 C): a force-closed browser fires no pagehide.
+ */
+export const IDLE_KEEP_MS = 2000;
 
 /**
  * The learning moments, without the DOM: `dirty` is set by the user's own
@@ -87,21 +92,38 @@ export const HIDDEN_QUIET_MS = 5000;
  * `onDirty`: the user just changed a box — the caller reads what they
  * answered now, while this step's boxes are still on the page (a one-page
  * application can swap them out before its step change is seen).
- * @param {{notice: (reason: string) => void, onDirty?: () => void, now?: () => number}} deps
+ * `onIdle` (074 C): IDLE_KEEP_MS after the user's last keystroke or pick
+ * (a box finished: left, or typing stopped) — the caller keeps what they
+ * answered without waiting for a Next or the page going away. Never on
+ * every keystroke; it changes nothing about the other moments.
+ * @param {{notice: (reason: string) => void, onDirty?: () => void, onIdle?: () => void, now?: () => number, timers?: {set: Function, clear: Function}}} deps
  */
-export function createCapture({ notice, onDirty = () => {}, now = Date.now }) {
+export function createCapture({ notice, onDirty = () => {}, onIdle = null, now = Date.now, timers = { set: (f, ms) => setTimeout(f, ms), clear: (t) => clearTimeout(t) } }) {
   let dirty = false;
   let editedAt = 0;
+  let idleTimer = null;
+  const waitIdle = () => {
+    if (!onIdle) return;
+    timers.clear(idleTimer);
+    idleTimer = timers.set(() => {
+      idleTimer = null;
+      if (now() - editedAt >= IDLE_KEEP_MS) onIdle();
+      else waitIdle();
+    }, IDLE_KEEP_MS);
+  };
   const dirtied = () => {
     dirty = true;
     editedAt = now();
     onDirty();
+    waitIdle();
   };
   // Boxes typed in since their last change / blur.
   const typing = new Set();
   const learn = (reason) => {
     dirty = false;
     typing.clear();
+    timers.clear(idleTimer);
+    idleTimer = null;
     notice(reason);
   };
   return {
@@ -124,6 +146,7 @@ export function createCapture({ notice, onDirty = () => {}, now = Date.now }) {
       if (e.type === "input") {
         typing.add(el);
         editedAt = now();
+        waitIdle();
       } else if (e.type === "change") dirtied();
       else if (e.type === "focusout" && typing.has(el)) {
         typing.delete(el);

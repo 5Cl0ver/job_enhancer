@@ -2080,8 +2080,12 @@ export function createSession(deps) {
    * profile doesn't have, or has differently — offered as "Save to my
    * profile" (spec 015, FR-013a). Nothing is saved without a press.
    * @param {Record<string, string[]>} known  the profile's answers (profileValues)
+   * @param {{asked?: Record<string, string>, typedOnly?: boolean}} [opts]
+   *   `asked`: filled with each key's question as the page asks it (074 C);
+   *   `typedOnly`: no profile at hand (signed out): only what the user
+   *   themselves typed or chose, never a value the page or browser put there.
    */
-  function typedProfile(known) {
+  function typedProfile(known, { asked = null, typedOnly = false } = {}) {
     const out = {};
     const seen = new Map(); // key → how many fields on the page ask for it
     const list = scan();
@@ -2110,12 +2114,16 @@ export function createSession(deps) {
       // offered over the profile.
       // (Typed boxes only: a choice the user changes is a choice.)
       if (field.kind === "text" && (ours || (known[key] || []).length) && !userEdited(field.el)) continue;
+      if (typedOnly && !ours && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
       const yn = flip ? { yes: "No", no: "Yes" }[yesNo(value)] : null;
       if (flip && !yn) continue;
       const shown = flip ? yn : value;
       if ((known[key] || []).some((k) => same(shown, k))) continue; // already saved
       const v = profileValue(key, shown);
-      if (v !== null) out[key] = v;
+      if (v !== null) {
+        out[key] = v;
+        if (asked) asked[key] = String(field.question || "").slice(0, 200);
+      }
     }
     return out;
   }

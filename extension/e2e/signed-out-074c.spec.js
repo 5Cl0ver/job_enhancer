@@ -80,6 +80,7 @@ test("signed out: typed answers are kept a moment after each box is finished (no
 
     // Chrome force-closed: no pagehide ever comes. (The worker starts again; storage stays.)
     await out.reload();
+    await expect.poll(() => out.worker.evaluate(() => 1).catch(() => 0)).toBe(1);
 
     // Another company's application, still signed out: the panel has Fill.
     const b = await open(out, APP_B);
@@ -131,6 +132,28 @@ test("signing in while still on the page: what was just typed is kept first, the
     expect(api.state.answers.some((x) => x.question_key.startsWith("profile:"))).toBe(false);
     await expect.poll(() => queued(out)).toEqual([]);
     await Promise.all([a.close(), panel.close()]);
+  } finally {
+    await undo();
+    await out.close();
+  }
+});
+
+test("signed in: a pause never saves (no half-typed answers, no double save) — leaving the page saves once, as before", async () => {
+  test.setTimeout(60_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: true });
+  const undo = await servePage(out.context, APP_A, api.url);
+  try {
+    const a = await open(out, APP_A);
+    await a.locator(A_HEARD).click();
+    await a.keyboard.type(HEARD);
+    await a.locator(A_LINKEDIN).click(); // the box is finished; then a long pause
+    await a.waitForTimeout(3500);
+    const puts = () => api.calls("/v1/users/me/custom-answers").filter((c) => c.method === "PUT");
+    expect(puts()).toEqual([]);
+    expect(await queued(out)).toEqual([]);
+    await a.close(); // leaving: learned as before
+    await expect.poll(() => api.state.answers.find((x) => x.question_key === "@how_heard")?.answer, { timeout: 8000 }).toBe(HEARD);
+    expect(puts()).toHaveLength(1);
   } finally {
     await undo();
     await out.close();

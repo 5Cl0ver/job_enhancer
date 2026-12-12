@@ -1,19 +1,22 @@
 // Answers given on this browser while signed out (071 C-2): they filled
 // applications while no one was signed in, and are never added to an
 // account by themselves. Once someone signs in, one card asks: Add them to
-// this account, or Don't add (they are dropped). Shown on every view.
+// this account, or Don't add (they are dropped). Shown on every view. Each
+// answer is named (074 C): "LinkedIn Profile: https://…".
 import * as React from "react";
 import { Button } from "@/ui";
 import { send } from "@/lib/chrome";
 
 export function SignedOutAnswers({ email }: { email: string }) {
   const [count, setCount] = React.useState(0);
+  const [answers, setAnswers] = React.useState<{ question_text: string; answer: string }[]>([]);
   const [busy, setBusy] = React.useState<"" | "add" | "drop">("");
   const [said, setSaid] = React.useState("");
 
   const look = React.useCallback(async () => {
     const r = await send({ type: "signedOutAnswers" });
     setCount(typeof r?.count === "number" ? r.count : 0);
+    setAnswers(Array.isArray(r?.answers) ? r.answers : []);
   }, []);
   React.useEffect(() => {
     look();
@@ -46,6 +49,15 @@ export function SignedOutAnswers({ email }: { email: string }) {
             <p className="break-words">
               {count === 1 ? "1 answer was" : `${count} answers were`} given on this browser while signed out. Add {count === 1 ? "it" : "them"} to {email ? <b className="font-semibold">{email}</b> : "this account"}?
             </p>
+            {answers.length > 0 && (
+              <ul className="flex flex-col gap-1 text-[13px]" data-testid="signed-out-answer-list">
+                {answers.map((a, i) => (
+                  <li key={i} className="break-words">
+                    <span className="text-muted-foreground">{a.question_text}:</span> {a.answer}
+                  </li>
+                ))}
+              </ul>
+            )}
             <div className="flex gap-2">
               <Button className="min-h-11 flex-1" busy={busy === "add"} disabled={!!busy} onClick={() => choose(true)}>
                 Add

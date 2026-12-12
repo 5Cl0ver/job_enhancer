@@ -16,8 +16,9 @@ const WAKING_AFTER_MS = 4000;
 /**
  * Signed out: "Connect to Job Enhancer" first (one press, approve in the app,
  * no password, so GitHub sign-ups work too), the old email + password second.
+ * `compact` (074 C): under the signed-out "This page", not the whole panel.
  */
-export function SignIn() {
+export function SignIn({ compact = false }: { compact?: boolean } = {}) {
   const { refreshAuth } = usePanel();
   const [connect, setConnect] = React.useState<Connect>({ state: "idle" });
   const waitingRef = React.useRef(false);
@@ -89,7 +90,7 @@ export function SignIn() {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col justify-center gap-4 px-4 py-8">
+    <div className={compact ? "flex flex-col gap-4 px-4 py-4" : "flex min-h-dvh flex-col justify-center gap-4 px-4 py-8"}>
       <div className="flex flex-col items-center gap-2 text-center">
         <Logo className="size-10 rounded-[11px] [&>span]:size-3.5 [&>span]:rounded-[5px]" />
         <h1 className="font-display text-[32px] leading-tight font-normal">Sign in to Job Catcher</h1>

@@ -6,7 +6,7 @@
 // Invented pages only.
 import { describe, expect, it, vi } from "vitest";
 import { Window } from "happy-dom";
-import { HIDDEN_QUIET_MS, advanceButtonIn, buttonLabel, createCapture, isAdvanceLabel, plainLabel, watchCapture } from "../src/autofill/capture.js";
+import { HIDDEN_QUIET_MS, IDLE_KEEP_MS, advanceButtonIn, buttonLabel, createCapture, isAdvanceLabel, plainLabel, watchCapture } from "../src/autofill/capture.js";
 
 // The exact-label rule autofill.entry.js used before 071 C-2 (kept here to show what it missed).
 const OLD_ADVANCE = /^(next( step)?|continue|save (and|&) continue|save (and|&) next|review( (my )?application)?|submit( (my )?application)?|apply|send( (my )?application)?|proceed)$/i;
@@ -227,5 +227,67 @@ describe("watchCapture: wired into a page", () => {
     off();
     doc.getElementById("n").click();
     expect(notice).not.toHaveBeenCalled();
+  });
+});
+
+describe("createCapture: kept a moment after the user stops (074 C)", () => {
+  /** Timers by hand: `run()` fires the waiting one. */
+  function clock() {
+    let t = 1000;
+    let pending = null;
+    return {
+      now: () => t,
+      tick: (ms) => (t += ms),
+      timers: { set: (f) => (pending = f), clear: () => (pending = null) },
+      run: () => {
+        const f = pending;
+        pending = null;
+        f?.();
+      },
+      get waiting() {
+        return !!pending;
+      },
+    };
+  }
+
+  it("idle IDLE_KEEP_MS after the last keystroke: onIdle once, never per keystroke", () => {
+    const { doc } = page('<input id="t">');
+    const k = clock();
+    const onIdle = vi.fn();
+    const notice = vi.fn();
+    const c = createCapture({ notice, onIdle, now: k.now, timers: k.timers });
+    const t = doc.getElementById("t");
+    c.onEvent(ev("input", t));
+    k.tick(500);
+    c.onEvent(ev("input", t)); // still typing: the wait starts again
+    k.tick(IDLE_KEEP_MS - 1);
+    k.run();
+    expect(onIdle).not.toHaveBeenCalled(); // a keystroke less than the wait ago
+    expect(k.waiting).toBe(true);
+    k.tick(1);
+    k.run();
+    expect(onIdle).toHaveBeenCalledTimes(1);
+    expect(notice).not.toHaveBeenCalled(); // not a learning moment: Next still learns as before
+    expect(c.dirty).toBe(false);
+  });
+
+  it("Job Catcher's own writes and untrusted events never start it", () => {
+    const { doc } = page('<input id="t">');
+    const k = clock();
+    const onIdle = vi.fn();
+    const c = createCapture({ notice: vi.fn(), onIdle, now: k.now, timers: k.timers });
+    c.onEvent(ev("input", doc.getElementById("t")), { ours: true });
+    c.onEvent(ev("change", doc.getElementById("t"), false));
+    expect(k.waiting).toBe(false);
+  });
+
+  it("a press of Next stops the wait (learned there already)", () => {
+    const { doc } = page('<input id="t">');
+    const k = clock();
+    const onIdle = vi.fn();
+    const c = createCapture({ notice: vi.fn(), onIdle, now: k.now, timers: k.timers });
+    c.onEvent(ev("change", doc.getElementById("t")));
+    c.onAdvance();
+    expect(k.waiting).toBe(false);
   });
 });

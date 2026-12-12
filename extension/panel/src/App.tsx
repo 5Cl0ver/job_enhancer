@@ -9,7 +9,7 @@ import { downloadUrl } from "@/lib/update";
 import { PANEL_TABS, myJobsUrl, type View } from "@/lib/nav";
 import { usePageJob } from "@/lib/pageJob";
 import { usePanel } from "@/lib/store";
-import { SignIn } from "@/views/SignIn";
+import { SignedOut } from "@/views/SignedOut";
 import { SignedOutAnswers } from "@/views/SignedOutAnswers";
 import { ThisPage } from "@/views/ThisPage";
 import { MyJobs } from "@/views/MyJobs";
@@ -126,7 +126,8 @@ export function App() {
     return (
       <>
         {updateLine}
-        <SignIn />
+        {/* Signed out (074 C): Fill from the answers kept on this browser, and the sign-in. */}
+        <SignedOut />
       </>
     );
 
