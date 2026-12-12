@@ -2448,6 +2448,8 @@ const TAKE_OFF = /\b(delete|remove)\b/i;
 /** The name of the file the page shows attached beside this file box, or "". */
 export function shownAttached(field) {
   if (field?.kind !== "file" || !field.el) return "";
+  // Workday's upload card has its own reading (a same-named file may be another job's, spec 055).
+  if (field.el.closest?.('[data-automation-id^="file-upload"], [data-automation-id^="attachments"]')) return "";
   let n = field.el.parentElement;
   for (let i = 0; n && i < 3; i++, n = n.parentElement) {
     // Never another box's file: stop at a part holding more than one.
