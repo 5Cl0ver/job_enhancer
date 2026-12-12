@@ -112,7 +112,8 @@ export function parseDegree(text) {
   const highSchool = /\bhigh school\b/.test(s) || /^secondary\b/.test(s);
   if (highSchool) levels.add("high_school");
   // "High School Diploma/GED", "High School / GED": either one, so no kind of its own.
-  if (highSchool && kinds.has("ged")) {
+  const either = highSchool && kinds.has("ged");
+  if (either) {
     kinds.delete("ged");
     kind = null;
   }
@@ -120,6 +121,7 @@ export function parseDegree(text) {
     level: levels.size === 1 ? [...levels][0] : null,
     kind,
     kinds,
+    either,
     clean: w.length > 0 && w.every((x) => DEGREE_WORDS.has(x)),
   };
 }
@@ -139,7 +141,9 @@ export function degreePick(degree, options) {
   // 1. Exactly the résumé's words; its usual wordings only when it IS a
   // degree ("Associate Engineer" is a job, never "Associate's Degree").
   const want = parseDegree(degree);
-  const forms = want.level ? degreeForms(degree) : [String(degree ?? "").trim()];
+  // A GED is never a diploma's wordings (074 A7: "GED" took "High School Diploma").
+  const ged = want.kind === "ged";
+  const forms = (want.level ? degreeForms(degree) : [String(degree ?? "").trim()]).filter((f) => !ged || !/diploma|high school/i.test(f));
   for (const f of forms) {
     const i = matchOption(f, options, { strict: true });
     if (i >= 0) return i;
@@ -153,7 +157,8 @@ export function degreePick(degree, options) {
   if (exact.length === 1) return exact[0].i;
   // The level's one choice naming no kind — or, for a degree naming none
   // either ("Bachelor's"), one naming several.
-  const open = (d) => d.kinds.size === 0 || (!want.kind && d.kinds.size > 1);
+  // (A GED only where the choice names one too: "High School Diploma/GED".)
+  const open = (d) => (ged ? d.either : d.kinds.size === 0 || (!want.kind && d.kinds.size > 1));
   if (!exact.length && same.length === 1 && same[0].d.clean && open(same[0].d)) return same[0].i;
   return -1;
 }

@@ -471,3 +471,21 @@ describe("074 A7 review: a choice naming several kinds of one level still picks 
     expect(pick("High School Diploma", plain)).toBe("High School Diploma");
   });
 });
+
+describe("074 A7 re-check: a GED never picks a diploma", () => {
+  const pick = (degree, labels) => {
+    const i = degreePick(degree, labels.map((label) => ({ label })));
+    return i < 0 ? null : labels[i];
+  };
+  const CANON = ["— Make a Selection —", "G.E.D.", "High School Diploma", "Associate of Science (AS)", "Bachelor of Science (BS)", "None"];
+
+  it("'GED' picks Canon's 'G.E.D.', never its 'High School Diploma'", () => {
+    expect(pick("GED", CANON)).toBe("G.E.D.");
+    expect(pick("G.E.D.", CANON)).toBe("G.E.D.");
+  });
+  it("still: 'High School Diploma/GED' for a GED; never a diploma-only choice", () => {
+    expect(pick("GED", ["High School Diploma/GED", "Bachelor's Degree"])).toBe("High School Diploma/GED");
+    expect(pick("GED", ["High School Diploma", "Bachelor's Degree"])).toBeNull();
+    expect(pick("High School Diploma", CANON)).toBe("High School Diploma");
+  });
+});
