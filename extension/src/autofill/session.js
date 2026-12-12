@@ -17,6 +17,7 @@ import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
 import { collectFields, fieldId, hasFormHere, isSignupPage, looksLikeApplication, passwordShown } from "./scan.js";
 import { readTypedDate, workdayDateOf, workdayFormDates } from "./sections/workday.js";
+import { degreePick } from "./classify/degree.js";
 import { COMPANY_KEYS, COMPUTED_KEYS, FORMAT_KEYS, IDENTITY, IDENTITY_KEYS, isCoverLetterText, isCoverLetterUpload, isResumeUpload, isSharedUpload, ownSensitiveKind, phoneInExtension, resolve, sensitivePick, uploadKind } from "./resolve.js";
 import { stepName } from "./applyPage.js";
 import { readReview, reviewChecks } from "./review.js";
@@ -297,6 +298,17 @@ function sectionDecision(field, section, part, entry, copy) {
   const d = resolve(field, copy);
   if (d.key && (PERSONAL.has(d.key) || NOT_PAST.has(d.key))) return { skip: section === "reference" ? "other_person" : "job_history", key: d.key };
   return d;
+}
+
+/** A degree list's one sure choice (degree.js), else left for the user with why (074 A7). */
+function degreeDecision(field, d) {
+  const degree = String(d.values?.[0] || "");
+  const pick = (opts) => degreePick(degree, opts);
+  const opts = (field.options || []).filter((o) => o?.label && !isPlaceholderOption(o.label));
+  if (!opts.length) return field.kind === "combobox" && !d.pick ? { ...d, pick } : d;
+  const i = pick(opts);
+  if (i >= 0) return { ...d, values: [opts[i].label] };
+  return { skip: "no_option", key: d.key, note: `None of these says your degree, ${degree.length > 60 ? `${degree.slice(0, 59)}…` : degree}. Pick it.` };
 }
 
 const CURRENT_END_NOTE = "Your current job: this site has no \"Present\", so its end date is yours to fill.";
@@ -1262,6 +1274,10 @@ export function createSession(deps) {
           field.ruleVia = "vote";
         }
       }
+      // A degree in a list (074 A7: "A.A.S." took iCIMS' "Associate of
+      // Science (AS)" by its first word): only the choice that IS it, by
+      // level and kind; none sure — the user's, with why.
+      if (!d.skip && (d.key === "degree" || d.key === "edu_degree") && LIST_KINDS.has(field.kind)) d = degreeDecision(field, d);
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
         return;

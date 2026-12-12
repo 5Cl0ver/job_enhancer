@@ -376,3 +376,43 @@ describe("074 A5: 'a member of the military or a government employee' never take
     expect(ownSensitiveKind(box("Veteran Status", ["I am not a protected veteran"]))).toBe("veteran");
   });
 });
+
+// ---- 7. Small wrong fills ----------------------------------------------------
+
+describe("074 A7: a degree list never takes a near degree (A.A.S. is not 'Associate of Science')", () => {
+  // Canon's iCIMS Degree/Diploma list, word for word (the recording's choices).
+  const CANON_DEGREES = ["— Make a Selection —", "G.E.D.", "High School Diploma", "Associate of Science (AS)", "Bachelor of Arts (BA)", "Bachelor of Business Admin (BBA)", "Bachelor of Fine Arts (BFA)", "Bachelor of Science (BS)", "Doctor of Medicine (MD)", "Doctor of Philosophy (PHD)", "Juris Doctor (JD)", "Master of Business Admin (MBA)", "Master of Liberal Arts (MLA)", "Master of Science (MS)", "None"];
+  const page = (options) => parse(`<form><label for="deg">Degree</label><select id="deg">${options.map((o, i) => `<option value="${i ? `d${i}` : ""}">${o}</option>`).join("")}</select></form>`);
+  const fill = async (degree, options = CANON_DEGREES) => {
+    const doc = page(options);
+    const s = session(doc);
+    await s.fillKnown({ values: profileValues({}, "wren@example.com", new Date(), { education: [{ school: "Maplewood CC", degree }] }), answers: [] });
+    const el = doc.getElementById("deg");
+    return { picked: el.options[el.selectedIndex].textContent, s };
+  };
+
+  it("the recorded list is Canon's (the recording)", () => {
+    const rec = recording("1212-064328");
+    if (!rec) return;
+    const html = rec.frames.map((f) => f.html || "").join("");
+    for (const o of CANON_DEGREES.slice(1)) expect(html).toContain(`title="${o}"`);
+  });
+
+  for (const degree of ["A.A.S.", "AAS", "Associate of Applied Science", "A.A.S. Computer Information Systems"]) {
+    it(`"${degree}" leaves Canon's list for the user (it has no Applied Science)`, async () => {
+      const { picked, s } = await fill(degree);
+      expect(picked).toBe("— Make a Selection —");
+      expect(s.report().need_you.map((n) => n.label)).toContain("Degree");
+    });
+  }
+
+  it("'Associate of Applied Science' is picked where the list has it", async () => {
+    const { picked } = await fill("A.A.S.", [...CANON_DEGREES, "Associate of Applied Science (AAS)"]);
+    expect(picked).toBe("Associate of Applied Science (AAS)");
+  });
+
+  it("an A.S. still picks Associate of Science; a B.S. Bachelor of Science", async () => {
+    expect((await fill("A.S.")).picked).toBe("Associate of Science (AS)");
+    expect((await fill("Bachelor of Science")).picked).toBe("Bachelor of Science (BS)");
+  });
+});
