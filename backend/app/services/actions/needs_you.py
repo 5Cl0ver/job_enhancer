@@ -53,7 +53,7 @@ async def needs_you(ctx: Ctx, data: NoInput) -> dict:
             }
         )
 
-    for h in await health.all_sites(ctx.db, ctx.user_id):
+    for h in await health.shown_sites(ctx.db, ctx.user_id):
         if h.status == HEALTH_NEEDS_YOU:
             items.append(
                 out(

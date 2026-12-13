@@ -103,6 +103,11 @@ class BotOut(BaseModel):
     effective: dict = Field(default_factory=dict)
     posted_within_days: int
     sources: dict[str, bool]
+    # Each source as the user sees it (spec 082, contracts/api.md): key,
+    # label, where ("anywhere" | "computer"), on, needs_you; ``ready`` for the
+    # admin only. Browser boards only with the account's switch on; APIs the
+    # server can't run (no key) are left out of ``parts`` for users.
+    sources_view: list[dict] = Field(default_factory=list)
     limits: dict[str, dict[str, int]]
     schedule: dict
     paused: bool

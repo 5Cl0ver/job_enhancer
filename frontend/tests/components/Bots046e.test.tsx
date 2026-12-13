@@ -420,7 +420,7 @@ describe("New bot", () => {
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await user.click(await screen.findByRole("button", { name: /IT Support/ }));
-    await user.click(screen.getByRole("button", { name: "4 sources" }));
+    await user.click(screen.getByRole("button", { name: "2 sources" }));
     await user.click(screen.getByRole("switch", { name: /LinkedIn/ }));
     const ask = screen.getByRole("alertdialog", { name: "Turn on LinkedIn?" });
     expect(ask).toHaveTextContent("LinkedIn doesn't allow automated reading");
@@ -429,7 +429,7 @@ describe("New bot", () => {
     await user.click(screen.getByRole("switch", { name: /LinkedIn/ }));
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     expect(screen.getByRole("switch", { name: /LinkedIn/ })).toBeChecked();
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("from 5 sources");
+    expect(screen.getByLabelText("Your bot")).toHaveTextContent("from 3 sources");
 
     await user.click(screen.getByRole("button", { name: "every weekday at 8:00" }));
     await user.click(screen.getByRole("button", { name: "Every day" }));

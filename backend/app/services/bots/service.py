@@ -16,8 +16,13 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import (
+    APIS,
+    BOARDS,
     DROP_DAYS,
+    FEEDS,
     HEALTH_NEEDS_YOU,
+    LOCAL,
+    SOURCE_ORDER,
     Bot,
     ScoutDrop,
 )
@@ -30,6 +35,7 @@ from app.models.scout import (
     ScoutFinding,
     ScoutRun,
 )
+from app.models.user import User
 from app.schemas.bots import (
     BotCreate,
     BotOut,
@@ -45,6 +51,8 @@ from app.services import effective_settings as eff_svc
 from app.services.bots import config, engine, health, learn, work
 from app.services.bots import rules as rules_mod
 from app.services.bots import schedule as sched
+from app.services.bots.sources import APIS as API_SOURCES
+from app.services.bots.sources import Query
 from app.services.scout_rules.text import fold
 from app.services.scout_tracks import get_track
 
@@ -239,13 +247,70 @@ def _summary(run: ScoutRun | None) -> BotRunSummary | None:
     )
 
 
+SOURCE_LABELS = {
+    FEEDS: "Company job lists",
+    APIS: "Job APIs",
+    LOCAL: "Local companies",
+    "indeed": "Indeed",
+    "ziprecruiter": "ZipRecruiter",
+    "linkedin": "LinkedIn",
+}
+
+
+def _api_parts(admin: bool) -> list[dict]:
+    """The job APIs behind "Job APIs". One the server can't run (no key) is
+    left out for users and shown as not ready to the admin (FR-011)."""
+    out = []
+    for api in API_SOURCES:
+        ready = api.ready(Query()) is None
+        if admin:
+            out.append({"key": api.name, "label": api.label, "ready": ready})
+        elif ready:
+            out.append({"key": api.name, "label": api.label})
+    return out
+
+
+def sources_view(
+    sources: dict[str, bool], *, boards: bool, admin: bool, waiting: set[str]
+) -> list[dict]:
+    """A bot's sources as the user sees them (spec 082): where each one runs
+    ("anywhere" on the server, or "computer" through Job Catcher), on/off and
+    whether it waits for the user. Browser boards only with the switch on."""
+    parts = _api_parts(admin)
+    out = []
+    for key in SOURCE_ORDER:
+        board = key in BOARDS
+        if board and not boards:
+            continue
+        row: dict = {
+            "key": key,
+            "label": SOURCE_LABELS.get(key, key),
+            "where": "computer" if board else "anywhere",
+            "on": bool(sources.get(key)),
+            "needs_you": board and key in waiting,
+        }
+        if key == APIS:
+            row["parts"] = parts
+        if admin:
+            row["ready"] = any(p["ready"] for p in parts) if key == APIS else True
+        out.append(row)
+    return out
+
+
 async def bots_out(
     db: AsyncSession, user_id: uuid.UUID, bots: list[Bot]
 ) -> list[BotOut]:
     last = await _last_runs(db, [b.id for b in bots])
-    waiting = any(
-        h.status == HEALTH_NEEDS_YOU for h in await health.all_sites(db, user_id)
-    )
+    user = await db.get(User, user_id)
+    boards = bool(user and user.browser_boards)
+    admin = bool(user and user.role == "admin")
+    # A board's check is the user's to do only with the switch on (spec 082).
+    waiting_sites = {
+        h.site
+        for h in await health.shown_sites(db, user_id)
+        if h.status == HEALTH_NEEDS_YOU
+    }
+    waiting = bool(waiting_sites)
     now = _now()
     profile = await eff_svc.load_profile(db, user_id)
     track_ids = {b.resume_track_id for b in bots}
@@ -285,6 +350,12 @@ async def bots_out(
                 effective=eff.as_dict(),
                 posted_within_days=b.posted_within_days,
                 sources=config.sources(None, current=b.sources),
+                sources_view=sources_view(
+                    config.sources(None, current=b.sources),
+                    boards=boards,
+                    admin=admin,
+                    waiting=waiting_sites,
+                ),
                 limits=config.limits(b.limits),
                 schedule=b.schedule or {"mode": "off"},
                 paused=b.paused,
@@ -346,7 +417,7 @@ async def run_view(
     sites = {o.site for o in orders}
     needs = [
         NeedsYou(site=h.site, problem=h.problem, since=h.waiting_since)
-        for h in await health.all_sites(db, user_id)
+        for h in await health.shown_sites(db, user_id)
         if h.status == HEALTH_NEEDS_YOU
         and (h.site in sites or run.status == RUN_RUNNING)
     ]

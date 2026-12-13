@@ -262,7 +262,7 @@ async def test_stop_a_running_run(client, track):
 
 
 @pytest.mark.asyncio
-async def test_health_and_continue(client, db_session, test_user):
+async def test_health_and_continue(client, db_session, test_user, boards_on):
     db_session.add(
         SiteHealth(
             user_id=test_user.id,
@@ -328,7 +328,7 @@ async def test_no_work_when_no_bot_is_running(client):
 
 @pytest.mark.asyncio
 async def test_job_catcher_reports_on_a_search_by_its_full_id(
-    client, db_session, test_user, track
+    client, db_session, test_user, track, boards_on
 ):
     """0.55.1: the routes cut the order's id to 32 characters, so every report
     was refused (404) and the same search was handed out again and again."""

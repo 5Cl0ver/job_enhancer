@@ -678,6 +678,8 @@ async def test_needs_you_lists_everything_waiting(client, db_session, test_user)
             waiting_since=datetime.now(UTC),
         )
     )
+    # A board's check is listed only with "Job boards in your browser" on (082).
+    test_user.browser_boards = True
     await db_session.commit()
     got = await actions.call(ctx, "needs_you")
     kinds = [i["kind"] for i in got["items"]]
