@@ -105,3 +105,55 @@ describe("079 C1: after the site read the résumé, Fill puts the profile's emai
     expect(doc.getElementById("em").value).toBe(RESUME_EMAIL);
   });
 });
+
+// ---- C2. A required follow-up the page switches on after an answer ----------
+
+describe("079 C2: Peraton's 'Please specify' (on after 'Job Board') is listed, never left unsaid", () => {
+  // iCIMS, as it acts live: "Job Board" switches the follow-up list on and
+  // loads its choices (the tester's error page shows them, cut to a few).
+  const icimsFollowUp = (doc) => {
+    const hear = doc.getElementById("rcf3048");
+    hear.addEventListener("change", () => {
+      const more = doc.getElementById("rcf3049");
+      if (hear.value !== "Job Board") return;
+      setTimeout(() => {
+        more.disabled = false;
+        more.innerHTML = `<option value="" selected></option><option value="Circa">Circa</option><option value="ClearanceJobs">ClearanceJobs</option><option value="Indeed">Indeed</option>`;
+      }, 50);
+    });
+    return doc;
+  };
+  const copy = () => ({ values: { first_name: ["Wren"], last_name: ["Calloway"], email: ["wren@example.com"] }, answers: [] });
+
+  it("the real page: 'Please specify' is required and switched off until a source is chosen", () => {
+    const rec = recording("1212-210352");
+    if (!rec) return;
+    const more = frameDoc(rec, "rcf3049").getElementById("rcf3049");
+    expect(more.disabled).toBe(true);
+    expect(more.getAttribute("aria-required")).toBe("true");
+  });
+
+  it("answered on its card: the follow-up shows in the panel as required", { timeout: 60_000 }, async () => {
+    const rec = recording("1212-210352");
+    if (!rec) return;
+    const doc = icimsFollowUp(frameDoc(rec, "rcf3049"));
+    const s = session(doc);
+    await s.fillKnown(copy());
+    const hear = s.scan().find((f) => f.el.id === "rcf3048");
+    expect((await s.fix(hear.id, "Job Board", { remember: false })).ok).toBe(true);
+    await new Promise((r) => setTimeout(r, 120));
+    const r = s.report();
+    const listed = [...r.need_you, ...r.check].find((x) => /Please specify$/.test(x.label));
+    expect(listed).toBeTruthy();
+    expect(listed.required).toBe(true);
+  });
+
+  it("a step drawn in place (Workday's next step) never lists its boxes before its own fill", async () => {
+    const doc = parse(`<div id="step"><label for="a">City</label><input id="a" aria-required="true"><label for="b">Zip</label><input id="b" aria-required="true"></div>`);
+    const s = session(doc);
+    await s.fillKnown(copy());
+    doc.body.innerHTML = `<div id="step2"><label for="c">Degree</label><input id="c" aria-required="true"></div>`;
+    s.scan();
+    expect(s.report().check.find((c) => c.label === "Degree")).toBeUndefined();
+  });
+});

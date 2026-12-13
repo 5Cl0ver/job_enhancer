@@ -2064,8 +2064,15 @@ export function createSession(deps) {
    */
   function requiredEmpty() {
     const said = (id) => filled.has(id) || needYou.has(id) || suggestions.has(id) || differs.has(id) || already.has(id);
+    // A required box the page showed or switched on after the fill, on the
+    // same step (079 C2: Peraton's "Please specify" once "Job Board" was
+    // chosen on its card): listed too. A step drawn in place (most of the
+    // fill's boxes gone) never has its boxes listed before its own fill.
+    const swept = [...fields.values()].filter((f) => inAFill.has(f.id));
+    const sameStep = swept.length > 0 && swept.filter((f) => f.el?.isConnected).length >= swept.length * 0.8;
+    if (sameStep) scan();
     return [...fields.values()]
-      .filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f))
+      .filter((f) => f.hints?.required && (inAFill.has(f.id) || sameStep) && !said(f.id) && onPage(f) && !hasValue(f))
       .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
   }
 
