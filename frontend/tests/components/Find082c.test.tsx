@@ -41,6 +41,10 @@ vi.mock("@/components/scout/ScoutInstructions", () => ({
 
 const phone = { value: false };
 vi.mock("@/hooks/useIsPhone", () => ({ useIsPhone: () => phone.value }));
+// Job Catcher in this browser (spec 082 C review): the board check's buttons
+// show only where it is, whatever the width.
+const here = { value: null as null | { version: string; browser: string } };
+vi.mock("@/hooks/useJobCatcher", () => ({ useJobCatcherHere: () => ({ data: here.value }) }));
 
 import { FindPage } from "@/routes/FindPage";
 import BotEditPage from "@/routes/BotEditPage";
@@ -173,6 +177,7 @@ let routes: Record<string, unknown>;
 beforeEach(() => {
   vi.clearAllMocks();
   phone.value = false;
+  here.value = null;
   routes = {
     "/v1/attention": {
       tasks_open: 0,
@@ -325,6 +330,29 @@ describe("counts come from attention", () => {
     expect(await screen.findByTestId("for-you-line")).toHaveTextContent(
       /^7 new/,
     );
+  });
+
+  it("the Filter's New number leaves long shots out; narrowed, the line says so", async () => {
+    const user = userEvent.setup();
+    routes["/v1/scout/findings"] = {
+      items: [finding()],
+      counts: {
+        best: 1,
+        possible: 2,
+        long_shot: 4,
+        new: 7,
+        new_for_you: 3,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
+      next: null,
+    };
+    wrap(<FindPage view="results" />, "/find/results?from=b1&status=new");
+    const line = await screen.findByTestId("for-you-line");
+    await waitFor(() => expect(line).toHaveTextContent(/^3 new from this bot/));
+    await user.click(screen.getByRole("button", { name: /^Filter/ }));
+    expect(screen.getByRole("button", { name: "New 3" })).toBeInTheDocument();
   });
 
   it("Claude's waiting line", async () => {
@@ -659,8 +687,11 @@ describe("Bots", () => {
     ];
   };
 
-  it("a board's check on the computer: Open and Continue on the card, never red", async () => {
+  it("a board's check where Job Catcher is: Open and Continue on the card, never red", async () => {
     const user = userEvent.setup();
+    here.value = { version: "0.81.0", browser: "Chrome" };
+    // Even in a narrow window: it's Job Catcher that decides, not the width.
+    phone.value = true;
     waiting();
     wrap(<FindPage view="bots" />, "/find/bots");
     const card = await screen.findByRole("article", {
@@ -672,9 +703,7 @@ describe("Bots", () => {
     expect(open).toHaveAttribute("href", "https://www.indeed.com/");
     expect(open).toHaveAttribute("target", "_blank");
     expect(
-      within(card).getByText(
-        /Or skip Indeed this run. Nothing else waits on it./,
-      ),
+      within(card).getByText("The other sources keep going without it."),
     ).toBeInTheDocument();
     expect(within(card).queryByText("Needs you")).toBeNull();
     await user.click(
@@ -685,8 +714,9 @@ describe("Bots", () => {
     );
   });
 
-  it("a board's check on a phone: words only, no dead buttons", async () => {
-    phone.value = true;
+  it("a board's check without Job Catcher here: words only, no dead buttons", async () => {
+    // A wide screen without Job Catcher (an iPad, another computer).
+    here.value = null;
     waiting();
     wrap(<FindPage view="bots" />, "/find/bots");
     const card = await screen.findByRole("article", {
@@ -694,13 +724,44 @@ describe("Bots", () => {
     });
     expect(
       await within(card).findByText(
-        "Indeed wants you to confirm it's you. Do it on your computer: Job Catcher shows Open and Continue there.",
+        "Indeed wants you to confirm it's you. Open Job Enhancer on the computer that has Job Catcher: Open and Continue show there.",
       ),
     ).toBeInTheDocument();
     expect(
       within(card).queryByRole("link", { name: /Open Indeed/ }),
     ).toBeNull();
     expect(within(card).queryByRole("button", { name: /Continue/ })).toBeNull();
+  });
+
+  it("with the boards off, a waiting check doesn't change the pill", async () => {
+    waiting();
+    routes["/v1/me/smart-boost"] = { ...BOOST, browser_boards: false };
+    wrap(<FindPage view="bots" />, "/find/bots");
+    const card = await screen.findByRole("article", { name: "Help desk near home" });
+    expect(await within(card).findByText(/^Next: /)).toBeInTheDocument();
+    expect(within(card).queryByText("Working")).toBeNull();
+  });
+
+  it("a bot's last run says Best + Possible, never kept", async () => {
+    routes["/v1/bots"] = [
+      bot({
+        last_run: {
+          id: "r1",
+          status: "done",
+          started_at: null,
+          finished_at: null,
+          found: 40,
+          kept: 9,
+          for_you: 6,
+          great: 2,
+          note: null,
+        },
+      }),
+    ];
+    wrap(<FindPage view="bots" />, "/find/bots");
+    const card = await screen.findByRole("article", { name: "Help desk near home" });
+    expect(within(card).getByRole("link", { name: "6 for you · 2 best" })).toBeInTheDocument();
+    expect(within(card).queryByText(/9/)).toBeNull();
   });
 
   it("Claude's card reads its own last run", async () => {
@@ -776,11 +837,20 @@ describe("New bot", () => {
     expect(
       within(looks).getByRole("switch", { name: /Job search services/ }),
     ).toBeInTheDocument();
-    // The boards aren't here unless the extra is on: a link to it instead.
+    // The boards aren't here unless the extra is on: it opens right here,
+    // so the draft isn't lost, and turning it on adds them at once.
     expect(within(looks).queryByRole("switch", { name: /Indeed/ })).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /Job boards in your browser/ }),
-    ).toHaveAttribute("href", "/find/bots#browser-boards");
+    expect(screen.queryByRole("link", { name: /Job boards in your browser/ })).toBeNull();
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Job boards in your browser" }));
+    const extra = screen.getByRole("region", { name: "Job boards in your browser" });
+    routes["/v1/me/smart-boost"] = { ...BOOST, browser_boards: true };
+    await user.click(within(extra).getByRole("switch"));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", { browser_boards: true }),
+    );
+    expect(await within(looks).findByRole("switch", { name: /Indeed/ })).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent("/bots/new?titles=Office%20Coordinator");
     expect(screen.getByRole("button", { name: "Start bot" })).toBeEnabled();
   });
 

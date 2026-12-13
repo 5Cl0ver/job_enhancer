@@ -231,6 +231,13 @@ async def _last_runs(db: AsyncSession, bot_ids: list[uuid.UUID]) -> dict:
     return {r.bot_id: r for r in rows.all()}
 
 
+def _for_you(stats: dict) -> int | None:
+    """A run's Best + Possible kept (spec 082 C); None for a run counted
+    before "for_you" existed (its "kept" includes long shots)."""
+    v = stats.get("for_you")
+    return int(v) if v is not None else None
+
+
 def _summary(run: ScoutRun | None) -> BotRunSummary | None:
     if run is None:
         return None
@@ -242,6 +249,7 @@ def _summary(run: ScoutRun | None) -> BotRunSummary | None:
         finished_at=run.finished_at,
         found=int(s.get("found", 0)),
         kept=int(s.get("kept", 0)),
+        for_you=_for_you(s),
         great=int(s.get("great", 0)),
         note=run.note,
     )
@@ -432,6 +440,7 @@ async def run_view(
         found=int(s.get("found", 0)),
         opened=int(s.get("opened", 0)),
         kept=int(s.get("kept", 0)),
+        for_you=_for_you(s),
         great=int(s.get("great", 0)),
         dropped=sorted(
             (

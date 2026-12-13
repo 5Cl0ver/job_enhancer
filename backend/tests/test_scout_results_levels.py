@@ -393,6 +393,8 @@ class TestResults:
             "possible": 1,
             "long_shot": 1,
             "new": 4,
+            # Spec 082 C: the New chip's number, Best + Possible only.
+            "new_for_you": 3,
             "saved": 0,
             "passed": 0,
             "hidden": 1,

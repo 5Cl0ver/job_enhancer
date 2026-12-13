@@ -127,7 +127,7 @@ export function LastRun({
         <p className="text-sm text-needs">
           Job Catcher didn't copy {run.not_copied} page
           {run.not_copied === 1 ? "" : "s"}: reload it in chrome://extensions
-          and refresh your tabs. Those jobs are still in Results; open one and
+          and refresh your tabs. Those jobs are still in For you; open one and
           press Save.
         </p>
       )}
@@ -143,7 +143,7 @@ export function LastRun({
         className="mt-1 w-full gap-1.5 sm:w-auto"
         onClick={() => onSeeResults(run.id)}
       >
-        See results <ArrowRight className="h-4 w-4" aria-hidden />
+        See them in For you <ArrowRight className="h-4 w-4" aria-hidden />
       </Button>
     </section>
   );

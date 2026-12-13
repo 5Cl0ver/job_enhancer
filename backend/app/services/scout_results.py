@@ -315,8 +315,11 @@ async def refresh_scores(db: AsyncSession, user_id: uuid.UUID) -> None:
 
 def _page(items: list[dict], limit: int, offset: int, status: str, sort: str) -> dict:
     counts = {k: 0 for k in (*BANDS, *STATUSES)}
+    counts["new_for_you"] = 0
     for item in items:
         counts[item["status"]] += 1
+        if item["status"] == "new" and item["band"] != "long_shot":
+            counts["new_for_you"] += 1
     chosen = [i for i in items if i["status"] == status]
     for item in chosen:
         counts[item["band"]] += 1

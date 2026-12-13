@@ -65,11 +65,17 @@ describe("the plain-English bot", () => {
     expect(statusPill({ status: "sleeping", next_run_at: at }, now).label).toBe(
       "Next: 8:00",
     );
-    // A board waiting for its check never turns the bot red (spec 082).
-    expect(statusPill({ status: "needs_you", next_run_at: null })).toEqual({
+    // A board waiting for its check never turns the bot red (spec 082):
+    // with the boards on the run is still going; off, the usual pill.
+    expect(statusPill({ status: "needs_you", next_run_at: null }, now, true)).toEqual({
       label: "Working",
       tone: "blue",
     });
+    expect(statusPill({ status: "needs_you", next_run_at: null }, now)).toEqual({
+      label: "Ready",
+      tone: "grey",
+    });
+    expect(statusPill({ status: "needs_you", next_run_at: at }, now).label).toBe("Next: 8:00");
     expect(statusPill({ status: "working", next_run_at: null }).label).toBe("Working");
     expect(statusPill({ status: "paused", next_run_at: null }).label).toBe("Paused");
     expect(
@@ -83,7 +89,21 @@ describe("the plain-English bot", () => {
         great: 3,
         note: null,
       }),
-    ).toBe("14 new · 3 great");
+    ).toBe("3 best");
+    // Spec 082 C: Best + Possible, never "kept" (it has long shots).
+    expect(
+      lastRunLine({
+        id: "r1",
+        status: "done",
+        started_at: null,
+        finished_at: null,
+        found: 40,
+        kept: 14,
+        for_you: 6,
+        great: 2,
+        note: null,
+      }),
+    ).toBe("6 for you · 2 best");
   });
 });
 

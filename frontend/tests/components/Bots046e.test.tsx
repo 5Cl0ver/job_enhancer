@@ -336,8 +336,9 @@ describe("Bots page", () => {
     const card = await screen.findByRole("article", { name: "IT near home" });
     expect(within(card).queryByText("Needs you")).toBeNull();
     expect(within(card).getByText("Working")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: "14 new · 3 great" })).toBeInTheDocument();
-    expect(await within(card).findByText("Indeed wants you to confirm it's you.")).toBeInTheDocument();
+    // A run from before "for you" was counted says its best only (082 C).
+    expect(within(card).getByRole("link", { name: "3 best" })).toBeInTheDocument();
+    expect(await within(card).findByText(/^Indeed wants you to confirm it's you\./)).toBeInTheDocument();
   });
 
   it("error: says so and offers a retry", async () => {

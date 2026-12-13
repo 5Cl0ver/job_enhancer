@@ -503,6 +503,9 @@ class FindingCounts(BaseModel):
     possible: int = 0
     long_shot: int = 0
     new: int = 0
+    # New and Best or Possible (spec 082 C): the "New" number Find shows,
+    # the same rule as attention's; ``new`` also counts long shots.
+    new_for_you: int = 0
     saved: int = 0
     passed: int = 0
     hidden: int = 0

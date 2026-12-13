@@ -94,9 +94,9 @@ describe("scout runs", () => {
         counts: { ...counts, skipped: 3 },
         target: 5,
       }),
-    ).toBe("Searching · 2 of 5 found · 2 passed over");
+    ).toBe("Searching · 2 of 5 found · 2 skipped");
     expect(runSummary({ status: "done", counts, target: 5 })).toBe(
-      "Done · 1 waiting for you · 1 saved · 2 passed over",
+      "Done · 1 waiting for you · 1 saved · 2 skipped",
     );
     expect(
       runSummary({

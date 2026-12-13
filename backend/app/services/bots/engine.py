@@ -297,7 +297,9 @@ def query_of(c: dict) -> Query:
 # Stats
 # --------------------------------------------------------------------------- #
 def _tally() -> dict:
-    return {"found": 0, "dropped": {}, "opened": 0, "kept": 0, "great": 0}
+    # "for_you": kept jobs that are Best or Possible (spec 082 C), the one
+    # "new" the app shows; "kept" also counts long shots.
+    return {"found": 0, "dropped": {}, "opened": 0, "kept": 0, "for_you": 0, "great": 0}
 
 
 def totals(stats: dict) -> dict:
@@ -306,7 +308,7 @@ def totals(stats: dict) -> dict:
     by = stats.get("by_source") or {}
     out = _tally()
     for t in by.values():
-        for k in ("found", "opened", "kept", "great"):
+        for k in ("found", "opened", "kept", "for_you", "great"):
             out[k] += int(t.get(k, 0))
         for reason, n in (t.get("dropped") or {}).items():
             out["dropped"][reason] = out["dropped"].get(reason, 0) + int(n)
@@ -978,7 +980,10 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
         )
     )
     tally["kept"] += 1
-    if band(s.total, ctx.min_fit) == "best":
+    kind = band(s.total, ctx.min_fit)
+    if kind != "long_shot":
+        tally["for_you"] = tally.get("for_you", 0) + 1
+    if kind == "best":
         tally["great"] += 1
     return {"kept": True, "score": s.as_parts(), "flags": flags}
 

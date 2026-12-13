@@ -347,8 +347,8 @@ async def _add_tally(db: AsyncSession, run: ScoutRun, site: str, tally: dict) ->
     """Add one report's counts to the site's, under the run's lock."""
     await engine.lock(db, run)
     had = engine.source_tally(run, site)
-    for k in ("found", "opened", "kept", "great"):
-        had[k] = int(had[k]) + int(tally.get(k, 0))
+    for k in ("found", "opened", "kept", "for_you", "great"):
+        had[k] = int(had.get(k, 0)) + int(tally.get(k, 0))
     for reason, n in (tally.get("dropped") or {}).items():
         had["dropped"][reason] = had["dropped"].get(reason, 0) + int(n)
     await engine.write_source(db, run, site, had)

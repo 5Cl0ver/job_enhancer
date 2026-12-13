@@ -107,6 +107,9 @@ export interface BotRunSummary {
   finished_at: string | null;
   found: number;
   kept: number;
+  /** Best + Possible kept (spec 082 C); null for runs from before it was
+   * counted. `kept` also counts long shots, so it's never shown as "new". */
+  for_you?: number | null;
   great: number;
   note: string | null;
 }
@@ -454,8 +457,12 @@ export type Tone = "green" | "yellow" | "red" | "grey" | "blue";
 export function statusPill(
   b: Pick<Bot, "status" | "next_run_at">,
   now: Date = new Date(),
+  /** "Job boards in your browser" is on: a board's check means the run
+   * is still going; with them off it's not the user's, so the usual pill. */
+  boards = false,
 ): { label: string; tone: Tone } {
-  switch (b.status) {
+  const status = b.status === "needs_you" && !boards ? (b.next_run_at ? "sleeping" : "idle") : b.status;
+  switch (status) {
     case "working":
     case "needs_you":
       return { label: "Working", tone: "blue" };
@@ -479,11 +486,14 @@ export function whenWords(iso: string, now: Date = new Date()): string {
   return `${day} ${time}`;
 }
 
-/** "14 new · 3 great" for a bot's last run. */
+/** "6 for you · 2 best" for a bot's last run (spec 082 C): Best + Possible,
+ * the same rule as every other count; never `kept`, which has long shots.
+ * A run from before "for you" was counted says its best only. */
 export function lastRunLine(r: BotRunSummary | null): string | null {
   if (!r) return null;
   if (r.status === "running") return "Running now";
-  return `${r.kept} new · ${r.great} great`;
+  if (r.for_you == null) return r.great ? `${r.great} best` : "Done";
+  return `${r.for_you} for you · ${r.great} best`;
 }
 
 // ---------------------------------------------------------------------------

@@ -164,7 +164,7 @@ describe("Scout Results", () => {
     show();
     expect(
       (await screen.findAllByText(
-        "Vellacor · Springfield, IL",
+        "Vellacor · Springfield, IL · 2 days ago",
       ))[0],
     ).toBeInTheDocument();
     expect(

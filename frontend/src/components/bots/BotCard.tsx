@@ -26,7 +26,7 @@ import { OfferBanner } from "@/components/bots/OfferBanner";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { useContinueSite, useStartBot, useUpdateBot } from "@/hooks/useBots";
-import { useIsPhone } from "@/hooks/useIsPhone";
+import { useJobCatcherHere } from "@/hooks/useJobCatcher";
 import { api } from "@/lib/api";
 import {
   BOARD_HOME,
@@ -96,15 +96,18 @@ function SourceLine({ row }: { row: SourceRow }) {
   );
 }
 
-/** A board waiting for its check: what to do, where it can be done. */
+/** A board waiting for its check: what to do, where it can be done. The
+ * buttons show only in a browser with Job Catcher (it opens the board as
+ * you); anywhere else, a phone, a tablet or another computer, the words say
+ * where to do it. */
 function BoardCheck({ row }: { row: SourceRow }) {
-  const phone = useIsPhone();
+  const { data: here } = useJobCatcherHere();
   const go = useContinueSite();
   const name = row.label;
-  if (phone)
+  if (!here)
     return (
       <p className="text-sm">
-        {`${name} wants you to confirm it's you. Do it on your computer: Job Catcher shows Open and Continue there.`}
+        {`${name} wants you to confirm it's you. Open Job Enhancer on the computer that has Job Catcher: Open and Continue show there.`}
       </p>
     );
   return (
@@ -138,11 +141,13 @@ function BoardCheck({ row }: { row: SourceRow }) {
             })
           }
         >
-          {go.isPending && <Loader2 className="animate-spin" aria-hidden />}2 ·
-          Continue
+          {go.isPending && <Loader2 className="animate-spin" aria-hidden />}
+          {"2 · Continue"}
         </Button>
       </div>
-      <p className="text-xs text-muted-foreground">{`Or skip ${name} this run. Nothing else waits on it.`}</p>
+      <p className="text-xs text-muted-foreground">
+        The other sources keep going without it.
+      </p>
     </div>
   );
 }
@@ -163,7 +168,7 @@ export function BotCard({
   const qc = useQueryClient();
   const start = useStartBot();
   const update = useUpdateBot();
-  const pill = statusPill(bot);
+  const pill = statusPill(bot, new Date(), boards);
   const last = lastRunLine(bot.last_run);
   const running = bot.last_run?.status === "running";
   const rows = sourceRows(bot, health, boards);

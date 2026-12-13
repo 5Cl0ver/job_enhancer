@@ -572,7 +572,10 @@ export interface FindingItem {
   found_at: string;
 }
 
-export type FindingCounts = Record<Band | FindingStatus, number>;
+export type FindingCounts = Record<Band | FindingStatus, number> & {
+  /** New and Best or Possible (spec 082 C): the "New" number shown. */
+  new_for_you?: number;
+};
 
 export interface FindingPage {
   items: FindingItem[];
@@ -767,7 +770,7 @@ export function runSummary(
   const { saved } = run.counts;
   const picked = run.counts.picked ?? 0;
   const passed = run.counts.below_bar + run.counts.duplicate;
-  const extra = passed ? ` · ${passed} passed over` : "";
+  const extra = passed ? ` · ${passed} skipped` : "";
   if (run.status === "queued") return "Waiting for Claude to start";
   // The same count Claude works to: good fits waiting or saved (one the user
   // passed on doesn't count, so Claude keeps looking).

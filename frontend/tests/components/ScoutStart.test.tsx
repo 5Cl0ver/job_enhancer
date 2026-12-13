@@ -203,7 +203,7 @@ describe("Claude Scout start", () => {
     renderStart();
 
     expect(
-      await screen.findByText("Searching · 1 of 5 found · 1 passed over"),
+      await screen.findByText("Searching · 1 of 5 found · 1 skipped"),
     ).toBeInTheDocument();
     const saved = screen.getByRole("link", {
       name: "IT Systems Administrator",
@@ -559,7 +559,7 @@ describe("Start after a run (spec 012)", () => {
     expect(card).toHaveTextContent("Job Catcher didn't copy 2 pages");
     expect(card).toHaveTextContent("Few new ones today");
     await userEvent.click(
-      within(card).getByRole("button", { name: /See results/ }),
+      within(card).getByRole("button", { name: /See them in For you/ }),
     );
     expect(open).toHaveBeenCalledWith("r1");
   });

@@ -9,8 +9,8 @@
  *     for this bot only (spec 049 D).
  *   - Where it looks: Company job lists and Job search services, each with
  *     where it works. The job boards (Indeed, ZipRecruiter, LinkedIn) show
- *     here only with "Job boards in your browser" on; else one line links to
- *     that optional extra.
+ *     here only with "Job boards in your browser" on; else one line opens
+ *     that optional extra right here, so the draft isn't lost.
  *   - A sticky "Start bot": the bot is made and its first run begins at once.
  *     It never sits disabled without saying why.
  */
@@ -19,6 +19,7 @@ import { Link, useNavigate } from "react-router-dom";
 import { ChevronRight, Loader2, Play, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { WhereTag } from "@/components/bots/BotCard";
+import { BrowserBoards } from "@/components/find/BrowserBoards";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -322,6 +323,7 @@ export function BotEditor({
     bot ? draftFromBot(bot) : { ...emptyDraft(), ...prefill },
   );
   const [open, setOpen] = useState<Part | null>(null);
+  const [showExtra, setShowExtra] = useState(false);
   const [linkedinAsk, setLinkedinAsk] = useState(false);
   const [linkedinYes, setLinkedinYes] = useState(false);
   const set = (change: Partial<Draft>) => setD((x) => ({ ...x, ...change }));
@@ -901,16 +903,22 @@ export function BotEditor({
           </div>
         )}
         {!boards ? (
-          <p className="text-sm text-muted-foreground">
-            Indeed, ZipRecruiter and LinkedIn are an optional extra:{" "}
-            <Link
-              to={`${FIND.bots}#browser-boards`}
-              className="font-medium text-foreground underline underline-offset-2"
-            >
-              Job boards in your browser
-            </Link>
-            .
-          </p>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Indeed, ZipRecruiter and LinkedIn are an optional extra:{" "}
+              <button
+                type="button"
+                aria-expanded={showExtra}
+                onClick={() => setShowExtra((x) => !x)}
+                className="font-medium text-foreground underline underline-offset-2"
+              >
+                Job boards in your browser
+              </button>
+              .
+            </p>
+            {/* Turned on here, the boards join Where it looks at once. */}
+            {showExtra && <BrowserBoards />}
+          </div>
         ) : (
           boardsOn.length > 0 && (
             <div className="space-y-2">

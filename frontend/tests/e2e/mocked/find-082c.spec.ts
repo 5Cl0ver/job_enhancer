@@ -130,7 +130,7 @@ function bot(over: Record<string, unknown> = {}) {
     rules: { exclude: [], skip_companies: [], dismissed: [] },
     status: "sleeping",
     next_run_at: later(14),
-    last_run: { id: "run1", status: "done", started_at: ago(3), finished_at: ago(2), found: 40, kept: 6, great: 2, note: null },
+    last_run: { id: "run1", status: "done", started_at: ago(3), finished_at: ago(2), found: 40, kept: 7, for_you: 6, great: 2, note: null },
     created_at: ago(400),
     updated_at: ago(3),
     ...over,
@@ -146,7 +146,7 @@ async function seed(page: Page, opts: { boards?: boolean; notice?: boolean; boos
   api.on("GET", /^\/v1\/attention$/, json({ tasks_open: 0, tasks_overdue: 0, email_review: 0, scout_review: 3, bugs_new: 0 }));
   api.on("GET", /^\/v1\/scout\/findings$/, json({
     items: FINDINGS,
-    counts: { best: 2, possible: 1, long_shot: 1, new: 4, saved: 5, passed: 2, hidden: 7 },
+    counts: { best: 2, possible: 1, long_shot: 1, new: 4, new_for_you: 3, saved: 5, passed: 2, hidden: 7 },
     next: null,
   }));
   api.on("GET", /^\/v1\/scout\/tracks$/, json([TRACK]));
@@ -233,6 +233,14 @@ for (const width of [390, 1440]) {
     await shot(page, "1b-for-you-filter-longshots", width);
   });
 
+  test(`for you, one bot @${width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await seed(page);
+    await page.goto("/find/results?from=b1&status=new");
+    await page.getByRole("button", { name: /^Filter/ }).click();
+    await shot(page, "1c-for-you-one-bot", width);
+  });
+
   test(`search @${width}`, async ({ page }) => {
     await page.setViewportSize(size);
     await seed(page);
@@ -243,9 +251,22 @@ for (const width of [390, 1440]) {
 
   test(`bots, boards on, a check waiting @${width}`, async ({ page }) => {
     await page.setViewportSize(size);
+    // The computer has Job Catcher (it answers "version"); the phone doesn't.
+    if (width > 800)
+      await page.addInitScript(() => {
+        (window as unknown as { chrome: unknown }).chrome = {
+          runtime: {
+            lastError: undefined,
+            sendMessage: (_id: string, _msg: unknown, cb: (r: unknown) => void) =>
+              setTimeout(() => cb({ version: "0.81.0", browser: "Chrome" }), 5),
+          },
+        };
+      });
     await seed(page, { boards: true });
     await page.goto("/find/bots");
     await expect(page.getByRole("region", { name: "Job boards in your browser" })).toBeVisible();
+    if (width > 800) await expect(page.getByRole("link", { name: "1 · Open Indeed" })).toBeVisible();
+    else await expect(page.getByText(/Open Job Enhancer on the computer that has Job Catcher/)).toBeVisible();
     await shot(page, "3-bots-boards-on", width);
   });
 
@@ -275,6 +296,8 @@ for (const width of [390, 1440]) {
     await shot(page, "7-new-bot", width);
     await page.getByRole("button", { name: /^Where/ }).click();
     await shot(page, "7b-new-bot-where-open", width);
+    await page.getByRole("button", { name: "Job boards in your browser" }).click();
+    await shot(page, "7c-new-bot-boards-in-place", width);
   });
 
   test(`edit bot and a run @${width}`, async ({ page }) => {

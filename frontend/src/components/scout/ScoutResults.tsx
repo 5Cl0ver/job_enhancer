@@ -156,6 +156,23 @@ export function ScoutResults() {
   const look = lookIds(shown);
   // The one count every badge shows (spec 082 R2).
   const waiting = attention?.scout_review ?? 0;
+  // "New" means Best + Possible, new, everywhere (FR-004): the server's
+  // `new_for_you`, or the bands of the new list on an older server.
+  const newForYou =
+    counts?.new_for_you ??
+    (isNew && counts ? counts.best + counts.possible : (counts?.new ?? 0));
+  // Narrowed to one bot, run or résumé type: say so, with that number.
+  const narrowedTo = filters.from
+    ? filters.from === "claude"
+      ? "from Claude"
+      : "from this bot"
+    : filters.run
+      ? filters.run === "last"
+        ? "from the last run"
+        : "from this run"
+      : filters.track
+        ? "for this résumé type"
+        : null;
   const hunters = new Set(
     top.map((i) => (i.driver === "claude" ? "claude" : i.run_name)),
   ).size;
@@ -194,9 +211,19 @@ export function ScoutResults() {
       >
         {isNew ? (
           <>
-            <span className="font-semibold text-foreground">{waiting} new</span>
-            {hunters > 0 &&
-              ` · from ${hunters} ${hunters === 1 ? "bot" : "bots"}`}
+            {narrowedTo ? (
+              <span className="font-semibold text-foreground">
+                {newForYou} new {narrowedTo}
+              </span>
+            ) : (
+              <>
+                <span className="font-semibold text-foreground">
+                  {waiting} new
+                </span>
+                {hunters > 0 &&
+                  ` · from ${hunters} ${hunters === 1 ? "bot" : "bots"}`}
+              </>
+            )}
             {when && ` · ${when}`}
           </>
         ) : (
@@ -334,7 +361,7 @@ export function ScoutResults() {
               type="button"
               aria-pressed={filters.status === s}
               aria-label={
-                counts ? `${STATUS_LABEL[s]} ${counts[s]}` : undefined
+                counts ? `${STATUS_LABEL[s]} ${s === "new" ? newForYou : counts[s]}` : undefined
               }
               className={cn(
                 chip,
@@ -345,7 +372,11 @@ export function ScoutResults() {
               onClick={() => setFilters({ status: s })}
             >
               {STATUS_LABEL[s]}
-              {counts && <span className="ml-1 tabular-nums">{counts[s]}</span>}
+              {counts && (
+                <span className="ml-1 tabular-nums">
+                  {s === "new" ? newForYou : counts[s]}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -590,7 +621,10 @@ export function FindingCard({
   const phone = useIsPhone();
   const title = f.title || "Untitled job (open it to see)";
   const pay = formatSalary(f.salary_min, f.salary_max, null, f.salary_period);
-  const line = [f.company, f.location, pay].filter(Boolean).join(" · ");
+  // Compact facts (spec 082 C): company, place, pay, then when it was posted
+  // (Claude's finds often have nothing else).
+  const posted = f.posted ? (f.posted === "today" ? "Posted today" : f.posted) : null;
+  const line = [f.company, f.location, pay, posted].filter(Boolean).join(" · ");
   // Each action waits on its own promise: the shared mutation's callbacks
   // only fire for its latest call, and not at all once this job has left
   // the list, which lost an Undo (069 A). One toast id for the list, so an
