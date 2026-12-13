@@ -5,7 +5,8 @@
 // · opening job 3 of 7", a countdown during waits), Needs you for a site check
 // (open the tab, do it, Continue — or Stop run / Dismiss), boards left out
 // with why and "Try it again" where that's safe, and Stop. The promise next
-// to Stop.
+// to Stop. 082 D: a check the app still waits on (an earlier run's) shows here
+// too, so the panel's home always has "1 · Open Indeed", "2 · Continue".
 import * as React from "react";
 import { Bot as BotIcon, ExternalLink, RotateCw, Square, X } from "lucide-react";
 import { Alert, Button, Muted } from "@/ui";
@@ -135,14 +136,17 @@ export function BotCard() {
       )}
       {needsYou.map((s) => (
         <Alert key={s.site} tone="warning">
-          <p data-testid="bot-needs-you">{s.message || `${s.label} wants you to confirm it's you — open the tab, do it, then press Continue.`}</p>
+          {/* 082 D: one row, two numbered steps (also for a check the app still waits on). */}
+          <p data-testid="bot-needs-you" className="font-medium">
+            {s.label} wants you to confirm it's you
+          </p>
+          <Muted>Do it on {s.label}, then press Continue.</Muted>
           <div className="mt-1.5 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" busy={busy === `open-${s.site}`} onClick={() => act(`open-${s.site}`, { type: "botOpenTab", site: s.site })}>
-              <ExternalLink />
-              Open the tab
+              <ExternalLink />1 · Open {s.label}
             </Button>
             <Button size="sm" busy={busy === `go-${s.site}`} onClick={() => act(`go-${s.site}`, { type: "botContinue", site: s.site })}>
-              Continue
+              2 · Continue
             </Button>
             {stopOnCheck(s) && (
               <Button size="sm" variant="outline" busy={busy === `stop-${s.site}`} onClick={() => act(`stop-${s.site}`, { type: "botStop", runId: s.runId })}>

@@ -222,7 +222,7 @@ async def site_health(
             failures_in_row=h.failures_in_row,
             waiting_since=h.waiting_since,
         )
-        for h in await health.all_sites(db, user.id)
+        for h in await health.shown_sites(db, user.id)
     ]
 
 

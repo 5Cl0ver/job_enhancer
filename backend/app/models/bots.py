@@ -40,12 +40,14 @@ BOARDS = ("indeed", "ziprecruiter", "linkedin")
 SOURCE_ORDER = (FEEDS, APIS, LOCAL, *BOARDS)
 # LinkedIn is off unless the user turns it on themselves (FR-032). Local
 # companies is off until the user turns it on: it visits companies' own sites.
+# Indeed and ZipRecruiter are off too (spec 082): their terms forbid automated
+# reading, and they run only with the account's "Job boards in your browser".
 DEFAULT_SOURCES = {
     FEEDS: True,
     APIS: True,
     LOCAL: False,
-    "indeed": True,
-    "ziprecruiter": True,
+    "indeed": False,
+    "ziprecruiter": False,
     "linkedin": False,
 }
 

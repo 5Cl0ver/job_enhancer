@@ -841,11 +841,13 @@ export const GENERIC_TEMPLATES: Template[] = [
   { key: "teaching", name: "Teaching", titles: ["Teacher", "Teaching Assistant"] },
 ];
 
+// Indeed and ZipRecruiter are off for new bots (spec 082): they run only with
+// the account's "Job boards in your browser" on. Mirrors models/bots.py.
 export const DEFAULT_SOURCES: Record<SourceKey, boolean> = {
   feeds: true,
   apis: true,
-  indeed: true,
-  ziprecruiter: true,
+  indeed: false,
+  ziprecruiter: false,
   linkedin: false,
 };
 

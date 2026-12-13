@@ -269,6 +269,8 @@ async function signOutHere() {
   await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", "je_typing_on", SAVED_CACHE, VOTES_KEY]);
   await autofill.wipe();
   await saveFolder.forget().catch(() => {});
+  // The bot's checks and the app's word on the boards were the account's (082 D).
+  await bot.forget().catch(() => {});
 }
 
 /** Switch to the app's account: sign out, then the usual Connect (it opens the app to press Connect). */
@@ -1290,6 +1292,7 @@ const bot = createBotRunner({
   notify: () => chrome.runtime.sendMessage({ type: "botChanged" }).catch(() => {}),
   testPaceMs: localApp && Number.isFinite(cfg.BOT_TEST_PACE_MS) ? cfg.BOT_TEST_PACE_MS : null,
   testLoadMs: localApp && Number.isFinite(cfg.BOT_TEST_LOAD_MS) ? cfg.BOT_TEST_LOAD_MS : null,
+  signedIn: async () => !!(await getValidToken()),
 });
 bot.keepAwake().catch(() => {});
 chrome.runtime.onStartup?.addListener(() => bot.poll().catch(() => {}));

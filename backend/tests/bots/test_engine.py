@@ -447,7 +447,7 @@ async def test_call_retries_only_what_is_worth_retrying(monkeypatch):
 # --------------------------------------------------------------------------- #
 @pytest.mark.asyncio
 async def test_board_searches_wait_for_job_catcher(
-    db_session, sessions, test_user, track
+    db_session, sessions, test_user, track, boards_on
 ):
     bot = await make_bot(
         db_session,
@@ -527,7 +527,9 @@ async def test_board_searches_wait_for_job_catcher(
 
 
 @pytest.mark.asyncio
-async def test_a_check_pauses_that_site_until_continue(db_session, test_user, track):
+async def test_a_check_pauses_that_site_until_continue(
+    db_session, test_user, track, boards_on
+):
     from app.schemas.bots import ProblemIn
 
     bot = await make_bot(

@@ -160,10 +160,82 @@ describe("keeping checks in step with the app", () => {
 
   it("boards a running run left out show in the panel, with why", async () => {
     const skipped = [{ run_id: "run-1", site: "ziprecruiter", why: "waiting for you to clear a check", retry: true }];
-    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], { runs: ["run-1"], sites: { ziprecruiter: "needs_you" }, skipped }) } });
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], { runs: ["run-1"], sites: { ziprecruiter: "not_reading" }, skipped }) } });
     fake.userTab();
     await runner.poll();
     expect((await runner.view()).skipped).toEqual([{ site: "ziprecruiter", label: "ZipRecruiter", why: "waiting for you to clear a check", retry: true, runId: "run-1" }]);
+  });
+});
+
+describe("a check the app still waits on (082 D)", () => {
+  const waiting = { runs: [], sites: { indeed: "needs_you", ziprecruiter: "ok" }, skipped: [{ run_id: "run-1", site: "indeed", why: "waiting for you to clear a check", retry: true }] };
+
+  it("shows as a needs-you row though this side has no check of its own, and not as left out", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting) } });
+    fake.userTab();
+    await runner.poll();
+    const view = await runner.view();
+    expect(view.needsYou).toEqual([{ site: "indeed", label: "Indeed", message: expect.any(String), tabId: null, runId: null }]);
+    expect(view.skipped).toEqual([]);
+  });
+
+  it("Open opens the board itself in front", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting) } });
+    fake.userTab();
+    await runner.poll();
+    expect(await runner.openTab("indeed")).toEqual({ ok: true });
+    expect(fake.calls.find(([n]) => n === "tabs.create")[1]).toEqual({ url: "https://www.indeed.com/", active: true });
+    // A site the app isn't waiting on opens nothing.
+    expect((await runner.openTab("ziprecruiter")).ok).toBe(false);
+  });
+
+  it("Open shows a board tab already open instead of a new one", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting) } });
+    fake.userTab();
+    const there = fake.userTab("https://www.indeed.com/jobs?q=x", false);
+    await runner.poll();
+    expect(await runner.openTab("indeed")).toEqual({ ok: true });
+    expect(fake.tabs.get(there).active).toBe(true);
+    expect(fake.calls.some(([n]) => n === "tabs.create")).toBe(false);
+  });
+
+  it("signed out: Continue and Open say to sign in first", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting), "POST /v1/bots/health/indeed/continue": reply(401) } });
+    fake.userTab();
+    await runner.poll();
+    expect(await runner.resume("indeed")).toEqual({ ok: false, error: "Sign in to Job Catcher first." });
+  });
+
+  it("forget (sign out) drops every check", async () => {
+    const { runner } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting) } });
+    fake.userTab();
+    await runner.poll();
+    await runner.forget();
+    expect((await runner.view()).needsYou).toEqual([]);
+  });
+
+  it("Continue tells the app and the row goes", async () => {
+    const { runner, app } = setup({ routes: { "GET /v1/bots/work": handOut([], waiting), "POST /v1/bots/health/indeed/continue": { site: "indeed", status: "ok" } } });
+    fake.userTab();
+    await runner.poll();
+    expect(await runner.resume("indeed")).toEqual({ ok: true });
+    expect(app.seen.some((c) => c.method === "POST" && c.path === "/v1/bots/health/indeed/continue")).toBe(true);
+    expect((await runner.view()).needsYou).toEqual([]);
+  });
+
+  it("Dismiss hides it while the app still waits; a later check shows again", async () => {
+    let sites = { indeed: "needs_you" };
+    const { runner } = setup({ routes: { "GET /v1/bots/work": () => ({ order: null, runs: [], sites, skipped: [] }) } });
+    fake.userTab();
+    await runner.poll();
+    await runner.dismiss("indeed");
+    await runner.poll();
+    expect((await runner.view()).needsYou).toEqual([]);
+    sites = { indeed: "ok" };
+    await runner.poll();
+    sites = { indeed: "needs_you" };
+    await runner.poll();
+    expect((await runner.view()).needsYou.map((s) => s.site)).toEqual(["indeed"]);
   });
 });
 

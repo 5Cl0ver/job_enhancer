@@ -17,12 +17,14 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.bots import (
+    BOARDS,
     HEALTH_LIMIT,
     HEALTH_NEEDS_YOU,
     HEALTH_NOT_READING,
     HEALTH_OK,
     SiteHealth,
 )
+from app.models.user import User
 
 NOT_READING_AFTER = 2
 RETRY_AFTER = timedelta(hours=6)
@@ -46,6 +48,21 @@ async def all_sites(db: AsyncSession, user_id: uuid.UUID) -> list[SiteHealth]:
             .order_by(SiteHealth.site)
         )
     )
+
+
+async def boards_on(db: AsyncSession, user_id: uuid.UUID) -> bool:
+    """The account's "Job boards in your browser" switch (spec 082)."""
+    return bool(await db.scalar(select(User.browser_boards).where(User.id == user_id)))
+
+
+async def shown_sites(db: AsyncSession, user_id: uuid.UUID) -> list[SiteHealth]:
+    """The sites whose health the user sees (app, Job Catcher, needs-you):
+    with the switch off the boards are left out, so an old check on Indeed
+    never asks for anything (spec 082)."""
+    rows = await all_sites(db, user_id)
+    if await boards_on(db, user_id):
+        return rows
+    return [h for h in rows if h.site not in BOARDS]
 
 
 async def row(db: AsyncSession, user_id: uuid.UUID, site: str) -> SiteHealth:
