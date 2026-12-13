@@ -7,7 +7,9 @@ import { describe, expect, it, vi } from "vitest";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createSession } from "../src/autofill/session.js";
+import { createSession, keptAnswers } from "../src/autofill/session.js";
+import { resolve } from "../src/autofill/resolve.js";
+import { profileValues } from "../src/autofill/classify/profileKeys.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const PRIVATE = join(here, "real-private");
@@ -155,5 +157,59 @@ describe("079 C2: Peraton's 'Please specify' (on after 'Job Board') is listed, n
     doc.body.innerHTML = `<div id="step2"><label for="c">Degree</label><input id="c" aria-required="true"></div>`;
     s.scan();
     expect(s.report().check.find((c) => c.label === "Degree")).toBeUndefined();
+  });
+});
+
+// ---- C3 / C4. Canon's education block: the résumé's degree, the conditional school box
+
+describe("079 C3: an earlier answer that is another degree than the résumé's is never filled or offered", () => {
+  const SITE = "external-canoncareers.icims.com";
+  const history = (degree) => ({ work: [], education: [{ school: "Example Community College", degree, field_of_study: "Computer Information Systems" }], skills: [], certifications: [], websites: [] });
+  const copy = (degree, answers) => ({ values: profileValues({ first_name: "Wren" }, "wren@example.com", new Date(), history(degree)), answers, history: history(degree), site: SITE });
+  const page = () => {
+    const rec = recording("1212-211536");
+    if (!rec) return null;
+    const doc = frameDoc(rec, "Degree/Diploma");
+    const s = session(doc);
+    return { doc, s, degree: s.scan().find((f) => /^Degree\/Diploma/.test(f.question)) };
+  };
+  const keptAs = (field) => keptAnswers(field, "Associate of Science (AS)", SITE);
+
+  it("Canon's real step 2: an A.A.S. résumé, AS answered by hand once: not filled, not offered", () => {
+    const p = page();
+    if (!p) return;
+    const d = resolve(p.degree, copy("A.A.S.", keptAs(p.degree)));
+    expect(d.skip).toBeTruthy();
+    expect(d.values).toBeUndefined();
+    expect(d.hint).toBeUndefined();
+    expect(d.note).toMatch(/A\.A\.S\./);
+  });
+
+  it("the same answer for an A.S. résumé still goes in", () => {
+    const p = page();
+    if (!p) return;
+    expect(resolve(p.degree, copy("A.S.", keptAs(p.degree))).values).toEqual(["Associate of Science (AS)"]);
+  });
+
+  it("no degree on the résumé: the earlier answer stands", () => {
+    const p = page();
+    if (!p) return;
+    expect(resolve(p.degree, copy("", keptAs(p.degree))).values).toEqual(["Associate of Science (AS)"]);
+  });
+});
+
+describe("079 C4: 'If High School or Other selected, Enter School name' stays empty unless that is chosen", () => {
+  const history = { work: [], education: [{ school: "Example Community College", degree: "A.A.S.", field_of_study: "Computer Information Systems" }], skills: [], certifications: [], websites: [] };
+  const copy = () => ({ values: profileValues({ first_name: "Wren" }, "wren@example.com", new Date(), history), answers: [], history });
+
+  it("Canon's real step 2: the school's name goes in the School list only", { timeout: 60_000 }, async () => {
+    const rec = recording("1212-211536");
+    if (!rec) return;
+    const doc = frameDoc(rec, "Degree/Diploma");
+    const s = session(doc);
+    const other = s.scan().find((f) => /^If "High School" or "Other" selected/.test(f.question));
+    other.el.value = "";
+    await s.fillKnown(copy());
+    expect(other.el.value).toBe("");
   });
 });

@@ -178,6 +178,9 @@ export function eduPart(field) {
   const q = `${field.question || ""} ${field.hints?.name || ""}`;
   const label = String(field.question || "").trim();
   if (/\bgpa\b|grade/i.test(q)) return "";
+  // A box only for another choice ("If 'High School' or 'Other' selected,
+  // Enter School/Institution name", 079 C4): never the résumé's school.
+  if (/^\W*if\b[^?]*\b(selected|chosen|checked|picked)\b/i.test(label)) return "";
   if (/\b(start(ing)?( date| year)?|from date|year started|began|first year( attended)?|attended from)\b/i.test(q)) return "start";
   if (/^(dates? (attended )?)?from\W*$/i.test(label)) return "start";
   if (/\b(end( date| year)?|until|graduat\w*|completion|completed|last year( attended)?|year (completed|ended)|finish\w*)\b/i.test(q)) return "end";

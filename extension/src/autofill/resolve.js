@@ -25,6 +25,7 @@ function askingHelp(field) {
   return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
 }
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
+import { degreeLevel, degreePick } from "./classify/degree.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -415,7 +416,24 @@ export function resolve(field, copy) {
   // version, spec 055) are never filled or offered, however they're found.
   if ((copy.answers || []).some(secretAnswer)) copy = { ...copy, answers: withoutSecrets(copy.answers) };
   const d = decide(field, copy);
+  if (!d.skip && otherDegree(field, copy, d)) return { skip: "no_option", key: "degree", note: `Your résumé says ${short(copy.values.degree[0])}, not ${short(d.values[0])}. Pick it.` };
   return d.skip ? d : checked(field, copy, d);
+}
+
+const short = (s) => (String(s).length > 60 ? `${String(s).slice(0, 59)}…` : String(s));
+
+/**
+ * An earlier answer to a degree question that is another degree than the
+ * résumé's (079 C3: "Associate of Science (AS)", picked by hand once, for an
+ * A.A.S. résumé): never filled, never offered ("This box", a card) — the
+ * résumé's degree wins; with none on the résumé the earlier answer stands.
+ */
+function otherDegree(field, copy, d) {
+  if (d.source !== "learned" || !/\b(degree|diploma)\b/i.test(field.question || "") || /\b(year|date|major|field|school|institution|gpa)\b/i.test(field.question || "")) return false;
+  const mine = String(copy.values?.degree?.[0] || "").trim();
+  const kept = String(d.values?.[0] ?? "").trim();
+  if (!mine || !kept || !degreeLevel(mine) || !degreeLevel(kept)) return false;
+  return degreePick(mine, [{ label: kept }]) < 0;
 }
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
