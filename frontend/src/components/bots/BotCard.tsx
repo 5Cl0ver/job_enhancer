@@ -12,7 +12,14 @@
  */
 import { Link, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
-import { ExternalLink, Loader2, Pause, Pencil, Play, RotateCw } from "lucide-react";
+import {
+  ExternalLink,
+  Loader2,
+  Pause,
+  Pencil,
+  Play,
+  RotateCw,
+} from "lucide-react";
 import { toast } from "sonner";
 import { StatusPill } from "@/components/bots/BotBits";
 import { OfferBanner } from "@/components/bots/OfferBanner";
@@ -53,7 +60,9 @@ export function WhereTag({ where }: { where: "anywhere" | "computer" }) {
     <span
       className={cn(
         "inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-xs font-medium",
-        where === "computer" ? "bg-needs-soft text-needs" : "bg-secondary text-muted-foreground",
+        where === "computer"
+          ? "bg-needs-soft text-needs"
+          : "bg-secondary text-muted-foreground",
       )}
     >
       {where === "computer" ? "Needs your computer" : "Works anywhere"}
@@ -63,13 +72,21 @@ export function WhereTag({ where }: { where: "anywhere" | "computer" }) {
 
 function SourceLine({ row }: { row: SourceRow }) {
   return (
-    <li data-testid={`source-${row.key}`} className="flex min-h-7 items-center justify-between gap-3 text-sm">
+    <li
+      data-testid={`source-${row.key}`}
+      className="flex min-h-7 items-center justify-between gap-3 text-sm"
+    >
       <span className="flex min-w-0 items-center gap-2" title={row.reason}>
-        <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[row.tone])} aria-hidden />
+        <span
+          className={cn("h-2 w-2 shrink-0 rounded-full", DOT[row.tone])}
+          aria-hidden
+        />
         <span className="min-w-0">
           {row.label}
           <span className="sr-only">: {row.reason}</span>
-          {row.tone === "red" && <span className="text-muted-foreground"> · {row.reason}</span>}
+          {row.tone === "red" && (
+            <span className="text-muted-foreground"> · {row.reason}</span>
+          )}
         </span>
       </span>
       <WhereTag where={row.where} />
@@ -92,8 +109,17 @@ function BoardCheck({ row }: { row: SourceRow }) {
     <div className="space-y-2">
       <p className="text-sm">{`${name} wants you to confirm it's you.`}</p>
       <div className="flex flex-wrap gap-2">
-        <Button asChild size="sm" variant="outline" className={cn("gap-1.5 bg-card", big)}>
-          <a href={BOARD_HOME[row.key] ?? "#"} target="_blank" rel="noopener noreferrer">
+        <Button
+          asChild
+          size="sm"
+          variant="outline"
+          className={cn("gap-1.5 bg-card", big)}
+        >
+          <a
+            href={BOARD_HOME[row.key] ?? "#"}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
             {`1 · Open ${name}`}
             <ExternalLink className="h-3.5 w-3.5" aria-hidden />
           </a>
@@ -105,12 +131,13 @@ function BoardCheck({ row }: { row: SourceRow }) {
           onClick={() =>
             go.mutate(row.key, {
               onSuccess: () => toast.success(`Reading ${name} again`),
-              onError: (e) => toast.error(errorText(e, "Couldn't continue. Try again.")),
+              onError: (e) =>
+                toast.error(errorText(e, "Couldn't continue. Try again.")),
             })
           }
         >
-          {go.isPending && <Loader2 className="animate-spin" aria-hidden />}
-          2 · Continue
+          {go.isPending && <Loader2 className="animate-spin" aria-hidden />}2 ·
+          Continue
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">{`Or skip ${name} this run. Nothing else waits on it.`}</p>
@@ -140,7 +167,9 @@ export function BotCard({
   const rows = sourceRows(bot, health, boards);
   const anywhere = rows.filter((r) => r.where === "anywhere");
   const browser = boards ? rows.filter((r) => r.where === "computer") : [];
-  const titles = bot.titles.length ? bot.titles.join(", ") : (trackName ?? "Your résumé type's titles");
+  const titles = bot.titles.length
+    ? bot.titles.join(", ")
+    : (trackName ?? "Your résumé type's titles");
   const runLink = bot.last_run
     ? `/bots/runs/${bot.last_run.id}${running ? "" : "?tab=results"}`
     : null;
@@ -167,15 +196,21 @@ export function BotCard({
     update.mutate(
       { id: bot.id, paused: !bot.paused },
       {
-        onSuccess: () => toast.success(bot.paused ? "Bot back on" : "Bot paused"),
+        onSuccess: () =>
+          toast.success(bot.paused ? "Bot back on" : "Bot paused"),
         onError: (e) => toast.error(errorText(e, "Couldn't change that")),
       },
     );
 
   return (
-    <article className="space-y-4 rounded-card border bg-card p-4 md:p-5" aria-label={bot.name}>
+    <article
+      className="space-y-4 rounded-card border bg-card p-4 md:p-5"
+      aria-label={bot.name}
+    >
       <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 truncate text-[17px] font-semibold">{bot.name}</h2>
+        <h2 className="min-w-0 truncate text-[17px] font-semibold">
+          {bot.name}
+        </h2>
         <StatusPill {...pill} />
       </div>
 
@@ -202,7 +237,10 @@ export function BotCard({
       </dl>
 
       {anywhere.length > 0 && (
-        <ul aria-label="Sources" className="space-y-1 border-t border-divider pt-3">
+        <ul
+          aria-label="Sources"
+          className="space-y-1 border-t border-divider pt-3"
+        >
           {anywhere.map((r) => (
             <SourceLine key={r.key} row={r} />
           ))}
@@ -210,7 +248,11 @@ export function BotCard({
       )}
 
       {browser.length > 0 && (
-        <div aria-label="Job boards in your browser" role="group" className="space-y-2 rounded-xl bg-secondary/70 p-3">
+        <div
+          aria-label="Job boards in your browser"
+          role="group"
+          className="space-y-2 rounded-xl bg-secondary/70 p-3"
+        >
           <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-quiet">
             Job boards in your browser
           </p>
@@ -236,10 +278,19 @@ export function BotCard({
           onClick={runNow}
           disabled={start.isPending || running || bot.paused}
         >
-          {running ? <RotateCw className="animate-spin" aria-hidden /> : <Play aria-hidden />}
+          {running ? (
+            <RotateCw className="animate-spin" aria-hidden />
+          ) : (
+            <Play aria-hidden />
+          )}
           {running ? "Running" : "Run now"}
         </Button>
-        <Button size="sm" variant="outline" className={cn("max-md:flex-1", big)} asChild>
+        <Button
+          size="sm"
+          variant="outline"
+          className={cn("max-md:flex-1", big)}
+          asChild
+        >
           <Link to={`/bots/${bot.id}/edit`}>
             <Pencil aria-hidden /> Edit
           </Link>

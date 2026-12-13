@@ -288,23 +288,24 @@ describe("Bots page", () => {
     wrap(<BotsPage />);
     const card = await screen.findByRole("article", { name: "IT near home" });
     expect(within(card).getByText("Working")).toBeInTheDocument();
-    expect(
-      within(card).getByText(
-        "IT Support within 25 mi of Maplecrest, TX or remote, every weekday at 8:00",
-      ),
-    ).toBeInTheDocument();
+    // Labeled rows (spec 082): what it looks for and where.
+    expect(within(card).getByText("Looks for").nextElementSibling).toHaveTextContent("IT Support");
+    expect(within(card).getByText("Where").nextElementSibling).toHaveTextContent(
+      "within 25 mi of Maplecrest, TX or remote",
+    );
     expect(within(card).getByRole("link", { name: "Watch it work" })).toHaveAttribute(
       "href",
       "/bots/runs/r1",
     );
-    expect(within(card).getByRole("list", { name: "Site health" })).toHaveTextContent(
+    expect(within(card).getByRole("list", { name: "Sources" })).toHaveTextContent(
       "Company job lists",
     );
     // Today (and Getting started) live on Today now, not on Find (spec 061).
     expect(screen.queryByRole("region", { name: "Today" })).not.toBeInTheDocument();
   });
 
-  it("needs you: the pill and the red reason", async () => {
+  it("a board waiting for its check: in the boards box, never a red Needs you (spec 082)", async () => {
+    routes["/v1/me/smart-boost"] = { on: false, caps_left: {}, available: true, browser_boards: true };
     routes["/v1/bots"] = [
       bot({
         status: "needs_you",
@@ -333,11 +334,10 @@ describe("Bots page", () => {
     ];
     wrap(<BotsPage />);
     const card = await screen.findByRole("article", { name: "IT near home" });
-    expect(within(card).getByText("Needs you")).toBeInTheDocument();
-    expect(within(card).getByText("Last run: 14 new · 3 great")).toBeInTheDocument();
-    await waitFor(() =>
-      expect(within(card).getByText(/— Wants you to confirm it's you/)).toBeInTheDocument(),
-    );
+    expect(within(card).queryByText("Needs you")).toBeNull();
+    expect(within(card).getByText("Working")).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: "14 new · 3 great" })).toBeInTheDocument();
+    expect(await within(card).findByText("Indeed wants you to confirm it's you.")).toBeInTheDocument();
   });
 
   it("error: says so and offers a retry", async () => {
@@ -399,9 +399,11 @@ describe("New bot", () => {
     const start = await screen.findByRole("button", { name: /Start/ });
     expect(start).toBeDisabled();
     await user.click(await screen.findByRole("button", { name: /IT Support/ }));
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent(
-      "Find IT Support Specialist jobs anywhere, any pay, posted in the last 7 days",
-    );
+    expect(screen.getByRole("list", { name: "Titles" })).toHaveTextContent("IT Support Specialist");
+    const rows = screen.getByRole("list", { name: "Bot settings" });
+    expect(rows).toHaveTextContent("Anywhere");
+    expect(rows).toHaveTextContent("Any pay");
+    expect(rows).toHaveTextContent("In the last 7 days");
     await user.click(screen.getByRole("button", { name: /Start/ }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/bots/runs/r9"));
     const body = post.mock.calls.find((c) => c[0] === "/v1/bots")![1];
@@ -416,11 +418,12 @@ describe("New bot", () => {
     expect(post).toHaveBeenCalledWith("/v1/bots/b9/runs", {});
   });
 
-  it("tapping a part opens it; LinkedIn asks first", async () => {
+  it("tapping a row opens it; with the boards on, LinkedIn asks first", async () => {
+    routes["/v1/me/smart-boost"] = { on: false, caps_left: {}, available: true, browser_boards: true };
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await user.click(await screen.findByRole("button", { name: /IT Support/ }));
-    await user.click(screen.getByRole("button", { name: "2 sources" }));
+    await screen.findByRole("switch", { name: /LinkedIn/ });
     await user.click(screen.getByRole("switch", { name: /LinkedIn/ }));
     const ask = screen.getByRole("alertdialog", { name: "Turn on LinkedIn?" });
     expect(ask).toHaveTextContent("LinkedIn doesn't allow automated reading");
@@ -429,11 +432,10 @@ describe("New bot", () => {
     await user.click(screen.getByRole("switch", { name: /LinkedIn/ }));
     await user.click(screen.getByRole("button", { name: "Turn on" }));
     expect(screen.getByRole("switch", { name: /LinkedIn/ })).toBeChecked();
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("from 3 sources");
 
-    await user.click(screen.getByRole("button", { name: "every weekday at 8:00" }));
+    await user.click(screen.getByRole("button", { name: /^How often/ }));
     await user.click(screen.getByRole("button", { name: "Every day" }));
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("every day at 8:00");
+    expect(screen.getByRole("button", { name: /^How often/ })).toHaveTextContent("Every day at 8:00");
   });
 
   it("a field template makes its résumé type first", async () => {
@@ -449,7 +451,7 @@ describe("New bot", () => {
     );
     const user = userEvent.setup();
     wrap(<BotEditor />);
-    await user.click(await screen.findByRole("button", { name: "Nursing" }));
+    await user.click(await screen.findByRole("button", { name: /^Nursing/ }));
     await user.click(screen.getByRole("button", { name: /Start/ }));
     await waitFor(() => expect(screen.getByTestId("where")).toHaveTextContent("/bots/runs/r7"));
     expect(post.mock.calls[0][0]).toBe("/v1/scout/tracks");

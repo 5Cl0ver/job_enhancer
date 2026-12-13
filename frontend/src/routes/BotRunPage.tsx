@@ -34,7 +34,12 @@ export default function BotRunPage() {
   const status = run?.status ?? known?.last_run?.status;
   const kept = run?.kept ?? known?.last_run?.kept ?? 0;
   const asked = params.get("tab") as Tab | null;
-  const tab: Tab = asked && TABS.includes(asked) ? asked : status === "running" ? "live" : "results";
+  const tab: Tab =
+    asked && TABS.includes(asked)
+      ? asked
+      : status === "running"
+        ? "live"
+        : "results";
   const setTab = (t: string) =>
     setParams(
       (p) => {
@@ -47,7 +52,13 @@ export default function BotRunPage() {
   // Nothing known yet at all: the one skeleton.
   const waiting = isLoading && !known && !(asked && TABS.includes(asked));
   const runPart = (body: (r: BotRun) => React.ReactNode) =>
-    run ? body(run) : isLoading ? <Skeleton className="h-64 w-full" /> : <Gone />;
+    run ? (
+      body(run)
+    ) : isLoading ? (
+      <Skeleton className="h-64 w-full" />
+    ) : (
+      <Gone />
+    );
 
   return (
     <Page
@@ -55,7 +66,10 @@ export default function BotRunPage() {
       className="gap-5 md:gap-6"
       // On a phone the top bar has the way back.
       eyebrow={
-        <Link to={FIND.bots} className="inline-flex min-h-11 items-center gap-1 hover:text-foreground max-md:hidden">
+        <Link
+          to={FIND.bots}
+          className="inline-flex min-h-11 items-center gap-1 hover:text-foreground max-md:hidden"
+        >
           <ArrowLeft className="h-4 w-4" aria-hidden /> Bots
         </Link>
       }
@@ -80,12 +94,20 @@ export default function BotRunPage() {
                 Filtered out{filtered ? ` (${filtered})` : ""}
               </TabsTrigger>
             </TabsList>
-            <TabsContent value="live">{runPart((r) => <LiveRun run={r} bot={bot} />)}</TabsContent>
+            <TabsContent value="live">
+              {runPart((r) => (
+                <LiveRun run={r} bot={bot} />
+              ))}
+            </TabsContent>
             <TabsContent value="results">
-              {runId && <Triage runId={runId} folderLabel={track?.name ?? "My Jobs"} />}
+              {runId && (
+                <Triage runId={runId} folderLabel={track?.name ?? "My Jobs"} />
+              )}
             </TabsContent>
             <TabsContent value="filtered">
-              {runPart((r) => <FilteredOut run={r} bot={bot} track={track} />)}
+              {runPart((r) => (
+                <FilteredOut run={r} bot={bot} track={track} />
+              ))}
             </TabsContent>
           </Tabs>
         </>
@@ -95,5 +117,7 @@ export default function BotRunPage() {
 }
 
 function Gone() {
-  return <p className="text-sm text-muted-foreground">Couldn't load this run.</p>;
+  return (
+    <p className="text-sm text-muted-foreground">Couldn't load this run.</p>
+  );
 }

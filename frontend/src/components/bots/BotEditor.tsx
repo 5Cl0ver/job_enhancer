@@ -25,7 +25,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
-import { useBotSetup, useCreateBot, useStartBot, useUpdateBot } from "@/hooks/useBots";
+import {
+  useBotSetup,
+  useCreateBot,
+  useStartBot,
+  useUpdateBot,
+} from "@/hooks/useBots";
 import { useLookingFor } from "@/hooks/useLookingFor";
 import { useCreateTrack, useTracks } from "@/hooks/useScout";
 import { useSmartBoost } from "@/hooks/useSmartBoost";
@@ -113,7 +118,11 @@ export function applyTemplate(d: Draft, t: Template): Draft {
 
 /** A small grey caps label over a part of the form. */
 function PartLabel({ children }: { children: React.ReactNode }) {
-  return <h2 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-quiet">{children}</h2>;
+  return (
+    <h2 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-quiet">
+      {children}
+    </h2>
+  );
 }
 
 /** "Uses your profile: $50,000 a year · Change for this bot only" (049 D). */
@@ -137,7 +146,10 @@ function UsesProfile({
         <Button size="sm" type="button" variant="outline" onClick={onChange}>
           Change for this bot only
         </Button>
-        <Link to="/me/profile#looking-for" className="self-center text-muted-foreground underline">
+        <Link
+          to="/me/profile#looking-for"
+          className="self-center text-muted-foreground underline"
+        >
           Change it everywhere
         </Link>
       </div>
@@ -145,11 +157,21 @@ function UsesProfile({
   );
 }
 
-function BackToProfile({ onClick, from = "your profile" }: { onClick: () => void; from?: string }) {
+function BackToProfile({
+  onClick,
+  from = "your profile",
+}: {
+  onClick: () => void;
+  from?: string;
+}) {
   return (
     <p className="text-xs text-muted-foreground">
       For this bot only.{" "}
-      <button type="button" className="underline hover:text-foreground" onClick={onClick}>
+      <button
+        type="button"
+        className="underline hover:text-foreground"
+        onClick={onClick}
+      >
         Use {from} instead
       </button>
     </p>
@@ -183,14 +205,22 @@ function SettingRow({
         className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/60 md:px-5"
       >
         <span className="w-24 shrink-0 text-sm text-quiet">{label}</span>
-        <span className="min-w-0 flex-1 text-[15px] font-medium break-words">{value}</span>
+        <span className="min-w-0 flex-1 text-[15px] font-medium break-words">
+          {value}
+        </span>
         <ChevronRight
-          className={cn("h-4 w-4 shrink-0 text-quiet transition-transform", isOpen && "rotate-90")}
+          className={cn(
+            "h-4 w-4 shrink-0 text-quiet transition-transform",
+            isOpen && "rotate-90",
+          )}
           aria-hidden
         />
       </button>
       {isOpen && (
-        <div id={`part-${part}`} className="space-y-3 border-t border-divider bg-secondary/40 px-4 py-3 md:px-5">
+        <div
+          id={`part-${part}`}
+          className="space-y-3 border-t border-divider bg-secondary/40 px-4 py-3 md:px-5"
+        >
           {children}
         </div>
       )}
@@ -304,7 +334,8 @@ export function BotEditor({
   const shownTitles = d.titles.length ? d.titles : (track?.target_titles ?? []);
   const toggle = (title: string) =>
     setD((x) => {
-      const own = tracks.find((t) => t.id === x.resume_track_id)?.target_titles ?? [];
+      const own =
+        tracks.find((t) => t.id === x.resume_track_id)?.target_titles ?? [];
       const needsType = !x.resume_track_id && !x.newTrackName;
       return {
         ...x,
@@ -314,7 +345,8 @@ export function BotEditor({
       };
     });
   const addTitle = (title: string) => {
-    if (shownTitles.some((t) => t.toLowerCase() === title.toLowerCase())) return;
+    if (shownTitles.some((t) => t.toLowerCase() === title.toLowerCase()))
+      return;
     toggle(title);
   };
   const templates: Template[] = useMemo(
@@ -326,13 +358,18 @@ export function BotEditor({
         trackId: t.id,
       })),
       ...GENERIC_TEMPLATES.filter(
-        (g) => !tracks.some((t) => t.name.toLowerCase() === g.name.toLowerCase()),
+        (g) =>
+          !tracks.some((t) => t.name.toLowerCase() === g.name.toLowerCase()),
       ),
     ],
     [tracks],
   );
   const ready = !!(d.resume_track_id || d.titles.length);
-  const busy = createTrack.isPending || create.isPending || update.isPending || start.isPending;
+  const busy =
+    createTrack.isPending ||
+    create.isPending ||
+    update.isPending ||
+    start.isPending;
 
   const setSource = (s: SourceKey, on: boolean) => {
     if (s === "linkedin" && on && !linkedinYes) {
@@ -345,7 +382,9 @@ export function BotEditor({
   const trackId = async (): Promise<string> => {
     if (d.resume_track_id) return d.resume_track_id;
     const name = d.newTrackName || d.titles[0] || "My jobs";
-    const same = tracks.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    const same = tracks.find(
+      (t) => t.name.toLowerCase() === name.toLowerCase(),
+    );
     if (same) return same.id;
     const t = await createTrack.mutateAsync({
       name,
@@ -364,7 +403,9 @@ export function BotEditor({
     try {
       const body: BotInput = {
         ...d,
-        name: d.name.trim() || `${track?.name ?? d.newTrackName ?? d.titles[0] ?? "Job"} bot`,
+        name:
+          d.name.trim() ||
+          `${track?.name ?? d.newTrackName ?? d.titles[0] ?? "Job"} bot`,
         resume_track_id: await trackId(),
         linkedin_confirmed: d.sources.linkedin && linkedinYes,
       };
@@ -386,16 +427,23 @@ export function BotEditor({
   // What the bot will really use: its own overrides, else the résumé type's
   // pay, else your profile's (spec 049 D).
   const typePay: BotPay | null =
-    track?.min_pay != null ? { amount: track.min_pay, currency: "USD", period: "year" } : null;
-  const fallbackPay = track?.min_pay != null ? typePay : (prefs?.min_pay ?? null);
+    track?.min_pay != null
+      ? { amount: track.min_pay, currency: "USD", period: "year" }
+      : null;
+  const fallbackPay =
+    track?.min_pay != null ? typePay : (prefs?.min_pay ?? null);
   const pay = payWords(d.min_pay ?? fallbackPay);
-  const payFrom = track?.min_pay != null ? `your résumé type “${track.name}”` : "your profile";
+  const payFrom =
+    track?.min_pay != null
+      ? `your résumé type “${track.name}”`
+      : "your profile";
   const ownPlace = d.place !== null || d.radius !== null || d.remote !== null;
   // Each part falls back on its own, as the server does.
   const shownPlace = {
     place: d.place ?? prefs?.place ?? null,
     radius: d.radius ?? prefs?.search_radius ?? null,
-    radius_unit: d.radius !== null ? d.radius_unit : (prefs?.search_radius_unit ?? "mi"),
+    radius_unit:
+      d.radius !== null ? d.radius_unit : (prefs?.search_radius_unit ?? "mi"),
     remote: d.remote ?? prefs?.remote_rule ?? "any",
   };
   const placeOwn = () =>
@@ -408,7 +456,9 @@ export function BotEditor({
   const placeProfile = () => set({ place: null, radius: null, remote: null });
   const where = placeWords(shownPlace);
   const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
-  const lookSources: SourceKey[] = boards ? [...SERVER_SOURCES, ...BOARD_SOURCES] : SERVER_SOURCES;
+  const lookSources: SourceKey[] = boards
+    ? [...SERVER_SOURCES, ...BOARD_SOURCES]
+    : SERVER_SOURCES;
   const boardsOn = BOARD_SOURCES.filter((s) => d.sources[s]);
 
   return (
@@ -420,7 +470,9 @@ export function BotEditor({
           <PartLabel>Start from</PartLabel>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {templates.map((t) => {
-              const on = t.trackId ? d.resume_track_id === t.trackId : d.newTrackName === t.name;
+              const on = t.trackId
+                ? d.resume_track_id === t.trackId
+                : d.newTrackName === t.name;
               return (
                 <button
                   key={t.key}
@@ -429,14 +481,23 @@ export function BotEditor({
                   onClick={() => setD((x) => applyTemplate(x, t))}
                   className={cn(
                     "flex w-44 shrink-0 flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left",
-                    on ? "border-foreground bg-foreground text-background" : "bg-card hover:bg-accent",
+                    on
+                      ? "border-foreground bg-foreground text-background"
+                      : "bg-card hover:bg-accent",
                   )}
                 >
                   <span className="text-sm font-semibold">
                     {t.name}
-                    {t.trackId && <span className="sr-only"> (your résumé type)</span>}
+                    {t.trackId && (
+                      <span className="sr-only"> (your résumé type)</span>
+                    )}
                   </span>
-                  <span className={cn("line-clamp-2 text-xs", on ? "text-background/75" : "text-muted-foreground")}>
+                  <span
+                    className={cn(
+                      "line-clamp-2 text-xs",
+                      on ? "text-background/75" : "text-muted-foreground",
+                    )}
+                  >
                     {t.titles.length ? t.titles.join(" · ") : "Its own titles"}
                   </span>
                 </button>
@@ -460,14 +521,25 @@ export function BotEditor({
       <section aria-label="Looks for" className="space-y-3">
         <PartLabel>Looks for</PartLabel>
         <TitleChips titles={shownTitles} onRemove={toggle} onAdd={addTitle} />
-        <TitleIdeas setup={setup} chosen={shownTitles} onToggle={toggle} trackId={d.resume_track_id} />
+        <TitleIdeas
+          setup={setup}
+          chosen={shownTitles}
+          onToggle={toggle}
+          trackId={d.resume_track_id}
+        />
       </section>
 
-      <ul aria-label="Bot settings" className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider">
+      <ul
+        aria-label="Bot settings"
+        className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider"
+      >
         <SettingRow
           part="track"
           label="Résumé"
-          value={track?.name ?? (d.newTrackName ? `New: ${d.newTrackName}` : "From the first title")}
+          value={
+            track?.name ??
+            (d.newTrackName ? `New: ${d.newTrackName}` : "From the first title")
+          }
           open={open}
           onOpen={setOpen}
         >
@@ -477,10 +549,18 @@ export function BotEditor({
             className="h-10 w-full rounded-md border bg-background px-2"
             value={d.resume_track_id ?? ""}
             onChange={(e) =>
-              set({ resume_track_id: e.target.value || null, newTrackName: null, titles: [] })
+              set({
+                resume_track_id: e.target.value || null,
+                newTrackName: null,
+                titles: [],
+              })
             }
           >
-            <option value="">{d.newTrackName ? `New: ${d.newTrackName}` : "A new one, named after the first title"}</option>
+            <option value="">
+              {d.newTrackName
+                ? `New: ${d.newTrackName}`
+                : "A new one, named after the first title"}
+            </option>
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
@@ -489,7 +569,13 @@ export function BotEditor({
           </select>
         </SettingRow>
 
-        <SettingRow part="place" label="Where" value={firstUpper(where)} open={open} onOpen={setOpen}>
+        <SettingRow
+          part="place"
+          label="Where"
+          value={firstUpper(where)}
+          open={open}
+          onOpen={setOpen}
+        >
           {!ownPlace ? (
             <UsesProfile
               id="place-profile"
@@ -500,7 +586,11 @@ export function BotEditor({
           ) : (
             <>
               <BackToProfile onClick={placeProfile} />
-              <div className="flex flex-wrap gap-2" role="group" aria-label="Remote">
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Remote"
+              >
                 {(
                   [
                     ["no", "Near the place"],
@@ -528,7 +618,15 @@ export function BotEditor({
                       id="bot-place"
                       value={d.place?.text ?? ""}
                       placeholder="Anywhere"
-                      onChange={(e) => set({ place: { ...d.place, anywhere: false, text: e.target.value } })}
+                      onChange={(e) =>
+                        set({
+                          place: {
+                            ...d.place,
+                            anywhere: false,
+                            text: e.target.value,
+                          },
+                        })
+                      }
                     />
                   </div>
                   <div className="space-y-1">
@@ -539,14 +637,18 @@ export function BotEditor({
                       min={1}
                       className="w-20"
                       value={d.radius || ""}
-                      onChange={(e) => set({ radius: Number(e.target.value) || 0 })}
+                      onChange={(e) =>
+                        set({ radius: Number(e.target.value) || 0 })
+                      }
                     />
                   </div>
                   <select
                     aria-label="Unit"
                     className="h-9 rounded-md border bg-background px-2"
                     value={d.radius_unit}
-                    onChange={(e) => set({ radius_unit: e.target.value as "mi" | "km" })}
+                    onChange={(e) =>
+                      set({ radius_unit: e.target.value as "mi" | "km" })
+                    }
                   >
                     <option value="mi">mi</option>
                     <option value="km">km</option>
@@ -561,7 +663,13 @@ export function BotEditor({
                   maxLength={2}
                   value={d.place?.country ?? ""}
                   onChange={(e) =>
-                    set({ place: { ...d.place, anywhere: false, country: e.target.value.toUpperCase() || null } })
+                    set({
+                      place: {
+                        ...d.place,
+                        anywhere: false,
+                        country: e.target.value.toUpperCase() || null,
+                      },
+                    })
                   }
                 />
               </div>
@@ -569,20 +677,33 @@ export function BotEditor({
           )}
         </SettingRow>
 
-        <SettingRow part="pay" label="Pay" value={pay ? `At least ${pay}` : "Any pay"} open={open} onOpen={setOpen}>
+        <SettingRow
+          part="pay"
+          label="Pay"
+          value={pay ? `At least ${pay}` : "Any pay"}
+          open={open}
+          onOpen={setOpen}
+        >
           {d.min_pay === null ? (
             <UsesProfile
               id="pay-profile"
               words={payWords(fallbackPay) ?? "Any pay"}
               from={payFrom}
               onChange={() =>
-                set({ min_pay: fallbackPay ? { ...fallbackPay } : { amount: 0, currency, period: "year" } })
+                set({
+                  min_pay: fallbackPay
+                    ? { ...fallbackPay }
+                    : { amount: 0, currency, period: "year" },
+                })
               }
             />
           ) : (
             <div className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
               <div className="col-span-3">
-                <BackToProfile onClick={() => set({ min_pay: null })} from={payFrom} />
+                <BackToProfile
+                  onClick={() => set({ min_pay: null })}
+                  from={payFrom}
+                />
               </div>
               <div className="space-y-1">
                 <Label htmlFor="bot-pay">At least (0 = any pay)</Label>
@@ -594,7 +715,14 @@ export function BotEditor({
                   onChange={(e) => {
                     // 0 = no minimum for this bot (still its own setting).
                     const amount = Number(e.target.value) || 0;
-                    set({ min_pay: { currency, period: "year", ...d.min_pay, amount } });
+                    set({
+                      min_pay: {
+                        currency,
+                        period: "year",
+                        ...d.min_pay,
+                        amount,
+                      },
+                    });
                   }}
                 />
               </div>
@@ -604,7 +732,13 @@ export function BotEditor({
                 maxLength={3}
                 value={d.min_pay?.currency ?? currency}
                 onChange={(e) =>
-                  d.min_pay && set({ min_pay: { ...d.min_pay, currency: e.target.value.toUpperCase() } })
+                  d.min_pay &&
+                  set({
+                    min_pay: {
+                      ...d.min_pay,
+                      currency: e.target.value.toUpperCase(),
+                    },
+                  })
                 }
               />
               <select
@@ -612,14 +746,22 @@ export function BotEditor({
                 className="h-9 rounded-md border bg-background px-2"
                 value={d.min_pay?.period ?? "year"}
                 onChange={(e) =>
-                  d.min_pay && set({ min_pay: { ...d.min_pay, period: e.target.value as BotPay["period"] } })
+                  d.min_pay &&
+                  set({
+                    min_pay: {
+                      ...d.min_pay,
+                      period: e.target.value as BotPay["period"],
+                    },
+                  })
                 }
               >
-                {(["hour", "day", "week", "month", "year"] as const).map((p) => (
-                  <option key={p} value={p}>
-                    a {p}
-                  </option>
-                ))}
+                {(["hour", "day", "week", "month", "year"] as const).map(
+                  (p) => (
+                    <option key={p} value={p}>
+                      a {p}
+                    </option>
+                  ),
+                )}
               </select>
             </div>
           )}
@@ -628,11 +770,19 @@ export function BotEditor({
         <SettingRow
           part="recent"
           label="Posted"
-          value={d.posted_within_days === 1 ? "In the last day" : `In the last ${d.posted_within_days} days`}
+          value={
+            d.posted_within_days === 1
+              ? "In the last day"
+              : `In the last ${d.posted_within_days} days`
+          }
           open={open}
           onOpen={setOpen}
         >
-          <div className="flex flex-wrap gap-2" role="group" aria-label="How recent">
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="How recent"
+          >
             {RECENT.map((n) => (
               <Button
                 key={n}
@@ -683,7 +833,9 @@ export function BotEditor({
                 type="time"
                 className="w-32"
                 value={d.schedule.time ?? "08:00"}
-                onChange={(e) => set({ schedule: { ...d.schedule, time: e.target.value } })}
+                onChange={(e) =>
+                  set({ schedule: { ...d.schedule, time: e.target.value } })
+                }
               />
             </div>
           )}
@@ -695,19 +847,39 @@ export function BotEditor({
         <ul className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider">
           {lookSources.map((s) => (
             <li key={s} className="flex items-center gap-3 px-4 py-3 md:px-5">
-              <Label htmlFor={`src-${s}`} className="min-w-0 flex-1 flex-col items-start gap-0.5">
-                <span className="text-[15px] font-medium">{SOURCE_LABEL[s]}</span>
-                <span className="text-xs font-normal text-muted-foreground">{SOURCE_HINT[s]}</span>
+              <Label
+                htmlFor={`src-${s}`}
+                className="min-w-0 flex-1 flex-col items-start gap-0.5"
+              >
+                <span className="text-[15px] font-medium">
+                  {SOURCE_LABEL[s]}
+                </span>
+                <span className="text-xs font-normal text-muted-foreground">
+                  {SOURCE_HINT[s]}
+                </span>
               </Label>
-              <WhereTag where={BOARD_SOURCES.includes(s) ? "computer" : "anywhere"} />
-              <Switch id={`src-${s}`} checked={d.sources[s]} onCheckedChange={(on) => setSource(s, on)} />
+              <WhereTag
+                where={BOARD_SOURCES.includes(s) ? "computer" : "anywhere"}
+              />
+              <Switch
+                id={`src-${s}`}
+                checked={d.sources[s]}
+                onCheckedChange={(on) => setSource(s, on)}
+              />
             </li>
           ))}
         </ul>
         {linkedinAsk && (
-          <div role="alertdialog" aria-label="Turn on LinkedIn?" className="space-y-2 rounded-card bg-needs-soft p-3 text-sm">
+          <div
+            role="alertdialog"
+            aria-label="Turn on LinkedIn?"
+            className="space-y-2 rounded-card bg-needs-soft p-3 text-sm"
+          >
             <p className="flex gap-2">
-              <ShieldAlert className="h-4 w-4 shrink-0 text-needs" aria-hidden />
+              <ShieldAlert
+                className="h-4 w-4 shrink-0 text-needs"
+                aria-hidden
+              />
               {LINKEDIN_NOTE}
             </p>
             <div className="flex gap-2">
@@ -722,7 +894,12 @@ export function BotEditor({
               >
                 Turn on
               </Button>
-              <Button size="sm" type="button" variant="ghost" onClick={() => setLinkedinAsk(false)}>
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                onClick={() => setLinkedinAsk(false)}
+              >
                 Keep it off
               </Button>
             </div>
@@ -731,7 +908,10 @@ export function BotEditor({
         {!boards ? (
           <p className="text-sm text-muted-foreground">
             Indeed, ZipRecruiter and LinkedIn are an optional extra:{" "}
-            <Link to={`${FIND.bots}#browser-boards`} className="font-medium text-foreground underline underline-offset-2">
+            <Link
+              to={`${FIND.bots}#browser-boards`}
+              className="font-medium text-foreground underline underline-offset-2"
+            >
               Job boards in your browser
             </Link>
             .
@@ -748,24 +928,37 @@ export function BotEditor({
                 Daily limits for the boards
               </button>
               {open === "limits" && (
-                <div id="part-limits" className="space-y-2 rounded-card border bg-card p-3">
+                <div
+                  id="part-limits"
+                  className="space-y-2 rounded-card border bg-card p-3"
+                >
                   <p className="text-xs text-muted-foreground">
-                    Postings opened per day in your browser, per site. The safe ranges are kept for you.
+                    Postings opened per day in your browser, per site. The safe
+                    ranges are kept for you.
                   </p>
                   {boardsOn.map((s) => (
-                    <div key={s} className="flex items-center justify-between gap-3">
+                    <div
+                      key={s}
+                      className="flex items-center justify-between gap-3"
+                    >
                       <Label htmlFor={`limit-${s}`}>{SOURCE_LABEL[s]}</Label>
                       <Input
                         id={`limit-${s}`}
                         type="number"
                         min={0}
                         className="w-24"
-                        value={d.limits?.[s]?.postings_per_day ?? (s === "linkedin" ? 20 : 40)}
+                        value={
+                          d.limits?.[s]?.postings_per_day ??
+                          (s === "linkedin" ? 20 : 40)
+                        }
                         onChange={(e) =>
                           set({
                             limits: {
                               ...d.limits,
-                              [s]: { ...d.limits?.[s], postings_per_day: Number(e.target.value) || 0 },
+                              [s]: {
+                                ...d.limits?.[s],
+                                postings_per_day: Number(e.target.value) || 0,
+                              },
                             },
                           })
                         }
@@ -788,7 +981,11 @@ export function BotEditor({
             disabled={!ready || busy}
             aria-describedby={!ready ? "bot-start-why" : undefined}
           >
-            {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Play aria-hidden />}
+            {busy ? (
+              <Loader2 className="animate-spin" aria-hidden />
+            ) : (
+              <Play aria-hidden />
+            )}
             {bot ? "Save" : "Start bot"}
           </Button>
           {!ready ? (

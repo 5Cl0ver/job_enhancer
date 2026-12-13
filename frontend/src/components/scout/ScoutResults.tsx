@@ -12,7 +12,13 @@
  */
 import { useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { ChevronDown, ExternalLink, Loader2, Play, SlidersHorizontal } from "lucide-react";
+import {
+  ChevronDown,
+  ExternalLink,
+  Loader2,
+  Play,
+  SlidersHorizontal,
+} from "lucide-react";
 import { toast } from "sonner";
 import { AiNote } from "@/components/bots/AiNote";
 import { SecondLookCard } from "@/components/bots/SecondLookButton";
@@ -74,8 +80,10 @@ function useFilters(): [Filters, (f: Partial<Filters>) => void] {
     run: params.get("run") ?? ALL,
     track: params.get("type"),
     from: params.get("from"),
-    status: status && STATUSES.includes(status) ? status : ("new" as FindingStatus),
-    sort: params.get("sort") === "newest" ? ("newest" as const) : ("fit" as const),
+    status:
+      status && STATUSES.includes(status) ? status : ("new" as FindingStatus),
+    sort:
+      params.get("sort") === "newest" ? ("newest" as const) : ("fit" as const),
     best: params.get("show") === "best",
   };
   const set = (change: Partial<Filters>) =>
@@ -109,7 +117,9 @@ function useFilters(): [Filters, (f: Partial<Filters>) => void] {
 
 /** "2 h ago", "3 d ago": when the newest of these was found. */
 function foundAgo(items: FindingItem[], now = Date.now()): string | null {
-  const newest = Math.max(...items.map((i) => new Date(i.found_at).getTime()).filter(Number.isFinite));
+  const newest = Math.max(
+    ...items.map((i) => new Date(i.found_at).getTime()).filter(Number.isFinite),
+  );
   if (!Number.isFinite(newest)) return null;
   const min = Math.max(0, Math.round((now - newest) / 60_000));
   if (min < 60) return min < 1 ? "just now" : `${min} min ago`;
@@ -132,6 +142,7 @@ export function ScoutResults() {
   const { data, isLoading, isError } = useFindings(filters, limit);
   const [showLong, setShowLong] = useState(false);
   const [showFilters, setShowFilters] = useState(false);
+  const phone = useIsPhone();
   const counts = data?.counts;
   const oneRun = filters.run && filters.run !== "last";
   const runName = oneRun ? data?.items[0]?.run_name : null;
@@ -145,7 +156,9 @@ export function ScoutResults() {
   const look = lookIds(shown);
   // The one count every badge shows (spec 082 R2).
   const waiting = attention?.scout_review ?? 0;
-  const hunters = new Set(top.map((i) => (i.driver === "claude" ? "claude" : i.run_name))).size;
+  const hunters = new Set(
+    top.map((i) => (i.driver === "claude" ? "claude" : i.run_name)),
+  ).size;
   const when = foundAgo(top);
   const narrowed =
     [filters.from, filters.run, filters.track].filter(Boolean).length +
@@ -175,11 +188,15 @@ export function ScoutResults() {
 
   const header = (
     <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-      <p data-testid="for-you-line" className="min-w-0 text-[15px] text-muted-foreground">
+      <p
+        data-testid="for-you-line"
+        className="min-w-0 text-[15px] text-muted-foreground"
+      >
         {isNew ? (
           <>
             <span className="font-semibold text-foreground">{waiting} new</span>
-            {hunters > 0 && ` · from ${hunters} ${hunters === 1 ? "bot" : "bots"}`}
+            {hunters > 0 &&
+              ` · from ${hunters} ${hunters === 1 ? "bot" : "bots"}`}
             {when && ` · ${when}`}
           </>
         ) : (
@@ -250,20 +267,30 @@ export function ScoutResults() {
               value={filters.run ?? ALL}
               onValueChange={(v) => setFilters({ run: v === ALL ? null : v })}
             >
-              <SelectTrigger aria-label="Which runs" className="pointer-coarse:min-h-11">
+              <SelectTrigger
+                aria-label="Which runs"
+                className="pointer-coarse:min-h-11"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="last">Last run</SelectItem>
                 <SelectItem value={ALL}>All runs</SelectItem>
-                {oneRun && <SelectItem value={filters.run!}>{runName ?? "That run"}</SelectItem>}
+                {oneRun && (
+                  <SelectItem value={filters.run!}>
+                    {runName ?? "That run"}
+                  </SelectItem>
+                )}
               </SelectContent>
             </Select>
             <Select
               value={filters.track ?? ALL}
               onValueChange={(v) => setFilters({ track: v === ALL ? null : v })}
             >
-              <SelectTrigger aria-label="Résumé type" className="pointer-coarse:min-h-11">
+              <SelectTrigger
+                aria-label="Résumé type"
+                className="pointer-coarse:min-h-11"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -277,9 +304,14 @@ export function ScoutResults() {
             </Select>
             <Select
               value={filters.sort}
-              onValueChange={(v) => setFilters({ sort: v as FindingFilters["sort"] })}
+              onValueChange={(v) =>
+                setFilters({ sort: v as FindingFilters["sort"] })
+              }
             >
-              <SelectTrigger aria-label="Sort" className="pointer-coarse:min-h-11">
+              <SelectTrigger
+                aria-label="Sort"
+                className="pointer-coarse:min-h-11"
+              >
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
@@ -291,13 +323,19 @@ export function ScoutResults() {
         )}
       </div>
       {!savedOnly && (
-        <div role="group" aria-label="Which jobs" className="flex flex-wrap gap-1.5">
+        <div
+          role="group"
+          aria-label="Which jobs"
+          className="flex flex-wrap gap-1.5"
+        >
           {STATUSES.map((s) => (
             <button
               key={s}
               type="button"
               aria-pressed={filters.status === s}
-              aria-label={counts ? `${STATUS_LABEL[s]} ${counts[s]}` : undefined}
+              aria-label={
+                counts ? `${STATUS_LABEL[s]} ${counts[s]}` : undefined
+              }
               className={cn(
                 chip,
                 filters.status === s
@@ -336,19 +374,32 @@ export function ScoutResults() {
           <Skeleton className="h-40 rounded-card" />
         </div>
       )}
-      {isError && <p className="text-sm text-destructive">Couldn't load the jobs. Try again.</p>}
+      {isError && (
+        <p className="text-sm text-destructive">
+          Couldn't load the jobs. Try again.
+        </p>
+      )}
       {data && shown.length === 0 && (
         <div className="space-y-3 rounded-card border border-dashed p-6 text-center text-sm text-muted-foreground">
           <p>{empty(filters, longShots.length)}</p>
           {isNew && !filters.best && <RunABot />}
           {filters.best && top.length > 0 && (
-            <Button variant="outline" className="min-h-11" onClick={() => setFilters({ best: false })}>
+            <Button
+              variant="outline"
+              className="min-h-11"
+              onClick={() => setFilters({ best: false })}
+            >
               Show all {top.length}
             </Button>
           )}
         </div>
       )}
 
+      {phone && shown.some((f) => f.status === "new") && (
+        <p className="text-xs text-muted-foreground">
+          Swipe a job right to save it to My Jobs, left to skip.
+        </p>
+      )}
       {shown.length > 0 && (
         <ul className="space-y-3" aria-label="Jobs for you">
           {shown.map((f) => (
@@ -370,7 +421,10 @@ export function ScoutResults() {
             onClick={() => setShowLong(!showLong)}
           >
             <ChevronDown
-              className={cn("h-4 w-4 shrink-0 transition-transform", !showLong && "-rotate-90")}
+              className={cn(
+                "h-4 w-4 shrink-0 transition-transform",
+                !showLong && "-rotate-90",
+              )}
               aria-hidden
             />
             Long shots ({longShots.length})
@@ -399,7 +453,8 @@ export function ScoutResults() {
           </Button>
         ) : (
           <p className="text-center text-sm text-muted-foreground">
-            Showing the first {MAX_SHOWN}. Pick a run or a résumé type to see the rest.
+            Showing the first {MAX_SHOWN}. Pick a run or a résumé type to see
+            the rest.
           </p>
         ))}
 
@@ -447,7 +502,11 @@ function RunABot() {
           })
         }
       >
-        {start.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Play aria-hidden />}
+        {start.isPending ? (
+          <Loader2 className="animate-spin" aria-hidden />
+        ) : (
+          <Play aria-hidden />
+        )}
         Run a bot now
       </Button>
     );
@@ -555,14 +614,19 @@ export function FindingCard({
   const keep = (anyway = false) => {
     setKept(true);
     save
-      .mutateAsync(anyway ? { findingId: f.id, anyway: true } : { findingId: f.id })
+      .mutateAsync(
+        anyway ? { findingId: f.id, anyway: true } : { findingId: f.id },
+      )
       .then((r) => {
         if (r.already) {
           toast("Already in My Jobs", {
             id: RESULT_TOAST,
             description: f.title,
             cancel: r.job_listing_id
-              ? { label: "Open", onClick: () => navigate(`/jobs/${r.job_listing_id}`) }
+              ? {
+                  label: "Open",
+                  onClick: () => navigate(`/jobs/${r.job_listing_id}`),
+                }
               : undefined,
           });
           return;
@@ -572,13 +636,17 @@ export function FindingCard({
           id: RESULT_TOAST,
           folder: r.folder.name,
           listingId: r.job_listing_id,
-          title: anyway ? "The full posting is added when you open it." : f.title,
+          title: anyway
+            ? "The full posting is added when you open it."
+            : f.title,
           open: navigate,
           onUndo: () =>
             unsave
               .mutateAsync(f.id)
               .then(() => setKept(false))
-              .catch((e) => toast.error(errorText(e, "Couldn't undo. Try again."))),
+              .catch((e) =>
+                toast.error(errorText(e, "Couldn't undo. Try again.")),
+              ),
         });
       })
       .catch((e) => {
@@ -628,7 +696,9 @@ export function FindingCard({
               {title}
             </a>
           )}
-          {line && <p className="text-sm text-muted-foreground break-words">{line}</p>}
+          {line && (
+            <p className="text-sm text-muted-foreground break-words">{line}</p>
+          )}
           {f.facts_from === "claude" && f.title && (
             <p className="text-xs text-muted-foreground">As Claude read it</p>
           )}
@@ -640,7 +710,9 @@ export function FindingCard({
       ) : (
         // Hidden: say why, so every hidden job can be told apart (spec 054).
         f.status === "hidden" && (
-          <p className="text-xs text-muted-foreground">Hidden: {OUTCOME_LABEL[f.outcome]}</p>
+          <p className="text-xs text-muted-foreground">
+            Hidden: {OUTCOME_LABEL[f.outcome]}
+          </p>
         )
       )}
       <Reasons f={f} />
@@ -657,7 +729,9 @@ export function FindingCard({
             disabled={save.isPending}
             onClick={() => keep()}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+            {save.isPending && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            )}
             Save
           </Button>
         )}
@@ -668,14 +742,23 @@ export function FindingCard({
             disabled={save.isPending}
             onClick={() => keep(true)}
           >
-            {save.isPending && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
+            {save.isPending && (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />
+            )}
             Save anyway
           </Button>
         )}
         {f.status !== "saved" && (
-          <Button asChild size="sm" variant="outline" className={cn("gap-1.5 max-md:flex-1", big)}>
+          <Button
+            asChild
+            size="sm"
+            variant="outline"
+            className={cn("gap-1.5 max-md:flex-1", big)}
+          >
             <a href={f.url} target="_blank" rel="noopener noreferrer">
-              {f.status === "new" && !f.can_save ? "Open and press Save" : "Open"}
+              {f.status === "new" && !f.can_save
+                ? "Open and press Save"
+                : "Open"}
               <ExternalLink className="h-3.5 w-3.5" aria-hidden />
             </a>
           </Button>

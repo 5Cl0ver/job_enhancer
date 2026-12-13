@@ -17,15 +17,20 @@ import { lookText } from "@/lib/boostWords";
 
 /** "Uses 1 of your 10 today." — or that today's are used up. The owner is
  * never stopped, so isn't told a count. */
-export function lookCost(boost: {
-  exempt?: boolean;
-  caps_left?: { look?: number };
-  caps?: { look?: number };
-} | undefined): { text: string; none: boolean } {
+export function lookCost(
+  boost:
+    | {
+        exempt?: boolean;
+        caps_left?: { look?: number };
+        caps?: { look?: number };
+      }
+    | undefined,
+): { text: string; none: boolean } {
   const cap = boost?.caps?.look;
   const left = boost?.caps_left?.look;
   if (boost?.exempt || cap == null) return { text: "", none: false };
-  if (left === 0) return { text: `You've used today's ${cap}; more tomorrow.`, none: true };
+  if (left === 0)
+    return { text: `You've used today's ${cap}; more tomorrow.`, none: true };
   return { text: `Uses 1 of your ${cap} today.`, none: false };
 }
 
@@ -60,11 +65,16 @@ export function SecondLookCard({ ids }: { ids: string[] }) {
               if (said.ok) toast.success(said.text);
               else toast.error(said.text);
             },
-            onError: (e) => toast.error(errorText(e, "Couldn't take a second look. Try again.")),
+            onError: (e) =>
+              toast.error(
+                errorText(e, "Couldn't take a second look. Try again."),
+              ),
           })
         }
       >
-        {look.isPending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
+        {look.isPending && (
+          <Loader2 className="h-4 w-4 animate-spin" aria-hidden />
+        )}
         {look.isPending ? "Asking…" : "Ask"}
       </Button>
     </div>

@@ -8,12 +8,26 @@
  */
 import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
-import { ChevronDown, ChevronRight, History, Plus, Radar, Sparkles, Sun, Trash2 } from "lucide-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  History,
+  Plus,
+  Radar,
+  Sparkles,
+  Sun,
+  Trash2,
+} from "lucide-react";
 import { BotCard, WhereTag } from "@/components/bots/BotCard";
 import { StatusPill } from "@/components/bots/BotBits";
 import { SummarySettings } from "@/components/bots/SummarySettings";
 import { TitlesCard } from "@/components/bots/TitlesCard";
-import { BOARDS_ID, BoardsNote, BrowserBoards, showBoards } from "@/components/find/BrowserBoards";
+import {
+  BOARDS_ID,
+  BoardsNote,
+  BrowserBoards,
+  showBoards,
+} from "@/components/find/BrowserBoards";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useBotHealth, useBots } from "@/hooks/useBots";
@@ -60,7 +74,12 @@ export function FindBots() {
       ) : isError ? (
         <div className="rounded-card border p-6 text-center text-sm">
           <p>Couldn't load your bots. The server may be waking up.</p>
-          <Button className={`mt-3 ${big}`} size="sm" variant="outline" onClick={() => void refetch()}>
+          <Button
+            className={`mt-3 ${big}`}
+            size="sm"
+            variant="outline"
+            onClick={() => void refetch()}
+          >
             Try again
           </Button>
         </div>
@@ -69,8 +88,8 @@ export function FindBots() {
           <Radar className="mx-auto h-10 w-10 text-primary" aria-hidden />
           <h2 className="text-lg font-semibold">Make your first bot</h2>
           <p className="mx-auto max-w-sm text-sm text-muted-foreground">
-            Tell it what you're after once. It looks every morning — company job lists first —
-            and shows you why each job fits. No AI needed.
+            Tell it what you're after once. It looks every morning — company job
+            lists first — and shows you why each job fits. No AI needed.
           </p>
           <Button asChild size="lg" className="min-h-12">
             <Link to="/bots/new">
@@ -101,7 +120,9 @@ export function FindBots() {
 
       <ClaudeBotCard />
 
-      {matches?.matches?.map((m) => <SavedSearchBot key={m.search.id} match={m} />)}
+      {matches?.matches?.map((m) => (
+        <SavedSearchBot key={m.search.id} match={m} />
+      ))}
 
       <BrowserBoards />
 
@@ -129,22 +150,38 @@ function MoreAboutBots({ showSummary }: { showSummary: boolean }) {
         </li>
         {showSummary && (
           <li>
-            <button type="button" className={row} aria-expanded={open === "summary"} onClick={() => toggle("summary")}>
+            <button
+              type="button"
+              className={row}
+              aria-expanded={open === "summary"}
+              onClick={() => toggle("summary")}
+            >
               <Sun className="h-4 w-4 text-quiet" aria-hidden />
               Morning summary
               <ChevronDown
-                className={cn("ml-auto h-4 w-4 text-quiet transition-transform", open !== "summary" && "-rotate-90")}
+                className={cn(
+                  "ml-auto h-4 w-4 text-quiet transition-transform",
+                  open !== "summary" && "-rotate-90",
+                )}
                 aria-hidden
               />
             </button>
           </li>
         )}
         <li>
-          <button type="button" className={row} aria-expanded={open === "titles"} onClick={() => toggle("titles")}>
+          <button
+            type="button"
+            className={row}
+            aria-expanded={open === "titles"}
+            onClick={() => toggle("titles")}
+          >
             <Sparkles className="h-4 w-4 text-quiet" aria-hidden />
             Titles you&rsquo;d be good at
             <ChevronDown
-              className={cn("ml-auto h-4 w-4 text-quiet transition-transform", open !== "titles" && "-rotate-90")}
+              className={cn(
+                "ml-auto h-4 w-4 text-quiet transition-transform",
+                open !== "titles" && "-rotate-90",
+              )}
               aria-hidden
             />
           </button>
@@ -162,7 +199,9 @@ function MoreAboutBots({ showSummary }: { showSummary: boolean }) {
 function ClaudeBotCard() {
   const { data: own } = useLastRun("claude");
   const { data: runs } = useRuns();
-  const last = own?.known ? own.run : runs?.find((r) => (r.driver ?? "claude") === "claude");
+  const last = own?.known
+    ? own.run
+    : runs?.find((r) => (r.driver ?? "claude") === "claude");
   const working = !!last && isOpen(last);
 
   return (
@@ -172,14 +211,24 @@ function ClaudeBotCard() {
           <Sparkles className="h-4 w-4 shrink-0 text-boost" aria-hidden />
           Claude searches for me
         </h2>
-        <StatusPill label={working ? "Working" : "Ready"} tone={working ? "blue" : "grey"} />
+        <StatusPill
+          label={working ? "Working" : "Ready"}
+          tone={working ? "blue" : "grey"}
+        />
       </div>
       <dl className={rows}>
         <dt className="text-quiet">How</dt>
-        <dd className="min-w-0">Your connected Claude looks wider on the job boards. You start it from Claude.</dd>
+        <dd className="min-w-0">
+          Your connected Claude looks wider on the job boards. You start it from
+          Claude.
+        </dd>
         <dt className="text-quiet">Last run</dt>
         <dd className="min-w-0">
-          {last ? runSummary(last) : <span className="text-muted-foreground">No runs yet</span>}
+          {last ? (
+            runSummary(last)
+          ) : (
+            <span className="text-muted-foreground">No runs yet</span>
+          )}
         </dd>
       </dl>
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -210,22 +259,32 @@ function SavedSearchBot({ match }: { match: SearchMatches }) {
   return (
     <article aria-label={search.name} className={card}>
       <div className="flex items-start justify-between gap-3">
-        <h2 className="min-w-0 truncate text-[17px] font-semibold" title={search.name}>
+        <h2
+          className="min-w-0 truncate text-[17px] font-semibold"
+          title={search.name}
+        >
           {search.name}
         </h2>
         <StatusPill label="Saved search" tone="grey" />
       </div>
       <dl className={rows}>
         <dt className="text-quiet">Looks for</dt>
-        <dd className="min-w-0 break-words">{searchSentence(search)} · checked daily</dd>
+        <dd className="min-w-0 break-words">
+          {searchSentence(search)} · checked daily
+        </dd>
         <dt className="text-quiet">New</dt>
         <dd className="min-w-0">
           {new_count > 0 ? (
-            <Link to={`${FIND.results}?from=saved`} className="font-medium text-primary hover:underline">
+            <Link
+              to={`${FIND.results}?from=saved`}
+              className="font-medium text-primary hover:underline"
+            >
               {new_count} new since you last looked
             </Link>
           ) : (
-            <span className="text-muted-foreground">Nothing new since you last looked</span>
+            <span className="text-muted-foreground">
+              Nothing new since you last looked
+            </span>
           )}
         </dd>
       </dl>

@@ -35,7 +35,7 @@ vi.mock("sonner", () => ({
 import { toast } from "sonner";
 import { AskBar } from "@/components/ask/AskBar";
 import { JobDraftBox } from "@/components/answers/JobDraftBox";
-import { SecondLookButton } from "@/components/bots/SecondLookButton";
+import { SecondLookCard } from "@/components/bots/SecondLookButton";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
 import { TitlesCard } from "@/components/bots/TitlesCard";
 import { chipParts, parse, type AskData } from "@/lib/ask";
@@ -420,10 +420,10 @@ describe("Titles you'd be good at", () => {
 describe("Second look", () => {
   it("Smart boost off: no button", async () => {
     serve(false);
-    wrap(<SecondLookButton ids={["f1"]} />);
+    wrap(<SecondLookCard ids={["f1"]} />);
     await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/me/smart-boost"));
     expect(
-      screen.queryByRole("button", { name: /Second look/ }),
+      screen.queryByTestId("second-look"),
     ).not.toBeInTheDocument();
   });
 
@@ -433,9 +433,9 @@ describe("Second look", () => {
       {},
       { "/v1/boost/look": { available: true, noted: 2, reason: null } },
     );
-    wrap(<SecondLookButton ids={["f1", "f2"]} />);
+    wrap(<SecondLookCard ids={["f1", "f2"]} />);
     await userEvent.click(
-      await screen.findByRole("button", { name: "Second look (2)" }),
+      await screen.findByRole("button", { name: "Ask" }),
     );
     await waitFor(() =>
       expect(post).toHaveBeenCalledWith("/v1/boost/look", {
@@ -455,9 +455,9 @@ describe("Second look", () => {
         "/v1/boost/look": { available: false, noted: 0, reason: "unavailable" },
       },
     );
-    wrap(<SecondLookButton ids={["f1"]} />);
+    wrap(<SecondLookCard ids={["f1"]} />);
     await userEvent.click(
-      await screen.findByRole("button", { name: /Second look/ }),
+      await screen.findByRole("button", { name: "Ask" }),
     );
     await waitFor(() =>
       expect(toast.error).toHaveBeenCalledWith(
@@ -468,10 +468,10 @@ describe("Second look", () => {
 
   it("nothing to look at: no button", async () => {
     serve(true);
-    wrap(<SecondLookButton ids={[]} />);
+    wrap(<SecondLookCard ids={[]} />);
     await waitFor(() => expect(get).toHaveBeenCalledWith("/v1/me/smart-boost"));
     expect(
-      screen.queryByRole("button", { name: /Second look/ }),
+      screen.queryByTestId("second-look"),
     ).not.toBeInTheDocument();
   });
 });

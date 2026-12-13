@@ -63,11 +63,12 @@ describe("the plain-English bot", () => {
     const now = new Date("2026-12-01T06:00:00");
     const at = new Date("2026-12-01T08:00:00").toISOString();
     expect(statusPill({ status: "sleeping", next_run_at: at }, now).label).toBe(
-      "Sleeping until 8:00",
+      "Next: 8:00",
     );
+    // A board waiting for its check never turns the bot red (spec 082).
     expect(statusPill({ status: "needs_you", next_run_at: null })).toEqual({
-      label: "Needs you",
-      tone: "red",
+      label: "Working",
+      tone: "blue",
     });
     expect(statusPill({ status: "working", next_run_at: null }).label).toBe("Working");
     expect(statusPill({ status: "paused", next_run_at: null }).label).toBe("Paused");

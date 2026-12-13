@@ -20,7 +20,9 @@ export const BOARDS_ID = "browser-boards";
 export function showBoards() {
   const card = document.getElementById(BOARDS_ID);
   card?.scrollIntoView({ behavior: "smooth", block: "center" });
-  card?.querySelector<HTMLElement>("[role=switch]")?.focus({ preventScroll: true });
+  card
+    ?.querySelector<HTMLElement>("[role=switch]")
+    ?.focus({ preventScroll: true });
 }
 
 export function BrowserBoards() {
@@ -36,7 +38,9 @@ export function BrowserBoards() {
     >
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0 space-y-1.5">
-          <h2 className="text-[17px] font-semibold">Job boards in your browser</h2>
+          <h2 className="text-[17px] font-semibold">
+            Job boards in your browser
+          </h2>
           <div className="flex flex-wrap gap-1.5">
             <StatusChip tone="needs">Needs your computer</StatusChip>
             <StatusChip tone="neutral">Your choice</StatusChip>
@@ -49,12 +53,15 @@ export function BrowserBoards() {
         />
       </div>
       <p className="text-sm text-muted-foreground">
-        {"Job Catcher reads Indeed, ZipRecruiter and LinkedIn in Chrome on your computer, slowly, as you. These sites don't allow automatic reading and may ask you to prove you're human. Only works while your computer is on."}
+        {
+          "Job Catcher reads Indeed, ZipRecruiter and LinkedIn in Chrome on your computer, slowly, as you. These sites don't allow automatic reading and may ask you to prove you're human. Only works while your computer is on."
+        }
       </p>
       {on && (
         <p className="text-sm text-muted-foreground">
-          Each bot chooses its boards in Edit. If one asks you to confirm it&rsquo;s you, its bot card
-          shows what to do; the other sources keep going.
+          Each bot chooses its boards in Edit. If one asks you to confirm
+          it&rsquo;s you, its bot card shows what to do; the other sources keep
+          going.
         </p>
       )}
     </section>
@@ -73,7 +80,11 @@ export function BoardsNote() {
     >
       <p className="min-w-0 flex-1">
         Job boards in your browser are now off.{" "}
-        <button type="button" className="font-medium underline underline-offset-2" onClick={showBoards}>
+        <button
+          type="button"
+          className="font-medium underline underline-offset-2"
+          onClick={showBoards}
+        >
           Turn them back on here.
         </button>
       </p>
@@ -85,7 +96,12 @@ export function BoardsNote() {
         onClick={() =>
           set.mutate(
             { browser_boards_notice: false },
-            { onError: (e) => toast.error(errorText(e, "Couldn't close the note. Try again.")) },
+            {
+              onError: (e) =>
+                toast.error(
+                  errorText(e, "Couldn't close the note. Try again."),
+                ),
+            },
           )
         }
       >

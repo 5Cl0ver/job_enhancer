@@ -250,7 +250,12 @@ export function useLastRun(driver: "claude" | "bot") {
     queryKey: ["scout-runs", "last", driver],
     queryFn: async () => {
       try {
-        return { run: await api.get<Run | null>(`/v1/scout/runs/last?driver=${driver}`), known: true };
+        const run = await api.get<Run | null>(`/v1/scout/runs/last?driver=${driver}`);
+        if (run === null) return { run: null, known: true };
+        // Anything but a run is an answer this page can't read.
+        return run && typeof run === "object" && "id" in run
+          ? { run, known: true }
+          : { run: null, known: false };
       } catch {
         return { run: null, known: false };
       }

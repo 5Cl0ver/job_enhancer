@@ -145,17 +145,12 @@ beforeEach(() => {
 });
 
 describe("Scout Results", () => {
-  it("groups every job Best / Possible / Long shots, long shots folded", async () => {
+  it("best first, long shots folded at the bottom (spec 082)", async () => {
     show();
-    const best = await screen.findByRole("heading", { name: /Best 2/ });
-    expect(best).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: /Possible 1/ }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole("heading", { name: /Long shots 1/ }),
-    ).toBeInTheDocument();
-    expect(screen.getByText("Systems Administrator")).toBeInTheDocument();
+    expect(await screen.findByText("Systems Administrator")).toBeInTheDocument();
+    // Best then Possible, each card with its fit out of 10.
+    expect(screen.getAllByTestId("finding-card")).toHaveLength(3);
+    expect(screen.getByRole("button", { name: /Long shots \(1\)/ })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("IT Director")).toBeNull();
     await userEvent.click(screen.getByRole("button", { name: /Long shots/ }));
     expect(screen.getByText("IT Director")).toBeInTheDocument();
@@ -168,9 +163,9 @@ describe("Scout Results", () => {
   it("shows Claude's facts, the level cap, and how to save a job that wasn't copied", async () => {
     show();
     expect(
-      await screen.findByText(
-        "Vellacor · Mid · 3+ yrs · Springfield, IL · 2 days ago",
-      ),
+      (await screen.findAllByText(
+        "Vellacor · Springfield, IL",
+      ))[0],
     ).toBeInTheDocument();
     expect(
       screen.getByText("Lowered to 5: senior role, you chose Entry–Mid"),
@@ -324,6 +319,7 @@ describe("Scout Results", () => {
 
   it("filters by status, with counts", async () => {
     show();
+    await userEvent.click(await screen.findByRole("button", { name: /^Filter/ }));
     const hidden = await screen.findByRole("button", { name: "Hidden 3" });
     await userEvent.click(hidden);
     await waitFor(() =>
@@ -358,13 +354,14 @@ describe("Scout Results", () => {
       ),
     );
     show("/?view=results&status=hidden");
+    await userEvent.click(await screen.findByRole("button", { name: /^Filter/ }));
     expect(await screen.findByRole("button", { name: "Hidden 3" })).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByTestId("finding-card")).toHaveLength(3);
+    expect(await screen.findAllByTestId("finding-card")).toHaveLength(3);
     expect(screen.getByText("Hidden: Already had it")).toBeInTheDocument();
     expect(screen.getByText("Hidden: Too far")).toBeInTheDocument();
     expect(screen.getByText("It's remote; you want on-site or hybrid")).toBeInTheDocument();
     // Nothing to fold away here.
-    expect(screen.getByRole("heading", { name: /Long shots 3/ }).closest("button")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /Long shots/ })).toBeNull();
   });
 
   it("opens on one run from See results, or all runs", async () => {

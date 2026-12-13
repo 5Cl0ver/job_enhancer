@@ -53,7 +53,10 @@ function Tabs({ view }: { view: FindView }) {
     { tab: "bots", to: FIND.bots, label: "Bots" },
   ];
   return (
-    <nav aria-label="Find views" className="flex w-full gap-1 rounded-full bg-secondary p-1 md:w-fit">
+    <nav
+      aria-label="Find views"
+      className="flex w-full gap-1 rounded-full bg-secondary p-1 md:w-fit"
+    >
       {tabs.map((t) => {
         const current = TAB_OF[view] === t.tab;
         return (
@@ -63,7 +66,9 @@ function Tabs({ view }: { view: FindView }) {
             aria-current={current ? "page" : undefined}
             className={cn(
               segment,
-              current ? "bg-card text-foreground shadow-xs" : "text-muted-foreground hover:text-foreground",
+              current
+                ? "bg-card text-foreground shadow-xs"
+                : "text-muted-foreground hover:text-foreground",
             )}
           >
             {t.label}
@@ -138,8 +143,8 @@ function BoardSearch() {
         <SearchFilters />
       ) : (
         <p className="text-sm text-muted-foreground">
-          Searches the jobs already in the app, without repeats. Like what you find? Keep finding
-          these turns it into a bot that looks every morning.
+          Searches the jobs already in the app, without repeats. Like what you
+          find? Keep finding these turns it into a bot that looks every morning.
         </p>
       )}
       <SearchResults searchParams={params} />
@@ -170,11 +175,15 @@ function ClaudeSearches() {
           Claude searches for me <InfoBubble topic="scout" />
         </h2>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Claude in Chrome searches the job boards for you and brings back what fits. What it
-          finds lands in For you; nothing comes back twice.
+          Claude in Chrome searches the job boards for you and brings back what
+          fits. What it finds lands in For you; nothing comes back twice.
         </p>
       </div>
-      <div role="group" aria-label="Claude's pages" className="flex gap-1 rounded-full bg-muted p-1 sm:w-fit">
+      <div
+        role="group"
+        aria-label="Claude's pages"
+        className="flex gap-1 rounded-full bg-muted p-1 sm:w-fit"
+      >
         {(["start", "rules"] as const).map((v) => {
           const current = (v === "rules") === rules;
           return (
@@ -185,7 +194,9 @@ function ClaudeSearches() {
               onClick={() => show(v)}
               className={cn(
                 segment,
-                current ? "bg-card text-foreground" : "text-muted-foreground hover:text-foreground",
+                current
+                  ? "bg-card text-foreground"
+                  : "text-muted-foreground hover:text-foreground",
               )}
             >
               {v === "start" ? "Start" : "Rules"}
@@ -199,7 +210,9 @@ function ClaudeSearches() {
         <ScoutStart
           onSetUpTypes={() => navigate(RESUMES_PATH)}
           onOpenResults={(runId) =>
-            navigate(`${FIND.results}?run=${encodeURIComponent(runId ?? "all")}&status=new`)
+            navigate(
+              `${FIND.results}?run=${encodeURIComponent(runId ?? "all")}&status=new`,
+            )
           }
         />
       )}

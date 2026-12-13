@@ -84,7 +84,10 @@ function LiveLine({ total, busy, onAsk }: { total: number; busy: boolean; onAsk:
         ) : (
           <span>
             Search the job sites live{" "}
-            <span className="font-normal text-muted-foreground" data-testid="allowance-live_search">
+            <span
+              className="font-normal text-muted-foreground"
+              data-testid={counted ? "allowance-live_search" : undefined}
+            >
               ({counted ? `free, ${k.left} left today` : "free"})
             </span>
           </span>

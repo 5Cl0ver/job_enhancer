@@ -123,10 +123,10 @@ describe("Find › Search: Save on every result (US4)", () => {
     const line = await screen.findByTestId("live-line");
     await waitFor(() =>
       expect(line).toHaveTextContent(
-        "12 jobs already in the app. Want more? Ask the job sites directly. Free, 4 of 5 left today, and given back if they find nothing.",
+        "12 jobs already in the app. A live search asks the job sites for new ones right now, and is given back if it finds nothing.",
       ),
     );
-    expect(screen.getByRole("button", { name: "Ask the job sites" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: /Search the job sites live/ })).toHaveTextContent("(free, 4 left today)");
   });
 
   it("saves 3 results without opening any of them", async () => {

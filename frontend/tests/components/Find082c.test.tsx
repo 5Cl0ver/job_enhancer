@@ -29,8 +29,12 @@ vi.mock("@/lib/api", () => ({
   getAccessToken: vi.fn().mockResolvedValue("token"),
   API_BASE: "http://localhost:8000",
 }));
-vi.mock("@/lib/supabase/client", () => ({ createClient: () => ({ auth: {} }) }));
-vi.mock("@/components/scout/ScoutStart", () => ({ ScoutStart: () => <p>Claude's start page</p> }));
+vi.mock("@/lib/supabase/client", () => ({
+  createClient: () => ({ auth: {} }),
+}));
+vi.mock("@/components/scout/ScoutStart", () => ({
+  ScoutStart: () => <p>Claude's start page</p>,
+}));
 vi.mock("@/components/scout/ScoutInstructions", () => ({
   ScoutInstructions: () => <p>Claude's rules</p>,
 }));
@@ -74,10 +78,28 @@ function bot(over: Partial<Bot> & Record<string, unknown> = {}): Bot {
     remote: "any",
     min_pay: null,
     posted_within_days: 7,
-    sources: { feeds: true, apis: true, indeed: true, ziprecruiter: false, linkedin: false },
+    sources: {
+      feeds: true,
+      apis: true,
+      indeed: true,
+      ziprecruiter: false,
+      linkedin: false,
+    },
     sources_view: [
-      { key: "feeds", label: "Company job lists", where: "anywhere", on: true, needs_you: false },
-      { key: "apis", label: "Job APIs", where: "anywhere", on: true, needs_you: false },
+      {
+        key: "feeds",
+        label: "Company job lists",
+        where: "anywhere",
+        on: true,
+        needs_you: false,
+      },
+      {
+        key: "apis",
+        label: "Job APIs",
+        where: "anywhere",
+        on: true,
+        needs_you: false,
+      },
     ],
     limits: {},
     schedule: { mode: "weekdays", time: "08:00", tz: "America/Los_Angeles" },
@@ -91,7 +113,9 @@ function bot(over: Partial<Bot> & Record<string, unknown> = {}): Bot {
   } as Bot;
 }
 
-function finding(over: Partial<FindingItem> & Record<string, unknown> = {}): FindingItem {
+function finding(
+  over: Partial<FindingItem> & Record<string, unknown> = {},
+): FindingItem {
   return {
     id: "f1",
     run_id: "r1",
@@ -128,7 +152,14 @@ function finding(over: Partial<FindingItem> & Record<string, unknown> = {}): Fin
 const BOOST = {
   on: false,
   consented_at: null,
-  caps_left: { titles: 3, look: 10, answer: 5, reword: 5, suggest: 5, letter: 3 },
+  caps_left: {
+    titles: 3,
+    look: 10,
+    answer: 5,
+    reword: 5,
+    suggest: 5,
+    letter: 3,
+  },
   caps: { titles: 3, look: 10, answer: 5, reword: 5, suggest: 5, letter: 3 },
   exempt: false,
   writing_on: true,
@@ -143,7 +174,13 @@ beforeEach(() => {
   vi.clearAllMocks();
   phone.value = false;
   routes = {
-    "/v1/attention": { tasks_open: 0, tasks_overdue: 0, email_review: 0, scout_review: 7, bugs_new: 0 },
+    "/v1/attention": {
+      tasks_open: 0,
+      tasks_overdue: 0,
+      email_review: 0,
+      scout_review: 7,
+      bugs_new: 0,
+    },
     "/v1/bots": [bot()],
     "/v1/bots/health": [],
     "/v1/scout/tracks": [TRACK],
@@ -159,11 +196,25 @@ beforeEach(() => {
     },
     "/v1/scout/findings": {
       items: [],
-      counts: { best: 0, possible: 0, long_shot: 0, new: 0, saved: 0, passed: 0, hidden: 0 },
+      counts: {
+        best: 0,
+        possible: 0,
+        long_shot: 0,
+        new: 0,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     },
     "/v1/users/me/looking-for": null,
-    "/v1/bots/title-suggestions": { titles: [], place: {}, currency: "USD", resume: null, reason: "no_resume" },
+    "/v1/bots/title-suggestions": {
+      titles: [],
+      place: {},
+      currency: "USD",
+      resume: null,
+      reason: "no_resume",
+    },
   };
   get.mockImplementation((path: string) => {
     const clean = path.split("?")[0];
@@ -186,7 +237,15 @@ function wrap(ui: React.ReactNode, path = "/find") {
     <QueryClientProvider client={qc}>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
-          <Route path="*" element={<>{ui}<Where /></>} />
+          <Route
+            path="*"
+            element={
+              <>
+                {ui}
+                <Where />
+              </>
+            }
+          />
         </Routes>
       </MemoryRouter>
     </QueryClientProvider>,
@@ -198,13 +257,17 @@ describe("three tabs, no tabs inside tabs", () => {
     wrap(<FindPage view="home" />);
     const views = screen.getByRole("navigation", { name: "Find views" });
     const links = within(views).getAllByRole("link");
-    expect(links.map((l) => l.getAttribute("href"))).toEqual(["/find", "/find/boards", "/find/bots"]);
-    expect(links.map((l) => l.textContent?.replace(/\d+/g, "").trim())).toEqual([
-      "For you",
-      "Search",
-      "Bots",
+    expect(links.map((l) => l.getAttribute("href"))).toEqual([
+      "/find",
+      "/find/boards",
+      "/find/bots",
     ]);
-    expect(within(views).getByRole("link", { name: /For you/ })).toHaveAttribute("aria-current", "page");
+    expect(links.map((l) => l.textContent?.replace(/\d+/g, "").trim())).toEqual(
+      ["For you", "Search", "Bots"],
+    );
+    expect(
+      within(views).getByRole("link", { name: /For you/ }),
+    ).toHaveAttribute("aria-current", "page");
     // No second row of tabs (the old Bots · Results).
     expect(screen.queryByRole("group", { name: "My bots" })).toBeNull();
   });
@@ -218,14 +281,21 @@ describe("three tabs, no tabs inside tabs", () => {
   ] as const)("%s sits under its tab", (view, path, tab) => {
     wrap(<FindPage view={view} />, path);
     const views = screen.getByRole("navigation", { name: "Find views" });
-    expect(within(views).getByRole("link", { name: tab })).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: tab })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
   });
 
   it("past runs open from Bots, with a way back", async () => {
     wrap(<FindPage view="bots" />, "/find/bots");
-    expect(await screen.findByRole("link", { name: /Past runs/ })).toHaveAttribute("href", "/find/history");
+    expect(
+      await screen.findByRole("link", { name: /Past runs/ }),
+    ).toHaveAttribute("href", "/find/history");
     wrap(<FindPage view="history" />, "/find/history");
-    expect(screen.getAllByRole("link", { name: /^Bots$|All bots/ }).length).toBeGreaterThan(0);
+    expect(
+      screen.getAllByRole("link", { name: /^Bots$|All bots/ }).length,
+    ).toBeGreaterThan(0);
   });
 });
 
@@ -234,23 +304,47 @@ describe("counts come from attention", () => {
     // Findings say 3 (best + possible); attention says 7: attention wins.
     routes["/v1/scout/findings"] = {
       items: [finding()],
-      counts: { best: 1, possible: 2, long_shot: 4, new: 7, saved: 0, passed: 0, hidden: 0 },
+      counts: {
+        best: 1,
+        possible: 2,
+        long_shot: 4,
+        new: 7,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     wrap(<FindPage view="home" />);
     const views = screen.getByRole("navigation", { name: "Find views" });
-    await waitFor(() => expect(within(views).getByRole("link", { name: /For you/ })).toHaveTextContent("7"));
-    expect(await screen.findByTestId("for-you-line")).toHaveTextContent(/^7 new/);
+    await waitFor(() =>
+      expect(
+        within(views).getByRole("link", { name: /For you/ }),
+      ).toHaveTextContent("7"),
+    );
+    expect(await screen.findByTestId("for-you-line")).toHaveTextContent(
+      /^7 new/,
+    );
   });
 
   it("Claude's waiting line", async () => {
     routes["/v1/scout/findings"] = {
       items: [],
-      counts: { best: 1, possible: 1, long_shot: 0, new: 2, saved: 0, passed: 0, hidden: 0 },
+      counts: {
+        best: 1,
+        possible: 1,
+        long_shot: 0,
+        new: 2,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     wrap(<WaitingLine onReview={() => {}} />);
-    expect(await screen.findByText("7 new jobs waiting for you")).toBeInTheDocument();
+    expect(
+      await screen.findByText("7 new jobs waiting for you"),
+    ).toBeInTheDocument();
   });
 });
 
@@ -265,55 +359,115 @@ describe("For you", () => {
           gap_list: ["Your résumé covers 0 of the 2 skills"],
         }),
       ],
-      counts: { best: 1, possible: 0, long_shot: 0, new: 1, saved: 0, passed: 0, hidden: 0 },
+      counts: {
+        best: 1,
+        possible: 0,
+        long_shot: 0,
+        new: 1,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     wrap(<FindPage view="home" />);
     const fits = await screen.findByRole("list", { name: "Why it fits" });
-    expect(within(fits).getAllByRole("listitem").map((l) => l.textContent)).toEqual([
-      "Title matches Help Desk",
-      "Posted today",
-    ]);
+    expect(
+      within(fits)
+        .getAllByRole("listitem")
+        .map((l) => l.textContent),
+    ).toEqual(["Title matches Help Desk", "Posted today"]);
     const watch = screen.getByRole("list", { name: "Watch out" });
-    expect(within(watch).getByText(/covers 0 of the 2 skills/)).toBeInTheDocument();
+    expect(
+      within(watch).getByText(/covers 0 of the 2 skills/),
+    ).toBeInTheDocument();
     // The score chip says it out of 10.
     expect(screen.getByText("8 / 10")).toBeInTheDocument();
   });
 
   it("before the lists arrive, a miss in the old why_fit text still goes under Watch out", async () => {
     routes["/v1/scout/findings"] = {
-      items: [finding({ why_fit: "Title matches Help Desk; Your résumé covers 0 of the 2 skills", gaps: "" })],
-      counts: { best: 1, possible: 0, long_shot: 0, new: 1, saved: 0, passed: 0, hidden: 0 },
+      items: [
+        finding({
+          why_fit:
+            "Title matches Help Desk; Your résumé covers 0 of the 2 skills",
+          gaps: "",
+        }),
+      ],
+      counts: {
+        best: 1,
+        possible: 0,
+        long_shot: 0,
+        new: 1,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     wrap(<FindPage view="home" />);
     const fits = await screen.findByRole("list", { name: "Why it fits" });
     expect(within(fits).queryByText(/covers 0/)).toBeNull();
-    expect(within(screen.getByRole("list", { name: "Watch out" })).getByText(/covers 0/)).toBeInTheDocument();
+    expect(
+      within(screen.getByRole("list", { name: "Watch out" })).getByText(
+        /covers 0/,
+      ),
+    ).toBeInTheDocument();
   });
 
   it("long shots fold at the bottom and filters sit behind one Filter button", async () => {
     routes["/v1/scout/findings"] = {
-      items: [finding(), finding({ id: "f2", title: "Inside Sales Rep", band: "long_shot", fit: 2 })],
-      counts: { best: 1, possible: 0, long_shot: 1, new: 2, saved: 0, passed: 0, hidden: 0 },
+      items: [
+        finding(),
+        finding({
+          id: "f2",
+          title: "Inside Sales Rep",
+          band: "long_shot",
+          fit: 2,
+        }),
+      ],
+      counts: {
+        best: 1,
+        possible: 0,
+        long_shot: 1,
+        new: 2,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     wrap(<FindPage view="home" />);
-    const long = await screen.findByRole("button", { name: /Long shots \(1\)/ });
+    const long = await screen.findByRole("button", {
+      name: /Long shots \(1\)/,
+    });
     expect(long).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByText("Inside Sales Rep")).toBeNull();
-    expect(screen.getByRole("button", { name: /^Filter/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.getByRole("button", { name: /^Filter/ })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
     expect(screen.queryByLabelText("Found by")).toBeNull();
   });
 
   it("Second look is an action card that names its cost, only with Smart boost on", async () => {
     routes["/v1/scout/findings"] = {
       items: [finding(), finding({ id: "f2", band: "possible", fit: 5 })],
-      counts: { best: 1, possible: 1, long_shot: 0, new: 2, saved: 0, passed: 0, hidden: 0 },
+      counts: {
+        best: 1,
+        possible: 1,
+        long_shot: 0,
+        new: 2,
+        saved: 0,
+        passed: 0,
+        hidden: 0,
+      },
       next: null,
     };
     const { unmount } = wrap(<FindPage view="home" />);
-    await screen.findByText("Service Desk Analyst", undefined, { timeout: 3000 }).catch(() => null);
+    await screen
+      .findByText("Service Desk Analyst", undefined, { timeout: 3000 })
+      .catch(() => null);
     await screen.findAllByTestId("finding-card");
     expect(screen.queryByRole("button", { name: /Second look/ })).toBeNull();
     expect(screen.queryByText(/Ask AI to look again/)).toBeNull();
@@ -325,7 +479,9 @@ describe("For you", () => {
     expect(card).toHaveTextContent("Ask AI to look again at 2 jobs");
     expect(card).toHaveTextContent("Uses 1 of your 10 today");
     expect(card).toHaveTextContent("scores don't change");
-    expect(within(card).getByRole("button", { name: "Ask" })).toBeInTheDocument();
+    expect(
+      within(card).getByRole("button", { name: "Ask" }),
+    ).toBeInTheDocument();
   });
 });
 
@@ -359,15 +515,27 @@ describe("Search", () => {
     wrap(<FindPage view="boards" />, "/find/boards?q=help+desk");
     expect(await screen.findByText("Place unclear")).toBeInTheDocument();
     expect(screen.getByTestId("search-country")).toHaveTextContent("US");
-    const live = screen.getByRole("button", { name: /Search the job sites live/ });
-    expect(live).toHaveTextContent("free, 4 left today");
-    expect(screen.queryByRole("button", { name: "Ask the job sites" })).toBeNull();
+    const live = screen.getByRole("button", {
+      name: /Search the job sites live/,
+    });
+    await waitFor(() => expect(live).toHaveTextContent("free, 4 left today"));
+    expect(
+      screen.queryByRole("button", { name: "Ask the job sites" }),
+    ).toBeNull();
   });
 
   it("Keep finding these makes the search a new bot, filled in", async () => {
-    routes["/v1/jobs/"] = { results: [listing], meta: { page: 1, page_size: 20, total: 1, total_pages: 1 } };
-    wrap(<FindPage view="boards" />, "/find/boards?q=help+desk&location=Maplecrest");
-    const keep = await screen.findByRole("link", { name: /Keep finding these/ });
+    routes["/v1/jobs/"] = {
+      results: [listing],
+      meta: { page: 1, page_size: 20, total: 1, total_pages: 1 },
+    };
+    wrap(
+      <FindPage view="boards" />,
+      "/find/boards?q=help+desk&location=Maplecrest",
+    );
+    const keep = await screen.findByRole("link", {
+      name: /Keep finding these/,
+    });
     const href = keep.getAttribute("href")!;
     expect(href.startsWith("/bots/new?")).toBe(true);
     const p = new URLSearchParams(href.split("?")[1]);
@@ -382,31 +550,60 @@ describe("Bots", () => {
     routes["/v1/bots"] = [
       bot({
         sources_view: [
-          { key: "feeds", label: "Company job lists", where: "anywhere", on: true, needs_you: false },
-          { key: "apis", label: "Job APIs", where: "anywhere", on: true, needs_you: false },
-          { key: "indeed", label: "Indeed", where: "computer", on: true, needs_you: false },
+          {
+            key: "feeds",
+            label: "Company job lists",
+            where: "anywhere",
+            on: true,
+            needs_you: false,
+          },
+          {
+            key: "apis",
+            label: "Job APIs",
+            where: "anywhere",
+            on: true,
+            needs_you: false,
+          },
+          {
+            key: "indeed",
+            label: "Indeed",
+            where: "computer",
+            on: true,
+            needs_you: false,
+          },
         ],
       }),
     ];
     wrap(<FindPage view="bots" />, "/find/bots");
-    const card = await screen.findByRole("article", { name: "Help desk near home" });
+    const card = await screen.findByRole("article", {
+      name: "Help desk near home",
+    });
     const feeds = within(card).getByTestId("source-feeds");
     expect(feeds).toHaveTextContent("Company job lists");
     expect(feeds).toHaveTextContent("Works anywhere");
-    expect(await within(card).findByTestId("source-indeed")).toHaveTextContent("Needs your computer");
+    expect(await within(card).findByTestId("source-indeed")).toHaveTextContent(
+      "Needs your computer",
+    );
     // Labeled rows and the next run in the pill.
     expect(within(card).getByText("Looks for")).toBeInTheDocument();
     expect(within(card).getByText("Where")).toBeInTheDocument();
     expect(within(card).getByText("Last run")).toBeInTheDocument();
     expect(within(card).getByText(/^Next: /)).toBeInTheDocument();
-    expect(within(card).getByRole("button", { name: /Run now/ })).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Edit/ })).toHaveAttribute("href", "/bots/b1/edit");
+    expect(
+      within(card).getByRole("button", { name: /Run now/ }),
+    ).toBeInTheDocument();
+    expect(within(card).getByRole("link", { name: /Edit/ })).toHaveAttribute(
+      "href",
+      "/bots/b1/edit",
+    );
   });
 
   it("Job boards in your browser: off by default, one switch, a plain explanation", async () => {
     const user = userEvent.setup();
     wrap(<FindPage view="bots" />, "/find/bots");
-    const extra = await screen.findByRole("region", { name: "Job boards in your browser" });
+    const extra = await screen.findByRole("region", {
+      name: "Job boards in your browser",
+    });
     expect(extra).toHaveTextContent("don't allow automatic reading");
     expect(extra).toHaveTextContent("Only works while your computer is on");
     expect(extra).toHaveTextContent("Needs your computer");
@@ -414,7 +611,11 @@ describe("Bots", () => {
     const sw = within(extra).getByRole("switch");
     expect(sw).toHaveAttribute("aria-checked", "false");
     await user.click(sw);
-    await waitFor(() => expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", { browser_boards: true }));
+    await waitFor(() =>
+      expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", {
+        browser_boards: true,
+      }),
+    );
   });
 
   it("the one-time note says they're off, and dismissing it is remembered", async () => {
@@ -422,10 +623,14 @@ describe("Bots", () => {
     routes["/v1/me/smart-boost"] = { ...BOOST, browser_boards_notice: true };
     wrap(<FindPage view="bots" />, "/find/bots");
     const note = await screen.findByRole("status", { name: "Job boards note" });
-    expect(note).toHaveTextContent("Job boards in your browser are now off. Turn them back on here.");
+    expect(note).toHaveTextContent(
+      "Job boards in your browser are now off. Turn them back on here.",
+    );
     await user.click(within(note).getByRole("button", { name: /Dismiss/ }));
     await waitFor(() =>
-      expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", { browser_boards_notice: false }),
+      expect(patch).toHaveBeenCalledWith("/v1/me/smart-boost", {
+        browser_boards_notice: false,
+      }),
     );
   });
 
@@ -435,8 +640,20 @@ describe("Bots", () => {
       bot({
         status: "needs_you",
         sources_view: [
-          { key: "feeds", label: "Company job lists", where: "anywhere", on: true, needs_you: false },
-          { key: "indeed", label: "Indeed", where: "computer", on: true, needs_you: true },
+          {
+            key: "feeds",
+            label: "Company job lists",
+            where: "anywhere",
+            on: true,
+            needs_you: false,
+          },
+          {
+            key: "indeed",
+            label: "Indeed",
+            where: "computer",
+            on: true,
+            needs_you: true,
+          },
         ],
       }),
     ];
@@ -446,27 +663,43 @@ describe("Bots", () => {
     const user = userEvent.setup();
     waiting();
     wrap(<FindPage view="bots" />, "/find/bots");
-    const card = await screen.findByRole("article", { name: "Help desk near home" });
-    const open = await within(card).findByRole("link", { name: "1 · Open Indeed" });
+    const card = await screen.findByRole("article", {
+      name: "Help desk near home",
+    });
+    const open = await within(card).findByRole("link", {
+      name: "1 · Open Indeed",
+    });
     expect(open).toHaveAttribute("href", "https://www.indeed.com/");
     expect(open).toHaveAttribute("target", "_blank");
-    expect(within(card).getByText(/Or skip Indeed this run. Nothing else waits on it./)).toBeInTheDocument();
+    expect(
+      within(card).getByText(
+        /Or skip Indeed this run. Nothing else waits on it./,
+      ),
+    ).toBeInTheDocument();
     expect(within(card).queryByText("Needs you")).toBeNull();
-    await user.click(within(card).getByRole("button", { name: "2 · Continue" }));
-    await waitFor(() => expect(post).toHaveBeenCalledWith("/v1/bots/health/indeed/continue", {}));
+    await user.click(
+      within(card).getByRole("button", { name: "2 · Continue" }),
+    );
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/v1/bots/health/indeed/continue", {}),
+    );
   });
 
   it("a board's check on a phone: words only, no dead buttons", async () => {
     phone.value = true;
     waiting();
     wrap(<FindPage view="bots" />, "/find/bots");
-    const card = await screen.findByRole("article", { name: "Help desk near home" });
+    const card = await screen.findByRole("article", {
+      name: "Help desk near home",
+    });
     expect(
       await within(card).findByText(
         "Indeed wants you to confirm it's you. Do it on your computer: Job Catcher shows Open and Continue there.",
       ),
     ).toBeInTheDocument();
-    expect(within(card).queryByRole("link", { name: /Open Indeed/ })).toBeNull();
+    expect(
+      within(card).queryByRole("link", { name: /Open Indeed/ }),
+    ).toBeNull();
     expect(within(card).queryByRole("button", { name: /Continue/ })).toBeNull();
   });
 
@@ -476,10 +709,20 @@ describe("Bots", () => {
       driver: "claude",
       status: "done",
       target: 10,
-      counts: { picked: 0, saved: 3, skipped: 0, below_bar: 1, duplicate: 0, waiting_for_copy: 0, no_copy: 0 },
+      counts: {
+        picked: 0,
+        saved: 3,
+        skipped: 0,
+        below_bar: 1,
+        duplicate: 0,
+        waiting_for_copy: 0,
+        no_copy: 0,
+      },
     };
     wrap(<FindPage view="bots" />, "/find/bots");
-    const claude = await screen.findByRole("article", { name: "Claude searches for me" });
+    const claude = await screen.findByRole("article", {
+      name: "Claude searches for me",
+    });
     expect(await within(claude).findByText(/3 saved/)).toBeInTheDocument();
     expect(within(claude).queryByText("No runs yet")).toBeNull();
   });
@@ -504,9 +747,17 @@ describe("New bot", () => {
     expect(it).toHaveTextContent("Help Desk Technician");
     await user.click(it);
     const titles = screen.getByRole("list", { name: "Titles" });
-    expect(within(titles).getByText("IT Support Specialist")).toBeInTheDocument();
-    expect(within(titles).getByText("Help Desk Technician")).toBeInTheDocument();
-    await user.click(within(titles).getByRole("button", { name: "Remove Help Desk Technician" }));
+    expect(
+      within(titles).getByText("IT Support Specialist"),
+    ).toBeInTheDocument();
+    expect(
+      within(titles).getByText("Help Desk Technician"),
+    ).toBeInTheDocument();
+    await user.click(
+      within(titles).getByRole("button", {
+        name: "Remove Help Desk Technician",
+      }),
+    );
     expect(within(titles).queryByText("Help Desk Technician")).toBeNull();
     expect(screen.getByRole("button", { name: /\+ Add/ })).toBeInTheDocument();
   });
@@ -515,16 +766,21 @@ describe("New bot", () => {
     newBot("/bots/new?titles=Office%20Coordinator");
     const rows = await screen.findByRole("list", { name: "Bot settings" });
     for (const label of ["Where", "Pay", "Posted", "How often"])
-      expect(within(rows).getByRole("button", { name: new RegExp(`^${label}`) })).toBeInTheDocument();
+      expect(
+        within(rows).getByRole("button", { name: new RegExp(`^${label}`) }),
+      ).toBeInTheDocument();
     const looks = screen.getByRole("region", { name: "Where it looks" });
-    expect(within(looks).getByRole("switch", { name: /Company job lists/ })).toBeInTheDocument();
-    expect(within(looks).getByRole("switch", { name: /Job search services/ })).toBeInTheDocument();
+    expect(
+      within(looks).getByRole("switch", { name: /Company job lists/ }),
+    ).toBeInTheDocument();
+    expect(
+      within(looks).getByRole("switch", { name: /Job search services/ }),
+    ).toBeInTheDocument();
     // The boards aren't here unless the extra is on: a link to it instead.
     expect(within(looks).queryByRole("switch", { name: /Indeed/ })).toBeNull();
-    expect(screen.getByRole("link", { name: /Job boards in your browser/ })).toHaveAttribute(
-      "href",
-      "/find/bots#browser-boards",
-    );
+    expect(
+      screen.getByRole("link", { name: /Job boards in your browser/ }),
+    ).toHaveAttribute("href", "/find/bots#browser-boards");
     expect(screen.getByRole("button", { name: "Start bot" })).toBeEnabled();
   });
 

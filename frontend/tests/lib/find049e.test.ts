@@ -27,8 +27,8 @@ describe("old addresses land on the right Find view (FR-008)", () => {
     ["/search", "?tab=scout&view=history&run=r1", "/find/history?run=r1"],
     ["/search", "?tab=scout&view=types", "/me/resumes/skills#types"],
     ["/search", "?tab=scout&view=instructions", "/find/claude?view=rules"],
-    ["/bots", "", "/find"],
-    ["/bots/", "", "/find"],
+    ["/bots", "", "/find/bots"],
+    ["/bots/", "", "/find/bots"],
     ["/matches", "", "/find/results?from=saved"],
   ])("%s%s → %s", (path, search, to) => {
     expect(newFindPath(path, search)).toBe(to);
@@ -82,9 +82,10 @@ describe("navigation (contracts/navigation.md)", () => {
   it("lights the right area on inner pages", () => {
     expect(areaFor("/jobs")).toBe("/jobs");
     expect(areaFor("/jobs/123")).toBe("/jobs");
-    expect(areaFor("/find/results")).toBe(FIND.bots);
-    expect(areaFor("/bots/new")).toBe(FIND.bots);
-    expect(areaFor("/bots/runs/r1")).toBe(FIND.bots);
+    expect(areaFor("/find/results")).toBe(FIND.home);
+    expect(areaFor("/find/bots")).toBe(FIND.home);
+    expect(areaFor("/bots/new")).toBe(FIND.home);
+    expect(areaFor("/bots/runs/r1")).toBe(FIND.home);
     expect(areaFor("/email-updates")).toBe("/email-updates");
     for (const page of ME_PAGES) expect(areaFor(page.to)).toBe("/me");
     expect(areaFor("/me")).toBe("/me");

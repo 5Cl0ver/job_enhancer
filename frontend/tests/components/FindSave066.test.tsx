@@ -49,7 +49,6 @@ vi.mock("@/hooks/useIsPhone", () => ({ useIsPhone: () => phone.value }));
 import { ScoutResults } from "@/components/scout/ScoutResults";
 import { SearchResults } from "@/components/jobs/SearchResults";
 import { SaveButton } from "@/components/jobs/SaveButton";
-import { SaveSearchButton } from "@/components/jobs/SaveSearchButton";
 import { SavedSearchResults } from "@/components/find/SavedSearchResults";
 import type { FindingItem } from "@/lib/scout";
 
@@ -209,7 +208,7 @@ describe("bot results", () => {
     show(<ScoutResults />);
     await screen.findByText("Help Desk Analyst");
     expect(screen.queryByRole("combobox", { name: "Sort" })).toBeNull();
-    await userEvent.click(screen.getByRole("button", { name: /Filters/ }));
+    await userEvent.click(screen.getByRole("button", { name: /^Filter/ }));
     expect(screen.getByRole("combobox", { name: "Sort" })).toBeInTheDocument();
   });
 });
@@ -279,14 +278,3 @@ describe("saved-search results", () => {
   });
 });
 
-describe("save this search", () => {
-  it("is called Save this search, and says where it went", async () => {
-    post.mockResolvedValue({ id: "ss2", q: "network" });
-    show(<SaveSearchButton />, "/find/boards?q=network");
-    await userEvent.click(await screen.findByRole("button", { name: "Save this search" }));
-    await waitFor(() => expect(last("Search saved · see it in My bots")).toBeDefined());
-    const t = last("Search saved · see it in My bots")!;
-    await act(async () => (t.opts.action ?? t.opts.cancel)!.onClick());
-    expect(screen.getByTestId("where")).toHaveTextContent(/^\/find$/);
-  });
-});

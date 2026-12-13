@@ -132,40 +132,33 @@ function wrap(ui: React.ReactNode, path = "/find") {
 }
 
 describe("Find", () => {
-  it("has one title, three tabs (Search, My bots, History), and New bot in My bots", async () => {
-    wrap(<FindPage view="bots" />);
+  it("has one title, three tabs (spec 082: For you, Search, Bots), and New bot in Bots", async () => {
+    wrap(<FindPage view="bots" />, "/find/bots");
     expect(screen.getByRole("heading", { level: 1, name: "Find" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /New bot/ })).toHaveAttribute("href", "/bots/new");
+    expect(await screen.findByRole("link", { name: /Make your first bot/ })).toHaveAttribute("href", "/bots/new");
     const views = screen.getByRole("navigation", { name: "Find views" });
     const links = within(views).getAllByRole("link");
     expect(links.map((l) => [l.textContent, l.getAttribute("href")])).toEqual([
+      ["For you", "/find"],
       ["Search", "/find/boards"],
-      ["My bots", "/find"],
-      ["History", "/find/history"],
+      ["Bots", "/find/bots"],
     ]);
-    expect(within(views).getByRole("link", { name: "My bots" })).toHaveAttribute("aria-current", "page");
-    // Results sits beside the bots, under My bots.
-    const mine = screen.getByRole("group", { name: "My bots" });
-    expect(within(mine).getByRole("link", { name: "Results" })).toHaveAttribute("href", "/find/results");
-    expect(within(mine).getByRole("link", { name: "Bots" })).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: "Bots" })).toHaveAttribute("aria-current", "page");
   });
 
-  it("Results is under My bots", () => {
+  it("Results is For you", () => {
     wrap(<FindPage view="results" />, "/find/results");
     const views = screen.getByRole("navigation", { name: "Find views" });
-    expect(within(views).getByRole("link", { name: "My bots" })).toHaveAttribute("aria-current", "page");
-    expect(
-      within(screen.getByRole("group", { name: "My bots" })).getByRole("link", { name: "Results" }),
-    ).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: "For you" })).toHaveAttribute("aria-current", "page");
   });
 
   it("bots: Claude searches for me is a bot; a saved search is one too", async () => {
-    wrap(<FindPage view="bots" />);
+    wrap(<FindPage view="bots" />, "/find/bots");
     expect(await screen.findByRole("heading", { name: "Make your first bot" })).toBeInTheDocument();
 
     const claude = await screen.findByRole("article", { name: "Claude searches for me" });
     expect(within(claude).getByRole("link", { name: /Open/ })).toHaveAttribute("href", "/find/claude");
-    expect(await within(claude).findByText(/Last run: Done · 3 saved/)).toBeInTheDocument();
+    expect(await within(claude).findByText(/Done · 3 saved/)).toBeInTheDocument();
 
     const saved = await screen.findByRole("article", { name: "Analyst in Springfield" });
     expect(within(saved).getByText(/“data analyst” · Springfield, IL/)).toBeInTheDocument();
@@ -181,7 +174,7 @@ describe("Find", () => {
 
   it("buttons are finger-sized (44px) on a phone", async () => {
     phone.value = true;
-    wrap(<FindPage view="bots" />);
+    wrap(<FindPage view="bots" />, "/find/bots");
     const saved = await screen.findByRole("article", { name: "Analyst in Springfield" });
     expect(within(saved).getByRole("link", { name: /Make it a bot/ }).className).toMatch(/h-11/);
     for (const link of within(screen.getByRole("navigation", { name: "Find views" })).getAllByRole("link"))
@@ -190,7 +183,7 @@ describe("Find", () => {
 
   it("search: the one search bar", () => {
     wrap(<FindPage view="boards" />, "/find/boards");
-    expect(screen.getByText(/Search several job boards at once/)).toBeInTheDocument();
+    expect(screen.getByText(/Keep finding these turns it into a bot/)).toBeInTheDocument();
     expect(screen.getByRole("search")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Search" })).toHaveAttribute("aria-current", "page");
   });
@@ -199,7 +192,7 @@ describe("Find", () => {
     const user = userEvent.setup();
     wrap(<FindPage view="claude" />, "/find/claude");
     const section = screen.getByRole("region", { name: "Claude searches for me" });
-    expect(within(section).getByRole("link", { name: /All bots/ })).toHaveAttribute("href", "/find");
+    expect(within(section).getByRole("link", { name: /All bots/ })).toHaveAttribute("href", "/find/bots");
     expect(screen.getByText("Claude's start page")).toBeInTheDocument();
     await user.click(within(section).getByRole("button", { name: "Rules" }));
     expect(screen.getByText("Claude's rules")).toBeInTheDocument();
@@ -233,7 +226,7 @@ describe("old addresses redirect (keeping deep links)", () => {
     ["/search?tab=scout&view=history&run=r1", "/find/history?run=r1"],
     ["/search?tab=scout&view=types", "/me/resumes/skills#types"],
     ["/search?tab=scout&view=instructions#sites-to-skip", "/find/claude?view=rules#sites-to-skip"],
-    ["/bots", "/find"],
+    ["/bots", "/find/bots"],
     ["/matches", "/find/results?from=saved"],
   ])("%s → %s", (from, to) => {
     at(from);
@@ -250,9 +243,9 @@ describe("Make it a bot", () => {
       "/bots/new?search=s1",
     );
     expect(await screen.findByText(/From your saved search “Analyst in Springfield”/)).toBeInTheDocument();
-    expect(await screen.findByLabelText("Your bot")).toHaveTextContent(/data analyst/);
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent(/Springfield, IL/);
-    expect(screen.getByRole("link", { name: /Find/ })).toHaveAttribute("href", "/find");
+    expect(within(await screen.findByRole("list", { name: "Titles" })).getByText("data analyst")).toBeInTheDocument();
+    expect(screen.getByRole("list", { name: "Bot settings" })).toHaveTextContent(/Springfield, IL/);
+    expect(screen.getByRole("link", { name: /Find/ })).toHaveAttribute("href", "/find/bots");
   });
 });
 

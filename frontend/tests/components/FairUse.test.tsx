@@ -97,8 +97,8 @@ describe("what's left today", () => {
     wrap(<SearchResults searchParams={{ q: "analyst" }} />);
     expect(await screen.findByRole("status")).toHaveTextContent("jobs already in the app");
     // Nothing here: the job sites can still be searched live from the empty screen.
-    expect(screen.getByRole("button", { name: "Ask the job sites" })).toBeInTheDocument();
-    expect(await screen.findByTestId("allowance-live_search")).toHaveTextContent("4 of 5");
+    expect(screen.getByRole("button", { name: /Search the job sites live/ })).toBeInTheDocument();
+    expect(await screen.findByTestId("allowance-live_search")).toHaveTextContent("free, 4 left today");
   });
 });
 

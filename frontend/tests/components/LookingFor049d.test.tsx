@@ -122,14 +122,11 @@ describe("Bot editor: overrides only", () => {
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await user.click(await screen.findByRole("button", { name: /IT Support/ }));
-    const sentence = screen.getByLabelText("Your bot");
-    await waitFor(() =>
-      expect(sentence).toHaveTextContent(
-        "jobs within 25 mi of Maplecrest, TX or remote, paying at least $50,000 a year",
-      ),
-    );
+    const sentence = screen.getByRole("list", { name: "Bot settings" });
+    await waitFor(() => expect(sentence).toHaveTextContent(/within 25 mi of Maplecrest, TX or remote/i));
+    await waitFor(() => expect(sentence).toHaveTextContent("At least $50,000 a year"));
 
-    await user.click(screen.getByRole("button", { name: /paying at least/ }));
+    await user.click(screen.getByRole("button", { name: /^Pay/ }));
     expect(screen.getByText(/Uses your profile:/)).toHaveTextContent(
       "Uses your profile: $50,000 a year",
     );
@@ -142,9 +139,9 @@ describe("Bot editor: overrides only", () => {
     expect(amount).toHaveValue(50000);
     await user.clear(amount);
     await user.type(amount, "60000");
-    expect(sentence).toHaveTextContent("paying at least $60,000 a year");
+    expect(sentence).toHaveTextContent("At least $60,000 a year");
     await user.click(screen.getByRole("button", { name: "Use your profile instead" }));
-    expect(sentence).toHaveTextContent("paying at least $50,000 a year");
+    expect(sentence).toHaveTextContent("At least $50,000 a year");
 
     post.mockImplementation((path: string) =>
       Promise.resolve(path === "/v1/bots" ? { id: "b9" } : { id: "r9" }),
@@ -160,14 +157,14 @@ describe("Bot editor: overrides only", () => {
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await user.click(await screen.findByRole("button", { name: /IT Support/ }));
-    await user.click(await screen.findByRole("button", { name: /within 25 mi/ }));
+    await user.click(await screen.findByRole("button", { name: /^Where/ }));
     expect(screen.getByText(/Uses your profile:/)).toHaveTextContent(
       "Maplecrest, TX (US), within 25 mi, or remote",
     );
     await user.click(screen.getByRole("button", { name: "Change for this bot only" }));
     expect(screen.getByLabelText("Place")).toHaveValue("Maplecrest, TX");
     await user.click(screen.getByRole("button", { name: "Remote only" }));
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("jobs remote only");
+    expect(screen.getByRole("list", { name: "Bot settings" })).toHaveTextContent(/remote only/i);
   });
 
   it("undo of letting a profile word through takes back only this bot's allow", () => {
@@ -205,8 +202,7 @@ describe("Bot editor: overrides only", () => {
     } as unknown as Bot;
     wrap(<BotEditor bot={mine} />);
     await waitFor(() =>
-      expect(screen.getByLabelText("Your bot")).toHaveTextContent(
-        "within 25 mi of Riverbend, OR or remote",
+      expect(screen.getByRole("list", { name: "Bot settings" })).toHaveTextContent(/within 25 mi of Riverbend, OR or remote/i,
       ),
     );
   });

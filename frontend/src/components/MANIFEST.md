@@ -127,7 +127,6 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `SkillChips.tsx` | Do you have these? as chips: on the résumé ticked, unknown ones tap → Have it / A little / No (same answers as `SkillCards`) |
 | `JobSide.tsx` | `JobCatcherCard` (the newest fill sitting on this job's site, from fill records; hidden without one) and `WhatHappened` (the job's timeline + `JobEmails flat`) |
 | `SaveButton.tsx` | Optimistic save/unsave toggle |
-| `SaveSearchButton.tsx` | Save current search criteria (FR-024) |
 | `CollectionSidebar.tsx` | My Jobs' folders on a computer: filter, drop a job on one, New folder, Rename / Delete (with Undo) on hover, Manage → Folders. `Folders.tsx` (spec 049 F): `NewFolderButton`, `RenameFolderDialog`, `MoveToDialog`, `SelectBar` (N picked · Pick all · Move to…), `FolderTag` (a job's folder on its card/row) |
 | `AddJobDialog.tsx` | Manually add a job by URL (`source=manual`) |
 | `ApplyButton.tsx` | Opens external apply link; asks "Did you apply?" once its tab is closed (never mid-application), with a quiet "I applied" meanwhile. `useOpenPosting` is the same for a press that isn't a link (the Apply chooser) |
