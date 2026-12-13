@@ -48,6 +48,7 @@ vi.mock("@/hooks/useJobCatcher", () => ({ useJobCatcherHere: () => ({ data: here
 
 import { FindPage } from "@/routes/FindPage";
 import BotEditPage from "@/routes/BotEditPage";
+import BotRunPage from "@/routes/BotRunPage";
 import { WaitingLine } from "@/components/scout/LastRun";
 import type { Bot } from "@/lib/bots";
 import type { FindingItem } from "@/lib/scout";
@@ -762,6 +763,34 @@ describe("Bots", () => {
     const card = await screen.findByRole("article", { name: "Help desk near home" });
     expect(within(card).getByRole("link", { name: "6 for you · 2 best" })).toBeInTheDocument();
     expect(within(card).queryByText(/9/)).toBeNull();
+  });
+
+  it("a run's Results tab counts Best + Possible, like its card", async () => {
+    routes["/v1/bots/runs/r1"] = {
+      id: "r1",
+      bot_id: "b1",
+      name: "Help desk near home",
+      status: "done",
+      note: null,
+      started_at: null,
+      finished_at: null,
+      found: 40,
+      opened: 12,
+      kept: 9,
+      for_you: 6,
+      great: 2,
+      dropped: [],
+      by_source: {},
+      orders: [],
+      needs_you: [],
+    };
+    wrap(
+      <Routes>
+        <Route path="/bots/runs/:runId" element={<BotRunPage />} />
+      </Routes>,
+      "/bots/runs/r1?tab=live",
+    );
+    expect(await screen.findByRole("tab", { name: "Results (6)" })).toBeInTheDocument();
   });
 
   it("Claude's card reads its own last run", async () => {

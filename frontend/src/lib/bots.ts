@@ -247,6 +247,8 @@ export interface BotRun {
   found: number;
   opened: number;
   kept: number;
+  /** Best + Possible kept (spec 082 C); null for older runs. */
+  for_you?: number | null;
   great: number;
   /** Per reason: how many the run counted, and how many are kept to look at. */
   dropped: { reason: string; label: string; count: number; stored?: number }[];

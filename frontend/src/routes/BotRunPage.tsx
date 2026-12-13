@@ -32,7 +32,11 @@ export default function BotRunPage() {
   const bot = bots?.find((b) => b.id === run?.bot_id) ?? known;
   const track = tracks.find((t) => t.id === bot?.resume_track_id) ?? null;
   const status = run?.status ?? known?.last_run?.status;
-  const kept = run?.kept ?? known?.last_run?.kept ?? 0;
+  // The same number as the bot card (spec 082 C): Best + Possible, else
+  // "kept" for a run from before it was counted.
+  const pick = (r?: { kept: number; for_you?: number | null } | null) =>
+    r ? (r.for_you ?? r.kept) : undefined;
+  const kept = pick(run) ?? pick(known?.last_run) ?? 0;
   const asked = params.get("tab") as Tab | null;
   const tab: Tab =
     asked && TABS.includes(asked)
