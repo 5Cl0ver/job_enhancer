@@ -198,6 +198,20 @@ async def list_runs(
     return await runs.runs_out(db, await runs.list_runs(db, user.id))
 
 
+# Before /runs/{run_id}, so "last" isn't read as a run id.
+@router.get("/runs/last", response_model=RunOut | None)
+async def last_run(
+    driver: str = Query("claude", pattern="^(claude|bot)$"),
+    user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+) -> RunOut | None:
+    """The newest run of one kind ("claude": Claude searches for me), or
+    null: the Claude card reads its own last run, so "No runs yet" never
+    shows next to one (spec 082 R2)."""
+    run = await runs.last_run_by(db, user.id, driver)
+    return (await runs.runs_out(db, [run]))[0] if run else None
+
+
 # Before /runs/{run_id}, so "active" isn't read as a run id.
 @router.get("/runs/active", response_model=ActiveRunOut)
 async def active_run(

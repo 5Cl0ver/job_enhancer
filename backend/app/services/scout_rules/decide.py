@@ -13,6 +13,9 @@ the row didn't show pay or remote/on-site: prose ("overtime at $30/hr",
 4. outside the area or the remote rule
 5. pay clearly under the minimum (same currency only)
 
+Once scored, ``not_your_kind`` drops a job that shares no field word with
+the user's titles and names none of their skills (spec 082 R4).
+
 Repeats are not decided here: they need the user's saved jobs (the engine
 checks them, PR B). Any rule that can't decide keeps the job.
 """
@@ -21,8 +24,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from typing import Protocol
 
-from app.services.scout_rules import levels, pay, place, years
+from app.services.scout_rules import levels, pay, place, titles, years
 from app.services.scout_rules.facts import (
     NO_REMOTE,
     Criteria,
@@ -251,3 +255,34 @@ def flags(posting: Posting | RowFacts | Mapping, criteria: Criteria) -> list[Fla
             )
         )
     return out
+
+
+NOT_YOUR_KIND = "not_your_kind"
+NOT_YOUR_KIND_WHY = "Not your kind of job: not one of your titles or skills"
+# Skills of the user's a job outside their titles must name to stay: one
+# shared word ("security", "automation") is in most fields' postings.
+KIND_SKILLS = 2
+
+
+class _Scored(Protocol):
+    skill_hits: int | None
+
+
+def not_your_kind(
+    posting: Posting | RowFacts | Mapping, criteria: Criteria, scored: _Scored
+) -> Drop | None:
+    """A scored job with no title-word match and no skill match is another
+    field's (spec 082 R4): Inside Sales under an IT bot. A title sharing a
+    field word with one of the user's titles or related titles keeps it;
+    so do ``KIND_SKILLS`` of the user's skills. Nothing to compare keeps it
+    too: no titles (a search that picks titles from the résumé, spec 009),
+    no posting text, or no résumé or skills (``skill_hits`` None)."""
+    t = criteria.track
+    names = [n for n in (*t.titles, *t.related) if fold(n)]
+    hits = scored.skill_hits
+    if not names or hits is None or hits >= KIND_SKILLS:
+        return None
+    p = as_posting(posting)
+    if titles.overlaps(p.title, names):
+        return None
+    return Drop(NOT_YOUR_KIND, NOT_YOUR_KIND_WHY, {"title": p.title, "skills": hits})

@@ -247,4 +247,5 @@ REASONS = {
     "not_remote": "Not remote",
     "remote": "Remote, and you want on-site",
     "pay_too_low": "Pay under your minimum",
+    "not_your_kind": "Not your kind of job",
 }

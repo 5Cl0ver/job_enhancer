@@ -13,6 +13,7 @@ from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.user import User
 from app.schemas.job import JobListingSchema, JobSearchResponse, MatchResponse
+from app.services import effective_settings as eff_svc
 from app.services import saved_jobs as sj_svc
 from app.services.job_search import aggregate_and_deduplicate
 from app.services.match import match_resume
@@ -38,12 +39,20 @@ async def search_jobs(
     refresh: bool = Query(
         False, description="Fetch live from sources, not just the cached pool"
     ),
+    country: str | None = Query(
+        None,
+        max_length=60,
+        description='Keep jobs in this country ("US", "Canada"); "any" for '
+        "anywhere. Default: the profile's country when no place is typed.",
+    ),
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> JobSearchResponse:
     """Cache-first job search: reads the shared pool; fetches live on refresh or
     when the pool has no matches (one of today's live searches, spec 019).
-    Deduplicated and paginated."""
+    Deduplicated and paginated. Kept to one country (spec 082 R3): the one
+    asked for, else the profile's when no place is typed; the response says
+    which."""
     return await aggregate_and_deduplicate(
         db=db,
         q=q,
@@ -57,7 +66,25 @@ async def search_jobs(
         page_size=page_size,
         refresh=refresh,
         user=user,
+        country=await search_country(db, user, location, country),
     )
+
+
+async def search_country(
+    db: AsyncSession, user: User, location: str | None, asked: str | None
+) -> str | None:
+    """The country a search keeps to (spec 082 R3): the one asked for ("any":
+    none), else the profile's when no place is typed (so jobs in Spain or
+    Thailand don't show for someone in the US); a typed place narrows by
+    itself."""
+    if asked and asked.strip():
+        if asked.strip().lower() == "any":
+            return None
+        return eff_svc.country_code(asked)
+    if location and location.strip():
+        return None
+    profile = await eff_svc.load_profile(db, user.id)
+    return eff_svc.resolve(profile).home_country
 
 
 @router.get("/{job_id}", response_model=JobListingSchema)

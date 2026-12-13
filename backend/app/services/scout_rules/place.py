@@ -307,6 +307,22 @@ def _lookup(words: str) -> bool:
     return any(words in t[k] for k in ("countries", "state_names", "regions", "cities"))
 
 
+def _country_list(raw: str) -> list[str]:
+    """A segment that lists countries or regions ("Belgium, France, Spain",
+    "Canada, USA") is one place each, not one place that contradicts itself
+    (spec 082 R3); any other segment stays whole ("Austin, TX")."""
+    t = _tables()
+    parts = [p for p in raw.split(",") if _clean(p)]
+    if len(parts) < 2:
+        return [raw]
+    for part in parts:
+        key = _clean(part)
+        key = key if _lookup(key) else _strip(key, t["fillers"])
+        if key not in t["countries"] and key not in t["regions"]:
+            return [raw]
+    return parts
+
+
 def read_place(text: str | None, hint: str | None = None) -> PlaceRead:
     """A row's place. ``hint`` is the search's country, used only to read
     short codes ("WA" is Washington for a US search)."""
@@ -315,7 +331,7 @@ def read_place(text: str | None, hint: str | None = None) -> PlaceRead:
     spots: list[Spot] = []
     regions: list[str] = []
     worldwide = False
-    for raw in _SEGMENTS.split(text):
+    for raw in (p for seg in _SEGMENTS.split(text) if seg for p in _country_list(seg)):
         if not raw or not raw.strip():
             continue
         spot, regs, ww = _segment(raw, hint)

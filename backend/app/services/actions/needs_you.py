@@ -67,7 +67,7 @@ async def needs_you(ctx: Ctx, data: NoInput) -> dict:
                 )
             )
 
-    found = await scout_results.count_new(ctx.db, ctx.user_id)
+    found = await scout_results.count_new_for_you(ctx.db, ctx.user_id)
     if found:
         items.append(
             {

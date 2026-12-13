@@ -14,7 +14,9 @@ are scored again with today's rules, the same way a run would:
 - a good fit is waiting (picked), under the bar is below bar;
 - a job a run today would leave out on title (from a source that lists a
   company's every job) is hidden as ``FILTERED``, never deleted;
-- so is a remote job in an on-site-only bot's results (spec 054).
+- so is a remote job in an on-site-only bot's results (spec 054), a job
+  whose named places are all outside the search's country, and one that is
+  neither one of the user's titles nor names their skills (spec 082).
 
 Kept, saved and skipped results are never touched: each row is written only
 while it is still open as it was read (the UPDATE checks), so a Keep or Skip
@@ -53,8 +55,7 @@ from app.services.bots import config, engine
 from app.services.bots.sources import FEEDS as FEED_SOURCES
 from app.services.bots.sources import Item
 from app.services.scout_rules import place
-from app.services.scout_rules.decide import place_drop
-from app.services.scout_rules.facts import NO_REMOTE
+from app.services.scout_rules.decide import not_your_kind, place_drop
 from app.services.scout_rules.posted import days_ago
 from app.services.scout_rules.score import SCORE_VERSION
 
@@ -84,6 +85,7 @@ _COLS = (
     ScoutFinding.posted,
     ScoutFinding.outcome,
     ScoutFinding.score_parts,
+    ScoutFinding.flags,
     ScoutFinding.created_at,
 )
 
@@ -145,18 +147,27 @@ def changes(f: Any, item: Item, ctx: engine.Ctx) -> dict:
             "app_note": "Not one of your titles",
             "score_version": SCORE_VERSION,
         }
-    if ctx.criteria.remote == NO_REMOTE:
-        wrong = place_drop(item.posting(), ctx.criteria)
-        if wrong is not None and wrong.reason == "remote":
-            return {
-                "outcome": FILTERED,
-                "app_note": wrong.why,
-                "score_version": SCORE_VERSION,
-            }
+    # The place rule as a run today reads it: remote in an on-site-only bot
+    # (spec 054), every named place outside the country (spec 082).
+    wrong = place_drop(item.posting(), ctx.criteria)
+    if wrong is not None:
+        return {
+            "outcome": FILTERED,
+            "app_note": wrong.why,
+            "score_version": SCORE_VERSION,
+        }
     s = engine.rate(item, ctx, pay_earned=_kept_pay(f, ctx))
+    off = not_your_kind(item.posting(), ctx.criteria, s)
+    if off is not None:
+        return {
+            "outcome": FILTERED,
+            "app_note": engine.DROP_LABELS[off.reason],
+            "score_version": SCORE_VERSION,
+        }
     out = {
         "fit_score": s.total,
-        "why_fit": "; ".join(s.reasons)[:600],
+        "why_fit": "; ".join(s.fits)[:600],
+        "gaps": engine.gap_words(s, f.flags or []),
         "score_parts": s.as_parts(),
         "outcome": PICKED if s.total >= ctx.min_fit else BELOW_BAR,
         "score_version": SCORE_VERSION,

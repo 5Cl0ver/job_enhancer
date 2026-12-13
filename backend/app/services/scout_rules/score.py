@@ -26,6 +26,11 @@ any of the user's, or skills that could be compared and came out low,
 score below the bar however well the rest fits. An off-title job also never
 scores over ``OFF_TITLE_CAP`` (spec 050 C), so it never reads as a near miss.
 Nothing to compare is no evidence either way: it doesn't cap.
+
+Each reason is a fit or a gap (spec 082, research R4): ``Score.fits`` are
+"Why it fits", ``Score.gaps`` are "Watch out" — misses ("Your résumé covers
+0 of the 2 skills it names"), a level above yours, an unclear place. A miss
+is never shown as a fit.
 """
 
 from __future__ import annotations
@@ -58,8 +63,10 @@ DEFAULT_BAR = 6
 OFF_TITLE_CAP = 4
 # Bump when the score's rules change: stored bot results scored under an
 # older version are scored again (``bots.rescore``). 3 (spec 054): a remote
-# job in an on-site-only bot's results is hidden.
-SCORE_VERSION = 3
+# job in an on-site-only bot's results is hidden. 4 (spec 082): reasons
+# split into fits and gaps, places named all outside the search's country
+# dropped, and jobs neither in your titles nor your skills hidden.
+SCORE_VERSION = 4
 # Compared skills below this share: never "great".
 MIN_SKILL_EVIDENCE = 0.2
 # A posting's skill words come from its title's best occupations, at most.
@@ -91,6 +98,12 @@ SOFT_SKILLS = frozenset(
     }
 )
 _RECENCY = ((1, 1.0), (3, 0.8), (7, 0.6), (14, 0.4), (30, 0.2))
+# Posted longer ago than this reads as a gap.
+FRESH_DAYS = 14
+PLACE_UNCLEAR = "Place unclear"
+FIT, GAP = True, False
+# A reason: its words and whether it's a fit (True) or a gap (False).
+Note = tuple[str, bool]
 
 
 @dataclass(frozen=True)
@@ -98,13 +111,21 @@ class Part:
     earned: float
     weight: float
     why: str = ""
+    notes: tuple[Note, ...] = ()
 
 
 @dataclass(frozen=True)
 class Score:
     total: int
     parts: Mapping[str, Part] = field(default_factory=dict)
+    # Every reason, fits and gaps, in part order.
     reasons: tuple[str, ...] = ()
+    fits: tuple[str, ...] = ()
+    gaps: tuple[str, ...] = ()
+    # How many of the user's skills the posting names (key skills found,
+    # plus the posting's skills the résumé or skills cover); None when there
+    # was nothing to compare (no posting text, or no résumé or skills).
+    skill_hits: int | None = None
 
     def as_parts(self) -> dict:
         """The stored shape (data-model ``score_parts``): points per part and
@@ -114,18 +135,18 @@ class Score:
         return out
 
 
-def _title(title: str, criteria: Criteria) -> tuple[float, str]:
+def _title(title: str, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     t = criteria.track
     if not t.titles and not t.related:
-        return 0.5, ""
+        return 0.5, ()
     near, _ = titles.best(title, t.titles, t.related)
     if near < titles.CLOSE:
-        return 0.0, "Title doesn't match your titles"
+        return 0.0, (("Title doesn't match your titles", GAP),)
     sim, best_name = titles.best(title, t.titles, t.related, RELATED_FACTOR)
     share = 0.25 + 0.75 * max(0.0, sim - titles.CLOSE) / (1 - titles.CLOSE)
     if share >= 0.75:
-        return share, f"Title matches {best_name}"
-    return share, f"Title is close to {best_name}"
+        return share, ((f"Title matches {best_name}", FIT),)
+    return share, ((f"Title is close to {best_name}", FIT),)
 
 
 def _soft(skill: str) -> bool:
@@ -171,15 +192,17 @@ def _skills(
     *,
     opened: bool = True,
     title: str = "",
-) -> tuple[float, str, bool]:
-    """(share, why, compared): a blend of the key skills the posting names
-    and how much of the skills it names the résumé and the user's skills
-    cover. ``compared`` (the low-skills cap may apply) only when a key skill,
-    a tech word or one of the user's own skills was compared; the field's
-    words may raise the share, never make it evidence against. Nothing
-    compared: half, or more when the field's words show a fit."""
+) -> tuple[float, tuple[Note, ...], bool, int | None]:
+    """(share, notes, compared, hits): a blend of the key skills the posting
+    names and how much of the skills it names the résumé and the user's
+    skills cover. ``compared`` (the low-skills cap may apply) only when a key
+    skill, a tech word or one of the user's own skills was compared; the
+    field's words may raise the share, never make it evidence against.
+    Nothing compared: half, or more when the field's words show a fit.
+    ``hits``: how many of the user's skills it names; None when there's
+    nothing to compare (not opened, or no résumé, skills or key skills)."""
     if not opened:
-        return 0.5, "", False
+        return 0.5, (), False, None
     key = [s for s in criteria.track.skills if not _soft(s)]
     found = [s for s in key if match._contains(text, s.lower())]
     own = {s.lower() for s in have if s and not _soft(s)}
@@ -194,15 +217,15 @@ def _skills(
     base_hit = [k for k in base if covers(k)] if mine else []
     field_hit = [k for k in field if covers(k)] if mine else []
     shares: list[float] = []
-    whys: list[str] = []
+    notes: list[Note] = []
     if key:
         # Postings rarely name every skill: 60% of them counts as all.
         shares.append(min(1.0, len(found) / max(1.0, 0.6 * len(key))))
         if found:
             names = ", ".join(found[:4])
-            whys.append(f"Has {len(found)} of {len(key)} key skills: {names}")
+            notes.append((f"Has {len(found)} of {len(key)} key skills: {names}", FIT))
         else:
-            whys.append("None of your key skills named")
+            notes.append(("None of your key skills named", GAP))
     asked, hit = len(base) + len(field), len(base_hit) + len(field_hit)
     if mine and asked:
         who = "Your résumé covers" if resume_text else "Your skills cover"
@@ -212,83 +235,95 @@ def _skills(
         elif field_hit:
             shares.append(max(0.5, hit / asked))
         if base or field_hit:
-            whys.append(f"{who} {hit} of the {asked} skills it names")
+            # Too few to be evidence (the low-skills cap's line) is a gap.
+            enough = hit > 0 and hit / asked >= MIN_SKILL_EVIDENCE
+            notes.append(
+                (f"{who} {hit} of the {asked} skills it names", FIT if enough else GAP)
+            )
     compared = bool(key) or (mine and bool(base))
+    hits = None
+    if key or mine:
+        hits = len({s.lower() for s in found} | {*base_hit, *field_hit})
     if not shares:
-        if not key and not asked:
-            return 0.5, "", False
-        why = (
-            ""
-            if mine
-            else "No skills of yours to compare: add your résumé or key skills"
-        )
-        return 0.5, why, False
-    return sum(shares) / len(shares), "; ".join(whys), compared
+        if (not key and not asked) or mine:
+            return 0.5, (), False, hits
+        why = "No skills of yours to compare: add your résumé or key skills"
+        return 0.5, ((why, GAP),), False, hits
+    return sum(shares) / len(shares), tuple(notes), compared, hits
 
 
-def _level(p: Posting, criteria: Criteria) -> tuple[float, str]:
+def _level(p: Posting, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     t = criteria.track
     read = levels.read_level(
         p.title, fine=t.fine_words, too_senior=t.too_senior_words, source_level=p.level
     )
     steps = levels.steps_above(read, t.levels)
     if steps is None:
-        return 0.75, ""
+        return 0.75, ()
     if steps == 0:
-        return 1.0, "Level fits"
-    return (0.25 if steps == 1 else 0.0), f'Level is above yours ("{read.word}")'
+        return 1.0, (("Level fits", FIT),)
+    why = f'Level is above yours ("{read.word}")'
+    return (0.25 if steps == 1 else 0.0), ((why, GAP),)
 
 
-def _years(text: str, criteria: Criteria) -> tuple[float, str]:
+def _years(text: str, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     asked = years.read_years(text).years
     have = criteria.track.years
     if asked is None:
-        return 1.0, ""
+        return 1.0, ()
     if have is None:
-        return 0.75, f"Asks {asked}+ years"
+        # The user's years aren't known: worth a look, never a fit.
+        return 0.75, ((f"Asks {asked}+ years", GAP),)
+    why = f"Asks {asked}+ years; you have {have}"
     if asked <= have:
-        return 1.0, f"Asks {asked}+ years; you have {have}"
+        return 1.0, ((why, FIT),)
     extra = asked - have
-    return (0.5 if extra < 3 else 0.0), f"Asks {asked}+ years; you have {have}"
+    return (0.5 if extra < 3 else 0.0), ((why, GAP),)
 
 
-def _pay(p: Posting, criteria: Criteria) -> tuple[float, str]:
+def _pay(p: Posting, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     currency = place.currency_of(criteria.search_country)
     if p.pay:
         read = pay.parse_pay(p.pay, currency, field=True)
     else:
         read = pay.parse_pay(p.text, currency)
     if not criteria.min_pay or read is None:
-        return 1.0, ""
+        return 1.0, ()
     under = pay.under_minimum(read, criteria.min_pay, criteria.pay_currency)
     if under is True:
-        return 0.0, "Pay is under your minimum"
+        return 0.0, (("Pay is under your minimum", GAP),)
     if under is False:
-        return 1.0, "Pay meets your minimum"
-    return 1.0, ""
+        return 1.0, (("Pay meets your minimum", FIT),)
+    return 1.0, ()
 
 
-def _place(p: Posting, criteria: Criteria) -> tuple[float, str]:
+def _place(p: Posting, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     read = place.read_place(p.place, criteria.search_country)
     if read.mode == place.UNKNOWN and p.text:
         mode = place.read_place(mode_lines(p.text)).mode
         read = place.PlaceRead(mode, read.spots, read.regions, read.worldwide)
     fit = place.fits(read, criteria)
     if fit.ok is False:
-        return 0.0, fit.why
+        return 0.0, ((fit.why, GAP),)
+    if fit.ok is None and criteria.search_country:
+        # Kept when it can't be read (spec 082 R3), and said so.
+        return 1.0, ((PLACE_UNCLEAR, GAP),)
     word = {place.REMOTE: "Remote", place.HYBRID: "Hybrid"}.get(read.mode)
-    return 1.0, (f"{word}, fits your search" if word and fit.ok else "")
+    if word and fit.ok:
+        return 1.0, ((f"{word}, fits your search", FIT),)
+    return 1.0, ()
 
 
-def _recency(p: Posting) -> tuple[float, str]:
+def _recency(p: Posting) -> tuple[float, tuple[Note, ...]]:
     days = posted.days_ago(p.posted)
     if days is None:
-        return 0.5, ""
+        return 0.5, ()
     when = "today" if days == 0 else f"{days} day{'s' if days != 1 else ''} ago"
+    note = (f"Posted {when}", FIT if days <= FRESH_DAYS else GAP)
     for limit, share in _RECENCY:
         if days <= limit:
-            return share, f"Posted {when}"
-    return 0.0, f"Posted {when}"
+            return share, (note,)
+    return 0.0, (note,)
 
 
 def _weight(rubric: Mapping, key: str) -> float:
@@ -318,7 +353,7 @@ def score(
     currency can't be read again, spec 050 C)."""
     p = as_posting(posting)
     text = " ".join(x for x in (p.title, p.text) if x)
-    skill, skill_why, compared = _skills(
+    skill, skill_notes, compared, hits = _skills(
         text,
         criteria,
         resume_text,
@@ -328,7 +363,7 @@ def score(
     )
     shares = {
         "title": _title(p.title, criteria),
-        "skills": (skill, skill_why),
+        "skills": (skill, skill_notes),
         "level": _level(p, criteria),
         "years": _years(p.text, criteria),
         "pay": _pay(p, criteria),
@@ -339,13 +374,15 @@ def score(
     if pay_earned is not None:
         w = _weight(rubric, "pay_location") * _WEIGHT_OF["pay"][1]
         share = min(1.0, max(0.0, pay_earned / w)) if w else 1.0
-        shares["pay"] = (share, "Pay is under your minimum" if share == 0 else "")
+        under = (("Pay is under your minimum", GAP),) if share == 0 else ()
+        shares["pay"] = (share, under)
     parts: dict[str, Part] = {}
     for name in PARTS:
         key, split = _WEIGHT_OF[name]
         weight = _weight(rubric, key) * split
-        share, why = shares[name]
-        parts[name] = Part(round(share * weight, 2), weight, why)
+        share, notes = shares[name]
+        why = "; ".join(text for text, _ in notes)
+        parts[name] = Part(round(share * weight, 2), weight, why, notes)
     total_weight = sum(p.weight for p in parts.values())
     earned = sum(p.earned for p in parts.values())
     total = round(10 * earned / total_weight) if total_weight else 0
@@ -357,5 +394,12 @@ def score(
         total = min(total, OFF_TITLE_CAP, bar - 1)
     if no_skills:
         total = min(total, bar - 1)
-    reasons = tuple(p.why for p in parts.values() if p.why)
-    return Score(max(0, min(10, total)), parts, reasons)
+    notes = [n for part in parts.values() for n in part.notes]
+    return Score(
+        max(0, min(10, total)),
+        parts,
+        reasons=tuple(text for text, _ in notes),
+        fits=tuple(text for text, ok in notes if ok),
+        gaps=tuple(text for text, ok in notes if not ok),
+        skill_hits=hits,
+    )
