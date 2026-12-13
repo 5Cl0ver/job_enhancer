@@ -195,3 +195,37 @@ test("B4: Peraton's EEO step, only-you questions: the panel says Super autofill 
   await Promise.all([page.close(), panel.close()]);
   await undo();
 });
+
+test("B4 review: on Intel's My Experience (all résumé sections), deleting or adding a row never starts another fill by itself", async () => {
+  test.setTimeout(150_000);
+  const a = recording("1213-023827");
+  const b = recording("1213-023905");
+  test.skip(!a || !b, "The tester's Intel Workday pages aren't in test/real-private/.");
+  await ext.worker.evaluate(async () => chrome.storage.sync.set({ je_super: true }));
+  const undo = await serveAll(atHome(a));
+  const page = await ext.context.newPage();
+  await page.goto(atHome(a).url, { waitUntil: "domcontentloaded" });
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const tabId = await ext.tabIdOf(page);
+  const status = async () => (await ext.bg({ type: "getFillSession", tabId }))?.presence?.status || null;
+  const pressed = (await status())?.at || 0;
+  await nextStepInPlace(page, atHome(b));
+  // Its own fill runs once and ends.
+  await expect.poll(async () => { const st = await status(); return st && st.at > pressed ? st.phase : ""; }, { timeout: 120_000 }).toBe("done");
+  const after = (await status()).at;
+  // Delete the second job's row, then add one (as Workday's Delete / Add do).
+  const rows = (change) =>
+    page.evaluate((c) => {
+      const all = [...document.querySelectorAll('[role="group"]')].filter((g) => g.querySelectorAll('[data-automation-id="formField-jobTitle"]').length === 1);
+      if (c === "delete") all[1].remove();
+      else all.at(-1).after(all.at(-1).cloneNode(true));
+    }, change);
+  for (const change of ["delete", "add"]) {
+    await rows(change);
+    await page.waitForTimeout(6000);
+    const now = await status();
+    expect(now?.at ?? 0, `${change}: ${JSON.stringify(now)}`).toBeLessThanOrEqual(after);
+  }
+  await page.close();
+  await undo();
+});

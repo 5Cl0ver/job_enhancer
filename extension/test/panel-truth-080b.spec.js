@@ -104,11 +104,47 @@ describe("B4: a Workday step that is all résumé sections is a step of its own"
     expect(fp(experience)).not.toBe("");
     expect(fp(experience)).not.toBe(fp(info));
   });
+
+  it("a row added or deleted on that step is the same step (never a second fill by itself)", () => {
+    const experience = recording("1213-023905");
+    if (!experience) return;
+    const doc = parse(experience.frames[0].html);
+    const s = createSession({ doc, send: vi.fn(async () => ({ ok: true })), visible: seen, skipField: (f) => inWorkdaySection(f.el) });
+    const first = s.stepFingerprint();
+    // Each job's own row (the innermost group around one job's boxes).
+    const rows = () => [...doc.querySelectorAll('[role="group"]')].filter((g) => g.querySelectorAll('[data-automation-id="formField-jobTitle"]').length === 1);
+    expect(rows().length).toBe(3);
+    rows()[1].remove(); // Delete
+    expect(s.stepFingerprint()).toBe(first);
+    const last = rows().at(-1);
+    last.after(last.cloneNode(true)); // Add
+    last.after(last.cloneNode(true));
+    expect(s.stepFingerprint()).toBe(first);
+  });
 });
 
 describe("B6: an applicant system's own login site is a sign-in", () => {
   it("login.icims.com", () => {
     expect(isSignIn("https://login.icims.com/u/login/password")).toBe(true);
     expect(isSignIn("https://careers-northwind.icims.com/jobs/1/x/candidate")).toBe(false);
+  });
+});
+
+describe("B5 review: two questions in one legend-less fieldset keep their own questions", () => {
+  const two = () =>
+    parse(`<fieldset>
+      <label>Will you now or in the future require visa sponsorship?</label>
+      <div><input type="radio" id="s0" name="spons"><label for="s0">Yes</label><input type="radio" id="s1" name="spons"><label for="s1">No</label></div>
+      <label>Are you legally authorized to work in the US?</label>
+      <div><input type="radio" id="a0" name="auth"><label for="a0">Yes</label><input type="radio" id="a1" name="auth"><label for="a1">No</label></div>
+    </fieldset>`);
+
+  it("authorization is never read as sponsorship", () => {
+    const qs = collectFields(two(), { visible: () => true })
+      .filter((f) => f.kind === "radio")
+      .map((f) => f.question);
+    expect(qs).toHaveLength(2);
+    expect(qs[1]).not.toMatch(/sponsorship/i);
+    expect(qs[0]).not.toMatch(/legally authorized/i);
   });
 });

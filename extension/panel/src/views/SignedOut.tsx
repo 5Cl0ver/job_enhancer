@@ -17,7 +17,7 @@ export function SignedOut() {
   React.useEffect(() => setNote(""), [tab.url]);
   const form = !!fill.presence?.form;
   // A kept answer this fill had but didn't use (080 B3: "Discord careers
-  // page" for Datadog's "How did you hear…", another job's source; or one
+  // page" for Datadog's "How did you hear…", maybe another job's source; or one
   // none of a list's choices means): never a wrong pick, but said, so the
   // box left empty isn't a mystery.
   const unused = note ? fill.needYou.filter((n) => n.earlier || (n.reason === "no_option_match" && n.hint?.answer)) : [];
@@ -65,7 +65,7 @@ export function SignedOut() {
                     <span className="font-medium">{n.label}</span>
                     <span className="text-muted-foreground">
                       {n.earlier
-                        ? ` · You said “${short(n.earlier)}” for another job, so it isn't used here. Pick it on the page.`
+                        ? ` · You said “${short(n.earlier)}” before. Where you found this job isn't known here, so it isn't used. Pick it on the page.`
                         : ` · Your answer “${short(n.hint!.answer)}” isn't one of the choices. Pick it on the page.`}
                     </span>
                   </li>

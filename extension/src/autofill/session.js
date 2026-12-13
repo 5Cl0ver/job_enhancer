@@ -2350,10 +2350,13 @@ export function createSession(deps) {
   function stepFingerprint() {
     const keys = (list) => list.map((f) => f.key).filter(Boolean);
     const own = keys(scan());
+    if (own.length) return own.join("|");
     // A step that is all résumé sections (Intel's My Experience, 080 B4: no
     // named box outside them) is a step too: its section boxes name it, or
-    // Super autofill never sees it come.
-    return (own.length ? own : keys(everything)).join("|");
+    // Super autofill never sees it come. By which questions, never how many
+    // rows ("Work Experience 2" is "work experience"): a row added or deleted
+    // is the same step, never a second fill by itself (080 review).
+    return [...new Set(keys(everything).map((k) => k.replace(/\s*\d+$/, "")))].sort().join("|");
   }
 
   /**

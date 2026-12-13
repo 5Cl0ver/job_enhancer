@@ -104,7 +104,7 @@ test("B3: signed out, the kept 'How did you hear' answer left out on Datadog is 
     const left = panel.getByTestId("signed-out-left");
     await expect(left).toContainText("How did you hear about this opportunity?", { timeout: 10000 });
     // Another job's source is never used here (079 C7), and the panel says so.
-    await expect(left).toContainText(`You said “${HEARD}” for another job, so it isn't used here.`);
+    await expect(left).toContainText(`You said “${HEARD}” before. Where you found this job isn't known here, so it isn't used.`);
   } finally {
     await out.close();
   }

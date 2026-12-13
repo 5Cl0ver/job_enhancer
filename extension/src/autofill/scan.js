@@ -279,11 +279,17 @@ function outerLegend(members) {
  * A label of the group's own, above its choices inside its fieldset and
  * naming no box (080 B5: Ashby's "Interview Recording Consent", a <label
  * for> an id no box has, followed by a long note that made the question
- * read as "Unlabelled field"). "" when none.
+ * read as "Unlabelled field"). Only while that fieldset holds no other
+ * box. "" when none.
  */
 function groupTitleLabel(members) {
   const fs = members[0].closest?.("fieldset");
   if (!fs || !members.every((m) => fs.contains(m))) return "";
+  // Only a fieldset holding no box but these choices (outerLegend's rule): in
+  // one holding two questions, the first title is never the second's (080
+  // review: sponsorship's title read for work authorization).
+  const mine = new Set(members);
+  if ([...fs.querySelectorAll("input:not([type=hidden]), select, textarea, [role=combobox]")].some((el) => !mine.has(el))) return "";
   const root = fs.getRootNode?.() || fs.ownerDocument;
   for (const l of fs.querySelectorAll("label")) {
     // Above the first choice only, never a choice's own (around it or for it).

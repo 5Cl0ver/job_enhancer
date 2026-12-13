@@ -53,6 +53,9 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   const [ai, setAi] = React.useState<Record<string, { question: string; s: AiSuggestion }>>({});
   // Smart boost: null = not known yet (nothing asked), false = off.
   const [boost, setBoost] = React.useState<boolean | null>(null);
+  const [boostCame, setBoostCame] = React.useState(0);
+  const boostNow = React.useRef<boolean | null>(null);
+  boostNow.current = boost;
   const suggestions = React.useMemo(() => {
     const out: Record<string, AiSuggestion> = {};
     for (const n of needs) {
@@ -93,7 +96,21 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [askKey, filling, tab.id]);
+  }, [askKey, filling, tab.id, boostCame]);
+  // The account's settings arriving after the ask (080 B2: just signed in,
+  // a waking server): Smart boost's switch follows them; turned on, the
+  // suggestions are asked for again.
+  React.useEffect(() => {
+    const onChanged = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+      const on = (changes.je_autofill?.newValue as { smart_boost?: unknown } | undefined)?.smart_boost;
+      if (area !== "local" || typeof on !== "boolean") return;
+      if (on && boostNow.current !== true) setBoostCame((n) => n + 1);
+      setBoost(on);
+    };
+    const changes = globalThis.chrome?.storage?.onChanged;
+    changes?.addListener(onChanged);
+    return () => changes?.removeListener(onChanged);
+  }, []);
 
   const [keep, setKeep] = React.useState(true);
   const [busy, setBusy] = React.useState<string | null>(null);
