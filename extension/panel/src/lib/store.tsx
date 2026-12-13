@@ -162,6 +162,10 @@ export interface FillStatus {
   problem?: "signed_out" | "asleep" | "refresh" | "slow" | "update";
   /** Super autofill filled this step by itself, not a press (080 B4). */
   auto?: boolean;
+  /** A page of résumé sections (Workday's My Experience, 081 A). */
+  sections?: boolean;
+  /** The résumé and letter wait for the user's pick of the job (spec 053). */
+  held?: boolean;
   /** Filled while signed out, from what this browser kept (081 B). */
   signedOut?: boolean;
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */

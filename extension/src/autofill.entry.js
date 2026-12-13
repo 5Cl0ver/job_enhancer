@@ -21,7 +21,7 @@ import { fingerprintOf, matchTaught } from "./autofill/fingerprint.js";
 import { createPicker } from "./autofill/pick.js";
 import { frameReport } from "./autofill/report.js";
 import { bareUrl, snapshotHtml } from "./autofill/recording.js";
-import { collectFields, fieldId, hasOwnQuestion, questionFor, shadowOf } from "./autofill/scan.js";
+import { collectFields, fieldId, hasOwnQuestion, questionFor, rowHeadingOnly, shadowOf } from "./autofill/scan.js";
 import { companyKnown, learnsHere, siteKey } from "./autofill/hosts.js";
 import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
@@ -881,8 +881,11 @@ async function fill(auto, nonce = null) {
   lateLook();
   dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
   // `auto`: Super autofill filled this step by itself (080 B4: the panel says it ran).
+  // `sections`: a page of résumé sections (Workday's My Experience): with
+  // nothing filled and nothing left, the panel asks for a look at them (081 A).
+  const sections = isWorkdaySections(document);
   // `signedOut`: filled from what this browser kept while signed out (081 B).
-  const out = copy.keptSignedOut ? { signedOut: true } : {};
+  const out = { ...(sections ? { sections: true } : {}), ...(copy.keptSignedOut ? { signedOut: true } : {}) };
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...out, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
@@ -1311,12 +1314,16 @@ function snapshotNow() {
 /** The scanned field for a picked control — even one the scanner left out. */
 function fieldFor(control) {
   const fields = session.scan();
-  const own = (f) => f.el === control || (f.options || []).some((o) => o.el === control) || f.mark === control || f.mark?.contains?.(control);
-  let field = fields.find(own);
+  // The box's own field first: a group drawn around many boxes (a list's
+  // box spanning several rows, 081 A) never claims a box that has its own.
+  const exact = (f) => f.el === control || (f.options || []).some((o) => o.el === control) || f.mark === control;
+  const own = (f) => exact(f) || f.mark?.contains?.(control);
+  const find = (list) => list.find(exact) || list.find(own);
+  let field = find(fields);
   if (field) return { field, fields };
   // Left out by the scanner (the reason the user is pointing): read it anyway.
   const all = collectFields(control.getRootNode?.() || document, { visible: () => true });
-  field = all.find(own);
+  field = find(all);
   if (field) return { field, fields: all };
   const type = (control.getAttribute?.("type") || "").toLowerCase();
   // A checkbox or radio the scanner couldn't read is never written as text.
@@ -1525,6 +1532,15 @@ async function reportFocus(control) {
   if (!usedHere && !presenceNow().app) return;
   const { field, fields } = fieldFor(control);
   if (field.id === focusedId) return; // still the same box
+  // A row's heading ("Work Experience 1") is no question: no card, and the
+  // last box's card goes (081 A).
+  if (rowHeadingOnly(field)) {
+    if (focusedId) send({ type: "boxLeft", id: focusedId });
+    clearInterval(leaveTimer);
+    focusedId = "";
+    focusedField = null;
+    return;
+  }
   focusedId = field.id;
   focusedField = field;
   watchLeaving(control, field.id);

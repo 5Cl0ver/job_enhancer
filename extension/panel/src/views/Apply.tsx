@@ -224,7 +224,11 @@ export function Apply({
   // rest is what's left: Need you, suggestions, boxes the page holds differently.
   const filledNow = entries.filter((e) => !e.verify).length + already.length;
   const totalNow = entries.length + already.length + needYou.length + suggestions.length + check.length;
-  const headline = filling ? (review ? "Checking…" : "Filling…") : totalNow > 0 ? `${filledNow} of ${totalNow} filled` : review ? "Check this page" : "Ready to fill";
+  // A fill that filled nothing says so, never "Ready to fill" again (081 A)
+  // — unless files wait for the user's pick of the job (they're still to fill).
+  const doneStatus = fill.presence?.status;
+  const doneHere = doneStatus?.phase === "done" && (doneStatus.seen ?? 1) > 0 && !doneStatus.held;
+  const headline = filling ? (review ? "Checking…" : "Filling…") : totalNow > 0 ? `${filledNow} of ${totalNow} filled` : review ? "Check this page" : doneHere ? "Nothing filled" : "Ready to fill";
   const title = match ? match.title : isApplication ? "Application in progress" : "Fill it from your profile";
   const where = match ? match.company : isApplication ? `Applying on ${site}` : `A form on ${site}`;
 
@@ -440,7 +444,7 @@ export function Apply({
       </div>
       {markError && <Alert tone="error">{markError}</Alert>}
       <div className="flex flex-col gap-1 border-t border-divider pt-3">
-        <SuperAutofill tabId={tab.id} />
+        <SuperAutofill tabId={tab.id} running={fill.keep} />
         <ShortcutHint />
       </div>
       <p className="text-[13px] leading-relaxed text-quiet" data-testid="never-submits">
@@ -462,7 +466,7 @@ export function Apply({
  * page of the application by itself; off, nothing fills without a press.
  * One setting, kept in chrome.storage.sync (every computer), on by default.
  */
-function SuperAutofill({ tabId }: { tabId: number | null }) {
+function SuperAutofill({ tabId, running }: { tabId: number | null; running: boolean }) {
   const [on, setOn] = React.useState(true);
   React.useEffect(() => {
     const read = () =>
@@ -490,8 +494,13 @@ function SuperAutofill({ tabId }: { tabId: number | null }) {
           <b className="font-medium">Super autofill</b>
           <InfoBubble help={HELP.superAutofill} />
         </div>
-        <span className="block text-muted-foreground">
-          {on ? "On: after your first press, every next page fills by itself." : "Off: Job Catcher fills only when you press Autofill."}
+        {/* Running for this application, or waiting for its first press (081 A: "On" alone read as running). */}
+        <span className="block text-muted-foreground" data-testid="super-autofill-line">
+          {!on
+            ? "Off: Job Catcher fills only when you press Autofill."
+            : running
+              ? "On: every next page of this application fills by itself."
+              : "On: press Autofill once and every next page of this application fills by itself."}
         </span>
       </div>
       <Switch checked={on} label="Super autofill" onCheckedChange={change} />
@@ -568,6 +577,12 @@ function StatusLine({
       // Chrome (or the page) had already put your details in (spec 034).
       tone = "ok";
       text = "Your details were already in. Check the page, then submit it yourself.";
+    } else if (!filledNow && !(status.filled || 0) && !needNow && status.sections && status.seen !== 0) {
+      // A page of résumé sections where nothing was filled (081 A: Intel's
+      // My Experience, rows Workday put in). Never claimed to match the
+      // résumé: a row that differs is left alone by Super autofill, and the
+      // work history may not have been read at all.
+      text = `${status.auto ? "Super autofill ran. " : ""}Nothing filled here. Check your résumé sections, then continue.`;
     } else if (!filledNow && !(status.filled || 0)) {
       tone = "warn";
       text =
