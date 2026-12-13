@@ -1378,6 +1378,11 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
   }
   for (const a of answers) {
     if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
+    // Already kept as given signed out, and still on the page as it was (079
+    // A): it waits for the sign-in card's Add — never saved by a later moment
+    // on the page, nor after "Don't add"; and never kept again over a newer
+    // answer given since on another page (a sign-in asks every open page).
+    if (a.signedOut === true) continue;
     // One company's answer where the company can't be told apart (Indeed's
     // apply pages, LinkedIn): never saved, so it never reaches another company.
     if (a.company && !a.essay && (!site || !companyKnown)) continue;
@@ -1403,21 +1408,38 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
     // browser until it can be (071 C-2) — and used for the next fill at once.
     // Only the piece that failed, when the rest went through.
     const unsaved = out.failed ? items.filter((x) => out.failed.includes(x.question_key)) : items;
+    // Signed out (079 A): a link the profile keeps (a LinkedIn changed by
+    // hand in a box Fill put it in) waits as the profile's, so "Add" puts it
+    // in the profile, never in My answers.
+    const linkOf = (key) => (!owner && key.startsWith("@") && PROFILE_LINKS.has(key.slice(1)) ? key.slice(1) : "");
     await queueAnswers(
-      unsaved.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })),
+      unsaved.map(({ question_key, question_text, answer, more }) => {
+        const link = linkOf(question_key);
+        return link ? { question_key: `${PROFILE_PREFIX}${link}`, question_text, answer, value: answer } : { question_key, question_text, answer, ...more };
+      }),
       owner,
     );
   }
   autofill.refresh();
+  // Only what reached the account (or waits for it) says "Saved" in the
+  // panel: answers given signed out wait for the sign-in card (079 A).
+  if (!owner) return;
   await updateSaved(tabId, (list) => [
     ...list.filter((y) => !items.some((x) => x.question_key === y.question_key)),
     ...items.filter((x) => x.previous !== x.answer).map((x) => ({ ...x, at: Date.now() })),
   ]);
 }
 
+/** The profile's links: kept as the profile's when given signed out (079 A). */
+const PROFILE_LINKS = new Set(["linkedin_url", "github_url", "portfolio_url"]);
+
 /** Profile answers typed on a page: the profile's empty fields are filled; changes wait for a tap. */
-async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined) {
+async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined, givenSignedOut = []) {
   if (owner === undefined) owner = await queueOwner();
+  // Already kept as given signed out and unchanged since (079 A): only the
+  // sign-in card's Add puts it in the account, and it's never kept again
+  // over a newer answer given on another page.
+  fields = Object.fromEntries(Object.entries(fields || {}).filter(([k]) => !givenSignedOut.includes(k)));
   // Signed out (074 C): kept on this browser like any answer — it fills the
   // next application's box, and goes to the profile only on the sign-in
   // card's "Add". (`asked`: the page's question, for the card.)
@@ -3034,7 +3056,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
           await autoSaveAnswers(sender.tab.id, msg.answers || [], msg.site || "", msg.companyKnown !== false, owner);
         }
-        sendResponse({ ok: true });
+        // Kept as given signed out (079 A): the page marks them, so a later moment never saves them by itself.
+        sendResponse({ ok: true, signedOut: !owner });
       } else if (msg.type === "profileNoticed") {
         // What the profile was missing is saved; a DIFFERENT value waits for
         // the user's one tap ("Update your profile?"), so a typo never spreads.
@@ -3042,9 +3065,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const owner = await ownerOfNotice(msg);
         const skipIdle = msg.idle === true && !!owner;
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
-          await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner);
+          const given = Array.isArray(msg.signedOut) ? msg.signedOut.map(String) : [];
+          await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner, given);
         }
-        sendResponse({ ok: true });
+        sendResponse({ ok: true, signedOut: !owner });
       } else if (msg.type === "idleEmptied") {
         // A box kept a moment after it was finished, emptied since (074 C
         // review): taken back off this browser; only answers given signed out.

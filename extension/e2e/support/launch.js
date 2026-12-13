@@ -6,7 +6,7 @@
 // fake server, and let the autofill script also run on the lab's http pages.
 // Nothing in the repo is changed.
 import { chromium } from "@playwright/test";
-import { execSync } from "node:child_process";
+import { execFileSync, execSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
@@ -93,24 +93,31 @@ function makeCopy(apiUrl, from = ROOT, config = {}) {
 }
 
 /**
- * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object, typingOn?: boolean}} opts
+ * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object, typingOn?: boolean, keepProfile?: boolean}} opts
  *   `from`: a folder with an older build (see buildLegacy) to start on.
+ *   `keepProfile`: a real profile folder, so `restart()` can close Chrome
+ *   (or kill it) and start it again on the same profile, as a user does.
  *   `config`: more config.js values (the bot tests' BOT_TEST_PACE_MS).
  *   `typingOn`: the user already said yes to Chrome's own typing (071 B: Allow typing).
  * @returns {Promise<{context, worker, extensionId, dir, seedSignedIn, reload, upgrade, close}>}
  */
-export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {}, typingOn = false }) {
+export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {}, typingOn = false, keepProfile = false }) {
   const dir = makeCopy(apiUrl, from, config);
-  const context = await chromium.launchPersistentContext("", {
-    headless: false,
-    args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
-  });
+  const profile = keepProfile ? mkdtempSync(join(tmpdir(), "je-profile-")) : "";
+  const start = () =>
+    chromium.launchPersistentContext(profile, {
+      headless: false,
+      args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
+    });
+  let context = await start();
   let worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
   const extensionId = new URL(worker.url()).host;
   let remote = null; // an extension page that talks to the background for the tests
 
   const ext = {
-    context,
+    get context() {
+      return context;
+    },
     dir,
     extensionId,
     get worker() {
@@ -206,12 +213,48 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
       const res = await ext.bg({ type: "pressAutofill", tabId });
       return { ...res, ms: Date.now() - t0 };
     },
+    /**
+     * Close Chrome and start it again on the same profile (`keepProfile`):
+     * a normal close, or `kill: true` — the browser's processes killed, as a
+     * force-close or a crash does (no page gets to say goodbye).
+     */
+    async restart({ kill = false } = {}) {
+      if (!profile) throw new Error("restart() needs launchExtension({keepProfile: true})");
+      if (kill) {
+        killChrome(profile);
+        await context.close().catch(() => {});
+      } else await context.close();
+      remote = null;
+      context = await start();
+      worker = context.serviceWorkers()[0] || (await context.waitForEvent("serviceworker"));
+      return context;
+    },
     async close() {
-      await context.close();
+      await context.close().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
+      if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
     },
   };
   if (signedIn) await ext.seedSignedIn();
   if (typingOn) await worker.evaluate(() => chrome.storage.local.set({ je_typing_on: true }));
   return ext;
+}
+
+/** Kill every Chrome process started on this profile folder (a force-close). */
+function killChrome(profile) {
+  if (process.platform === "win32") {
+    const like = profile.replace(/'/g, "''");
+    // Never this PowerShell itself (its own command line names the folder too).
+    execFileSync("powershell", [
+      "-NoProfile",
+      "-Command",
+      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.Name -like 'chrom*' -and $_.CommandLine -like '*${like}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }; exit 0`,
+    ]);
+  } else {
+    try {
+      execFileSync("pkill", ["-9", "-f", profile]);
+    } catch {
+      /* none left */
+    }
+  }
 }

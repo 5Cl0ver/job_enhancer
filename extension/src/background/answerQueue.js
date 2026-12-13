@@ -160,12 +160,13 @@ export function ownerlessCount(entries) {
 
 /**
  * The answers given signed out, as the panel's card names them (074 C):
- * the newest per question, oldest first — {question_text, answer}.
+ * the newest per question, oldest first — {question_text, answer, profile}.
+ * `profile` (079 A): it goes to the profile on "Add" (a LinkedIn, a website).
  */
 export function ownerlessList(entries) {
   return [...newestOf(entries, null).values()]
     .sort((a, b) => (a.at || 0) - (b.at || 0))
-    .map((e) => ({ question_text: String(e.question_text || e.question_key).slice(0, 200), answer: String(e.answer).slice(0, 200) }));
+    .map((e) => ({ question_text: String(e.question_text || e.question_key).slice(0, 200), answer: String(e.answer).slice(0, 200), profile: !!profileKeyOf(e) }));
 }
 
 /**
