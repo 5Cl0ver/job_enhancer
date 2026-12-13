@@ -1433,6 +1433,8 @@ export function createSession(deps) {
     // The site's reading of the résumé Job Catcher just put up wrote its
     // email into the user's boxes (Email, iCIMS' Login, 074 A3): put back.
     if (sameStep()) await emailsBack(copy);
+    // The résumé's address the site put in before this fill (079 C1): the profile's goes in.
+    if (sameStep() && !signup) await resumeEmailsOut(copy);
     if (!auto) await sameConfirmEmail();
     // The focus is never left in a box Job Catcher wrote (it moves into each
     // box it writes): the user's next keys go where they choose (spec 041 review).
@@ -1595,6 +1597,37 @@ export function createSession(deps) {
       if (sameEmail(now, want)) continue;
       const res = await fillOne(f, [want], "profile");
       if (res.ok) filled.get(f.id).entry.corrected = true;
+    }
+  }
+
+  /**
+   * The résumé's own address in a box meaning the user's email (079 C1: the
+   * site read the résumé and reloaded — iCIMS' Email and Login — or wrote it
+   * after this fill's upload): the profile's email goes in, on a press and on
+   * a step filled by itself (Undo puts the page's back). The résumé's is
+   * known by the chosen résumé's text. Any other address there (an old one,
+   * the site's own saved login) stays "check this" or as it is; a Login box
+   * is changed only when it held the very address the Email box did.
+   */
+  async function resumeEmailsOut(copy) {
+    const mine = String(copy.values?.email?.[0] || "").trim();
+    const theirs = new Set((String(copy.resumeText || "").match(/[^\s@<>()[\]"',;:|]+@[^\s@<>()[\]"',;:|]+\.[a-z]{2,}/gi) || []).map((e) => e.toLowerCase()));
+    if (!EMAIL_SHAPE.test(mine) || !theirs.size) return;
+    const isMine = (v) => (copy.values?.email || []).some((e) => sameEmail(e, v));
+    const boxes = emailBoxes();
+    const swapped = new Set();
+    for (const login of [false, true]) {
+      for (const f of boxes) {
+        if (loginBox(f) !== login || (!login && !emailLike(f, "email"))) continue;
+        if (userEdited(f.el) || declined.has(f.id)) continue;
+        const now = readField(f).trim().toLowerCase();
+        if (!theirs.has(now) || isMine(now) || (login && !swapped.has(now))) continue;
+        const res = await fillOne(f, [mine], "profile");
+        if (!res.ok) continue;
+        filled.get(f.id).entry.corrected = true;
+        differs.delete(f.id);
+        swapped.add(now);
+      }
     }
   }
 
