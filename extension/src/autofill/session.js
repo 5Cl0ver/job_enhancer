@@ -248,7 +248,13 @@ export function profileValue(key, value) {
   if (/_url$/.test(key)) {
     const url = /^https?:\/\//i.test(value) ? value : `https://${value}`;
     try {
-      return new URL(url).hostname.includes(".") ? url : null;
+      // A site's name, never digits read as an address: to a browser
+      // "01/2023" is https://0.0.0.1/2023, so a date typed into the LinkedIn
+      // card was kept as the LinkedIn link (079 B5). LinkedIn's is LinkedIn's.
+      const host = new URL(url).hostname.toLowerCase();
+      if (!/\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(host)) return null;
+      if (key === "linkedin_url" && !/(^|\.)linkedin\.[a-z.]+$/.test(host)) return null;
+      return url;
     } catch {
       return null;
     }
