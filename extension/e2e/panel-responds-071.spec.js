@@ -149,7 +149,10 @@ test("an answer that timed out is never written over by a second one to the same
   await expect(page.locator("#shift")).toHaveValue("Nights");
 
   // A second answer to the same box while the first is still going in (from
-  // the This box card the page's focus opened): refused, said plainly.
+  // the This box card the user's click on it opened — never Job Catcher's own
+  // move into the box, 079 C5): refused, said plainly.
+  await page.locator("body").click({ position: { x: 1, y: 1 } });
+  await page.locator("#shift").click();
   const card = panel.getByTestId("focus-card");
   await expect(card).toContainText("Which shift");
   await card.getByRole("textbox", { name: /Answer for Which shift/ }).fill("Days");

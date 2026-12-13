@@ -454,6 +454,9 @@ const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 /** A sign-in name box ("Login", "Username"): on iCIMS it takes the email (074 A3). */
 const loginBox = (f) => f.kind === "text" && !fieldGuard(f) && (/^username$/i.test(f.hints?.autocomplete || "") || /^\s*(log\s*-?in|user\s*name|user\s*id|login (id|name))\s*\*?\s*$/i.test(f.question || ""));
 /** Two addresses are the same address, whatever their case. */
+// Job Catcher's résumé upload on this site, kept through the site's reload (079 C1).
+const UPLOADED_AT = "je-resume-uploaded-at";
+const UPLOADED_MS = 3 * 60_000;
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
 const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
@@ -583,6 +586,14 @@ export function createSession(deps) {
   const typedFacts = new Map();
   /** Every box a fill has seen (069 C): a required one still empty after it is said. */
   const inAFill = new Set();
+  // When Job Catcher last wrote each box (079 C5: a "This box" card goes only
+  // when a press of Job Catcher's wrote its box, never the user's typing).
+  const wroteAt = new Map();
+  let writeSeq = 0;
+  // Boxes on the page while the last fill ran that it couldn't use, and the
+  // boxes that fill saw (its step), 079 C2.
+  let dormant = [];
+  let dormantStep = [];
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   // What the boxes meaning the user's email held just before a résumé went
@@ -929,6 +940,7 @@ export function createSession(deps) {
     const siteChanged = !!res.changed && !samePhone(res.actual, values?.[0], homeCode);
     if (siteChanged) Object.assign(entry, { unsure: true, verify: "changed", check_note: CHANGED_NOTE });
     filled.set(field.id, { field, snap, values, fill: fillNo, entry, method, fresh: true, ...(siteChanged ? { siteChanged: true } : {}) });
+    wroteAt.set(field.id, ++writeSeq);
     needYou.delete(field.id);
     already.delete(field.id);
     differs.delete(field.id);
@@ -1438,7 +1450,12 @@ export function createSession(deps) {
     // (spec 041). The Email box itself is never written over.
     // The site's reading of the résumé Job Catcher just put up wrote its
     // email into the user's boxes (Email, iCIMS' Login, 074 A3): put back.
+    // (Read before emailsBack forgets it: the boxes as they were at this press's upload.)
+    const atUpload = emailsAtUpload;
     if (sameStep()) await emailsBack(copy);
+    // The résumé's address the site put in after Job Catcher's upload, this
+    // press or just before the site's reload (079 C1): the profile's goes in.
+    if (sameStep() && !signup) await resumeEmailsOut(copy, atUpload);
     if (!auto) await sameConfirmEmail();
     // The focus is never left in a box Job Catcher wrote (it moves into each
     // box it writes): the user's next keys go where they choose (spec 041 review).
@@ -1456,6 +1473,11 @@ export function createSession(deps) {
           .join("|");
     // The boxes this fill saw (069 C): only those are said "Required, still empty" (never a next step's before its fill).
     for (const f of list) inAFill.add(f.id);
+    // The boxes on the page the fill couldn't use (switched off, hidden): one
+    // the page switches on later is this step's follow-up (079 C2).
+    const used = new Set(list.map((f) => f.el));
+    dormant = [...doc.querySelectorAll("input, select, textarea")].filter((el) => !used.has(el));
+    dormantStep = list.slice();
     // A review page's rows count as seen: it was read, not blind.
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length + (review?.rows.length || 0), step };
   }
@@ -1604,6 +1626,52 @@ export function createSession(deps) {
     }
   }
 
+  /**
+   * The résumé's own address in a box meaning the user's email (079 C1: the
+   * site read the résumé and reloaded — iCIMS' Email and Login — or wrote it
+   * after this fill's upload): the profile's email goes in, on a press and on
+   * a step filled by itself (Undo puts the page's back). The résumé's is
+   * known by the chosen résumé's text. Any other address there (an old one,
+   * the site's own saved login) stays "check this" or as it is; a Login box
+   * is changed only when it held the very address the Email box did.
+   */
+  async function resumeEmailsOut(copy, atUpload) {
+    // Only after Job Catcher's own upload: a site account that uses the
+    // résumé's address (filled from a past visit) is never swapped — "check this".
+    if (!atUpload && !uploadedLately()) return;
+    const mine = String(copy.values?.email?.[0] || "").trim();
+    const theirs = new Set((String(copy.resumeText || "").match(/[^\s@<>()[\]"',;:|]+@[^\s@<>()[\]"',;:|]+\.[a-z]{2,}/gi) || []).map((e) => e.toLowerCase()));
+    if (!EMAIL_SHAPE.test(mine) || !theirs.size) return;
+    const isMine = (v) => (copy.values?.email || []).some((e) => sameEmail(e, v));
+    const boxes = emailBoxes();
+    const swapped = new Set();
+    for (const login of [false, true]) {
+      for (const f of boxes) {
+        if (loginBox(f) !== login || (!login && !emailLike(f, "email"))) continue;
+        if (userEdited(f.el) || declined.has(f.id)) continue;
+        const now = readField(f).trim().toLowerCase();
+        if (!theirs.has(now) || isMine(now) || (login && !swapped.has(now))) continue;
+        // This press's upload: only a box the site changed since.
+        if (atUpload && String(atUpload.get(f.id) ?? "").trim().toLowerCase() === now) continue;
+        const res = await fillOne(f, [mine], "profile");
+        if (!res.ok) continue;
+        filled.get(f.id).entry.corrected = true;
+        differs.delete(f.id);
+        swapped.add(now);
+      }
+    }
+  }
+
+  /** Did Job Catcher put the résumé up on this site a moment ago (before the site's reload)? */
+  function uploadedLately() {
+    try {
+      const at = Number((doc.defaultView || globalThis).sessionStorage?.getItem(UPLOADED_AT));
+      return Number.isFinite(at) && at > 0 && Date.now() - at < UPLOADED_MS;
+    } catch {
+      return false;
+    }
+  }
+
   /** A box the cover letter could go in: its own upload or text box, or one shared with the résumé. */
   const letterBox = (f) => (f.kind === "file" ? isCoverLetterUpload(f) || isSharedUpload(f) : isCoverLetterText(f));
 
@@ -1682,6 +1750,15 @@ export function createSession(deps) {
     const before = new Map(emailBoxes().map((f) => [f.id, readField(f).trim()]));
     const sent = await putResume(boxes, copy);
     emailsAtUpload = sent ? before : null;
+    // Kept on this site for a moment, through the reload a site does once it
+    // has read the résumé (iCIMS' ?resumeSubmitted=1, 079 C1).
+    if (sent) {
+      try {
+        (doc.defaultView || globalThis).sessionStorage?.setItem(UPLOADED_AT, String(Date.now()));
+      } catch {
+        /* no storage here: the same press still knows */
+      }
+    }
     // The letter in the box it shares with the résumé (found again: Workday
     // may have re-drawn it), once, and only after the résumé went in.
     const shared = scan().find((f) => isSharedUpload(f) && !declined.has(f.id));
@@ -2037,9 +2114,32 @@ export function createSession(deps) {
    */
   function requiredEmpty() {
     const said = (id) => filled.has(id) || needYou.has(id) || suggestions.has(id) || differs.has(id) || already.has(id);
-    return [...fields.values()]
-      .filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f))
+    // A required box that was on the page, switched off or hidden, while the
+    // fill ran and that the page switched on since, on the same step (079 C2:
+    // Peraton's "Please specify" once "Job Board" was chosen on its card):
+    // listed too. A box added since, or a step drawn in place, waits for its
+    // own fill (069 C).
+    // (Read only: the page's boxes as the last scan left them are never changed here.)
+    const listed = [...fields.values()].filter((f) => f.hints?.required && inAFill.has(f.id) && !said(f.id) && onPage(f) && !hasValue(f));
+    return listed.concat(followUps(said, new Set(listed.map((f) => f.id))))
       .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
+  }
+
+  /**
+   * The required, empty boxes the page switched on since the last fill on
+   * its step (079 C2). Only while that fill's boxes are still on show — a
+   * wizard that hides one step and shows the next (or draws it in place)
+   * never has the next step's boxes listed before its own fill.
+   */
+  function followUps(said, taken) {
+    if (!dormant.length || !dormantStep.length) return [];
+    const shown = (f) => onPage(f) && (!deps.visible || deps.visible(f.el));
+    if (dormantStep.filter(shown).length < dormantStep.length * 0.8) return [];
+    const woke = dormant.filter((el) => el.isConnected && !el.disabled && el.getAttribute?.("aria-disabled") !== "true");
+    if (!woke.length) return [];
+    const els = new Set(woke);
+    return collectFields(doc, { getShadow: deps.getShadow, visible: deps.visible })
+      .filter((f) => els.has(f.el) && f.hints?.required && !taken.has(f.id) && !said(f.id) && shown(f) && !hasValue(f));
   }
 
   /** The review the side panel shows (serializable): the boxes on the page
@@ -2373,6 +2473,7 @@ export function createSession(deps) {
     });
     needYou.delete(id);
     differs.delete(id);
+    wroteAt.set(id, ++writeSeq);
     mark(field, source);
     // Filled means filled (spec 060): a Fix is read again once the page has
     // settled, like any fill. Emptied by the page: not taken, said so.
@@ -2727,6 +2828,9 @@ export function createSession(deps) {
 
   return {
     scan,
+    // 079 C5: where Job Catcher's writes are up to, and when it last wrote a box.
+    writeMark: () => writeSeq,
+    wroteSince: (id, mark) => (wroteAt.get(id) || 0) > mark,
     putSection,
     alreadyFilled,
     leaveField: leave,

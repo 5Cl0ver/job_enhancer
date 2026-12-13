@@ -25,6 +25,7 @@ function askingHelp(field) {
   return (field.options || []).some((o) => HELP_CHOICE.test(String(o?.label ?? "")));
 }
 import { yearsOption, yearsSubject, yearsValue } from "./classify/years.js";
+import { degreeLevel, degreePick } from "./classify/degree.js";
 
 /**
  * A phone NUMBER where an extension goes (spec 036): an extension is at most
@@ -415,7 +416,24 @@ export function resolve(field, copy) {
   // version, spec 055) are never filled or offered, however they're found.
   if ((copy.answers || []).some(secretAnswer)) copy = { ...copy, answers: withoutSecrets(copy.answers) };
   const d = decide(field, copy);
+  if (!d.skip && otherDegree(field, copy, d)) return { skip: "no_option", key: "degree", note: `Your résumé says ${short(copy.values.degree[0])}, not ${short(d.values[0])}. Pick it.` };
   return d.skip ? d : checked(field, copy, d);
+}
+
+const short = (s) => (String(s).length > 60 ? `${String(s).slice(0, 59)}…` : String(s));
+
+/**
+ * An earlier answer to a degree question that is another degree than the
+ * résumé's (079 C3: "Associate of Science (AS)", picked by hand once, for an
+ * A.A.S. résumé): never filled, never offered ("This box", a card) — the
+ * résumé's degree wins; with none on the résumé the earlier answer stands.
+ */
+function otherDegree(field, copy, d) {
+  if (d.source !== "learned" || !/\b(degree|diploma)\b/i.test(field.question || "") || /\b(year|date|major|field|school|institution|gpa)\b/i.test(field.question || "")) return false;
+  const mine = String(copy.values?.degree?.[0] || "").trim();
+  const kept = String(d.values?.[0] ?? "").trim();
+  if (!mine || !kept || !degreeLevel(mine) || !degreeLevel(kept)) return false;
+  return degreePick(mine, [{ label: kept }]) < 0;
 }
 
 // Notes beside a box left for the user (spec 052): why, in a few words.
@@ -450,7 +468,22 @@ function heardAnswer(field, copy) {
   // "check this" — it may be another job's source.
   const mine = String((copy.values?.how_heard || [])[0] || "").trim();
   if (mine) return heardFill(field, mine, { check: HEARD_CHECK });
+  // The user's last answer to it, remembered everywhere (079 C7): never
+  // filled (another job's source), but its card says "Asked before" with
+  // that answer one tap away — never "New question" — when this box can take it.
+  const kept = (copy.answers || []).find((a) => a?.question_key === "@how_heard" && String(a.answer || "").trim());
+  const again = kept ? keptHeard(field, String(kept.answer).trim()) : "";
+  if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: String(kept.question_text || "") } };
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+}
+
+/** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
+function keptHeard(field, answer) {
+  if (!CHOICE_KINDS.has(field.kind)) return answer;
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) return "";
+  const i = heardPick(answer, options, matchOption);
+  return i >= 0 ? options[i].label : "";
 }
 
 export const HEARD_CHECK = "Where you found this job isn't known here: this is your profile's usual answer. Check it fits.";

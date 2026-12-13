@@ -3599,7 +3599,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // keep for that question on every site), or Not this (close the card).
         const { [focusKey(msg.tabId)]: focus } = await chrome.storage.session.get(focusKey(msg.tabId));
         if (msg.action === "dismiss" || !focus?.field || focus.refused || !String(msg.answer || "").trim()) {
-          if (msg.action === "dismiss") await chrome.storage.session.remove(focusKey(msg.tabId));
+          // A card closing by itself names its box: one for another box since is kept (079 C5).
+          if (msg.action === "dismiss" && (!msg.fieldId || focus?.field?.id === msg.fieldId)) await chrome.storage.session.remove(focusKey(msg.tabId));
           changed(msg.tabId);
           sendResponse({ ok: msg.action === "dismiss", reason: focus?.refused || (focus ? "no_answer" : "gone") });
         } else if (await fillBlocked()) {
