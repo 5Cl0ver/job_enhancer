@@ -228,6 +228,50 @@ async def test_switch_off_hides_board_checks_everywhere(
     assert {s["key"]: s for s in card["sources_view"]}["indeed"]["needs_you"]
 
 
+@pytest.mark.asyncio
+async def test_no_board_search_is_handed_out_while_off(db_session, test_user, track):
+    """Searches made while the switch was on (or before 082) are never handed
+    to Job Catcher once it's off (SC-001)."""
+    bot = await make_bot(db_session, test_user, track, sources=ALL_BOARDS)
+    await _boards(db_session, test_user, True)
+    await start(db_session, test_user, bot)
+    test_user.browser_boards = False  # e.g. a direct write, or before 082
+    await db_session.commit()
+    assert await work.next_order(db_session, test_user.id) is None
+
+
+@pytest.mark.asyncio
+async def test_turning_it_off_ends_open_board_searches(
+    client, db_session, sessions, test_user, track
+):
+    import httpx
+
+    bot = await make_bot(db_session, test_user, track, sources=ALL_BOARDS)
+    await _boards(db_session, test_user, True)
+    run = await start(db_session, test_user, bot)
+    await engine.execute(run.id, sessions=sessions, apis=[], client=httpx.AsyncClient())
+    await db_session.refresh(run)
+    taken = await work.next_order(db_session, test_user.id)  # one working
+    assert taken is not None
+    await db_session.commit()
+
+    r = await client.patch("/v1/me/smart-boost", json={"browser_boards": False})
+    assert r.status_code == 200, r.text
+    orders = await engine.orders_of(db_session, run.id)
+    assert orders and {o.status for o in orders} == {"skipped"}
+    assert {o.why for o in orders} == {"Job boards in your browser are off"}
+    await db_session.refresh(run)
+    assert run.status == RUN_DONE  # not left looking stuck
+
+
+@pytest.mark.asyncio
+async def test_on_null_is_refused(client):
+    r = await client.patch("/v1/me/smart-boost", json={"on": None})
+    assert r.status_code == 422
+    r = await client.patch("/v1/me/smart-boost", json={"browser_boards": None})
+    assert r.status_code == 422
+
+
 # --------------------------------------------------------------------------- #
 # The migration
 # --------------------------------------------------------------------------- #
@@ -241,6 +285,12 @@ def test_migration_round_trip_and_note_backfill(tmp_path):
     con.executescript(
         "CREATE TABLE users (id CHAR(32) PRIMARY KEY, email VARCHAR(255));"
         "CREATE TABLE bots (id CHAR(32) PRIMARY KEY, user_id CHAR(32), sources TEXT);"
+        "CREATE TABLE bot_work_orders (id CHAR(32) PRIMARY KEY, site VARCHAR(20),"
+        " status VARCHAR(10), why VARCHAR(200));"
+        "INSERT INTO bot_work_orders VALUES ('o1', 'indeed', 'queued', NULL);"
+        "INSERT INTO bot_work_orders VALUES ('o2', 'linkedin', 'waiting', NULL);"
+        "INSERT INTO bot_work_orders VALUES ('o3', 'ziprecruiter', 'working', NULL);"
+        "INSERT INTO bot_work_orders VALUES ('o4', 'indeed', 'done', NULL);"
         "CREATE TABLE alembic_version (version_num VARCHAR(32) PRIMARY KEY);"
         f"INSERT INTO alembic_version VALUES ('{PREV}');"
         f"INSERT INTO users VALUES ('{a}', 'a@example.com');"
@@ -261,7 +311,13 @@ def test_migration_round_trip_and_note_backfill(tmp_path):
             "SELECT email, browser_boards, browser_boards_notice FROM users"
         )
     )
+    orders = dict(
+        (i, (st, why))
+        for i, st, why in con.execute("SELECT id, status, why FROM bot_work_orders")
+    )
     con.close()
+    off = ("skipped", "Job boards in your browser are off")
+    assert orders == {"o1": off, "o2": off, "o3": off, "o4": ("done", None)}
     assert rows == {
         "a@example.com": (0, 1),
         "b@example.com": (0, 0),
@@ -281,5 +337,6 @@ def test_migration_postgres_offline_sql():
     assert "ADD COLUMN browser_boards BOOLEAN DEFAULT false NOT NULL" in up
     assert "ADD COLUMN browser_boards_notice BOOLEAN DEFAULT false NOT NULL" in up
     assert "UPDATE users SET browser_boards_notice" in up
+    assert "UPDATE bot_work_orders SET status = 'skipped'" in up
     down = _ok(_alembic(None, "downgrade", f"{HEAD}:{PREV}", "--sql", url=url)).stdout
     assert "DROP COLUMN browser_boards" in down

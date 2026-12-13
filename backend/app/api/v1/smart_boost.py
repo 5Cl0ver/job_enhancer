@@ -20,6 +20,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.user import User
 from app.services import allowance
+from app.services.bots import engine as bot_engine
 
 router = APIRouter()
 
@@ -38,6 +39,9 @@ class SmartBoostIn(BaseModel):
     def _something(self) -> "SmartBoostIn":
         if not self.model_fields_set:
             raise ValueError("nothing to change")
+        # Sent but empty is a mistake, never "leave it as it is".
+        if any(getattr(self, f) is None for f in self.model_fields_set):
+            raise ValueError("a value can't be null")
         return self
 
 
@@ -101,6 +105,9 @@ async def set_smart_boost(
     if data.browser_boards is not None:
         user.browser_boards = data.browser_boards
         user.browser_boards_notice = False
+        if not data.browser_boards:
+            # Searches already handed out or waiting end now (spec 082).
+            await bot_engine.boards_turned_off(db, user.id)
     if data.browser_boards_notice is False:
         user.browser_boards_notice = False
     await db.commit()

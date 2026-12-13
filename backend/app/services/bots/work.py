@@ -120,7 +120,11 @@ async def next_order(
 ) -> dict | None:
     """The next board search for this user's Job Catcher, or None: a queued
     one, or one taken but not reported on for ``WORKING_STALE``. The oldest
-    running run goes first; inside it the boards take turns (``fair_pick``)."""
+    running run goes first; inside it the boards take turns (``fair_pick``).
+    With "Job boards in your browser" off, nothing: every order is a board's
+    (spec 082)."""
+    if not await health.boards_on(db, user_id):
+        return None
     cutoff = (now or _now()) - WORKING_STALE
     to_hand = (
         BotWorkOrder.user_id == user_id,

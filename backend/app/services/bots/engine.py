@@ -480,6 +480,32 @@ async def start_run(
 BOARDS_OFF = "Job boards in your browser are off"
 
 
+async def boards_turned_off(db: AsyncSession, user_id: uuid.UUID) -> int:
+    """The user turned "Job boards in your browser" off (spec 082): their
+    open board searches end now, said plainly, and runs left with nothing
+    open finish. Returns how many searches ended."""
+    result = await db.execute(
+        update(BotWorkOrder)
+        .where(
+            BotWorkOrder.user_id == user_id,
+            BotWorkOrder.site.in_(BOARDS),
+            BotWorkOrder.status.in_(ORDER_OPEN),
+        )
+        .values(status=ORDER_SKIPPED, why=BOARDS_OFF, updated_at=_now())
+        .execution_options(synchronize_session="fetch")
+    )
+    running = await db.scalars(
+        select(ScoutRun).where(
+            ScoutRun.user_id == user_id,
+            ScoutRun.driver == DRIVER_BOT,
+            ScoutRun.status == RUN_RUNNING,
+        )
+    )
+    for run in running.all():
+        await finish_if_done(db, run)
+    return int(result.rowcount or 0)
+
+
 # A board left out at a run's start for one of these can be tried again in one
 # tap (the user cleared the check, or the reader may work again); a used daily
 # limit can't.
