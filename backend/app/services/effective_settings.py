@@ -278,9 +278,22 @@ def resolve(
         skip_companies=companies,
         skills=_words(own_skills, skills, cap=MAX_SKILLS),
         years=years,
-        home_country=(profile_place(profile) or {}).get("country")
-        or (address_place(profile) or {}).get("country"),
+        home_country=home_country(profile),
     )
+
+
+def home_country(profile: Any) -> str | None:
+    """The profile's own country as an ISO code (spec 082 R3): its search
+    place's, else its address's. None when the profile searches anywhere
+    (``{"anywhere": true}``): searches then keep to no country."""
+    own = getattr(profile, "search_place", None) if profile is not None else None
+    if isinstance(own, dict) and own.get("anywhere"):
+        return None
+    for place in (profile_place(profile), address_place(profile)):
+        code = country_code((place or {}).get("country"))
+        if code:
+            return code
+    return None
 
 
 _PERIOD_WORD = {

@@ -98,6 +98,13 @@ SOFT_SKILLS = frozenset(
     }
 )
 _RECENCY = ((1, 1.0), (3, 0.8), (7, 0.6), (14, 0.4), (30, 0.2))
+# Not your kind (spec 082 R4): no title word in common with the user's
+# titles and fewer than this many of their skills; one shared word
+# ("security", "automation") is in most fields' postings. Such a job scores
+# a long shot: ``LONG_SHOT_UNDER`` under the bar (Possible is up to 2 under).
+KIND_SKILLS = 2
+LONG_SHOT_UNDER = 3
+NOT_YOUR_KIND = "Not your kind of job: none of your titles, few of your skills"
 # Posted longer ago than this reads as a gap.
 FRESH_DAYS = 14
 PLACE_UNCLEAR = "Place unclear"
@@ -126,6 +133,8 @@ class Score:
     # plus the posting's skills the résumé or skills cover); None when there
     # was nothing to compare (no posting text, or no résumé or skills).
     skill_hits: int | None = None
+    # Not one of the user's titles and too few of their skills: a long shot.
+    off_kind: bool = False
 
     def as_parts(self) -> dict:
         """The stored shape (data-model ``score_parts``): points per part and
@@ -305,7 +314,7 @@ def _place(p: Posting, criteria: Criteria) -> tuple[float, tuple[Note, ...]]:
     fit = place.fits(read, criteria)
     if fit.ok is False:
         return 0.0, ((fit.why, GAP),)
-    if fit.ok is None and criteria.search_country:
+    if fit.ok is None and criteria.search_country and read.unreadable:
         # Kept when it can't be read (spec 082 R3), and said so.
         return 1.0, ((PLACE_UNCLEAR, GAP),)
     word = {place.REMOTE: "Remote", place.HYBRID: "Hybrid"}.get(read.mode)
@@ -394,7 +403,11 @@ def score(
         total = min(total, OFF_TITLE_CAP, bar - 1)
     if no_skills:
         total = min(total, bar - 1)
+    off_kind = _off_kind(p.title, criteria, hits)
     notes = [n for part in parts.values() for n in part.notes]
+    if off_kind:
+        total = min(total, bar - LONG_SHOT_UNDER)
+        notes.append((NOT_YOUR_KIND, GAP))
     return Score(
         max(0, min(10, total)),
         parts,
@@ -402,4 +415,17 @@ def score(
         fits=tuple(text for text, ok in notes if ok),
         gaps=tuple(text for text, ok in notes if not ok),
         skill_hits=hits,
+        off_kind=off_kind,
     )
+
+
+def _off_kind(title: str, criteria: Criteria, hits: int | None) -> bool:
+    """No field word in common with the user's titles or related titles and
+    fewer than ``KIND_SKILLS`` of their skills. Nothing to compare is never
+    off: no titles (a search that picks titles from the résumé, spec 009),
+    no posting text or no résumé or skills (``hits`` None)."""
+    t = criteria.track
+    names = [n for n in (*t.titles, *t.related) if n.strip()]
+    if not names or hits is None or hits >= KIND_SKILLS:
+        return False
+    return not titles.overlaps(title, names)

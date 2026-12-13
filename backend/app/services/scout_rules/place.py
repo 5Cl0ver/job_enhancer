@@ -25,8 +25,11 @@ REMOTE, HYBRID, ONSITE, UNKNOWN = "remote", "hybrid", "onsite", "unknown"
 # A radius this wide (miles) can reach across states: a state never drops.
 WIDE_RADIUS = 100
 
-_SEGMENTS = re.compile(r"\s+(?:or|oder|ou|and|und|y)\s+|[;|•/()\[\]]|\s[-–—]\s")
+_SEGMENTS = re.compile(r"\s+(?:or|oder|ou|and|und|y)\s+|\s*&\s*|[;|•/()\[\]]|\s[-–—]\s")
 _ABBR = re.compile(r"^[A-Za-z]{2,4}$")
+# A US county or parish ("Franklin County", Adzuna's form): read as the US
+# for a US search, never a place that can't be read (spec 082).
+_COUNTY = re.compile(r"^\S.* (?:county|parish)$")
 
 
 @dataclass(frozen=True)
@@ -61,6 +64,12 @@ class PlaceRead:
     @property
     def named(self) -> bool:
         return bool(self.spots or self.regions or self.worldwide)
+
+    @property
+    def unreadable(self) -> bool:
+        """It names a place that can't be told ("Kraków" not in the table):
+        "Place unclear". Naming none ("Remote", nothing) isn't."""
+        return any(s.country is None and s.state is None for s in self.spots)
 
 
 @dataclass(frozen=True)
@@ -245,6 +254,11 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
             continue
         if words in t["worldwide"]:
             worldwide = True
+            continue
+        if _COUNTY.match(words):
+            if hint == "US":
+                conflict = conflict or (country is not None and country != "US")
+                country = "US"
             continue
         # A state code that is also a filler word ("Maplecrest, OR",
         # "Carmel, IN") is the state, not "or" / "in" — only when the part is

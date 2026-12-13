@@ -401,7 +401,7 @@ async def pass_finding(
     ``reason`` is the chip they picked (046 E), for the bot to learn from."""
     finding, run = await _finding(db, user_id, finding_id)
     if finding.outcome == FILTERED:
-        raise HTTPException(status_code=409, detail=review.FILTERED_REASON)
+        raise HTTPException(status_code=409, detail=review.filtered_reason(finding))
     if status_of(finding.outcome, finding.saved_job_id) != "new":
         raise HTTPException(status_code=409, detail="Only new jobs can be passed on")
     finding.outcome = SKIPPED

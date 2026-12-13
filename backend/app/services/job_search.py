@@ -328,16 +328,20 @@ async def _ingest_live(
 MAX_PLACE_READ = 3000
 
 
-def place_fits(location: str | None, is_remote: bool, country: str) -> bool | None:
+def place_fits(
+    location: str | None, is_remote: bool, country: str
+) -> bool | str | None:
     """A listing's place against a country (spec 082 R3), as the bots read
     it: False when every place it names is outside, None when it can't be
-    read (kept, marked "Place unclear")."""
+    read; "unclear" (kept, marked "Place unclear") when it names a place
+    that can't be told."""
     read = place_mod.read_place(location, country)
     if read.mode == place_mod.UNKNOWN and is_remote:
         read = place_mod.PlaceRead(
             place_mod.REMOTE, read.spots, read.regions, read.worldwide
         )
-    return place_mod.fits(read, Criteria(country=country)).ok
+    ok = place_mod.fits(read, Criteria(country=country)).ok
+    return "unclear" if ok is None and read.unreadable else ok
 
 
 async def _in_country(
@@ -355,7 +359,7 @@ async def _in_country(
             .limit(MAX_PLACE_READ)
         )
     ).all()
-    seen: dict[tuple[str, bool], bool | None] = {}
+    seen: dict[tuple[str, bool], bool | str | None] = {}
     kept: list[uuid.UUID] = []
     unclear: set[uuid.UUID] = set()
     for listing_id, location, is_remote in rows:
@@ -365,7 +369,7 @@ async def _in_country(
         if seen[key] is False:
             continue
         kept.append(listing_id)
-        if seen[key] is None:
+        if seen[key] == "unclear":
             unclear.add(listing_id)
     ids = kept[(page - 1) * page_size : page * page_size]
     found: dict[uuid.UUID, JobListing] = {}

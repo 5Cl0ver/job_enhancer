@@ -79,6 +79,19 @@ FILTERED_REASON = (
 )
 
 
+# The note a result hidden for its title carries (``bots.rescore``).
+TITLE_OFF_NOTE = "Not one of your titles"
+
+
+def filtered_reason(finding) -> str:
+    """Why a hidden result was moved out, in its own words (its ``app_note``:
+    "Remote, but only in ES; you're in US"), spec 082."""
+    note = (finding.app_note or "").strip().rstrip(".")
+    if not note or note == TITLE_OFF_NOTE:
+        return FILTERED_REASON
+    return f"Moved out of your results: {note}. Open the posting to save it yourself."
+
+
 # --------------------------------------------------------------------------- #
 # Which collection
 # --------------------------------------------------------------------------- #
@@ -352,7 +365,7 @@ async def confirm_run(
             )
             continue
         if f.outcome not in SAVEABLE:
-            why = FILTERED_REASON if f.outcome == FILTERED else NO_COPY_REASON
+            why = filtered_reason(f) if f.outcome == FILTERED else NO_COPY_REASON
             out.failed.append(FindingFailed(finding_id=f.id, reason=why))
             continue
         capture = await _capture(db, user_id, f.url_key)
@@ -426,7 +439,7 @@ async def save_one(
             job_listing_id=await _listing_of(db, finding.saved_job_id),
         )
     if finding.outcome == FILTERED:
-        raise HTTPException(status_code=409, detail=FILTERED_REASON)
+        raise HTTPException(status_code=409, detail=filtered_reason(finding))
     capture = (
         await _capture(db, user_id, finding.url_key)
         if finding.outcome in SAVEABLE

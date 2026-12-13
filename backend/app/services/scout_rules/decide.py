@@ -14,7 +14,8 @@ the row didn't show pay or remote/on-site: prose ("overtime at $30/hr",
 5. pay clearly under the minimum (same currency only)
 
 Once scored, ``not_your_kind`` drops a job that shares no field word with
-the user's titles and names none of their skills (spec 082 R4).
+the user's titles and names none of their skills in a posting long enough
+to judge (spec 082 R4); nearer misses are long shots (``score``).
 
 Repeats are not decided here: they need the user's saved jobs (the engine
 checks them, PR B). Any rule that can't decide keeps the job.
@@ -26,7 +27,7 @@ import re
 from collections.abc import Mapping
 from typing import Protocol
 
-from app.services.scout_rules import levels, pay, place, titles, years
+from app.services.scout_rules import levels, pay, place, years
 from app.services.scout_rules.facts import (
     NO_REMOTE,
     Criteria,
@@ -258,31 +259,28 @@ def flags(posting: Posting | RowFacts | Mapping, criteria: Criteria) -> list[Fla
 
 
 NOT_YOUR_KIND = "not_your_kind"
-NOT_YOUR_KIND_WHY = "Not your kind of job: not one of your titles or skills"
-# Skills of the user's a job outside their titles must name to stay: one
-# shared word ("security", "automation") is in most fields' postings.
-KIND_SKILLS = 2
+NOT_YOUR_KIND_WHY = "Not your kind of job: none of your titles or skills"
+# A posting this long (characters) names its skills if it has any: shorter
+# ones (a feed's summary) are never dropped for naming none.
+JUDGE_TEXT = 600
 
 
 class _Scored(Protocol):
     skill_hits: int | None
+    off_kind: bool
 
 
 def not_your_kind(
     posting: Posting | RowFacts | Mapping, criteria: Criteria, scored: _Scored
 ) -> Drop | None:
-    """A scored job with no title-word match and no skill match is another
-    field's (spec 082 R4): Inside Sales under an IT bot. A title sharing a
-    field word with one of the user's titles or related titles keeps it;
-    so do ``KIND_SKILLS`` of the user's skills. Nothing to compare keeps it
-    too: no titles (a search that picks titles from the résumé, spec 009),
-    no posting text, or no résumé or skills (``skill_hits`` None)."""
-    t = criteria.track
-    names = [n for n in (*t.titles, *t.related) if fold(n)]
-    hits = scored.skill_hits
-    if not names or hits is None or hits >= KIND_SKILLS:
-        return None
+    """Clearly another field's job (spec 082 R4): Inside Sales under an IT
+    bot. Only a job the score already reads as not your kind (no title word
+    in common, too few of your skills: a long shot, ``score.off_kind``) that
+    names none of your skills in a posting long enough to judge is dropped.
+    The rest stay as long shots, still listed, never in a badge."""
     p = as_posting(posting)
-    if titles.overlaps(p.title, names):
+    if not scored.off_kind or scored.skill_hits != 0:
         return None
-    return Drop(NOT_YOUR_KIND, NOT_YOUR_KIND_WHY, {"title": p.title, "skills": hits})
+    if len((p.text or "").strip()) < JUDGE_TEXT:
+        return None
+    return Drop(NOT_YOUR_KIND, NOT_YOUR_KIND_WHY, {"title": p.title, "skills": 0})

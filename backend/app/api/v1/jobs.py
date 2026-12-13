@@ -83,8 +83,7 @@ async def search_country(
         return eff_svc.country_code(asked)
     if location and location.strip():
         return None
-    profile = await eff_svc.load_profile(db, user.id)
-    return eff_svc.resolve(profile).home_country
+    return eff_svc.home_country(await eff_svc.load_profile(db, user.id))
 
 
 @router.get("/{job_id}", response_model=JobListingSchema)

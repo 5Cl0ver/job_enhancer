@@ -85,6 +85,19 @@ _PHRASES: dict[str, tuple[str, ...]] = {
         "computer support",
         "pc support",
     ),
+    # IT work next to support (spec 082): linked to it, not the same.
+    "sysadmin": (
+        "systems administrator",
+        "system administrator",
+        "systems admin",
+        "system admin",
+        "sys admin",
+    ),
+    "computertech": ("computer technician", "computer tech", "pc technician"),
+    "networktech": ("network technician", "network tech"),
+    "noc": ("noc technician", "noc tech", "network operations center"),
+    "fieldtech": ("field service technician", "field technician", "field service"),
+    "opstech": ("operations technician", "it operations"),
     "it": ("information technology",),
     "frontend": ("front end",),
     "backend": ("back end",),
@@ -99,6 +112,11 @@ _PHRASES: dict[str, tuple[str, ...]] = {
 _RELATED: dict[frozenset[str], float] = {
     frozenset(("it", "itsupport")): 0.5,
     frozenset(("support", "itsupport")): 0.5,
+    **{
+        frozenset((near, "itsupport")): 0.5
+        for near in ("sysadmin", "computertech", "networktech", "noc", "fieldtech")
+    },
+    frozenset(("opstech", "itsupport")): 0.5,
     frozenset(("rn", "nurse")): 0.8,
     frozenset(("software", "developer")): 0.6,
 }

@@ -17,7 +17,11 @@ import pytest
 
 from app.services.scout_rules import Criteria, decide_posting, score
 from app.services.scout_rules.decide import NOT_YOUR_KIND, not_your_kind
-from app.services.scout_rules.score import PLACE_UNCLEAR
+from app.services.scout_rules.score import (
+    DEFAULT_BAR,
+    LONG_SHOT_UNDER,
+    PLACE_UNCLEAR,
+)
 from tests.scout_rules.profiles import criteria
 
 US = Criteria.from_scout(
@@ -75,12 +79,30 @@ class TestPlace:
     def test_a_place_in_the_country_or_open_to_it_stays(self, place):
         assert _drop_reason(place) is None
 
-    @pytest.mark.parametrize("place", ["Remote", "", "Remote - Kraków"])
+    @pytest.mark.parametrize("place", ["Remote - Kraków", "Somewhereville"])
     def test_an_unreadable_place_stays_but_is_marked(self, place):
         assert _drop_reason(place) is None
         s = score({"title": "IT Support Specialist", "place": place}, US)
         assert PLACE_UNCLEAR in s.gaps
         assert PLACE_UNCLEAR not in s.fits
+
+    @pytest.mark.parametrize(
+        "place",
+        [
+            "Remote",
+            "",
+            "Remote - US time zones",
+            "Remote (US & Canada)",
+            "San Francisco Bay Area",
+            "Washington",
+            "Columbus, Franklin County",
+            "Manhattan, New York County",
+        ],
+    )
+    def test_common_us_forms_are_not_unclear(self, place):
+        assert _drop_reason(place) is None
+        s = score({"title": "IT Support Specialist", "place": place}, US)
+        assert PLACE_UNCLEAR not in s.gaps
 
     def test_no_country_no_place_judgement(self):
         anywhere = Criteria.from_scout({"track": {"titles": ["IT Support"]}})
@@ -140,43 +162,81 @@ class TestFitsAndGaps:
 # --------------------------------------------------------------------------- #
 # Not your kind (R4)
 # --------------------------------------------------------------------------- #
-def _kind(title, text, c=US, resume=IT_RESUME):
+LONG_SALES = "Cold calling and sales quotas. " * 30  # long enough to judge
+HELP_DESK = Criteria.from_scout(
+    {
+        "location": "Hillsboro, OR",
+        "track": {"titles": ["IT Support Specialist", "Help Desk Technician"]},
+    }
+)
+
+
+def _scored(title, text, c=US, resume=IT_RESUME):
     p = {"title": title, "place": "Remote - USA", "text": text}
-    return not_your_kind(p, c, score(p, c, resume))
+    s = score(p, c, resume)
+    return s, not_your_kind(p, c, s)
 
 
 class TestNotYourKind:
-    def test_no_title_word_and_no_skill_drops(self):
-        d = _kind("Inside Sales Representative", "Cold calling and sales quotas.")
+    def test_clearly_another_field_drops(self):
+        s, d = _scored("Inside Sales Representative", LONG_SALES)
+        assert s.off_kind and s.skill_hits == 0
         assert d is not None and d.reason == NOT_YOUR_KIND
         assert d.why.startswith("Not your kind of job")
 
-    def test_a_title_word_in_common_keeps_it_without_skills(self):
-        assert _kind("Desktop Support Analyst", "Cold calling.") is None
+    def test_a_short_posting_is_a_long_shot_not_a_drop(self):
+        s, d = _scored("Inside Sales Representative", "Cold calling.")
+        assert d is None and s.off_kind
+        assert s.total <= DEFAULT_BAR - LONG_SHOT_UNDER
+        assert any(g.startswith("Not your kind of job") for g in s.gaps)
+
+    def test_one_shared_skill_is_a_long_shot_not_a_drop(self):
+        text = "Legal operations: contracts, matter intake and some SQL. " * 15
+        s, d = _scored("Legal Operations Analyst", text)
+        assert d is None and s.off_kind and s.skill_hits == 1
+        assert s.total <= DEFAULT_BAR - LONG_SHOT_UNDER
+
+    @pytest.mark.parametrize(
+        "title",
+        [
+            "Systems Administrator",
+            "Junior System Administrator",
+            "NOC Technician",
+            "Field Service Technician",
+            "Computer Technician",
+            "Network Technician",
+            "Operations Technician",
+            "Desktop Support Analyst",
+        ],
+    )
+    def test_it_work_near_help_desk_is_your_kind(self, title):
+        s, d = _scored(title, LONG_SALES, c=HELP_DESK)
+        assert d is None and not s.off_kind
 
     def test_two_of_your_skills_keep_another_title(self):
-        text = "Manage Active Directory, Intune and Windows laptops."
-        assert _kind("Endpoint Engineer", text) is None
+        s, d = _scored("Endpoint Engineer", "Active Directory, Intune, Windows. " * 20)
+        assert d is None and not s.off_kind
 
-    def test_one_shared_word_is_not_enough(self):
-        assert _kind("Legal Operations Analyst", "Some SQL reports.") is not None
-
-    def test_nothing_to_compare_keeps_it(self):
+    def test_nothing_to_compare_is_never_off(self):
         # No résumé or skills at all: the skills can't be judged.
-        assert _kind("Inside Sales Representative", "Sales.", resume=None) is None
+        s, d = _scored("Inside Sales Representative", LONG_SALES, resume=None)
+        assert d is None and not s.off_kind
         # Not opened: no posting text.
-        assert _kind("Inside Sales Representative", "") is None
+        s, d = _scored("Inside Sales Representative", "")
+        assert d is None and not s.off_kind
 
     def test_a_search_with_no_titles_never_drops_on_kind(self):
         # "Anything I'd be good at" (spec 009) may pick no titles itself.
         broad = Criteria.from_scout({"location": "Hillsboro, OR", "track": {}})
-        assert _kind("Inside Sales Representative", "Sales.", c=broad) is None
+        s, d = _scored("Inside Sales Representative", LONG_SALES, c=broad)
+        assert d is None and not s.off_kind
 
     def test_related_titles_count_as_titles(self):
         c = Criteria.from_scout(
-            {"track": {"titles": ["IT Support"], "related": ["Network Technician"]}}
+            {"track": {"titles": ["IT Support"], "related": ["Payroll Clerk"]}}
         )
-        assert _kind("Network Operations Analyst", "Cold calling.", c=c) is None
+        s, d = _scored("Payroll Analyst", LONG_SALES, c=c)
+        assert d is None and not s.off_kind
 
 
 # --------------------------------------------------------------------------- #
@@ -249,6 +309,7 @@ def test_sc003_after_no_foreign_jobs_and_possible_is_it_work():
     possible = [p for p, b in kept if b == "possible"]
     assert possible
     assert sum(_is_it(p["title"]) for p in possible) / len(possible) >= 0.8
-    titles = {p["title"] for p, _ in kept}
-    assert "Tier III Service Desk Engineer" in titles
-    assert "Inside Sales Representative" not in titles
+    bands = {p["title"]: b for p, b in kept}
+    assert bands["Tier III Service Desk Engineer"] == "best"
+    # The near misses stay, as long shots (never in a badge).
+    assert bands["Inside Sales Representative"] == "long_shot"

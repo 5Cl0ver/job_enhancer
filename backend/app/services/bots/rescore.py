@@ -14,9 +14,11 @@ are scored again with today's rules, the same way a run would:
 - a good fit is waiting (picked), under the bar is below bar;
 - a job a run today would leave out on title (from a source that lists a
   company's every job) is hidden as ``FILTERED``, never deleted;
-- so is a remote job in an on-site-only bot's results (spec 054), a job
-  whose named places are all outside the search's country, and one that is
-  neither one of the user's titles nor names their skills (spec 082).
+- so is a remote job in an on-site-only bot's results (spec 054) and a job
+  whose named places are all outside the search's country (spec 082), each
+  with its own reason (``app_note``). Hidden results are checked again on
+  later scorings and come back when they're no longer hidden; a job that
+  isn't the user's kind is a long shot (the score caps it), never hidden.
 
 Kept, saved and skipped results are never touched: each row is written only
 while it is still open as it was read (the UPDATE checks), so a Keep or Skip
@@ -50,12 +52,13 @@ from app.models.scout import (
     ScoutRun,
 )
 from app.services import about_me
+from app.services import scout_review as review
 from app.services import skipped_sites as sites_svc
 from app.services.bots import config, engine
 from app.services.bots.sources import FEEDS as FEED_SOURCES
 from app.services.bots.sources import Item
 from app.services.scout_rules import place
-from app.services.scout_rules.decide import not_your_kind, place_drop
+from app.services.scout_rules.decide import place_drop
 from app.services.scout_rules.posted import days_ago
 from app.services.scout_rules.score import SCORE_VERSION
 
@@ -63,6 +66,9 @@ logger = logging.getLogger(__name__)
 
 #: Open results: found, not kept, saved or skipped yet.
 OPEN = (PICKED, BELOW_BAR)
+#: Scored again too: a hidden result (title, place) comes back when a later
+#: scoring no longer hides it (spec 082).
+RECHECK = (*OPEN, FILTERED)
 #: How many out-of-date results one listing scores again at most.
 BATCH = 200
 #: How many open results a résumé or profile change scores again at most
@@ -144,7 +150,7 @@ def changes(f: Any, item: Item, ctx: engine.Ctx) -> dict:
     if f.source in BY_COMPANY and not engine.title_fits(item.title, ctx.c):
         return {
             "outcome": FILTERED,
-            "app_note": "Not one of your titles",
+            "app_note": review.TITLE_OFF_NOTE,
             "score_version": SCORE_VERSION,
         }
     # The place rule as a run today reads it: remote in an on-site-only bot
@@ -153,17 +159,12 @@ def changes(f: Any, item: Item, ctx: engine.Ctx) -> dict:
     if wrong is not None:
         return {
             "outcome": FILTERED,
-            "app_note": wrong.why,
+            "app_note": wrong.why[:200],
             "score_version": SCORE_VERSION,
         }
+    # Not your kind is a long shot here (the score caps it), never hidden:
+    # still listed, and back when the user's résumé or skills change.
     s = engine.rate(item, ctx, pay_earned=_kept_pay(f, ctx))
-    off = not_your_kind(item.posting(), ctx.criteria, s)
-    if off is not None:
-        return {
-            "outcome": FILTERED,
-            "app_note": engine.DROP_LABELS[off.reason],
-            "score_version": SCORE_VERSION,
-        }
     out = {
         "fit_score": s.total,
         "why_fit": "; ".join(s.fits)[:600],
@@ -233,7 +234,7 @@ async def _rescore(
         .where(
             ScoutFinding.user_id == user_id,
             ScoutRun.driver == DRIVER_BOT,
-            ScoutFinding.outcome.in_(OPEN),
+            ScoutFinding.outcome.in_(RECHECK),
             ScoutFinding.saved_job_id.is_(None),
         )
         .order_by(ScoutFinding.created_at.desc())
@@ -266,6 +267,8 @@ async def _rescore(
             values = {"score_version": SCORE_VERSION}
         else:
             done += 1
+        if r.outcome == FILTERED and values.get("outcome") not in (None, FILTERED):
+            values["app_note"] = None  # back in the results: no hidden note
         await _write(db, r.id, r.outcome, values)
     logger.info("bot rescore user=%s scored=%d", user_id, done)
     return done

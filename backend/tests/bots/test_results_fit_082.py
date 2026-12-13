@@ -39,7 +39,7 @@ from app.services.scout_rules.score import SCORE_VERSION
 from tests.bots.test_engine import Fake, findings, item, make_bot, start
 from tests.test_scout_results_levels import _run as claude_run
 
-SALES_TEXT = "Cold calling, quotas and pipeline. Hit your monthly targets."
+SALES_TEXT = "Cold calling, quotas and pipeline. Hit your monthly targets. " * 12
 
 
 # --------------------------------------------------------------------------- #
@@ -205,14 +205,32 @@ async def test_a_run_drops_foreign_and_off_target_jobs(
                         place="Remote - USA",
                         text=SALES_TEXT,
                     ),
-                    item("remotive", 4, title="Help Desk Analyst", place="Remote"),
+                    item(
+                        "remotive",
+                        4,
+                        title="Help Desk Analyst",
+                        place="Remote - Kraków",
+                    ),
+                    # Another field, but a short posting: a long shot, kept.
+                    item(
+                        "remotive",
+                        5,
+                        title="Account Executive",
+                        place="Remote - USA",
+                        text="Close deals.",
+                    ),
                 ],
             )
         ],
         client=httpx.AsyncClient(),
     )
     kept = {f.title: f for f in await findings(db_session, run)}
-    assert set(kept) == {"IT Support Specialist", "Help Desk Analyst"}
+    assert set(kept) == {
+        "IT Support Specialist",
+        "Help Desk Analyst",
+        "Account Executive",
+    }
+    assert kept["Account Executive"].fit_score <= 6 - 3  # a long shot
     gone = {
         d.reason: d
         for d in await db_session.scalars(
@@ -248,7 +266,7 @@ async def test_an_unreadable_place_takes_the_profiles_country(
     assert run.criteria["country"] == "CA"
 
 
-async def _old_result(db, run, user, title, place, text):
+async def _old_result(db, run, user, title, place, text, outcome=BELOW_BAR, note=None):
     key = f"remotive-{uuid.uuid4().hex[:8]}"
     url = f"https://jobs.example.com/{key}"
     f = ScoutFinding(
@@ -264,7 +282,8 @@ async def _old_result(db, run, user, title, place, text):
         location=place,
         fit_score=4,
         why_fit="Title doesn't match your titles; Remote, fits your search",
-        outcome=BELOW_BAR,
+        outcome=outcome,
+        app_note=note,
         posted="2 days ago",
         score_parts={"title": 0, "total": 4},
         score_version=SCORE_VERSION - 1,
@@ -315,7 +334,9 @@ async def test_old_results_are_scored_again_by_the_new_rules(
     await db_session.commit()
     foreign, sales, good = [await db_session.get(ScoutFinding, i) for i in ids]
     assert foreign.outcome == FILTERED and "ES" in foreign.app_note
-    assert (sales.outcome, sales.app_note) == (FILTERED, "Not your kind of job")
+    # Not your kind is a long shot, still listed; never hidden.
+    assert sales.outcome == BELOW_BAR and sales.fit_score <= 6 - 3
+    assert "Not your kind of job" in sales.gaps
     assert good.outcome in (PICKED, BELOW_BAR)
     assert "Title doesn't match" not in good.why_fit
     assert good.score_version == SCORE_VERSION
@@ -352,6 +373,7 @@ async def test_search_keeps_to_the_profiles_country(client, db_session, test_use
             _listing(4, "Bangkok, Thailand"),
             _listing(5, "Remote - Ireland, UK", True),
             _listing(6, "Remote", True),
+            _listing(7, "Somewhereville"),
         ]
     )
     await db_session.commit()
@@ -362,16 +384,82 @@ async def test_search_keeps_to_the_profiles_country(client, db_session, test_use
     assert places == {
         "Hillsboro, OR": False,
         "Remote - USA": False,
-        "Remote": True,
+        "Remote": False,
+        "Somewhereville": True,
     }
-    assert body["meta"]["total"] == 3
+    assert body["meta"]["total"] == 4
 
     anywhere = (await client.get("/v1/jobs/?q=IT support&country=any")).json()
-    assert anywhere["country"] is None and anywhere["meta"]["total"] == 6
+    assert anywhere["country"] is None and anywhere["meta"]["total"] == 7
     spain = (await client.get("/v1/jobs/?q=IT support&country=Spain")).json()
     assert spain["country"] == "ES"
-    assert {r["location"] for r in spain["results"]} == {"Madrid, Spain", "Remote"}
+    assert {r["location"] for r in spain["results"]} == {
+        "Madrid, Spain",
+        "Remote",
+        "Somewhereville",
+    }
     # A typed place narrows by itself.
     typed = (await client.get("/v1/jobs/?q=IT support&location=Madrid")).json()
     assert typed["country"] is None
     assert [r["location"] for r in typed["results"]] == ["Madrid, Spain"]
+
+
+async def test_hidden_results_say_why_and_come_back(
+    client, db_session, sessions, test_user, track
+):
+    bot = await make_bot(db_session, test_user, track, sources={"feeds": False})
+    run = await start(db_session, test_user, bot)
+    await engine.execute(
+        run.id, sessions=sessions, apis=[Fake("remotive", [])], client=None
+    )
+    it_text = "Support staff on Windows, Active Directory and Microsoft 365."
+    foreign = await _old_result(
+        db_session, run, test_user, "IT Support Specialist", "Remote - Spain", it_text
+    )
+    # Hidden by an earlier scoring that no longer hides it.
+    back = await _old_result(
+        db_session,
+        run,
+        test_user,
+        "IT Support Specialist",
+        "Remote - USA",
+        it_text,
+        outcome=FILTERED,
+        note="Remote, but only in EMEA; you're in US",
+    )
+    await db_session.commit()
+    ids = [foreign.id, back.id]
+    db_session.expunge_all()
+    await scout_results.list_findings(db_session, test_user.id, status="new")
+    await db_session.commit()
+    foreign, back = [await db_session.get(ScoutFinding, i) for i in ids]
+    assert foreign.outcome == FILTERED
+    assert back.outcome in (PICKED, BELOW_BAR) and back.app_note is None
+
+    # Skip and Save say the real reason.
+    r = await client.post(f"/v1/scout/findings/{foreign.id}/pass", json={})
+    assert r.status_code == 409
+    assert r.json()["detail"].startswith("Moved out of your results: Remote, but only")
+    assert "ES" in r.json()["detail"]
+
+
+async def test_a_profile_searching_anywhere_keeps_to_no_country(
+    client, db_session, test_user
+):
+    db_session.add(
+        ApplicationProfile(
+            user_id=test_user.id, country="us", search_place={"anywhere": True}
+        )
+    )
+    db_session.add_all([_listing(1, "Hillsboro, OR"), _listing(2, "Madrid, Spain")])
+    await db_session.commit()
+    body = (await client.get("/v1/jobs/?q=IT support")).json()
+    assert body["country"] is None and body["meta"]["total"] == 2
+
+
+async def test_the_home_country_is_a_code(db_session, test_user):
+    from app.services.effective_settings import home_country
+
+    assert home_country(ApplicationProfile(country="united states")) == "US"
+    assert home_country(ApplicationProfile(search_place={"country": "ca"})) == "CA"
+    assert home_country(ApplicationProfile(search_place={"anywhere": True})) is None
