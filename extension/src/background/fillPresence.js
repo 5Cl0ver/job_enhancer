@@ -329,7 +329,9 @@ export function createFillPresence({ notify, idleBadge = async () => ({ text: ""
       const held = await heldFiles(tabId).catch(() => false);
       // A review page was checked (spec 056): how many of its answers differ.
       const review = ok.some((x) => x.review) ? { review: true, checks: ok.reduce((n, x) => n + (x.checks || 0), 0) } : {};
-      await setStatus(tabId, { phase: "done", filled, need, seen, already, ...review, ...(held ? { held: true } : {}) });
+      // A page of résumé sections (081 A): the panel's line says so, as after Super autofill.
+      const sections = ok.some((x) => x.sections) ? { sections: true } : {};
+      await setStatus(tabId, { phase: "done", filled, need, seen, already, ...review, ...sections, ...(held ? { held: true } : {}) });
       flash(tabId, held ? "?" : String(filled), held ? BADGE.problem : filled || already ? BADGE.done : BADGE.problem);
       chrome.action.setTitle({ tabId, title: held ? "Which job is this? Open Job Catcher to pick it, then fill again for your résumé" : "Open Job Enhancer" }).catch(() => {});
       return { result: { ok: true, filled, need, seen, already, ...(held ? { held: true } : {}) } };

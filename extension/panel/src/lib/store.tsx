@@ -164,6 +164,8 @@ export interface FillStatus {
   auto?: boolean;
   /** A page of résumé sections (Workday's My Experience, 081 A). */
   sections?: boolean;
+  /** The résumé and letter wait for the user's pick of the job (spec 053). */
+  held?: boolean;
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
   review?: boolean;
   checks?: number;

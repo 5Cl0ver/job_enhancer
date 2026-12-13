@@ -224,9 +224,11 @@ export function Apply({
   // rest is what's left: Need you, suggestions, boxes the page holds differently.
   const filledNow = entries.filter((e) => !e.verify).length + already.length;
   const totalNow = entries.length + already.length + needYou.length + suggestions.length + check.length;
-  // A fill that found nothing to do says so, never "Ready to fill" again (081 A).
-  const doneHere = fill.presence?.status?.phase === "done" && (fill.presence.status.seen ?? 1) > 0;
-  const headline = filling ? (review ? "Checking…" : "Filling…") : totalNow > 0 ? `${filledNow} of ${totalNow} filled` : review ? "Check this page" : doneHere ? "Nothing to fill" : "Ready to fill";
+  // A fill that filled nothing says so, never "Ready to fill" again (081 A)
+  // — unless files wait for the user's pick of the job (they're still to fill).
+  const doneStatus = fill.presence?.status;
+  const doneHere = doneStatus?.phase === "done" && (doneStatus.seen ?? 1) > 0 && !doneStatus.held;
+  const headline = filling ? (review ? "Checking…" : "Filling…") : totalNow > 0 ? `${filledNow} of ${totalNow} filled` : review ? "Check this page" : doneHere ? "Nothing filled" : "Ready to fill";
   const title = match ? match.title : isApplication ? "Application in progress" : "Fill it from your profile";
   const where = match ? match.company : isApplication ? `Applying on ${site}` : `A form on ${site}`;
 
@@ -571,9 +573,11 @@ function StatusLine({
       tone = "ok";
       text = "Your details were already in. Check the page, then submit it yourself.";
     } else if (!filledNow && !(status.filled || 0) && !needNow && status.sections && status.seen !== 0) {
-      // Workday had already put the résumé's rows in (081 A: Intel's My Experience).
-      tone = "ok";
-      text = `${status.auto ? "Super autofill ran. " : ""}Nothing to fill here: your résumé sections are already in. Check them, then continue.`;
+      // A page of résumé sections where nothing was filled (081 A: Intel's
+      // My Experience, rows Workday put in). Never claimed to match the
+      // résumé: a row that differs is left alone by Super autofill, and the
+      // work history may not have been read at all.
+      text = `${status.auto ? "Super autofill ran. " : ""}Nothing filled here. Check your résumé sections, then continue.`;
     } else if (!filledNow && !(status.filled || 0)) {
       tone = "warn";
       text =

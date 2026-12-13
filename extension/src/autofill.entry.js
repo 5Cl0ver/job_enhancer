@@ -878,11 +878,12 @@ async function fill(auto, nonce = null) {
   dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
   // `auto`: Super autofill filled this step by itself (080 B4: the panel says it ran).
   // `sections`: a page of résumé sections (Workday's My Experience): with
-  // nothing filled and nothing left, the panel says they're already in (081 A).
-  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...(isWorkdaySections(document) ? { sections: true } : {}), ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // nothing filled and nothing left, the panel asks for a look at them (081 A).
+  const sections = isWorkdaySections(document);
+  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...(sections ? { sections: true } : {}), ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
-  return { ok: true, ...lastReport, seen };
+  return { ok: true, ...lastReport, seen, ...(sections ? { sections: true } : {}) };
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */

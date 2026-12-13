@@ -83,7 +83,7 @@ test("item 1: with no press in this application, the panel says Super autofill w
   await undo();
 });
 
-test("item 1: after a press on My Information, Super autofill runs on My Experience and says there was nothing to fill", async () => {
+test("item 1: after a press on My Information, Super autofill runs on My Experience and says it filled nothing (no work history read: never 'already in')", async () => {
   test.skip(!recording(INFO) || !recording(EXPERIENCE), "The tester's Intel pages aren't in test/real-private/.");
   const { page, undo } = await open(INFO);
   expect((await ext.autofill(page)).ok).toBe(true);
@@ -99,11 +99,26 @@ test("item 1: after a press on My Information, Super autofill runs on My Experie
       return st && st.at > pressed ? st.phase : "";
     }, { timeout: 90_000 })
     .toBe("done");
-  // Workday already put every row in: nothing to fill, said plainly (never
-  // "Ready to fill" or "Nothing here matched your profile").
-  await expect(panel.getByTestId("fill-headline")).toHaveText("Nothing to fill", { timeout: 10000 });
-  await expect(panel.getByTestId("fill-status")).toHaveText("Super autofill ran. Nothing to fill here: your résumé sections are already in. Check them, then continue.");
+  // The fake server has no work history to compare the rows with: the panel
+  // says nothing was filled and asks for a look — never that the rows match
+  // the résumé, and never "Ready to fill" again.
+  await expect(panel.getByTestId("fill-headline")).toHaveText("Nothing filled", { timeout: 10000 });
+  await expect(panel.getByTestId("fill-status")).toHaveText("Super autofill ran. Nothing filled here. Check your résumé sections, then continue.");
   // No row was emptied or changed.
+  expect(await rows(page)).toEqual(before);
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});
+
+test("item 1: a press on My Experience that fills nothing: the headline and the line agree", async () => {
+  test.skip(!recording(EXPERIENCE), "The tester's Intel My Experience page isn't in test/real-private/.");
+  const { page, undo } = await open(EXPERIENCE);
+  const before = await rows(page);
+  const res = await ext.autofill(page);
+  expect(res).toMatchObject({ ok: true, filled: 0, need: 0 });
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("fill-headline")).toHaveText("Nothing filled", { timeout: 10000 });
+  await expect(panel.getByTestId("fill-status")).toHaveText("Nothing filled here. Check your résumé sections, then continue.");
   expect(await rows(page)).toEqual(before);
   await Promise.all([page.close(), panel.close()]);
   await undo();
