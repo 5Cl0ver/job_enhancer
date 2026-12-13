@@ -162,6 +162,8 @@ export interface FillStatus {
   problem?: "signed_out" | "asleep" | "refresh" | "slow" | "update";
   /** Super autofill filled this step by itself, not a press (080 B4). */
   auto?: boolean;
+  /** Filled while signed out, from what this browser kept (081 B). */
+  signedOut?: boolean;
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
   review?: boolean;
   checks?: number;

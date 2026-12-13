@@ -627,6 +627,10 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   const copy = res.copy || {};
   lastCopyAt = location.href;
   lastCopy = {
+    // Only what was given on this browser while signed out (081 B): the
+    // panel says so once the user signs in, so Fill again uses the profile.
+    // (Not `signedOut`: that one means no copy at all.)
+    keptSignedOut: res.signedIn === false,
     values: profileValues(copy.profile, copy.email, new Date(), copy.history),
     // Never a code or password kept by an older version (spec 055).
     answers: withoutSecrets(copy.answers),
@@ -877,10 +881,12 @@ async function fill(auto, nonce = null) {
   lateLook();
   dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
   // `auto`: Super autofill filled this step by itself (080 B4: the panel says it ran).
-  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // `signedOut`: filled from what this browser kept while signed out (081 B).
+  const out = copy.keptSignedOut ? { signedOut: true } : {};
+  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...out, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
-  return { ok: true, ...lastReport, seen };
+  return { ok: true, ...lastReport, ...out, seen };
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */
