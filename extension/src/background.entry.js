@@ -1294,6 +1294,14 @@ const bot = createBotRunner({
 bot.keepAwake().catch(() => {});
 chrome.runtime.onStartup?.addListener(() => bot.poll().catch(() => {}));
 
+/** Super autofill runs here now: on, in time, for the application on screen (getKeepFilling's rule), or an Apply for me run's tab. */
+async function keepRunning(tabId, keep) {
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  if (!tab) return false;
+  if (keep?.on && (keep.until || 0) > Date.now() && sameApplication(keep, await applicationIn(tab))) return true;
+  return !!(await applyRun.keepFor(tab).catch(() => false));
+}
+
 async function getFillSession(tabId) {
   const key = fillKey(tabId);
   const pk = pendingKey(tabId);
@@ -1308,7 +1316,9 @@ async function getFillSession(tabId) {
     ...(held || { frames: {} }),
     // What the profile was missing, typed on a page: one tap to keep (answers are kept by themselves, 071 C-2).
     pending: { profile: pending?.profile || {} },
-    keep: !!keep?.on,
+    // Super autofill is running for the application on screen (081 A: the
+    // panel says whether it waits for a first press): on, in time, same job.
+    keep: await keepRunning(tabId, keep),
     presence: await presence.get(tabId),
     pick: pick || null,
     // The box the user is in (spec 057 J3).

@@ -368,6 +368,46 @@ const CHOICE_BOX = '[data-automation-id*="formField"], fieldset, [role=group]';
 const TYPED_BOX = 'input:not([type=checkbox]):not([type=hidden]):not([type=submit]):not([type=button]), select, textarea, [role=combobox]';
 
 /**
+ * Is this box's "question" only the heading of the row or section it sits in
+ * ("Work Experience 1", 081 A)? A group (fieldset, role=group) titled with
+ * those exact words that also holds two or more other boxes to type in is a
+ * row, not a question: the panel's "This box" card never asks it.
+ */
+export function rowHeadingOnly(field) {
+  const q = clean(field?.question);
+  const el = field?.el;
+  if (!q || !el?.parentElement) return false;
+  const own = new Set([el, ...(field.options || []).map((o) => o.el)]);
+  for (let n = el.parentElement; n; n = n.parentElement) {
+    if (!n.matches?.("fieldset, [role=group]")) continue;
+    const legend = n.tagName === "FIELDSET" ? [...n.children].find((c) => c.tagName === "LEGEND") : null;
+    const root = n.getRootNode?.() || n.ownerDocument;
+    const title = clean(legend?.textContent || n.getAttribute("aria-label") || (n.getAttribute("aria-labelledby") ? byIds(root, n.getAttribute("aria-labelledby"), el) : ""));
+    if (title !== q) continue;
+    return [...n.querySelectorAll(TYPED_BOX)].filter((c) => !own.has(c)).length >= 2;
+  }
+  return false;
+}
+
+/**
+ * Checkboxes that share a name only because each row of a repeated section
+ * draws the same one (Workday's "I currently work here" in every Work
+ * Experience row, 081 A): one lone box per row — never one list asked by the
+ * first row's heading ("Work Experience 1") and spanning every row. Split
+ * only when each sits in a row (group, fieldset) of its own that also holds
+ * a box to type in.
+ */
+function splitRows(groups) {
+  const out = [];
+  for (const g of groups) {
+    const rows = g.type === "checkbox" && g.members.length > 1 ? g.members.map((m) => m.closest?.("fieldset, [role=group]")) : null;
+    if (rows?.every((r, i) => r && rows.indexOf(r) === i && r.querySelector(TYPED_BOX))) for (const m of g.members) out.push({ ...g, members: [m] });
+    else out.push(g);
+  }
+  return out;
+}
+
+/**
  * The box a nameless checkbox shares with the other choices of its question
  * (spec 034): its closest question box, when that box holds two or more
  * checkboxes, nothing to type in, and a question of its own (a legend, a
@@ -897,7 +937,7 @@ export function collectFields(root, opts = {}) {
     }
   }
 
-  for (const { type, members } of groups.values()) {
+  for (const { type, members } of splitRows(groups.values())) {
     const lone = type === "checkbox" && members.length === 1;
     const labels = lone ? members.map(labelForOption) : groupChoiceLabels(members);
     const options = members.map((el, i) => ({ el, label: labels[i], value: el.value }));
