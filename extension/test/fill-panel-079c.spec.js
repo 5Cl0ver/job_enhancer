@@ -213,3 +213,41 @@ describe("079 C4: 'If High School or Other selected, Enter School name' stays em
     expect(other.el.value).toBe("");
   });
 });
+
+// ---- C7. "How did you hear" answered before: "Asked before", never "New question"
+
+describe("079 C7: 'How did you hear about us?' answered before is offered, never asked as new", () => {
+  const kept = (answer) => [{ question_key: "@how_heard", question_text: "How did you hear about us?", answer }];
+  const copy = (answers) => ({ values: { first_name: ["Wren"], email: ["wren@example.com"] }, answers });
+  const heard = (prefix, marker) => {
+    const rec = recording(prefix);
+    if (!rec) return null;
+    const doc = frameDoc(rec, marker);
+    const s = session(doc);
+    return { s, field: s.scan().find((f) => /^How did you hear about us\?/.test(f.question)) };
+  };
+
+  it("Canon's real step 2, answered there before: its card holds that answer, nothing filled", async () => {
+    const p = heard("1212-211536", "Degree/Diploma");
+    if (!p) return;
+    const choice = p.field.options.map((o) => o.label).find((l) => /career/i.test(l));
+    await p.s.fillKnown(copy(kept(choice)));
+    expect(p.field.el.value).toBe("");
+    const card = p.s.report().need_you.find((n) => n.id === p.field.id);
+    expect(card.hint).toMatchObject({ how: "kept", answer: choice });
+  });
+
+  it("Peraton's real step 1, 'Job Board' answered elsewhere: offered as its own 'Job Board'", async () => {
+    const p = heard("1212-210352", "rcf3048");
+    if (!p) return;
+    const d = resolve(p.field, copy(kept("Job Board")));
+    expect(d.skip).toBe("unknown");
+    expect(d.hint).toMatchObject({ how: "kept", answer: "Job Board" });
+  });
+
+  it("an answer this list can't take ('Canon Careers Page' on Peraton): no hint, still the user's", () => {
+    const p = heard("1212-210352", "rcf3048");
+    if (!p) return;
+    expect(resolve(p.field, copy(kept("Canon Careers Page"))).hint).toBeUndefined();
+  });
+});

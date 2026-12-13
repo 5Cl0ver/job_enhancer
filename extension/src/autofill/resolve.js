@@ -468,7 +468,22 @@ function heardAnswer(field, copy) {
   // "check this" — it may be another job's source.
   const mine = String((copy.values?.how_heard || [])[0] || "").trim();
   if (mine) return heardFill(field, mine, { check: HEARD_CHECK });
+  // The user's last answer to it, remembered everywhere (079 C7): never
+  // filled (another job's source), but its card says "Asked before" with
+  // that answer one tap away — never "New question" — when this box can take it.
+  const kept = (copy.answers || []).find((a) => a?.question_key === "@how_heard" && String(a.answer || "").trim());
+  const again = kept ? keptHeard(field, String(kept.answer).trim()) : "";
+  if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: String(kept.question_text || "") } };
   return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+}
+
+/** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */
+function keptHeard(field, answer) {
+  if (!CHOICE_KINDS.has(field.kind)) return answer;
+  const options = (field.options || []).filter((o) => o?.label);
+  if (!options.length) return "";
+  const i = heardPick(answer, options, matchOption);
+  return i >= 0 ? options[i].label : "";
 }
 
 export const HEARD_CHECK = "Where you found this job isn't known here: this is your profile's usual answer. Check it fits.";
