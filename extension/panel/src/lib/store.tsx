@@ -62,6 +62,8 @@ export interface FillNeed {
   personal?: boolean;
   /** A personal question with choices: the user's own tap on its card answers it and is kept as theirs. */
   own_ok?: boolean;
+  /** An earlier answer said beside the box, never offered to use (080 B3: another job's "How did you hear"). */
+  earlier?: string;
   /** The user's own earlier answer, shown on the card: to this question ("kept": no choice here matched it) or to a similar one ("near"). */
   hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
   /** 071 C: the one sealed AI pass's reading of this box (never a personal question). Absent: no AI (off, or not asked). */
@@ -156,6 +158,8 @@ export interface FillStatus {
   already?: number;
   /** "update": this Job Catcher is too old to fill (spec 060). */
   problem?: "signed_out" | "asleep" | "refresh" | "slow" | "update";
+  /** Super autofill filled this step by itself, not a press (080 B4). */
+  auto?: boolean;
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
   review?: boolean;
   checks?: number;

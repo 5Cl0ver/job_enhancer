@@ -275,6 +275,27 @@ function outerLegend(members) {
   return "";
 }
 
+/**
+ * A label of the group's own, above its choices inside its fieldset and
+ * naming no box (080 B5: Ashby's "Interview Recording Consent", a <label
+ * for> an id no box has, followed by a long note that made the question
+ * read as "Unlabelled field"). "" when none.
+ */
+function groupTitleLabel(members) {
+  const fs = members[0].closest?.("fieldset");
+  if (!fs || !members.every((m) => fs.contains(m))) return "";
+  const root = fs.getRootNode?.() || fs.ownerDocument;
+  for (const l of fs.querySelectorAll("label")) {
+    // Above the first choice only, never a choice's own (around it or for it).
+    if (!(l.compareDocumentPosition(members[0]) & 4)) break;
+    const forId = l.getAttribute("for");
+    if (forId ? root.getElementById?.(forId) : l.querySelector("input, select, textarea, button")) continue;
+    const t = textOf(l);
+    if (t.length >= 4 && t.length <= 300) return t;
+  }
+  return "";
+}
+
 /** The question for a group of choices (radios, checkboxes, buttons). */
 const ICIMS_SELF_ID = { veteran: "Veteran status", disability: "Disability status", gender: "Gender", race: "Race", ethnicity: "Ethnicity" };
 
@@ -294,6 +315,8 @@ function groupQuestion(members, optionLabels) {
   // ("icims_f_Veteran"), the question lost in a long notice above them.
   const icims = ICIMS_SELF_ID[/^icims_f_([a-z]+)$/i.exec(first.getAttribute?.("name") || "")?.[1]?.toLowerCase()];
   if (icims) return icims;
+  const titled = groupTitleLabel(members);
+  if (titled) return titled;
   // The smallest box around every option, then upward: its own text minus the
   // option labels, or the text just above it.
   let box = first.parentElement;

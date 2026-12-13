@@ -79,7 +79,8 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     let live = true;
     send({ type: "suggestAnswers", tabId: tab.id, questions: asking }).then((r) => {
       if (!live || !r?.ok) return;
-      setBoost(r.on !== false);
+      // On, off, or not known yet (null: the account's settings haven't come, 080 B2).
+      setBoost(typeof r.on === "boolean" ? r.on : null);
       const got = (r.suggestions || {}) as Record<string, AiSuggestion>;
       if (!Object.keys(got).length) return;
       setAi((held) => {

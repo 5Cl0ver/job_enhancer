@@ -2466,7 +2466,9 @@ export function shownAttached(field) {
   for (let i = 0; n && i < 3; i++, n = n.parentElement) {
     // Never another box's file: stop at a part holding more than one.
     if (n.querySelectorAll('input[type="file"]').length > 1) break;
-    const off = [...n.querySelectorAll("button, [role=button]")].some((b) => TAKE_OFF.test(`${b.getAttribute("aria-label") || ""} ${b.textContent || ""}`));
+    // Named by its words, aria-label or title (Ashby's real one is an icon
+    // with title="Delete file" only, 080 B1).
+    const off = [...n.querySelectorAll("button, [role=button]")].some((b) => TAKE_OFF.test(`${b.getAttribute("aria-label") || ""} ${b.getAttribute("title") || ""} ${b.textContent || ""}`));
     if (!off) continue;
     for (const el of n.querySelectorAll("p, span, a, div")) {
       if (el.children.length) continue;

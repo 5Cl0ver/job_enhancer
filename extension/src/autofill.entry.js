@@ -876,7 +876,8 @@ async function fill(auto, nonce = null) {
   openRecord({ auto, startedAt, seen, flags: { signup: !!lastPresence?.signup, review: !!lastReport.review, sections: isWorkdaySections(document) } });
   lateLook();
   dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
-  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // `auto`: Super autofill filled this step by itself (080 B4: the panel says it ran).
+  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, seen };

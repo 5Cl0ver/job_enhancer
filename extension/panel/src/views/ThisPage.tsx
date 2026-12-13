@@ -17,6 +17,7 @@ import { payLine } from "@/lib/pay";
 import { useSaveFolders, type Folder } from "@/lib/folders";
 import { draftFrom, payloadFrom, workplaceOfRead, workplaceSays, workplaceShown, type Draft, type ReadJob, type Workplace } from "@/lib/saveJob";
 import { workdayAddress } from "../../../src/autofill/track.js";
+import { isSignIn } from "../../../src/tabJob.js";
 import { Apply, JobLinks } from "@/views/Apply";
 import { Trouble } from "@/views/Trouble";
 import { Point, startPointing } from "@/views/Point";
@@ -63,8 +64,9 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
     place = placed.current;
   }
   // An application no saved job is surely (spec 053): ask which, before any
-  // résumé goes in (the background holds the file boxes until then).
-  const askJob = known && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0;
+  // résumé goes in (the background holds the file boxes until then). Never
+  // on a sign-in site (login.icims.com, 080 B6): it's no job page.
+  const askJob = known && !match && !suggestion && loadedFor === tab.url && (ctx.kind === "application" || !!p?.app) && saved.jobs.length > 0 && !isSignIn(tab.url);
   return (
     <div className="flex flex-col gap-3">
       {known && !match && <Suggested />}
