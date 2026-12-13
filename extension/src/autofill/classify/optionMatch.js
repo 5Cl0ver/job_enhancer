@@ -77,10 +77,13 @@ function words(s) {
 
 // A whole label that declines to answer. ("I prefer not to relocate", "No
 // answer", "Undeclared" as a major: not one.)
+// "…to provide this information" (080 A3: Intel's veteran list said it,
+// so the whole list was left unread and the saved answer never matched).
+const INFO = "( (this|that|the|such|my) information)?";
 const DECLINES = [
-  /^(i )?(do not|dont) (wish|want|care) to (answer|say|disclose|self identify|identify|respond|specify|provide|state)$/,
-  /^(i )?(would )?(prefer|choose|wish|elect) not to (answer|say|disclose|self identify|identify|respond|specify|provide|state)$/,
-  /^(i )?decline to (answer|say|disclose|self identify|identify|respond|specify|provide|state)$/,
+  new RegExp(`^(i )?(do not|dont) (wish|want|care) to (answer|say|disclose|self identify|identify|respond|specify|provide|state)${INFO}$`),
+  new RegExp(`^(i )?(would )?(prefer|choose|wish|elect) not to (answer|say|disclose|self identify|identify|respond|specify|provide|state)${INFO}$`),
+  new RegExp(`^(i )?decline to (answer|say|disclose|self identify|identify|respond|specify|provide|state)${INFO}$`),
   /^(i )?(would )?rather not (answer|say|disclose)$/,
   /^decline$/,
 ];

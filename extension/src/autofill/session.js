@@ -155,7 +155,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
+import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, emptyLocked, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, systemOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
 
@@ -765,6 +765,8 @@ export function createSession(deps) {
       value: field.kind === "file" ? actual : String(actual ?? ""),
       options: optionLabels(field),
       can_undo: canRestore(field, snap),
+      // Workday won't let it go back to "Select One" (080 A2): said so, no Undo.
+      ...(emptyLocked(field, snap) ? { locked: true } : {}),
     };
   }
 
@@ -2544,11 +2546,12 @@ export function createSession(deps) {
    */
   async function undoDetail(id) {
     const failed = [];
-    const undone = await undo(id, failed);
-    return { undone, failed };
+    const locked = [];
+    const undone = await undo(id, failed, locked);
+    return { undone, failed, ...(locked.length ? { locked } : {}) };
   }
 
-  async function undo(id, failed = []) {
+  async function undo(id, failed = [], locked = []) {
     const ids = id ? [id] : [...filled.keys()];
     let undone = 0;
     for (const k of ids) {
@@ -2573,6 +2576,7 @@ export function createSession(deps) {
       }
       if (!x.entry.can_undo) {
         failed.push(x.entry.label);
+        if (x.entry.locked) locked.push(x.entry.label);
         continue;
       }
       if (await restore(x.field, x.snap)) {

@@ -22,6 +22,17 @@ describe("self-identification lists: closed world, identical meaning only", () =
     expect(pick({ answer: WORKDAY[1], options: WORKDAY }, ["Protected veteran", "I am a veteran but not a protected veteran", "Not a veteran"], vet)).toBe("I am a veteran but not a protected veteran");
   });
 
+  it("080 A3: Intel's list (its decline says 'provide this information') takes the saved 'I am not a veteran'", () => {
+    const INTEL = ["I am not a veteran", "I identify as one or more of the classifications of protected veteran listed above", "I identify as a veteran, just not a protected veteran", "I do not wish to provide this information"];
+    expect(pick({ answer: "I am not a veteran", options: INTEL, question: "Please indicate your veteran status." }, ["Select One", ...INTEL], vet)).toBe("I am not a veteran");
+    expect(pick({ answer: "I AM NOT A VETERAN", options: WORKDAY }, INTEL, vet)).toBe("I am not a veteran");
+    expect(pick({ answer: "I do not wish to self-identify" }, INTEL, vet)).toBe("I do not wish to provide this information");
+    // Never the veteran who isn't protected, nor the protected one.
+    expect(pick({ answer: "I am not a protected veteran", options: OFCCP }, INTEL, vet)).toBeNull();
+    expect(isDecline("I do not wish to provide this information")).toBe(true);
+    expect(isDecline("I do not wish to provide information about my vehicle")).toBe(false);
+  });
+
   it("a bare Yes / No says what a plain status question asks", () => {
     expect(pick(VET_A, ["Yes", "No", "I don't wish to answer"], { kind: "veteran", question: "Are you a protected veteran?" })).toBe("No");
     expect(pick({ answer: "No", question: "Are you a protected veteran?" }, OFCCP, vet)).toBe("I am not a protected veteran");

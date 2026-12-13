@@ -17,7 +17,7 @@ import {
   Zap,
 } from "lucide-react";
 import { Alert, Badge, Button, Card, ChoicePicker, ClampText, InfoBubble, Input, Muted, SectionTitle, Select, Switch } from "@/ui";
-import { TAP_MAX, tapChoices } from "@/lib/choices";
+import { TAP_MAX, WONT_EMPTY, tapChoices } from "@/lib/choices";
 import { HELP } from "@/lib/help";
 import { cn } from "@/lib/utils";
 import { NO_ANSWER, appUrl, noWriteSays, send } from "@/lib/chrome";
@@ -1181,7 +1181,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
           tried and couldn't: said, so the user changes it on the page (spec 052). */}
       {(undoFailed || (!entry.can_undo && !entry.saved && UNDO_CHOICE.has(entry.kind))) && (
         <p className="mt-1 text-[11px] text-needs" data-testid="cant-undo">
-          {undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.
+          {entry.locked ? WONT_EMPTY : `${undoFailed ? "Couldn't undo this one." : "Undo can't clear this choice."} Change it on the page if it's wrong.`}
         </p>
       )}
       {entry.unsure && (!entry.fixed || !!entry.verify) && (

@@ -20,7 +20,7 @@
 import * as React from "react";
 import { ChevronLeft, LocateFixed, Sparkles, Undo2 } from "lucide-react";
 import { Button, ChoicePicker, ClampText, Input, Switch } from "@/ui";
-import { TAP_MAX } from "@/lib/choices";
+import { TAP_MAX, WONT_EMPTY } from "@/lib/choices";
 import { appUrl, noWriteSays, send } from "@/lib/chrome";
 import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
@@ -195,7 +195,7 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
   async function takeBack(u: JustAnswered) {
     if (tab.id == null || undoing) return;
     setUndoing(u);
-    const r = (await send({ type: "fillAction", tabId: tab.id, frameId: u.frameId, action: "undo", id: u.id })) as { ok?: boolean; failed?: string[]; timedOut?: boolean; reason?: string; undone?: number } | null;
+    const r = (await send({ type: "fillAction", tabId: tab.id, frameId: u.frameId, action: "undo", id: u.id })) as { ok?: boolean; failed?: string[]; locked?: string[]; timedOut?: boolean; reason?: string; undone?: number } | null;
     // Still going in, or no answer in time: nothing taken back yet, said so (071 P).
     const busyNow = noWriteSays(r);
     if (busyNow) {
@@ -213,8 +213,11 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     }
     // A list the site won't empty (Workday's required lists, 079: their
     // "Select One" can't be picked) stays as it is, said so; the answer is
-    // still taken back from what's kept, as Undo promises.
-    const lines: string[] = stuck ? ["Couldn't empty it on the page: change it there."] : [];
+    // still taken back from what's kept, as Undo promises. Workday's
+    // required lists are never opened to try (080 A2): said plainly, and
+    // nothing said about the kept answer unless it really was taken back.
+    const locked = !!r?.locked?.length;
+    const lines: string[] = stuck ? [locked ? WONT_EMPTY : "Couldn't empty it on the page: change it there."] : [];
     const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key, account: u.account })));
     const forgotOk = !forgot.some((x) => !x?.ok);
     if (!forgotOk) lines.push("The kept answer couldn't be taken back: change it in Autofill memory.");
@@ -228,7 +231,10 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
     }
     // Nothing on record for this answer: the kept answer is as it was (071 C-2).
     const untouched = u.saved.length > 0 && forgot.every((x) => x?.ok && x.untouched);
-    if (stuck && lines.length === 1) lines.push(profileOk ? "Your profile is as it was." : u.saved.length && forgotOk && !untouched ? "It isn't kept." : "Nothing else was changed.");
+    if (stuck && lines.length === 1) {
+      const rest = profileOk ? "Your profile is as it was." : u.saved.length && forgotOk && !untouched ? "It isn't kept." : locked ? "" : "Nothing else was changed.";
+      if (rest) lines.push(rest);
+    }
     setUndoing(null);
     sayAnswered(tab.id, page, u, lines.join(" ") || (untouched ? "Undone on the page. Your kept answer didn't change." : u.profile ? "Undone. Your profile is as it was." : u.saved.length ? "Undone. It isn't kept." : "Undone."));
   }

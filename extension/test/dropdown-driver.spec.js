@@ -19,7 +19,7 @@ function page() {
  * Escape on the button or a click outside closes it; picking an option sets
  * the button's text. `virtual` draws only 8 rows at a time, by scroll.
  */
-function listbox(ctx, id, labels, { virtual = false, sticky = false, leaf = true, container = null, plain = false } = {}) {
+function listbox(ctx, id, labels, { virtual = false, sticky = false, leaf = true, container = null, plain = false, escape = true, afterPick = null } = {}) {
   const { doc, stats } = ctx;
   const btn = doc.createElement("button");
   btn.id = id;
@@ -52,6 +52,7 @@ function listbox(ctx, id, labels, { virtual = false, sticky = false, leaf = true
       target.addEventListener("click", () => {
         btn.textContent = label;
         if (!sticky) close();
+        afterPick?.();
       });
       li.appendChild(prompt);
       ul.appendChild(li);
@@ -72,12 +73,45 @@ function listbox(ctx, id, labels, { virtual = false, sticky = false, leaf = true
     stats.opened++;
     stats.max = Math.max(stats.max, stats.open);
   });
-  btn.addEventListener("keydown", (e) => e.key === "Escape" && close());
+  if (escape) btn.addEventListener("keydown", (e) => e.key === "Escape" && close());
   doc.addEventListener("click", (e) => {
     if (popup && !popup.contains(e.target) && e.target !== btn) close();
   });
   return { field: { id, el: btn, kind: "combobox", question: id, hints: {} }, btn };
 }
+
+describe("closing a list that stays open (080 A review)", () => {
+  it("Escape goes to the focused element only inside a Workday list: never a box the site focused next", async () => {
+    const ctx = page();
+    const next = ctx.doc.createElement("input");
+    const escapes = [];
+    next.addEventListener("keydown", (e) => e.key === "Escape" && escapes.push(e));
+    ctx.doc.body.appendChild(next);
+    const a = listbox(ctx, "a", ["Yes", "No"], { sticky: true, escape: false, afterPick: () => next.focus() });
+    expect((await writeField(a.field, ["No"])).ok).toBe(true);
+    expect(escapes.length).toBe(0);
+    expect(ctx.stats.open).toBe(0);
+  });
+
+  it("its own button is pressed only while ITS list is open: another list left up in a pop-up window never re-opens it", async () => {
+    const ctx = page();
+    const dialog = ctx.doc.createElement("div");
+    dialog.setAttribute("role", "dialog");
+    dialog.innerHTML = '<div data-automation-activepopup="true"><ul role="listbox"><li role="option">Kept open</li></ul></div>';
+    ctx.doc.body.appendChild(dialog);
+    const a = listbox(ctx, "a", ["Yes", "No"], { sticky: true });
+    await writeField(a.field, ["No"]);
+    expect(a.btn.textContent).toBe("No");
+    expect(a.btn.getAttribute("aria-expanded")).toBe("false");
+    expect(ctx.stats.open).toBe(0);
+    // Opened once, to pick: never again by a press after Escape had closed it.
+    expect(ctx.stats.opened).toBe(1);
+    // (The pop-up's list still showing keeps this box on the driver's
+    // "lists I opened" until it goes: gone, so the next tests start clean.)
+    dialog.remove();
+    await writeField(listbox(ctx, "z", ["Yes"]).field, ["Yes"]);
+  });
+});
 
 describe("one dropdown at a time", () => {
   it("closes a list left open before opening the next; never two open; none open after", async () => {

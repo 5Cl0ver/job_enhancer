@@ -162,8 +162,8 @@ test("B2/B3: Intel veteran answered on its card, Undo 30 s later on a list that 
   await expect.poll(() => keptFor(/veteran status/i).length, { timeout: 8000 }).toBeGreaterThan(0);
   await panel.waitForTimeout(30_000);
   await panel.getByRole("button", { name: /^Undo Please indicate your veteran status/ }).click();
-  // The list won't take "Select One": said so, and the answer is taken back all the same.
-  await expect(panel.getByTestId("quick-undo").filter({ hasText: "Couldn't empty it on the page: change it there. It isn't kept." })).toHaveCount(1, { timeout: 15000 });
+  // The list won't take "Select One" (080 A2: a required Workday list is never opened to try): said so, and the answer is taken back all the same.
+  await expect(panel.getByTestId("quick-undo").filter({ hasText: "Workday won't let this be emptied. Pick another answer there if it's wrong. It isn't kept." })).toHaveCount(1, { timeout: 15000 });
   // Never a list left open.
   await expect.poll(() => openLists(page), { timeout: 4000 }).toBe(0);
   // The kept answer is gone (every key it was kept under).
@@ -172,33 +172,7 @@ test("B2/B3: Intel veteran answered on its card, Undo 30 s later on a list that 
   await undo();
 });
 
-test("B2 (a list whose Select One can be picked): Undo puts it back to Select One, closed, and the kept answer is gone", async () => {
-  const intel = recording("1212-192641");
-  test.skip(!intel, "The tester's Intel Voluntary Disclosures page isn't in test/real-private/.");
-  const a = atHome(intel);
-  const undo = await servePage(ext.context, a, api.url);
-  const page = await ext.context.newPage();
-  await page.goto(a.url, { waitUntil: "domcontentloaded" });
-  await workdayLists(page, INTEL_LISTS, ["personalInfoUS--gender"], { placeholderPicks: true });
-  const res = await ext.autofill(page);
-  expect(res.ok, res.problem).toBe(true);
-  const panel = await panelFor(page);
-  const card = panel.getByTestId("quick-card");
-  for (let i = 0; i < 6 && !((await card.textContent({ timeout: 10000 })) || "").includes("veteran status"); i++) await panel.getByTestId("quick-skip").click();
-  await card.getByRole("button", { name: /^I am not a veteran/ }).click();
-  await expect.poll(() => shown(page, "personalInfoUS--veteranStatus"), { timeout: 8000 }).toBe("I am not a veteran");
-  // One tap keeps it twice (B4: My answers listed it twice): what it asks, and the very question.
-  await expect.poll(() => keptFor(/veteran status/i).map((x) => x.question_key).sort(), { timeout: 8000 }).toEqual(["@own:please indicate your veteran status", "@sensitive_veteran"]);
-  await panel.getByRole("button", { name: /^Undo Please indicate your veteran status/ }).click();
-  await expect(panel.getByTestId("quick-undo").filter({ hasText: "Undone. It isn't kept." })).toHaveCount(1, { timeout: 15000 });
-  expect(await shown(page, "personalInfoUS--veteranStatus")).toBe("Select One");
-  expect(await openLists(page)).toBe(0);
-  expect(keptFor(/veteran status/i)).toEqual([]);
-  await Promise.all([page.close(), panel.close()]);
-  await undo();
-});
-
-test("B1: NVIDIA gender filled from the kept answer, Undo on its row 30 s later: the list is never left open, and the row says what happened", async () => {
+test("B1: NVIDIA gender filled from the kept answer: no Undo on its row (080 A2: Workday won't empty it), the row says so, and no list is open", async () => {
   const nvidia = recording("1212-192336");
   test.skip(!nvidia, "The tester's NVIDIA Voluntary Disclosures page isn't in test/real-private/.");
   api.state.answers = [{ question_key: "@sensitive_gender", question_text: "What is your gender?", answer: "Decline to State", options: ["Decline to State", "Female", "Male"] }];
@@ -213,11 +187,8 @@ test("B1: NVIDIA gender filled from the kept answer, Undo on its row 30 s later:
   await expect.poll(() => shown(page, "personalInfoUS--gender"), { timeout: 8000 }).toBe("Decline to State");
   const panel = await panelFor(page);
   await panel.getByRole("button", { name: /^Filled and checked/ }).click({ timeout: 10000 });
-  const row = panel.getByRole("button", { name: /^Undo What is your gender/ });
-  await expect(row).toBeVisible({ timeout: 10000 });
-  await panel.waitForTimeout(30_000);
-  await row.click();
-  await expect(panel.getByTestId("cant-undo")).toContainText("Couldn't undo this one", { timeout: 10000 });
+  await expect(panel.getByTestId("cant-undo")).toHaveText("Workday won't let this be emptied. Pick another answer there if it's wrong.", { timeout: 10000 });
+  await expect(panel.getByRole("button", { name: /^Undo What is your gender/ })).toHaveCount(0);
   await expect.poll(() => openLists(page), { timeout: 4000 }).toBe(0);
   await Promise.all([page.close(), panel.close()]);
   await undo();

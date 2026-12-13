@@ -53,3 +53,6 @@ export function filterChoices(choices: readonly string[], query: string): string
     return words.every((w) => l.includes(w));
   });
 }
+
+/** A Workday list the page requires (080 A2): its "Select One" can't be picked, so Undo can't empty it. */
+export const WONT_EMPTY = "Workday won't let this be emptied. Pick another answer there if it's wrong.";
