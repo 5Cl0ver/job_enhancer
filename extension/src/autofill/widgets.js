@@ -11,7 +11,7 @@ import { countryForms, stateForms, untouchableChoice } from "./classify/profileK
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
 import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerFormat, pickerText, reactDatepicker, reactSelect, searchBoxOpen, select2Chosen, select2Source, swappable } from "./drivers/index.js";
 import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
-import { LEAF, OPTION_BODY, POPUPS } from "./drivers/workdayList.js";
+import { LEAF, OPTION_BODY, POPUPS, workdayList } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1487,6 +1487,12 @@ async function shut(field, isOpen) {
   if (!inside) {
     key(el, "Escape");
     if (await until(closed, 200)) return true;
+    // A list that took the focus (Workday's) hears Escape only there.
+    const focus = doc.activeElement;
+    if (focus && focus !== el && focus !== doc.body && !inDialog(focus) && (focus.closest?.('[role="listbox"], [role="option"]') || !focus.closest?.("[data-automation-id^=formField]"))) {
+      key(focus, "Escape");
+      if (await until(closed, 200)) return true;
+    }
   }
   if (el.tagName === "INPUT") {
     fire(el, "FocusEvent", "blur", { bubbles: false });
@@ -2513,10 +2519,20 @@ export function canRestore(field, snap) {
   // A list that showed a choice is chosen back; an empty one needs its clear
   // button, or a list of its own whose "Select One" can be chosen again
   // (Workday's, spec 052: Undo said nothing and left "Yes").
-  if (field.kind === "combobox") return !!snap.shown || !!clearControl(field) || field.el?.tagName !== "INPUT";
+  if (field.kind === "combobox") return !!snap.shown || !!clearControl(field) || (field.el?.tagName !== "INPUT" && !emptyLocked(field, snap));
   if (field.kind === "buttons") return snap.pressed.some(Boolean);
   if (field.kind === "radio") return snap.checked.some(Boolean);
   return true;
+}
+
+/**
+ * A Workday list the page requires, that showed no choice before: its
+ * "Select One" is greyed out and can't be picked (seen live on Intel's
+ * veteran and NVIDIA's gender lists, 080 A1), so Undo never opens it to try —
+ * a try left the list open. The panel says Workday won't empty it.
+ */
+export function emptyLocked(field, snap) {
+  return field.kind === "combobox" && !snap?.shown && !!field.hints?.required && workdayList.detect(field.el);
 }
 
 function clearControl(field) {
@@ -2532,20 +2548,24 @@ function clearControl(field) {
 async function chooseNoChoice(field) {
   const doc = field.el.ownerDocument;
   await closeOpenLists(doc);
+  const before = new Set(visibleOptions(field).map((o) => o.el));
   openCombo(field);
+  ours.set(field.el, before);
   let row = null;
   for (let t = 0; t < 15 && !row; t++) {
     await sleep(100);
     row = [...doc.querySelectorAll(`[role="option"], ${OPTION_BODY}`)].find((o) => shown(o) && isPlaceholderOption(textOf(o)));
   }
-  if (!row) {
-    await closeOpenLists(doc);
-    return false;
+  if (row) {
+    pointerClick(row.querySelector(LEAF) || row.querySelector(OPTION_BODY) || row);
+    await sleep(80);
   }
-  pointerClick(row.querySelector(LEAF) || row.querySelector(OPTION_BODY) || row);
-  await sleep(80);
+  // Closed by its own box (it says aria-expanded while open — all 0.79.0
+  // could see of Workday's open list; its pop-up's markup was never found,
+  // 080 A1), then any list still up.
+  await closeCombo(field, before);
   await closeOpenLists(doc);
-  return !readField(field).trim();
+  return !!row && !readField(field).trim();
 }
 
 export function restore(field, snap) {

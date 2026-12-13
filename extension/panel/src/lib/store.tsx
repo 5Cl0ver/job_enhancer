@@ -28,6 +28,8 @@ export interface FillEntry {
   value: string;
   options: string[];
   can_undo: boolean;
+  /** A Workday list the page requires: it can't go back to "Select One" (080 A2). */
+  locked?: boolean;
   fixed?: boolean;
   /** Its box left the page while the step stayed (a section saved with Dayforce's Update, spec 041). */
   saved?: boolean;
