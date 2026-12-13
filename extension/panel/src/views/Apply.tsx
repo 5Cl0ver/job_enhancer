@@ -939,6 +939,24 @@ function FocusCard({ focus }: { focus: Focus }) {
     else if (action === "remember" && !r.remembered) setError("Filled, but it couldn't be kept this time (check you're signed in).");
   }
   const label = focus.field?.label || (focus.field?.key && PROFILE_LABELS[focus.field.key]) || "This box";
+  // Answered (079 C5): "Filled." for a moment, no buttons, then the card goes.
+  React.useEffect(() => {
+    if (!focus.done || tab.id == null) return;
+    // (Only this box's card: never one for a box the user moved on to since.)
+    const t = setTimeout(() => void send({ type: "focusAction", tabId: tab.id, action: "dismiss", fieldId: focus.field?.id || "" }), 2500);
+    return () => clearTimeout(t);
+  }, [focus.done, focus.field?.id, tab.id]);
+  if (focus.done && !focus.refused) {
+    return (
+      <Card className="flex flex-col gap-1 border-primary/50" data-testid="focus-card">
+        <span className="text-[13px] text-quiet">This box</span>
+        <p className="break-words font-medium">{label}</p>
+        <p className="text-xs text-done" data-testid="focus-done">
+          {focus.done === "remembered" ? "Filled, and kept: every site asking this gets it." : "Filled."}
+        </p>
+      </Card>
+    );
+  }
   return (
     <Card className="flex flex-col gap-2 border-primary/50" data-testid="focus-card">
       <div className="flex items-start justify-between gap-2">
@@ -992,11 +1010,6 @@ function FocusCard({ focus }: { focus: Focus }) {
               Not this
             </Button>
           </div>
-          {focus.done && (
-            <p className="text-xs text-done" data-testid="focus-done">
-              {focus.done === "remembered" ? "Filled, and kept: every site asking this gets it." : "Filled."}
-            </p>
-          )}
           {!focus.learn && focus.source === "profile" && <Muted>To change it on every application, edit your profile in the app.</Muted>}
           {error && <p className="text-xs text-destructive">{error}</p>}
         </>

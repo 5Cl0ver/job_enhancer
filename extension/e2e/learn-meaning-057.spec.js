@@ -110,7 +110,8 @@ test("the box you're in: the panel says what it would answer; Fill it, Remember 
   await expect(card.getByTestId("focus-done")).toHaveText("Filled.");
 
   // A question it doesn't know: picked in the panel, kept for every site by meaning.
-  await b.locator('#lift75 input[value="Yes"]').focus();
+  // (The user's own click: a focus Job Catcher's last write left behind is never a card, 079 C5.)
+  await b.locator('#lift75 input[value="Yes"]').click();
   await expect(card).toContainText("Can you lift up to 75 pounds", { timeout: 5000 });
   await expect(card.getByTestId("focus-answer")).toContainText("Not known yet");
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/focus-card.png`, fullPage: true });
@@ -119,9 +120,8 @@ test("the box you're in: the panel says what it would answer; Fill it, Remember 
   await expect(b.locator('#lift75 input[value="No"]')).toBeChecked();
   await expect.poll(() => api.state.answers.find((x) => x.question_key === "@m:lift_weight#75lb")?.answer).toBe("No");
   await expect(card.getByTestId("focus-done")).toContainText("every site");
-
-  await card.getByRole("button", { name: "Not this" }).click();
-  await expect(card).toHaveCount(0);
+  // Answered: the card goes by itself (079 C5), never left up with its buttons.
+  await expect(card).toHaveCount(0, { timeout: 6000 });
   // Nothing drawn on the page.
   expect(await b.locator("[class*=jec-focus], jec-ui-focus").count()).toBe(0);
   await Promise.all([b.close(), panel.close()]);
