@@ -232,7 +232,11 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
     async close() {
       await context.close().catch(() => {});
       rmSync(dir, { recursive: true, force: true });
-      if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      try {
+        if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
+      } catch {
+        /* Windows may still hold a file (EBUSY): a temp folder left behind is harmless */
+      }
     },
   };
   if (signedIn) await ext.seedSignedIn();

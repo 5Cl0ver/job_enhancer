@@ -292,3 +292,93 @@ test("A3: a LinkedIn Fill put in from this browser, changed by hand signed out, 
     await out.close();
   }
 });
+
+// ---- Review of #222 ---------------------------------------------------------
+
+/** A learning moment on the page now (the same one a sign-in asks every open page for). */
+const learnNow = async (out, p) => {
+  const tabId = await out.tabIdOf(p);
+  await p.waitForTimeout(600); // a moment apart from the last one
+  await out.worker.evaluate((tabId) => chrome.scripting.executeScript({ target: { tabId }, func: () => globalThis.__jecAutofill?.noticeNow?.() ?? null }), tabId);
+};
+
+test("review 1: signed out, an answer emptied and typed again is kept again (a box's mark ends when it changes)", async () => {
+  test.setTimeout(90_000);
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  try {
+    await serveBoth(out);
+    const d = await open(out, DISCORD);
+    await typeIn(d, D_HEARD, HEARD);
+    await typeIn(d, D_LINKEDIN, LINKEDIN);
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual(expect.arrayContaining([`-:@how_heard=${HEARD}`, `-:profile:linkedin_url=${LINKEDIN}`]));
+    for (const sel of [D_HEARD, D_LINKEDIN]) {
+      await d.locator(sel).click();
+      await d.keyboard.press("Control+A");
+      await d.keyboard.press("Backspace");
+      await d.keyboard.press("Tab");
+    }
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual([]);
+    await typeIn(d, D_HEARD, HEARD);
+    await typeIn(d, D_LINKEDIN, LINKEDIN);
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual(expect.arrayContaining([`-:@how_heard=${HEARD}`, `-:profile:linkedin_url=${LINKEDIN}`]));
+  } finally {
+    await out.close();
+  }
+});
+
+test("review 1: signed in after Add, changed and changed back: the account ends with what the box says", async () => {
+  test.setTimeout(120_000);
+  const OTHER = "A friend (QA test 079)";
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  try {
+    await serveBoth(out);
+    const d = await open(out, DISCORD);
+    await typeIn(d, D_HEARD, HEARD);
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual([`-:@how_heard=${HEARD}`]);
+    const panel = await panelFor(out, d);
+    await signInOnPanel(panel);
+    const ask = panel.getByTestId("signed-out-answers");
+    await ask.getByRole("button", { name: "Add", exact: true }).click();
+    await expect.poll(() => appAnswer("@how_heard"), { timeout: 10000 }).toBe(HEARD);
+    await d.bringToFront();
+    await d.locator(D_HEARD).fill("");
+    await typeIn(d, D_HEARD, OTHER);
+    await learnNow(out, d);
+    await expect.poll(() => appAnswer("@how_heard"), { timeout: 10000 }).toBe(OTHER);
+    await d.locator(D_HEARD).fill("");
+    await typeIn(d, D_HEARD, HEARD);
+    await learnNow(out, d);
+    await expect.poll(() => appAnswer("@how_heard"), { timeout: 10000 }).toBe(HEARD);
+  } finally {
+    await out.close();
+  }
+});
+
+test("review note 1: a LinkedIn changed by hand signed out, then emptied, is taken back (never added to the profile)", async () => {
+  test.setTimeout(120_000);
+  const NEW = "https://www.linkedin.com/in/tester-wren-079";
+  const out = await launchExtension({ apiUrl: api.url, signedIn: false });
+  try {
+    await serveBoth(out);
+    const d = await open(out, DISCORD);
+    await typeIn(d, D_LINKEDIN, LINKEDIN);
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual([`-:profile:linkedin_url=${LINKEDIN}`]);
+    const dd = await open(out, DATADOG);
+    const panel = await panelFor(out, dd);
+    await panel.getByRole("button", { name: "Fill", exact: true }).click();
+    await expect(panel.getByTestId("signed-out-note")).toBeVisible({ timeout: 30000 });
+    await dd.bringToFront();
+    await dd.locator(DD_LINKEDIN).click();
+    await dd.keyboard.press("Control+A");
+    await dd.keyboard.type(NEW);
+    await dd.keyboard.press("Tab");
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual([`-:profile:linkedin_url=${NEW}`]);
+    await dd.locator(DD_LINKEDIN).click();
+    await dd.keyboard.press("Control+A");
+    await dd.keyboard.press("Backspace");
+    await dd.keyboard.press("Tab");
+    await expect.poll(() => queued(out), { timeout: 10000 }).toEqual([]);
+  } finally {
+    await out.close();
+  }
+});

@@ -967,24 +967,39 @@ let noticeSends = Promise.resolve();
 // What this page's answers were when they were kept as given signed out
 // (079 A): still the same after a sign-in, they wait for the sign-in card's
 // Add (or are gone with "Don't add") — the page marks them, so a later
-// moment here never saves them to the account by itself. A box changed
-// since is a new answer, learned as usual.
+// moment here never saves them to the account by itself. A mark ends as
+// soon as its box says something else or is emptied: from then on it's a
+// new answer, learned as usual.
 const givenSignedOut = new Map();
-const answerId = (a) => `a|${a.essay ? "essay" : a.company ? "site" : "all"}|${a.question_key}`;
-/** The answers, each marked when it is still as it was given signed out. */
+const answerScope = (a) => (a.essay ? "essay" : a.company ? "site" : "all");
+const answerId = (a) => `a|${answerScope(a)}|${a.question_key}`;
+/** The answers, each marked when it is still as it was given signed out (a changed one's mark ends). */
 function markSignedOut(answers) {
-  return answers.map((a) => (a?.question_key && givenSignedOut.get(answerId(a)) === String(a.answer) ? { ...a, signedOut: true } : a));
+  return answers.map((a) => {
+    const id = a?.question_key ? answerId(a) : "";
+    if (!givenSignedOut.has(id)) return a;
+    if (givenSignedOut.get(id) === String(a.answer)) return { ...a, signedOut: true };
+    givenSignedOut.delete(id);
+    return a;
+  });
 }
-/** The profile keys still as they were given signed out. */
+/** The profile keys still as they were given signed out (a changed one's mark ends). */
 function profileSignedOut(fields) {
-  return Object.keys(fields).filter((k) => givenSignedOut.get(`p|${k}`) === String(fields[k]));
+  return Object.keys(fields).filter((k) => {
+    const id = `p|${k}`;
+    if (!givenSignedOut.has(id)) return false;
+    if (givenSignedOut.get(id) === String(fields[k])) return true;
+    givenSignedOut.delete(id);
+    return false;
+  });
 }
-/** Send what was noticed; when the background kept it as given signed out, remember it so. */
+/** Send what was noticed; what the background kept as given signed out (`kept`) is remembered so. */
 function sendNoticed(msg) {
   return send(msg).then((r) => {
-    if (!r?.signedOut) return;
-    for (const a of msg.answers || []) if (a?.question_key) givenSignedOut.set(answerId(a), String(a.answer));
-    for (const [k, v] of Object.entries(msg.fields || {})) givenSignedOut.set(`p|${k}`, String(v));
+    const kept = new Set(Array.isArray(r?.kept) ? r.kept : []);
+    if (!kept.size) return;
+    for (const a of msg.answers || []) if (a?.question_key && kept.has(`${answerScope(a)}|${a.question_key}`)) givenSignedOut.set(answerId(a), String(a.answer));
+    for (const [k, v] of Object.entries(msg.fields || {})) if (kept.has(k)) givenSignedOut.set(`p|${k}`, String(v));
   });
 }
 /**
@@ -1068,7 +1083,11 @@ function noticeIdle() {
   const idOf = (scope, key) => `${scope}\u0001${key}`;
   const kept = new Set([...answers.map((x) => idOf(scopeOf(x), x.question_key)), ...[...boxes.keys()].map((k) => idOf("all", k))]);
   const emptied = [...idleKept].filter(([id, box]) => !kept.has(id) && box.el?.isConnected && !stillTyping(box.el) && !String(box.el.value ?? box.el.textContent ?? "").trim());
-  for (const [id] of emptied) idleKept.delete(id);
+  for (const [id, box] of emptied) {
+    idleKept.delete(id);
+    // Its mark ends too (079 A): typed again, it's kept again.
+    givenSignedOut.delete(box.key.startsWith("profile:") ? `p|${box.key.slice(8)}` : `a|${box.scope}|${box.key}`);
+  }
   if (emptied.length) send({ type: "idleEmptied", items: emptied.map(([, box]) => ({ question_key: box.key, scope: box.scope })), site, at });
   // Each answer's box, by its question as asked here.
   const list = answers.length ? session.scan() : [];
