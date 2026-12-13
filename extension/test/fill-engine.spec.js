@@ -441,6 +441,16 @@ describe("PR #32 review", () => {
     expect(profileValue("desired_salary", "$85,000")).toBe(85000);
     expect(profileValue("desired_salary", "90k")).toBe(90000);
     expect(profileValue("linkedin_url", "linkedin.com/in/wren")).toBe("https://linkedin.com/in/wren");
+    // 079 B5: a date typed into the LinkedIn card (a browser reads "01/2023" as 0.0.0.1).
+    for (const date of ["01/2023", "1/2023", "Jan 2023", "2023", "12.2023"]) {
+      expect(profileValue("linkedin_url", date)).toBeNull();
+      expect(profileValue("portfolio_url", date)).toBeNull();
+    }
+    expect(profileValue("linkedin_url", "https://www.linkedin.com/in/wren")).toBe("https://www.linkedin.com/in/wren");
+    expect(profileValue("linkedin_url", "github.com/wren")).toBeNull();
+    expect(profileValue("linkedin_url", "lnkd.in/abc123")).toBe("https://lnkd.in/abc123");
+    expect(profileValue("github_url", "github.com/wren")).toBe("https://github.com/wren");
+    expect(profileValue("portfolio_url", "wren.dev")).toBe("https://wren.dev");
     expect(profileValue("phone", "123")).toBeNull();
     expect(profileValue("willing_to_relocate", "No")).toBe(false);
   });

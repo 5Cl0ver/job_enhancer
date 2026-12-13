@@ -185,27 +185,34 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
       sayAnswered(tab.id, page, u, busyNow);
       return;
     }
-    // The box wasn't put back (changed since, the page moved on, a list that
-    // can't be emptied): nothing else is touched (074) — the kept answer and
-    // the profile stay as the box is.
-    if (!r || r.failed?.length || !r.undone) {
+    // The box changed since (or the page moved on): that's the user's now,
+    // and nothing else is touched (074).
+    const stuck = !!r?.failed?.length;
+    if (!r || (!stuck && !r.undone)) {
       setUndoing(null);
-      sayAnswered(tab.id, page, u, r?.failed?.length ? "Couldn't empty it on the page: change it there. Nothing else was changed." : "Not undone: the box changed since. Nothing else was changed.");
+      sayAnswered(tab.id, page, u, "Not undone: the box changed since. Nothing else was changed.");
       return;
     }
-    let said = "";
+    // A list the site won't empty (Workday's required lists, 079: their
+    // "Select One" can't be picked) stays as it is, said so; the answer is
+    // still taken back from what's kept, as Undo promises.
+    const lines: string[] = stuck ? ["Couldn't empty it on the page: change it there."] : [];
     const forgot = await Promise.all(u.saved.map((question_key) => send({ type: "undoSavedAnswer", tabId: tab.id, question_key, account: u.account })));
-    if (forgot.some((x) => !x?.ok)) said = `${said ? `${said} ` : ""}The kept answer couldn't be taken back: change it in Autofill memory.`;
+    const forgotOk = !forgot.some((x) => !x?.ok);
+    if (!forgotOk) lines.push("The kept answer couldn't be taken back: change it in Autofill memory.");
     // A profile answer: the profile field as it was (074).
+    let profileOk = !!u.profile;
     if (u.profile) {
       const back = await send({ type: "undoProfileAnswer", tabId: tab.id, key: u.profile.key, previous: u.profile.previous, answered: u.profile.answered, account: u.account });
-      if (!back?.ok) said = `${said ? `${said} ` : ""}Your profile couldn't be put back: change it in your profile.`;
-      else if (back.changed) said = `${said ? `${said} ` : "Undone on the page. "}Your profile changed since: left as it is.`;
+      profileOk = !!back?.ok && !back.changed;
+      if (!back?.ok) lines.push("Your profile couldn't be put back: change it in your profile.");
+      else if (back.changed) lines.push(`${lines.length || stuck ? "" : "Undone on the page. "}Your profile changed since: left as it is.`);
     }
     // Nothing on record for this answer: the kept answer is as it was (071 C-2).
     const untouched = u.saved.length > 0 && forgot.every((x) => x?.ok && x.untouched);
+    if (stuck && lines.length === 1) lines.push(profileOk ? "Your profile is as it was." : u.saved.length && forgotOk && !untouched ? "It isn't kept." : "Nothing else was changed.");
     setUndoing(null);
-    sayAnswered(tab.id, page, u, said || (untouched ? "Undone on the page. Your kept answer didn't change." : u.profile ? "Undone. Your profile is as it was." : u.saved.length ? "Undone. It isn't kept." : "Undone."));
+    sayAnswered(tab.id, page, u, lines.join(" ") || (untouched ? "Undone on the page. Your kept answer didn't change." : u.profile ? "Undone. Your profile is as it was." : u.saved.length ? "Undone. It isn't kept." : "Undone."));
   }
 
   function skip() {

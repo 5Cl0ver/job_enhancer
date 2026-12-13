@@ -376,8 +376,9 @@ describe("074 C: profile answers given signed out", () => {
     await q.add([{ ...LINKEDIN, answer: "https://www.linkedin.example/in/wren-2", value: "https://www.linkedin.example/in/wren-2" }], { owner: null });
     await q.add([SHIFT], { owner: OWNER }); // the account's own: not on the card
     expect(ownerlessList(await q.read())).toEqual([
-      { question_text: "Which tool do you use most?", answer: "Torque wrench" },
-      { question_text: "LinkedIn Profile", answer: "https://www.linkedin.example/in/wren-2" },
+      { question_text: "Which tool do you use most?", answer: "Torque wrench", profile: false },
+      // 079 A: the card says it goes to the profile.
+      { question_text: "LinkedIn Profile", answer: "https://www.linkedin.example/in/wren-2", profile: true },
     ]);
   });
 

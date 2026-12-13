@@ -1349,6 +1349,8 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
   // Whose these are, read when the page's message came (074 C review): given
   // signed out (null), they're only kept on this browser, never saved.
   if (owner === undefined) owner = await queueOwner();
+  // Signed out (079 A): what waits on this browser now, to tell a mark the page still holds from one whose answer is gone.
+  const waiting = owner ? [] : await answerQueue.pending(null);
   const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
   // What each question held before, the waiting answers included (071 C-2): Undo puts it back.
   const before = new Map((await keptAnswersNow()).map((a) => [a.question_key, a.answer]));
@@ -1378,12 +1380,20 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
   }
   for (const a of answers) {
     if (!a?.question_key || !a.answer || secretAnswer(a)) continue;
+    // Already kept as given signed out, and still on the page as it was (079
+    // A): it waits for the sign-in card's Add — never saved by a later moment
+    // on the page, nor after "Don't add"; and never kept again over a newer
+    // answer given since on another page (a sign-in asks every open page).
+    // Signed out, only while it still waits here (emptied or taken back since: kept again).
+    const markScope = a.essay ? "essay" : a.company ? "site" : "all";
+    if (a.signedOut === true && (owner || stillWaiting(waiting, queuedKeyOf(answerKey(markScope, site, a.question_key))))) continue;
     // One company's answer where the company can't be told apart (Indeed's
     // apply pages, LinkedIn): never saved, so it never reaches another company.
     if (a.company && !a.essay && (!site || !companyKnown)) continue;
     const scope = a.essay ? "essay" : a.company ? "site" : "all";
     const key = answerKey(scope, site, a.question_key);
     items.push({
+      raw: `${scope}|${a.question_key}`,
       question_key: key,
       question_text: String(a.question_text || "").slice(0, 500),
       answer: String(a.answer).slice(0, scope === "essay" ? 4000 : 2000),
@@ -1395,29 +1405,69 @@ async function autoSaveAnswers(tabId, answers, site, companyKnown = true, owner 
       more: choices(a),
     });
   }
-  if (!items.length && !confirmed.length) return;
+  if (!items.length && !confirmed.length) return [];
   const out = !owner ? { error: "NOT_SIGNED_IN" } : await saveCustomAnswers([...items.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })), ...confirmed], { owner });
-  if (!items.length) return;
+  if (!items.length) return [];
+  // Which of the page's answers were kept as given signed out (079 A: the page marks only those).
+  let kept = [];
   if (out.error) {
     // Not saved now (signed out, offline, the app asleep): kept on this
     // browser until it can be (071 C-2) — and used for the next fill at once.
     // Only the piece that failed, when the rest went through.
     const unsaved = out.failed ? items.filter((x) => out.failed.includes(x.question_key)) : items;
-    await queueAnswers(
-      unsaved.map(({ question_key, question_text, answer, more }) => ({ question_key, question_text, answer, ...more })),
+    // Signed out (079 A): a link the profile keeps (a LinkedIn changed by
+    // hand in a box Fill put it in) waits as the profile's, so "Add" puts it
+    // in the profile, never in My answers.
+    const n = await queueAnswers(
+      unsaved.map(({ question_key, question_text, answer, more }) => {
+        const k = queuedKeyOf(question_key, owner);
+        return k !== question_key ? { question_key: k, question_text, answer, value: answer } : { question_key, question_text, answer, ...more };
+      }),
       owner,
     );
+    if (!owner && n) kept = unsaved.map((x) => x.raw);
   }
   autofill.refresh();
+  // Only what reached the account (or waits for it) says "Saved" in the
+  // panel: answers given signed out wait for the sign-in card (079 A).
+  if (!owner) return kept;
   await updateSaved(tabId, (list) => [
     ...list.filter((y) => !items.some((x) => x.question_key === y.question_key)),
-    ...items.filter((x) => x.previous !== x.answer).map((x) => ({ ...x, at: Date.now() })),
+    ...items.filter((x) => x.previous !== x.answer).map(({ raw, ...x }) => ({ ...x, at: Date.now() })),
   ]);
+  return [];
 }
 
+/** The profile's links: kept as the profile's when given signed out (079 A). */
+const PROFILE_LINKS = new Set(["linkedin_url", "github_url", "portfolio_url"]);
+
+/**
+ * The key an answer waits under on this browser: signed out, a link the
+ * profile keeps ("@linkedin_url") waits as the profile's ("profile:linkedin_url"),
+ * so "Add" puts it in the profile (079 A). `owner` null: signed out.
+ */
+function queuedKeyOf(key, owner = null) {
+  return !owner && key.startsWith("@") && PROFILE_LINKS.has(key.slice(1)) ? `${PROFILE_PREFIX}${key.slice(1)}` : key;
+}
+/**
+ * Does something given signed out still wait under this key? This answer,
+ * or a newer one given since on another page (that one stays: an old page's
+ * mark never brings its older answer back). Nothing waiting (emptied, taken
+ * back): a marked answer is kept again.
+ */
+const stillWaiting = (waiting, key) => waiting.some((e) => e.question_key === key);
+
 /** Profile answers typed on a page: the profile's empty fields are filled; changes wait for a tap. */
-async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined) {
+async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined, givenSignedOut = []) {
   if (owner === undefined) owner = await queueOwner();
+  // Already kept as given signed out and unchanged since (079 A): only the
+  // sign-in card's Add puts it in the account, and it's never kept again
+  // over a newer answer given on another page.
+  // (Signed out, only while it still waits here: emptied or taken back since, it's kept again.)
+  const waiting = owner ? [] : await answerQueue.pending(null);
+  fields = Object.fromEntries(
+    Object.entries(fields || {}).filter(([k]) => !givenSignedOut.includes(k) || (!owner && !stillWaiting(waiting, `${PROFILE_PREFIX}${k}`))),
+  );
   // Signed out (074 C): kept on this browser like any answer — it fills the
   // next application's box, and goes to the profile only on the sign-in
   // card's "Add". (`asked`: the page's question, for the card.)
@@ -1425,8 +1475,8 @@ async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined) {
     const items = Object.entries(fields)
       .filter(([, v]) => v != null && String(v).trim())
       .map(([k, v]) => ({ question_key: `${PROFILE_PREFIX}${k}`, question_text: String(asked?.[k] || k.replace(/_/g, " ")).slice(0, 500), answer: String(v), value: v }));
-    if (items.length) await queueAnswers(items, null);
-    return;
+    // The keys kept as given signed out (079 A: the page marks only those).
+    return items.length && (await queueAnswers(items, null)) ? Object.keys(fields).filter((k) => fields[k] != null && String(fields[k]).trim()) : [];
   }
   const { je_autofill: held } = await chrome.storage.local.get("je_autofill");
   // The account's profile not held yet (just signed in, the copy still on
@@ -3031,20 +3081,24 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // (signed in, the answers are saved as they move on, as before).
         const owner = await ownerOfNotice(msg);
         const skipIdle = msg.idle === true && !!owner;
+        let kept = [];
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
-          await autoSaveAnswers(sender.tab.id, msg.answers || [], msg.site || "", msg.companyKnown !== false, owner);
+          kept = await autoSaveAnswers(sender.tab.id, msg.answers || [], msg.site || "", msg.companyKnown !== false, owner);
         }
-        sendResponse({ ok: true });
+        // Kept as given signed out (079 A): the page marks just those, so a later moment never saves them by itself.
+        sendResponse({ ok: true, kept: Array.isArray(kept) ? kept : [] });
       } else if (msg.type === "profileNoticed") {
         // What the profile was missing is saved; a DIFFERENT value waits for
         // the user's one tap ("Update your profile?"), so a typo never spreads.
         // Never while an Apply with Claude run is open (spec 029).
         const owner = await ownerOfNotice(msg);
         const skipIdle = msg.idle === true && !!owner;
+        let kept = [];
         if (sender.tab?.id != null && !skipIdle && !(await applyRun.inRun().catch(() => true))) {
-          await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner);
+          const given = Array.isArray(msg.signedOut) ? msg.signedOut.map(String) : [];
+          kept = await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner, given);
         }
-        sendResponse({ ok: true });
+        sendResponse({ ok: true, kept: Array.isArray(kept) ? kept : [] });
       } else if (msg.type === "idleEmptied") {
         // A box kept a moment after it was finished, emptied since (074 C
         // review): taken back off this browser; only answers given signed out.
@@ -3052,7 +3106,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // The key it was kept under ("essay|…", "<site>|…", or the question's own).
           for (const it of (msg.items || []).slice(0, 50)) {
             const scope = it?.scope === "essay" || it?.scope === "site" ? it.scope : "all";
-            await answerQueue.forget(answerKey(scope, msg.site || "", String(it?.question_key || "")), null);
+            // A link kept as the profile's (079 A) is taken back under that key.
+            await answerQueue.forget(queuedKeyOf(answerKey(scope, msg.site || "", String(it?.question_key || ""))), null);
           }
           chrome.runtime.sendMessage({ type: "queueChanged" }).catch(() => {});
         }

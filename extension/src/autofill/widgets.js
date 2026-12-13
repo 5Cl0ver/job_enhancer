@@ -1518,11 +1518,23 @@ async function closeOpenLists(doc, quiet = 400) {
   for (let round = 0; round < 3 && open(); round++) {
     for (const [el, before] of mine()) await shut({ el }, () => listOpen({ el }, before));
     if (workday().length) {
-      for (const c of expandedControls(doc)) if (c.matches('button[aria-haspopup="listbox"]') && !inDialog(c)) key(c, "Escape");
+      const buttons = () => expandedControls(doc).filter((c) => c.matches('button[aria-haspopup="listbox"]') && !inDialog(c));
+      for (const c of buttons()) key(c, "Escape");
       if (!(await until(() => !workday().length, 150))) {
         const spot = neutralSpot(doc);
         if (spot) pointerClick(spot);
         await until(() => !workday().length, 150);
+      }
+      // Workday's list takes the focus when it opens and hears Escape only
+      // there; failing that, its own button (the one saying it's open) shuts
+      // it (079: Undo left the veteran list open).
+      if (workday().length) {
+        const focus = doc.activeElement;
+        if (focus && workday().some((p) => p.contains(focus))) key(focus, "Escape");
+        if (!(await until(() => !workday().length, 150))) {
+          for (const c of buttons()) pointerClick(c);
+          await until(() => !workday().length, 200);
+        }
       }
     }
   }
