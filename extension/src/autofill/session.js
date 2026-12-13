@@ -1025,8 +1025,9 @@ export function createSession(deps) {
 
   /** `key`: the profile answer a "Not in your profile yet" box wants (Add to profile, spec 034).
    * `note`: why it's left, in a few words ("This job pays $28–$38 an hour…", spec 052).
-   * `hint`: the user's own earlier answer the quick card shows ({how: "kept" | "near", answer, question}, spec 060 B). */
-  function leave(field, reason, saved, key, note, hint) {
+   * `hint`: the user's own earlier answer the quick card shows ({how: "kept" | "near", answer, question}, spec 060 B).
+   * `earlier`: an earlier answer only said beside it, never offered to use (080 B3: another job's "How did you hear"). */
+  function leave(field, reason, saved, key, note, hint, earlier) {
     // A reason this list doesn't know is still listed (spec 060): the panel
     // says "left for you" in plain words, never nothing. Only what is left
     // on purpose with nothing to say stays out (and a file box that is
@@ -1061,6 +1062,7 @@ export function createSession(deps) {
         // wording that says the same words — the only kind "Use all" may take).
         personal: personalQuestion(field),
         ...(LIST_KINDS.has(field.kind) && ownQuestionKey(field) ? { own_ok: true } : {}),
+        ...(earlier && !secretField(field) ? { earlier: String(earlier).slice(0, 120) } : {}),
         ...(hint?.answer && !secretField(field) ? { hint: { how: hint.how === "kept" ? "kept" : "near", answer: String(hint.answer).slice(0, 300), ...(hint.question ? { question: String(hint.question).slice(0, 200) } : {}), ...(hint.how !== "kept" && hint.same ? { same: true } : {}) } } : {}),
       },
     });
@@ -1354,7 +1356,7 @@ export function createSession(deps) {
         // An essay answer saved before, or an answer to a near rewording, is
         // offered ("Use saved answer"), never filled.
         const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
-        leave(field, d.skip, saved, d.key, d.note, d.hint);
+        leave(field, d.skip, saved, d.key, d.note, d.hint, d.earlier);
         return;
       }
       if (ONCE_KEYS.has(d.key)) {
@@ -2348,10 +2350,15 @@ export function createSession(deps) {
 
   /** Which step of the application is showing (its questions, in order). */
   function stepFingerprint() {
-    return scan()
-      .map((f) => f.key)
-      .filter(Boolean)
-      .join("|");
+    const keys = (list) => list.map((f) => f.key).filter(Boolean);
+    const own = keys(scan());
+    if (own.length) return own.join("|");
+    // A step that is all résumé sections (Intel's My Experience, 080 B4: no
+    // named box outside them) is a step too: its section boxes name it, or
+    // Super autofill never sees it come. By which questions, never how many
+    // rows ("Work Experience 2" is "work experience"): a row added or deleted
+    // is the same step, never a second fill by itself (080 review).
+    return [...new Set(keys(everything).map((k) => k.replace(/\s*\d+$/, "")))].sort().join("|");
   }
 
   /**

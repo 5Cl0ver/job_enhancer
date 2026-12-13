@@ -57,7 +57,7 @@ export function privateRecordings() {
       const raw = readFileSync(join(PRIVATE_DIR, f));
       const body = JSON.parse((f.endsWith(".gz") ? gunzipSync(raw) : raw).toString("utf8"));
       // The top frame first; frames from other addresses after it.
-      const frames = [...(body.frames || [])].sort((a, b) => (a.frameId || 0) - (b.frameId || 0)).map((fr) => ({ url: fr.url || body.url, html: fr.html }));
+      const frames = [...(body.frames || [])].sort((a, b) => (a.frameId || 0) - (b.frameId || 0)).map((fr) => ({ url: fr.url || body.url, html: fr.html, ...(fr.url ? {} : { blank: true }) }));
       return { name: f.replace(/\.json(\.gz)?$/, ""), ats: "recorded", url: frames[0]?.url || body.url, frames, recorded: body };
     });
 }
@@ -83,7 +83,10 @@ function served(html, frames) {
  * @param {string} allow the fake server's address (always let through)
  */
 export async function servePage(context, page, allow) {
-  const byUrl = new Map(page.frames.map((f) => [bare(f.url), f]));
+  // A recording's blank inner frames (about:blank, saved with no address of
+  // their own) never replace the page at its address.
+  const byUrl = new Map();
+  for (const f of page.frames) if (!(f.blank && byUrl.has(bare(f.url)))) byUrl.set(bare(f.url), f);
   const handler = async (route) => {
     const url = route.request().url();
     // The fake server, and Job Catcher's own pages (its side panel beside the page).
