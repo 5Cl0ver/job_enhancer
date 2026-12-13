@@ -63,7 +63,7 @@ export function FindBots() {
   }, [hash, loaded]);
 
   return (
-    <div className="space-y-4">
+    <div className="max-w-3xl space-y-4">
       <BoardsNote />
 
       {isLoading ? (

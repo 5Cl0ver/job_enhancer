@@ -43,6 +43,8 @@ import {
 } from "@/lib/bots";
 import { cn } from "@/lib/utils";
 
+const firstUpper = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
 /** A finger-sized button on a phone (44px). */
 const big = "pointer-coarse:min-h-11 max-md:h-11";
 
@@ -218,7 +220,7 @@ export function BotCard({
         <dt className="text-quiet">Looks for</dt>
         <dd className="min-w-0 break-words">{titles}</dd>
         <dt className="text-quiet">Where</dt>
-        <dd className="min-w-0 break-words">{placeWords(inUse(bot))}</dd>
+        <dd className="min-w-0 break-words">{firstUpper(placeWords(inUse(bot)))}</dd>
         <dt className="text-quiet">Last run</dt>
         <dd className="min-w-0">
           {runLink ? (
@@ -226,7 +228,7 @@ export function BotCard({
               to={runLink}
               onPointerEnter={warm}
               onFocus={warm}
-              className="font-medium text-primary underline-offset-2 hover:underline"
+              className="font-medium text-primary underline underline-offset-2"
             >
               {running ? "Watch it work" : last}
             </Link>

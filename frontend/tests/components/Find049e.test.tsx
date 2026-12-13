@@ -194,10 +194,10 @@ describe("Find", () => {
     const section = screen.getByRole("region", { name: "Claude searches for me" });
     expect(within(section).getByRole("link", { name: /All bots/ })).toHaveAttribute("href", "/find/bots");
     expect(screen.getByText("Claude's start page")).toBeInTheDocument();
-    await user.click(within(section).getByRole("button", { name: "Rules" }));
+    await user.click(within(section).getByRole("button", { name: "Claude's rules" }));
     expect(screen.getByText("Claude's rules")).toBeInTheDocument();
     expect(screen.getByTestId("where")).toHaveTextContent("/find/claude?view=rules");
-    expect(within(section).getByRole("button", { name: "Rules" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(section).getByRole("button", { name: "Back to Claude's searches" })).toBeInTheDocument();
   });
 });
 

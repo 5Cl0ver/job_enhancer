@@ -179,31 +179,14 @@ function ClaudeSearches() {
           fits. What it finds lands in For you; nothing comes back twice.
         </p>
       </div>
-      <div
-        role="group"
-        aria-label="Claude's pages"
-        className="flex gap-1 rounded-full bg-muted p-1 sm:w-fit"
+      {/* No tabs inside tabs (spec 082): Claude's rules are one link away. */}
+      <button
+        type="button"
+        onClick={() => show(rules ? "start" : "rules")}
+        className="inline-flex min-h-11 items-center gap-1 text-sm font-medium underline underline-offset-2 md:min-h-0"
       >
-        {(["start", "rules"] as const).map((v) => {
-          const current = (v === "rules") === rules;
-          return (
-            <button
-              key={v}
-              type="button"
-              aria-pressed={current}
-              onClick={() => show(v)}
-              className={cn(
-                segment,
-                current
-                  ? "bg-card text-foreground"
-                  : "text-muted-foreground hover:text-foreground",
-              )}
-            >
-              {v === "start" ? "Start" : "Rules"}
-            </button>
-          );
-        })}
-      </div>
+        {rules ? "Back to Claude's searches" : "Claude's rules"}
+      </button>
       {rules ? (
         <ScoutInstructions />
       ) : (

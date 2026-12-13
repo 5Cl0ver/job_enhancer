@@ -847,20 +847,15 @@ export function BotEditor({
         <ul className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider">
           {lookSources.map((s) => (
             <li key={s} className="flex items-center gap-3 px-4 py-3 md:px-5">
-              <Label
-                htmlFor={`src-${s}`}
-                className="min-w-0 flex-1 flex-col items-start gap-0.5"
-              >
-                <span className="text-[15px] font-medium">
+              <div className="min-w-0 flex-1 space-y-1">
+                <Label htmlFor={`src-${s}`} className="text-[15px] font-medium">
                   {SOURCE_LABEL[s]}
-                </span>
-                <span className="text-xs font-normal text-muted-foreground">
-                  {SOURCE_HINT[s]}
-                </span>
-              </Label>
-              <WhereTag
-                where={BOARD_SOURCES.includes(s) ? "computer" : "anywhere"}
-              />
+                </Label>
+                <p className="text-xs text-muted-foreground">{SOURCE_HINT[s]}</p>
+                <WhereTag
+                  where={BOARD_SOURCES.includes(s) ? "computer" : "anywhere"}
+                />
+              </div>
               <Switch
                 id={`src-${s}`}
                 checked={d.sources[s]}
@@ -972,7 +967,7 @@ export function BotEditor({
         )}
       </section>
 
-      <div className="sticky bottom-0 z-10 -mx-4 space-y-1.5 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:-mx-0 md:rounded-card md:border md:px-5 md:py-4">
+      <div className="sticky bottom-0 z-10 -mx-4 space-y-1.5 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
           <Button
             className="w-full sm:w-auto"

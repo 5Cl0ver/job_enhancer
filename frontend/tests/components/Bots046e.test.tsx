@@ -291,7 +291,7 @@ describe("Bots page", () => {
     // Labeled rows (spec 082): what it looks for and where.
     expect(within(card).getByText("Looks for").nextElementSibling).toHaveTextContent("IT Support");
     expect(within(card).getByText("Where").nextElementSibling).toHaveTextContent(
-      "within 25 mi of Maplecrest, TX or remote",
+      "Within 25 mi of Maplecrest, TX or remote",
     );
     expect(within(card).getByRole("link", { name: "Watch it work" })).toHaveAttribute(
       "href",

@@ -310,7 +310,7 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
   const live = <LiveLine total={data.meta.total} busy={refresh.isPending} onAsk={() => refresh.mutate(params)} />;
   // "Keep finding these" (spec 082 C): this search as a new bot, filled in.
   const keep = (
-    <Button asChild className="h-11 gap-1.5 rounded-full max-md:w-full md:h-9">
+    <Button asChild variant="outline" className="h-11 gap-1.5 rounded-full bg-card max-md:w-full md:h-9">
       <Link to={keepFindingLink(query, searchParams.location, searchParams.remote_only === "true")}>
         <Radar className="h-4 w-4" aria-hidden /> Keep finding these
       </Link>
