@@ -88,7 +88,9 @@ test("signed out: typed answers are kept a moment after each box is finished (no
     const panel = await panelFor(out, b);
     await expect(panel.getByText("Signed out: answers you type are kept on this browser.")).toBeVisible({ timeout: 8000 });
     await expect(panel.getByRole("button", { name: "Connect to Job Enhancer" })).toBeVisible();
-    await expect(panel.getByRole("button", { name: /Save this page/ })).toHaveCount(0); // needs an account
+    // Needs an account: shown off, with why (081 B).
+    await expect(panel.getByRole("button", { name: /Save this page/ })).toBeDisabled();
+    await expect(panel.getByText("Sign in to save this page for testing.")).toBeVisible();
     await panel.getByRole("button", { name: "Fill", exact: true }).click();
     await expect(b.locator("#question_70137789")).toHaveValue(LINKEDIN, { timeout: 15000 });
     await expect(b.locator("#question_70137790")).toHaveValue(SITE);
