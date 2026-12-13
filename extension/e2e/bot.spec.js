@@ -132,7 +132,7 @@ test("a site check pauses that site, nothing on it is touched, and Continue pick
   expect(lab.submissions).toEqual([]);
 
   // The panel asks the user.
-  await expect(panel.getByTestId("bot-needs-you")).toHaveText("Indeed wants you to confirm it's you — open the tab, do it, then press Continue.");
+  await expect(panel.getByTestId("bot-needs-you")).toHaveText("Indeed wants you to confirm it's you");
   expect(api.state.botOrders[0].status).toBe("waiting");
 
   // Nothing happens on that site until the user says so.
