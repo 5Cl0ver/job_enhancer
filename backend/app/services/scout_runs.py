@@ -824,6 +824,19 @@ async def get_run(db: AsyncSession, run_id: uuid.UUID, user_id: uuid.UUID) -> Sc
     return run
 
 
+async def last_run_by(
+    db: AsyncSession, user_id: uuid.UUID, driver: str
+) -> ScoutRun | None:
+    """The newest run of one driver ("claude" or "bot"), whatever its
+    status (spec 082 R2)."""
+    return await db.scalar(
+        select(ScoutRun)
+        .where(ScoutRun.user_id == user_id, ScoutRun.driver == driver)
+        .order_by(ScoutRun.created_at.desc())
+        .limit(1)
+    )
+
+
 async def list_runs(
     db: AsyncSession, user_id: uuid.UUID, limit: int = 30
 ) -> Sequence[ScoutRun]:

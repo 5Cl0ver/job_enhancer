@@ -11,6 +11,7 @@ computer show the same thing (research R7):
 """
 
 import logging
+import re
 import uuid
 from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
@@ -27,6 +28,7 @@ from app.models.saved_job import SavedJob
 from app.models.scout import (
     BELOW_BAR,
     CLOSED,
+    DRIVER_BOT,
     DUPLICATE,
     FILTERED,
     NO_COPY,
@@ -122,6 +124,54 @@ async def count_new(db: AsyncSession, user_id: uuid.UUID) -> int:
     ).all()
     chosen = one_per_job((key, status_of(o, saved), None) for key, o, saved in rows)
     return sum(1 for status, _ in chosen.values() if status == "new")
+
+
+async def count_new_for_you(db: AsyncSession, user_id: uuid.UUID) -> int:
+    """The one "new" number (spec 082 FR-004): found jobs waiting on the
+    user that are Best or Possible against their run's bar — long shots are
+    never in a badge — one per job (url_key), what the user did with a job
+    winning over a later repeat, as Results lists them. The nav badges,
+    Needs you, Today and Claude's "waiting" all show it. Out-of-date bot
+    scores are refreshed first (050 C); callers commit."""
+    await refresh_scores(db, user_id)
+    rows = (
+        await db.execute(
+            select(
+                ScoutFinding.url_key,
+                ScoutFinding.outcome,
+                ScoutFinding.saved_job_id,
+                ScoutFinding.fit_score,
+                ScoutRun.criteria,
+            )
+            .join(ScoutRun, ScoutRun.id == ScoutFinding.run_id)
+            .where(ScoutFinding.user_id == user_id)
+            .order_by(ScoutFinding.created_at.desc())
+            .limit(MAX_READ)
+        )
+    ).all()
+    chosen = one_per_job(
+        (key, status_of(o, saved), band(fit, int((c or {}).get("min_fit", 6))))
+        for key, o, saved, fit, c in rows
+    )
+    return sum(
+        1 for status, b in chosen.values() if status == "new" and b != "long_shot"
+    )
+
+
+# "a; b; c" into its reasons. A "; " before "you" stays inside one reason
+# ("Asks 8+ years; you have 5", "Remote, but only in ES; you're in US").
+_REASON_SPLIT = re.compile(r";\s+(?!you)")
+
+
+def reason_list(text: str | None, driver: str) -> list[str]:
+    """A finding's ``why_fit`` or ``gaps`` as a list (spec 082 R4). A bot's
+    are joined reasons; Claude's are its own sentences, kept whole."""
+    text = (text or "").strip()
+    if not text:
+        return []
+    if driver != DRIVER_BOT:
+        return [text]
+    return [p.strip() for p in _REASON_SPLIT.split(text) if p.strip()]
 
 
 async def _copied(
@@ -304,6 +354,9 @@ def _item(f: ScoutFinding, c: dict, listing_id, copied: dict[str, tuple]) -> dic
         "min_fit": min_fit,
         "why_fit": f.why_fit,
         "gaps": f.gaps,
+        # The same as lists: Why it fits and Watch out (spec 082 R4).
+        "why_list": reason_list(f.why_fit, c.get("driver") or "claude"),
+        "gap_list": reason_list(f.gaps, c.get("driver") or "claude"),
         "app_note": f.app_note,
         "status": status_of(f.outcome, f.saved_job_id),
         "outcome": f.outcome,
@@ -348,7 +401,7 @@ async def pass_finding(
     ``reason`` is the chip they picked (046 E), for the bot to learn from."""
     finding, run = await _finding(db, user_id, finding_id)
     if finding.outcome == FILTERED:
-        raise HTTPException(status_code=409, detail=review.FILTERED_REASON)
+        raise HTTPException(status_code=409, detail=review.filtered_reason(finding))
     if status_of(finding.outcome, finding.saved_job_id) != "new":
         raise HTTPException(status_code=409, detail="Only new jobs can be passed on")
     finding.outcome = SKIPPED

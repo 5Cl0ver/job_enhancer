@@ -25,8 +25,14 @@ REMOTE, HYBRID, ONSITE, UNKNOWN = "remote", "hybrid", "onsite", "unknown"
 # A radius this wide (miles) can reach across states: a state never drops.
 WIDE_RADIUS = 100
 
-_SEGMENTS = re.compile(r"\s+(?:or|oder|ou|and|und|y)\s+|[;|•/()\[\]]|\s[-–—]\s")
+_SEGMENTS = re.compile(r"\s+(?:or|oder|ou|and|und|y)\s+|\s*&\s*|[;|•/()\[\]]|\s[-–—]\s")
 _ABBR = re.compile(r"^[A-Za-z]{2,4}$")
+# "Washington" alone is the state (WA); only "Washington, DC" / "Washington
+# D.C." is the capital, read as one name.
+_WASHINGTON_DC = re.compile(r"\bwashington\s*,?\s*d\.?\s*c\b\.?", re.IGNORECASE)
+# A US county or parish ("Franklin County", Adzuna's form): read as the US
+# for a US search, never a place that can't be read (spec 082).
+_COUNTY = re.compile(r"^\S.* (?:county|parish)$")
 
 
 @dataclass(frozen=True)
@@ -61,6 +67,12 @@ class PlaceRead:
     @property
     def named(self) -> bool:
         return bool(self.spots or self.regions or self.worldwide)
+
+    @property
+    def unreadable(self) -> bool:
+        """It names a place that can't be told ("Kraków" not in the table):
+        "Place unclear". Naming none ("Remote", nothing) isn't."""
+        return any(s.country is None and s.state is None for s in self.spots)
 
 
 @dataclass(frozen=True)
@@ -246,6 +258,11 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
         if words in t["worldwide"]:
             worldwide = True
             continue
+        if _COUNTY.match(words):
+            if hint == "US":
+                conflict = conflict or (country is not None and country != "US")
+                country = "US"
+            continue
         # A state code that is also a filler word ("Maplecrest, OR",
         # "Carmel, IN") is the state, not "or" / "in" — only when the part is
         # that code alone, never inside "REMOTE OR HYBRID".
@@ -264,6 +281,9 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
             found = t["countries"][key]
             conflict = conflict or (country is not None and country != found)
             country = found
+        elif key in t["state_names"] and abbrs and not city:
+            # A state's name before a state code is a town ("Washington, PA").
+            city = key
         elif key in t["state_names"]:
             c, s = t["state_names"][key]
             conflict = conflict or (country is not None and country != c)
@@ -307,15 +327,32 @@ def _lookup(words: str) -> bool:
     return any(words in t[k] for k in ("countries", "state_names", "regions", "cities"))
 
 
+def _country_list(raw: str) -> list[str]:
+    """A segment that lists countries or regions ("Belgium, France, Spain",
+    "Canada, USA") is one place each, not one place that contradicts itself
+    (spec 082 R3); any other segment stays whole ("Austin, TX")."""
+    t = _tables()
+    parts = [p for p in raw.split(",") if _clean(p)]
+    if len(parts) < 2:
+        return [raw]
+    for part in parts:
+        key = _clean(part)
+        key = key if _lookup(key) else _strip(key, t["fillers"])
+        if key not in t["countries"] and key not in t["regions"]:
+            return [raw]
+    return parts
+
+
 def read_place(text: str | None, hint: str | None = None) -> PlaceRead:
     """A row's place. ``hint`` is the search's country, used only to read
     short codes ("WA" is Washington for a US search)."""
     if not text or not text.strip():
         return PlaceRead()
+    text = _WASHINGTON_DC.sub("Washington DC", text)
     spots: list[Spot] = []
     regions: list[str] = []
     worldwide = False
-    for raw in _SEGMENTS.split(text):
+    for raw in (p for seg in _SEGMENTS.split(text) if seg for p in _country_list(seg)):
         if not raw or not raw.strip():
             continue
         spot, regs, ww = _segment(raw, hint)

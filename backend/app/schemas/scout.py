@@ -466,6 +466,11 @@ class FindingItem(BaseModel):
     min_fit: int
     why_fit: str
     gaps: str
+    # Spec 082 R4: the reasons as lists. ``why_list`` holds only fits ("Why it
+    # fits"); ``gap_list`` the misses, a level above yours, "Place unclear"
+    # ("Watch out"). ``why_fit`` / ``gaps`` are the same, joined.
+    why_list: list[str] = Field(default_factory=list)
+    gap_list: list[str] = Field(default_factory=list)
     app_note: str | None = None
     status: Literal["new", "saved", "passed", "hidden"]
     outcome: str

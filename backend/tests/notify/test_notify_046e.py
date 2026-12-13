@@ -391,7 +391,8 @@ async def test_today(client, db_session, test_user, finds):
     r = await client.get("/v1/notify/today")
     assert r.status_code == 200, r.text
     today = r.json()
-    assert today["counts"] == {"new": 3, "great": 2, "filtered": 0, "to_review": 3}
+    # The one count leaves the long shot (Desk Aide, 3) out (spec 082 FR-004).
+    assert today["counts"] == {"new": 3, "great": 2, "filtered": 0, "to_review": 2}
     assert [j["title"] for j in today["top"]] == [
         "Help Desk Analyst",
         "IT Support <Tech>",
