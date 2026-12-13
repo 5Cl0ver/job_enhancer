@@ -627,6 +627,10 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
   const copy = res.copy || {};
   lastCopyAt = location.href;
   lastCopy = {
+    // Only what was given on this browser while signed out (081 B): the
+    // panel says so once the user signs in, so Fill again uses the profile.
+    // (Not `signedOut`: that one means no copy at all.)
+    keptSignedOut: res.signedIn === false,
     values: profileValues(copy.profile, copy.email, new Date(), copy.history),
     // Never a code or password kept by an older version (spec 055).
     answers: withoutSecrets(copy.answers),
@@ -880,10 +884,12 @@ async function fill(auto, nonce = null) {
   // `sections`: a page of résumé sections (Workday's My Experience): with
   // nothing filled and nothing left, the panel asks for a look at them (081 A).
   const sections = isWorkdaySections(document);
-  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...(sections ? { sections: true } : {}), ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // `signedOut`: filled from what this browser kept while signed out (081 B).
+  const out = { ...(sections ? { sections: true } : {}), ...(copy.keptSignedOut ? { signedOut: true } : {}) };
+  status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...out, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
-  return { ok: true, ...lastReport, seen, ...(sections ? { sections: true } : {}) };
+  return { ok: true, ...lastReport, ...out, seen };
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */

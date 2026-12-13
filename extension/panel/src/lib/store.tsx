@@ -166,6 +166,8 @@ export interface FillStatus {
   sections?: boolean;
   /** The résumé and letter wait for the user's pick of the job (spec 053). */
   held?: boolean;
+  /** Filled while signed out, from what this browser kept (081 B). */
+  signedOut?: boolean;
   /** A review page was checked against the profile (spec 056); `checks`: answers that differ. */
   review?: boolean;
   checks?: number;

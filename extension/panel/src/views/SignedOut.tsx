@@ -1,9 +1,11 @@
 // Signed out (074 C): Job Catcher still learns and fills. What the user types
 // on an application is kept on this browser and fills the next one, so the
 // panel keeps a small "This page" with Fill above the sign-in. Nothing that
-// needs an account is shown here ("Save this page for testing" sends to the
-// app, which needs a sign-in).
+// needs an account works here: "Save this page for testing" sends to the
+// app, which needs a sign-in, and takes out the details the account knows
+// are yours. It is shown off, with why (081 B: the tester looked for it).
 import * as React from "react";
+import { FlaskConical } from "lucide-react";
 import { Button, Card, Muted } from "@/ui";
 import { send } from "@/lib/chrome";
 import { pressSays } from "@/lib/press";
@@ -74,6 +76,15 @@ export function SignedOut() {
             </div>
           )}
         </Card>
+        {form && (
+          <div className="flex flex-col gap-0.5 pt-2" data-testid="signed-out-save-page">
+            <Button variant="ghost" size="sm" className="-ml-3 self-start" disabled aria-describedby="signed-out-save-why">
+              <FlaskConical />
+              Save this page for testing
+            </Button>
+            <Muted id="signed-out-save-why">Sign in to save this page for testing.</Muted>
+          </div>
+        )}
       </section>
       <SignIn compact />
     </div>

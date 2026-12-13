@@ -567,6 +567,11 @@ function StatusLine({
     text = status.checks
       ? `${status.checks === 1 ? "1 answer differs" : `${status.checks} answers differ`} from your profile. Check below, then fix it with Edit on the page.`
       : "Your answers on this review page match your profile.";
+  } else if (status?.phase === "done" && status.signedOut) {
+    // The fill shown ran signed out, from what this browser kept (081 B: the
+    // tester signed in and saw "1 of 16 filled", the profile not used yet).
+    // Fill is press-only: nothing fills by itself after a sign-in.
+    text = "Filled while you were signed out. Press Fill again to use your profile.";
   } else if (status?.phase === "done") {
     if (!filledNow && !(status.filled || 0) && (alreadyNow || status.already || 0)) {
       // Chrome (or the page) had already put your details in (spec 034).
