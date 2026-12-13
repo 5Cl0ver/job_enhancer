@@ -48,7 +48,7 @@ def test_fair_pick_gives_the_board_waiting_longest_the_next_turn():
 
 @pytest.mark.asyncio
 async def test_boards_take_turns_and_a_search_opens_only_its_share(
-    client, db_session, test_user, track
+    client, db_session, test_user, track, boards_on
 ):
     bot = await make_bot(db_session, test_user, track, sources=BOARDS_ON)
     run = await start(db_session, test_user, bot)
@@ -86,7 +86,9 @@ async def test_boards_take_turns_and_a_search_opens_only_its_share(
 
 
 @pytest.mark.asyncio
-async def test_stop_ends_the_runs_site_checks(client, db_session, test_user, track):
+async def test_stop_ends_the_runs_site_checks(
+    client, db_session, test_user, track, boards_on
+):
     bot = await make_bot(db_session, test_user, track, sources=BOARDS_ON)
     run = await start(db_session, test_user, bot)
     got = (await client.get("/v1/bots/work")).json()
@@ -145,7 +147,7 @@ async def test_a_check_another_running_run_waits_on_is_kept(
 
 @pytest.mark.asyncio
 async def test_a_board_left_out_is_said_and_can_be_tried_again(
-    client, db_session, test_user, track
+    client, db_session, test_user, track, boards_on
 ):
     db_session.add_all(
         [
@@ -191,7 +193,7 @@ async def test_a_board_left_out_is_said_and_can_be_tried_again(
 
 @pytest.mark.asyncio
 async def test_a_used_daily_limit_is_said_but_not_offered_again(
-    client, db_session, test_user, track
+    client, db_session, test_user, track, boards_on
 ):
     from datetime import UTC, datetime
 

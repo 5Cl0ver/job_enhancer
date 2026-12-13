@@ -45,6 +45,19 @@ class User(Base):
     smart_boost_consented_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True)
     )
+    # Job boards in your browser (spec 082): Indeed, ZipRecruiter and LinkedIn,
+    # read by Job Catcher in the user's own Chrome. Their terms forbid it, so
+    # it's off until the person turns it on; off, no bot makes board searches
+    # (each bot's own board choices are kept for when it's back on).
+    browser_boards: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # The one-time "Job boards in your browser are now off" note: set by the
+    # 082 migration for accounts whose bots used a board, cleared when they
+    # dismiss it or touch the switch.
+    browser_boards_notice: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
     # Real use of the app or Job Catcher (spec 019 R10), touched at most every
     # 15 minutes by auth. The admin's "active" counts and user list read it.
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))

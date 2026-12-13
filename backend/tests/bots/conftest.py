@@ -41,3 +41,12 @@ def _no_waits(monkeypatch):
         return None
 
     monkeypatch.setattr(bot_engine, "_sleep", instant)
+
+
+@pytest_asyncio.fixture
+async def boards_on(db_session, test_user):
+    """The account's "Job boards in your browser" switch on (spec 082): the
+    board tests need it, since it's off by default."""
+    test_user.browser_boards = True
+    await db_session.commit()
+    return test_user

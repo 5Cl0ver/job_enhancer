@@ -197,7 +197,7 @@ async def catcher_status(db: AsyncSession, user_id: uuid.UUID) -> dict:
     )
     sites = {
         h.site: h.status
-        for h in await health.all_sites(db, user_id)
+        for h in await health.shown_sites(db, user_id)
         if h.site in BOARDS
     }
     skipped = []

@@ -367,6 +367,9 @@ def _orders(
     on = c.get("sources") or {}
     limits = c.get("limits") or {}
     out = []
+    # Runs from before spec 082 have no switch in their snapshot: as they were.
+    if c.get("browser_boards") is False:
+        return out
     for site in BOARDS:
         if not on.get(site) or sites_out.get(site):
             continue
@@ -423,6 +426,15 @@ async def start_run(
     except Exception:  # noqa: BLE001
         logger.exception("title links skipped")
     c = await bot_criteria(db, user_id, bot, track)
+    # Job boards in your browser (spec 082): off, the run's snapshot has no
+    # board on, whatever the bot says; the bot's own choices stay as they are.
+    boards = bool(
+        await db.scalar(select(User.browser_boards).where(User.id == user_id))
+    )
+    asked = [s for s in BOARDS if c["sources"].get(s)]
+    c["browser_boards"] = boards
+    if not boards:
+        c["sources"] = {**c["sources"], **{s: False for s in BOARDS}}
     out = {h.site: health.skip_reason(h) for h in await health.all_sites(db, user_id)}
     now = _now()
     run = ScoutRun(
@@ -460,7 +472,12 @@ async def start_run(
         ok=True,
     )
     await _note_skipped_boards(db, run, c, out, user_id)
+    if asked and not boards:
+        await _log(db, run, BOARDS_OFF, {"sources": asked})
     return run
+
+
+BOARDS_OFF = "Job boards in your browser are off"
 
 
 # A board left out at a run's start for one of these can be tried again in one
@@ -1230,6 +1247,20 @@ def _forget_looks(session: Any) -> None:
     session.info.pop(_LOOK_KEY, None)
 
 
+COMPUTER_OFF = "Ran without job boards: your computer was off."
+
+
+async def _open_orders(db: AsyncSession, run_id: uuid.UUID) -> int:
+    return (
+        await db.scalar(
+            select(func.count()).where(
+                BotWorkOrder.run_id == run_id, BotWorkOrder.status.in_(ORDER_OPEN)
+            )
+        )
+        or 0
+    )
+
+
 async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
     """End bot runs left hanging: work orders nobody picked up within
     ``ORDER_WAIT`` (Job Catcher wasn't open) are skipped, and a run whose
@@ -1263,10 +1294,16 @@ async def sweep(db: AsyncSession, now: datetime | None = None) -> int:
         )
         if polled is not None:
             since = max(since, _utc(polled))
+        # Job Catcher never asked for a search: the computer was off. The run
+        # still ends well, with what the server sources found (spec 082).
+        away = False
         if now - since >= ORDER_WAIT:
+            away = polled is None and bool(await _open_orders(db, run.id))
             await _close_orders(db, run.id, ORDER_SKIPPED, "Job Catcher wasn't open")
         note = run.note
         if await finish_if_done(db, run):
+            if away:
+                run.note = f"{COMPUTER_OFF} {run.note}"
             if note and note.startswith("The server restarted"):
                 run.note = f"{note} {run.note}"
             ended += 1

@@ -18,7 +18,7 @@ from tests.bots.test_engine import Fake, make_bot, start
 
 @pytest.mark.asyncio
 async def test_engine_and_job_catcher_never_write_over_each_other(
-    db_session, sessions, test_user, track
+    db_session, sessions, test_user, track, boards_on
 ):
     """The engine holds a stale copy of the run while Job Catcher reports in
     its own session: neither's counts are lost, a done search stays done,
@@ -74,7 +74,7 @@ async def test_engine_and_job_catcher_never_write_over_each_other(
 
 @pytest.mark.asyncio
 async def test_a_run_waits_for_its_open_searches(
-    db_session, sessions, test_user, track
+    db_session, sessions, test_user, track, boards_on
 ):
     bot = await make_bot(
         db_session, test_user, track, sources={"feeds": False, "indeed": True}

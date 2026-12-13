@@ -305,7 +305,7 @@ async def test_also_on_other_sources(client, db_session, engine, track):
 
 
 @pytest.mark.asyncio
-async def test_run_view_orders_carry_progress(client, track):
+async def test_run_view_orders_carry_progress(client, track, boards_on):
     bot = (
         await client.post("/v1/bots", json=body(track, sources={"indeed": True}))
     ).json()
