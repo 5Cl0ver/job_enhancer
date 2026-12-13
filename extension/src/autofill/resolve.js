@@ -474,7 +474,10 @@ function heardAnswer(field, copy) {
   const kept = (copy.answers || []).find((a) => a?.question_key === "@how_heard" && String(a.answer || "").trim());
   const again = kept ? keptHeard(field, String(kept.answer).trim()) : "";
   if (again) return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, hint: { how: "kept", answer: again, question: String(kept.question_text || "") } };
-  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE };
+  // None this box can take (or its list shows only when opened): still never
+  // filled, but the earlier answer is said beside it (080 B3: signed out,
+  // Datadog's list was left "Select..." with no word why).
+  return { skip: "unknown", key: "how_heard", note: HEARD_NOTE, ...(kept ? { earlier: String(kept.answer).trim().slice(0, 120) } : {}) };
 }
 
 /** The earlier "How did you hear" answer as this box would take it: a list's own choice for it, or "" (none fits). */

@@ -310,7 +310,7 @@ export function Apply({
             </Alert>
           </div>
         )}
-        <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} alreadyNow={already.length} tabId={tab.id} />
+        <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} onlyYouNow={needYou.filter((n) => n.personal || n.only_you).length} alreadyNow={already.length} tabId={tab.id} />
         {/* The choice above says whose files: no second line about it. */}
         {!(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />}
       </section>
@@ -519,6 +519,7 @@ function StatusLine({
   busy,
   filledNow,
   needNow,
+  onlyYouNow = 0,
   alreadyNow = 0,
   tabId,
 }: {
@@ -526,6 +527,8 @@ function StatusLine({
   busy: boolean;
   filledNow: number;
   needNow: number;
+  /** How many of those only the user answers (EEO, personal): 080 B4. */
+  onlyYouNow?: number;
   alreadyNow?: number;
   tabId: number | null;
 }) {
@@ -565,9 +568,12 @@ function StatusLine({
       text =
         status.seen === 0
           ? "Job Catcher couldn't see any boxes here, even after reading the page again."
-          : needNow
-            ? "Nothing here matched your profile. The questions are listed below for you."
-            : "Nothing here matched your profile.";
+          : status.auto && needNow && onlyYouNow === needNow
+            ? // Super autofill ran by itself and every question is the user's own (080 B4: Peraton's EEO).
+              `Super autofill ran. ${needNow === 1 ? "The question below is one" : `The ${needNow} questions below are ones`} only you can answer.`
+            : needNow
+              ? `${status.auto ? "Super autofill ran. " : ""}Nothing here matched your profile. The questions are listed below for you.`
+              : `${status.auto ? "Super autofill ran. " : ""}Nothing here matched your profile.`;
     } else {
       tone = "ok";
       text = "Done. Check the page, then submit it yourself.";

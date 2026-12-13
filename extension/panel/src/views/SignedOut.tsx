@@ -16,6 +16,12 @@ export function SignedOut() {
   const [note, setNote] = React.useState("");
   React.useEffect(() => setNote(""), [tab.url]);
   const form = !!fill.presence?.form;
+  // A kept answer this fill had but didn't use (080 B3: "Discord careers
+  // page" for Datadog's "How did you hear…", maybe another job's source; or one
+  // none of a list's choices means): never a wrong pick, but said, so the
+  // box left empty isn't a mystery.
+  const unused = note ? fill.needYou.filter((n) => n.earlier || (n.reason === "no_option_match" && n.hint?.answer)) : [];
+  const short = (a: string) => (a.length > 80 ? `${a.slice(0, 79)}…` : a);
 
   async function press() {
     if (tab.id == null) return;
@@ -49,6 +55,23 @@ export function SignedOut() {
             <Muted role="status" data-testid="signed-out-note">
               {note}
             </Muted>
+          )}
+          {unused.length > 0 && (
+            <div className="flex flex-col gap-1 text-xs" data-testid="signed-out-left">
+              <p className="font-medium">Left for you on the page:</p>
+              <ul className="flex flex-col gap-1">
+                {unused.slice(0, 8).map((n) => (
+                  <li key={`${n.frameId}:${n.id}`} className="break-words">
+                    <span className="font-medium">{n.label}</span>
+                    <span className="text-muted-foreground">
+                      {n.earlier
+                        ? ` · You said “${short(n.earlier)}” before. Where you found this job isn't known here, so it isn't used. Pick it on the page.`
+                        : ` · Your answer “${short(n.hint!.answer)}” isn't one of the choices. Pick it on the page.`}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
         </Card>
       </section>

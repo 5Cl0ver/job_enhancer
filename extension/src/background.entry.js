@@ -3729,8 +3729,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const { je_autofill: copy } = await chrome.storage.local.get("je_autofill");
         // On or off is the user's own switch (074): the app's suggestions
         // were retired in 071 C and always answer "off", which made the cards
-        // offer "Turn on Smart boost" with it on.
-        sendResponse({ ok: true, on: copy?.smart_boost === true, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
+        // offer "Turn on Smart boost" with it on. Not known until the
+        // account's copy is here (080 B2: right after a sign-in, or while the
+        // server wakes): null, never "off" — and asked for again.
+        const known = typeof copy?.smart_boost === "boolean";
+        if (!known) autofill.refresh();
+        sendResponse({ ok: true, on: known ? copy.smart_boost : null, suggestions: hintsFor(out.asked, out.matches, copy?.answers || []) });
       } else if (msg.type === "fillAssist") {
         // One sealed AI pass for a page's open questions (071 C). The saved
         // job is the one this fill was for (never a guess); the résumé is the
