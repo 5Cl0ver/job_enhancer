@@ -1,21 +1,24 @@
 /**
- * Find › Search results (spec 061, US4): one row per job, with Details and a
- * Save on every row, so jobs are saved without opening any of them. Save
- * turns into "Saved ✓", a link to the job, and the toast says where it went,
- * with Open and Undo (spec 066). One plain line above the rows
- * says how many jobs are already in the app and offers to ask the job sites
- * live: free, a few a day, and given back when they find nothing.
+ * Find › Search results (spec 061, US4; spec 082 C): one row per job, with
+ * Details and a Save on every row, so jobs are saved without opening any of
+ * them. Save turns into "Saved ✓", a link to the job, and the toast says
+ * where it went, with Open and Undo (spec 066). Above the rows: the country
+ * the search keeps to (editable, spec 082 R3), "Keep finding these" (the
+ * search as a new bot), and one plain line about the live search: what it
+ * does, that it's free, how many are left today, given back when it finds
+ * nothing. A job whose place couldn't be read says "Place unclear", quietly.
  */
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { formatDistanceToNow } from "date-fns";
-import { Bookmark, Check, Loader2, SearchX } from "lucide-react";
+import { Bookmark, Check, Loader2, Radar, SearchX } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useJobSearch, useRefreshSearch } from "@/hooks/useJobs";
 import { useSaveWithUndo } from "@/hooks/useSaveWithUndo";
 import { useSavedJobs } from "@/hooks/useSavedJobs";
 import { useUsage } from "@/hooks/useUsage";
-import { FIND } from "@/lib/find";
+import { FIND, keepFindingLink } from "@/lib/find";
 import { postingClosed } from "@/lib/postingCheck";
 import { formatSalary } from "@/lib/utils";
 import { WORKPLACE_LABEL, workplaceOf } from "@/lib/workplace";
@@ -31,6 +34,8 @@ interface SearchResultsProps {
     experience?: string;
     job_type?: string;
     page?: string;
+    /** "US", "any", or unset (the profile's country when no place is typed). */
+    country?: string;
   };
 }
 
@@ -45,9 +50,10 @@ export function resultLine(job: JobListing): string {
 }
 
 /**
- * The live-search line: "12 jobs already in the app. Want more? Ask the job
- * sites directly. Free, 4 of 5 left today, and given back if they find
- * nothing." The owner (never limited) isn't told a count.
+ * The live-search line (spec 082 R6): "12 jobs already in the app. A live
+ * search asks the job sites for new ones right now, and is given back if it
+ * finds nothing." The button names the cost: "Search the job sites live
+ * (free, 4 left today)". The owner (never limited) isn't told a count.
  */
 function LiveLine({ total, busy, onAsk }: { total: number; busy: boolean; onAsk: () => void }) {
   const { data: usage } = useUsage();
@@ -63,22 +69,96 @@ function LiveLine({ total, busy, onAsk }: { total: number; busy: boolean; onAsk:
         {none ? (
           <>You&rsquo;ve used today&rsquo;s live searches; more tomorrow.</>
         ) : (
-          <>
-            Want more? Ask the job sites directly. Free,{" "}
-            {counted && (
-              <span data-testid="allowance-live_search">
-                {k.left} of {k.limit} left today,{" "}
-              </span>
-            )}
-            and given back if they find nothing.
-          </>
+          <>A live search asks the job sites for new ones right now, and is given back if it finds nothing.</>
         )}
       </p>
-      <Button variant="outline" className="h-11 gap-1.5 bg-card md:h-9" onClick={onAsk} disabled={busy || none}>
+      <Button
+        variant="outline"
+        className="h-auto min-h-11 gap-1.5 whitespace-normal bg-card max-md:w-full md:min-h-9"
+        onClick={onAsk}
+        disabled={busy || none}
+      >
         {busy && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden />}
-        {busy ? "Asking…" : "Ask the job sites"}
+        {busy ? (
+          "Searching the job sites…"
+        ) : (
+          <span>
+            Search the job sites live{" "}
+            <span className="font-normal text-muted-foreground" data-testid="allowance-live_search">
+              ({counted ? `free, ${k.left} left today` : "free"})
+            </span>
+          </span>
+        )}
       </Button>
     </div>
+  );
+}
+
+/** The country a search keeps to (spec 082 R3), shown and editable: the
+ * one asked for, else the profile's when no place is typed; "any" for
+ * anywhere. Sets `country` in the address. */
+function CountryLine({ country }: { country: string | null | undefined }) {
+  const [params, setParams] = useSearchParams();
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState("");
+  const asked = params.get("country");
+  const set = (value: string | null) => {
+    setParams(
+      (p) => {
+        if (value) p.set("country", value);
+        else p.delete("country");
+        p.set("page", "1");
+        return p;
+      },
+      { replace: true },
+    );
+    setEditing(false);
+  };
+  if (!editing)
+    return (
+      <span className="inline-flex flex-wrap items-center gap-x-1.5">
+        <span data-testid="search-country">{country ? `Jobs in ${country}` : "Jobs anywhere"}</span>
+        <button
+          type="button"
+          className="font-medium text-foreground underline underline-offset-2 pointer-coarse:min-h-11"
+          onClick={() => {
+            setText(country ?? "");
+            setEditing(true);
+          }}
+        >
+          Change
+        </button>
+      </span>
+    );
+  return (
+    <form
+      className="flex w-full flex-wrap items-center gap-2"
+      onSubmit={(e) => {
+        e.preventDefault();
+        set(text.trim() || null);
+      }}
+    >
+      <Input
+        aria-label="Country"
+        autoFocus
+        className="h-11 w-40 md:h-9"
+        placeholder="US, Canada…"
+        value={text}
+        maxLength={60}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <Button type="submit" size="sm" className="h-11 md:h-9">
+        Keep to it
+      </Button>
+      <Button type="button" size="sm" variant="outline" className="h-11 md:h-9" onClick={() => set("any")}>
+        Anywhere
+      </Button>
+      {asked && (
+        <Button type="button" size="sm" variant="ghost" className="h-11 md:h-9" onClick={() => set(null)}>
+          My country
+        </Button>
+      )}
+    </form>
   );
 }
 
@@ -108,7 +188,15 @@ function ResultRow({
         >
           {job.title}
         </Link>
-        <p className="text-[15px] text-muted-foreground">{resultLine(job)}</p>
+        <p className="text-[15px] text-muted-foreground">
+          {resultLine(job)}
+          {job.place_unclear && (
+            <>
+              {" · "}
+              <span className="text-sm text-quiet">Place unclear</span>
+            </>
+          )}
+        </p>
         {job.is_expired && <p className="text-sm font-medium text-needs">This listing has expired.</p>}
         {closed && !job.is_expired && (
           <p data-testid="result-closed" className="text-sm font-medium text-needs">
@@ -167,6 +255,7 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
     job_type: searchParams.job_type,
     page,
     page_size: 20,
+    country: searchParams.country,
   };
   const { data, isLoading, isError, isFetching } = useJobSearch(params, !!query);
   const refresh = useRefreshSearch();
@@ -216,16 +305,36 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
     </p>
   );
   const live = <LiveLine total={data.meta.total} busy={refresh.isPending} onAsk={() => refresh.mutate(params)} />;
+  // "Keep finding these" (spec 082 C): this search as a new bot, filled in.
+  const keep = (
+    <Button asChild className="h-11 gap-1.5 rounded-full max-md:w-full md:h-9">
+      <Link to={keepFindingLink(query, searchParams.location, searchParams.remote_only === "true")}>
+        <Radar className="h-4 w-4" aria-hidden /> Keep finding these
+      </Link>
+    </Button>
+  );
+  const head = (count: React.ReactNode) => (
+    <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm text-quiet">
+      <span className="inline-flex min-w-0 flex-wrap items-center gap-x-1.5">
+        {count}
+        <CountryLine country={data.country} />
+      </span>
+      {keep}
+    </div>
+  );
 
   if (data.results.length === 0) {
     return (
       <div className="flex flex-col gap-4">
+        {head(null)}
         {live}
         {noteBox}
         <div className="flex flex-col items-center justify-center gap-2 py-12 text-center">
           <SearchX className="h-12 w-12 text-quiet" aria-hidden />
           <p className="text-lg font-medium">No jobs found</p>
-          <p className="text-sm text-muted-foreground">Try other words or fewer filters, or ask the job sites.</p>
+          <p className="text-sm text-muted-foreground">
+            Try other words or fewer filters, or search the job sites live.
+          </p>
         </div>
       </div>
     );
@@ -239,19 +348,16 @@ export function SearchResults({ searchParams }: SearchResultsProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      {live}
-      {noteBox}
-      <div className="flex flex-wrap items-center justify-between gap-2 text-sm text-quiet">
+      {head(
         <span>
           {data.meta.total} result{data.meta.total !== 1 ? "s" : ""} for &ldquo;{query}&rdquo;
+          {data.meta.total_pages > 1 && ` · page ${data.meta.page} of ${data.meta.total_pages}`}
           {isFetching && <Loader2 className="ml-2 inline h-3.5 w-3.5 animate-spin" aria-hidden />}
-        </span>
-        {data.meta.total_pages > 1 && (
-          <span>
-            Page {data.meta.page} of {data.meta.total_pages}
-          </span>
-        )}
-      </div>
+          {" ·"}
+        </span>,
+      )}
+      {live}
+      {noteBox}
 
       <ul className="flex flex-col gap-2.5" aria-label="Results">
         {data.results.map((job) => (

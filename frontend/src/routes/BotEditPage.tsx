@@ -28,10 +28,18 @@ export default function BotEditPage() {
   const remove = useDeleteBot();
   const bot = botId ? bots?.find((b) => b.id === botId) : undefined;
   const titles = !botId ? titlesFromLink(params.get("titles")) : [];
+  // "Keep finding these" from Search (spec 082 C) also brings its place.
+  const place = params.get("place")?.trim();
+  const remote = params.get("remote") === "only" ? ("only" as const) : null;
   const prefill = search
     ? draftFromSearch(search)
     : titles.length
-      ? { titles, newTrackName: titles[0] }
+      ? {
+          titles,
+          newTrackName: titles[0],
+          ...(place ? { place: { text: place } } : {}),
+          ...(remote ? { remote } : place ? { remote: "any" as const } : {}),
+        }
       : undefined;
 
   return (

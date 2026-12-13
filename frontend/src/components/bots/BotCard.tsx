@@ -1,48 +1,166 @@
 /**
- * Mission control (spec 046 E, FR-025): one card per bot — its name, what it
- * hunts in plain words, a status pill, the last run, the next run, and a
- * health dot per source. Run now / Pause / Edit are one tap.
+ * A bot's card (spec 046 E; spec 082 C): its name and a status pill ("Next:
+ * Mon 8:00"), labeled rows (Looks for · Where · Last run), one row per
+ * source with its health dot and where it works ("Works anywhere" / "Needs
+ * your computer"), then Run now, Edit and Pause.
+ *
+ * With "Job boards in your browser" on, the boards sit in a box of their
+ * own. A board waiting for its "confirm it's you" check says so there: on
+ * the computer with "1 · Open Indeed" and "2 · Continue", on a phone in words
+ * (the check is done on the computer). The other sources keep running, so
+ * nothing on the card goes red because of a board.
  */
 import { Link, useNavigate } from "react-router-dom";
-import { Pause, Pencil, Play, RotateCw } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
+import { ExternalLink, Loader2, Pause, Pencil, Play, RotateCw } from "lucide-react";
 import { toast } from "sonner";
-import { HealthDots, StatusPill } from "@/components/bots/BotBits";
+import { StatusPill } from "@/components/bots/BotBits";
 import { OfferBanner } from "@/components/bots/OfferBanner";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
-import { useStartBot, useUpdateBot } from "@/hooks/useBots";
+import { useContinueSite, useStartBot, useUpdateBot } from "@/hooks/useBots";
+import { useIsPhone } from "@/hooks/useIsPhone";
+import { api } from "@/lib/api";
 import {
+  BOARD_HOME,
   type Bot,
-  botCardSummary,
-  healthDots,
+  type BotRun,
+  inUse,
   lastRunLine,
+  placeWords,
   type SiteHealth,
+  sourceRows,
+  type SourceRow,
   statusPill,
-  whenWords,
+  type Tone,
 } from "@/lib/bots";
+import { cn } from "@/lib/utils";
 
 /** A finger-sized button on a phone (44px). */
 const big = "pointer-coarse:min-h-11 max-md:h-11";
+
+const DOT: Record<Tone, string> = {
+  green: "bg-done",
+  yellow: "bg-needs",
+  red: "bg-problem",
+  grey: "bg-muted-foreground/40",
+  blue: "bg-info",
+};
+
+/** "Works anywhere" / "Needs your computer". */
+export function WhereTag({ where }: { where: "anywhere" | "computer" }) {
+  return (
+    <span
+      className={cn(
+        "inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full px-2 text-xs font-medium",
+        where === "computer" ? "bg-needs-soft text-needs" : "bg-secondary text-muted-foreground",
+      )}
+    >
+      {where === "computer" ? "Needs your computer" : "Works anywhere"}
+    </span>
+  );
+}
+
+function SourceLine({ row }: { row: SourceRow }) {
+  return (
+    <li data-testid={`source-${row.key}`} className="flex min-h-7 items-center justify-between gap-3 text-sm">
+      <span className="flex min-w-0 items-center gap-2" title={row.reason}>
+        <span className={cn("h-2 w-2 shrink-0 rounded-full", DOT[row.tone])} aria-hidden />
+        <span className="min-w-0">
+          {row.label}
+          <span className="sr-only">: {row.reason}</span>
+          {row.tone === "red" && <span className="text-muted-foreground"> · {row.reason}</span>}
+        </span>
+      </span>
+      <WhereTag where={row.where} />
+    </li>
+  );
+}
+
+/** A board waiting for its check: what to do, where it can be done. */
+function BoardCheck({ row }: { row: SourceRow }) {
+  const phone = useIsPhone();
+  const go = useContinueSite();
+  const name = row.label;
+  if (phone)
+    return (
+      <p className="text-sm">
+        {`${name} wants you to confirm it's you. Do it on your computer: Job Catcher shows Open and Continue there.`}
+      </p>
+    );
+  return (
+    <div className="space-y-2">
+      <p className="text-sm">{`${name} wants you to confirm it's you.`}</p>
+      <div className="flex flex-wrap gap-2">
+        <Button asChild size="sm" variant="outline" className={cn("gap-1.5 bg-card", big)}>
+          <a href={BOARD_HOME[row.key] ?? "#"} target="_blank" rel="noopener noreferrer">
+            {`1 · Open ${name}`}
+            <ExternalLink className="h-3.5 w-3.5" aria-hidden />
+          </a>
+        </Button>
+        <Button
+          size="sm"
+          className={big}
+          disabled={go.isPending}
+          onClick={() =>
+            go.mutate(row.key, {
+              onSuccess: () => toast.success(`Reading ${name} again`),
+              onError: (e) => toast.error(errorText(e, "Couldn't continue. Try again.")),
+            })
+          }
+        >
+          {go.isPending && <Loader2 className="animate-spin" aria-hidden />}
+          2 · Continue
+        </Button>
+      </div>
+      <p className="text-xs text-muted-foreground">{`Or skip ${name} this run. Nothing else waits on it.`}</p>
+    </div>
+  );
+}
 
 export function BotCard({
   bot,
   health,
   trackName,
+  boards = false,
 }: {
   bot: Bot;
   health: SiteHealth[];
   trackName?: string;
+  /** "Job boards in your browser" is on (spec 082). */
+  boards?: boolean;
 }) {
   const navigate = useNavigate();
+  const qc = useQueryClient();
   const start = useStartBot();
   const update = useUpdateBot();
   const pill = statusPill(bot);
   const last = lastRunLine(bot.last_run);
   const running = bot.last_run?.status === "running";
+  const rows = sourceRows(bot, health, boards);
+  const anywhere = rows.filter((r) => r.where === "anywhere");
+  const browser = boards ? rows.filter((r) => r.where === "computer") : [];
+  const titles = bot.titles.length ? bot.titles.join(", ") : (trackName ?? "Your résumé type's titles");
+  const runLink = bot.last_run
+    ? `/bots/runs/${bot.last_run.id}${running ? "" : "?tab=results"}`
+    : null;
+  // The run page opens with what's known at once (spec 082 plan: no long
+  // skeleton): fetched while the finger is on its way.
+  const warm = () => {
+    if (!bot.last_run) return;
+    void qc.prefetchQuery({
+      queryKey: ["bot-run", bot.last_run.id],
+      queryFn: () => api.get<BotRun>(`/v1/bots/runs/${bot.last_run!.id}`),
+      staleTime: 30_000,
+    });
+  };
 
   const runNow = () =>
     start.mutate(bot.id, {
-      onSuccess: (run) => navigate(`/bots/runs/${run.id}`),
+      onSuccess: (run) => {
+        qc.setQueryData(["bot-run", run.id], run);
+        navigate(`/bots/runs/${run.id}`);
+      },
       onError: (e) => toast.error(errorText(e, "Couldn't start the bot")),
     });
   const togglePause = () =>
@@ -55,54 +173,86 @@ export function BotCard({
     );
 
   return (
-    <article
-      className="space-y-3 rounded-xl border bg-card p-4 shadow-sm"
-      aria-label={bot.name}
-    >
+    <article className="space-y-4 rounded-card border bg-card p-4 md:p-5" aria-label={bot.name}>
       <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <h2 className="truncate font-semibold">{bot.name}</h2>
-          <p className="text-sm text-muted-foreground">{botCardSummary(bot, trackName)}</p>
-        </div>
+        <h2 className="min-w-0 truncate text-[17px] font-semibold">{bot.name}</h2>
         <StatusPill {...pill} />
       </div>
 
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        {bot.last_run ? (
-          <Link
-            to={`/bots/runs/${bot.last_run.id}${running ? "" : "?tab=results"}`}
-            className="font-medium text-primary hover:underline"
-          >
-            {running ? "Watch it work" : `Last run: ${last}`}
-          </Link>
-        ) : (
-          <span className="text-muted-foreground">No runs yet</span>
-        )}
-        {bot.next_run_at && !bot.paused && (
-          <span className="text-muted-foreground">Next: {whenWords(bot.next_run_at)}</span>
-        )}
-      </div>
+      <dl className="grid grid-cols-[5.5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+        <dt className="text-quiet">Looks for</dt>
+        <dd className="min-w-0 break-words">{titles}</dd>
+        <dt className="text-quiet">Where</dt>
+        <dd className="min-w-0 break-words">{placeWords(inUse(bot))}</dd>
+        <dt className="text-quiet">Last run</dt>
+        <dd className="min-w-0">
+          {runLink ? (
+            <Link
+              to={runLink}
+              onPointerEnter={warm}
+              onFocus={warm}
+              className="font-medium text-primary underline-offset-2 hover:underline"
+            >
+              {running ? "Watch it work" : last}
+            </Link>
+          ) : (
+            <span className="text-muted-foreground">No runs yet</span>
+          )}
+        </dd>
+      </dl>
 
-      <HealthDots dots={healthDots(bot.sources, health)} />
+      {anywhere.length > 0 && (
+        <ul aria-label="Sources" className="space-y-1 border-t border-divider pt-3">
+          {anywhere.map((r) => (
+            <SourceLine key={r.key} row={r} />
+          ))}
+        </ul>
+      )}
+
+      {browser.length > 0 && (
+        <div aria-label="Job boards in your browser" role="group" className="space-y-2 rounded-xl bg-secondary/70 p-3">
+          <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-quiet">
+            Job boards in your browser
+          </p>
+          <ul className="space-y-1">
+            {browser.map((r) => (
+              <SourceLine key={r.key} row={r} />
+            ))}
+          </ul>
+          {browser
+            .filter((r) => r.needsYou)
+            .map((r) => (
+              <BoardCheck key={r.key} row={r} />
+            ))}
+        </div>
+      )}
+
       <OfferBanner botId={bot.id} />
 
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" className={big} onClick={runNow} disabled={start.isPending || running || bot.paused}>
-          {running ? (
-            <RotateCw className="animate-spin" aria-hidden />
-          ) : (
-            <Play aria-hidden />
-          )}
+        <Button
+          size="sm"
+          className={cn("max-md:flex-1", big)}
+          onClick={runNow}
+          disabled={start.isPending || running || bot.paused}
+        >
+          {running ? <RotateCw className="animate-spin" aria-hidden /> : <Play aria-hidden />}
           {running ? "Running" : "Run now"}
         </Button>
-        <Button size="sm" variant="outline" className={big} onClick={togglePause} disabled={update.isPending}>
-          {bot.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
-          {bot.paused ? "Resume" : "Pause"}
-        </Button>
-        <Button size="sm" variant="ghost" className={big} asChild>
+        <Button size="sm" variant="outline" className={cn("max-md:flex-1", big)} asChild>
           <Link to={`/bots/${bot.id}/edit`}>
             <Pencil aria-hidden /> Edit
           </Link>
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          className={cn("text-muted-foreground max-md:flex-1", big)}
+          onClick={togglePause}
+          disabled={update.isPending}
+        >
+          {bot.paused ? <Play aria-hidden /> : <Pause aria-hidden />}
+          {bot.paused ? "Resume" : "Pause"}
         </Button>
       </div>
     </article>

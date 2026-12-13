@@ -545,6 +545,10 @@ export interface FindingItem {
   min_fit: number;
   why_fit: string;
   gaps: string;
+  /** Spec 082 R4: the reasons as lists, Why it fits and Watch out (older
+   * servers send only the strings: lib/bots reasonLists splits them). */
+  why_list?: string[];
+  gap_list?: string[];
   app_note: string | null;
   status: FindingStatus;
   outcome: Outcome;

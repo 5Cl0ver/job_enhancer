@@ -63,7 +63,7 @@ function Frame() {
             {allowed(SIDEBAR, isAdmin).map((item) => {
               const active = area === item.to;
               const count =
-                item.to === FIND.bots
+                item.to === FIND.home
                   ? scoutCount
                   : item.to === "/admin"
                     ? bugsCount
