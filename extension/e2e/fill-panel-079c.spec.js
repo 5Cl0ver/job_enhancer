@@ -105,3 +105,29 @@ test("C5: 'This box: Login – Not known yet' goes once Use mine fills the Login
   await Promise.all([page.close(), panel.close()]);
   await undo();
 });
+
+test("C5: a box the user typed in keeps its 'This box' card when Autofill is pressed again (review)", async () => {
+  const step1 = recording("1212-205827");
+  test.skip(!step1, "The tester's Canon step 1 page isn't in test/real-private/.");
+  const a = atHome(step1);
+  const undo = await serveAll(a);
+  const page = await ext.context.newPage();
+  await page.goto(a.url, { waitUntil: "domcontentloaded" });
+  const form = () => page.frames().find((f) => f !== page.mainFrame() && f.url().includes("/candidate")) || page.mainFrame();
+  await expect.poll(async () => form().locator('[id="PersonProfileFields.Login"]').count(), { timeout: 10000 }).toBe(1);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  const panel = await panelFor(page);
+  const login = form().locator('[id="PersonProfileFields.Login"]');
+  await login.click();
+  await expect.poll(async () => (await focusOf(page))?.field?.label || "", { timeout: 8000 }).toMatch(/^Login/);
+  await login.pressSequentially("wren-own-login");
+  // Autofill pressed again (from the panel): the user's own typing is never "Job Catcher filled it".
+  const res = await ext.autofill(page);
+  expect(res.ok, res.problem).toBe(true);
+  await expect(login).toHaveValue(/wren-own-login/);
+  await page.waitForTimeout(1500);
+  expect((await focusOf(page))?.field?.label || "").toMatch(/^Login/);
+  await expect(panel.getByTestId("focus-card")).toBeVisible();
+  await Promise.all([page.close(), panel.close()]);
+  await undo();
+});

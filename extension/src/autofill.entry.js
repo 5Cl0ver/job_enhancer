@@ -706,6 +706,7 @@ function rebuilt({ firstMs, quietMs, capMs }) {
 }
 
 async function run({ auto = false, nonce = null, trusted = true } = {}) {
+  pressMark = session.writeMark();
   if (state === "busy" || !isCurrent()) return { ok: false, busy: state === "busy" };
   if (runtimeGone()) return { ok: false, refresh: true };
   state = "busy";
@@ -731,6 +732,7 @@ async function run({ auto = false, nonce = null, trusted = true } = {}) {
 async function runTrusted() {
   if (state === "busy" || !isCurrent()) return { ok: false, busy: state === "busy" };
   state = "busy";
+  pressMark = session.writeMark();
   session.allowTrusted(true, { retry: true });
   try {
     status({ phase: "filling", done: 0, total: 0, note: TYPING_NOTE }, { now: true });
@@ -746,7 +748,7 @@ async function runTrusted() {
     }
     await settled();
     report();
-    dropFocusIfWritten(); // a fill wrote the card's box: its card goes (079 C5)
+    dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
     status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already }, { now: true });
     return { ok: true, typed, ...lastReport };
   } catch {
@@ -873,7 +875,7 @@ async function fill(auto, nonce = null) {
   // What happened to every box, for the app's Fill history (spec 060): ids and counts, never a value.
   openRecord({ auto, startedAt, seen, flags: { signup: !!lastPresence?.signup, review: !!lastReport.review, sections: isWorkdaySections(document) } });
   lateLook();
-  dropFocusIfWritten(); // a fill wrote the card's box: its card goes (079 C5)
+  dropFocusIfWritten(pressMark); // this fill wrote the card's box: its card goes (079 C5)
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
@@ -1141,6 +1143,7 @@ try {
         return;
       }
       if (boxKey) writingBoxes.add(boxKey);
+      const mark = session.writeMark();
       const act = async () => {
         if (msg.action === "fix") {
           // A Needs-you answer is kept for next time unless the user said no (spec 044).
@@ -1179,7 +1182,7 @@ try {
           // settled, like a fill's (spec 060; a Fix does its own).
           if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
           // The "This box" card of a box this press just wrote goes (079 C5).
-          if (r?.ok && !["show", "typed", "keep"].includes(msg.action)) dropFocusIfWritten();
+          if (r?.ok && !["show", "typed", "keep"].includes(msg.action)) dropFocusIfWritten(mark);
           try {
             if (!["show", "typed", "keep"].includes(msg.action)) report({ action: true });
           } catch {
@@ -1373,16 +1376,27 @@ async function fillPickedNow({ fieldId: id, profile_key, answer }) {
 // remembers. Never a password's or a code's value.
 let focusTimer = 0;
 let focusedId = "";
-// When the user last pressed a key or clicked on the page (079 C5).
-let userInputAt = 0;
+// The user's last click or Tab on the page, and where it landed (079 C5).
+let userInput = { at: 0, el: null, tab: false };
 for (const type of ["pointerdown", "keydown"]) {
   document.addEventListener(
     type,
     (e) => {
-      if (e.isTrusted && !trustedFor(controlOf(e))) userInputAt = Date.now();
+      if (!e.isTrusted || trustedFor(controlOf(e))) return;
+      if (type === "keydown" && e.key !== "Tab") return;
+      userInput = { at: Date.now(), el: e.composedPath?.()[0] || e.target, tab: type === "keydown" };
     },
     true,
   );
+}
+
+/** Did the user's own click (on it, or its label) or Tab just bring the focus to this box? */
+function userBrought(control) {
+  if (Date.now() - userInput.at > 600) return false;
+  if (userInput.tab) return true;
+  const at = userInput.el;
+  if (!at) return false;
+  return at === control || !!control.contains?.(at) || !!at.contains?.(control) || at.closest?.("label")?.control === control;
 }
 function watchFocus() {
   document.addEventListener(
@@ -1396,7 +1410,7 @@ function watchFocus() {
       // never the user's box (079 C5: "This box" jumping to Address, Work
       // Experience 1, LinkedIn as a fill went by): mid-fill, only a box the
       // user just clicked or keyed into counts.
-      if ((writingNow() || state === "busy") && Date.now() - userInputAt > 600) return;
+      if ((writingNow() || state === "busy") && !userBrought(control)) return;
       clearTimeout(focusTimer);
       focusTimer = setTimeout(() => reportFocus(control).catch(() => {}), 120);
     },
@@ -1407,26 +1421,22 @@ function watchFocus() {
 // The box the "This box" card is for leaves the page (a step drawn in its
 // place, a section closed): the card goes too (074), never a stale prompt.
 let leaveTimer = 0;
-// The box the card is for, and what it held then (079 C5).
+// The box the card is for (079 C5).
 let focusedField = null;
-let focusedValue = "";
+
+// Where Job Catcher's writes were when the running press started (079 C5).
+let pressMark = 0;
 
 /**
- * The card's box was written by Job Catcher since the card was made (a fill,
- * "Use mine", a card's answer: 079 C5, "Login – Not known yet" after Use mine
- * filled it): its card goes — the page shows the answer.
+ * The card's box was written by THIS press of Job Catcher's (a fill, "Use
+ * mine", a card's answer: 079 C5, "Login – Not known yet" after Use mine
+ * filled it): its card goes — the page shows the answer. A box the user
+ * typed in keeps its card (their answer may still be kept from it).
  */
-function dropFocusIfWritten() {
+function dropFocusIfWritten(mark) {
   const field = focusedField;
   if (!focusedId || !field || field.id !== focusedId) return;
-  let now = "";
-  try {
-    const raw = readField(field).trim();
-    now = raw && hasValue(field) && !isPlaceholderOption(raw) ? raw.slice(0, 2000) : "";
-  } catch {
-    return;
-  }
-  if (now === focusedValue) return;
+  if (!session.wroteSince(field.id, mark) || userEdited.has(field.el)) return;
   clearInterval(leaveTimer);
   const id = focusedId;
   focusedId = "";
@@ -1499,7 +1509,6 @@ async function reportFocus(control) {
   if (focusedId !== field.id || !isCurrent()) return;
   const raw = refused ? "" : readField(field).trim();
   const value = raw && hasValue(field) && !isPlaceholderOption(raw) ? raw.slice(0, 2000) : "";
-  focusedValue = value;
   // Remembered for every site only as a question of its own (never a profile
   // box, a legal fact — the profile's — or a box inside a past job's block).
   const inBlock = /\b(employ|experience|work history|education|reference)/i.test(field.hints?.section || "");
