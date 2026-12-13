@@ -577,6 +577,8 @@ export function createSession(deps) {
   const typedFacts = new Map();
   /** Every box a fill has seen (069 C): a required one still empty after it is said. */
   const inAFill = new Set();
+  // Boxes on the page while a fill ran that it couldn't use (079 C2).
+  const dormant = new WeakSet();
   /** uploadResume has run: the résumé's boxes are its own (fillKnown never tries them again). */
   let uploadRan = false;
   // What the boxes meaning the user's email held just before a résumé went
@@ -1452,6 +1454,10 @@ export function createSession(deps) {
           .join("|");
     // The boxes this fill saw (069 C): only those are said "Required, still empty" (never a next step's before its fill).
     for (const f of list) inAFill.add(f.id);
+    // The boxes on the page the fill couldn't use (switched off, hidden): one
+    // the page switches on later is this step's follow-up (079 C2).
+    const used = new Set(list.map((f) => f.el));
+    for (const el of doc.querySelectorAll("input, select, textarea")) if (!used.has(el)) dormant.add(el);
     // A review page's rows count as seen: it was read, not blind.
     return { leftovers: leftovers.filter((f) => !aiAsked.has(f.id)), seen: list.length + (review?.rows.length || 0), step };
   }
@@ -2064,15 +2070,16 @@ export function createSession(deps) {
    */
   function requiredEmpty() {
     const said = (id) => filled.has(id) || needYou.has(id) || suggestions.has(id) || differs.has(id) || already.has(id);
-    // A required box the page showed or switched on after the fill, on the
-    // same step (079 C2: Peraton's "Please specify" once "Job Board" was
-    // chosen on its card): listed too. A step drawn in place (most of the
-    // fill's boxes gone) never has its boxes listed before its own fill.
+    // A required box that was on the page, switched off or hidden, while the
+    // fill ran and that the page switched on since, on the same step (079 C2:
+    // Peraton's "Please specify" once "Job Board" was chosen on its card):
+    // listed too. A box added since, or a step drawn in place, waits for its
+    // own fill (069 C).
     const swept = [...fields.values()].filter((f) => inAFill.has(f.id));
     const sameStep = swept.length > 0 && swept.filter((f) => f.el?.isConnected).length >= swept.length * 0.8;
     if (sameStep) scan();
     return [...fields.values()]
-      .filter((f) => f.hints?.required && (inAFill.has(f.id) || sameStep) && !said(f.id) && onPage(f) && !hasValue(f))
+      .filter((f) => f.hints?.required && (inAFill.has(f.id) || (sameStep && dormant.has(f.el))) && !said(f.id) && onPage(f) && !hasValue(f))
       .map((f) => ({ id: f.id, label: shortLabel(f.question), kind: f.kind, value: "", want: "", note: REQUIRED_EMPTY, required: true }));
   }
 
