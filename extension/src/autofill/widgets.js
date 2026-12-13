@@ -1487,9 +1487,11 @@ async function shut(field, isOpen) {
   if (!inside) {
     key(el, "Escape");
     if (await until(closed, 200)) return true;
-    // A list that took the focus (Workday's) hears Escape only there.
+    // Workday's list takes the focus and hears Escape only there. Only
+    // Workday's, and only inside its list: never a box the site focused
+    // next (a search box may clear itself on Escape).
     const focus = doc.activeElement;
-    if (focus && focus !== el && focus !== doc.body && !inDialog(focus) && (focus.closest?.('[role="listbox"], [role="option"]') || !focus.closest?.("[data-automation-id^=formField]"))) {
+    if (workdayList.detect(el) && focus && focus !== el && !inDialog(focus) && focus.closest?.(`[role="listbox"], [role="option"], ${POPUPS}`)) {
       key(focus, "Escape");
       if (await until(closed, 200)) return true;
     }
@@ -1507,8 +1509,11 @@ async function shut(field, isOpen) {
       if (await until(closed, 200)) return true;
     }
   }
-  // Its own toggle button: press it once more — only while open.
-  if (el.tagName !== "INPUT" && !closed()) pointerClick(el);
+  // Its own toggle button: press it once more — only while ITS list is
+  // open (a box that says aria-expanded is read by that, never by another
+  // list still up on the page: a press would open this one again).
+  const own = el.getAttribute("aria-expanded");
+  if (el.tagName !== "INPUT" && (own != null ? own === "true" : !closed())) pointerClick(el);
   return until(closed, 300);
 }
 
