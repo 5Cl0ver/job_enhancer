@@ -235,6 +235,18 @@ describe("Undo says when it can't", () => {
     expect(out).toEqual({ undone: 1, failed: ["Do you have relatives working here?"] });
   });
 
+  it("a choice the user changed on the page since is theirs: no failure reported, so nothing else is taken back (079 review)", async () => {
+    const doc = parse(`<form><fieldset><legend>Do you have relatives working here?</legend>
+      <label><input type="radio" name="rel" value="y">Yes</label><label><input type="radio" name="rel" value="n">No</label></fieldset></form>`);
+    const s = session(doc);
+    await s.fillKnown(copy(PROFILE, [{ question_key: normalizeQuestion("Do you have relatives working here?"), answer: "No" }]));
+    expect(doc.querySelector('input[name="rel"]:checked')?.value).toBe("n");
+    doc.querySelector('input[value="y"]').click();
+    const out = await s.undoDetail(null);
+    expect(doc.querySelector('input[name="rel"]:checked')?.value).toBe("y");
+    expect(out).toEqual({ undone: 0, failed: [] });
+  });
+
   it("a list of its own goes back to its 'Select One'", async () => {
     // Workday-style: a click portals its popup to <body>; a pick sets the button's text.
     const doc = new Window().document;

@@ -59,6 +59,29 @@ function isPersonal(key: string): boolean {
   return key.startsWith("@sensitive_") || key.startsWith("@own:") || key === "@authorized_to_work" || key === "@requires_sponsorship";
 }
 
+const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * One card tap on a personal question keeps its answer twice (079 B4): under
+ * what it asks ("@sensitive_veteran") and under the very question ("@own:…").
+ * One question, one row: the "@own:" twin with the same question and answer
+ * is shown as part of its "@sensitive_" row (a change or delete reaches both).
+ */
+function withTwins(answers: CustomAnswer[]): { shown: CustomAnswer[]; twins: Map<string, CustomAnswer[]> } {
+  const twins = new Map<string, CustomAnswer[]>();
+  const hidden = new Set<string>();
+  for (const a of answers) {
+    if (!a.question_key.startsWith("@sensitive_")) continue;
+    const mine = answers.filter(
+      (b) => b.question_key.startsWith("@own:") && !hidden.has(b.question_key) && same(b.question_text, a.question_text) && same(b.answer, a.answer),
+    );
+    if (!mine.length) continue;
+    mine.forEach((b) => hidden.add(b.question_key));
+    twins.set(a.question_key, mine);
+  }
+  return { shown: answers.filter((a) => !hidden.has(a.question_key)), twins };
+}
+
 /**
  * "My answers" (spec 060): every question you answered on an application,
  * one plain list — the question, your answer, and (folded away) the choices
@@ -76,7 +99,9 @@ export function SavedAnswersCard({
   query?: string;
   onQueryChange?: (q: string) => void;
 } = {}) {
-  const { data: answers = [], isLoading } = useCustomAnswers();
+  const { data: all = [], isLoading } = useCustomAnswers();
+  const { shown: answers, twins } = useMemo(() => withTwins(all), [all]);
+  const withTwinsOf = (a: CustomAnswer) => [a, ...(twins.get(a.question_key) ?? [])];
   const save = useSaveCustomAnswer();
   const del = useDeleteCustomAnswer();
 
@@ -87,7 +112,7 @@ export function SavedAnswersCard({
   const [edits, setEdits] = useState<Record<string, string>>({});
   const [savedKey, setSavedKey] = useState<string | null>(null);
   // The last one-tap change to a personal answer: put back with Undo.
-  const [undo, setUndo] = useState<{ was: CustomAnswer; did: "Changed" | "Deleted" } | null>(null);
+  const [undo, setUndo] = useState<{ was: CustomAnswer; twins: CustomAnswer[]; did: "Changed" | "Deleted" } | null>(null);
   const putBack = () => {
     if (!undo) return;
     const { was } = undo;
@@ -96,15 +121,16 @@ export function SavedAnswersCard({
       const { [was.question_key]: _drop, ...rest } = e;
       return rest;
     });
-    // As it was, with the choices it was picked from.
-    save.mutate({
-      question_key: was.question_key,
-      question_text: was.question_text,
-      answer: was.answer,
-      ...(was.options?.length ? { options: was.options } : {}),
-      ...(was.widget ? { widget: was.widget } : {}),
-      ...(was.host ? { host: was.host } : {}),
-    });
+    // As it was (each key it was kept under), with the choices it was picked from.
+    for (const one of [was, ...undo.twins])
+      save.mutate({
+        question_key: one.question_key,
+        question_text: one.question_text,
+        answer: one.answer,
+        ...(one.options?.length ? { options: one.options } : {}),
+        ...(one.widget ? { widget: one.widget } : {}),
+        ...(one.host ? { host: one.host } : {}),
+      });
   };
 
   // Over ALL answers (not affected by the search).
@@ -145,8 +171,7 @@ export function SavedAnswersCard({
     // choices it was picked from stay as the app has them.)
     // mutateAsync, not mutate: each save's own result arrives even when two
     // run at once (mutate only calls back for the latest).
-    save
-      .mutateAsync({ question_key: key, question_text: a.question_text, answer: sent })
+    Promise.all(withTwinsOf(a).map((one) => save.mutateAsync({ question_key: one.question_key, question_text: one.question_text, answer: sent })))
       .then(() => {
         // Typed more while it saved: that newer text stays, still to save.
         setEdits((e) => {
@@ -275,8 +300,8 @@ export function SavedAnswersCard({
                           aria-label={`Delete the answer to ${a.question_text}`}
                           title="Delete"
                           onClick={() => {
-                            if (isPersonal(a.question_key)) setUndo({ was: a, did: "Deleted" });
-                            del.mutate(a.question_key);
+                            if (isPersonal(a.question_key)) setUndo({ was: a, twins: twins.get(a.question_key) ?? [], did: "Deleted" });
+                            for (const one of withTwinsOf(a)) del.mutate(one.question_key);
                           }}
                           disabled={del.isPending}
                         >
@@ -324,7 +349,7 @@ export function SavedAnswersCard({
                                     aria-pressed={picked}
                                     onClick={() => {
                                       setEdits((prev) => ({ ...prev, [a.question_key]: o }));
-                                      if (isPersonal(a.question_key) && o !== a.answer) setUndo({ was: a, did: "Changed" });
+                                      if (isPersonal(a.question_key) && o !== a.answer) setUndo({ was: a, twins: twins.get(a.question_key) ?? [], did: "Changed" });
                                       onSave(a, o);
                                     }}
                                     className={cn(
