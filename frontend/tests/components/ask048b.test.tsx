@@ -456,7 +456,7 @@ describe("daily check-in (the one Today, spec 049)", () => {
     const card = await screen.findByRole("region", { name: "Today" });
     expect(within(card).getByText("Desktop Support")).toBeInTheDocument();
     expect(await within(card).findByText("indeed needs you")).toBeInTheDocument();
-    expect(within(card).getByRole("link", { name: /Open Find/ })).toHaveAttribute("href", "/find");
+    expect(within(card).getByRole("link", { name: /Open Find/ })).toHaveAttribute("href", "/find/bots");
     expect(await within(card).findByText(/Acme Widgets as applied\?/)).toBeInTheDocument();
     await user.click(within(card).getByRole("button", { name: "Save Desktop Support" }));
     await waitFor(() => expect(within(card).getByText("Saved")).toBeInTheDocument());

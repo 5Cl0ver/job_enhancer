@@ -128,9 +128,9 @@ describe("New bot knows you", () => {
     const user = userEvent.setup();
     wrap(<BotEditor />);
     await waitFor(() =>
-      expect(screen.getByLabelText("Your bot")).toHaveTextContent("within 25 mi of Maplecrest, ON or remote"),
+      expect(screen.getByRole("list", { name: "Bot settings" })).toHaveTextContent(/within 25 mi of Maplecrest, ON or remote/i),
     );
-    await user.click(screen.getByRole("button", { name: "any pay" }));
+    await user.click(screen.getByRole("button", { name: /^Pay/ }));
     await user.click(screen.getByRole("button", { name: "Change for this bot only" }));
     await user.type(screen.getByLabelText(/At least/), "60000");
     expect(screen.getByLabelText("Currency")).toHaveValue("CAD");
@@ -156,7 +156,7 @@ describe("New bot knows you", () => {
     await user.click(idea(/Charge Nurse/));
     await user.click(idea(/ICU Nurse/));
     expect(idea(/Charge Nurse/)).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("Find Charge Nurse or ICU Nurse jobs");
+    expect(screen.getByRole("list", { name: "Titles" })).toHaveTextContent(/Charge Nurse.*ICU Nurse/);
     // A second tap takes one off.
     await user.click(idea(/ICU Nurse/));
     expect(idea(/ICU Nurse/)).toHaveAttribute("aria-pressed", "false");
@@ -209,7 +209,7 @@ describe("New bot knows you", () => {
     } as unknown as Bot;
     wrap(<BotEditor bot={mine} />);
     await screen.findByRole("region", { name: "Titles you'd be good at" });
-    expect(screen.getByLabelText("Your bot")).toHaveTextContent("within 10 mi of Pinehaven, on-site only");
+    expect(screen.getByRole("list", { name: "Bot settings" })).toHaveTextContent(/within 10 mi of Pinehaven, on-site only/i);
     expect(get).toHaveBeenCalledWith("/v1/bots/title-suggestions?resume_type_id=t1");
   });
 });

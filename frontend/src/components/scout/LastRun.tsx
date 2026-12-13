@@ -8,7 +8,8 @@ import { toast } from "sonner";
 import { errorText } from "@/components/scout/errorText";
 import { RunTip } from "@/components/scout/RunTip";
 import { Button } from "@/components/ui/button";
-import { useFindings, useTracks, useUpdateTrack } from "@/hooks/useScout";
+import { useAttention } from "@/hooks/useAttention";
+import { useTracks, useUpdateTrack } from "@/hooks/useScout";
 import { companiesLine, lookingFor, type Run } from "@/lib/scout";
 
 function when(iso: string | null): string {
@@ -23,13 +24,11 @@ function when(iso: string | null): string {
 }
 
 /** "5 new jobs waiting → Review": Best and Possible jobs not yet saved or
- * passed on, across all runs. Nothing when there are none. */
+ * passed on, across all runs. The one count every badge uses (spec 082:
+ * attention's), so it always agrees with Find's. Nothing when there are none. */
 export function WaitingLine({ onReview }: { onReview: () => void }) {
-  const { data } = useFindings(
-    { run: null, track: null, status: "new", sort: "fit" },
-    1,
-  );
-  const n = (data?.counts?.best ?? 0) + (data?.counts?.possible ?? 0);
+  const { data: attention } = useAttention();
+  const n = attention?.scout_review ?? 0;
   if (!n) return null;
   return (
     <button
@@ -128,7 +127,7 @@ export function LastRun({
         <p className="text-sm text-needs">
           Job Catcher didn't copy {run.not_copied} page
           {run.not_copied === 1 ? "" : "s"}: reload it in chrome://extensions
-          and refresh your tabs. Those jobs are still in Results; open one and
+          and refresh your tabs. Those jobs are still in For you; open one and
           press Save.
         </p>
       )}
@@ -144,7 +143,7 @@ export function LastRun({
         className="mt-1 w-full gap-1.5 sm:w-auto"
         onClick={() => onSeeResults(run.id)}
       >
-        See results <ArrowRight className="h-4 w-4" aria-hidden />
+        See them in For you <ArrowRight className="h-4 w-4" aria-hidden />
       </Button>
     </section>
   );

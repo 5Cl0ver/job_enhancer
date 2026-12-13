@@ -28,6 +28,8 @@ export interface JobListing {
   posted_at: string | null;
   is_expired: boolean;
   created_at: string;
+  /** A search kept to a country couldn't read this job's place (spec 082). */
+  place_unclear?: boolean;
   /** Read from the posting (spec 053): remote | hybrid | onsite | unknown;
    *  null on a listing not read since. */
   workplace?: string | null;
@@ -55,6 +57,9 @@ export interface JobSearchResponse {
   /** False when today's live searches were used up (spec 019): `note` says so. */
   live?: boolean;
   note?: string | null;
+  /** The country results are kept to (spec 082 R3): the one asked for, else
+   * the profile's when no place was typed; null for anywhere. */
+  country?: string | null;
 }
 
 export interface Collection {

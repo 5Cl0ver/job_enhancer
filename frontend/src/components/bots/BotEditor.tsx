@@ -1,29 +1,42 @@
 /**
- * New bot / edit bot (spec 046 E, FR-024): one plain-English sentence with
- * tappable parts — "Find IT Support jobs within 25 mi of Maplecrest or
- * remote, paying at least $45,000 a year, posted in the last 7 days, from 4
- * sources, every weekday at 8:00." Tap a part to change it. Starter templates
- * fill it in one tap; Start makes the bot and its first run begins at once,
- * with results streaming into the live view.
- *
- * Spec 049 B: "Titles you'd be good at" from the résumé as tap chips, and a
- * bot's own pay starts in the profile's currency. Spec 049 D: place and pay
- * are the profile's ("Uses your profile") unless changed for this bot only.
+ * New bot / edit bot (spec 046 E; spec 082 C, FR-010). Top to bottom:
+ *   - Start from: templates, each showing the titles it really searches
+ *     (no hidden title swap); one tap fills the titles in.
+ *   - Looks for: the titles as chips you can remove, "+ Add", and
+ *     suggestions from your résumé (spec 049 B) below.
+ *   - Labeled rows, each opening its picker: Where · Pay · Posted · How often.
+ *     Place and pay are your profile's ("Uses your profile") unless changed
+ *     for this bot only (spec 049 D).
+ *   - Where it looks: Company job lists and Job search services, each with
+ *     where it works. The job boards (Indeed, ZipRecruiter, LinkedIn) show
+ *     here only with "Job boards in your browser" on; else one line opens
+ *     that optional extra right here, so the draft isn't lost.
+ *   - A sticky "Start bot": the bot is made and its first run begins at once.
+ *     It never sits disabled without saying why.
  */
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { ChevronDown, Loader2, Play, ShieldAlert } from "lucide-react";
+import { ChevronRight, Loader2, Play, ShieldAlert, X } from "lucide-react";
 import { toast } from "sonner";
+import { WhereTag } from "@/components/bots/BotCard";
+import { BrowserBoards } from "@/components/find/BrowserBoards";
 import { errorText } from "@/components/scout/errorText";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { TitleIdeas } from "@/components/bots/TitleIdeas";
-import { useBotSetup, useCreateBot, useStartBot, useUpdateBot } from "@/hooks/useBots";
+import {
+  useBotSetup,
+  useCreateBot,
+  useStartBot,
+  useUpdateBot,
+} from "@/hooks/useBots";
 import { useLookingFor } from "@/hooks/useLookingFor";
 import { useCreateTrack, useTracks } from "@/hooks/useScout";
+import { useSmartBoost } from "@/hooks/useSmartBoost";
 import {
+  BOARD_SOURCES,
   type Bot,
   type BotInput,
   type BotPay,
@@ -37,15 +50,15 @@ import {
   scheduleWords,
   SOURCE_HINT,
   SOURCE_LABEL,
-  SOURCE_ORDER,
   type SourceKey,
   type Template,
   toggleTitle,
 } from "@/lib/bots";
+import { FIND } from "@/lib/find";
 import type { Track } from "@/lib/scout";
 import { cn } from "@/lib/utils";
 
-type Part = "titles" | "place" | "pay" | "recent" | "sources" | "schedule" | "more";
+type Part = "track" | "place" | "pay" | "recent" | "schedule" | "limits";
 
 export interface Draft extends Omit<BotInput, "resume_track_id"> {
   resume_track_id: string | null;
@@ -54,7 +67,7 @@ export interface Draft extends Omit<BotInput, "resume_track_id"> {
 }
 
 const RECENT = [1, 3, 7, 14, 30];
-const BOARD_SOURCES: SourceKey[] = ["indeed", "ziprecruiter", "linkedin"];
+const SERVER_SOURCES: SourceKey[] = ["feeds", "apis"];
 
 export function emptyDraft(): Draft {
   return {
@@ -104,30 +117,12 @@ export function applyTemplate(d: Draft, t: Template): Draft {
   };
 }
 
-function Chip({
-  part,
-  open,
-  onOpen,
-  children,
-}: {
-  part: Part;
-  open: Part | null;
-  onOpen: (p: Part | null) => void;
-  children: React.ReactNode;
-}) {
+/** A small grey caps label over a part of the form. */
+function PartLabel({ children }: { children: React.ReactNode }) {
   return (
-    <button
-      type="button"
-      aria-expanded={open === part}
-      aria-controls={`part-${part}`}
-      onClick={() => onOpen(open === part ? null : part)}
-      className={cn(
-        "rounded-md px-1 font-semibold text-primary underline decoration-dotted underline-offset-4 hover:bg-primary/10",
-        open === part && "bg-primary/10",
-      )}
-    >
+    <h2 className="text-[13px] font-semibold uppercase tracking-[0.04em] text-quiet">
       {children}
-    </button>
+    </h2>
   );
 }
 
@@ -144,7 +139,7 @@ function UsesProfile({
   onChange: () => void;
 }) {
   return (
-    <section id={id} className="space-y-2 rounded-lg border p-3 text-sm">
+    <div id={id} className="space-y-2 text-sm">
       <p>
         Uses {from}: <span className="font-medium">{words}</span>
       </p>
@@ -152,22 +147,158 @@ function UsesProfile({
         <Button size="sm" type="button" variant="outline" onClick={onChange}>
           Change for this bot only
         </Button>
-        <Link to="/me/profile#looking-for" className="self-center text-muted-foreground underline">
+        <Link
+          to="/me/profile#looking-for"
+          className="self-center text-muted-foreground underline"
+        >
           Change it everywhere
         </Link>
       </div>
-    </section>
+    </div>
   );
 }
 
-function BackToProfile({ onClick, from = "your profile" }: { onClick: () => void; from?: string }) {
+function BackToProfile({
+  onClick,
+  from = "your profile",
+}: {
+  onClick: () => void;
+  from?: string;
+}) {
   return (
     <p className="text-xs text-muted-foreground">
       For this bot only.{" "}
-      <button type="button" className="underline hover:text-foreground" onClick={onClick}>
+      <button
+        type="button"
+        className="underline hover:text-foreground"
+        onClick={onClick}
+      >
         Use {from} instead
       </button>
     </p>
+  );
+}
+
+/** One labeled row: tap it to open its picker underneath. */
+function SettingRow({
+  part,
+  label,
+  value,
+  open,
+  onOpen,
+  children,
+}: {
+  part: Part;
+  label: string;
+  value: React.ReactNode;
+  open: Part | null;
+  onOpen: (p: Part | null) => void;
+  children: React.ReactNode;
+}) {
+  const isOpen = open === part;
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        aria-controls={`part-${part}`}
+        onClick={() => onOpen(isOpen ? null : part)}
+        className="flex min-h-13 w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-accent/60 md:px-5"
+      >
+        <span className="w-24 shrink-0 text-sm text-quiet">{label}</span>
+        <span className="min-w-0 flex-1 text-[15px] font-medium break-words">
+          {value}
+        </span>
+        <ChevronRight
+          className={cn(
+            "h-4 w-4 shrink-0 text-quiet transition-transform",
+            isOpen && "rotate-90",
+          )}
+          aria-hidden
+        />
+      </button>
+      {isOpen && (
+        <div
+          id={`part-${part}`}
+          className="space-y-3 border-t border-divider bg-secondary/40 px-4 py-3 md:px-5"
+        >
+          {children}
+        </div>
+      )}
+    </li>
+  );
+}
+
+/** The titles as chips you can remove, and "+ Add". */
+function TitleChips({
+  titles,
+  onRemove,
+  onAdd,
+}: {
+  titles: string[];
+  onRemove: (t: string) => void;
+  onAdd: (t: string) => void;
+}) {
+  const [adding, setAdding] = useState(false);
+  const [text, setText] = useState("");
+  const add = () => {
+    const t = text.trim();
+    if (t) onAdd(t);
+    setText("");
+    setAdding(false);
+  };
+  return (
+    <ul aria-label="Titles" className="flex flex-wrap gap-2">
+      {titles.map((t) => (
+        <li
+          key={t}
+          className="inline-flex max-w-full items-center gap-1 rounded-full border bg-card py-1 pr-1 pl-3 text-sm font-medium"
+        >
+          <span className="min-w-0 break-words">{t}</span>
+          <button
+            type="button"
+            aria-label={`Remove ${t}`}
+            onClick={() => onRemove(t)}
+            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-quiet hover:bg-accent hover:text-foreground pointer-coarse:h-9 pointer-coarse:w-9"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden />
+          </button>
+        </li>
+      ))}
+      <li>
+        {adding ? (
+          <form
+            className="flex items-center gap-1.5"
+            onSubmit={(e) => {
+              e.preventDefault();
+              add();
+            }}
+          >
+            <Input
+              aria-label="New title"
+              autoFocus
+              className="h-9 w-48 pointer-coarse:h-11"
+              placeholder="Job title"
+              maxLength={120}
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onBlur={() => !text.trim() && setAdding(false)}
+            />
+            <Button type="submit" size="sm" className="pointer-coarse:h-11">
+              Add
+            </Button>
+          </form>
+        ) : (
+          <button
+            type="button"
+            onClick={() => setAdding(true)}
+            className="inline-flex h-9 items-center gap-1 rounded-full border border-dashed px-3 text-sm font-medium text-muted-foreground hover:text-foreground pointer-coarse:h-11"
+          >
+            + Add
+          </button>
+        )}
+      </li>
+    </ul>
   );
 }
 
@@ -182,6 +313,8 @@ export function BotEditor({
   const navigate = useNavigate();
   const { data: prefs } = useLookingFor();
   const { data: tracks = [], isLoading: tracksLoading } = useTracks();
+  const { data: boost } = useSmartBoost();
+  const boards = !!boost?.browser_boards;
   const createTrack = useCreateTrack();
   const create = useCreateBot();
   const update = useUpdateBot();
@@ -190,6 +323,7 @@ export function BotEditor({
     bot ? draftFromBot(bot) : { ...emptyDraft(), ...prefill },
   );
   const [open, setOpen] = useState<Part | null>(null);
+  const [showExtra, setShowExtra] = useState(false);
   const [linkedinAsk, setLinkedinAsk] = useState(false);
   const [linkedinYes, setLinkedinYes] = useState(false);
   const set = (change: Partial<Draft>) => setD((x) => ({ ...x, ...change }));
@@ -202,7 +336,8 @@ export function BotEditor({
   const shownTitles = d.titles.length ? d.titles : (track?.target_titles ?? []);
   const toggle = (title: string) =>
     setD((x) => {
-      const own = tracks.find((t) => t.id === x.resume_track_id)?.target_titles ?? [];
+      const own =
+        tracks.find((t) => t.id === x.resume_track_id)?.target_titles ?? [];
       const needsType = !x.resume_track_id && !x.newTrackName;
       return {
         ...x,
@@ -211,10 +346,11 @@ export function BotEditor({
         newTrackName: needsType ? title : x.newTrackName,
       };
     });
-  const titleWords = shownTitles.length
-    ? shownTitles.slice(0, 2).join(" or ") + (shownTitles.length > 2 ? " +" : "")
-    : (track?.name ?? "which jobs?");
-  const sourceCount = SOURCE_ORDER.filter((s) => d.sources[s]).length;
+  const addTitle = (title: string) => {
+    if (shownTitles.some((t) => t.toLowerCase() === title.toLowerCase()))
+      return;
+    toggle(title);
+  };
   const templates: Template[] = useMemo(
     () => [
       ...tracks.map((t: Track) => ({
@@ -224,13 +360,18 @@ export function BotEditor({
         trackId: t.id,
       })),
       ...GENERIC_TEMPLATES.filter(
-        (g) => !tracks.some((t) => t.name.toLowerCase() === g.name.toLowerCase()),
+        (g) =>
+          !tracks.some((t) => t.name.toLowerCase() === g.name.toLowerCase()),
       ),
     ],
     [tracks],
   );
-  const ready = !!(d.resume_track_id || (d.newTrackName && d.titles.length));
-  const busy = createTrack.isPending || create.isPending || update.isPending || start.isPending;
+  const ready = !!(d.resume_track_id || d.titles.length);
+  const busy =
+    createTrack.isPending ||
+    create.isPending ||
+    update.isPending ||
+    start.isPending;
 
   const setSource = (s: SourceKey, on: boolean) => {
     if (s === "linkedin" && on && !linkedinYes) {
@@ -242,8 +383,10 @@ export function BotEditor({
 
   const trackId = async (): Promise<string> => {
     if (d.resume_track_id) return d.resume_track_id;
-    const name = d.newTrackName || "My jobs";
-    const same = tracks.find((t) => t.name.toLowerCase() === name.toLowerCase());
+    const name = d.newTrackName || d.titles[0] || "My jobs";
+    const same = tracks.find(
+      (t) => t.name.toLowerCase() === name.toLowerCase(),
+    );
     if (same) return same.id;
     const t = await createTrack.mutateAsync({
       name,
@@ -262,7 +405,9 @@ export function BotEditor({
     try {
       const body: BotInput = {
         ...d,
-        name: d.name.trim() || `${track?.name ?? d.newTrackName ?? "Job"} bot`,
+        name:
+          d.name.trim() ||
+          `${track?.name ?? d.newTrackName ?? d.titles[0] ?? "Job"} bot`,
         resume_track_id: await trackId(),
         linkedin_confirmed: d.sources.linkedin && linkedinYes,
       };
@@ -270,7 +415,7 @@ export function BotEditor({
       if (bot) {
         await update.mutateAsync({ id: bot.id, ...body });
         toast.success("Saved");
-        navigate("/bots");
+        navigate(FIND.bots);
         return;
       }
       const made = await create.mutateAsync(body);
@@ -284,16 +429,23 @@ export function BotEditor({
   // What the bot will really use: its own overrides, else the résumé type's
   // pay, else your profile's (spec 049 D).
   const typePay: BotPay | null =
-    track?.min_pay != null ? { amount: track.min_pay, currency: "USD", period: "year" } : null;
-  const fallbackPay = track?.min_pay != null ? typePay : (prefs?.min_pay ?? null);
+    track?.min_pay != null
+      ? { amount: track.min_pay, currency: "USD", period: "year" }
+      : null;
+  const fallbackPay =
+    track?.min_pay != null ? typePay : (prefs?.min_pay ?? null);
   const pay = payWords(d.min_pay ?? fallbackPay);
-  const payFrom = track?.min_pay != null ? `your résumé type “${track.name}”` : "your profile";
+  const payFrom =
+    track?.min_pay != null
+      ? `your résumé type “${track.name}”`
+      : "your profile";
   const ownPlace = d.place !== null || d.radius !== null || d.remote !== null;
   // Each part falls back on its own, as the server does.
   const shownPlace = {
     place: d.place ?? prefs?.place ?? null,
     radius: d.radius ?? prefs?.search_radius ?? null,
-    radius_unit: d.radius !== null ? d.radius_unit : (prefs?.search_radius_unit ?? "mi"),
+    radius_unit:
+      d.radius !== null ? d.radius_unit : (prefs?.search_radius_unit ?? "mi"),
     remote: d.remote ?? prefs?.remote_rule ?? "any",
   };
   const placeOwn = () =>
@@ -304,19 +456,20 @@ export function BotEditor({
       remote: prefs?.remote_rule ?? "any",
     });
   const placeProfile = () => set({ place: null, radius: null, remote: null });
-  const chip = (part: Part, text: React.ReactNode) => (
-    <Chip part={part} open={open} onOpen={setOpen}>
-      {text}
-    </Chip>
-  );
+  const where = placeWords(shownPlace);
+  const firstUpper = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+  const lookSources: SourceKey[] = boards
+    ? [...SERVER_SOURCES, ...BOARD_SOURCES]
+    : SERVER_SOURCES;
+  const boardsOn = BOARD_SOURCES.filter((s) => d.sources[s]);
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-7 pb-4">
       {/* Templates wait for the user's own résumé types, so the row never
-          jumps under a finger. */}
+          jumps under a finger. Each shows the titles it really searches. */}
       {!bot && !tracksLoading && (
-        <section aria-label="Start from" className="space-y-2">
-          <h2 className="text-sm font-medium text-muted-foreground">Start from</h2>
+        <section aria-label="Start from" className="space-y-2.5">
+          <PartLabel>Start from</PartLabel>
           <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
             {templates.map((t) => {
               const on = t.trackId
@@ -329,12 +482,26 @@ export function BotEditor({
                   aria-pressed={on}
                   onClick={() => setD((x) => applyTemplate(x, t))}
                   className={cn(
-                    "shrink-0 rounded-full border px-3 py-1.5 text-sm pointer-coarse:min-h-11",
-                    on ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent",
+                    "flex w-44 shrink-0 flex-col items-start gap-0.5 rounded-xl border px-3 py-2 text-left",
+                    on
+                      ? "border-foreground bg-foreground text-background"
+                      : "bg-card hover:bg-accent",
                   )}
                 >
-                  {t.name}
-                  {t.trackId && <span className="sr-only"> (your résumé type)</span>}
+                  <span className="text-sm font-semibold">
+                    {t.name}
+                    {t.trackId && (
+                      <span className="sr-only"> (your résumé type)</span>
+                    )}
+                  </span>
+                  <span
+                    className={cn(
+                      "line-clamp-2 text-xs",
+                      on ? "text-background/75" : "text-muted-foreground",
+                    )}
+                  >
+                    {t.titles.length ? t.titles.join(" · ") : "Its own titles"}
+                  </span>
                 </button>
               );
             })}
@@ -353,257 +520,299 @@ export function BotEditor({
         />
       </div>
 
-      <p className="rounded-xl border bg-card p-4 text-lg leading-relaxed" aria-label="Your bot">
-        Find {chip("titles", titleWords)} jobs {chip("place", placeWords(shownPlace))},{" "}
-        {chip("pay", pay ? `paying at least ${pay}` : "any pay")}, posted in the{" "}
-        {chip("recent", `last ${d.posted_within_days} day${d.posted_within_days === 1 ? "" : "s"}`)},
-        from {chip("sources", `${sourceCount} source${sourceCount === 1 ? "" : "s"}`)},{" "}
-        {chip("schedule", scheduleWords(d.schedule))}.
-      </p>
+      <section aria-label="Looks for" className="space-y-3">
+        <PartLabel>Looks for</PartLabel>
+        <TitleChips titles={shownTitles} onRemove={toggle} onAdd={addTitle} />
+        <TitleIdeas
+          setup={setup}
+          chosen={shownTitles}
+          onToggle={toggle}
+          trackId={d.resume_track_id}
+        />
+      </section>
 
-      <TitleIdeas setup={setup} chosen={shownTitles} onToggle={toggle} trackId={d.resume_track_id} />
-
-      {open === "titles" && (
-        <section id="part-titles" className="space-y-3 rounded-lg border p-3">
-          <Label htmlFor="bot-track">Résumé type</Label>
+      <ul
+        aria-label="Bot settings"
+        className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider"
+      >
+        <SettingRow
+          part="track"
+          label="Résumé"
+          value={
+            track?.name ??
+            (d.newTrackName ? `New: ${d.newTrackName}` : "From the first title")
+          }
+          open={open}
+          onOpen={setOpen}
+        >
+          <Label htmlFor="bot-track">Résumé type it's scored against</Label>
           <select
             id="bot-track"
-            className="h-9 w-full rounded-md border bg-background px-2"
+            className="h-10 w-full rounded-md border bg-background px-2"
             value={d.resume_track_id ?? ""}
             onChange={(e) =>
-              set({ resume_track_id: e.target.value || null, newTrackName: null, titles: [] })
+              set({
+                resume_track_id: e.target.value || null,
+                newTrackName: null,
+                titles: [],
+              })
             }
           >
-            <option value="">{d.newTrackName ? `New: ${d.newTrackName}` : "Pick one"}</option>
+            <option value="">
+              {d.newTrackName
+                ? `New: ${d.newTrackName}`
+                : "A new one, named after the first title"}
+            </option>
             {tracks.map((t) => (
               <option key={t.id} value={t.id}>
                 {t.name}
               </option>
             ))}
           </select>
-          <Label htmlFor="bot-titles">Titles (one per line; empty = the type's own)</Label>
-          <textarea
-            id="bot-titles"
-            className="min-h-20 w-full rounded-md border bg-background p-2 text-sm"
-            value={d.titles.join("\n")}
-            placeholder={track?.target_titles.join("\n")}
-            onChange={(e) =>
-              set({ titles: e.target.value.split("\n").map((t) => t.trimStart()).filter(Boolean) })
-            }
-          />
-        </section>
-      )}
+        </SettingRow>
 
-      {open === "place" && !ownPlace && (
-        <UsesProfile
-          id="part-place"
-          words={prefs?.where_words ?? "Anywhere"}
-          from="your profile"
-          onChange={placeOwn}
-        />
-      )}
-
-      {open === "place" && ownPlace && (
-        <section id="part-place" className="space-y-3 rounded-lg border p-3">
-          <BackToProfile onClick={placeProfile} />
-          <div className="flex flex-wrap gap-2" role="group" aria-label="Remote">
-            {(
-              [
-                ["no", "Near the place"],
-                ["any", "Near or remote"],
-                ["only", "Remote only"],
-              ] as const
-            ).map(([v, label]) => (
-              <Button
-                key={v}
-                size="sm"
-                type="button"
-                variant={d.remote === v ? "default" : "outline"}
-                aria-pressed={d.remote === v}
-                onClick={() => set({ remote: v })}
+        <SettingRow
+          part="place"
+          label="Where"
+          value={firstUpper(where)}
+          open={open}
+          onOpen={setOpen}
+        >
+          {!ownPlace ? (
+            <UsesProfile
+              id="place-profile"
+              words={prefs?.where_words ?? "Anywhere"}
+              from="your profile"
+              onChange={placeOwn}
+            />
+          ) : (
+            <>
+              <BackToProfile onClick={placeProfile} />
+              <div
+                className="flex flex-wrap gap-2"
+                role="group"
+                aria-label="Remote"
               >
-                {label}
-              </Button>
-            ))}
-          </div>
-          {d.remote !== "only" && (
-            <div className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
+                {(
+                  [
+                    ["no", "Near the place"],
+                    ["any", "Near or remote"],
+                    ["only", "Remote only"],
+                  ] as const
+                ).map(([v, label]) => (
+                  <Button
+                    key={v}
+                    size="sm"
+                    type="button"
+                    variant={d.remote === v ? "default" : "outline"}
+                    aria-pressed={d.remote === v}
+                    onClick={() => set({ remote: v })}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </div>
+              {d.remote !== "only" && (
+                <div className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
+                  <div className="space-y-1">
+                    <Label htmlFor="bot-place">Place</Label>
+                    <Input
+                      id="bot-place"
+                      value={d.place?.text ?? ""}
+                      placeholder="Anywhere"
+                      onChange={(e) =>
+                        set({
+                          place: {
+                            ...d.place,
+                            anywhere: false,
+                            text: e.target.value,
+                          },
+                        })
+                      }
+                    />
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="bot-radius">Within</Label>
+                    <Input
+                      id="bot-radius"
+                      type="number"
+                      min={1}
+                      className="w-20"
+                      value={d.radius || ""}
+                      onChange={(e) =>
+                        set({ radius: Number(e.target.value) || 0 })
+                      }
+                    />
+                  </div>
+                  <select
+                    aria-label="Unit"
+                    className="h-9 rounded-md border bg-background px-2"
+                    value={d.radius_unit}
+                    onChange={(e) =>
+                      set({ radius_unit: e.target.value as "mi" | "km" })
+                    }
+                  >
+                    <option value="mi">mi</option>
+                    <option value="km">km</option>
+                  </select>
+                </div>
+              )}
               <div className="space-y-1">
-                <Label htmlFor="bot-place">Place</Label>
+                <Label htmlFor="bot-country">Country (2 letters)</Label>
                 <Input
-                  id="bot-place"
-                  value={d.place?.text ?? ""}
-                  placeholder="Anywhere"
+                  id="bot-country"
+                  className="w-20 uppercase"
+                  maxLength={2}
+                  value={d.place?.country ?? ""}
                   onChange={(e) =>
-                    set({ place: { ...d.place, anywhere: false, text: e.target.value } })
+                    set({
+                      place: {
+                        ...d.place,
+                        anywhere: false,
+                        country: e.target.value.toUpperCase() || null,
+                      },
+                    })
                   }
                 />
               </div>
-              <div className="space-y-1">
-                <Label htmlFor="bot-radius">Within</Label>
-                <Input
-                  id="bot-radius"
-                  type="number"
-                  min={1}
-                  className="w-20"
-                  value={d.radius || ""}
-                  onChange={(e) => set({ radius: Number(e.target.value) || 0 })}
-                />
-              </div>
-              <select
-                aria-label="Unit"
-                className="h-9 rounded-md border bg-background px-2"
-                value={d.radius_unit}
-                onChange={(e) => set({ radius_unit: e.target.value as "mi" | "km" })}
-              >
-                <option value="mi">mi</option>
-                <option value="km">km</option>
-              </select>
-            </div>
+            </>
           )}
-          <div className="space-y-1">
-            <Label htmlFor="bot-country">Country (2 letters)</Label>
-            <Input
-              id="bot-country"
-              className="w-20 uppercase"
-              maxLength={2}
-              value={d.place?.country ?? ""}
-              onChange={(e) =>
+        </SettingRow>
+
+        <SettingRow
+          part="pay"
+          label="Pay"
+          value={pay ? `At least ${pay}` : "Any pay"}
+          open={open}
+          onOpen={setOpen}
+        >
+          {d.min_pay === null ? (
+            <UsesProfile
+              id="pay-profile"
+              words={payWords(fallbackPay) ?? "Any pay"}
+              from={payFrom}
+              onChange={() =>
                 set({
-                  place: { ...d.place, anywhere: false, country: e.target.value.toUpperCase() || null },
+                  min_pay: fallbackPay
+                    ? { ...fallbackPay }
+                    : { amount: 0, currency, period: "year" },
                 })
               }
             />
-          </div>
-        </section>
-      )}
-
-      {open === "pay" && d.min_pay === null && (
-        <UsesProfile
-          id="part-pay"
-          words={payWords(fallbackPay) ?? "Any pay"}
-          from={payFrom}
-          onChange={() =>
-            set({ min_pay: fallbackPay ? { ...fallbackPay } : { amount: 0, currency, period: "year" } })
-          }
-        />
-      )}
-
-      {open === "pay" && d.min_pay !== null && (
-        <section id="part-pay" className="grid grid-cols-[1fr_auto_auto] items-end gap-2 rounded-lg border p-3">
-          <div className="col-span-3">
-            <BackToProfile onClick={() => set({ min_pay: null })} from={payFrom} />
-          </div>
-          <div className="space-y-1">
-            <Label htmlFor="bot-pay">At least (0 = any pay)</Label>
-            <Input
-              id="bot-pay"
-              type="number"
-              min={0}
-              value={d.min_pay?.amount ?? 0}
-              onChange={(e) => {
-                // 0 = no minimum for this bot (still its own setting).
-                const amount = Number(e.target.value) || 0;
-                set({ min_pay: { currency, period: "year", ...d.min_pay, amount } });
-              }}
-            />
-          </div>
-          <Input
-            aria-label="Currency"
-            className="w-20 uppercase"
-            maxLength={3}
-            value={d.min_pay?.currency ?? currency}
-            onChange={(e) =>
-              d.min_pay && set({ min_pay: { ...d.min_pay, currency: e.target.value.toUpperCase() } })
-            }
-          />
-          <select
-            aria-label="Per"
-            className="h-9 rounded-md border bg-background px-2"
-            value={d.min_pay?.period ?? "year"}
-            onChange={(e) =>
-              d.min_pay &&
-              set({ min_pay: { ...d.min_pay, period: e.target.value as BotPay["period"] } })
-            }
-          >
-            {(["hour", "day", "week", "month", "year"] as const).map((p) => (
-              <option key={p} value={p}>
-                a {p}
-              </option>
-            ))}
-          </select>
-        </section>
-      )}
-
-      {open === "recent" && (
-        <section id="part-recent" className="flex flex-wrap gap-2 rounded-lg border p-3" aria-label="How recent">
-          {RECENT.map((n) => (
-            <Button
-              key={n}
-              size="sm"
-              type="button"
-              variant={d.posted_within_days === n ? "default" : "outline"}
-              aria-pressed={d.posted_within_days === n}
-              onClick={() => set({ posted_within_days: n })}
-            >
-              {n === 1 ? "Last day" : `Last ${n} days`}
-            </Button>
-          ))}
-        </section>
-      )}
-
-      {open === "sources" && (
-        <section id="part-sources" className="space-y-3 rounded-lg border p-3">
-          {SOURCE_ORDER.map((s) => (
-            <div key={s} className="flex items-center justify-between gap-3">
-              <Label htmlFor={`src-${s}`} className="flex-1">
-                {SOURCE_LABEL[s]}
-                <span className="block text-xs font-normal text-muted-foreground">
-                  {SOURCE_HINT[s]}
-                </span>
-              </Label>
-              <Switch
-                id={`src-${s}`}
-                checked={d.sources[s]}
-                onCheckedChange={(on) => setSource(s, on)}
-              />
-            </div>
-          ))}
-          {linkedinAsk && (
-            <div role="alertdialog" aria-label="Turn on LinkedIn?" className="space-y-2 rounded-md bg-needs-soft p-3 text-sm">
-              <p className="flex gap-2">
-                <ShieldAlert className="h-4 w-4 shrink-0 text-needs" aria-hidden />
-                {LINKEDIN_NOTE}
-              </p>
-              <div className="flex gap-2">
-                <Button
-                  size="sm"
-                  type="button"
-                  onClick={() => {
-                    setLinkedinYes(true);
-                    setLinkedinAsk(false);
-                    set({ sources: { ...d.sources, linkedin: true } });
-                  }}
-                >
-                  Turn on
-                </Button>
-                <Button size="sm" type="button" variant="ghost" onClick={() => setLinkedinAsk(false)}>
-                  Keep it off
-                </Button>
+          ) : (
+            <div className="grid grid-cols-[1fr_auto_auto] items-end gap-2">
+              <div className="col-span-3">
+                <BackToProfile
+                  onClick={() => set({ min_pay: null })}
+                  from={payFrom}
+                />
               </div>
+              <div className="space-y-1">
+                <Label htmlFor="bot-pay">At least (0 = any pay)</Label>
+                <Input
+                  id="bot-pay"
+                  type="number"
+                  min={0}
+                  value={d.min_pay?.amount ?? 0}
+                  onChange={(e) => {
+                    // 0 = no minimum for this bot (still its own setting).
+                    const amount = Number(e.target.value) || 0;
+                    set({
+                      min_pay: {
+                        currency,
+                        period: "year",
+                        ...d.min_pay,
+                        amount,
+                      },
+                    });
+                  }}
+                />
+              </div>
+              <Input
+                aria-label="Currency"
+                className="w-20 uppercase"
+                maxLength={3}
+                value={d.min_pay?.currency ?? currency}
+                onChange={(e) =>
+                  d.min_pay &&
+                  set({
+                    min_pay: {
+                      ...d.min_pay,
+                      currency: e.target.value.toUpperCase(),
+                    },
+                  })
+                }
+              />
+              <select
+                aria-label="Per"
+                className="h-9 rounded-md border bg-background px-2"
+                value={d.min_pay?.period ?? "year"}
+                onChange={(e) =>
+                  d.min_pay &&
+                  set({
+                    min_pay: {
+                      ...d.min_pay,
+                      period: e.target.value as BotPay["period"],
+                    },
+                  })
+                }
+              >
+                {(["hour", "day", "week", "month", "year"] as const).map(
+                  (p) => (
+                    <option key={p} value={p}>
+                      a {p}
+                    </option>
+                  ),
+                )}
+              </select>
             </div>
           )}
-        </section>
-      )}
+        </SettingRow>
 
-      {open === "schedule" && (
-        <section id="part-schedule" className="space-y-3 rounded-lg border p-3">
+        <SettingRow
+          part="recent"
+          label="Posted"
+          value={
+            d.posted_within_days === 1
+              ? "In the last day"
+              : `In the last ${d.posted_within_days} days`
+          }
+          open={open}
+          onOpen={setOpen}
+        >
+          <div
+            className="flex flex-wrap gap-2"
+            role="group"
+            aria-label="How recent"
+          >
+            {RECENT.map((n) => (
+              <Button
+                key={n}
+                size="sm"
+                type="button"
+                variant={d.posted_within_days === n ? "default" : "outline"}
+                aria-pressed={d.posted_within_days === n}
+                onClick={() => set({ posted_within_days: n })}
+              >
+                {n === 1 ? "Last day" : `Last ${n} days`}
+              </Button>
+            ))}
+          </div>
+        </SettingRow>
+
+        <SettingRow
+          part="schedule"
+          label="How often"
+          value={firstUpper(scheduleWords(d.schedule))}
+          open={open}
+          onOpen={setOpen}
+        >
           <div className="flex flex-wrap gap-2" role="group" aria-label="When">
             {(
               [
                 ["weekdays", "Weekdays"],
                 ["daily", "Every day"],
-                ["off", "Only when I press Start"],
+                ["off", "Only when I press Run now"],
               ] as const
             ).map(([v, label]) => (
               <Button
@@ -626,57 +835,170 @@ export function BotEditor({
                 type="time"
                 className="w-32"
                 value={d.schedule.time ?? "08:00"}
-                onChange={(e) => set({ schedule: { ...d.schedule, time: e.target.value } })}
-              />
-            </div>
-          )}
-        </section>
-      )}
-
-      <button
-        type="button"
-        className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground"
-        aria-expanded={open === "more"}
-        onClick={() => setOpen(open === "more" ? null : "more")}
-      >
-        <ChevronDown className={cn("h-4 w-4 transition-transform", open === "more" && "rotate-180")} aria-hidden />
-        More (daily limits)
-      </button>
-      {open === "more" && (
-        <section id="part-more" className="space-y-2 rounded-lg border p-3">
-          <p className="text-xs text-muted-foreground">
-            Postings opened per day in your browser, per site. The safe ranges are kept for you.
-          </p>
-          {BOARD_SOURCES.filter((s) => d.sources[s]).map((s) => (
-            <div key={s} className="flex items-center justify-between gap-3">
-              <Label htmlFor={`limit-${s}`}>{SOURCE_LABEL[s]}</Label>
-              <Input
-                id={`limit-${s}`}
-                type="number"
-                min={0}
-                className="w-24"
-                value={d.limits?.[s]?.postings_per_day ?? (s === "linkedin" ? 20 : 40)}
                 onChange={(e) =>
-                  set({
-                    limits: {
-                      ...d.limits,
-                      [s]: { ...d.limits?.[s], postings_per_day: Number(e.target.value) || 0 },
-                    },
-                  })
+                  set({ schedule: { ...d.schedule, time: e.target.value } })
                 }
               />
             </div>
-          ))}
-        </section>
-      )}
+          )}
+        </SettingRow>
+      </ul>
 
-      <div className="sticky bottom-0 -mx-4 space-y-2 border-t bg-background/95 p-4 backdrop-blur md:static md:mx-0 md:border-0 md:p-0">
-        <Button className="w-full sm:w-auto" size="lg" onClick={() => void submit()} disabled={!ready || busy}>
-          {busy ? <Loader2 className="animate-spin" aria-hidden /> : <Play aria-hidden />}
-          {bot ? "Save" : "Start"}
-        </Button>
-        {!ready && <p className="text-sm text-muted-foreground">Pick a starting point or a résumé type.</p>}
-        <p className="text-xs text-muted-foreground">{PROMISE}</p>
+      <section aria-label="Where it looks" className="space-y-2.5">
+        <PartLabel>Where it looks</PartLabel>
+        <ul className="overflow-hidden rounded-card border bg-card [&>li+li]:border-t [&>li+li]:border-divider">
+          {lookSources.map((s) => (
+            <li key={s} className="flex items-center gap-3 px-4 py-3 md:px-5">
+              <div className="min-w-0 flex-1 space-y-1">
+                <Label htmlFor={`src-${s}`} className="text-[15px] font-medium">
+                  {SOURCE_LABEL[s]}
+                </Label>
+                <p className="text-xs text-muted-foreground">{SOURCE_HINT[s]}</p>
+                <WhereTag
+                  where={BOARD_SOURCES.includes(s) ? "computer" : "anywhere"}
+                />
+              </div>
+              <Switch
+                id={`src-${s}`}
+                checked={d.sources[s]}
+                onCheckedChange={(on) => setSource(s, on)}
+              />
+            </li>
+          ))}
+        </ul>
+        {linkedinAsk && (
+          <div
+            role="alertdialog"
+            aria-label="Turn on LinkedIn?"
+            className="space-y-2 rounded-card bg-needs-soft p-3 text-sm"
+          >
+            <p className="flex gap-2">
+              <ShieldAlert
+                className="h-4 w-4 shrink-0 text-needs"
+                aria-hidden
+              />
+              {LINKEDIN_NOTE}
+            </p>
+            <div className="flex gap-2">
+              <Button
+                size="sm"
+                type="button"
+                onClick={() => {
+                  setLinkedinYes(true);
+                  setLinkedinAsk(false);
+                  set({ sources: { ...d.sources, linkedin: true } });
+                }}
+              >
+                Turn on
+              </Button>
+              <Button
+                size="sm"
+                type="button"
+                variant="ghost"
+                onClick={() => setLinkedinAsk(false)}
+              >
+                Keep it off
+              </Button>
+            </div>
+          </div>
+        )}
+        {!boards ? (
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              Indeed, ZipRecruiter and LinkedIn are an optional extra:{" "}
+              <button
+                type="button"
+                aria-expanded={showExtra}
+                onClick={() => setShowExtra((x) => !x)}
+                className="font-medium text-foreground underline underline-offset-2"
+              >
+                Job boards in your browser
+              </button>
+              .
+            </p>
+            {/* Turned on here, the boards join Where it looks at once. */}
+            {showExtra && <BrowserBoards />}
+          </div>
+        ) : (
+          boardsOn.length > 0 && (
+            <div className="space-y-2">
+              <button
+                type="button"
+                className="text-sm font-medium text-muted-foreground underline underline-offset-2 hover:text-foreground"
+                aria-expanded={open === "limits"}
+                onClick={() => setOpen(open === "limits" ? null : "limits")}
+              >
+                Daily limits for the boards
+              </button>
+              {open === "limits" && (
+                <div
+                  id="part-limits"
+                  className="space-y-2 rounded-card border bg-card p-3"
+                >
+                  <p className="text-xs text-muted-foreground">
+                    Postings opened per day in your browser, per site. The safe
+                    ranges are kept for you.
+                  </p>
+                  {boardsOn.map((s) => (
+                    <div
+                      key={s}
+                      className="flex items-center justify-between gap-3"
+                    >
+                      <Label htmlFor={`limit-${s}`}>{SOURCE_LABEL[s]}</Label>
+                      <Input
+                        id={`limit-${s}`}
+                        type="number"
+                        min={0}
+                        className="w-24"
+                        value={
+                          d.limits?.[s]?.postings_per_day ??
+                          (s === "linkedin" ? 20 : 40)
+                        }
+                        onChange={(e) =>
+                          set({
+                            limits: {
+                              ...d.limits,
+                              [s]: {
+                                ...d.limits?.[s],
+                                postings_per_day: Number(e.target.value) || 0,
+                              },
+                            },
+                          })
+                        }
+                      />
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )
+        )}
+      </section>
+
+      <div className="sticky bottom-0 z-10 -mx-4 space-y-1.5 border-t bg-background/95 px-4 pt-3 pb-[calc(0.75rem+env(safe-area-inset-bottom))] backdrop-blur md:static md:mx-0 md:border-0 md:bg-transparent md:p-0 md:backdrop-blur-none">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+          <Button
+            className="w-full sm:w-auto"
+            size="lg"
+            onClick={() => void submit()}
+            disabled={!ready || busy}
+            aria-describedby={!ready ? "bot-start-why" : undefined}
+          >
+            {busy ? (
+              <Loader2 className="animate-spin" aria-hidden />
+            ) : (
+              <Play aria-hidden />
+            )}
+            {bot ? "Save" : "Start bot"}
+          </Button>
+          {!ready ? (
+            <p id="bot-start-why" className="text-sm text-muted-foreground">
+              Add a title, or pick a starting point above.
+            </p>
+          ) : (
+            <p className="text-xs text-muted-foreground">{PROMISE}</p>
+          )}
+        </div>
       </div>
     </div>
   );

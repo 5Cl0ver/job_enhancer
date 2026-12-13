@@ -44,11 +44,12 @@ beforeEach(() => {
 });
 
 describe("Morning summary settings", () => {
-  it("a channel the server hasn't set up is shown as unavailable", async () => {
+  it("a channel the server hasn't set up says Coming soon, with no dead switch (spec 082)", async () => {
     wrap();
-    const push = await screen.findByRole("switch", { name: /Push on this device/ });
-    expect(push).toBeDisabled();
-    expect(screen.getByRole("switch", { name: /Email/ })).toBeEnabled();
+    expect(await screen.findByRole("switch", { name: /Email/ })).toBeEnabled();
+    expect(screen.queryByRole("switch", { name: /Push on this device/ })).toBeNull();
+    expect(screen.getByText("Push on this device")).toBeInTheDocument();
+    expect(screen.getByText(/Coming soon|This browser can't get notifications/)).toBeInTheDocument();
   });
 
   it("email on, and the time in the user's own zone", async () => {

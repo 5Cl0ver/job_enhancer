@@ -110,11 +110,13 @@ export const router = createBrowserRouter([
         errorElement: crash,
         children: [
           { index: true, element: <Home /> },
-          // Find (spec 049): bots, one Results, one History, the job boards.
-          { path: "find", element: <FindPage view="bots" /> },
+          // Find (spec 082 C): For you · Search · Bots. Past runs and
+          // Claude's page open from Bots.
+          { path: "find", element: <FindPage view="home" /> },
           { path: "find/results", element: <FindPage view="results" /> },
-          { path: "find/history", element: <FindPage view="history" /> },
           { path: "find/boards", element: <FindPage view="boards" /> },
+          { path: "find/bots", element: <FindPage view="bots" /> },
+          { path: "find/history", element: <FindPage view="history" /> },
           { path: "find/claude", element: <FindPage view="claude" /> },
           // Old addresses keep working: each lands on its Find view.
           { path: "search", element: <LegacyRedirect /> },

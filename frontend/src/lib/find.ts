@@ -1,18 +1,24 @@
 /**
- * Find (spec 049, US5): one place to hunt for jobs — bots (Claude searching
- * for you is one of them, saved searches show as bots too), the job boards,
- * one Results list and one History. These pure helpers hold its addresses and
- * where every old address now goes, so old links, bookmarks and emails keep
- * landing on the right view.
+ * Find (spec 049, US5; spec 082 C): one place to hunt for jobs, in three tabs.
+ * For you (everything found, best first), Search (search now, then "Keep
+ * finding these"), and Bots (the bots, Claude searching for you, saved
+ * searches, past runs and the optional job boards in your browser). These
+ * pure helpers hold its addresses and where every old address now goes, so
+ * old links, bookmarks and emails keep landing on the right view.
  */
 import type { SavedSearch } from "@/types/api";
 
-/** Find's views, each at its own address. */
+/** Find's views, each at its own address (spec 082 C). */
 export const FIND = {
-  bots: "/find",
+  /** For you: Find's first tab, and the area's address in the nav. */
+  home: "/find",
+  /** For you with its filters in the address (emails and Today link here). */
   results: "/find/results",
-  history: "/find/history",
+  /** Search. */
   boards: "/find/boards",
+  /** Bots, and the two pages that open from it. */
+  bots: "/find/bots",
+  history: "/find/history",
   claude: "/find/claude",
 } as const;
 
@@ -71,10 +77,10 @@ export function newFindPath(pathname: string, search = ""): string {
         return FIND.claude;
     }
   }
-  // A board search (it has words to search) opens on Job boards; the bare
-  // old "Find Jobs" page opens on Find itself.
+  // A board search (it has words to search) opens on Search; the bare old
+  // "Find Jobs" page opens on Find itself.
   if (BOARD_KEYS.some((k) => p.has(k))) return withQuery(FIND.boards, p, BOARD_KEYS);
-  return FIND.bots;
+  return FIND.home;
 }
 
 /** A board search's address, e.g. from the Ask bar's "find help desk jobs". */
@@ -87,6 +93,15 @@ export function boardsLink(q: string, location?: string | null): string {
 /** "Make it a bot" from a saved search: the address of a new bot, pre-filled. */
 export function botFromSearchLink(s: Pick<SavedSearch, "id">): string {
   return `/bots/new?search=${encodeURIComponent(s.id)}`;
+}
+
+/** "Keep finding these" (spec 082 C): the current search as a new bot, its
+ * words as the bot's title and its place as the bot's place. */
+export function keepFindingLink(q: string, location?: string | null, remoteOnly = false): string {
+  const p = new URLSearchParams({ titles: q.trim() });
+  if (location?.trim()) p.set("place", location.trim());
+  if (remoteOnly) p.set("remote", "only");
+  return `/bots/new?${p.toString()}`;
 }
 
 /** What a new bot starts with when it's made from a saved search. */

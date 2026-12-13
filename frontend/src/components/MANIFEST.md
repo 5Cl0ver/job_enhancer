@@ -25,7 +25,8 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 
 | File | Purpose |
 |------|---------|
-| `find/FindBots.tsx` | Find → Bots: your bots, "Claude searches for me" as a bot card, saved searches as bot cards (Make it a bot), Make your first bot |
+| `find/FindBots.tsx` | Find → Bots (spec 082 C): your bots, + New bot, "Claude searches for me" (its own last run), saved searches as bot cards (Make it a bot), the boards extra, then Past runs / Morning summary / Titles behind one tap; Make your first bot |
+| `find/BrowserBoards.tsx` | "Job boards in your browser" (spec 082): the optional extra's card and switch (`browser_boards`), and its one-time "now off" note |
 | `find/SavedSearchResults.tsx` | Saved searches' new jobs inside Find's one Results list (Save, Mark these seen) |
 | `today/TodayCard.tsx` | Today on Find: Getting started, waiting OKs, new finds (Keep), needs you, follow-ups |
 | `today/NeedsYou.tsx` | Today's Needs you (spec 061 US2): one row per thing, one sentence + one button: email updates that move a job (Move to … / Wrong?, with Undo), the open application, site checks, the rest of Inbox, follow-ups due; `useTodayNeeds` also gives the greeting's count |
@@ -36,7 +37,7 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 
 | File | Purpose |
 |------|---------|
-| `ScoutResults.tsx` / `ScoutHistory.tsx` | Find's one Results list (filter by bot, Claude or saved searches) and one History |
+| `ScoutResults.tsx` / `ScoutHistory.tsx` | Find → For you (spec 082 C): one list, best first, Why it fits / Watch out, long shots folded, filters behind one Filter button, the Second look card; and Past runs |
 | `ScoutStart.tsx` | Saved searches (create/edit/delete, each with "Save into" and "save without asking"), Start (queues a run), the open run: the one line to say to Claude in Chrome + live progress; finished searches whose good fits are waiting, each with its review |
 | `RunReview.tsx` | The review: Claude's good fits ticked, the rest unticked, the collection pre-filled, one "Save N to My Jobs" button; `SavedNote` says where they went, with a link |
 | `FolderSelect.tsx` | "Save into": the search's own collection, one of the user's, or a new one named on the spot |
@@ -60,8 +61,8 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 
 | File | What |
 |---|---|
-| `BotCard.tsx` | Mission control card: name, plain-English summary, status pill, last run, next run, health dots, Run now / Pause / Edit |
-| `BotEditor.tsx` | New / edit bot: one sentence with tappable parts, starter templates (résumé types + fields), LinkedIn risk note, Start → first run + live view; a new bot starts from the profile's place and currency (049 B) |
+| `BotCard.tsx` | A bot's card (spec 082 C): status pill, labeled rows (Looks for / Where / Last run), source rows with "Works anywhere" / "Needs your computer", the boards box with Open / Continue on a computer (words on a phone), Run now / Edit / Pause |
+| `BotEditor.tsx` | New / edit bot (spec 082 C): templates showing their real titles, title chips (remove, + Add) with résumé ideas, labeled rows (Résumé / Where / Pay / Posted / How often), Where it looks (boards only with the extra on), LinkedIn risk note, sticky Start bot → first run |
 | `TitleIdeas.tsx` | "Titles you'd be good at" (049 B): tap chips from the résumé with why; no résumé → one line to add it; then `AiTitleChips` |
 | `AiTitleChips.tsx` | Smart boost (049 J): "Suggested by AI" title chips after the rule ideas (never a repeat), also under the résumé type editor's titles; nothing when off or none |
 | `AiNote.tsx` | Smart boost's second look (049 J): "AI says: …" on a result (Triage, Results); the score stays the rule score |
@@ -127,7 +128,6 @@ centred box from 768px and a bottom sheet below it (scrolls inside, footer pinne
 | `SkillChips.tsx` | Do you have these? as chips: on the résumé ticked, unknown ones tap → Have it / A little / No (same answers as `SkillCards`) |
 | `JobSide.tsx` | `JobCatcherCard` (the newest fill sitting on this job's site, from fill records; hidden without one) and `WhatHappened` (the job's timeline + `JobEmails flat`) |
 | `SaveButton.tsx` | Optimistic save/unsave toggle |
-| `SaveSearchButton.tsx` | Save current search criteria (FR-024) |
 | `CollectionSidebar.tsx` | My Jobs' folders on a computer: filter, drop a job on one, New folder, Rename / Delete (with Undo) on hover, Manage → Folders. `Folders.tsx` (spec 049 F): `NewFolderButton`, `RenameFolderDialog`, `MoveToDialog`, `SelectBar` (N picked · Pick all · Move to…), `FolderTag` (a job's folder on its card/row) |
 | `AddJobDialog.tsx` | Manually add a job by URL (`source=manual`) |
 | `ApplyButton.tsx` | Opens external apply link; asks "Did you apply?" once its tab is closed (never mid-application), with a quiet "I applied" meanwhile. `useOpenPosting` is the same for a press that isn't a link (the Apply chooser) |

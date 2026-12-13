@@ -23,6 +23,9 @@ export interface JobSearchParams {
   page?: number;
   page_size?: number;
   refresh?: boolean;
+  /** Keep to this country ("US"), or "any" (spec 082 R3); unset = the
+   * profile's when no place is typed. */
+  country?: string;
 }
 
 function buildSearchUrl(params: JobSearchParams): string {
@@ -37,6 +40,7 @@ function buildSearchUrl(params: JobSearchParams): string {
   qs.set("page", String(params.page ?? 1));
   qs.set("page_size", String(params.page_size ?? 20));
   if (params.refresh) qs.set("refresh", "true");
+  if (params.country) qs.set("country", params.country);
   return `/v1/jobs/?${qs.toString()}`;
 }
 

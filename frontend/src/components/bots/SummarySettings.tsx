@@ -1,8 +1,8 @@
 /**
  * Morning summary settings (spec 046 E): the time (in the user's own time
  * zone), and whether it also comes by push on this device or by email. The
- * in-app Today card is always on. Each channel the server hasn't set up is
- * shown as unavailable, never as a broken switch.
+ * in-app Today card is always on. A channel the server hasn't set up says
+ * "Coming soon" instead of showing a switch that can't move (spec 082).
  */
 import { useState } from "react";
 import { toast } from "sonner";
@@ -44,7 +44,7 @@ export function SummarySettings() {
   const canPush = prefs.push_ready && !!prefs.vapid_key && pushSupported();
 
   return (
-    <section aria-label="Morning summary" className="space-y-3 rounded-xl border p-4">
+    <section aria-label="Morning summary" className="space-y-3 rounded-card border bg-card p-4 md:p-5">
       <div>
         <h2 className="font-semibold">Morning summary</h2>
         <p className="text-sm text-muted-foreground">
@@ -63,38 +63,32 @@ export function SummarySettings() {
         />
       </div>
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="summary-push">
-          Push on this device
-          {!canPush && (
-            <span className="block text-xs font-normal text-muted-foreground">
-              {pushSupported() ? "Not set up on this server yet" : "This browser can't get notifications"}
-            </span>
-          )}
-        </Label>
-        <Switch
-          id="summary-push"
-          checked={prefs.push_on}
-          disabled={!canPush || busy}
-          onCheckedChange={(on) => void setPush(on)}
-        />
+        <Label htmlFor="summary-push">Push on this device</Label>
+        {canPush ? (
+          <Switch
+            id="summary-push"
+            checked={prefs.push_on}
+            disabled={busy}
+            onCheckedChange={(on) => void setPush(on)}
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">
+            {pushSupported() ? "Coming soon" : "This browser can't get notifications"}
+          </span>
+        )}
       </div>
       <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="summary-email">
-          Email
-          {!prefs.email_ready && (
-            <span className="block text-xs font-normal text-muted-foreground">
-              Not set up on this server yet
-            </span>
-          )}
-        </Label>
-        <Switch
-          id="summary-email"
-          checked={prefs.email_on}
-          disabled={!prefs.email_ready || save.isPending}
-          onCheckedChange={(on) =>
-            save.mutate({ email_on: on, tz: localZone() }, { onError: fail })
-          }
-        />
+        <Label htmlFor="summary-email">Email</Label>
+        {prefs.email_ready ? (
+          <Switch
+            id="summary-email"
+            checked={prefs.email_on}
+            disabled={save.isPending}
+            onCheckedChange={(on) => save.mutate({ email_on: on, tz: localZone() }, { onError: fail })}
+          />
+        ) : (
+          <span className="text-sm text-muted-foreground">Coming soon</span>
+        )}
       </div>
     </section>
   );

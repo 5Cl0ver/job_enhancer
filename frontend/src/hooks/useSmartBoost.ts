@@ -20,6 +20,11 @@ export interface SmartBoost {
   writing_on?: boolean;
   /** False when the server has no AI set up: the switch is greyed. */
   available: boolean;
+  /** "Job boards in your browser" (spec 082): Indeed, ZipRecruiter and
+   * LinkedIn through Job Catcher. Off by default. */
+  browser_boards?: boolean;
+  /** The one-time "now off" note, for accounts whose bots used them. */
+  browser_boards_notice?: boolean;
 }
 
 export const SMART_BOOST_KEY = ["smart-boost"];
@@ -37,6 +42,21 @@ export function useSetSmartBoost() {
   return useMutation({
     mutationFn: (on: boolean) => api.patch<SmartBoost>("/v1/me/smart-boost", { on }),
     onSuccess: (updated) => qc.setQueryData(SMART_BOOST_KEY, updated),
+  });
+}
+
+/** Turn "Job boards in your browser" on or off, or dismiss its one-time
+ * note (spec 082). Same route as Smart boost; only what's sent changes. */
+export function useSetBrowserBoards() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { browser_boards: boolean } | { browser_boards_notice: false }) =>
+      api.patch<SmartBoost>("/v1/me/smart-boost", body),
+    onSuccess: (updated) => {
+      qc.setQueryData(SMART_BOOST_KEY, updated);
+      // Each bot's sources (and its board rows) follow the switch.
+      qc.invalidateQueries({ queryKey: ["bots"] });
+    },
   });
 }
 

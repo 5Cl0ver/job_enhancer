@@ -16,7 +16,7 @@ export const SOURCE_ORDER: SourceKey[] = [
 ];
 export const SOURCE_LABEL: Record<SourceKey, string> = {
   feeds: "Company job lists",
-  apis: "Job APIs",
+  apis: "Job search services",
   indeed: "Indeed",
   ziprecruiter: "ZipRecruiter",
   linkedin: "LinkedIn",
@@ -42,6 +42,15 @@ export const FEED_SITES: Record<string, string> = {
   workday: "Workday",
 };
 const BOARD_SITES = ["indeed", "ziprecruiter", "linkedin"];
+/** The job boards Job Catcher reads in your browser (spec 082): the
+ * optional extra, "Job boards in your browser". */
+export const BOARD_SOURCES: SourceKey[] = ["indeed", "ziprecruiter", "linkedin"];
+/** Each board's own site, for "1 · Open Indeed" (Job Catcher's HOMES). */
+export const BOARD_HOME: Record<string, string> = {
+  indeed: "https://www.indeed.com/",
+  ziprecruiter: "https://www.ziprecruiter.com/",
+  linkedin: "https://www.linkedin.com/jobs/",
+};
 const API_LABELS: Record<string, string> = {
   adzuna: "Adzuna",
   jsearch: "JSearch",
@@ -98,9 +107,25 @@ export interface BotRunSummary {
   finished_at: string | null;
   found: number;
   kept: number;
+  /** Best + Possible kept (spec 082 C); null for runs from before it was
+   * counted. `kept` also counts long shots, so it's never shown as "new". */
+  for_you?: number | null;
   great: number;
   note: string | null;
 }
+/** A source as the user sees it (spec 082, the API's `sources_view`):
+ * where it runs ("anywhere" on the server, or "computer" through Job
+ * Catcher), on or off, and whether it waits for the user. */
+export interface SourceView {
+  key: string;
+  label: string;
+  where: "anywhere" | "computer";
+  on: boolean;
+  needs_you?: boolean;
+  /** The admin only: false when the server is missing its keys. */
+  ready?: boolean;
+}
+
 export interface Bot {
   id: string;
   name: string;
@@ -116,6 +141,9 @@ export interface Bot {
   effective?: BotEffective;
   posted_within_days: number;
   sources: Record<SourceKey, boolean>;
+  /** Spec 082: each source with where it runs; browser boards only with
+   * the account's switch on. Older servers leave it out. */
+  sources_view?: SourceView[];
   limits: Record<string, Record<string, number>>;
   schedule: BotSchedule;
   paused: boolean;
@@ -219,6 +247,8 @@ export interface BotRun {
   found: number;
   opened: number;
   kept: number;
+  /** Best + Possible kept (spec 082 C); null for older runs. */
+  for_you?: number | null;
   great: number;
   /** Per reason: how many the run counted, and how many are kept to look at. */
   dropped: { reason: string; label: string; count: number; stored?: number }[];
@@ -423,21 +453,26 @@ export function botCardSummary(b: Bot, trackName?: string): string {
 
 export type Tone = "green" | "yellow" | "red" | "grey" | "blue";
 
-/** The status pill: Working / Sleeping until 8:00 / Needs you / Paused. */
+/** The status pill: Working / Next: Mon 8:00 / Paused. A board waiting
+ * for its check is the board's own row, never the whole bot (spec 082: the
+ * other sources keep running, so nothing goes red). */
 export function statusPill(
   b: Pick<Bot, "status" | "next_run_at">,
   now: Date = new Date(),
+  /** "Job boards in your browser" is on: a board's check means the run
+   * is still going; with them off it's not the user's, so the usual pill. */
+  boards = false,
 ): { label: string; tone: Tone } {
-  switch (b.status) {
+  const status = b.status === "needs_you" && !boards ? (b.next_run_at ? "sleeping" : "idle") : b.status;
+  switch (status) {
     case "working":
-      return { label: "Working", tone: "blue" };
     case "needs_you":
-      return { label: "Needs you", tone: "red" };
+      return { label: "Working", tone: "blue" };
     case "paused":
       return { label: "Paused", tone: "grey" };
     case "sleeping": {
       if (!b.next_run_at) return { label: "Sleeping", tone: "grey" };
-      return { label: `Sleeping until ${whenWords(b.next_run_at, now)}`, tone: "grey" };
+      return { label: `Next: ${whenWords(b.next_run_at, now)}`, tone: "grey" };
     }
     default:
       return { label: "Ready", tone: "grey" };
@@ -453,11 +488,14 @@ export function whenWords(iso: string, now: Date = new Date()): string {
   return `${day} ${time}`;
 }
 
-/** "14 new · 3 great" for a bot's last run. */
+/** "6 for you · 2 best" for a bot's last run (spec 082 C): Best + Possible,
+ * the same rule as every other count; never `kept`, which has long shots.
+ * A run from before "for you" was counted says its best only. */
 export function lastRunLine(r: BotRunSummary | null): string | null {
   if (!r) return null;
   if (r.status === "running") return "Running now";
-  return `${r.kept} new · ${r.great} great`;
+  if (r.for_you == null) return r.great ? `${r.great} best` : "Done";
+  return `${r.for_you} for you · ${r.great} best`;
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +551,55 @@ export function healthDots(
     out.push({ key, label: SOURCE_LABEL[key], tone, reason });
   }
   return out;
+}
+
+/** One source row on a bot card (spec 082): its health dot, its label,
+ * and where it works ("Works anywhere" / "Needs your computer"). */
+export interface SourceRow extends HealthDot {
+  where: "anywhere" | "computer";
+  needsYou: boolean;
+}
+
+/** A bot's sources that are on, as rows. From the API's `sources_view`;
+ * an older server's bot falls back on its `sources` switches, boards shown
+ * only with "Job boards in your browser" on. */
+export function sourceRows(
+  bot: Pick<Bot, "sources" | "sources_view">,
+  health: SiteHealth[],
+  boards: boolean,
+): SourceRow[] {
+  const view: SourceView[] =
+    bot.sources_view ??
+    SOURCE_ORDER.filter((k) => boards || !BOARD_SOURCES.includes(k)).map((k) => ({
+      key: k,
+      label: SOURCE_LABEL[k],
+      where: BOARD_SOURCES.includes(k) ? "computer" : "anywhere",
+      on: !!bot.sources[k],
+      needs_you:
+        BOARD_SOURCES.includes(k) && health.some((h) => h.site === k && h.status === "needs_you"),
+    }));
+  const on = view.filter((v) => v.on);
+  const dots = healthDots(
+    Object.fromEntries(on.map((v) => [v.key, true])) as Record<SourceKey, boolean>,
+    health,
+  );
+  return on.map((v) => {
+    const dot = dots.find((d) => d.key === v.key);
+    const board = v.where === "computer";
+    const needsYou = !!v.needs_you;
+    // A board's trouble stays amber on its own row, never red (spec 082).
+    let tone: Tone = dot?.tone ?? "green";
+    if (board && tone === "red") tone = "yellow";
+    if (needsYou) tone = "yellow";
+    return {
+      key: v.key as SourceKey,
+      label: SOURCE_LABEL[v.key as SourceKey] ?? v.label,
+      tone,
+      reason: needsYou ? "Wants you to confirm it's you" : (dot?.reason ?? "Not read yet"),
+      where: board ? "computer" : "anywhere",
+      needsYou,
+    };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -644,17 +731,71 @@ export function receipt(run: BotRun, bot?: Pick<Bot, "limits"> | null): string[]
 // ---------------------------------------------------------------------------
 // Results
 // ---------------------------------------------------------------------------
-const MINUS = ["doesn't", "above yours", "under your", "none of your", "asks "];
+const MINUS = [
+  "doesn't",
+  "above yours",
+  "under your",
+  "none of your",
+  "asks ",
+  "covers 0 of",
+  "place unclear",
+];
+
+/** "a; b; c" into its reasons; a "; " before "you" stays inside one
+ * ("Asks 8+ years; you have 5"), as the server splits them. */
+const REASON_SPLIT = /;\s+(?!you)/;
+
+/**
+ * A result's reasons as two lists (spec 082 R4): Why it fits (only what
+ * matches) and Watch out (misses, a level above yours, an unclear place).
+ * From the API's `why_list` / `gap_list`; before a server sends them, the
+ * old strings are split and any miss among the fits moves to Watch out.
+ */
+export function reasonLists(
+  f: Pick<FindingItem, "why_fit" | "gaps" | "driver"> & {
+    why_list?: string[] | null;
+    gap_list?: string[] | null;
+  },
+): { fits: string[]; gaps: string[] } {
+  if (Array.isArray(f.why_list) || Array.isArray(f.gap_list))
+    return { fits: f.why_list ?? [], gaps: f.gap_list ?? [] };
+  const split = (text: string | null | undefined): string[] => {
+    const t = (text ?? "").trim();
+    if (!t) return [];
+    if ((f.driver ?? "claude") !== "bot") return [t];
+    return t
+      .split(REASON_SPLIT)
+      .map((p) => p.trim())
+      .filter(Boolean);
+  };
+  const isMiss = (t: string) => MINUS.some((m) => t.toLowerCase().includes(m));
+  const why = split(f.why_fit);
+  return {
+    fits: why.filter((t) => !isMiss(t)),
+    gaps: [...why.filter(isMiss), ...split(f.gaps)],
+  };
+}
 
 /** "+ Title matches", "+ 6 of 8 skills", "− Asks 8+ years; you have 5". */
 export function whyChips(
-  f: Pick<FindingItem, "why_fit" | "gaps"> & { flags?: { text?: string }[] | null },
+  f: Pick<FindingItem, "why_fit" | "gaps"> & {
+    flags?: { text?: string }[] | null;
+    why_list?: string[] | null;
+    gap_list?: string[] | null;
+  },
 ): { text: string; plus: boolean }[] {
-  const parts = (f.why_fit ?? "")
-    .split(";")
-    .map((p) => p.trim())
-    .filter(Boolean)
-    .map((text) => ({ text, plus: !MINUS.some((m) => text.toLowerCase().includes(m)) }));
+  // The server's own lists (spec 082) when it sends them.
+  const parts =
+    Array.isArray(f.why_list) || Array.isArray(f.gap_list)
+      ? [
+          ...(f.why_list ?? []).map((text) => ({ text, plus: true })),
+          ...(f.gap_list ?? []).map((text) => ({ text, plus: false })),
+        ]
+      : (f.why_fit ?? "")
+          .split(";")
+          .map((p) => p.trim())
+          .filter(Boolean)
+          .map((text) => ({ text, plus: !MINUS.some((m) => text.toLowerCase().includes(m)) }));
   const flags = (f.flags ?? []).map((x) => x.text).filter((t): t is string => !!t);
   const seen = new Set(parts.map((p) => p.text.toLowerCase()));
   for (const t of flags) if (!seen.has(t.toLowerCase())) parts.push({ text: t, plus: false });

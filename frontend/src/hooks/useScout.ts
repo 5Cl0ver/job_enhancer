@@ -240,6 +240,30 @@ export function useRuns(idleMs: number | false = false) {
   });
 }
 
+/**
+ * The newest run of one kind (spec 082 R2), so "No runs yet" never shows
+ * next to one. `known` is false when the server can't answer yet (before
+ * GET /v1/scout/runs/last ships): the caller falls back on the recent runs.
+ */
+export function useLastRun(driver: "claude" | "bot") {
+  return useQuery<{ run: Run | null; known: boolean }>({
+    queryKey: ["scout-runs", "last", driver],
+    queryFn: async () => {
+      try {
+        const run = await api.get<Run | null>(`/v1/scout/runs/last?driver=${driver}`);
+        if (run === null) return { run: null, known: true };
+        // Anything but a run is an answer this page can't read.
+        return run && typeof run === "object" && "id" in run
+          ? { run, known: true }
+          : { run: null, known: false };
+      } catch {
+        return { run: null, known: false };
+      }
+    },
+    refetchInterval: (q) => (q.state.data?.run && isOpen(q.state.data.run) ? POLL_MS : false),
+  });
+}
+
 /** One run with what it found; live while it's open. */
 export function useRun(id: string | null) {
   const qc = useQueryClient();

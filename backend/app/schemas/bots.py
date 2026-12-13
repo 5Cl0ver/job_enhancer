@@ -83,6 +83,9 @@ class BotRunSummary(BaseModel):
     finished_at: datetime | None
     found: int = 0
     kept: int = 0
+    # Best + Possible kept (spec 082 C): null for runs from before it was
+    # counted.
+    for_you: int | None = None
     great: int = 0
     note: str | None = None
 
@@ -173,6 +176,7 @@ class BotRunOut(BaseModel):
     found: int = 0
     opened: int = 0
     kept: int = 0
+    for_you: int | None = None
     great: int = 0
     dropped: list[DropReason] = Field(default_factory=list)
     by_source: dict[str, dict] = Field(default_factory=dict)

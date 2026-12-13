@@ -168,6 +168,15 @@ async def test_a_run_from_recorded_feeds(db_session, sessions, test_user, track)
     }
     s = run.stats
     assert s["found"] == 4 and s["kept"] == 2
+    # Spec 082 C: "for you" counts Best + Possible only, never long shots,
+    # so the bot card's number agrees with every other "new".
+    from app.services.bots import config as bot_config
+    from app.services.scout_results import band
+
+    bar = int((run.criteria or {}).get("min_fit") or bot_config.MIN_FIT)
+    assert s["for_you"] == sum(
+        1 for f in found.values() if band(f.fit_score, bar) != "long_shot"
+    )
     assert s["dropped"] == {"too_senior": 1, "title_off": 1}
     assert s["opened"] == 2
     assert set(s["by_source"]) == {"greenhouse:quillfeather", "ashby:lanternloop"}

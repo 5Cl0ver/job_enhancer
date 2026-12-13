@@ -48,10 +48,10 @@ export const SIDEBAR: NavItem[] = [
   { to: "/today", label: "Today", icon: Sun },
   { to: "/jobs", label: "My Jobs", short: "Jobs", icon: Briefcase },
   {
-    to: FIND.bots,
+    to: FIND.home,
     label: "Find",
     icon: Search,
-    views: [FIND.results, FIND.history, FIND.boards, FIND.claude],
+    views: [FIND.results, FIND.boards, FIND.bots, FIND.history, FIND.claude],
   },
   { to: "/email-updates", label: "Inbox", icon: MailCheck, help: "emailUpdates" },
   { to: ME.home, label: "Me", icon: UserRound },
@@ -86,7 +86,7 @@ export const NAV: NavItem[] = [...SIDEBAR, ...ME_PAGES];
 
 /** The phone's bottom bar (spec 061): Today · Jobs · Find · Inbox · Me. Ask
  * isn't a page (it slides up the Ask sheet): it sits in the top bar. */
-export const TABS: NavItem[] = ["/today", "/jobs", FIND.bots, "/email-updates", ME.home].map(
+export const TABS: NavItem[] = ["/today", "/jobs", FIND.home, "/email-updates", ME.home].map(
   (to) => SIDEBAR.find((item) => item.to === to)!,
 );
 
@@ -106,7 +106,7 @@ const JOB_PAGES = ["/apply"];
 /** The page a path belongs to ("/jobs/123" is My Jobs, "/me/resumes" is
  * Résumés, "/bots/new" is Find): the most specific one. */
 export function pageFor(pathname: string): NavItem | undefined {
-  if (FIND_PAGES.some((p) => under(pathname, p))) return NAV.find((i) => i.to === FIND.bots);
+  if (FIND_PAGES.some((p) => under(pathname, p))) return NAV.find((i) => i.to === FIND.home);
   if (JOB_PAGES.some((p) => under(pathname, p))) return NAV.find((i) => i.to === "/jobs");
   return NAV.filter((item) => under(pathname, item.to)).sort(
     (a, b) => b.to.length - a.to.length,
