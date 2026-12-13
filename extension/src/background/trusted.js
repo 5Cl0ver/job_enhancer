@@ -4,7 +4,7 @@
 // person really typed or clicked: they check `event.isTrusted`, which no
 // script can fake. Chrome's debugger protocol is the one way an extension can
 // send input the page can't tell from a person's (Input.dispatchKeyEvent /
-// Input.dispatchMouseEvent). It needs the optional "debugger" permission, and
+// Input.dispatchMouseEvent). It needs the "debugger" permission (required, used only after the user's yes), and
 // while attached Chrome shows a "Job Catcher started debugging this browser"
 // bar. So:
 //   - attached only while one fill press runs (`end` detaches right after),

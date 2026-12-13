@@ -327,6 +327,8 @@ const session = createSession({
   skipField: (f) => inWorkdaySection(f.el),
   userEdited: isUsers,
   userTouchedSince: (el, at) => (touchedAt.get(el) || 0) >= at,
+  // The user pressed or typed in this box at some point (any box, not only lists).
+  userStartedOn: (el) => beforeUser.has(el),
   scope: openModal,
   // Each file box tried, kept for the tab (spec 037): never attached twice.
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
@@ -729,7 +731,7 @@ async function run({ auto = false, nonce = null, trusted = true } = {}) {
 async function runTrusted() {
   if (state === "busy" || !isCurrent()) return { ok: false, busy: state === "busy" };
   state = "busy";
-  session.allowTrusted(true);
+  session.allowTrusted(true, { retry: true });
   try {
     status({ phase: "filling", done: 0, total: 0, note: TYPING_NOTE }, { now: true });
     // One write per box at a time (071 P): a box the panel is writing now is

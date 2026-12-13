@@ -48,11 +48,9 @@ export function buildLegacy(ref) {
 }
 
 /** Put a build's manifest.json + dist/ into the test copy (test matches added).
- * `grantDebugger` (071 B): the optional "debugger" permission listed as a
- * required one in the COPY only, so it's granted at load: Chrome's own
- * permission prompt (what "Allow typing" opens) is a native dialog the
- * harness can't press. The repo's manifest keeps it optional. */
-function installBuild(dir, from, { grantDebugger = false } = {}) {
+ * Its permissions are the build's own: never added to or moved (0.78.0's test
+ * copy moved "debugger" to required and hid that Chrome drops it as optional). */
+function installBuild(dir, from) {
   rmSync(join(dir, "dist"), { recursive: true, force: true });
   cpSync(join(from, "dist"), join(dir, "dist"), { recursive: true });
   // Root files an old build's manifest points at (its side panel); a newer
@@ -61,10 +59,6 @@ function installBuild(dir, from, { grantDebugger = false } = {}) {
     if (existsSync(join(from, f))) cpSync(join(from, f), join(dir, f));
   }
   const manifest = JSON.parse(readFileSync(join(from, "manifest.json"), "utf8"));
-  if (grantDebugger) {
-    manifest.permissions = [...new Set([...(manifest.permissions || []), "debugger"])];
-    manifest.optional_permissions = (manifest.optional_permissions || []).filter((p) => p !== "debugger");
-  }
   for (const cs of manifest.content_scripts || []) {
     if (cs.js.some((f) => /autofill/.test(f))) cs.matches = [...cs.matches, ...LAB_MATCHES];
   }
@@ -76,7 +70,7 @@ function installBuild(dir, from, { grantDebugger = false } = {}) {
   writeFileSync(join(dir, "manifest.json"), JSON.stringify(manifest, null, 2));
 }
 
-function makeCopy(apiUrl, from = ROOT, config = {}, install = {}) {
+function makeCopy(apiUrl, from = ROOT, config = {}) {
   const dir = mkdtempSync(join(tmpdir(), "je-ext-"));
   cpSync(ROOT, dir, {
     recursive: true,
@@ -94,19 +88,19 @@ function makeCopy(apiUrl, from = ROOT, config = {}, install = {}) {
       }) +
       ";\n",
   );
-  installBuild(dir, from, install);
+  installBuild(dir, from);
   return dir;
 }
 
 /**
- * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object, grantDebugger?: boolean}} opts
+ * @param {{apiUrl: string, signedIn?: boolean, from?: string, config?: object, typingOn?: boolean}} opts
  *   `from`: a folder with an older build (see buildLegacy) to start on.
  *   `config`: more config.js values (the bot tests' BOT_TEST_PACE_MS).
- *   `grantDebugger`: Chrome's own typing allowed (071 B; see installBuild).
+ *   `typingOn`: the user already said yes to Chrome's own typing (071 B: Allow typing).
  * @returns {Promise<{context, worker, extensionId, dir, seedSignedIn, reload, upgrade, close}>}
  */
-export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {}, grantDebugger = false }) {
-  const dir = makeCopy(apiUrl, from, config, { grantDebugger });
+export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, config = {}, typingOn = false }) {
+  const dir = makeCopy(apiUrl, from, config);
   const context = await chromium.launchPersistentContext("", {
     headless: false,
     args: [`--disable-extensions-except=${dir}`, `--load-extension=${dir}`],
@@ -161,7 +155,7 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
       // once). These tests check what an update does to open tabs, so the
       // updated copy keeps the id it started with.
       const hadKey = !!JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8")).key;
-      installBuild(dir, ROOT, { grantDebugger });
+      installBuild(dir, ROOT);
       if (!hadKey) {
         const manifest = JSON.parse(readFileSync(join(dir, "manifest.json"), "utf8"));
         delete manifest.key;
@@ -218,5 +212,6 @@ export async function launchExtension({ apiUrl, signedIn = true, from = ROOT, co
     },
   };
   if (signedIn) await ext.seedSignedIn();
+  if (typingOn) await worker.evaluate(() => chrome.storage.local.set({ je_typing_on: true }));
   return ext;
 }

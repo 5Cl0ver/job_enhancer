@@ -13,7 +13,7 @@
 //   node scripts/live-fill-check.mjs --school "Stanford University"  a real school for
 //                                         the invented applicant (school lists search real ones, 072 D2c)
 //   node scripts/live-fill-check.mjs --grant  Chrome's own typing allowed (071 B,
-//                                         rung 3: the "debugger" permission)
+//                                         rung 3: the user's yes to it)
 //
 // What it does: finds one open posting per board through the boards' public
 // job APIs (Greenhouse's boards-api, Lever's postings API, Ashby's
@@ -102,7 +102,7 @@ function ashbyRead(req) {
 
 const api = await startFakeApi();
 api.state.resume = null; // no file is ever put in a real site's upload box
-const ext = await launchExtension({ apiUrl: api.url, grantDebugger: GRANT });
+const ext = await launchExtension({ apiUrl: api.url, typingOn: GRANT });
 // Only GETs reach the real sites (the fake server and Job Catcher's own pages pass).
 await ext.context.route("**/*", (route) => {
   const req = route.request();

@@ -1,10 +1,10 @@
 // "Type like you" (071 B): Chrome's own keys and clicks for the boxes a site
 // keeps only when a person really typed (Workday's month / year boxes). It
-// needs Chrome's optional "debugger" permission, asked here and only from the
-// user's own press (Chrome refuses an ask that isn't), never at install.
+// uses Chrome's "debugger" permission, a required one (0.78.1: Chrome drops it
+// when it's listed as optional), and only after the user says yes here.
 //   - TypingCard: after a fill left boxes that need it, one card: Allow typing
-//     (asks Chrome, then fills just those boxes) or Not now (quiet for 7 days).
-//   - TypingSetting: Settings' switch; off forgets the permission too.
+//     (turns it on, then fills just those boxes) or Not now (quiet for 7 days).
+//   - TypingSetting: Settings' switch.
 // Self-contained: it asks the background itself and listens for its updates.
 import * as React from "react";
 import { Keyboard } from "lucide-react";
@@ -13,7 +13,6 @@ import { send } from "@/lib/chrome";
 
 export const NOT_NOW_KEY = "je_typing_not_now";
 export const NOT_NOW_MS = 7 * 24 * 60 * 60_000;
-const PERMISSION: chrome.permissions.Permissions = { permissions: ["debugger"] };
 /** Allowed, but this Job Catcher can't use it until it's reloaded once. */
 export const RELOAD_NOTE = "Couldn't type here: reload Job Catcher once (chrome://extensions, then Reload on Job Catcher), then press Fill again.";
 
@@ -47,18 +46,13 @@ export function TypingCard({ tabId }: { tabId: number | null }) {
 
   async function allow() {
     setNote("");
-    // Chrome asks only from the press itself: this is the first thing it does.
-    let granted = false;
-    try {
-      granted = await chrome.permissions.request(PERMISSION);
-    } catch {
-      granted = false;
-    }
-    if (!granted) {
-      setNote("Chrome didn't allow it. Those boxes are left for you.");
+    setBusy(true);
+    const on = await send({ type: "setTyping", on: true });
+    if (!on?.ok) {
+      setBusy(false);
+      setNote("Couldn't turn it on. Those boxes are left for you.");
       return;
     }
-    setBusy(true);
     const r = await send({ type: "typeLikeYou", tabId });
     setBusy(false);
     if (r?.reload) setNote(RELOAD_NOTE);
@@ -95,7 +89,7 @@ export function TypingCard({ tabId }: { tabId: number | null }) {
   );
 }
 
-/** Settings' switch: Chrome's own typing on (asks for the permission) or off (gives it back). */
+/** Settings' switch: Chrome's own typing on or off. */
 export function TypingSetting() {
   const [st, reload] = useTyping(null);
   const [note, setNote] = React.useState("");
@@ -103,19 +97,8 @@ export function TypingSetting() {
 
   async function change(v: boolean) {
     setNote("");
-    if (v) {
-      let granted = false;
-      try {
-        granted = await chrome.permissions.request(PERMISSION);
-      } catch {
-        granted = false;
-      }
-      if (!granted) setNote("Chrome didn't allow it.");
-      await send({ type: "setTyping", on: true });
-    } else {
-      await send({ type: "setTyping", on: false });
-      await chrome.permissions.remove(PERMISSION).catch(() => false);
-    }
+    const r = await send({ type: "setTyping", on: v });
+    if (!r?.ok) setNote("Couldn't change it. Try again.");
     await reload();
   }
 

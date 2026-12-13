@@ -445,7 +445,7 @@ export function typeKeys(el, text) {
 //              each key (a masked box, Workday's month / year parts);
 //   3 "trusted" (071 B) keys and clicks the page can't tell from a
 //              person's (isTrusted), sent by Chrome itself through the
-//              optional "debugger" permission (background/trusted.js): a
+//              "debugger" permission, after the user's yes (background/trusted.js): a
 //              click into the box, select-all + delete, the answer typed key
 //              by key; a list opened with a click, its exact choice clicked.
 //              Only in this frame when it's the top one or the same site's

@@ -599,6 +599,8 @@ export function createSession(deps) {
   let pressFocus = null;
   /** id → {field, values, source}: boxes only rung 3 could fill, waiting for the user's "Allow typing". */
   const wantsTrusted = new Map();
+  /** The box in focus when the last fill press ended (Allow typing's retry, 0.78.1). */
+  let fillLeftFocus = null;
 
   /** Boxes the user typed or chose in on this page: never changed by a fill (spec 020). */
   const userEdited = deps.userEdited || (() => false);
@@ -826,16 +828,26 @@ export function createSession(deps) {
     return ok ? t : null;
   }
 
-  /** A fill press the user made starts (on) or ends (off): rung 3 only in between. */
-  function allowTrusted(on) {
+  /** A fill press the user made starts (on) or ends (off): rung 3 only in between.
+   * `retry`: Allow typing's retry, pressed in the panel after a fill. */
+  function allowTrusted(on, { retry = false } = {}) {
     trustedOn = !!on;
     trustedAsk = null;
     resetTrusted();
     // The box in focus when the press began is the user's — unless it's only
     // the last box Job Catcher itself wrote (focus stays there after a fill)
-    // and the user never touched it.
+    // and the user never touched it. For Allow typing's retry, a box still
+    // focused where the fill itself left it (a list it tried to open keeps
+    // it, 0.78.1) is fair unless the user pressed or typed in it; any other
+    // focused box (tabbed into, clicked) is theirs.
     const at = on ? deepActive() : null;
-    pressFocus = at && (writtenValue(at) === undefined || deps.userTouchedSince?.(at, 0)) ? at : null;
+    // (Since 1, not 0: from 0 every box counts as touched.)
+    const users = retry
+      ? !!at && (at !== fillLeftFocus || deps.userTouchedSince?.(at, 1) || deps.userStartedOn?.(at))
+      : writtenValue(at) === undefined || deps.userTouchedSince?.(at, 0);
+    pressFocus = at && users ? at : null;
+    // Where this press leaves the focus: the next retry's "the fill's own".
+    if (!on) fillLeftFocus = deepActive();
     if (on) for (const [id, x] of wantsTrusted) if (!x.field.el?.isConnected) wantsTrusted.delete(id);
   }
 

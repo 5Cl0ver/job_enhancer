@@ -6,9 +6,8 @@
 // "See it fail first": the same pages are filled by the build on main (0.68.0,
 // built from git) and stay empty there; this build, with Chrome's optional
 // "debugger" permission granted, fills them with Chrome's own keys and clicks
-// and checks them. The harness can't press Chrome's native permission prompt
-// (what "Allow typing" opens), so the granted runs list the permission as a
-// required one in the TEST COPY of the manifest (launch.js `grantDebugger`).
+// and checks them. The "debugger" permission is a required one (0.78.1); the
+// allowed runs start with the user's yes already given (launch.js `typingOn`).
 // Without it, nothing is typed and the panel offers "Allow typing".
 // Invented applicant and companies only.
 import { test, expect } from "@playwright/test";
@@ -107,7 +106,7 @@ test.describe("on main (0.68.0): script-made input only", () => {
 test.describe("0.69.0 with Chrome's own typing allowed", () => {
   let ext;
   test.beforeAll(async () => {
-    ext = await launchExtension({ apiUrl: api.url, grantDebugger: true });
+    ext = await launchExtension({ apiUrl: api.url, typingOn: true });
   });
   test.afterAll(async () => ext?.close());
 
@@ -188,7 +187,7 @@ test.describe("0.69.0 with Chrome's own typing allowed", () => {
 test.describe("0.69.0 with Chrome's own typing allowed: never a real Enter", () => {
   let ext;
   test.beforeAll(async () => {
-    ext = await launchExtension({ apiUrl: api.url, grantDebugger: true });
+    ext = await launchExtension({ apiUrl: api.url, typingOn: true });
   });
   test.afterAll(async () => ext?.close());
 
@@ -224,8 +223,8 @@ test.describe("0.69.0 before it's allowed", () => {
     const res = await ext.autofill(page);
     expect(res.ok).toBe(true);
     expect(await page.evaluate(() => window.__formData())).toEqual({ first: P.first_name });
-    // Never attached without the permission.
-    expect(await ext.worker.evaluate(() => typeof chrome.debugger)).toBe("undefined");
+    // Never attached before the user says yes.
+    expect(await ext.worker.evaluate(async () => (await chrome.debugger.getTargets()).filter((t) => t.attached && t.extensionId === chrome.runtime.id).length)).toBe(0);
 
     const tabId = await ext.tabIdOf(page);
     expect(await ext.bg({ type: "getTypingState", tabId })).toMatchObject({ state: "ask", need: 2 });
@@ -240,9 +239,66 @@ test.describe("0.69.0 before it's allowed", () => {
     await expect(card).toHaveCount(0);
     const until = await ext.worker.evaluate(async () => (await chrome.storage.local.get("je_typing_not_now")).je_typing_not_now);
     expect(until - Date.now()).toBeGreaterThan(6.9 * 24 * 3600_000);
-    // Retyping isn't possible without the permission: the background refuses.
+    // Retyping isn't possible before the yes: the background refuses.
     expect(await ext.bg({ type: "typeLikeYou", tabId })).toMatchObject({ ok: false });
     await panel.close();
+    await page.close();
+  });
+  test("Allow typing in the panel, with the manifest as shipped: the boxes are typed (0.78.1)", async () => {
+    // 0.78.0 listed "debugger" as optional, which Chrome drops at load: the
+    // press always said "Chrome didn't allow it" and nothing was typed.
+    test.setTimeout(90_000);
+    await fresh(ext);
+    const page = await ext.context.newPage();
+    await page.goto(lab.url("/lab/real-keystrokes-071.html"));
+    expect((await ext.autofill(page)).ok).toBe(true);
+    const tabId = await ext.tabIdOf(page);
+    const panel = await ext.context.newPage();
+    await panel.setViewportSize({ width: 380, height: 760 });
+    await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${tabId}`);
+    const card = panel.getByTestId("typing-card");
+    await card.getByRole("button", { name: "Allow typing" }).click();
+    // The real side panel sits beside the page; here it's a tab in front of it.
+    await page.bringToFront();
+    await expect(card).toHaveCount(0, { timeout: 30_000 });
+    await expect(page.locator("#zip")).toHaveValue(P.postal_code);
+    await expect(page.locator("#country")).toHaveText("United States");
+    expect(await ext.bg({ type: "getTypingState", tabId })).toMatchObject({ state: "granted" });
+    await panel.close();
+    await page.close();
+  });
+  test("Allow typing never types into a box the user clicked into after the fill", async () => {
+    test.setTimeout(60_000);
+    await fresh(ext);
+    await ext.worker.evaluate(() => chrome.storage.local.remove("je_typing_on"));
+    const page = await ext.context.newPage();
+    await page.goto(lab.url("/lab/real-keystrokes-071.html"));
+    expect((await ext.autofill(page)).ok).toBe(true);
+    await page.locator("#zip").click();
+    const tabId = await ext.tabIdOf(page);
+    expect(await ext.bg({ type: "setTyping", on: true })).toMatchObject({ ok: true, state: "granted" });
+    await page.bringToFront();
+    await ext.bg({ type: "typeLikeYou", tabId });
+    expect((await page.evaluate(() => window.__formData())).zip).toBeUndefined();
+    await expect(page.locator("#country")).toHaveText("United States");
+    await page.close();
+  });
+  test("Allow typing never types into a box the user tabbed into after the fill", async () => {
+    test.setTimeout(60_000);
+    await fresh(ext);
+    await ext.worker.evaluate(() => chrome.storage.local.remove("je_typing_on"));
+    const page = await ext.context.newPage();
+    await page.goto(lab.url("/lab/real-keystrokes-071.html"));
+    expect((await ext.autofill(page)).ok).toBe(true);
+    // Keyboard only: into the box before the zip, then Tab onto the zip.
+    await page.locator("#first").focus();
+    await page.keyboard.press("Tab");
+    expect(await page.evaluate(() => document.activeElement?.id)).toBe("zip");
+    const tabId = await ext.tabIdOf(page);
+    await ext.bg({ type: "setTyping", on: true });
+    await page.bringToFront();
+    await ext.bg({ type: "typeLikeYou", tabId });
+    expect((await page.evaluate(() => window.__formData())).zip).toBeUndefined();
     await page.close();
   });
 });
