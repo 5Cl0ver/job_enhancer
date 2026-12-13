@@ -17,6 +17,7 @@ import pytest
 
 from app.services.scout_rules import Criteria, decide_posting, score
 from app.services.scout_rules.decide import NOT_YOUR_KIND, not_your_kind
+from app.services.scout_rules.place import read_place
 from app.services.scout_rules.score import (
     DEFAULT_BAR,
     LONG_SHOT_UNDER,
@@ -313,3 +314,67 @@ def test_sc003_after_no_foreign_jobs_and_possible_is_it_work():
     assert bands["Tier III Service Desk Engineer"] == "best"
     # The near misses stay, as long shots (never in a badge).
     assert bands["Inside Sales Representative"] == "long_shot"
+
+
+NURSE = Criteria.from_scout(
+    {
+        "location": "Portland, OR",
+        "track": {"titles": ["Registered Nurse", "Staff Nurse"]},
+    }
+)
+NURSE_RESUME = (
+    "Registered nurse, 4 years on a med-surg floor. Patient care, medication "
+    "administration, care plans, BLS and ACLS, charting in Epic."
+)
+FILLER = " Join a caring team with good benefits and a steady schedule." * 12
+
+
+class TestNursingIsYourKind:
+    @pytest.mark.parametrize(
+        ("title", "text"),
+        [
+            ("Case Manager", "Current RN license required."),
+            ("Clinical Educator", "Registered nurse who teaches new hires."),
+            ("Care Coordinator", "BLS certification and Epic experience."),
+            ("Utilization Review Specialist", "Active RN license; Epic."),
+        ],
+    )
+    def test_rn_jobs_under_other_titles_are_never_dropped(self, title, text):
+        s, d = _scored(title, text + FILLER, c=NURSE, resume=NURSE_RESUME)
+        assert d is None, s.gaps
+
+    def test_another_field_still_drops_for_a_nurse(self):
+        s, d = _scored(
+            "Inside Sales Representative", LONG_SALES, c=NURSE, resume=NURSE_RESUME
+        )
+        assert d is not None and d.reason == NOT_YOUR_KIND
+
+
+class TestWashington:
+    @pytest.mark.parametrize(
+        "place",
+        [
+            "Washington",
+            "Spokane, Washington",
+            "Olympia, Washington",
+            "Tacoma, Washington, United States",
+            "Vancouver, Washington",
+        ],
+    )
+    def test_washington_is_the_state(self, place):
+        read = read_place(place, "US")
+        assert {(s.country, s.state) for s in read.spots} == {("US", "WA")}
+        seattle = Criteria.from_scout(
+            {"location": "Seattle, WA", "radius_miles": 50, "track": {}}
+        )
+        assert _drop_reason(place, seattle) is None
+
+    @pytest.mark.parametrize(
+        "place",
+        ["Washington, DC", "Washington D.C.", "Washington, D.C., United States"],
+    )
+    def test_only_washington_dc_is_the_capital(self, place):
+        assert read_place(place, "US").state == "DC"
+
+    def test_a_town_named_like_a_state(self):
+        assert read_place("Washington, PA", "US").state == "PA"

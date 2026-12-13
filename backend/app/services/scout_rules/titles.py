@@ -125,6 +125,11 @@ _ALIKE = 80
 _ROLE_BONUS = 0.1
 
 
+def phrases_of(token: str) -> tuple[str, ...]:
+    """The phrases read as one field word ("rn" → "registered nurse")."""
+    return _PHRASES.get(token, ())
+
+
 @cache
 def _phrase_list() -> tuple[tuple[str, str], ...]:
     pairs = [(p, token) for token, ps in _PHRASES.items() for p in ps]

@@ -43,6 +43,7 @@ from app.services.field_data import lookup
 from app.services.scout_rules import levels, pay, place, posted, titles, years
 from app.services.scout_rules.decide import as_posting, mode_lines
 from app.services.scout_rules.facts import RUBRIC, Criteria, Posting, RowFacts
+from app.services.scout_rules.text import fold, padded
 
 PARTS = ("title", "skills", "level", "years", "pay", "place", "recency")
 # Which rubric weight each part shares.
@@ -135,6 +136,10 @@ class Score:
     skill_hits: int | None = None
     # Not one of the user's titles and too few of their skills: a long shot.
     off_kind: bool = False
+    # The posting still names the user's kind of work: a field word of their
+    # titles ("nurse", "RN"), one of their skills, or a field skill their
+    # résumé names too ("BLS", "Epic"). Never dropped then, only a long shot.
+    kind_words: bool = False
 
     def as_parts(self) -> dict:
         """The stored shape (data-model ``score_parts``): points per part and
@@ -416,6 +421,41 @@ def score(
         gaps=tuple(text for text, ok in notes if not ok),
         skill_hits=hits,
         off_kind=off_kind,
+        kind_words=off_kind and _kind_words(text, criteria, resume_text, have),
+    )
+
+
+# Field words too common in any text to say what the work is.
+_COMMON_FIELD = frozenset({"it"})
+
+
+def _kind_words(
+    text: str, criteria: Criteria, resume_text: str | None, have: Iterable[str]
+) -> bool:
+    """Does the posting name the user's kind of work, in words the skill
+    count leaves out (spec 082 R4): a field word of their titles or related
+    titles ("Registered Nurse" → "registered nurse", "rn"), one of their
+    skills, or a field skill for their titles that their résumé names too
+    ("BLS", "Epic")? Such a job is never dropped."""
+    t = criteria.track
+    names = [n for n in (*t.titles, *t.related) if n.strip()]
+    body = padded(text)
+    for name in names:
+        field, _ = titles.read(name)
+        for word in field - _COMMON_FIELD:
+            forms = (word, *titles.phrases_of(word))
+            if any(f" {fold(f)} " in body for f in forms):
+                return True
+    own = [s for s in (*have, *t.skills) if s and not _soft(s)]
+    if any(match._contains(text, s.lower()) for s in own):
+        return True
+    if not resume_text:
+        return False
+    codes = {c for n in names for c in lookup.occupations(n)[:FIELD_CODES]}
+    return any(
+        match._contains(text, k) and match._contains(resume_text, k)
+        for k in lookup.skills_for(sorted(codes))
+        if k and not _soft(k)
     )
 
 

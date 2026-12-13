@@ -268,6 +268,7 @@ JUDGE_TEXT = 600
 class _Scored(Protocol):
     skill_hits: int | None
     off_kind: bool
+    kind_words: bool
 
 
 def not_your_kind(
@@ -276,10 +277,12 @@ def not_your_kind(
     """Clearly another field's job (spec 082 R4): Inside Sales under an IT
     bot. Only a job the score already reads as not your kind (no title word
     in common, too few of your skills: a long shot, ``score.off_kind``) that
-    names none of your skills in a posting long enough to judge is dropped.
+    names none of your skills in a posting long enough to judge, nor your
+    kind of work in other words (``score.kind_words``: "RN license", "BLS"),
+    is dropped.
     The rest stay as long shots, still listed, never in a badge."""
     p = as_posting(posting)
-    if not scored.off_kind or scored.skill_hits != 0:
+    if not scored.off_kind or scored.skill_hits != 0 or scored.kind_words:
         return None
     if len((p.text or "").strip()) < JUDGE_TEXT:
         return None

@@ -27,6 +27,9 @@ WIDE_RADIUS = 100
 
 _SEGMENTS = re.compile(r"\s+(?:or|oder|ou|and|und|y)\s+|\s*&\s*|[;|•/()\[\]]|\s[-–—]\s")
 _ABBR = re.compile(r"^[A-Za-z]{2,4}$")
+# "Washington" alone is the state (WA); only "Washington, DC" / "Washington
+# D.C." is the capital, read as one name.
+_WASHINGTON_DC = re.compile(r"\bwashington\s*,?\s*d\.?\s*c\b\.?", re.IGNORECASE)
 # A US county or parish ("Franklin County", Adzuna's form): read as the US
 # for a US search, never a place that can't be read (spec 082).
 _COUNTY = re.compile(r"^\S.* (?:county|parish)$")
@@ -278,6 +281,9 @@ def _segment(raw: str, hint: str | None) -> tuple[Spot | None, list[str], bool]:
             found = t["countries"][key]
             conflict = conflict or (country is not None and country != found)
             country = found
+        elif key in t["state_names"] and abbrs and not city:
+            # A state's name before a state code is a town ("Washington, PA").
+            city = key
         elif key in t["state_names"]:
             c, s = t["state_names"][key]
             conflict = conflict or (country is not None and country != c)
@@ -342,6 +348,7 @@ def read_place(text: str | None, hint: str | None = None) -> PlaceRead:
     short codes ("WA" is Washington for a US search)."""
     if not text or not text.strip():
         return PlaceRead()
+    text = _WASHINGTON_DC.sub("Washington DC", text)
     spots: list[Spot] = []
     regions: list[str] = []
     worldwide = False
