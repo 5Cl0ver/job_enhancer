@@ -448,6 +448,7 @@ describe("PR #32 review", () => {
     }
     expect(profileValue("linkedin_url", "https://www.linkedin.com/in/wren")).toBe("https://www.linkedin.com/in/wren");
     expect(profileValue("linkedin_url", "github.com/wren")).toBeNull();
+    expect(profileValue("linkedin_url", "lnkd.in/abc123")).toBe("https://lnkd.in/abc123");
     expect(profileValue("github_url", "github.com/wren")).toBe("https://github.com/wren");
     expect(profileValue("portfolio_url", "wren.dev")).toBe("https://wren.dev");
     expect(profileValue("phone", "123")).toBeNull();

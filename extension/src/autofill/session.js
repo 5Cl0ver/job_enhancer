@@ -253,7 +253,7 @@ export function profileValue(key, value) {
       // card was kept as the LinkedIn link (079 B5). LinkedIn's is LinkedIn's.
       const host = new URL(url).hostname.toLowerCase();
       if (!/\.(?:[a-z]{2,}|xn--[a-z0-9-]+)$/.test(host)) return null;
-      if (key === "linkedin_url" && !/(^|\.)linkedin\.[a-z.]+$/.test(host)) return null;
+      if (key === "linkedin_url" && !/(^|\.)linkedin\.[a-z.]+$|^lnkd\.in$/.test(host)) return null;
       return url;
     } catch {
       return null;
@@ -2446,11 +2446,9 @@ export function createSession(deps) {
     for (const k of ids) {
       const x = filled.get(k);
       if (!x) continue;
-      if (!x.entry.can_undo) {
-        failed.push(x.entry.label);
-        continue;
-      }
-      // Changed on the page since? That's the user's now: leave it.
+      // Changed on the page since? That's the user's now: leave it — asked
+      // first, so a choice Undo couldn't clear anyway isn't reported as a
+      // failure (079: a failure takes the kept answer back too).
       // (Exactly, or the same digits: "Rich" is not "Richmond".)
       const now = readField(x.field).trim();
       const ours = String(x.entry.value).trim();
@@ -2463,6 +2461,10 @@ export function createSession(deps) {
       if (x.field.kind !== "file" && !unchanged) {
         filled.delete(k);
         unmark(x.field);
+        continue;
+      }
+      if (!x.entry.can_undo) {
+        failed.push(x.entry.label);
         continue;
       }
       if (await restore(x.field, x.snap)) {
