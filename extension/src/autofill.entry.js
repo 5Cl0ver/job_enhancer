@@ -963,6 +963,45 @@ function typedProfileNow() {
 
 // The sends of the last learning moment (074 C): a sign-in waits for them.
 let noticeSends = Promise.resolve();
+
+// What this page's answers were when they were kept as given signed out
+// (079 A): still the same after a sign-in, they wait for the sign-in card's
+// Add (or are gone with "Don't add") — the page marks them, so a later
+// moment here never saves them to the account by itself. A mark ends as
+// soon as its box says something else or is emptied: from then on it's a
+// new answer, learned as usual.
+const givenSignedOut = new Map();
+const answerScope = (a) => (a.essay ? "essay" : a.company ? "site" : "all");
+const answerId = (a) => `a|${answerScope(a)}|${a.question_key}`;
+/** The answers, each marked when it is still as it was given signed out (a changed one's mark ends). */
+function markSignedOut(answers) {
+  return answers.map((a) => {
+    const id = a?.question_key ? answerId(a) : "";
+    if (!givenSignedOut.has(id)) return a;
+    if (givenSignedOut.get(id) === String(a.answer)) return { ...a, signedOut: true };
+    givenSignedOut.delete(id);
+    return a;
+  });
+}
+/** The profile keys still as they were given signed out (a changed one's mark ends). */
+function profileSignedOut(fields) {
+  return Object.keys(fields).filter((k) => {
+    const id = `p|${k}`;
+    if (!givenSignedOut.has(id)) return false;
+    if (givenSignedOut.get(id) === String(fields[k])) return true;
+    givenSignedOut.delete(id);
+    return false;
+  });
+}
+/** Send what was noticed; what the background kept as given signed out (`kept`) is remembered so. */
+function sendNoticed(msg) {
+  return send(msg).then((r) => {
+    const kept = new Set(Array.isArray(r?.kept) ? r.kept : []);
+    if (!kept.size) return;
+    for (const a of msg.answers || []) if (a?.question_key && kept.has(`${answerScope(a)}|${a.question_key}`)) givenSignedOut.set(answerId(a), String(a.answer));
+    for (const [k, v] of Object.entries(msg.fields || {})) if (kept.has(k)) givenSignedOut.set(`p|${k}`, String(v));
+  });
+}
 /**
  * Learn what the user answered. `reason` (capture.js): "step" — a one-page
  * application drew its next step: ONLY what was read before it (the boxes
@@ -987,7 +1026,7 @@ function notice(reason = "") {
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
-    sends.push(send({ type: "answersNoticed", answers, site: siteKey(location.href), companyKnown: companyKnown(location.href), at: Date.now() }));
+    sends.push(sendNoticed({ type: "answersNoticed", answers: markSignedOut(answers), site: siteKey(location.href), companyKnown: companyKnown(location.href), at: Date.now() }));
   }
   // Which profile answer the questions asked for (072 D4): hashes only, made here.
   const cands = session.voteCandidates();
@@ -1001,7 +1040,7 @@ function notice(reason = "") {
   const f = JSON.stringify(fields);
   if (Object.keys(fields).length && f !== noticedProfile) {
     noticedProfile = f;
-    sends.push(send({ type: "profileNoticed", fields, asked, at: Date.now() }));
+    sends.push(sendNoticed({ type: "profileNoticed", fields, asked, signedOut: profileSignedOut(fields), at: Date.now() }));
   }
   noticeSends = Promise.all(sends).then(() => {});
   return noticeSends;
@@ -1044,7 +1083,11 @@ function noticeIdle() {
   const idOf = (scope, key) => `${scope}\u0001${key}`;
   const kept = new Set([...answers.map((x) => idOf(scopeOf(x), x.question_key)), ...[...boxes.keys()].map((k) => idOf("all", k))]);
   const emptied = [...idleKept].filter(([id, box]) => !kept.has(id) && box.el?.isConnected && !stillTyping(box.el) && !String(box.el.value ?? box.el.textContent ?? "").trim());
-  for (const [id] of emptied) idleKept.delete(id);
+  for (const [id, box] of emptied) {
+    idleKept.delete(id);
+    // Its mark ends too (079 A): typed again, it's kept again.
+    givenSignedOut.delete(box.key.startsWith("profile:") ? `p|${box.key.slice(8)}` : `a|${box.scope}|${box.key}`);
+  }
   if (emptied.length) send({ type: "idleEmptied", items: emptied.map(([, box]) => ({ question_key: box.key, scope: box.scope })), site, at });
   // Each answer's box, by its question as asked here.
   const list = answers.length ? session.scan() : [];
@@ -1053,8 +1096,8 @@ function noticeIdle() {
     if (el) idleKept.set(idOf(scopeOf(x), x.question_key), { el, key: x.question_key, scope: scopeOf(x) });
   }
   for (const [k, el] of boxes) idleKept.set(idOf("all", k), { el, key: k, scope: "all" });
-  if (answers.length) send({ type: "answersNoticed", answers, site, companyKnown: companyKnown(location.href), idle: true, at });
-  if (Object.keys(fields).length) send({ type: "profileNoticed", fields, asked, idle: true, at });
+  if (answers.length) sendNoticed({ type: "answersNoticed", answers: markSignedOut(answers), site, companyKnown: companyKnown(location.href), idle: true, at });
+  if (Object.keys(fields).length) sendNoticed({ type: "profileNoticed", fields, asked, signedOut: profileSignedOut(fields), idle: true, at });
 }
 
 // When to learn (071 C-2): src/autofill/capture.js. A box counts as the

@@ -2,23 +2,30 @@
 // applications while no one was signed in, and are never added to an
 // account by themselves. Once someone signs in, one card asks: Add them to
 // this account, or Don't add (they are dropped). Shown on every view. Each
-// answer is named (074 C): "LinkedIn Profile: https://…".
+// answer is named (074 C): "LinkedIn Profile: https://…", and one that goes
+// to the profile says so (079 A). Nothing given signed out reaches the
+// account before Add.
 import * as React from "react";
 import { Button } from "@/ui";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
+/** A long question cut short for the card (079 A). */
+const short = (q: string) => (q.length > 80 ? `${q.slice(0, 77).trimEnd()}…` : q);
+
 export function SignedOutAnswers({ email }: { email: string }) {
   const { tab } = usePanel();
   const [count, setCount] = React.useState(0);
-  const [answers, setAnswers] = React.useState<{ question_text: string; answer: string }[]>([]);
+  const [answers, setAnswers] = React.useState<{ question_text: string; answer: string; profile?: boolean }[]>([]);
   const [busy, setBusy] = React.useState<"" | "add" | "drop">("");
   const [said, setSaid] = React.useState("");
 
   const look = React.useCallback(async () => {
     const r = await send({ type: "signedOutAnswers" });
-    setCount(typeof r?.count === "number" ? r.count : 0);
-    setAnswers(Array.isArray(r?.answers) ? r.answers : []);
+    const list = Array.isArray(r?.answers) ? r.answers : [];
+    setAnswers(list);
+    // The count is the answers named (079 A): never "1 answer" with none shown.
+    setCount(list.length || (typeof r?.count === "number" ? r.count : 0));
   }, []);
   React.useEffect(() => {
     look();
@@ -55,7 +62,8 @@ export function SignedOutAnswers({ email }: { email: string }) {
               <ul className="flex flex-col gap-1 text-[13px]" data-testid="signed-out-answer-list">
                 {answers.map((a, i) => (
                   <li key={i} className="break-words">
-                    <span className="text-muted-foreground">{a.question_text}:</span> {a.answer}
+                    <span className="text-muted-foreground">{short(a.question_text)}:</span> {a.answer}
+                    {a.profile && <span className="block text-[12px] text-muted-foreground">Goes to your profile</span>}
                   </li>
                 ))}
               </ul>
