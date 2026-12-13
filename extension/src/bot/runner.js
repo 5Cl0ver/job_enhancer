@@ -50,6 +50,9 @@ import { chooseTabs, groupIn, tabsToClose } from "./tabs.js";
 export const BOT_ALARM = "je-bot-wake";
 export const LABELS = { indeed: "Indeed", ziprecruiter: "ZipRecruiter", linkedin: "LinkedIn" };
 export const GROUP_TITLE = "Job Catcher bot";
+// Where "Open" goes for a check the app waits on but this browser has no tab
+// or page for (an earlier run's, 082 D): the board itself.
+export const HOMES = { indeed: "https://www.indeed.com/", ziprecruiter: "https://www.ziprecruiter.com/", linkedin: "https://www.linkedin.com/jobs/" };
 const STATE_KEY = "je_bot_state";
 const DAILY_KEY = "je_bot_daily"; // postings opened per site per day
 const PAGES_KEY = "je_bot_daily_pages"; // results pages loaded per site per day
@@ -67,6 +70,7 @@ const EXPAND_MS = 1_000;
 const MAX_ORDERS = 30; // orders in one go
 const NEEDS_YOU_MS = 24 * 3600_000;
 const SERVER_FRESH_MS = 10 * 60_000; // the app's word on runs and boards counts this long
+const SIGN_IN_FIRST = "Sign in to Job Catcher first.";
 
 /**
  * @param {{
@@ -77,11 +81,13 @@ const SERVER_FRESH_MS = 10 * 60_000; // the app's word on runs and boards counts
  *   rand?: () => number,
  *   testPaceMs?: number | null,
  *   testLoadMs?: number | null,
+ *   signedIn?: () => Promise<boolean>,
  * }} deps  `testPaceMs`: the browser tests' fixed wait; `testLoadMs`: their
  *          page time limit (the background only passes them when the app is
- *          on this computer); never set for users.
+ *          on this computer); never set for users. `signedIn`: is anyone
+ *          signed in to Job Catcher (Open on a check only the app knows of).
  */
-export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), rand = Math.random, testPaceMs = null, testLoadMs = null }) {
+export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now(), rand = Math.random, testPaceMs = null, testLoadMs = null, signedIn = async () => true }) {
   let busy = false;
   let tabId = null; // the bot's own tab
   let stopRun = null; // the run the user stopped
@@ -121,7 +127,7 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   // ---- state the panel shows -------------------------------------------------
   async function getState() {
     const got = await chrome.storage.local.get(STATE_KEY);
-    return { run: null, needsYou: {}, limited: {}, notReading: {}, server: null, ...(got[STATE_KEY] || {}) };
+    return { run: null, needsYou: {}, limited: {}, notReading: {}, server: null, hidden: {}, ...(got[STATE_KEY] || {}) };
   }
   async function setState(patch) {
     const next = { ...(await getState()), ...patch };
@@ -146,9 +152,16 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       ([site, v]) => now() - (v?.at || 0) < NEEDS_YOU_MS && !(server && clearedThere(server, site, v)),
     );
     const waitingOn = new Set(asking.map(([site]) => site));
+    // 082 D: a board the app still waits on (its health is needs_you, often
+    // from an earlier run whose check this side let go of) shows too, until
+    // Continue, unless the user dismissed it here.
+    const appAsks = Object.entries(server?.sites || {})
+      .filter(([site, st]) => st === "needs_you" && LABELS[site] && !waitingOn.has(site) && !s.hidden?.[site])
+      .map(([site]) => ({ site, label: LABELS[site], message: checkWords(LABELS[site]), tabId: null, runId: null }));
+    for (const a of appAsks) waitingOn.add(a.site);
     return {
       run: busy ? s.run : null,
-      needsYou: list(Object.fromEntries(asking), (v) => ({ message: v.message, tabId: v.tabId ?? null, runId: v.run_id || null })),
+      needsYou: [...list(Object.fromEntries(asking), (v) => ({ message: v.message, tabId: v.tabId ?? null, runId: v.run_id || null })), ...appAsks],
       limited: list(Object.fromEntries(Object.entries(s.limited || {}).filter(([, d]) => d === today))),
       notReading: list(Object.fromEntries(Object.entries(s.notReading || {}).filter(([, d]) => d === today))),
       // Boards a running run left out at its start (their saved health), and why.
@@ -194,9 +207,11 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
       delete needsYou[site];
       if (runOver(server, v) && v?.tabId != null) close.push([v.tabId, site]);
     }
+    // A dismissed board the app no longer waits on: a later check shows again.
+    const hidden = Object.fromEntries(Object.entries(s.hidden || {}).filter(([site]) => server.sites[site] === "needs_you"));
     const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-    const changed = !same(needsYou, s.needsYou || {}) || !same({ ...server, at: 0 }, { ...(s.server || {}), at: 0 });
-    if (changed) await setState({ needsYou, server });
+    const changed = !same(needsYou, s.needsYou || {}) || !same(hidden, s.hidden || {}) || !same({ ...server, at: 0 }, { ...(s.server || {}), at: 0 });
+    if (changed) await setState({ needsYou, server, hidden });
     else await chrome.storage.local.set({ [STATE_KEY]: { ...s, server } }); // fresher, nothing to redraw
     await closeLeft(close);
   }
@@ -805,12 +820,14 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   async function resume(site) {
     if (!LABELS[site]) return { ok: false, error: "Unknown site" };
     const r = await call(`/v1/bots/health/${encodeURIComponent(site)}/continue`, {});
+    if (r.status === 401) return { ok: false, error: SIGN_IN_FIRST };
     if (!r.ok) return { ok: false, error: "Couldn't reach Job Enhancer. Try again in a moment." };
     const s = await getState();
     const needsYou = { ...s.needsYou };
     delete needsYou[site];
     const server = s.server ? { ...s.server, skipped: (s.server.skipped || []).filter((k) => k.site !== site), sites: { ...(s.server.sites || {}), [site]: "ok" } } : null;
-    await setState({ needsYou, server });
+    const { [site]: _done, ...hidden } = s.hidden || {};
+    await setState({ needsYou, server, hidden });
     lastWork = now();
     setTimeout(() => poll().catch(() => {}), 0);
     return { ok: true };
@@ -818,11 +835,12 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
 
   /** Dismiss: stop showing a check here. Its tab and the app's word on the site stay. */
   async function dismiss(site) {
+    if (!LABELS[site]) return { ok: true };
     const s = await getState();
-    if (!s.needsYou?.[site]) return { ok: true };
     const needsYou = { ...s.needsYou };
     delete needsYou[site];
-    await setState({ needsYou });
+    // Kept hidden while the app still waits on the site (a new check shows).
+    await setState({ needsYou, hidden: { ...(s.hidden || {}), [site]: true } });
     return { ok: true };
   }
 
@@ -845,7 +863,25 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
   async function showCheckTab(site) {
     const s = await getState();
     const check = s.needsYou?.[site];
-    if (!check) return { ok: false, error: "Nothing is waiting on that site now." };
+    if (!check) {
+      // The app waits on the site but this side has no check page: the board itself (082 D).
+      if (fresh(s.server)?.sites?.[site] !== "needs_you" || !HOMES[site]) return { ok: false, error: "Nothing is waiting on that site now." };
+      if (!(await signedIn().catch(() => false))) return { ok: false, error: SIGN_IN_FIRST };
+      try {
+        // A tab already on the board is shown, not a new one each press.
+        const open = (await chrome.tabs.query({}).catch(() => [])).find((t) => onSite(site, t.url || t.pendingUrl || ""));
+        let tab;
+        if (open) tab = await chrome.tabs.update(open.id, { active: true });
+        else {
+          const win = await userWindow();
+          tab = await chrome.tabs.create({ ...(win ? { windowId: win.id } : {}), url: HOMES[site], active: true });
+        }
+        if (tab?.windowId != null) await chrome.windows.update(tab.windowId, { focused: true }).catch(() => {});
+      } catch {
+        return { ok: false, error: `Couldn't open the tab. Open ${LABELS[site]} yourself, then press Continue.` };
+      }
+      return { ok: true };
+    }
     let tab = await tabAlive(check.tabId);
     if (tab) {
       // Still in the bot's group (letting go failed earlier): out of it first.
@@ -867,5 +903,11 @@ export function createBotRunner({ api, notify = () => {}, sleep = (ms) => new Pr
     return { ok: true };
   }
 
-  return { poll, keepAwake, view, stop, resume, dismiss, openTab, get busy() { return busy; } };
+  /** Signed out here: every check and the app's last word go with the account. */
+  async function forget() {
+    await chrome.storage.local.remove(STATE_KEY);
+    notify();
+  }
+
+  return { poll, keepAwake, view, stop, resume, dismiss, openTab, forget, get busy() { return busy; } };
 }

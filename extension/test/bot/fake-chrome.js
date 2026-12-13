@@ -27,6 +27,9 @@ export function fakeChrome({ read = () => ({ rows: [] }) } = {}) {
     async set(obj) {
       for (const [k, v] of Object.entries(obj)) stores[name][k] = structuredClone(v);
     },
+    async remove(key) {
+      for (const k of Array.isArray(key) ? key : [key]) delete stores[name][k];
+    },
   });
   const loaded = (id) =>
     setTimeout(() => {

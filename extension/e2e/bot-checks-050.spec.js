@@ -73,13 +73,13 @@ test("Open the tab shows the check's tab, and opens its page again when that tab
   const [first] = await checkTabs();
   expect(first.groupId).toBe(-1); // never in the bot's group
 
-  await panel.getByRole("button", { name: "Open the tab" }).click();
+  await panel.getByRole("button", { name: "1 · Open Indeed" }).click();
   await expect.poll(async () => (await checkTabs())[0]?.active).toBe(true);
 
   // The user (or Chrome) closed it: Open the tab brings the check's page back, and it stays.
   await ext.worker.evaluate((id) => chrome.tabs.remove(id), first.id);
   await expect.poll(async () => (await checkTabs()).length).toBe(0);
-  await panel.getByRole("button", { name: "Open the tab" }).click();
+  await panel.getByRole("button", { name: "1 · Open Indeed" }).click();
   await expect.poll(async () => (await checkTabs()).length, { timeout: 10_000 }).toBe(1);
   await new Promise((r) => setTimeout(r, 1500));
   const [again] = await checkTabs();
