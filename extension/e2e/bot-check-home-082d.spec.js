@@ -47,6 +47,12 @@ test("a check the app is waiting on shows on the panel's home, Open opens Indeed
   await expect.poll(async () => (await indeedTabs()).length, { timeout: 10_000 }).toBe(1);
   expect((await indeedTabs())[0].active).toBe(true);
   await expect(panel.getByTestId("bot-needs-you")).toHaveCount(1);
+  // Pressed again (after going back to the user's page): the same Indeed tab, not a second one.
+  await mine.bringToFront();
+  await expect.poll(async () => (await indeedTabs())[0]?.active).toBe(false);
+  await panel.getByRole("button", { name: "1 · Open Indeed" }).click();
+  await expect.poll(async () => (await indeedTabs())[0]?.active, { timeout: 10_000 }).toBe(true);
+  expect(await indeedTabs()).toHaveLength(1);
 
   await panel.getByRole("button", { name: "2 · Continue" }).click();
   await expect.poll(() => api.calls().some((c) => c.method === "POST" && c.path === "/v1/bots/health/indeed/continue")).toBe(true);
@@ -54,6 +60,39 @@ test("a check the app is waiting on shows on the panel's home, Open opens Indeed
   await expect(panel.getByTestId("bot-card")).toHaveCount(0);
   // Nothing was touched on any page.
   expect(lab.submissions).toEqual([]);
+});
+
+/** The panel and the user's page, with the app's idle look done: the row shows. */
+async function rowShown() {
+  api.state.botHealth = { indeed: "needs_you" };
+  const panel = await ext.context.newPage();
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html`);
+  await ext.bg({ type: "botState" });
+  const mine = await ext.context.newPage();
+  await mine.goto(lab.url("/lab/classic.html"));
+  await mine.bringToFront();
+  await ext.bg({ type: "botPoll" });
+  await expect(panel.getByTestId("bot-needs-you")).toHaveCount(1, { timeout: 15_000 });
+  return panel;
+}
+
+test("signing out takes the row away at once", async () => {
+  const panel = await rowShown();
+  await ext.bg({ type: "signOut" });
+  await expect(panel.getByTestId("bot-needs-you")).toHaveCount(0, { timeout: 5_000 });
+  expect(await ext.worker.evaluate(async () => (await chrome.storage.local.get("je_bot_state")).je_bot_state ?? null)).toBeNull();
+});
+
+test("Continue with no one signed in says to sign in, and the app is never asked", async () => {
+  const panel = await rowShown();
+  // The sign-in is gone (ran out) while the panel still shows the row.
+  await ext.worker.evaluate(() => chrome.storage.local.remove(["je_token", "je_expires", "je_refresh"]));
+  await panel.getByRole("button", { name: "2 · Continue" }).click();
+  await expect(panel.getByText("Sign in to Job Catcher first.")).toBeVisible();
+  expect(api.calls().some((c) => c.path === "/v1/bots/health/indeed/continue")).toBe(false);
+  await panel.getByRole("button", { name: "1 · Open Indeed" }).click();
+  await expect(panel.getByText("Sign in to Job Catcher first.")).toBeVisible();
+  expect(await indeedTabs()).toHaveLength(0);
 });
 
 test("nothing shows while no check is waiting", async () => {
