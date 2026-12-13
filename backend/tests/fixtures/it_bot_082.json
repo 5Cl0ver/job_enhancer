@@ -1,0 +1,356 @@
+{
+ "_about": "082 B (SC-003): the job postings an IT Support bot run found on public feeds (Jobicy, Remotive), 2026-12-11. Only each posting's public title, company, place, source, posted age and the skills it names, plus stored_fit, the score main gave it (bar 6). No user data.",
+ "postings": [
+  {
+   "title": "Inside Sales Representative",
+   "company": "Beyond Finance",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [
+    "sales",
+    "cold calling"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Ad Operations Specialist, Audio",
+   "company": "BetterHelp",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [
+    "go"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Mid-Market Implementation Specialist - EMEA (German speaking)",
+   "company": "Ashby",
+   "place": "Remote - Belgium, France, Germany, Ireland, Netherlands, Portugal, Spain, UK",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [
+    "go",
+    "sales"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Commercial Renewals Specialist – EMEA & APAC",
+   "company": "Semperis",
+   "place": "Remote - Ireland, UK",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Business Development Specialist - Nordics (F/M/D)",
+   "company": "NavVis",
+   "place": "Remote - Denmark, Norway, Sweden",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [
+    "sales",
+    "marketing"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Legal Operations Specialist",
+   "company": "Supabase",
+   "place": "Remote - Anywhere",
+   "source": "jobicy",
+   "posted": "today",
+   "skills": [
+    "postgresql",
+    "automation"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Virtual Intervention Specialist",
+   "company": "ACCEL Schools",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Lifecycle Marketing Specialist",
+   "company": "Osano",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "1 day ago",
+   "skills": [
+    "automation",
+    "hubspot",
+    "sales",
+    "marketing"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Freelance Writer",
+   "company": "IAPWE",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "7 days ago",
+   "skills": [
+    "microsoft word"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "US Remote Patient Care Advocate (Customer Service)",
+   "company": "VXI Global Solutions",
+   "place": "Remote - USA",
+   "source": "remotive",
+   "posted": "6 days ago",
+   "skills": [
+    "patient care",
+    "customer service"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Tier III Service Desk Engineer",
+   "company": "Unio Digital",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "4 days ago",
+   "skills": [
+    "intune",
+    "help desk"
+   ],
+   "stored_fit": 8
+  },
+  {
+   "title": "WordPress Theme & Plugin Developer",
+   "company": "Steward Web Development",
+   "place": "Remote - Americas, LATAM, Canada, USA timezones",
+   "source": "remotive",
+   "posted": "17 days ago",
+   "skills": [
+    "oop"
+   ],
+   "stored_fit": 3
+  },
+  {
+   "title": "Full-Stack Developer",
+   "company": "Fluence International, Inc.",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "12 days ago",
+   "skills": [
+    "react",
+    "next.js",
+    "dynamodb",
+    "aws",
+    "serverless",
+    "lambda",
+    "llm",
+    "security"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Product Manager, Payment Messaging",
+   "company": "VGS",
+   "place": "Remote - Canada, USA",
+   "source": "jobicy",
+   "posted": "1 day ago",
+   "skills": [
+    "security"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Freelance Copywriter",
+   "company": "Coalition Technologies",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "9 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Associate, Regulatory Reporting & Data Specialist",
+   "company": "Upstart",
+   "place": "Remote - Canada, USA",
+   "source": "jobicy",
+   "posted": "1 day ago",
+   "skills": [
+    "spark"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Genomic Specialist",
+   "company": "Veracyte",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "1 day ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Account Executive, Enterprise - Northeast",
+   "company": "1Password",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [
+    "security",
+    "sales"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Internal Auditor",
+   "company": "Doximity",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [
+    "automation",
+    "process improvement",
+    "audit",
+    "sox",
+    "financial reporting"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "IT Support Specialist",
+   "company": "Carrot",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [
+    "security"
+   ],
+   "stored_fit": 5
+  },
+  {
+   "title": "Technical Consultant | Enterprise",
+   "company": "Ramp",
+   "place": "Remote - Canada, USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Prescription Experience Specialist",
+   "company": "Generator Health",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Lead, Competitive Intelligence Specialist",
+   "company": "Fivetran",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "HR Operations & Recruiting Specialist Part Time",
+   "company": "FS Studio",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Freelance Question Reviewers (Anesthesia )",
+   "company": "AMBOSS",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [
+    "llm"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Inside Sales Contractor",
+   "company": "Credit Wellness, LLC",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "3 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Remote Office Assistant",
+   "company": "Coalition Technologies",
+   "place": "Remote - Worldwide",
+   "source": "remotive",
+   "posted": "30 days ago",
+   "skills": [
+    "data entry"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Content Reviewer - United States",
+   "company": "TELUS Digital",
+   "place": "Remote - USA",
+   "source": "remotive",
+   "posted": "22 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Customer Service Representative",
+   "company": "ShyftOff",
+   "place": "Remote - USA",
+   "source": "remotive",
+   "posted": "30 days ago",
+   "skills": [
+    "inbound calls",
+    "customer service"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Operations Specialist",
+   "company": "Generator Health",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [],
+   "stored_fit": 4
+  },
+  {
+   "title": "Talent Agent - US",
+   "company": "Dulcedo Management",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "3 days ago",
+   "skills": [
+    "sales",
+    "marketing"
+   ],
+   "stored_fit": 4
+  },
+  {
+   "title": "Technical Support Specialist (Remote) - Entry Level, No Degree Required, 15 - 18",
+   "company": "NoGigiddy",
+   "place": "Remote - USA",
+   "source": "jobicy",
+   "posted": "2 days ago",
+   "skills": [],
+   "stored_fit": 8
+  }
+ ]
+}

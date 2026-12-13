@@ -85,7 +85,7 @@
       "NM": ["new mexico"], "NY": ["new york state"], "NC": ["north carolina"], "ND": ["north dakota"], "OH": ["ohio"],
       "OK": ["oklahoma"], "OR": ["oregon"], "PA": ["pennsylvania"], "RI": ["rhode island"], "SC": ["south carolina"],
       "SD": ["south dakota"], "TN": ["tennessee"], "TX": ["texas"], "UT": ["utah"], "VT": ["vermont"], "VA": ["virginia"],
-      "WA": ["washington state"], "WV": ["west virginia"], "WI": ["wisconsin"], "WY": ["wyoming"], "PR": ["puerto rico"]
+      "WA": ["washington state", "washington"], "WV": ["west virginia"], "WI": ["wisconsin"], "WY": ["wyoming"], "PR": ["puerto rico"]
     },
     "CA": {
       "AB": ["alberta"], "BC": ["british columbia", "colombie britannique"], "MB": ["manitoba"], "NB": ["new brunswick", "nouveau brunswick"],
@@ -204,5 +204,5 @@
     "remote": ["remote", "remotely", "fully remote", "100 remote", "work from home", "wfh", "home based", "telework", "teletravail", "teletrabajo", "remoto", "en remoto", "100 homeoffice", "full remote", "distanciel", "a distance", "work from anywhere"],
     "onsite": ["on site", "onsite", "in office", "office based", "in person", "vor ort", "prasenz", "presencial", "sur site", "en presentiel", "presentiel"]
   },
-  "fillers": ["in", "based in", "hiring in", "work in", "located in", "within", "job", "jobs", "location", "locations", "multiple locations", "area", "greater", "metro", "metropolitan", "region", "only", "en", "a", "de", "the", "or", "and", "remote in", "position", "role", "hq", "headquarters", "head office", "office", "offices", "campus"]
+  "fillers": ["in", "based in", "hiring in", "work in", "located in", "within", "job", "jobs", "location", "locations", "multiple locations", "bay area", "area", "time zone", "time zones", "timezone", "timezones", "greater", "metro", "metropolitan", "region", "only", "en", "a", "de", "the", "or", "and", "remote in", "position", "role", "hq", "headquarters", "head office", "office", "offices", "campus"]
 }

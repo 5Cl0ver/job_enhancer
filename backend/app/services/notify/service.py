@@ -255,7 +255,12 @@ async def gather(db: AsyncSession, user_id: uuid.UUID, since: datetime) -> words
                     url=f.url,
                     location=f.location,
                     ai_note=f.ai_note,
-                    reasons=words.all_reasons(f.why_fit),
+                    # Fits, then the gaps (spec 082 R4): every reason.
+                    reasons=words.all_reasons(f.why_fit)
+                    + tuple(
+                        (g, False)
+                        for g in scout_results.reason_list(f.gaps, DRIVER_BOT)
+                    ),
                 )
             )
     filtered = await db.scalar(
@@ -290,7 +295,7 @@ async def today(db: AsyncSession, user_id: uuid.UUID) -> dict:
             "new": d.new,
             "great": d.great,
             "filtered": d.filtered,
-            "to_review": await scout_results.count_new(db, user_id),
+            "to_review": await scout_results.count_new_for_you(db, user_id),
         },
         "needs_you": list(d.needs_you),
         "top": [

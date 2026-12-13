@@ -49,6 +49,9 @@ class JobListingSchema(JobListingBase):
     """A listing with its full description (detail views, search, exports)."""
 
     description: str | None
+    # Search with a country (spec 082 R3): its place couldn't be read, so it
+    # was kept and is marked "Place unclear".
+    place_unclear: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -93,6 +96,10 @@ class JobSearchResponse(BaseModel):
     # says so.
     live: bool = True
     note: str | None = None
+    # The country results are kept to (spec 082 R3): the one asked for, else
+    # the profile's when no place was typed; null for anywhere. Jobs whose
+    # named places are all outside it are left out.
+    country: str | None = None
 
 
 class MatchResponse(BaseModel):

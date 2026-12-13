@@ -37,7 +37,7 @@ from app.models.application_profile import ApplicationProfile
 from app.models.skill_inventory import SkillInventory
 from app.services.bots.config import PER_YEAR, yearly
 from app.services.scout_rules.place import _tables as _place_tables
-from app.services.scout_rules.place import currency_of
+from app.services.scout_rules.place import currency_of, search_place
 from app.services.scout_rules.text import fold
 
 PROFILE, TYPE, BOT = "profile", "type", "bot"
@@ -66,6 +66,8 @@ class Effective:
     skip_companies: list[str] = field(default_factory=list)
     skills: list[str] = field(default_factory=list)
     years: int | None = None
+    # The profile's own country, whatever place is used (spec 082 R3).
+    home_country: str | None = None
 
     @property
     def yearly_min_pay(self) -> tuple[float | None, str | None]:
@@ -81,9 +83,22 @@ class Effective:
         c = str((self.place or {}).get("country") or "").strip().upper()
         return c or None
 
+    @property
+    def search_country(self) -> str | None:
+        """The country a search with a place judges jobs' places by (spec 082
+        R3): the place's own, else read from its words ("Hillsboro, OR"), else
+        the profile's. None with no place (anywhere)."""
+        if self.country:
+            return self.country
+        text = self.place_text
+        if not text:
+            return None
+        return search_place(text).country or self.home_country
+
     def as_dict(self) -> dict:
         out = asdict(self)
         out["place_text"] = self.place_text
+        out["search_country"] = self.search_country
         return out
 
 
@@ -263,7 +278,22 @@ def resolve(
         skip_companies=companies,
         skills=_words(own_skills, skills, cap=MAX_SKILLS),
         years=years,
+        home_country=home_country(profile),
     )
+
+
+def home_country(profile: Any) -> str | None:
+    """The profile's own country as an ISO code (spec 082 R3): its search
+    place's, else its address's. None when the profile searches anywhere
+    (``{"anywhere": true}``): searches then keep to no country."""
+    own = getattr(profile, "search_place", None) if profile is not None else None
+    if isinstance(own, dict) and own.get("anywhere"):
+        return None
+    for place in (profile_place(profile), address_place(profile)):
+        code = country_code((place or {}).get("country"))
+        if code:
+            return code
+    return None
 
 
 _PERIOD_WORD = {

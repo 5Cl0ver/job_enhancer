@@ -29,6 +29,8 @@ from app.models.user import User
 from app.schemas.job import JobListingSchema, JobSearchResponse, PaginatedMeta
 from app.services import allowance
 from app.services.dedup import is_duplicate, job_content_hash, normalize
+from app.services.scout_rules import place as place_mod
+from app.services.scout_rules.facts import Criteria
 from app.services.scout_rules.text import table
 from app.services.sources import get_sources
 from app.services.sources.base import web_url
@@ -321,6 +323,62 @@ async def _ingest_live(
     await db.commit()
 
 
+#: How many matching listings the country rule reads at most (ids and places
+#: only), newest first among equally good titles.
+MAX_PLACE_READ = 3000
+
+
+def place_fits(
+    location: str | None, is_remote: bool, country: str
+) -> bool | str | None:
+    """A listing's place against a country (spec 082 R3), as the bots read
+    it: False when every place it names is outside, None when it can't be
+    read; "unclear" (kept, marked "Place unclear") when it names a place
+    that can't be told."""
+    read = place_mod.read_place(location, country)
+    if read.mode == place_mod.UNKNOWN and is_remote:
+        read = place_mod.PlaceRead(
+            place_mod.REMOTE, read.spots, read.regions, read.worldwide
+        )
+    ok = place_mod.fits(read, Criteria(country=country)).ok
+    return "unclear" if ok is None and read.unreadable else ok
+
+
+async def _in_country(
+    db: AsyncSession, stmt: Select, q: str, country: str, page: int, page_size: int
+) -> tuple[int, list[JobListing], set[uuid.UUID]]:
+    """(total, page rows, unclear ids) of the listings that fit the country.
+    The places are read in Python, so the order and the count are worked out
+    from every match's id and place first."""
+    rows = (
+        await db.execute(
+            stmt.with_only_columns(
+                JobListing.id, JobListing.location, JobListing.is_remote
+            )
+            .order_by(title_first(q), JobListing.posted_at.desc().nullslast())
+            .limit(MAX_PLACE_READ)
+        )
+    ).all()
+    seen: dict[tuple[str, bool], bool | str | None] = {}
+    kept: list[uuid.UUID] = []
+    unclear: set[uuid.UUID] = set()
+    for listing_id, location, is_remote in rows:
+        key = (location or "", bool(is_remote))
+        if key not in seen:
+            seen[key] = place_fits(location, bool(is_remote), country)
+        if seen[key] is False:
+            continue
+        kept.append(listing_id)
+        if seen[key] == "unclear":
+            unclear.add(listing_id)
+    ids = kept[(page - 1) * page_size : page * page_size]
+    found: dict[uuid.UUID, JobListing] = {}
+    if ids:
+        listed = await db.scalars(select(JobListing).where(JobListing.id.in_(ids)))
+        found = {r.id: r for r in listed}
+    return len(kept), [found[i] for i in ids if i in found], unclear
+
+
 async def _query_page(
     db: AsyncSession,
     q: str,
@@ -332,9 +390,11 @@ async def _query_page(
     job_type: str | None,
     page: int,
     page_size: int,
+    country: str | None = None,
 ) -> JobSearchResponse:
     """Filtered, paginated read from the shared pool: jobs with every word in
-    the title first, then newest first."""
+    the title first, then newest first. With a ``country``, jobs whose named
+    places are all outside it are left out (spec 082 R3)."""
     stmt = build_listing_query(
         q=q,
         location=location,
@@ -344,6 +404,23 @@ async def _query_page(
         experience=experience,
         job_type=job_type,
     )
+    if country:
+        total, rows, unclear = await _in_country(db, stmt, q, country, page, page_size)
+        results = []
+        for r in rows:
+            out = JobListingSchema.model_validate(r)
+            out.place_unclear = r.id in unclear
+            results.append(out)
+        return JobSearchResponse(
+            results=results,
+            meta=PaginatedMeta(
+                page=page,
+                page_size=page_size,
+                total=total,
+                total_pages=max(1, -(-total // page_size)),
+            ),
+            country=country,
+        )
 
     count_stmt = stmt.with_only_columns(func.count()).order_by(None)
     total = (await db.scalar(count_stmt)) or 0
@@ -400,6 +477,7 @@ async def aggregate_and_deduplicate(
     refresh: bool = False,
     sources: frozenset[str] = frozenset({"adzuna", "jsearch", "remotive", "jobicy"}),
     user: User | None = None,
+    country: str | None = None,
 ) -> JobSearchResponse:
     """Cache-first job search.
 
@@ -413,6 +491,9 @@ async def aggregate_and_deduplicate(
     results come from the pool only, with ``live`` false and a note; searching
     never errors. A search with nothing here yet fetches the free sources
     once, spending nothing.
+
+    With a ``country`` (spec 082 R3), jobs whose named places are all outside
+    it are left out, and those whose place can't be read are marked.
     """
     result = await _query_page(
         db,
@@ -425,6 +506,7 @@ async def aggregate_and_deduplicate(
         job_type,
         page,
         page_size,
+        country,
     )
     spent: str | None = None
     if refresh and user is not None:
@@ -472,6 +554,7 @@ async def aggregate_and_deduplicate(
         job_type,
         page,
         page_size,
+        country,
     )
     if spent is not None and fresh.meta.total == 0:
         # Nothing live either: the live search is given back, and said so

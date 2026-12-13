@@ -13,6 +13,10 @@ the row didn't show pay or remote/on-site: prose ("overtime at $30/hr",
 4. outside the area or the remote rule
 5. pay clearly under the minimum (same currency only)
 
+Once scored, ``not_your_kind`` drops a job that shares no field word with
+the user's titles and names none of their skills in a posting long enough
+to judge (spec 082 R4); nearer misses are long shots (``score``).
+
 Repeats are not decided here: they need the user's saved jobs (the engine
 checks them, PR B). Any rule that can't decide keeps the job.
 """
@@ -21,6 +25,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
+from typing import Protocol
 
 from app.services.scout_rules import levels, pay, place, years
 from app.services.scout_rules.facts import (
@@ -251,3 +256,34 @@ def flags(posting: Posting | RowFacts | Mapping, criteria: Criteria) -> list[Fla
             )
         )
     return out
+
+
+NOT_YOUR_KIND = "not_your_kind"
+NOT_YOUR_KIND_WHY = "Not your kind of job: none of your titles or skills"
+# A posting this long (characters) names its skills if it has any: shorter
+# ones (a feed's summary) are never dropped for naming none.
+JUDGE_TEXT = 600
+
+
+class _Scored(Protocol):
+    skill_hits: int | None
+    off_kind: bool
+    kind_words: bool
+
+
+def not_your_kind(
+    posting: Posting | RowFacts | Mapping, criteria: Criteria, scored: _Scored
+) -> Drop | None:
+    """Clearly another field's job (spec 082 R4): Inside Sales under an IT
+    bot. Only a job the score already reads as not your kind (no title word
+    in common, too few of your skills: a long shot, ``score.off_kind``) that
+    names none of your skills in a posting long enough to judge, nor your
+    kind of work in other words (``score.kind_words``: "RN license", "BLS"),
+    is dropped.
+    The rest stay as long shots, still listed, never in a badge."""
+    p = as_posting(posting)
+    if not scored.off_kind or scored.skill_hits != 0 or scored.kind_words:
+        return None
+    if len((p.text or "").strip()) < JUDGE_TEXT:
+        return None
+    return Drop(NOT_YOUR_KIND, NOT_YOUR_KIND_WHY, {"title": p.title, "skills": 0})

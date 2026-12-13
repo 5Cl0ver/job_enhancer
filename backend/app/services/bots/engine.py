@@ -33,7 +33,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import uuid
-from collections.abc import Awaitable, Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -105,6 +105,7 @@ from app.services.scout_rules import (
     score,
 )
 from app.services.scout_rules import titles as titles_mod
+from app.services.scout_rules.decide import not_your_kind
 from app.services.scout_rules.facts import REASONS
 from app.services.scout_rules.posted import days_ago
 from app.services.scout_rules.score import SCORE_VERSION
@@ -204,7 +205,8 @@ async def bot_criteria(
         {
             "driver": DRIVER_BOT,
             "bot_id": str(bot.id),
-            "country": eff.country,
+            # A place always brings its country (spec 082 R3).
+            "country": eff.search_country,
             "sources": config.sources(bot.sources, current=bot.sources),
             "limits": config.limits(bot.limits),
             "round": await db.scalar(
@@ -871,8 +873,23 @@ def rate(item: Item, ctx: Ctx, *, pay_earned: float | None = None) -> Score:
         title_earned=title_part.earned if title_part else 0.0,
     )
     if note:
-        s = replace(s, total=s.total + bump, reasons=(note, *s.reasons))
+        s = replace(
+            s,
+            total=s.total + bump,
+            reasons=(note, *s.reasons),
+            fits=(note, *s.fits),
+        )
     return s
+
+
+def gap_words(s: Score, flags: Iterable[Mapping]) -> str:
+    """The stored gaps (spec 082 R4): the score's misses, then the soft
+    flags it doesn't already say ("Asks 8+ years; you have 5"), once each."""
+    out: list[str] = []
+    for text in (*s.gaps, *(f.get("text") or "" for f in flags)):
+        if text and text not in out:
+            out.append(text)
+    return "; ".join(out)[:600]
 
 
 def years_asked(text: str | None) -> int | None:
@@ -901,6 +918,13 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
         return {"dropped": out["reason"], "why": out["why"]}
     assert isinstance(decision, Keep)
     s = rate(item, ctx)
+    # Neither one of the user's titles nor their skills (spec 082 R4).
+    off = not_your_kind(item.posting(), ctx.criteria, s)
+    if off is not None:
+        out = _drop(
+            db, ctx, tally, item, STAGE_POSTING, off.reason, off.why, dict(off.detail)
+        )
+        return {"dropped": out["reason"], "why": out["why"]}
     flags = [{"kind": f.kind, "text": f.text, **dict(f.detail)} for f in decision.flags]
     # One number for the years (050 C): the same read the score uses.
     years = years_asked(item.text)
@@ -920,8 +944,8 @@ async def judge_posting(db: AsyncSession, ctx: Ctx, item: Item, tally: dict) -> 
             company_key=company_key(item.company)[:255],
             title_key=title_key(item.title)[:500],
             fit_score=s.total,
-            why_fit="; ".join(s.reasons)[:600],
-            gaps="; ".join(f["text"] for f in flags)[:600],
+            why_fit="; ".join(s.fits)[:600],
+            gaps=gap_words(s, flags),
             outcome=PICKED if good else BELOW_BAR,
             location=item.place[:120] or None,
             years_asked=years,

@@ -185,7 +185,9 @@ async def test_listing_scores_old_open_results_again(
     # Off-title from a search source: under the bar, at the cap, honest why.
     assert off.outcome == BELOW_BAR and off.fit_score <= OFF_TITLE_CAP
     assert "Title is close" not in off.why_fit
-    assert "Title doesn't match your titles" in off.why_fit
+    # A miss is a gap, never a reason it fits (spec 082 R4).
+    assert "Title doesn't match your titles" in off.gaps
+    assert "Title doesn't match your titles" not in off.why_fit
     assert off.score_version == SCORE_VERSION
     # On-title: today's score, filed against the bar.
     assert on.fit_score > 2 and on.outcome in (PICKED, BELOW_BAR)
