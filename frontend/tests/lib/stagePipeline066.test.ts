@@ -8,7 +8,7 @@
  *   only for a job waiting after applying; Today's list and the job page agree.
  * - The phone's stage counts put a job with no stage in the first stage.
  */
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { followUpLine, followUpsDue } from "@/lib/checkIn";
 import { stageCounts as perStage } from "@/lib/jobFilters";
 import { getNextAction } from "@/lib/nextAction";
@@ -71,6 +71,13 @@ describe("recentlyMoved", () => {
 });
 
 describe("follow-ups", () => {
+  // Some of these read the clock: pin it to NOW so the ages stay put.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
   it("no follow-up line in an interview stage the old list missed", () => {
     expect(followUpLine(job({ applied_at: ago(20), last_stage_change: ago(20) }), "Final round", 7, NOW)).toBeNull();
     expect(followUpLine(job({ applied_at: ago(20), last_stage_change: ago(20) }), "Technical", 7, NOW)).toBeNull();
