@@ -15,16 +15,27 @@ any assistant that supports MCP connectors), you can plug it in and let it do
 more, but nothing in the app depends on it.
 
 > **Status:** live and in daily use by its developer and a few friends. Built in
-> public, one spec at a time (see [`specs/`](specs/)).
+> public, one spec at a time (see [`specs/`](specs/)), with AI pair-programming
+> (Claude Code): every change is specced, reviewed and tested before it ships.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/today-dark.png">
+  <img alt="The Today page: what needs you, your counts, the next job to apply to and new matches" src="docs/screenshots/today.png">
+</picture>
 
 ---
 
 ## What it does
 
 **Find jobs**
-- One search across several job boards, with repeats merged automatically
-- Saved searches that re-run every day and show new matches
-- Add any job by pasting its link
+- Uses sources that are fine to use: companies' own job lists (Greenhouse,
+  Lever, Ashby, SmartRecruiters, Workday and more) and licensed job search
+  services, with repeats merged automatically
+- Bots that search on a schedule, score each job against your résumé, and
+  show why it fits and what to watch out for
+- One search right now, or add any job by pasting its link
+- Optional and off by default: let Job Catcher check Indeed, ZipRecruiter and
+  LinkedIn in your own browser
 
 **Keep track**
 - A board with your own stages (Applied, Interview, Offer…), drag and drop,
@@ -45,6 +56,8 @@ more, but nothing in the app depends on it.
 - It learns: fix an answer once and it's used on every site after that, and
   you can see and edit everything it remembers in the app
 - It never presses Submit for you
+
+<img alt="A job's page: its stage, the résumé and cover letter going with it, and what happened so far" src="docs/screenshots/job.png">
 
 **Résumés and cover letters**
 - Keep a main résumé plus versions made for specific jobs, and pick which one
@@ -72,7 +85,7 @@ more, but nothing in the app depends on it.
 | Database + auth | Supabase (PostgreSQL, Auth, Storage) |
 | Extension | Chrome Manifest V3, built with esbuild |
 | AI connector | MCP server (FastMCP) with OAuth through Supabase |
-| Job data | Adzuna, JSearch, Remotive, RemoteOK, Jobicy, The Muse, cached in Postgres to save quota |
+| Job data | Company job lists (Greenhouse, Lever, Ashby, SmartRecruiters, Recruitee, Workday), Adzuna, JSearch, Remotive, RemoteOK, Jobicy, The Muse, cached in Postgres to save quota |
 | Tests | pytest, Vitest + Testing Library, Playwright (app and extension) |
 | Hosting | Vercel (frontend), Render (API), Supabase |
 
