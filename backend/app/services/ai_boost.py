@@ -310,7 +310,14 @@ def _intl_phone(m: re.Match) -> str:
 
 async def _personal(db: AsyncSession, user: Any) -> tuple[list[str], list[str]]:
     """The person's names, and their other private strings (email, phone,
-    address lines, links), from the account and the application profile."""
+    address lines, links), from the account and the application profile.
+    With the career profile store on, from the store (spec 083, R13): the
+    profile email and the account's values too."""
+    from app.profile import read as profile_read
+    from app.profile import switch as profile_switch
+
+    if await profile_switch.uses_store(db, user):
+        return await profile_read.personal_details(db, user)
     names = [user.name or ""]
     private = [user.email or ""]
     profile = await db.scalar(

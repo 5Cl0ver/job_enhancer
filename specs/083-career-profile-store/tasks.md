@@ -42,19 +42,19 @@ Rules for every task:
 
 Golden tests come first: backend/tests/test_profile_golden.py records today's responses for one fixture user and checks them with the switch off (identical) and on (identical, apart from the intended differences in plan.md).
 
-- [ ] T015 Write the golden test harness, then the shadow mode in backend/app/profile/switch.py. Shadow mode runs the store path after the legacy one on the bundle and master profile, and logs differing keys, never values.
-- [ ] T016 [US1] W1, W2, W3, R1, R4: the application-profile and looking-for routes become adapters (backend/app/api/v1/users.py, backend/app/api/v1/looking_for.py).
-- [ ] T017 [US1] W4, W5, W6, R2: the custom-answers routes become adapters (backend/app/api/v1/users.py).
-- [ ] T018 [US1] W7, W8, W9: `apply_learn.learn`/`forget`/`unforget` and `apply_runs._remember`/`record_answers` go through the write API (backend/app/services/apply_learn.py, backend/app/services/apply_runs.py).
-- [ ] T019 [US1] W10, W11, W12, R3, R7: `add_fact`/`edit_fact` confirm and the profile-facts routes go through the store; old fact ids still resolve (backend/app/services/actions/profile.py, backend/app/api/v1/apply.py, backend/app/services/master_profile.py).
-- [ ] T020 [US1] W13: taught saves also set `field_key`, and a typed answer is saved with source `form` (backend/app/api/v1/autofill.py). W14 and W15 are unchanged; confirm this with a test.
-- [ ] T021 [US3] R5: the bundle from `read.autofill_bundle`, with the bundle rules 1 to 8 (backend/app/services/autofill_bundle.py). Tests cover: one pay figure; no pay `site|` entry; email; master history with the usual file; facts in `answers`; `BUNDLE_SHAPE "083"`; `changed:false` still cheap; the 2,000-entry cap.
-- [ ] T022 [US3] R6, R21: `get_master_profile` and `get_apply_brief` read `master_profile_text` and `ai_safe_answers` (backend/app/services/master_profile.py, backend/app/services/apply_runs.py:2012, backend/app/mcp_server.py tool docs). A test proves that no sensitive field appears.
-- [ ] T023 [US3] R8: pay and search settings from `search_settings` in backend/app/services/effective_settings.py. Bot and type overrides are unchanged, and the "where from" label is added.
-- [ ] T024 [US3] [P] R9, R10, R11, R12: names and contact details from `tailoring_context` (backend/app/services/cover_letters.py, person_names.py, apply_resume.py, apply_driver.py).
-- [ ] T025 [US3] [P] R13, R14, R15, R16: AI helpers read only `personal_details` and `ai_safe_answers`, and still call `never_sent` (backend/app/services/ai_boost.py, boost_rules.py, fill_assist.py).
-- [ ] T026 [US3] [P] R17: the export adds the `profile` block and builds the legacy blocks from the store (backend/app/api/v1/users.py:376). R22: the onboarding tick reads the store.
-- [ ] T027 Check that W16 to W19, R18, R19 and R20 need no change. Each gets a test that runs with the store on and gives the same result.
+- [X] T015 Write the golden test harness, then the shadow mode in backend/app/profile/switch.py. Shadow mode runs the store path after the legacy one on the bundle and master profile, and logs differing keys, never values.
+- [X] T016 [US1] W1, W2, W3, R1, R4: the application-profile and looking-for routes become adapters (backend/app/api/v1/users.py, backend/app/api/v1/looking_for.py).
+- [X] T017 [US1] W4, W5, W6, R2: the custom-answers routes become adapters (backend/app/api/v1/users.py).
+- [X] T018 [US1] W7, W8, W9: `apply_learn.learn`/`forget`/`unforget` and `apply_runs._remember`/`record_answers` go through the write API (backend/app/services/apply_learn.py, backend/app/services/apply_runs.py).
+- [X] T019 [US1] W10, W11, W12, R3, R7: `add_fact`/`edit_fact` confirm and the profile-facts routes go through the store; old fact ids still resolve (backend/app/services/actions/profile.py, backend/app/api/v1/apply.py, backend/app/services/master_profile.py).
+- [X] T020 [US1] W13: taught saves also set `field_key`, and a typed answer is saved with source `form` (backend/app/api/v1/autofill.py). W14 and W15 are unchanged; confirm this with a test.
+- [X] T021 [US3] R5: the bundle from `read.autofill_bundle`, with the bundle rules 1 to 8 (backend/app/services/autofill_bundle.py). Tests cover: one pay figure; no pay `site|` entry; email; master history with the usual file; facts in `answers`; `BUNDLE_SHAPE "083"`; `changed:false` still cheap; the 2,000-entry cap.
+- [X] T022 [US3] R6, R21: `get_master_profile` and `get_apply_brief` read `master_profile_text` and `ai_safe_answers` (backend/app/services/master_profile.py, backend/app/services/apply_runs.py:2012, backend/app/mcp_server.py tool docs). A test proves that no sensitive field appears.
+- [X] T023 [US3] R8: pay and search settings from `search_settings` in backend/app/services/effective_settings.py. Bot and type overrides are unchanged, and the "where from" label is added.
+- [X] T024 [US3] [P] R9, R10, R11, R12: names and contact details from `tailoring_context` (backend/app/services/cover_letters.py, person_names.py, apply_resume.py, apply_driver.py).
+- [X] T025 [US3] [P] R13, R14, R15, R16: AI helpers read only `personal_details` and `ai_safe_answers`, and still call `never_sent` (backend/app/services/ai_boost.py, boost_rules.py, fill_assist.py).
+- [X] T026 [US3] [P] R17: the export adds the `profile` block and builds the legacy blocks from the store (backend/app/api/v1/users.py:376). R22: the onboarding tick reads the store.
+- [X] T027 Check that W16 to W19, R18, R19 and R20 need no change. Each gets a test that runs with the store on and gives the same result.
 
 ## Phase 5: US4, search and fix (PR 3)
 

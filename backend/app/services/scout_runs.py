@@ -35,7 +35,6 @@ from sqlalchemy import and_, false, func, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.application_profile import ApplicationProfile
 from app.models.collection import Collection
 from app.models.job_listing import JobListing
 from app.models.resume import Resume
@@ -715,9 +714,9 @@ async def _with_state(
     town = " ".join((location or "").split())
     if not town or "," in town:
         return location
-    profile = await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
-    )
+    from app.profile.read import legacy_profile  # spec 083, R8d
+
+    profile = await legacy_profile(db, user_id)
     city = " ".join((profile.city or "").split()) if profile else ""
     state = " ".join((profile.state or "").split()) if profile else ""
     if state and city.casefold() == town.casefold():

@@ -35,6 +35,8 @@ from app.models.stage_change import StageChange
 from app.models.taught_field import TaughtField
 from app.models.usage import UsageCounter
 from app.models.user import User
+from app.profile import legacy, switch
+from app.profile.write import ProfileError
 from app.schemas.user import (
     ApplicationProfileSchema,
     ClaudeProjectUpdate,
@@ -96,6 +98,8 @@ async def get_application_profile(
     db: AsyncSession = Depends(get_db),
 ) -> ApplicationProfileSchema:
     """The user's profile vault (empty defaults if never filled)."""
+    if await switch.uses_store(db, user):  # spec 083, R1
+        return await legacy.profile_schema(db, user)
     profile = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
@@ -108,11 +112,25 @@ async def get_application_profile(
 async def update_application_profile(
     data: ApplicationProfileSchema,
     background: BackgroundTasks,
+    request: Request,
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> ApplicationProfileSchema:
     """Upsert the profile vault. Only the fields sent are changed, so partial
     saves from the Settings form never wipe other answers."""
+    if await switch.uses_store(db, user):  # spec 083, W1
+        try:
+            await legacy.save_profile_fields(
+                db,
+                user,
+                data.model_dump(exclude_unset=True),
+                source=switch.source_of(request),
+            )
+        except ProfileError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        await db.commit()
+        background.add_task(rescore.after_change, user.id)  # 050 C
+        return await legacy.profile_schema(db, user)
     profile = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
@@ -150,6 +168,12 @@ async def fill_profile_from_resume(
     else:  # AI paused: the built-in reader only, nothing spent
         extracted = await extract_profile(resume.extracted_text)
 
+    if await switch.uses_store(db, user):  # spec 083, W2: empty fields only
+        filled = await legacy.fill_from_resume(db, user, extracted)
+        await db.commit()
+        return ProfileFillResult(
+            profile=await legacy.profile_schema(db, user), filled=sorted(filled)
+        )
     profile = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )
@@ -185,6 +209,9 @@ async def get_custom_answers(
     extension fetches these to fill custom questions on any form. Never a
     one-time code, password, PIN, card or SSN (spec 055), even one an older
     Job Catcher stored."""
+    if await switch.uses_store(db, user):  # spec 083, R2
+        rows = await legacy.custom_answer_rows(db, user.id)
+        return [CustomAnswerSchema.model_validate(r) for r in rows]
     rows = await db.scalars(select(CustomAnswer).where(CustomAnswer.user_id == user.id))
     return [CustomAnswerSchema.model_validate(r) for r in without_secrets(rows)]
 
@@ -192,6 +219,7 @@ async def get_custom_answers(
 @router.put("/me/custom-answers", response_model=list[CustomAnswerSchema])
 async def upsert_custom_answers(
     data: CustomAnswersUpsert,
+    request: Request,
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> list[CustomAnswerSchema]:
@@ -207,6 +235,13 @@ async def upsert_custom_answers(
             "custom answers: refused %d secret answer(s)",
             len(data.answers) - len(answers),
         )
+    if await switch.uses_store(db, user):  # spec 083, W4
+        await legacy.save_custom_answers(
+            db, user, answers, source=switch.source_of(request)
+        )
+        await db.commit()
+        rows = await legacy.custom_answer_rows(db, user.id)
+        return [CustomAnswerSchema.model_validate(r) for r in rows]
     existing = {
         r.question_key: r
         for r in await db.scalars(
@@ -285,6 +320,10 @@ async def mark_answers_used(
     updated_at is preserved (it means 'last edited', not 'last used')."""
     if not data.question_keys:
         return
+    if await switch.uses_store(db, user):  # spec 083, W5
+        await legacy.mark_custom_used(db, user.id, data.question_keys)
+        await db.commit()
+        return
     await db.execute(
         update(CustomAnswer)
         .where(
@@ -307,6 +346,10 @@ async def delete_custom_answer(
     db: AsyncSession = Depends(get_db),
 ) -> None:
     """Forget one learned answer (the user fixed/removed it in Settings)."""
+    if await switch.uses_store(db, user):  # spec 083, W6 (D15)
+        await legacy.forget_custom_answer(db, user.id, question_key)
+        await db.commit()
+        return
     await db.execute(
         delete(CustomAnswer).where(
             CustomAnswer.user_id == user.id,
@@ -426,6 +469,18 @@ async def export_data(
         .scalars()
         .all()
     )
+    if await switch.uses_store(db, user):  # spec 083, R17: from the store
+        from types import SimpleNamespace as _NS
+
+        app_profile = await legacy.read.profile_row(db, user)
+        custom_answers = [
+            _NS(**r) for r in await legacy.custom_answer_rows(db, user.id)
+        ]
+        told_claude = [
+            _NS(question=f["question"], answer=f["answer"], updated_at=f["created_at"])
+            for f in await legacy.fact_rows(db, user.id)
+        ]
+    profile_block = await legacy.export_block(db, user.id)
     apply_runs = (
         (await db.execute(select(ApplyRun).where(ApplyRun.user_id == user.id)))
         .scalars()
@@ -542,7 +597,9 @@ async def export_data(
             for d in documents
         ],
         "application_profile": (
-            ApplicationProfileSchema.model_validate(app_profile).model_dump()
+            ApplicationProfileSchema.model_validate(
+                app_profile, from_attributes=True
+            ).model_dump()
             if app_profile
             else None
         ),
@@ -705,6 +762,9 @@ async def export_data(
         "usage": [
             {"kind": u.kind, "period": u.period, "count": u.count} for u in usage_rows
         ],
+        # The career profile store (spec 083): every answer, its history, the
+        # wordings linked to it and the user's own questions.
+        "profile": profile_block,
         "assistant_confirmations": [
             {
                 "action": c.action,

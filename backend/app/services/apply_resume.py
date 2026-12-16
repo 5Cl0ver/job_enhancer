@@ -22,7 +22,6 @@ from datetime import UTC, datetime
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.application_profile import ApplicationProfile
 from app.models.apply import ApplyRun
 from app.models.generated_document import GeneratedDocument
 from app.models.resume import Resume
@@ -73,10 +72,9 @@ def plain(text: str) -> str:
 async def person_name(db: AsyncSession, user: User) -> str:
     """The name the user goes by (``person_names``), safe for a file name
     ("" if none)."""
-    p = await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
-    )
-    return person_names.for_file(p)
+    from app.profile.read import legacy_profile  # spec 083, R11
+
+    return person_names.for_file(await legacy_profile(db, user))
 
 
 async def _file_name(db: AsyncSession, user: User) -> str:

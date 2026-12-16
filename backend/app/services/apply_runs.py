@@ -84,6 +84,9 @@ from app.models.resume import Resume
 from app.models.saved_job import SavedJob
 from app.models.stage_change import SOURCE_APPLY_FOR_ME
 from app.models.user import User
+from app.profile import legacy as profile_legacy
+from app.profile import read as profile_read
+from app.profile import switch as profile_switch
 from app.services import (
     apply_learn,
     apply_resume,
@@ -599,6 +602,22 @@ def _remember(run: ApplyRun, db: AsyncSession, q: dict[str, Any], answer: str) -
     q["fact_id"] = str(fact.id)
 
 
+async def _remember_in_store(
+    db: AsyncSession, run: ApplyRun, q: dict[str, Any], answer: str
+) -> None:
+    """``_remember`` for the career profile store (spec 083, W9)."""
+    fact_id = q.get("fact_id")
+    if fact_id and await profile_legacy.edit_fact(
+        db, run.user_id, uuid.UUID(fact_id), answer
+    ):
+        return
+    kept = await profile_legacy.remember_fact(
+        db, run.user_id, q["question"], answer, saved_job_id=run.saved_job_id
+    )
+    if kept is not None:
+        q["fact_id"] = str(kept.id)
+
+
 async def record_answers(
     db: AsyncSession,
     run: ApplyRun,
@@ -614,6 +633,9 @@ async def record_answers(
     questions = [dict(q) for q in (run.questions or [])]
     by_id = {q["id"]: q for q in questions}
     by_text = {q["question"].lower(): q for q in questions}
+    # Spec 083, W9: with the career profile store on, a thing told to Claude
+    # is an answer in the store; the question keeps that answer's id.
+    store_on = await profile_switch.uses_store(db, await db.get(User, run.user_id))
     n = 0
     for item in answers or []:
         if not isinstance(item, dict):
@@ -638,7 +660,9 @@ async def record_answers(
                 q.update(skipped=True, answer=None)
             # Taken back: it's no longer something the user told Claude.
             fact_id = q.pop("fact_id", None)
-            if fact_id:
+            if fact_id and store_on:
+                await profile_legacy.take_back_fact(db, run.user_id, uuid.UUID(fact_id))
+            elif fact_id:
                 await db.execute(
                     delete(ProfileFact).where(
                         ProfileFact.id == uuid.UUID(fact_id),
@@ -650,7 +674,10 @@ async def record_answers(
                 answer=answer, skipped=False, source=source, answered_at=_iso(_now())
             )
             q.pop("guessed", None)
-            _remember(run, db, q, answer)
+            if store_on:
+                await _remember_in_store(db, run, q, answer)
+            else:
+                _remember(run, db, q, answer)
         n += 1
     for q in questions:
         new = q.pop("_update_fact", None)
@@ -2029,8 +2056,15 @@ async def brief(
     else:
         _event(run, "resumed", "Claude picked it up again.")
     profile = await master_profile.profile_text(db, user)
-    told = await master_profile.facts(db, user.id)
-    told_text = " ".join(f"{f.question} {f.answer}" for f in told)
+    if await profile_switch.uses_store(db, user):
+        # Spec 083, R7: only answers an AI may see (never a sensitive one).
+        told_text = " ".join(
+            f"{a.question or a.label} {a.value_text}"
+            for a in await profile_read.ai_safe_answers(db, user.id)
+        )
+    else:
+        told = await master_profile.facts(db, user.id)
+        told_text = " ".join(f"{f.question} {f.answer}" for f in told)
     description = sj.job_listing.description if sj.job_listing else ""
     # A link on one of the user's sites to skip (spec 024): never apply there.
     skipped = sites_svc.skipped_by(_apply_url(sj), await sites_svc.hosts(db, user.id))

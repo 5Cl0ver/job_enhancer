@@ -38,7 +38,6 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.config import settings
-from app.models.application_profile import ApplicationProfile
 from app.models.apply import ApplyRun
 from app.models.custom_answer import CustomAnswer
 from app.models.job_listing import JobListing
@@ -491,9 +490,9 @@ async def answer_draft(
     choices = [" ".join(str(c).split())[:200] for c in choices if str(c).strip()][:50]
     kind = boost_rules.private_kind(question)
     if kind is not None:
-        profile = await db.scalar(
-            select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
-        )
+        from app.profile.read import legacy_profile  # spec 083, R14
+
+        profile = await legacy_profile(db, user)
         mine = boost_rules.profile_answer(kind, question, profile, choices)
         if mine:
             return DraftOut(True, mine, "From your profile.", from_profile=True)
@@ -501,11 +500,18 @@ async def answer_draft(
     key = apply_learn.normalize(question)
     if not key:
         return DraftOut(False, reason=NONE)
-    known = await db.scalar(
-        select(CustomAnswer.question_key).where(
-            CustomAnswer.user_id == user.id, CustomAnswer.question_key == key
+    from app.profile import legacy as profile_legacy
+    from app.profile import switch as profile_switch
+
+    if await profile_switch.uses_store(db, user):  # spec 083, R14
+        a = (await profile_legacy.keyed_answers(db, user.id)).get(key)
+        known = key if a is not None and a.forgotten_at is None else None
+    else:
+        known = await db.scalar(
+            select(CustomAnswer.question_key).where(
+                CustomAnswer.user_id == user.id, CustomAnswer.question_key == key
+            )
         )
-    )
     if known is not None:
         return DraftOut(False, reason=KNOWN)
     about = await about_me.about_me(db, user.id)

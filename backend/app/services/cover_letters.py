@@ -397,9 +397,10 @@ async def listed(db: AsyncSession, user_id: uuid.UUID) -> list[dict]:
 
 
 async def _profile(db: AsyncSession, user_id: uuid.UUID) -> ApplicationProfile | None:
-    return await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
-    )
+    """The profile row, or its shape from the career profile store (083, R9)."""
+    from app.profile.read import legacy_profile
+
+    return await legacy_profile(db, user_id)
 
 
 def _name(p: ApplicationProfile | None) -> str:
@@ -459,10 +460,13 @@ async def _header(db: AsyncSession, doc: GeneratedDocument) -> str:
         return ""
     user = await db.get(User, doc.user_id)
     place = ", ".join(x for x in [p and p.city, p and p.state] if x)
+    from app.profile.read import contact_email
+
     contact = [
         place,
         p.phone if p else None,
-        user.email if user else None,
+        # The profile email when the store serves the user (spec 083, D11).
+        (await contact_email(db, user) or None) if user else None,
         _bare(p.linkedin_url if p else None),
         _bare(p.portfolio_url or p.github_url if p else None),
     ]

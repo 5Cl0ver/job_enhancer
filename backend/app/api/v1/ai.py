@@ -27,6 +27,8 @@ from app.models.generated_document import GeneratedDocument
 from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.user import User
+from app.profile import read as profile_read
+from app.profile import switch as profile_switch
 from app.schemas.resume import (
     CoverLetterItem,
     GeneratedDocumentCreate,
@@ -480,6 +482,9 @@ async def work_history(
         .order_by(Resume.created_at.desc())
         .limit(1)
     )
+    if not resume_id and await profile_switch.uses_store(db, user):
+        # Spec 083, R19 (D12): work history is the master résumé's.
+        resume = (await profile_read.experience(db, user.id)).resume or resume
     if resume is None or not resume.extracted_text:
         return WorkHistoryResponse(entries=[])
     # A job's résumé that still carries the master's details reads its own.

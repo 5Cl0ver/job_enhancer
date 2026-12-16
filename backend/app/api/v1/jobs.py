@@ -12,6 +12,8 @@ from app.middleware.auth import get_current_user
 from app.models.job_listing import JobListing
 from app.models.resume import Resume
 from app.models.user import User
+from app.profile import read as profile_read
+from app.profile import switch as profile_switch
 from app.schemas.job import JobListingSchema, JobSearchResponse, MatchResponse
 from app.services import effective_settings as eff_svc
 from app.services import saved_jobs as sj_svc
@@ -118,6 +120,9 @@ async def get_match(
     resume = await db.scalar(
         select(Resume).where(Resume.user_id == user.id, Resume.is_active.is_(True))
     )
+    if await profile_switch.uses_store(db, user):
+        # Spec 083, R19 (D12): matched against the master résumé.
+        resume = (await profile_read.experience(db, user.id)).resume or resume
     has_resume = bool(resume and resume.extracted_text)
     has_description = bool(listing.description)
     if not has_resume or not has_description:

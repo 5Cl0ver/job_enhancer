@@ -16,6 +16,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_user
 from app.models.application_profile import ApplicationProfile
 from app.models.user import User
+from app.profile import legacy, switch
 from app.schemas.looking_for import LookingForIn, LookingForOut
 from app.services import effective_settings as eff_svc
 
@@ -59,6 +60,20 @@ async def put_looking_for(
 ) -> LookingForOut:
     """Only the fields sent change; null clears one (no minimum, the address
     as the place, the board's radius, remote any, no words)."""
+    if await switch.uses_store(db, user):
+        # The career profile store (spec 083, W3): wants.* and pay.expected.
+        values = {}
+        for key in data.model_fields_set:
+            value = getattr(data, key)
+            if key == "min_pay":
+                value = value.model_dump() if value and value.amount > 0 else None
+            elif key == "search_place":
+                value = value.model_dump(exclude_none=True) if value else None
+            values[key] = value or None
+        await legacy.save_profile_fields(db, user, values, source="you")
+        await db.commit()
+        logger.info("looking-for saved fields=%s", sorted(data.model_fields_set))
+        return await _out(db, user, await eff_svc.load_profile(db, user.id))
     profile = await eff_svc.load_profile(db, user.id)
     if profile is None:
         profile = ApplicationProfile(user_id=user.id)

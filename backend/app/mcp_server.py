@@ -188,8 +188,9 @@ def _job_detail(
 
 async def _master_profile_text(db, user: User) -> str:
     """The user's application profile + learned answers + things told to Claude
-    + master résumé as one grounded text block (services/master_profile.py).
-    Claude must tailor ONLY from this — never invent facts."""
+    + master résumé as one grounded text block (services/master_profile.py;
+    from the career profile store when it serves the user, spec 083). Claude
+    must tailor ONLY from this — never invent facts."""
     return await master_profile.profile_text(db, user)
 
 
@@ -350,7 +351,9 @@ async def get_job(job_id: str) -> dict:
 async def get_master_profile() -> str:
     """The user's résumé + application profile as one grounded text block. Call
     this before writing any résumé, cover letter, or outreach email so it's based
-    only on the user's real background."""
+    only on the user's real background. Each saved answer line ends with its
+    [id: …], which edit_fact takes. Self-ID, age, legal and SMS-consent answers
+    are never in it."""
     async with _session_user() as (db, user):
         user_id = user.id
         text = await _master_profile_text(db, user)
@@ -1726,14 +1729,16 @@ async def add_fact(question: str, answer: str) -> dict:
     """Ask to remember a fact about the user that applications are filled
     from (e.g. "Earliest start date?" "June 1"): only what the user told
     you, word for word. Nothing changes yet: this returns needs_confirm, and
-    the user confirms in the app."""
+    the user confirms in the app. Once confirmed it is one of the user's
+    answers, so Job Catcher fills it on forms too."""
     return await _act("add_fact", question=question, answer=answer)
 
 
 @mcp.tool
 async def edit_fact(fact_id: str, answer: str) -> dict:
-    """Ask to change a fact the app keeps about the user. Nothing changes
-    yet: this returns needs_confirm, and the user confirms in the app."""
+    """Ask to change a fact the app keeps about the user (``fact_id``: a fact's
+    id, or an answer's [id: …] from get_master_profile). Nothing changes yet:
+    this returns needs_confirm, and the user confirms in the app."""
     return await _act("edit_fact", fact_id=fact_id, answer=answer)
 
 
