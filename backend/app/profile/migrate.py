@@ -194,7 +194,7 @@ async def plan(db, user: User) -> list[Row]:
         elif not (fact.answer or "").strip() or has_page_break_words(fact.answer):
             row.skip = "junk"
         else:
-            company = await write.company_of(db, fact.saved_job_id)
+            company = await write.company_of(db, fact.saved_job_id, uid)
             row.place = await legacy.key_to_field(
                 db, uid, clean_question(fact.question), fact.question, company=company
             )
@@ -230,14 +230,16 @@ async def plan(db, user: User) -> list[Row]:
             site=t.site,
             taught=t,
         )
-        if not (t.answer or "").strip() or has_page_break_words(t.answer or ""):
+        if is_secret_question(label):
+            row.skip = "secret"
+        elif not (t.answer or "").strip() or has_page_break_words(t.answer or ""):
             row.skip = "junk"
         else:
             row.place = await legacy.key_to_field(
                 db,
                 uid,
                 clean_question(label),
-                label or (t.answer or "")[:80],
+                label or "Taught box",
                 host=t.site,
             )
         rows.append(row)
@@ -348,6 +350,11 @@ async def _field_for(db, uid, row: Row, made: dict[tuple, str]) -> str:
         return p.field_key
     key = _target(row)
     if key not in made:
+        known = await store.wording_for(db, uid, key[1])
+        cf = await store.get_custom_field(db, uid, known.field_key) if known else None
+        if cf is not None and cf.merged_into is None and cf.type == p.custom.type:
+            made[key] = cf.key
+            return cf.key
         cf = await write.create_custom_field(
             db,
             uid,
@@ -374,9 +381,7 @@ async def _keep_in_history(db, answer: ProfileAnswer, row: Row) -> None:
     )
 
 
-async def _place_row(
-    db, uid, row: Row, field_key: str, counts: dict
-) -> ProfileAnswer | None:
+async def _place_row(db, uid, row: Row, field_key: str) -> ProfileAnswer | None:
     p = row.place
     try:
         change = await write.set_answer(
@@ -394,6 +399,12 @@ async def _place_row(
             confirmed=row.confirmed,
             value_text=row.value_text if isinstance(row.value_text, str) else None,
         )
+    except write.SecretAnswer:
+        row.action, row.to_field = "skipped_secret", ""
+        return None
+    except (write.NotSaved, write.NeedsJob, write.UnknownField, write.JunkAnswer):
+        row.action, row.to_field = "skipped_junk", ""
+        return None
     except write.BadValue:
         # Not this field's kind of value: kept in its history when the field
         # has an answer, else in a custom field of its own (Needs a look).
@@ -475,7 +486,7 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
                     site=row.site,
                     from_form=bool(row.site),
                 )
-            answer = await _place_row(db, uid, row, field_key, counts)
+            answer = await _place_row(db, uid, row, field_key)
             if row.taught is not None:
                 row.taught.field_key = answer.field_key if answer else field_key
         values = {_norm(r.value) for r in members}
@@ -546,6 +557,9 @@ async def _forgotten(db, user: User) -> None:
 
 
 # ── runs ──────────────────────────────────────────────────────────────────
+_RUNNING = asyncio.Lock()
+
+
 def sessions():
     """Where background runs get their sessions (tests point it elsewhere)."""
     from app.database import AsyncSessionLocal
@@ -582,6 +596,10 @@ async def run_user(
                 run.counts = await _apply(db, user, rows, groups)
                 user.profile_store_since = user.profile_store_since or store.now()
             else:
+                done = await _all_refs(db, user.id)
+                for r in rows:
+                    if r.tag and r.tag in done and r.skip is None:
+                        r.action = "already"
                 run.counts = _counts(rows)
             run.report = _report(rows)
     except Exception as exc:  # noqa: BLE001 — the run row says what failed
@@ -613,15 +631,24 @@ async def run_all(
         async with maker() as db:
             plan_ids = [(uid, uuid.uuid4()) for uid in await user_ids(db)]
     done = []
-    for uid, run_id in plan_ids:
-        async with maker() as db:
-            user = await db.get(User, uid)
-            if user is None:
-                continue
-            run = await run_user(db, user, mode, run_id=run_id)
-            await db.commit()
-            done.append(run.id)
+    async with _RUNNING:
+        for uid, run_id in plan_ids:
+            try:
+                async with maker() as db:
+                    user = await db.get(User, uid)
+                    if user is None:
+                        continue
+                    run = await run_user(db, user, mode, run_id=run_id)
+                    await db.commit()
+                    done.append(run.id)
+            except Exception:  # noqa: BLE001 — the next user still runs
+                log.exception("profile import %s: user %s failed", mode, uid)
     return done
+
+
+def busy() -> bool:
+    """Is a run for everyone going in this server?"""
+    return _RUNNING.locked()
 
 
 def main() -> None:

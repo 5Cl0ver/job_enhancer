@@ -383,7 +383,7 @@ async def fact_rows(db, user_id: uuid.UUID) -> list[dict]:
         if not ids and not from_chat:
             continue
         question = newest.get(a.field_key) or read.label_of(a.field_key, loaded.custom)
-        for fid in ids or [str(a.id)]:
+        for fid in dict.fromkeys(ids or [str(a.id)]):
             try:
                 fact_id = uuid.UUID(fid)
             except ValueError:
@@ -433,6 +433,14 @@ async def write_back(db, user: User) -> dict:
         p = ApplicationProfile(user_id=user.id)
         db.add(p)
     if p is not None:
+        # Self-ID kinds with no catalog field were never moved: kept.
+        kept = {
+            k: v
+            for k, v in (p.sensitive_answers or {}).items()
+            if catalog.by_sensitive_kind(k) is None
+        }
+        if kept:
+            row.sensitive_answers = {**kept, **(row.sensitive_answers or {})}
         for col in sorted(owned):
             new = getattr(row, col)
             if getattr(p, col) != new:
@@ -466,6 +474,8 @@ async def write_back(db, user: User) -> dict:
             if getattr(r, attr, None) != item[attr]:
                 setattr(r, attr, item[attr])
                 changed = True
+        if changed and item.get("updated_at") is not None:
+            r.updated_at = item["updated_at"]
         counts["answers"] += changed
 
     facts = {

@@ -211,6 +211,8 @@ async def start_profile_import(
         run = await migrate.run_user(db, user, body.mode)
         await db.commit()
         return {"run_ids": [str(run.id)]}
+    if migrate.busy():
+        raise HTTPException(status_code=409, detail="An import is already running")
     pairs = [(uid, uuid.uuid4()) for uid in await migrate.user_ids(db)]
     background.add_task(migrate.run_all, body.mode, pairs)
     return {"run_ids": [str(run_id) for _, run_id in pairs]}

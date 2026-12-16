@@ -99,3 +99,12 @@ Things the code showed while building, and the choice made in each case to keep 
     - Two first saves of the same new field at the same moment can still 500 on the unique index (the client retries). Fixing it needs an upsert per dialect, which is better done once step 2 moves Job Catcher onto `/v1/profile`.
     - `GET /fields/{key}` builds the whole profile, and `/resolve` reads answers twice. This is fine at today's sizes; tune it in step 2, where these routes become hot.
     - Stored over-18/21 flags can go stale as the user ages. That follows data-model.md (D5: stored, recomputed when the birth date is saved). Deriving them at read time is a later decision.
+24. **Review of PR 2 (#239): fixed.**
+    - A fact is listed once, however many times it was imported.
+    - A refused row (a secret, a field that can't be saved, a company question with no company) is counted as skipped and never stops the user's import; taught boxes are checked for secrets too.
+    - Rollback keeps self-ID kinds the store has no field for, and gives each rewritten answer row the store's own stamp.
+    - A second apply uses the user's existing custom field again (found by its wording) instead of making a duplicate.
+    - One run for everyone at a time (409 while one is going); a failing user is logged and the next one still runs.
+    - A taught box with no label is never named after its answer.
+    - A dry run after an apply marks rows already moved as `already`.
+25. **Review of PR 2: kept as decided.** Rollback writes `desired_salary` from the one pay figure (D2), rather than keeping the old column value. The old value is in the pay answer's history.

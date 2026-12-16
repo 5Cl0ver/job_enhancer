@@ -481,3 +481,84 @@ async def test_a_fact_that_joins_a_column_fills_it_on_write_back(db_session, tes
     after = await _legacy(db_session, test_user)
     assert after["cols"]["start_date"] == "June 1"
     assert list(after["facts"].values()) == [("Earliest start date?", "June 1")]
+
+
+# ── review fixes (PR #239) ───────────────────────────────────────────────
+async def test_a_secret_taught_box_never_stops_the_import(db_session, test_user):
+    db_session.add(
+        TaughtField(
+            user_id=test_user.id,
+            site="x.com",
+            fingerprint={"label": "Social Security Number"},
+            answer="123-45-6789",
+        )
+    )
+    db_session.add(_ca(test_user, "@how_heard", "How did you hear?", "LinkedIn", at=T0))
+    await db_session.flush()
+    run = await migrate.run_user(db_session, test_user, "apply")
+    assert run.error is None and run.counts["skipped_secret"] == 1
+    assert (await read.values(db_session, test_user.id, ["app.how_heard"]))[
+        "app.how_heard"
+    ].value == "LinkedIn"
+    assert "123-45-6789" not in json.dumps(await _store(db_session, test_user))
+
+
+async def test_dry_run_after_apply_says_already(db_session, test_user):
+    await _clean_user(db_session, test_user)
+    await migrate.run_user(db_session, test_user, "apply")
+    run = await migrate.run_user(db_session, test_user, "dry_run")
+    assert run.counts["already"] > 0
+    assert run.counts["moved"] == 0 and run.counts["custom"] == 0
+
+
+async def test_reapply_after_an_old_table_edit_reuses_the_custom_field(
+    db_session, test_user
+):
+    await _clean_user(db_session, test_user)
+    await migrate.run_user(db_session, test_user, "apply")
+    await migrate.run_user(db_session, test_user, "rollback")
+    essay = await db_session.get(
+        CustomAnswer, (test_user.id, "essay|tell us about a project you led")
+    )
+    essay.answer = "I led two migrations."
+    await db_session.flush()
+    before = len((await db_session.scalars(select(ProfileCustomField))).all())
+    await migrate.run_user(db_session, test_user, "apply")
+    after = (await db_session.scalars(select(ProfileCustomField))).all()
+    assert len(after) == before
+
+
+async def test_rollback_keeps_self_id_kinds_the_store_has_no_field_for(
+    db_session, test_user
+):
+    db_session.add(
+        ApplicationProfile(
+            user_id=test_user.id,
+            sensitive_answers={
+                "veteran": VETERAN,
+                "future_kind": {"on": True, "choices": ["x"]},
+            },
+            updated_at=T0,
+        )
+    )
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    await migrate.run_user(db_session, test_user, "rollback")
+    p = await db_session.scalar(select(ApplicationProfile))
+    assert set(p.sensitive_answers) == {"veteran", "future_kind"}
+
+
+async def test_a_fact_is_listed_once(db_session, test_user):
+    from app.profile import legacy
+
+    db_session.add(
+        ProfileFact(user_id=test_user.id, question="Best project?", answer="Billing")
+    )
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    fact = (await db_session.scalars(select(ProfileFact))).one()
+    fact.answer = "Search"
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    rows = await legacy.fact_rows(db_session, test_user.id)
+    assert [r["id"] for r in rows] == [fact.id]
