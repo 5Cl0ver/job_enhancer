@@ -59,8 +59,12 @@ async def get_bundle(
     # (it changes the version, so Job Catcher picks it up).
     await resume_history.upgrade_active(db, user.id)
     on = await switch.uses_store(db, user)  # spec 083, R5
+    # The rules matcher (spec 084, D41): this user's mode, the match index's
+    # ETag and the AI switch, on every reply like ``rules`` below.
+    matcher = await _matcher_part(db, user)
+    matcher_on = matcher["mode"] == "on"
     current = (
-        await profile_read.bundle_version(db, user)
+        await profile_read.bundle_version(db, user, matcher_on=matcher_on)
         if on
         else await svc.bundle_version(db, user.id, user.email or "")
     )
@@ -80,9 +84,10 @@ async def get_bundle(
             "ai_writing": ai,
             "smart_boost": boost,
             "rules": rules,
+            "matcher": matcher,
         }
     if on:
-        bundle = await profile_read.autofill_bundle(db, user)
+        bundle = await profile_read.autofill_bundle(db, user, matcher_on=matcher_on)
     else:
         bundle = await svc.build_bundle(db, user.id, user.email or "")
         if await switch.shadowing(db, user):
@@ -94,12 +99,28 @@ async def get_bundle(
     bundle["ai_writing"] = ai
     bundle["smart_boost"] = boost
     bundle["rules"] = rules
+    bundle["matcher"] = matcher
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)
     if bundle["history_pending"] and resume_id is not None:
         background.add_task(resume_history.read_in_background, resume_id)
     return bundle
+
+
+async def _matcher_part(db: AsyncSession, user: User) -> dict:
+    """``{mode, index_etag, ai}`` (084 contracts/api.md section 7). The
+    ETag is null while the user's mode is ``off``; so is the AI."""
+    from app.profile import match_index, matcher_switch
+
+    mode = await matcher_switch.mode_for(db, user)
+    if mode == "off":
+        return {"mode": "off", "index_etag": None, "ai": "off"}
+    return {
+        "mode": mode,
+        "index_etag": await match_index.etag(db, user.id),
+        "ai": await matcher_switch.ai_for(db),
+    }
 
 
 def _shape(bundle: dict) -> dict:

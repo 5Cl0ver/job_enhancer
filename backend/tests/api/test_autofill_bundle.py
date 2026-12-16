@@ -55,6 +55,12 @@ class TestBundle:
         again = (await client.get(f"/v1/autofill/bundle?version={v}")).json()
         # The rule map's ETag and switch (072 D1): said every time.
         assert set(again.pop("rules")) == {"etag", "enabled"}
+        # The rules matcher's mode, index ETag and AI switch (084 D41).
+        assert again.pop("matcher") == {
+            "mode": "off",
+            "index_etag": None,
+            "ai": "off",
+        }
         assert again == {
             "changed": False,
             "version": v,

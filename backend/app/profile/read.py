@@ -736,8 +736,10 @@ BUNDLE_SHAPE = "083"
 BUNDLE_CAP = 2000
 
 
-async def bundle_version(db, user) -> str:
-    """A short hash of what the bundle is made of; reads only stamps."""
+async def bundle_version(db, user, *, matcher_on: bool = False) -> str:
+    """A short hash of what the bundle is made of; reads only stamps.
+    ``matcher_on`` (084): the bundle gains parts, so the version moves when
+    the user's matcher mode turns ``on`` (and back); otherwise it is 083's."""
     import hashlib
 
     from sqlalchemy import func
@@ -801,6 +803,7 @@ async def bundle_version(db, user) -> str:
         custom_count,
         custom_at,
         *[x for r in resumes for x in r],
+        *(["084:matcher_on"] if matcher_on else []),
     ]
     raw = "|".join("" if p is None else str(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -877,8 +880,10 @@ def _stamp(a: ProfileAnswer) -> float:
     return at.timestamp() if at else 0.0
 
 
-async def autofill_bundle(db, user) -> dict:
-    """Today's bundle, built from the store (bundle rules 1 to 8)."""
+async def autofill_bundle(db, user, *, matcher_on: bool = False) -> dict:
+    """Today's bundle, built from the store (bundle rules 1 to 8). With
+    ``matcher_on`` (084, the user's matcher mode is ``on``) it also holds the
+    derived fields, ``job_fields`` and ``needs_confirm`` (data-model 5)."""
     import logging
 
     from sqlalchemy.orm import defer
@@ -942,7 +947,8 @@ async def autofill_bundle(db, user) -> dict:
         .limit(1)
     )
     # Rule 5: history from the master résumé; the file stays the usual one.
-    master = (await experience(db, user.id)).resume
+    exp = await experience(db, user.id)
+    master = exp.resume
     read_ok = master is not None and master.parsed_history_at is not None
     history = (
         {
@@ -954,9 +960,9 @@ async def autofill_bundle(db, user) -> dict:
         if read_ok
         else None
     )
-    return {
+    bundle = {
         "changed": True,
-        "version": await bundle_version(db, user),
+        "version": await bundle_version(db, user, matcher_on=matcher_on),
         # Rule 1: the profile email (D11).
         "email": _email(by_key, user),
         "profile": profile.model_dump(),
@@ -1008,3 +1014,52 @@ async def autofill_bundle(db, user) -> dict:
             if _fill_ok(a, loaded)
         },
     }
+    if matcher_on:
+        _matcher_parts(bundle, loaded, by_key, exp)
+    return bundle
+
+
+def _matcher_parts(bundle: dict, loaded: _Loaded, by_key, exp) -> None:
+    """The bundle's 084 parts (data-model 5, D39), for a user whose matcher
+    mode is ``on``: derived fields in ``fields``, the job answers, and the
+    keys of sensitive answers still waiting for the user's confirmation."""
+    usable = {k: a for k, a in by_key.items() if _fill_ok(a, loaded)}
+    for f in catalog.CATALOG.fields:
+        if f.store or not f.derive or f.id in bundle["fields"]:
+            continue
+        d = _derived_answer(f.id, usable, exp, loaded.custom)
+        # Only as confirmed as what it comes from; never a sensitive guess.
+        if d is None or (d.sensitive and not d.confirmed):
+            continue
+        bundle["fields"][f.id] = {
+            "value": d.value,
+            "value_text": d.value_text,
+            "source": "derived",
+            "confirmed": d.confirmed,
+            "scope": "everywhere",
+            "company_key": None,
+        }
+    bundle["job_fields"] = [
+        {
+            "field_key": a.field_key,
+            "value": a.value,
+            "value_text": a.value_text,
+            "saved_job_id": str(a.saved_job_id) if a.saved_job_id else None,
+            "company_key": a.company_key,
+            "confirmed": a.confirmed_at is not None,
+        }
+        for a in sorted(
+            loaded.answers, key=lambda a: (a.field_key, a.company_key or "")
+        )
+        if a.scope == "job" and _fill_ok(a, loaded)
+    ]
+    bundle["needs_confirm"] = sorted(
+        {
+            a.field_key
+            for a in loaded.answers
+            if a.value is not None
+            and a.forgotten_at is None
+            and a.confirmed_at is None
+            and is_sensitive(a.field_key, loaded.custom)
+        }
+    )

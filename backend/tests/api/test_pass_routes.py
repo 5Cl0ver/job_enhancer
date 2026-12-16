@@ -64,6 +64,10 @@ PASS_ROUTES = {
     ("POST", "/v1/profile/custom-fields"),
     ("POST", "/v1/profile/custom-fields/{key}/merge"),
     ("POST", "/v1/profile/resolve"),
+    # Spec 084: Job Catcher's exact-match index and its batch save of new
+    # questions typed on a form.
+    ("GET", "/v1/profile/match-index"),
+    ("POST", "/v1/profile/form-answers"),
     ("GET", "/v1/profile/needs-look"),
     ("POST", "/v1/profile/needs-look/{answer_id}"),
     ("GET", "/v1/profile/import-summary"),

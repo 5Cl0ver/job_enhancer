@@ -250,3 +250,94 @@ async def test_changed_false_stays_cheap(client, db_session, moved):
         await client.get("/v1/autofill/bundle", params={"version": first["version"]})
     ).json()
     assert third["changed"] is True and third["profile"]["city"] == "Portland"
+
+
+# ── spec 084, T014: the matcher's part of the bundle ──────────────────────
+async def test_matcher_off_or_shadow_is_083s_bundle_plus_the_matcher_key(
+    client, db_session, moved
+):
+    from app.profile import matcher_switch
+
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    bundle_url = URLS[-1]
+    first = (await client.get(bundle_url)).json()
+    assert first["matcher"] == {"mode": "off", "index_etag": None, "ai": "off"}
+    base = {k: v for k, v in first.items() if k != "matcher"}
+    cases = [
+        ({"mode": "off"}, "off"),
+        ({"mode": "shadow"}, "shadow"),
+        ({"mode": "pilot", "pilot_users": []}, "shadow"),
+    ]
+    for setting, mode in cases:
+        await matcher_switch.set_setting(db_session, **setting)
+        await db_session.commit()
+        got = (await client.get(bundle_url)).json()
+        assert {k: v for k, v in got.items() if k != "matcher"} == base, setting
+        assert got["matcher"]["mode"] == mode
+        assert (got["matcher"]["index_etag"] is None) == (mode == "off")
+        # The rest of today's 083 endpoints are unchanged too.
+        for url in URLS[:-1]:
+            assert (await client.get(url)).status_code == 200
+
+
+async def test_matcher_key_on_every_reply(client, db_session, moved, monkeypatch):
+    from app.config import settings
+    from app.profile import match_index, matcher_switch
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test-key")
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(db_session, mode="shadow", ai="on")
+    await db_session.commit()
+    first = (await client.get("/v1/autofill/bundle")).json()
+    etag = await match_index.etag(db_session, moved.id)
+    assert first["matcher"] == {"mode": "shadow", "index_etag": etag, "ai": "on"}
+    again = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert again["changed"] is False
+    assert again["matcher"] == first["matcher"]
+
+
+async def test_store_off_bundle_carries_matcher_off(client, db_session, owner):
+    from app.profile import matcher_switch
+
+    await matcher_switch.set_setting(db_session, mode="on", ai="on")
+    await db_session.commit()
+    got = (await client.get("/v1/autofill/bundle")).json()
+    assert got["matcher"] == {"mode": "off", "index_etag": None, "ai": "off"}
+    assert "job_fields" not in got and "needs_confirm" not in got
+
+
+async def test_matcher_on_adds_its_parts_and_moves_the_version(
+    client, db_session, moved
+):
+    from app.profile import matcher_switch
+
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    before = (await client.get("/v1/autofill/bundle")).json()
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await db_session.commit()
+    # A Job Catcher holding the 083 version gets the new bundle at once.
+    got = (
+        await client.get("/v1/autofill/bundle", params={"version": before["version"]})
+    ).json()
+    assert got["changed"] is True and got["version"] != before["version"]
+    assert got["matcher"]["mode"] == "on" and got["matcher"]["index_etag"]
+    assert set(got) - set(before) == {"job_fields", "needs_confirm"}
+    assert got["fields"]["contact.full_name"] == {
+        "value": "Robin Vale",
+        "value_text": "Robin Vale",
+        "source": "derived",
+        "confirmed": True,
+        "scope": "everywhere",
+        "company_key": None,
+    }
+    for key, value in before["fields"].items():
+        assert got["fields"][key] == value, key
