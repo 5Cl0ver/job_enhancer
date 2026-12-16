@@ -29,6 +29,7 @@ import { buildVotes } from "./autofill/votes.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
 import { createResolveClient, matcherMode } from "./autofill/profile/resolveClient.js";
 import { noticeFrom } from "./autofill/profile/save.js";
+import { runShadow } from "./autofill/profile/shadow.js";
 import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
@@ -905,6 +906,8 @@ async function fill(auto, nonce = null) {
   // `signedOut`: filled from what this browser kept while signed out (081 B).
   const out = { ...(sections ? { sections: true } : {}), ...(copy.keptSignedOut ? { signedOut: true } : {}) };
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...out, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // Shadow mode (084 contracts section 5): only once today's fill is done and said; never awaited.
+  if (matcherMode(copy) === "shadow") shadowAfter(copy);
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, ...out, seen };
@@ -925,6 +928,28 @@ async function matcherFor(copy) {
     company: copy.company || null,
     ai: true,
   });
+}
+
+// Shadow mode sends one report per page (084 D42): the addresses already reported.
+const shadowed = new Set();
+/**
+ * Shadow mode (084, autofill/profile/shadow.js): the boxes today's fill read
+ * are matched the new way (AI off) and compared; one report goes to the
+ * background. Nothing filled, saved or shown; a failure is only logged.
+ */
+function shadowAfter(copy) {
+  const page = location.href.split("#")[0];
+  if (shadowed.has(page)) return;
+  const seen = session.legacyBoxes();
+  if (!seen.length) return;
+  shadowed.add(page);
+  let version = "";
+  try {
+    version = chrome.runtime.getManifest?.()?.version || "";
+  } catch {}
+  send({ type: "getMatchIndex" })
+    .then((got) => runShadow({ seen, index: got?.ok ? got.index : null, send, system: systemOf(location.href), host: location.hostname, version, company: copy.company || null, log: () => console.debug("Job Catcher: shadow report skipped") }))
+    .catch(() => {});
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */

@@ -249,5 +249,8 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     return want.some((v) => loose(v) === loose(value));
   }
 
-  return { start, decide, decideChosen, saysAlready, wait, PENDING };
+  /** What the matcher said for a box, as it said it (shadow mode, shadow.js): `{match}`, `{failed: true}`, or null when not asked. */
+  const matchOf = (id) => known.get(id) || null;
+
+  return { start, decide, decideChosen, saysAlready, matchOf, wait, PENDING };
 }

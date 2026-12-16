@@ -476,6 +476,14 @@ const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
 export const REQUIRED_EMPTY = "Required, still empty";
 const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
 
+/** Today's reading of a box, as shadow mode names it (084, data-model 1.1): `taught`, its profile key or meaning, `site` / `learned` for a kept answer, or null when it left the box. */
+function legacyReading(d, taught) {
+  if (taught) return "taught";
+  if (!d || d.skip) return null;
+  if (d.key) return String(d.key);
+  return String(d.learnKey || "").startsWith("site|") ? "site" : "learned";
+}
+
 /** How the answer matcher (084) left a box, for what the page teaches (profile/save.js): its decision, or the reason that left a named box. */
 const MATCH_SKIPS = { never_fill: "never", new_question: "unknown", unsure_match: "ask" };
 function matchDecision(d) {
@@ -628,6 +636,8 @@ export function createSession(deps) {
   const wantsTrusted = new Map();
   /** The box in focus when the last fill press ended (Allow typing's retry, 0.78.1). */
   let fillLeftFocus = null;
+  /** id → {field, legacy}: what today's path read for each box of the last fill (084 shadow mode, profile/shadow.js): a profile key or meaning, never a value. */
+  const legacySeen = new Map();
   /** id → {field, fieldKey, layer, decision, transform, chosen}: the boxes the answer matcher (084) decided, for what the page then teaches (profile/save.js). Never a value. */
   const matched = new Map();
 
@@ -1152,6 +1162,7 @@ export function createSession(deps) {
    */
   async function fillKnown(copy, { auto = false, onProgress, skipFiles = false, decider = null } = {}) {
     fillNo++;
+    legacySeen.clear();
     const leftovers = [];
     // A review page (spec 056): its rows are compared, never changed.
     const review = readReview(doc);
@@ -1345,6 +1356,8 @@ export function createSession(deps) {
       // Science (AS)" by its first word): only the choice that IS it, by
       // level and kind; none sure — the user's, with why.
       if (!d.skip && (d.key === "degree" || d.key === "edu_degree") && LIST_KINDS.has(field.kind)) d = degreeDecision(field, d);
+      // Today's reading of the box, for shadow mode's comparison (084): a key, never a value or the words of a kept answer's question.
+      if (!viaMatcher && !section && field.kind !== "file") legacySeen.set(field.id, { field, legacy: legacyReading(d, taught.has(field.id)) });
       if (signup && !(d.key && SIGNUP_KEYS.has(d.key))) {
         if (d.skip === "consent") leave(field, "consent");
         return;
@@ -3009,6 +3022,8 @@ export function createSession(deps) {
     typedAnswers,
     matcherBoxes,
     matchedBox,
+    /** The boxes today's path read in the last fill, with its reading (084 shadow mode). */
+    legacyBoxes: () => [...legacySeen.values()].filter((x) => x.field?.el?.isConnected !== false),
     fillChosen,
     rememberable,
     useWanted,
