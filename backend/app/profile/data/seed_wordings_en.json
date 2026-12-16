@@ -1,0 +1,209 @@
+{
+ "version": 1,
+ "lang": "en",
+ "note": "Extra wordings served in layer 2 as 'seed_wording' (score 0.96), beside the catalog's own examples. Adding one never bumps the catalog version (083 data-model section 1). A seed wording must not clean to a wording another field owns (test).",
+ "wordings": {
+  "contact.first_name": [
+   "First / given name",
+   "Forename",
+   "First name (legal)"
+  ],
+  "contact.last_name": [
+   "Legal last name",
+   "Surname / family name",
+   "Last name (legal)"
+  ],
+  "contact.preferred_name": [
+   "Preferred first name (if different)",
+   "What name do you go by?",
+   "Nickname"
+  ],
+  "contact.full_name": [
+   "Full legal name",
+   "Applicant name",
+   "Candidate name"
+  ],
+  "contact.email": [
+   "Email address (personal)",
+   "Re-enter email address"
+  ],
+  "contact.phone": [
+   "Mobile phone",
+   "Cell phone number",
+   "Phone number (mobile)",
+   "Best contact number"
+  ],
+  "address.line1": [
+   "Street address line 1",
+   "Home address",
+   "Mailing address"
+  ],
+  "address.city": [
+   "City / town",
+   "City of residence"
+  ],
+  "address.state": [
+   "State/Region"
+  ],
+  "address.postal_code": [
+   "ZIP / postal code",
+   "Post code"
+  ],
+  "address.country": [
+   "Country / region",
+   "Country/Territory",
+   "Country of residence (current)"
+  ],
+  "address.location": [
+   "Location (city)",
+   "Where are you located?",
+   "Current city and state"
+  ],
+  "links.linkedin": [
+   "LinkedIn profile URL",
+   "Link to your LinkedIn profile"
+  ],
+  "links.github": [
+   "GitHub profile",
+   "GitHub username or URL"
+  ],
+  "links.portfolio": [
+   "Portfolio URL",
+   "Website / portfolio",
+   "Portfolio link"
+  ],
+  "auth.authorized": [
+   "Are you legally eligible to work in the United States?",
+   "Are you currently authorized to work in the U.S.?",
+   "Do you have the legal right to work in the United States?",
+   "Are you legally permitted to work in the country where this job is located?"
+  ],
+  "auth.sponsorship": [
+   "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?",
+   "Do you now or will you in the future need visa sponsorship to work in the US?",
+   "Will you require immigration sponsorship?",
+   "Will you require H-1B sponsorship?"
+  ],
+  "auth.citizen_or_resident": [
+   "Are you a US citizen or green card holder?"
+  ],
+  "selfid.gender": [
+   "Gender identity",
+   "Sex",
+   "Which gender do you identify with?"
+  ],
+  "selfid.race": [
+   "Please select your race",
+   "Ethnic background"
+  ],
+  "selfid.hispanic": [
+   "Hispanic/Latino"
+  ],
+  "selfid.veteran": [
+   "Protected veteran status",
+   "Are you a veteran?",
+   "Military service"
+  ],
+  "selfid.disability": [
+   "Voluntary self-identification of disability",
+   "Disability"
+  ],
+  "age.over_18": [
+   "Are you over the age of 18?",
+   "Are you at least 18 years old?",
+   "Are you 18 or older?"
+  ],
+  "age.years": [
+   "Age (years)"
+  ],
+  "age.birth_date": [
+   "Date of birth (MM/DD/YYYY)"
+  ],
+  "legal.criminal_record": [
+   "Have you ever been convicted of a criminal offense?",
+   "Do you have a criminal record?",
+   "Have you been convicted of a misdemeanor or felony?"
+  ],
+  "legal.background_check": [
+   "Are you willing to submit to a background check?",
+   "Will you consent to a background check?"
+  ],
+  "legal.drug_test": [
+   "Are you willing to submit to a drug screening?"
+  ],
+  "legal.drivers_license": [
+   "Do you possess a valid driver's license?"
+  ],
+  "pay.current": [
+   "Current base salary"
+  ],
+  "avail.start_date": [
+   "When are you available to start?",
+   "Earliest available start date",
+   "Date available"
+  ],
+  "avail.notice_period": [
+   "Notice period (weeks)"
+  ],
+  "avail.relocate": [
+   "Are you open to relocation?",
+   "Are you willing to relocate for this role?"
+  ],
+  "avail.travel": [
+   "Are you willing to travel for work?",
+   "Willingness to travel"
+  ],
+  "exp.years_total": [
+   "Total years of experience",
+   "Years of professional experience",
+   "How many years of work experience do you have?"
+  ],
+  "exp.education_level": [
+   "Highest education level",
+   "Highest degree obtained",
+   "Education level"
+  ],
+  "exp.school": [
+   "School name",
+   "University name",
+   "Which school did you attend?",
+   "College/University"
+  ],
+  "exp.field_of_study": [
+   "Major / field of study",
+   "Area of study"
+  ],
+  "exp.graduation_year": [
+   "Graduation date",
+   "Expected graduation year"
+  ],
+  "exp.current_company": [
+   "Current company name",
+   "Most recent employer"
+  ],
+  "exp.current_title": [
+   "Most recent job title",
+   "Current position"
+  ],
+  "app.how_heard": [
+   "How did you hear about this job?",
+   "How did you find out about this role?",
+   "Where did you hear about us?",
+   "How did you learn about this opportunity?"
+  ],
+  "app.referred_by": [
+   "Who referred you?",
+   "Referrer name",
+   "Employee referral name"
+  ],
+  "app.worked_here_before": [
+   "Have you ever worked for us before?",
+   "Have you previously been employed by this company?"
+  ],
+  "app.why_company": [
+   "Why are you interested in working here?",
+   "What excites you about this role?",
+   "Why do you want to join us?"
+  ]
+ }
+}

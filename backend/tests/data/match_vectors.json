@@ -1,0 +1,1513 @@
+{
+ "version": 1,
+ "note": "Inputs and the expected result of the rules matcher (layers 1 to 8, no AI). 'decision' is fill, check, ask, never, unknown or fallback (would go to the AI fallback when it is on). The Python matcher must pass every case. The JavaScript matcher runs only the cases whose expected layer is user_wording, shared_wording, catalog_example or seed_wording, and must send every other case to the server (research D46). Every case the matcher names a field for gives its layer; only the fallback and unknown cases have none. 'company' is the page's company name, sent with the question (contracts/api.md section 2). 'layer' is checked only where given.",
+ "vectors": [
+  {
+   "id": "age-1",
+   "question": "How old are you?",
+   "kind": "text",
+   "expect": {
+    "field_key": "age.years",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "age-2",
+   "question": "What is your age?",
+   "kind": "text",
+   "expect": {
+    "field_key": "age.years",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "age-3",
+   "question": "Age",
+   "kind": "text",
+   "expect": {
+    "field_key": "age.years",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "age-4",
+   "question": "Your current age (in years)",
+   "kind": "text",
+   "expect": {
+    "field_key": "age.years",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "age-5",
+   "question": "Please confirm your age in years",
+   "kind": "text",
+   "expect": {
+    "field_key": "age.years",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "near-1",
+   "question": "Which team at this company would you most like to join first?",
+   "kind": "text",
+   "user_wordings": {
+    "Which team at the company would you most like to join first?": "custom.team1"
+   },
+   "note": "one word differs from the user's own wording: near, so the panel asks the user to check it",
+   "expect": {
+    "field_key": "custom.team1",
+    "decision": "check",
+    "layer": "near"
+   }
+  },
+  {
+   "id": "near-2",
+   "question": "Which team would you like to join?",
+   "kind": "text",
+   "user_wordings": {
+    "Which team at the company would you most like to join first?": "custom.team1"
+   },
+   "note": "too far from the user's wording: no field is named",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "near-3",
+   "question": "Are you NOT willing to relocate?",
+   "kind": "text",
+   "user_wordings": {
+    "Are you willing to relocate?": "avail.relocate"
+   },
+   "note": "a pivot word differs, so near never links it to the user's wording; the relocate_not rule names it, with negate",
+   "expect": {
+    "field_key": "avail.relocate",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "conflict-1",
+   "question": "Phone number (mobile preferred)",
+   "kind": "text",
+   "attrs": {
+    "autocomplete": "email"
+   },
+   "note": "the page's autocomplete says email, the words say phone, and the scores are within 0.05: the user picks",
+   "expect": {
+    "field_key": "contact.email",
+    "decision": "ask",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "over18-1",
+   "question": "Are you 18 years of age or older?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "age.over_18",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "over18-2",
+   "question": "Are you at least eighteen years old?",
+   "kind": "select",
+   "options": [
+    "Select...",
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "age.over_18",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "over18-3",
+   "question": "Are you under 18?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "age.over_18",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "over21-1",
+   "question": "Are you 21 years of age or older?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "age.over_21",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "dob-1",
+   "question": "Date of Birth (MM/DD/YYYY)",
+   "kind": "date",
+   "expect": {
+    "field_key": "age.birth_date",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "first-1",
+   "question": "First Name",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.first_name",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "first-2",
+   "question": "Legal First Name *",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.first_name",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "first-3",
+   "question": "",
+   "kind": "text",
+   "attrs": {
+    "autocomplete": "given-name"
+   },
+   "expect": {
+    "field_key": "contact.first_name",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "first-4",
+   "question": "Text field",
+   "kind": "text",
+   "system": "workday",
+   "attrs": {
+    "id": "name--legalName--firstName"
+   },
+   "expect": {
+    "field_key": "contact.first_name",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "first-5",
+   "question": "",
+   "kind": "text",
+   "system": "icims",
+   "attrs": {
+    "name": "PersonProfileFields.FirstName",
+    "id": "PersonProfileFields.FirstName"
+   },
+   "expect": {
+    "field_key": "contact.first_name",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "last-1",
+   "question": "Surname",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.last_name",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "emergency-1",
+   "question": "Emergency contact first name",
+   "kind": "text",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "ref-1",
+   "question": "Reference's last name",
+   "kind": "text",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "pref-1",
+   "question": "What name do you go by?",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.preferred_name",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "full-1",
+   "question": "Full name",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.full_name",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "full-2",
+   "question": "",
+   "kind": "text",
+   "system": "lever",
+   "attrs": {
+    "name": "name"
+   },
+   "expect": {
+    "field_key": "contact.full_name",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "email-1",
+   "question": "Email Address",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.email",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "email-2",
+   "question": "Re-enter email address",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.email",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "email-3",
+   "question": "",
+   "kind": "text",
+   "system": "ashby",
+   "attrs": {
+    "name": "_systemfield_email"
+   },
+   "expect": {
+    "field_key": "contact.email",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "email-4",
+   "question": "Where should we send updates?",
+   "kind": "text",
+   "attrs": {
+    "type": "text"
+   },
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "phone-1",
+   "question": "Mobile number",
+   "kind": "text",
+   "expect": {
+    "field_key": "contact.phone",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "phone-2",
+   "question": "Phone",
+   "kind": "text",
+   "attrs": {
+    "type": "tel",
+    "autocomplete": "off"
+   },
+   "expect": {
+    "field_key": "contact.phone",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "phone-3",
+   "question": "Phone device type",
+   "kind": "select",
+   "options": [
+    "Mobile",
+    "Home",
+    "Work"
+   ],
+   "expect": {
+    "field_key": "contact.phone_type",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "phone-4",
+   "question": "Country phone code",
+   "kind": "combobox",
+   "expect": {
+    "field_key": "contact.phone_country",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "phone-5",
+   "question": "Emergency contact phone",
+   "kind": "text",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "addr-1",
+   "question": "Street Address",
+   "kind": "text",
+   "expect": {
+    "field_key": "address.line1",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "addr-2",
+   "question": "Address Line 2",
+   "kind": "text",
+   "expect": {
+    "field_key": "address.line2",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "addr-3",
+   "question": "City",
+   "kind": "text",
+   "expect": {
+    "field_key": "address.city",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "addr-4",
+   "question": "Select your state",
+   "kind": "select",
+   "options": [
+    "Select...",
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington",
+    "West Virginia",
+    "Wisconsin",
+    "Wyoming"
+   ],
+   "expect": {
+    "field_key": "address.state",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "addr-5",
+   "question": "Region",
+   "kind": "select",
+   "options": [
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington"
+   ],
+   "note": "'Region' is a catalog wording for address.state, and the state list agrees (+0.02)",
+   "expect": {
+    "field_key": "address.state",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "addr-6",
+   "question": "ZIP / Postal Code",
+   "kind": "text",
+   "expect": {
+    "field_key": "address.postal_code",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "addr-7",
+   "question": "Do you currently reside in the United States?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "address.based_in_country",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "addr-8",
+   "question": "Are you located outside the U.S.?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "address.based_in_country",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "addr-9",
+   "question": "",
+   "kind": "text",
+   "attrs": {
+    "autocomplete": "address-level2"
+   },
+   "expect": {
+    "field_key": "address.city",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "link-1",
+   "question": "LinkedIn Profile URL",
+   "kind": "text",
+   "expect": {
+    "field_key": "links.linkedin",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "link-2",
+   "question": "",
+   "kind": "text",
+   "system": "lever",
+   "attrs": {
+    "name": "urls[LinkedIn]"
+   },
+   "expect": {
+    "field_key": "links.linkedin",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "link-3",
+   "question": "Where can we find samples of your code?",
+   "kind": "text",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "auth-1",
+   "question": "Are you legally authorized to work in the United States?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.authorized",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "auth-2",
+   "question": "Are you legally eligible to work in Canada?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.authorized",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "auth-3",
+   "question": "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B visa status)?",
+   "kind": "select",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.sponsorship",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "auth-4",
+   "question": "Are you able to work in the US without visa sponsorship?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.sponsorship",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "auth-5",
+   "question": "Are you a U.S. citizen or permanent resident?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.citizen_or_resident",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "auth-6",
+   "question": "Do you hold an active security clearance?",
+   "kind": "select",
+   "options": [
+    "None",
+    "Confidential",
+    "Secret",
+    "Top Secret",
+    "TS/SCI"
+   ],
+   "expect": {
+    "field_key": "auth.clearance",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "eeo-1",
+   "question": "Gender",
+   "kind": "select",
+   "options": [
+    "Male",
+    "Female",
+    "Decline to self-identify"
+   ],
+   "expect": {
+    "field_key": "selfid.gender",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "eeo-2",
+   "question": "",
+   "kind": "combobox",
+   "system": "greenhouse",
+   "attrs": {
+    "id": "gender"
+   },
+   "expect": {
+    "field_key": "selfid.gender",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "eeo-3",
+   "question": "Please identify",
+   "kind": "radio",
+   "options": [
+    "American Indian or Alaska Native",
+    "Asian",
+    "Black or African American",
+    "Native Hawaiian or Other Pacific Islander",
+    "White",
+    "Two or More Races",
+    "Decline to self-identify"
+   ],
+   "note": "weak words; only the choices name the field (layer 6), so a sensitive field is asked, not filled",
+   "expect": {
+    "field_key": "selfid.race",
+    "decision": "ask",
+    "layer": "options"
+   }
+  },
+  {
+   "id": "eeo-4",
+   "question": "Veteran Status",
+   "kind": "select",
+   "options": [
+    "I am not a protected veteran",
+    "I identify as one or more of the classifications of protected veteran",
+    "I don't wish to answer"
+   ],
+   "expect": {
+    "field_key": "selfid.veteran",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "eeo-5",
+   "question": "",
+   "kind": "radio",
+   "system": "icims",
+   "attrs": {
+    "name": "icims_f_Veteran"
+   },
+   "options": [
+    "I am a protected veteran",
+    "I am not a protected veteran",
+    "Decline"
+   ],
+   "expect": {
+    "field_key": "selfid.veteran",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "eeo-6",
+   "question": "Are you Hispanic/Latino?",
+   "kind": "select",
+   "options": [
+    "Yes",
+    "No",
+    "Decline to self-identify"
+   ],
+   "expect": {
+    "field_key": "selfid.hispanic",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "eeo-7",
+   "question": "Pronouns",
+   "kind": "checkbox_list",
+   "options": [
+    "He/him",
+    "She/her",
+    "They/them",
+    "Use my name"
+   ],
+   "expect": {
+    "field_key": "selfid.pronouns",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "eeo-8",
+   "question": "Gender",
+   "kind": "text",
+   "note": "layer 7 drops a self-ID field in a free-text box; the AI guard then refuses it as a sensitive wording",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "legal-1",
+   "question": "Have you ever been convicted of a felony?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "legal.criminal_record",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "legal-2",
+   "question": "Have you been convicted of any crime in the last seven years?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "legal.criminal_record",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "legal-3",
+   "question": "Are you willing to undergo a background check?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "legal.background_check",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "legal-4",
+   "question": "Are you subject to a non-compete or non-solicitation agreement?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "legal.non_compete",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "legal-5",
+   "question": "I certify that the information above is true",
+   "kind": "checkbox",
+   "expect": {
+    "field_key": "legal.agreement",
+    "decision": "never",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "legal-6",
+   "question": "Signature",
+   "kind": "text",
+   "expect": {
+    "field_key": "legal.agreement",
+    "decision": "never",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "sms-1",
+   "question": "Do you consent to receive text messages about your application?",
+   "kind": "checkbox",
+   "expect": {
+    "field_key": "consent.sms",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "pay-1",
+   "question": "Desired Salary",
+   "kind": "text",
+   "expect": {
+    "field_key": "pay.expected",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "pay-2",
+   "question": "What are your salary expectations for this role?",
+   "kind": "text",
+   "expect": {
+    "field_key": "pay.expected",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "pay-3",
+   "question": "What are your compensation requirements?",
+   "kind": "text",
+   "expect": {
+    "field_key": "pay.expected",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "pay-4",
+   "question": "Current salary",
+   "kind": "text",
+   "expect": {
+    "field_key": "pay.current",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "pay-5",
+   "question": "Is the salary range for this role acceptable to you?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "avail-1",
+   "question": "When can you start?",
+   "kind": "date",
+   "expect": {
+    "field_key": "avail.start_date",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "avail-2",
+   "question": "What is your earliest available start date?",
+   "kind": "date",
+   "expect": {
+    "field_key": "avail.start_date",
+    "decision": "fill",
+    "layer": "seed_wording"
+   }
+  },
+  {
+   "id": "avail-3",
+   "question": "Notice period",
+   "kind": "text",
+   "expect": {
+    "field_key": "avail.notice_period",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "avail-4",
+   "question": "Would you be open to relocating to Austin, TX?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "avail.relocate is a strict field: a named place is a word no rule or filler covers, so the rules stay silent",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "avail-5",
+   "question": "Are you willing to travel up to 25% of the time?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "avail.travel",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "avail-6",
+   "question": "Can you work weekends?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "avail.shift",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "avail-7",
+   "question": "Are you able to lift 50 lbs?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "avail.lift",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "exp-1",
+   "question": "How many years of experience do you have?",
+   "kind": "text",
+   "expect": {
+    "field_key": "exp.years_total",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "exp-2",
+   "question": "How many years of experience do you have with Python?",
+   "kind": "text",
+   "note": "experience with a tool is never the total; near wording scores below 0.75 so no field is named",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "exp-3",
+   "question": "Highest level of education completed",
+   "kind": "select",
+   "options": [
+    "High School",
+    "Associate's Degree",
+    "Bachelor's Degree",
+    "Master's Degree",
+    "Doctorate"
+   ],
+   "expect": {
+    "field_key": "exp.education_level",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "exp-4",
+   "question": "",
+   "kind": "combobox",
+   "system": "greenhouse",
+   "attrs": {
+    "id": "school--0"
+   },
+   "expect": {
+    "field_key": "exp.school",
+    "decision": "fill",
+    "layer": "attribute"
+   }
+  },
+  {
+   "id": "exp-5",
+   "question": "Which university did you attend?",
+   "kind": "combobox",
+   "expect": {
+    "field_key": "exp.school",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "exp-6",
+   "question": "Current company",
+   "kind": "text",
+   "expect": {
+    "field_key": "exp.current_company",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "exp-7",
+   "question": "What languages do you speak fluently?",
+   "kind": "textarea",
+   "expect": {
+    "field_key": "exp.languages",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "exp-8",
+   "question": "Which programming languages do you know?",
+   "kind": "textarea",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "app-1",
+   "question": "How did you hear about us?",
+   "kind": "select",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Referral",
+    "Company website",
+    "Other"
+   ],
+   "expect": {
+    "field_key": "app.how_heard",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
+  },
+  {
+   "id": "app-2",
+   "question": "How did you first learn about this opening?",
+   "kind": "select",
+   "options": [
+    "LinkedIn",
+    "Indeed",
+    "Employee referral",
+    "Other"
+   ],
+   "expect": {
+    "field_key": "app.how_heard",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "app-3",
+   "question": "Have you previously worked for Acme?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "app.worked_here_before",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "app-4",
+   "question": "Do you have any relatives currently employed by Acme?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "app.relatives_here",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "app-5",
+   "question": "Why do you want to work at Acme?",
+   "kind": "textarea",
+   "expect": {
+    "field_key": "app.why_company",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "app-6",
+   "question": "Resume/CV",
+   "kind": "file",
+   "expect": {
+    "field_key": null,
+    "decision": "unknown"
+   }
+  },
+  {
+   "id": "own-1",
+   "question": "What's the name of your first pet?",
+   "kind": "text",
+   "user_wordings": {
+    "What's the name of your first pet?": "custom.ab12cd34"
+   },
+   "note": "a custom field the user answered before (083 layer 1); not a catalog field",
+   "expect": {
+    "field_key": "custom.ab12cd34",
+    "decision": "fill",
+    "layer": "user_wording"
+   }
+  },
+  {
+   "id": "own-2",
+   "question": "Preferred location for this role",
+   "kind": "text",
+   "user_wordings": {
+    "Preferred location for this role": "wants.place"
+   },
+   "expect": {
+    "field_key": "wants.place",
+    "decision": "fill",
+    "layer": "user_wording"
+   }
+  },
+  {
+   "id": "shared-1",
+   "question": "Are you comfortable working in a fast-paced startup?",
+   "kind": "radio",
+   "shared_wordings": {
+    "Are you comfortable working in a fast-paced startup?": "avail.on_site"
+   },
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "an odd shared link, shown only to prove the layer order; real rows come from 3+ people",
+   "expect": {
+    "field_key": "avail.on_site",
+    "decision": "fill",
+    "layer": "shared_wording"
+   }
+  },
+  {
+   "id": "veto-1",
+   "question": "Are you authorized to work in the US?",
+   "kind": "file",
+   "expect": {
+    "field_key": null,
+    "decision": "unknown"
+   }
+  },
+  {
+   "id": "veto-2",
+   "question": "State",
+   "kind": "select",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "a Yes/No list cannot hold a state, so layer 7 drops even an exact wording",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "veto-3",
+   "question": "Gender identity",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "a Yes/No list never holds a gender answer (veto_fields)",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-1",
+   "question": "Is your spouse a U.S. citizen?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "asks about someone else ('subjects')",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-2",
+   "question": "Is the person you are referring a U.S. citizen?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "'referring' is covered by no rule or filler",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-3",
+   "question": "Are you a naturalized U.S. citizen?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "a narrower claim than auth.citizen",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-4",
+   "question": "Is your work authorization time-limited?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-5",
+   "question": "Are you 18 or younger?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "'18 or younger' includes 18, so it is not the opposite of age.over_18",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-6",
+   "question": "Are you currently located in Latin America?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "'america' alone is never the United States",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-7",
+   "question": "Will you require visa sponsorship to work for Larkspur?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "company": "Larkspur",
+   "note": "the page's company name counts as filler",
+   "expect": {
+    "field_key": "auth.sponsorship",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "strict-8",
+   "question": "Will you require visa sponsorship to work for Larkspur?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "note": "the same question with no company sent: 'larkspur' is not covered",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "strict-9",
+   "question": "Are you unwilling to relocate?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "avail.relocate",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "strict-10",
+   "question": "Do you not require sponsorship to work in the US?",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": "auth.sponsorship",
+    "decision": "fill",
+    "layer": "pattern",
+    "transform": "negate"
+   }
+  },
+  {
+   "id": "attest-1",
+   "question": "I confirm I am 18 years of age or older",
+   "kind": "checkbox",
+   "note": "a lone check box that confirms something is the user's to tick",
+   "expect": {
+    "field_key": "legal.agreement",
+    "decision": "never",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "attest-2",
+   "question": "I am 18 or older",
+   "kind": "checkbox",
+   "note": "a plain statement of the fact, ticked for yes",
+   "expect": {
+    "field_key": "age.over_18",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "veto-4",
+   "question": "Highest level of education you have completed",
+   "kind": "radio",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  }
+ ]
+}

@@ -1,0 +1,1834 @@
+{
+ "version": 1,
+ "lang": "en",
+ "note": "Layer 4 rules. Tokens are matched after clean_question; '#name' means any phrase of that concept in concepts_en.json. all = every item; any = at least one; none = no item; only = every leftover token must be in this list; max_tokens counts cleaned tokens. transform 'negate' flips a yes/no answer. Negation guard: if the question holds any of the words in 'negation' that the rule's own all/any items did not match, the rule does not fire.",
+ "negation": [
+  "not",
+  "never",
+  "no",
+  "without",
+  "unable",
+  "non",
+  "neither",
+  "nor",
+  "unwilling",
+  "ineligible",
+  "unauthorized"
+ ],
+ "strict_note": "Strict fields are yes/no facts about the applicant where a look-alike question has a different answer. For them, any layer but the exact ones (user, shared, catalog, seed) is dropped when the question holds a word from 'subjects' (it asks about someone else), and a pattern rule fires only when every cleaned token is matched by the rule's own items or by 'filler' (so 'by birth', 'naturalized', 'time limited', 'Canada' or a company's name leave the rule silent).",
+ "attest_note": "A lone check box whose words hold any of these is a statement for the user to make (an attestation, terms or a signature): the decision is never, with field legal.agreement, before any other layer runs. The one exception: when an exact wording or a pattern rule names a field in attest_except (text message consent, which the user turns on or off themselves as a self-ID answer), matching goes on as usual.",
+ "attest": [
+  "certify",
+  "attest",
+  "confirm",
+  "acknowledge",
+  "agree",
+  "consent",
+  "signature",
+  "sign",
+  "declare",
+  "swear"
+ ],
+ "attest_except": [
+  "consent.sms"
+ ],
+ "subjects": [
+  "spouse",
+  "partner",
+  "husband",
+  "wife",
+  "father",
+  "mother",
+  "parent",
+  "parents",
+  "child",
+  "children",
+  "son",
+  "daughter",
+  "sibling",
+  "brother",
+  "sister",
+  "relative",
+  "relatives",
+  "family",
+  "household",
+  "reference",
+  "referee",
+  "emergency",
+  "anyone",
+  "someone",
+  "dependent",
+  "dependents",
+  "guardian",
+  "they",
+  "their",
+  "he",
+  "she",
+  "his",
+  "her"
+ ],
+ "strict_fields": [
+  "auth.authorized",
+  "auth.sponsorship",
+  "auth.citizen",
+  "auth.citizen_or_resident",
+  "auth.unrestricted",
+  "age.over_18",
+  "age.over_21",
+  "address.based_in_country",
+  "avail.relocate"
+ ],
+ "filler": [
+  "currently",
+  "current",
+  "now",
+  "future",
+  "will",
+  "would",
+  "can",
+  "could",
+  "able",
+  "legally",
+  "lawfully",
+  "law",
+  "here",
+  "this",
+  "position",
+  "role",
+  "job",
+  "#usa",
+  "country",
+  "#work",
+  "please",
+  "confirm",
+  "indicate",
+  "e g",
+  "eg",
+  "h 1b",
+  "h1b",
+  "visa",
+  "status",
+  "employment",
+  "time",
+  "any",
+  "at",
+  "least",
+  "older",
+  "over",
+  "years",
+  "year",
+  "age",
+  "of",
+  "old",
+  "or",
+  "and",
+  "yes",
+  "both",
+  "either",
+  "u s based",
+  "based",
+  "legal",
+  "right",
+  "eligible",
+  "authorized",
+  "authorization",
+  "willing",
+  "open",
+  "consider",
+  "considering",
+  "company",
+  "who",
+  "is",
+  "do",
+  "does",
+  "have",
+  "has",
+  "presently",
+  "lawful",
+  "be",
+  "#countries",
+  "i",
+  "am",
+  "employer",
+  "it",
+  "where",
+  "located",
+  "location",
+  "hold",
+  "s",
+  "possess",
+  "primary",
+  "residence",
+  "export",
+  "compliance",
+  "control",
+  "rules",
+  "than",
+  "minimum",
+  "requirement",
+  "{company}"
+ ],
+ "rules": [
+  {
+   "id": "first_name",
+   "field": "contact.first_name",
+   "all": [
+    "#first",
+    "#name"
+   ],
+   "none": [
+    "#preferred",
+    "#last",
+    "#company",
+    "#school",
+    "reference",
+    "emergency",
+    "manager",
+    "#refer",
+    "contact"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "last_name",
+   "field": "contact.last_name",
+   "all": [
+    "#last",
+    "#name"
+   ],
+   "none": [
+    "#preferred",
+    "#first",
+    "#company",
+    "former",
+    "maiden",
+    "#school",
+    "reference",
+    "emergency",
+    "manager",
+    "#refer",
+    "contact"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "middle_name",
+   "field": "contact.middle_name",
+   "all": [
+    "#middle"
+   ],
+   "any": [
+    "#name",
+    "initial"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "preferred_name",
+   "field": "contact.preferred_name",
+   "all": [
+    "#preferred"
+   ],
+   "any": [
+    "#name",
+    "#first"
+   ],
+   "none": [
+    "#last",
+    "pronoun",
+    "#pronoun"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "preferred_last",
+   "field": "contact.preferred_last_name",
+   "all": [
+    "#preferred",
+    "#last"
+   ],
+   "any": [
+    "#name"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "full_name",
+   "field": "contact.full_name",
+   "all": [
+    "#name"
+   ],
+   "none": [
+    "#first",
+    "#last",
+    "#middle",
+    "#preferred"
+   ],
+   "only": [
+    "full",
+    "legal",
+    "candidate",
+    "applicant",
+    "your",
+    "complete"
+   ],
+   "max_tokens": 4,
+   "score": 0.9
+  },
+  {
+   "id": "email",
+   "field": "contact.email",
+   "all": [
+    "#email"
+   ],
+   "none": [
+    "#refer",
+    "reference",
+    "manager",
+    "emergency",
+    "#sms",
+    "newsletter",
+    "update",
+    "marketing"
+   ],
+   "only": [
+    "address",
+    "confirm",
+    "re",
+    "enter",
+    "personal",
+    "primary",
+    "contact",
+    "verify",
+    "again"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "phone",
+   "field": "contact.phone",
+   "all": [
+    "#phone"
+   ],
+   "none": [
+    "#type",
+    "code",
+    "extension",
+    "ext",
+    "#refer",
+    "reference",
+    "manager",
+    "emergency",
+    "work",
+    "#sms",
+    "device"
+   ],
+   "only": [
+    "number",
+    "no",
+    "primary",
+    "contact",
+    "personal",
+    "home",
+    "best",
+    "preferred",
+    "#phone"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "phone_type",
+   "field": "contact.phone_type",
+   "all": [
+    "#phone"
+   ],
+   "any": [
+    "#type",
+    "device"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "phone_country",
+   "field": "contact.phone_country",
+   "all": [
+    "#country"
+   ],
+   "any": [
+    "code",
+    "dial",
+    "prefix",
+    "#phone"
+   ],
+   "none": [
+    "#citizen",
+    "#authorize",
+    "resid",
+    "live"
+   ],
+   "only": [
+    "#phone",
+    "code",
+    "dial",
+    "prefix",
+    "calling"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "contact_method",
+   "field": "contact.method",
+   "all": [
+    "#preferred"
+   ],
+   "any": [
+    "contact",
+    "method",
+    "communication",
+    "reach"
+   ],
+   "none": [
+    "#name"
+   ],
+   "max_tokens": 6,
+   "score": 0.92
+  },
+  {
+   "id": "line1",
+   "field": "address.line1",
+   "all": [
+    "#street"
+   ],
+   "none": [
+    "#email",
+    "2",
+    "two",
+    "3",
+    "apartment",
+    "suite",
+    "unit",
+    "#city",
+    "#state",
+    "#postal",
+    "ip",
+    "web"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "line2",
+   "field": "address.line2",
+   "all": [
+    "#street"
+   ],
+   "any": [
+    "2",
+    "two",
+    "second"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "line2b",
+   "field": "address.line2",
+   "all": [],
+   "any": [
+    "apartment",
+    "suite",
+    "unit",
+    "apt"
+   ],
+   "none": [
+    "#city",
+    "#usa",
+    "#work",
+    "#authorize",
+    "#citizen"
+   ],
+   "max_tokens": 5,
+   "score": 0.9
+  },
+  {
+   "id": "line3",
+   "field": "address.line3",
+   "all": [
+    "#street"
+   ],
+   "any": [
+    "3",
+    "three",
+    "third"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "city",
+   "field": "address.city",
+   "all": [
+    "#city"
+   ],
+   "none": [
+    "#state",
+    "#postal",
+    "#country",
+    "birth",
+    "#dob",
+    "#relocate"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "state",
+   "field": "address.state",
+   "all": [
+    "#state"
+   ],
+   "none": [
+    "#city",
+    "#postal",
+    "#country",
+    "#authorize",
+    "statement",
+    "#citizen",
+    "#relocate",
+    "license"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "postal",
+   "field": "address.postal_code",
+   "all": [
+    "#postal"
+   ],
+   "none": [
+    "#city",
+    "#state"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "country",
+   "field": "address.country",
+   "all": [
+    "#country"
+   ],
+   "none": [
+    "#citizen",
+    "#authorize",
+    "code",
+    "dial",
+    "#phone",
+    "#relocate",
+    "#sponsor",
+    "birth",
+    "#dob"
+   ],
+   "only": [
+    "residence",
+    "resid",
+    "live",
+    "current",
+    "home",
+    "location",
+    "which",
+    "#current"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "location",
+   "field": "address.location",
+   "all": [
+    "location"
+   ],
+   "none": [
+    "#relocate",
+    "preferred",
+    "#remote",
+    "#onsite",
+    "office",
+    "willing"
+   ],
+   "only": [
+    "current",
+    "#current",
+    "home",
+    "where",
+    "base",
+    "based",
+    "city",
+    "your"
+   ],
+   "max_tokens": 4,
+   "score": 0.9
+  },
+  {
+   "id": "location2",
+   "field": "address.location",
+   "all": [
+    "where",
+    "based"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "based_us",
+   "field": "address.based_in_country",
+   "all": [
+    "#usa"
+   ],
+   "any": [
+    "based",
+    "resid",
+    "live",
+    "living",
+    "located",
+    "reside",
+    "resident",
+    "residence"
+   ],
+   "none": [
+    "outside",
+    "permanent",
+    "lawful",
+    "green",
+    "#citizen"
+   ],
+   "max_tokens": 8,
+   "score": 0.9
+  },
+  {
+   "id": "based_outside",
+   "field": "address.based_in_country",
+   "all": [
+    "outside"
+   ],
+   "any": [
+    "based",
+    "resid",
+    "live",
+    "living",
+    "located",
+    "reside",
+    "resident",
+    "residence"
+   ],
+   "max_tokens": 8,
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "linkedin",
+   "field": "links.linkedin",
+   "all": [
+    "#linkedin"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "github",
+   "field": "links.github",
+   "all": [
+    "#github"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "website",
+   "field": "links.portfolio",
+   "all": [
+    "#website"
+   ],
+   "none": [
+    "#linkedin",
+    "#github",
+    "other",
+    "company",
+    "hear",
+    "#hear"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "other_link",
+   "field": "links.other",
+   "all": [
+    "other"
+   ],
+   "any": [
+    "#website",
+    "link"
+   ],
+   "max_tokens": 4,
+   "score": 0.92
+  },
+  {
+   "id": "authorized",
+   "field": "auth.authorized",
+   "all": [
+    "#authorize",
+    "#work"
+   ],
+   "none": [
+    "#sponsor",
+    "#require",
+    "support",
+    "without",
+    "restriction",
+    "unrestricted",
+    "status",
+    "#citizen"
+   ],
+   "only": [
+    "if",
+    "provide",
+    "proof",
+    "valid",
+    "upon",
+    "hire",
+    "hired",
+    "offer",
+    "selected",
+    "time of hire"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "authorized_status",
+   "field": "auth.status",
+   "all": [
+    "#authorize"
+   ],
+   "any": [
+    "status"
+   ],
+   "none": [
+    "#sponsor"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "sponsor",
+   "field": "auth.sponsorship",
+   "all": [
+    "#sponsor"
+   ],
+   "none": [
+    "without",
+    "not require",
+    "no"
+   ],
+   "only": [
+    "#require",
+    "obtain",
+    "keep",
+    "continue",
+    "support",
+    "renew",
+    "remain",
+    "petition",
+    "file",
+    "on behalf",
+    "needed",
+    "upon",
+    "offer",
+    "hire",
+    "hired",
+    "accept",
+    "later",
+    "point",
+    "example",
+    "for example",
+    "tn",
+    "o 1",
+    "immigration",
+    "permit",
+    "work permit",
+    "employed",
+    "employ"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "sponsor_without",
+   "field": "auth.sponsorship",
+   "all": [
+    "#sponsor",
+    "without"
+   ],
+   "only": [
+    "#require",
+    "obtain",
+    "keep",
+    "continue",
+    "support",
+    "renew",
+    "remain",
+    "petition",
+    "file",
+    "on behalf",
+    "needed",
+    "upon",
+    "offer",
+    "hire",
+    "hired",
+    "accept",
+    "later",
+    "point",
+    "example",
+    "for example",
+    "tn",
+    "o 1",
+    "immigration",
+    "permit",
+    "work permit",
+    "employed",
+    "employ"
+   ],
+   "score": 0.92,
+   "transform": "negate"
+  },
+  {
+   "id": "sponsor_not",
+   "field": "auth.sponsorship",
+   "all": [
+    "#sponsor"
+   ],
+   "any": [
+    "not require",
+    "not need",
+    "not requir"
+   ],
+   "only": [
+    "#require",
+    "obtain",
+    "keep",
+    "continue",
+    "support",
+    "renew",
+    "remain",
+    "petition",
+    "file",
+    "on behalf",
+    "needed",
+    "upon",
+    "offer",
+    "hire",
+    "hired",
+    "accept",
+    "later",
+    "point",
+    "example",
+    "for example",
+    "tn",
+    "o 1",
+    "immigration",
+    "permit",
+    "work permit",
+    "employed",
+    "employ"
+   ],
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "not_authorized",
+   "field": "auth.authorized",
+   "all": [
+    "#work"
+   ],
+   "any": [
+    "not authorized",
+    "not eligible",
+    "not legally authorized",
+    "not permitted"
+   ],
+   "none": [
+    "#sponsor",
+    "#require"
+   ],
+   "only": [
+    "if",
+    "provide",
+    "proof",
+    "valid",
+    "upon",
+    "hire",
+    "hired",
+    "offer",
+    "selected",
+    "time of hire"
+   ],
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "unrestricted",
+   "field": "auth.unrestricted",
+   "all": [
+    "#work"
+   ],
+   "any": [
+    "restriction",
+    "restrictions",
+    "without restriction",
+    "unrestricted",
+    "any employer"
+   ],
+   "none": [
+    "#sponsor"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "citizen",
+   "field": "auth.citizen",
+   "all": [
+    "#citizen"
+   ],
+   "none": [
+    "country",
+    "#resident",
+    "dual",
+    "which",
+    "what",
+    "non",
+    "not",
+    "status"
+   ],
+   "max_tokens": 8,
+   "score": 0.9
+  },
+  {
+   "id": "non_citizen",
+   "field": "auth.citizen",
+   "all": [],
+   "any": [
+    "non citizen",
+    "noncitizen",
+    "not citizen",
+    "non us citizen",
+    "non u s citizen"
+   ],
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "citizen_or_resident",
+   "field": "auth.citizen_or_resident",
+   "all": [
+    "#citizen",
+    "#resident"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "citizen_country",
+   "field": "auth.citizenship_country",
+   "all": [
+    "#citizen"
+   ],
+   "any": [
+    "country",
+    "which",
+    "what"
+   ],
+   "max_tokens": 5,
+   "score": 0.9
+  },
+  {
+   "id": "visa_type",
+   "field": "auth.visa_type",
+   "all": [
+    "visa"
+   ],
+   "any": [
+    "#type",
+    "hold",
+    "current",
+    "status"
+   ],
+   "none": [
+    "#sponsor",
+    "#require"
+   ],
+   "max_tokens": 6,
+   "score": 0.9
+  },
+  {
+   "id": "clearance",
+   "field": "auth.clearance",
+   "all": [
+    "#clearance"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "gov",
+   "field": "auth.government_employee",
+   "all": [
+    "#government"
+   ],
+   "any": [
+    "employee",
+    "employ",
+    "official",
+    "worked"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "gender",
+   "field": "selfid.gender",
+   "all": [
+    "#gender"
+   ],
+   "none": [
+    "#pronoun",
+    "identity transgender"
+   ],
+   "max_tokens": 6,
+   "score": 0.93
+  },
+  {
+   "id": "pronouns",
+   "field": "selfid.pronouns",
+   "all": [
+    "#pronoun"
+   ],
+   "score": 0.95
+  },
+  {
+   "id": "hispanic",
+   "field": "selfid.hispanic",
+   "all": [
+    "#hispanic"
+   ],
+   "score": 0.95
+  },
+  {
+   "id": "race",
+   "field": "selfid.race",
+   "all": [
+    "#race"
+   ],
+   "none": [
+    "#hispanic"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "veteran",
+   "field": "selfid.veteran",
+   "all": [
+    "#veteran"
+   ],
+   "score": 0.95
+  },
+  {
+   "id": "disability",
+   "field": "selfid.disability",
+   "all": [
+    "#disability"
+   ],
+   "none": [
+    "accommodation",
+    "accommodat"
+   ],
+   "score": 0.95
+  },
+  {
+   "id": "age_years",
+   "field": "age.years",
+   "all": [
+    "#age"
+   ],
+   "none": [
+    "#adult",
+    "#twentyone",
+    "#dob",
+    "minimum",
+    "range",
+    "group",
+    "under",
+    "least",
+    "older",
+    "over",
+    "least"
+   ],
+   "max_tokens": 3,
+   "score": 0.93
+  },
+  {
+   "id": "over_18",
+   "field": "age.over_18",
+   "all": [
+    "#adult"
+   ],
+   "any": [
+    "older",
+    "over",
+    "least",
+    "#age",
+    "year",
+    "above"
+   ],
+   "none": [
+    "under",
+    "younger",
+    "below"
+   ],
+   "only": [
+    "by",
+    "start",
+    "date",
+    "today",
+    "as"
+   ],
+   "max_tokens": 10,
+   "score": 0.94
+  },
+  {
+   "id": "under_18",
+   "field": "age.over_18",
+   "all": [
+    "#adult"
+   ],
+   "any": [
+    "under",
+    "younger",
+    "below",
+    "minor"
+   ],
+   "none": [
+    "or younger",
+    "or under",
+    "or below",
+    "or less"
+   ],
+   "only": [
+    "by",
+    "start",
+    "date",
+    "today",
+    "as"
+   ],
+   "max_tokens": 8,
+   "score": 0.93,
+   "transform": "negate"
+  },
+  {
+   "id": "minor",
+   "field": "age.over_18",
+   "all": [
+    "minor"
+   ],
+   "max_tokens": 4,
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "over_21",
+   "field": "age.over_21",
+   "all": [
+    "#twentyone"
+   ],
+   "any": [
+    "older",
+    "over",
+    "least",
+    "#age",
+    "year",
+    "above"
+   ],
+   "none": [
+    "under"
+   ],
+   "max_tokens": 8,
+   "score": 0.94
+  },
+  {
+   "id": "dob",
+   "field": "age.birth_date",
+   "all": [
+    "#dob"
+   ],
+   "max_tokens": 4,
+   "score": 0.95
+  },
+  {
+   "id": "felony",
+   "field": "legal.criminal_record",
+   "all": [
+    "#felony"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "noncompete",
+   "field": "legal.non_compete",
+   "all": [
+    "#noncompete"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "background",
+   "field": "legal.background_check",
+   "all": [
+    "#background"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "drug",
+   "field": "legal.drug_test",
+   "all": [
+    "#drugtest"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "license",
+   "field": "legal.drivers_license",
+   "all": [
+    "#license"
+   ],
+   "none": [
+    "number",
+    "no",
+    "state",
+    "class",
+    "expir"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "conflict",
+   "field": "legal.conflict_of_interest",
+   "all": [
+    "#conflict"
+   ],
+   "none": [
+    "#noncompete"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "agreement",
+   "field": "legal.agreement",
+   "all": [],
+   "any": [
+    "certify",
+    "attest",
+    "signature",
+    "e signature",
+    "electronic signature",
+    "i agree",
+    "i acknowledge",
+    "i understand and agree",
+    "sign"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "sms",
+   "field": "consent.sms",
+   "all": [
+    "#sms"
+   ],
+   "any": [
+    "consent",
+    "agree",
+    "opt",
+    "receive",
+    "ok",
+    "allow"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "pay_expected",
+   "field": "pay.expected",
+   "all": [
+    "#pay"
+   ],
+   "none": [
+    "#current",
+    "previous",
+    "last",
+    "range",
+    "budget",
+    "acceptable",
+    "comfortable"
+   ],
+   "max_tokens": 6,
+   "score": 0.93
+  },
+  {
+   "id": "pay_current",
+   "field": "pay.current",
+   "all": [
+    "#pay"
+   ],
+   "any": [
+    "#current",
+    "previous",
+    "last"
+   ],
+   "none": [
+    "#expected"
+   ],
+   "max_tokens": 6,
+   "score": 0.92
+  },
+  {
+   "id": "pay_period",
+   "field": "pay.period",
+   "all": [
+    "#pay"
+   ],
+   "any": [
+    "period",
+    "#type",
+    "frequency",
+    "basis"
+   ],
+   "none": [
+    "#expected"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "start",
+   "field": "avail.start_date",
+   "all": [
+    "#start"
+   ],
+   "any": [
+    "date",
+    "when",
+    "earliest",
+    "soonest"
+   ],
+   "none": [
+    "end",
+    "notice",
+    "time",
+    "hour",
+    "shift",
+    "#shift"
+   ],
+   "max_tokens": 7,
+   "score": 0.92
+  },
+  {
+   "id": "notice",
+   "field": "avail.notice_period",
+   "all": [
+    "#notice"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "relocate",
+   "field": "avail.relocate",
+   "all": [
+    "#relocate"
+   ],
+   "none": [
+    "assistance",
+    "package",
+    "#pay",
+    "cost",
+    "unwilling"
+   ],
+   "score": 0.93
+  },
+  {
+   "id": "relocate_not",
+   "field": "avail.relocate",
+   "all": [
+    "#relocate"
+   ],
+   "any": [
+    "unwilling",
+    "not willing"
+   ],
+   "score": 0.9,
+   "transform": "negate"
+  },
+  {
+   "id": "travel",
+   "field": "avail.travel",
+   "all": [
+    "#travel"
+   ],
+   "none": [
+    "#relocate",
+    "#pay",
+    "expense"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "remote",
+   "field": "avail.remote",
+   "all": [
+    "#remote"
+   ],
+   "any": [
+    "prefer",
+    "preference",
+    "arrangement",
+    "setup",
+    "set",
+    "model",
+    "#type",
+    "which"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "onsite",
+   "field": "avail.on_site",
+   "all": [
+    "#onsite"
+   ],
+   "any": [
+    "able",
+    "willing",
+    "can",
+    "comfortable",
+    "day"
+   ],
+   "none": [
+    "#remote",
+    "preference",
+    "prefer"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "shift",
+   "field": "avail.shift",
+   "all": [
+    "#shift"
+   ],
+   "any": [
+    "willing",
+    "able",
+    "can",
+    "available",
+    "work",
+    "#work",
+    "comfortable"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "employment_type",
+   "field": "avail.employment_type",
+   "all": [
+    "#type"
+   ],
+   "any": [
+    "#employment"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "employment_type2",
+   "field": "avail.employment_type",
+   "all": [
+    "looking"
+   ],
+   "any": [
+    "full time",
+    "part time"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "lift",
+   "field": "avail.lift",
+   "all": [
+    "#lift"
+   ],
+   "any": [
+    "lb",
+    "lbs",
+    "pound",
+    "kg",
+    "pounds"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "physical",
+   "field": "avail.physical",
+   "all": [
+    "#physical"
+   ],
+   "any": [
+    "requirement",
+    "requirements",
+    "perform",
+    "duty",
+    "duties",
+    "able"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "current_title",
+   "field": "exp.current_title",
+   "all": [
+    "#current"
+   ],
+   "any": [
+    "#title"
+   ],
+   "none": [
+    "#company",
+    "#pay"
+   ],
+   "max_tokens": 5,
+   "score": 0.9
+  },
+  {
+   "id": "current_company",
+   "field": "exp.current_company",
+   "all": [
+    "#current"
+   ],
+   "any": [
+    "#company"
+   ],
+   "none": [
+    "#title",
+    "#pay"
+   ],
+   "max_tokens": 5,
+   "score": 0.9
+  },
+  {
+   "id": "years_total",
+   "field": "exp.years_total",
+   "all": [
+    "#years",
+    "#experience"
+   ],
+   "only": [
+    "how",
+    "many",
+    "total",
+    "professional",
+    "relevant",
+    "overall",
+    "work",
+    "#work",
+    "full",
+    "time",
+    "have"
+   ],
+   "max_tokens": 7,
+   "score": 0.92
+  },
+  {
+   "id": "education_level",
+   "field": "exp.education_level",
+   "all": [
+    "#education"
+   ],
+   "any": [
+    "level",
+    "#highest",
+    "#degree"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "education_level2",
+   "field": "exp.education_level",
+   "all": [
+    "#highest",
+    "#degree"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "degree",
+   "field": "exp.degree",
+   "all": [
+    "#degree"
+   ],
+   "none": [
+    "#highest",
+    "level",
+    "#education",
+    "complete",
+    "#major",
+    "#graduate",
+    "#school"
+   ],
+   "max_tokens": 3,
+   "score": 0.9
+  },
+  {
+   "id": "degree_done",
+   "field": "exp.degree_completed",
+   "all": [
+    "#degree"
+   ],
+   "any": [
+    "complete",
+    "completed",
+    "finished",
+    "obtained",
+    "earned"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "school",
+   "field": "exp.school",
+   "all": [
+    "#school"
+   ],
+   "none": [
+    "#highest",
+    "#graduate",
+    "year",
+    "high",
+    "#major"
+   ],
+   "max_tokens": 6,
+   "score": 0.9
+  },
+  {
+   "id": "major",
+   "field": "exp.field_of_study",
+   "all": [
+    "#major"
+   ],
+   "max_tokens": 5,
+   "score": 0.92
+  },
+  {
+   "id": "grad_year",
+   "field": "exp.graduation_year",
+   "all": [
+    "#graduate"
+   ],
+   "any": [
+    "year",
+    "date",
+    "when"
+   ],
+   "max_tokens": 6,
+   "score": 0.9
+  },
+  {
+   "id": "languages",
+   "field": "exp.languages",
+   "all": [
+    "#language"
+   ],
+   "none": [
+    "programming",
+    "coding",
+    "code",
+    "framework"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "certs",
+   "field": "exp.certifications",
+   "all": [
+    "#certification"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "skills",
+   "field": "exp.skills",
+   "all": [
+    "skill"
+   ],
+   "only": [
+    "your",
+    "key",
+    "top",
+    "list",
+    "main",
+    "relevant"
+   ],
+   "max_tokens": 3,
+   "score": 0.9
+  },
+  {
+   "id": "how_heard",
+   "field": "app.how_heard",
+   "all": [
+    "#hear"
+   ],
+   "any": [
+    "position",
+    "job",
+    "role",
+    "opening",
+    "opportunity",
+    "us",
+    "company",
+    "about",
+    "learn",
+    "source",
+    "where"
+   ],
+   "none": [
+    "#refer"
+   ],
+   "score": 0.94
+  },
+  {
+   "id": "how_heard_source",
+   "field": "app.how_heard",
+   "all": [
+    "source"
+   ],
+   "only": [
+    "applicant",
+    "candidate",
+    "referral",
+    "job",
+    "recruitment"
+   ],
+   "max_tokens": 3,
+   "score": 0.9
+  },
+  {
+   "id": "referred",
+   "field": "app.referred_by",
+   "all": [
+    "#refer"
+   ],
+   "none": [
+    "#hear",
+    "source"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "worked_before",
+   "field": "app.worked_here_before",
+   "all": [
+    "#before"
+   ],
+   "any": [
+    "worked",
+    "employed",
+    "employee",
+    "work",
+    "#work"
+   ],
+   "none": [
+    "#applied",
+    "government"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "applied_before",
+   "field": "app.applied_before",
+   "all": [
+    "#before",
+    "#applied"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "relatives",
+   "field": "app.relatives_here",
+   "all": [
+    "#relative"
+   ],
+   "any": [
+    "work",
+    "#work",
+    "employed",
+    "company",
+    "here"
+   ],
+   "score": 0.92
+  },
+  {
+   "id": "why_company",
+   "field": "app.why_company",
+   "all": [
+    "#why"
+   ],
+   "any": [
+    "#interest",
+    "join",
+    "work",
+    "#work",
+    "apply",
+    "applying",
+    "here",
+    "company"
+   ],
+   "score": 0.9
+  },
+  {
+   "id": "today",
+   "field": "app.today_date",
+   "all": [
+    "#today"
+   ],
+   "max_tokens": 3,
+   "score": 0.93
+  },
+  {
+   "id": "agreement_short",
+   "field": "legal.agreement",
+   "all": [],
+   "any": [
+    "signature",
+    "sign",
+    "agree",
+    "acknowledge",
+    "certify",
+    "attest"
+   ],
+   "none": [
+    "#sms"
+   ],
+   "max_tokens": 12,
+   "score": 0.9
+  }
+ ]
+}

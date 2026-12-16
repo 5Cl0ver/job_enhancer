@@ -1,0 +1,589 @@
+{
+ "version": 1,
+ "lang": "en",
+ "note": "Layer 6. Options are compared after clean_question, whole label to whole label. 'discover' sets may name a field on their own (the question text was weak); the others only confirm or veto. 'share' = the part of the page's non-placeholder options that must be in the set; 'min' = the fewest options. 'decline' labels never count against a set.",
+ "placeholders": [
+  "select",
+  "select one",
+  "choose",
+  "choose one",
+  "please select",
+  "--",
+  "none selected",
+  "pick one",
+  "select an option"
+ ],
+ "decline": [
+  "prefer not to say",
+  "prefer not to answer",
+  "i dont wish to answer",
+  "i do not wish to answer",
+  "decline to answer",
+  "decline to self identify",
+  "decline",
+  "i choose not to disclose",
+  "not specified",
+  "i do not want to answer"
+ ],
+ "sets": {
+  "yes_no": {
+   "labels": [
+    "yes",
+    "no",
+    "y",
+    "n",
+    "true",
+    "false"
+   ],
+   "share": 1.0,
+   "min": 2,
+   "discover": false,
+   "fits_types": [
+    "yes_no"
+   ]
+  },
+  "yes_no_long": {
+   "labels_start": [
+    "yes",
+    "no"
+   ],
+   "share": 1.0,
+   "min": 2,
+   "discover": false,
+   "fits_types": [
+    "yes_no"
+   ],
+   "note": "Each label starts with a whole word yes or no ('Yes, I am authorized'). The option mapper (optionMatch.js T3) still decides which one is picked."
+  },
+  "us_states": {
+   "labels": [
+    "Alabama",
+    "Alaska",
+    "Arizona",
+    "Arkansas",
+    "California",
+    "Colorado",
+    "Connecticut",
+    "Delaware",
+    "District of Columbia",
+    "Florida",
+    "Georgia",
+    "Hawaii",
+    "Idaho",
+    "Illinois",
+    "Indiana",
+    "Iowa",
+    "Kansas",
+    "Kentucky",
+    "Louisiana",
+    "Maine",
+    "Maryland",
+    "Massachusetts",
+    "Michigan",
+    "Minnesota",
+    "Mississippi",
+    "Missouri",
+    "Montana",
+    "Nebraska",
+    "Nevada",
+    "New Hampshire",
+    "New Jersey",
+    "New Mexico",
+    "New York",
+    "North Carolina",
+    "North Dakota",
+    "Ohio",
+    "Oklahoma",
+    "Oregon",
+    "Pennsylvania",
+    "Rhode Island",
+    "South Carolina",
+    "South Dakota",
+    "Tennessee",
+    "Texas",
+    "Utah",
+    "Vermont",
+    "Virginia",
+    "Washington",
+    "West Virginia",
+    "Wisconsin",
+    "Wyoming",
+    "AL",
+    "AK",
+    "AZ",
+    "AR",
+    "CA",
+    "CO",
+    "CT",
+    "DE",
+    "DC",
+    "FL",
+    "GA",
+    "HI",
+    "ID",
+    "IL",
+    "IN",
+    "IA",
+    "KS",
+    "KY",
+    "LA",
+    "ME",
+    "MD",
+    "MA",
+    "MI",
+    "MN",
+    "MS",
+    "MO",
+    "MT",
+    "NE",
+    "NV",
+    "NH",
+    "NJ",
+    "NM",
+    "NY",
+    "NC",
+    "ND",
+    "OH",
+    "OK",
+    "OR",
+    "PA",
+    "RI",
+    "SC",
+    "SD",
+    "TN",
+    "TX",
+    "UT",
+    "VT",
+    "VA",
+    "WA",
+    "WV",
+    "WI",
+    "WY"
+   ],
+   "share": 0.9,
+   "min": 40,
+   "discover": true,
+   "field": "address.state",
+   "score": 0.92,
+   "fits_types": [
+    "text",
+    "choice"
+   ]
+  },
+  "gender": {
+   "labels": [
+    "male",
+    "female",
+    "man",
+    "woman",
+    "non binary",
+    "nonbinary",
+    "non-binary",
+    "genderqueer",
+    "transgender",
+    "agender",
+    "other",
+    "m",
+    "f",
+    "x",
+    "i identify as",
+    "self describe"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": true,
+   "field": "selfid.gender",
+   "score": 0.9,
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "race": {
+   "labels": [
+    "american indian or alaska native",
+    "asian",
+    "black or african american",
+    "native hawaiian or other pacific islander",
+    "white",
+    "two or more races",
+    "hispanic or latino",
+    "middle eastern or north african"
+   ],
+   "share": 0.8,
+   "min": 4,
+   "discover": true,
+   "field": "selfid.race",
+   "score": 0.92,
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "hispanic": {
+   "labels": [
+    "hispanic or latino",
+    "not hispanic or latino",
+    "yes hispanic or latino",
+    "no not hispanic or latino"
+   ],
+   "share": 1.0,
+   "min": 2,
+   "discover": false,
+   "field": "selfid.hispanic",
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "veteran": {
+   "labels": [
+    "i identify as one or more of the classifications of protected veteran",
+    "i am not a protected veteran",
+    "i am a protected veteran",
+    "protected veteran",
+    "not a protected veteran",
+    "i am a veteran",
+    "i am not a veteran",
+    "veteran",
+    "not a veteran"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": true,
+   "field": "selfid.veteran",
+   "score": 0.9,
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "disability": {
+   "labels": [
+    "yes i have a disability or have had one in the past",
+    "no i do not have a disability and have not had one in the past",
+    "yes i have a disability",
+    "no i do not have a disability",
+    "i have a disability",
+    "i do not have a disability"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": true,
+   "field": "selfid.disability",
+   "score": 0.92,
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "pronouns": {
+   "labels": [
+    "he him",
+    "she her",
+    "they them",
+    "he they",
+    "she they",
+    "ze zir",
+    "use my name"
+   ],
+   "share": 0.6,
+   "min": 2,
+   "discover": true,
+   "field": "selfid.pronouns",
+   "score": 0.92,
+   "fits_types": [
+    "self_id"
+   ]
+  },
+  "phone_type": {
+   "labels": [
+    "mobile",
+    "home",
+    "work",
+    "cell",
+    "landline",
+    "other",
+    "personal"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": false,
+   "field": "contact.phone_type",
+   "fits_types": [
+    "choice"
+   ]
+  },
+  "education": {
+   "labels": [
+    "high school",
+    "high school diploma",
+    "ged",
+    "high school or equivalent",
+    "associate",
+    "associates",
+    "associate degree",
+    "associates degree",
+    "bachelor",
+    "bachelors",
+    "bachelors degree",
+    "bachelor degree",
+    "master",
+    "masters",
+    "masters degree",
+    "master degree",
+    "mba",
+    "doctorate",
+    "phd",
+    "doctoral degree",
+    "professional degree",
+    "some college",
+    "no degree",
+    "other"
+   ],
+   "share": 0.7,
+   "min": 3,
+   "discover": true,
+   "field": "exp.education_level",
+   "score": 0.88,
+   "fits_types": [
+    "choice"
+   ]
+  },
+  "employment_type": {
+   "labels": [
+    "full time",
+    "part time",
+    "contract",
+    "contractor",
+    "internship",
+    "intern",
+    "temporary",
+    "temp",
+    "seasonal",
+    "freelance",
+    "per diem"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": false,
+   "field": "avail.employment_type",
+   "fits_types": [
+    "multi_choice",
+    "choice"
+   ]
+  },
+  "remote": {
+   "labels": [
+    "remote",
+    "hybrid",
+    "on site",
+    "onsite",
+    "in office",
+    "fully remote",
+    "flexible"
+   ],
+   "share": 0.8,
+   "min": 2,
+   "discover": false,
+   "field": "avail.remote",
+   "fits_types": [
+    "choice"
+   ]
+  },
+  "how_heard": {
+   "labels": [
+    "linkedin",
+    "indeed",
+    "glassdoor",
+    "referral",
+    "employee referral",
+    "company website",
+    "career site",
+    "careers page",
+    "job board",
+    "social media",
+    "twitter",
+    "facebook",
+    "google",
+    "recruiter",
+    "career fair",
+    "university",
+    "ziprecruiter",
+    "monster",
+    "dice",
+    "handshake",
+    "built in",
+    "wellfound",
+    "angellist",
+    "other",
+    "word of mouth",
+    "news",
+    "event"
+   ],
+   "share": 0.6,
+   "min": 3,
+   "discover": true,
+   "field": "app.how_heard",
+   "score": 0.85,
+   "fits_types": [
+    "choice"
+   ]
+  },
+  "clearance": {
+   "labels": [
+    "none",
+    "confidential",
+    "secret",
+    "top secret",
+    "ts sci",
+    "ts sci with poly",
+    "public trust",
+    "interim secret"
+   ],
+   "share": 0.7,
+   "min": 3,
+   "discover": true,
+   "field": "auth.clearance",
+   "score": 0.88,
+   "fits_types": [
+    "choice"
+   ]
+  }
+ },
+ "veto": {
+  "yes_no": [
+   "us_states",
+   "gender",
+   "race",
+   "education",
+   "how_heard",
+   "clearance",
+   "employment_type",
+   "remote",
+   "pronouns"
+  ],
+  "self_id": [
+   "us_states",
+   "education",
+   "how_heard",
+   "clearance",
+   "employment_type"
+  ],
+  "choice": [],
+  "date": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "money": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "race",
+   "education"
+  ],
+  "number": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "text": [
+   "yes_no",
+   "yes_no_long",
+   "gender",
+   "race",
+   "veteran",
+   "disability"
+  ]
+ },
+ "veto_fields": {
+  "selfid.gender": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "race",
+   "veteran",
+   "disability"
+  ],
+  "selfid.race": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "veteran",
+   "disability"
+  ],
+  "selfid.pronouns": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "race",
+   "veteran",
+   "disability"
+  ],
+  "selfid.veteran": [
+   "us_states",
+   "gender",
+   "race",
+   "disability"
+  ],
+  "selfid.disability": [
+   "us_states",
+   "gender",
+   "race",
+   "veteran"
+  ],
+  "selfid.hispanic": [
+   "us_states",
+   "gender",
+   "veteran",
+   "disability"
+  ],
+  "exp.education_level": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "app.how_heard": [
+   "yes_no",
+   "yes_no_long",
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "contact.phone_type": [
+   "yes_no",
+   "yes_no_long",
+   "us_states"
+  ],
+  "contact.method": [
+   "yes_no",
+   "yes_no_long",
+   "us_states"
+  ],
+  "pay.period": [
+   "yes_no",
+   "yes_no_long",
+   "us_states"
+  ],
+  "auth.clearance": [
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "auth.status": [
+   "us_states",
+   "gender",
+   "race"
+  ],
+  "avail.remote": [
+   "us_states",
+   "gender",
+   "race"
+  ]
+ },
+ "veto_note": "A detected set in veto[type] or veto_fields[field] drops the match (layer 7). veto_fields adds to the type's list; it never removes from it."
+}

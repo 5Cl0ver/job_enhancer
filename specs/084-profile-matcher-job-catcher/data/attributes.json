@@ -1,0 +1,171 @@
+{
+ "version": 1,
+ "note": "Layer 3. Exact, case-sensitive matches on the box's own attributes. 'autocomplete' is checked for every system; 'systems' only on hosts that system's hosts.js entry covers. Every entry says the fixture it was read from (extension/test/real or lab).",
+ "autocomplete": {
+  "given-name": "contact.first_name",
+  "additional-name": "contact.middle_name",
+  "family-name": "contact.last_name",
+  "name": "contact.full_name",
+  "nickname": "contact.preferred_name",
+  "honorific-prefix": "contact.name_prefix",
+  "honorific-suffix": "contact.name_suffix",
+  "email": "contact.email",
+  "tel": "contact.phone",
+  "tel-national": "contact.phone",
+  "tel-country-code": "contact.phone_country",
+  "street-address": "address.line1",
+  "address-line1": "address.line1",
+  "address-line2": "address.line2",
+  "address-line3": "address.line3",
+  "address-level2": "address.city",
+  "address-level1": "address.state",
+  "postal-code": "address.postal_code",
+  "country": "address.country",
+  "country-name": "address.country",
+  "bday": "age.birth_date",
+  "organization": "exp.current_company",
+  "organization-title": "exp.current_title"
+ },
+ "autocomplete_ignored": [
+  "off",
+  "on",
+  "username",
+  "new-password",
+  "current-password",
+  "one-time-code",
+  "url",
+  "cc-name",
+  "cc-number",
+  "cc-exp",
+  "cc-csc",
+  "transaction-amount"
+ ],
+ "input_type": {
+  "email": "contact.email",
+  "tel": "contact.phone"
+ },
+ "systems": {
+  "greenhouse": {
+   "from": "test/real/greenhouse-*.html, fixtures/greenhouse-form.html",
+   "id": {
+    "first_name": "contact.first_name",
+    "last_name": "contact.last_name",
+    "preferred_name": "contact.preferred_name",
+    "email": "contact.email",
+    "phone": "contact.phone",
+    "country": "address.country",
+    "candidate-location": "address.location",
+    "school--0": "exp.school",
+    "degree--0": "exp.degree",
+    "discipline--0": "exp.field_of_study",
+    "gender": "selfid.gender",
+    "hispanic_ethnicity": "selfid.hispanic",
+    "veteran_status": "selfid.veteran",
+    "disability_status": "selfid.disability"
+   },
+   "name": {
+    "job_application[first_name]": "contact.first_name",
+    "job_application[last_name]": "contact.last_name",
+    "job_application[email]": "contact.email",
+    "job_application[phone]": "contact.phone",
+    "job_application[location]": "address.location"
+   }
+  },
+  "lever": {
+   "from": "test/real/lever-*.html",
+   "name": {
+    "name": "contact.full_name",
+    "email": "contact.email",
+    "phone": "contact.phone",
+    "location": "address.location",
+    "org": "exp.current_company",
+    "urls[LinkedIn]": "links.linkedin",
+    "urls[GitHub]": "links.github",
+    "urls[Portfolio]": "links.portfolio",
+    "urls[Other]": "links.other",
+    "pronouns": "selfid.pronouns",
+    "eeo[gender]": "selfid.gender",
+    "eeo[race]": "selfid.race",
+    "eeo[veteran]": "selfid.veteran",
+    "eeo[disability]": "selfid.disability"
+   }
+  },
+  "ashby": {
+   "from": "test/real/ashby-a-1.html, ashby-a-2.html",
+   "name": {
+    "_systemfield_name": "contact.full_name",
+    "_systemfield_email": "contact.email",
+    "_systemfield_location": "address.location",
+    "phone": "contact.phone"
+   }
+  },
+  "workday": {
+   "from": "test/real/workday-c1-1.html, test/fill-values-052.spec.js, test/workday-checks-056.spec.js",
+   "id": {
+    "name--legalName--firstName": "contact.first_name",
+    "name--legalName--middleName": "contact.middle_name",
+    "name--legalName--lastName": "contact.last_name",
+    "phoneNumber--phoneNumber": "contact.phone",
+    "phoneNumber--countryPhoneCode": "contact.phone_country",
+    "source--source": "app.how_heard"
+   },
+   "automation": {
+    "formField-gender": "selfid.gender",
+    "formField-ethnicity": "selfid.race",
+    "formField-veteranStatus": "selfid.veteran",
+    "formField-source": "app.how_heard",
+    "addressSection_addressLine1": "address.line1",
+    "addressSection_city": "address.city",
+    "addressSection_postalCode": "address.postal_code",
+    "formField-startDate": "avail.start_date"
+   }
+  },
+  "icims": {
+   "from": "test/real/icims-054b-1.html, test/fill-correctness-074a.spec.js",
+   "strip_prefix": "^-\\d+_",
+   "name": {
+    "PersonProfileFields.FirstName": "contact.first_name",
+    "PersonProfileFields.MiddleName": "contact.middle_name",
+    "PersonProfileFields.LastName": "contact.last_name",
+    "PersonProfileFields.Email": "contact.email",
+    "PersonProfileFields.PhoneNumber": "contact.phone",
+    "PersonProfileFields.PhoneType": "contact.phone_type",
+    "PersonProfileFields.AddressStreet1": "address.line1",
+    "PersonProfileFields.AddressCity": "address.city",
+    "PersonProfileFields.AddressZip": "address.postal_code",
+    "PersonProfileFields.AddressCountry": "address.country",
+    "CandProfileFields.School": "exp.school",
+    "CandProfileFields.Degree": "exp.degree",
+    "CandProfileFields.Major": "exp.field_of_study",
+    "CandProfileFields.Salary": "pay.expected",
+    "icims_f_Veteran": "selfid.veteran",
+    "icims_f_Disability": "selfid.disability",
+    "icims_f_Gender": "selfid.gender",
+    "icims_f_Race": "selfid.race",
+    "icims_f_Ethnicity": "selfid.hispanic"
+   }
+  },
+  "smartrecruiters": {
+   "from": "test/real/smartrecruiters-054a-1.html",
+   "id": {
+    "first-name-input": "contact.first_name",
+    "last-name-input": "contact.last_name",
+    "email-input": "contact.email",
+    "confirm-email-input": "contact.email",
+    "linkedin-input": "links.linkedin",
+    "website-input": "links.portfolio"
+   }
+  },
+  "dayforce": {
+   "from": "test/bank/pages/dayforce-*.html",
+   "id": {
+    "jobPostingApplication_personalInfo_firstName": "contact.first_name",
+    "jobPostingApplication_personalInfo_lastName": "contact.last_name",
+    "jobPostingApplication_personalInfo_email": "contact.email",
+    "jobPostingApplication_personalInfo_mobilePhone": "contact.phone",
+    "jobPostingApplication_personalInfo_countryCode": "contact.phone_country",
+    "jobPostingApplication_personalInfo_candidateSource": "app.how_heard"
+   }
+  }
+ }
+}

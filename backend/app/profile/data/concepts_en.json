@@ -1,0 +1,518 @@
+{
+ "version": 1,
+ "lang": "en",
+ "note": "Match-time only. Each phrase is stored as written; the loader runs it through 083's clean_question and matches the cleaned token sequence. clean_question itself and synonyms_en.json are unchanged (research D23).",
+ "concepts": {
+  "age": [
+   "age",
+   "how old",
+   "old"
+  ],
+  "usa": [
+   "us",
+   "u s",
+   "usa",
+   "united states",
+   "united states of america",
+   "american"
+  ],
+  "adult": [
+   "18",
+   "eighteen",
+   "legal age",
+   "age of majority",
+   "majority"
+  ],
+  "twentyone": [
+   "21",
+   "twenty one",
+   "twenty-one"
+  ],
+  "dob": [
+   "date of birth",
+   "birth date",
+   "birthdate",
+   "birthday",
+   "dob",
+   "born"
+  ],
+  "authorize": [
+   "authorized",
+   "authorised",
+   "authorization",
+   "authorisation",
+   "eligible",
+   "eligibility",
+   "legally",
+   "permitted",
+   "allowed",
+   "right to work",
+   "entitled",
+   "permission"
+  ],
+  "work": [
+   "work",
+   "employment",
+   "employed",
+   "job",
+   "working"
+  ],
+  "sponsor": [
+   "sponsor",
+   "sponsorship",
+   "sponsored",
+   "visa support",
+   "h1b",
+   "h 1b",
+   "work visa",
+   "immigration support",
+   "immigration sponsorship"
+  ],
+  "require": [
+   "require",
+   "requires",
+   "required",
+   "need",
+   "needs",
+   "needed"
+  ],
+  "citizen": [
+   "citizen",
+   "citizens",
+   "citizenship",
+   "national",
+   "nationality"
+  ],
+  "resident": [
+   "permanent resident",
+   "green card",
+   "lawful permanent resident",
+   "lpr"
+  ],
+  "relocate": [
+   "relocate",
+   "relocation",
+   "relocating",
+   "move",
+   "moving"
+  ],
+  "travel": [
+   "travel",
+   "travelling",
+   "traveling",
+   "travels"
+  ],
+  "pay": [
+   "pay",
+   "salary",
+   "compensation",
+   "wage",
+   "wages",
+   "remuneration",
+   "base pay",
+   "ote",
+   "ctc"
+  ],
+  "expected": [
+   "expected",
+   "expectation",
+   "expectations",
+   "desired",
+   "target",
+   "requirement",
+   "requirements",
+   "looking for",
+   "asking"
+  ],
+  "current": [
+   "current",
+   "currently",
+   "present",
+   "existing"
+  ],
+  "start": [
+   "start",
+   "starting",
+   "begin",
+   "available",
+   "availability",
+   "join",
+   "commence"
+  ],
+  "notice": [
+   "notice",
+   "notice period"
+  ],
+  "phone": [
+   "phone",
+   "telephone",
+   "mobile",
+   "cell",
+   "cellphone",
+   "contact number"
+  ],
+  "email": [
+   "email",
+   "e mail",
+   "email address",
+   "mail"
+  ],
+  "street": [
+   "address",
+   "street",
+   "street address",
+   "address line 1",
+   "addr"
+  ],
+  "city": [
+   "city",
+   "town",
+   "municipality"
+  ],
+  "state": [
+   "state",
+   "province",
+   "region",
+   "territory"
+  ],
+  "postal": [
+   "postal code",
+   "zip",
+   "zip code",
+   "postcode"
+  ],
+  "country": [
+   "country",
+   "nation"
+  ],
+  "countries": [
+   "canada",
+   "canadian",
+   "united kingdom",
+   "uk",
+   "u k",
+   "britain",
+   "england",
+   "germany",
+   "german",
+   "france",
+   "ireland",
+   "netherlands",
+   "holland",
+   "spain",
+   "italy",
+   "italian",
+   "india",
+   "australia",
+   "mexico",
+   "japan",
+   "china",
+   "singapore",
+   "brazil",
+   "poland",
+   "switzerland",
+   "sweden",
+   "european union",
+   "eu",
+   "eea"
+  ],
+  "linkedin": [
+   "linkedin",
+   "linked in"
+  ],
+  "github": [
+   "github",
+   "git hub"
+  ],
+  "website": [
+   "website",
+   "portfolio",
+   "personal site",
+   "personal website",
+   "web site",
+   "url"
+  ],
+  "hear": [
+   "hear",
+   "heard",
+   "learn about",
+   "find out about",
+   "find us",
+   "found",
+   "source",
+   "discover"
+  ],
+  "refer": [
+   "referred",
+   "referral",
+   "refer",
+   "referrer"
+  ],
+  "felony": [
+   "felony",
+   "felonies",
+   "convicted",
+   "conviction",
+   "convictions",
+   "criminal",
+   "misdemeanor",
+   "misdemeanour",
+   "crime"
+  ],
+  "gender": [
+   "gender",
+   "sex"
+  ],
+  "race": [
+   "race",
+   "ethnicity",
+   "ethnic",
+   "racial"
+  ],
+  "hispanic": [
+   "hispanic",
+   "latino",
+   "latina",
+   "latinx",
+   "latine"
+  ],
+  "veteran": [
+   "veteran",
+   "protected veteran",
+   "military",
+   "armed forces"
+  ],
+  "disability": [
+   "disability",
+   "disabled",
+   "impairment"
+  ],
+  "pronoun": [
+   "pronoun",
+   "pronouns"
+  ],
+  "sms": [
+   "sms",
+   "text message",
+   "text messages",
+   "texts",
+   "texting"
+  ],
+  "years": [
+   "years",
+   "year",
+   "yrs"
+  ],
+  "experience": [
+   "experience",
+   "experienced"
+  ],
+  "language": [
+   "language",
+   "languages",
+   "speak",
+   "fluent",
+   "fluency"
+  ],
+  "clearance": [
+   "clearance",
+   "security clearance",
+   "ts sci",
+   "ts/sci"
+  ],
+  "noncompete": [
+   "non compete",
+   "noncompete",
+   "non-compete",
+   "restrictive covenant",
+   "non solicitation"
+  ],
+  "background": [
+   "background check",
+   "background screening",
+   "background investigation"
+  ],
+  "drugtest": [
+   "drug test",
+   "drug screen",
+   "drug screening",
+   "drug testing"
+  ],
+  "license": [
+   "driver's license",
+   "drivers license",
+   "driving licence",
+   "driver license",
+   "driving license"
+  ],
+  "remote": [
+   "remote",
+   "hybrid",
+   "on site",
+   "onsite",
+   "in office",
+   "in-office",
+   "work from home"
+  ],
+  "shift": [
+   "weekend",
+   "weekends",
+   "evening",
+   "evenings",
+   "night",
+   "nights",
+   "shift",
+   "shifts",
+   "overtime"
+  ],
+  "lift": [
+   "lift",
+   "lifting",
+   "carry",
+   "carrying"
+  ],
+  "first": [
+   "first",
+   "given",
+   "forename"
+  ],
+  "last": [
+   "last",
+   "family",
+   "surname"
+  ],
+  "middle": [
+   "middle"
+  ],
+  "preferred": [
+   "preferred",
+   "nickname",
+   "goes by",
+   "go by"
+  ],
+  "name": [
+   "name"
+  ],
+  "school": [
+   "school",
+   "university",
+   "college",
+   "institution"
+  ],
+  "degree": [
+   "degree",
+   "diploma",
+   "qualification"
+  ],
+  "education": [
+   "education",
+   "educational"
+  ],
+  "highest": [
+   "highest",
+   "maximum",
+   "top"
+  ],
+  "major": [
+   "major",
+   "field of study",
+   "discipline",
+   "concentration",
+   "area of study"
+  ],
+  "graduate": [
+   "graduate",
+   "graduation",
+   "graduated"
+  ],
+  "company": [
+   "company",
+   "employer",
+   "organization",
+   "organisation"
+  ],
+  "title": [
+   "title",
+   "position",
+   "role",
+   "job title"
+  ],
+  "certification": [
+   "certification",
+   "certifications",
+   "certificate",
+   "certificates",
+   "certified"
+  ],
+  "before": [
+   "before",
+   "previously",
+   "previous",
+   "former",
+   "past",
+   "ever"
+  ],
+  "applied": [
+   "applied",
+   "apply",
+   "application"
+  ],
+  "relative": [
+   "relative",
+   "relatives",
+   "family member",
+   "family members",
+   "related"
+  ],
+  "why": [
+   "why"
+  ],
+  "interest": [
+   "interest",
+   "interested",
+   "want",
+   "excites",
+   "excited",
+   "motivates",
+   "drawn"
+  ],
+  "conflict": [
+   "conflict of interest",
+   "conflicts of interest",
+   "conflict"
+  ],
+  "government": [
+   "government",
+   "public sector",
+   "federal"
+  ],
+  "onsite": [
+   "on site",
+   "onsite",
+   "in person",
+   "commute",
+   "office"
+  ],
+  "physical": [
+   "physical",
+   "physically"
+  ],
+  "type": [
+   "type",
+   "kind"
+  ],
+  "employment": [
+   "employment",
+   "full time",
+   "part time",
+   "contract",
+   "internship"
+  ],
+  "today": [
+   "today",
+   "today's date",
+   "todays date",
+   "current date"
+  ]
+ }
+}
