@@ -1,0 +1,486 @@
+"""Low-level reads and writes of the profile tables (spec 083).
+
+The only module that writes ``profile_answers``, ``profile_answer_history``,
+``profile_wordings`` and ``profile_custom_fields``. ``save_answer`` applies
+the store's own rules (contracts 1.2, research D14 and D15):
+
+- Claude never replaces the user's answer, and nothing but the user (or the
+  import) brings back a forgotten one;
+- typing a value confirms it; Claude's, the résumé's and the account's
+  values stay unconfirmed;
+- the same value again only counts (``seen_count``), with no history;
+- every change keeps the old value in history (50 per answer; the import's
+  own rows are never trimmed).
+
+Type checks, scopes and secrets are ``write.py``'s job. Functions only
+flush; the caller owns the commit.
+"""
+
+import base64
+import uuid
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from typing import Any
+
+from sqlalchemy import delete, select
+
+from app.profile.clean import clean_question
+from app.profile.models import (
+    ProfileAnswer,
+    ProfileAnswerHistory,
+    ProfileCustomField,
+    ProfileWording,
+)
+
+HISTORY_KEPT = 50
+SITES_KEPT = 20
+# Sources that are the user's own word: Claude never overwrites these.
+USER_SOURCES = frozenset({"you", "form", "import", "restore"})
+# Sources that confirm a value by saving it (D14).
+CONFIRMING = frozenset({"you", "form", "restore"})
+# Sources that may not bring back a forgotten answer (D15).
+NO_UNFORGET = frozenset({"claude", "resume", "account", "derived"})
+_KEEP_FOREVER = frozenset({"import", "import_clash"})
+_CHANGED_BY = {
+    "you": "you",
+    "form": "form",
+    "claude": "claude",
+    "import": "import",
+    "restore": "restore",
+}
+_REASON = {
+    "you": "edit",
+    "form": "form_change",
+    "claude": "edit",
+    "import": "import",
+    "restore": "restore",
+    "derived": "derived",
+}
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+@dataclass(frozen=True)
+class AnswerChange:
+    answer: ProfileAnswer
+    changed: bool
+    previous_value: Any = None
+    history_id: uuid.UUID | None = None
+
+
+# ── answers ───────────────────────────────────────────────────────────────
+async def get_answer(
+    db,
+    user_id: uuid.UUID,
+    field_key: str,
+    *,
+    company_key: str | None = None,
+) -> ProfileAnswer | None:
+    """The everywhere answer, or with ``company_key`` that job's answer."""
+    q = select(ProfileAnswer).where(
+        ProfileAnswer.user_id == user_id, ProfileAnswer.field_key == field_key
+    )
+    if company_key is None:
+        q = q.where(ProfileAnswer.scope == "everywhere")
+    else:
+        q = q.where(
+            ProfileAnswer.scope == "job", ProfileAnswer.company_key == company_key
+        )
+    return (await db.execute(q)).scalar_one_or_none()
+
+
+async def answer_by_id(db, user_id: uuid.UUID, answer_id: uuid.UUID):
+    a = await db.get(ProfileAnswer, answer_id)
+    return a if a is not None and a.user_id == user_id else None
+
+
+async def user_answers(
+    db, user_id: uuid.UUID, *, include_forgotten: bool = False
+) -> list[ProfileAnswer]:
+    q = select(ProfileAnswer).where(ProfileAnswer.user_id == user_id)
+    if not include_forgotten:
+        q = q.where(ProfileAnswer.forgotten_at.is_(None))
+    return list((await db.execute(q.order_by(ProfileAnswer.field_key))).scalars())
+
+
+async def add_history(
+    db,
+    answer: ProfileAnswer,
+    *,
+    old_value: Any,
+    old_source: str | None,
+    changed_by: str,
+    reason: str,
+    old_value_text: str | None = None,
+    new_value: Any = None,
+    new_source: str | None = None,
+) -> ProfileAnswerHistory:
+    row = ProfileAnswerHistory(
+        id=uuid.uuid4(),
+        answer_id=answer.id,
+        user_id=answer.user_id,
+        old_value=old_value,
+        old_value_text=old_value_text,
+        old_source=old_source,
+        new_value=new_value,
+        new_source=new_source,
+        changed_by=changed_by,
+        reason=reason,
+        created_at=now(),
+    )
+    db.add(row)
+    await db.flush()
+    await _trim(db, answer.id)
+    return row
+
+
+async def _trim(db, answer_id: uuid.UUID) -> None:
+    rows = (
+        await db.execute(
+            select(ProfileAnswerHistory.id, ProfileAnswerHistory.reason)
+            .where(ProfileAnswerHistory.answer_id == answer_id)
+            .order_by(
+                ProfileAnswerHistory.created_at.desc(), ProfileAnswerHistory.id.desc()
+            )
+        )
+    ).all()
+    trimmable = [i for i, reason in rows if reason not in _KEEP_FOREVER]
+    keep = HISTORY_KEPT - (len(rows) - len(trimmable))
+    drop = trimmable[max(keep, 0) :]
+    if drop:
+        await db.execute(
+            delete(ProfileAnswerHistory).where(ProfileAnswerHistory.id.in_(drop))
+        )
+
+
+async def save_answer(
+    db,
+    user_id: uuid.UUID,
+    field_key: str,
+    value: Any,
+    *,
+    source: str,
+    value_text: str | None = None,
+    scope: str = "everywhere",
+    company_key: str | None = None,
+    saved_job_id: uuid.UUID | None = None,
+    source_detail: str | None = None,
+    confirmed: bool | None = None,
+    sensitive: bool = False,
+    options: list | None = None,
+    widget: str | None = None,
+    legacy_key: str | None = None,
+    reason: str | None = None,
+) -> AnswerChange:
+    """Insert or change one answer. ``confirmed`` overrides D14 (the import
+    says what the legacy row implied)."""
+    if value_text is None and value is not None:
+        value_text = str(value)
+    answer = await get_answer(
+        db, user_id, field_key, company_key=company_key if scope == "job" else None
+    )
+    stamp = now()
+    confirms = confirmed if confirmed is not None else source in CONFIRMING
+
+    if answer is None:
+        answer = ProfileAnswer(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            field_key=field_key,
+            scope=scope,
+            company_key=company_key if scope == "job" else None,
+            saved_job_id=saved_job_id,
+            value=value,
+            value_text=value_text,
+            source=source,
+            source_detail=source_detail,
+            confirmed_at=stamp if confirms else None,
+            needs_look=(
+                "unconfirmed_sensitive" if sensitive and not confirms else None
+            ),
+            options=options,
+            widget=widget,
+            use_count=0,
+            seen_count=1,
+            legacy_keys=[legacy_key] if legacy_key else [],
+            created_at=stamp,
+            updated_at=stamp,
+        )
+        db.add(answer)
+        await db.flush()
+        return AnswerChange(answer, True)
+
+    if answer.forgotten_at is not None and source in NO_UNFORGET:
+        return AnswerChange(answer, False)
+    if (
+        source == "claude"
+        and answer.source in USER_SOURCES
+        and answer.forgotten_at is None
+        and answer.value is not None
+    ):
+        return AnswerChange(answer, False)
+
+    if legacy_key and legacy_key not in (answer.legacy_keys or []):
+        answer.legacy_keys = [*(answer.legacy_keys or []), legacy_key]
+    if saved_job_id and not answer.saved_job_id:
+        answer.saved_job_id = saved_job_id
+    if options is not None:
+        answer.options = options
+    if widget is not None:
+        answer.widget = widget
+
+    if answer.value == value and answer.forgotten_at is None:
+        answer.seen_count = (answer.seen_count or 0) + 1
+        if confirms and answer.confirmed_at is None:
+            answer.confirmed_at = stamp
+            if answer.needs_look == "unconfirmed_sensitive":
+                answer.needs_look = None
+        answer.updated_at = stamp
+        await db.flush()
+        return AnswerChange(answer, False, answer.value)
+
+    previous, previous_text, previous_source = (
+        answer.value,
+        answer.value_text,
+        answer.source,
+    )
+    answer.value = value
+    answer.value_text = value_text
+    answer.source = source
+    answer.source_detail = source_detail
+    answer.forgotten_at = None
+    answer.confirmed_at = stamp if confirms else None
+    if confirms:
+        answer.needs_look = None
+    elif sensitive:
+        answer.needs_look = "unconfirmed_sensitive"
+    answer.updated_at = stamp
+    await db.flush()
+    history = await add_history(
+        db,
+        answer,
+        old_value=previous,
+        old_value_text=previous_text,
+        old_source=previous_source,
+        new_value=value,
+        new_source=source,
+        changed_by=_CHANGED_BY.get(source, "system"),
+        reason=reason or _REASON.get(source, "edit"),
+    )
+    return AnswerChange(answer, True, previous, history.id)
+
+
+async def forget(db, answer: ProfileAnswer, *, changed_by: str) -> None:
+    """D15: the value goes to history; the row stays, marked forgotten."""
+    if answer.forgotten_at is not None:
+        return
+    previous, previous_text, previous_source = (
+        answer.value,
+        answer.value_text,
+        answer.source,
+    )
+    answer.value = None
+    answer.value_text = None
+    answer.forgotten_at = now()
+    answer.updated_at = answer.forgotten_at
+    answer.needs_look = None
+    await db.flush()
+    await add_history(
+        db,
+        answer,
+        old_value=previous,
+        old_value_text=previous_text,
+        old_source=previous_source,
+        changed_by=changed_by,
+        reason="forget",
+    )
+
+
+async def history_by_id(db, user_id: uuid.UUID, history_id: uuid.UUID):
+    row = await db.get(ProfileAnswerHistory, history_id)
+    return row if row is not None and row.user_id == user_id else None
+
+
+async def history_for(db, answer_id: uuid.UUID, limit: int = 20):
+    rows = await db.execute(
+        select(ProfileAnswerHistory)
+        .where(ProfileAnswerHistory.answer_id == answer_id)
+        .order_by(
+            ProfileAnswerHistory.created_at.desc(), ProfileAnswerHistory.id.desc()
+        )
+        .limit(limit)
+    )
+    return list(rows.scalars())
+
+
+async def restore(db, user_id: uuid.UUID, history_id: uuid.UUID):
+    """Put a history row's old value back (source ``restore``)."""
+    row = await history_by_id(db, user_id, history_id)
+    if row is None:
+        return None
+    answer = await db.get(ProfileAnswer, row.answer_id)
+    if answer is None:
+        return None
+    await save_answer(
+        db,
+        user_id,
+        answer.field_key,
+        row.old_value,
+        value_text=row.old_value_text,
+        source="restore",
+        scope=answer.scope,
+        company_key=answer.company_key,
+    )
+    return answer
+
+
+async def mark_used(db, answers: list[ProfileAnswer]) -> None:
+    stamp = now()
+    for a in answers:
+        a.use_count = (a.use_count or 0) + 1
+        a.last_used_at = stamp
+    await db.flush()
+
+
+# ── custom fields ─────────────────────────────────────────────────────────
+def _custom_key(row_id: uuid.UUID) -> str:
+    return "custom." + base64.b32encode(row_id.bytes).decode()[:8].lower()
+
+
+async def create_custom_field(
+    db,
+    user_id: uuid.UUID,
+    label: str,
+    *,
+    type: str,
+    reuse: str,
+    created_from: str,
+    sensitive: bool = False,
+    options: list | None = None,
+) -> ProfileCustomField:
+    while True:
+        row_id = uuid.uuid4()
+        key = _custom_key(row_id)
+        if await get_custom_field(db, user_id, key) is None:
+            break
+    stamp = now()
+    row = ProfileCustomField(
+        id=row_id,
+        user_id=user_id,
+        key=key,
+        label=(label or "").strip()[:500] or "Question",
+        type=type,
+        reuse=reuse,
+        sensitive=sensitive,
+        options=options,
+        created_from=created_from,
+        created_at=stamp,
+        updated_at=stamp,
+    )
+    db.add(row)
+    await db.flush()
+    return row
+
+
+async def get_custom_field(db, user_id: uuid.UUID, key: str):
+    return (
+        await db.execute(
+            select(ProfileCustomField).where(
+                ProfileCustomField.user_id == user_id, ProfileCustomField.key == key
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def custom_fields(db, user_id: uuid.UUID, *, include_merged: bool = False):
+    q = select(ProfileCustomField).where(ProfileCustomField.user_id == user_id)
+    if not include_merged:
+        q = q.where(ProfileCustomField.merged_into.is_(None))
+    return list((await db.execute(q.order_by(ProfileCustomField.created_at))).scalars())
+
+
+# ── wordings ──────────────────────────────────────────────────────────────
+async def wording_for(db, user_id: uuid.UUID | None, cleaned: str):
+    q = select(ProfileWording).where(ProfileWording.cleaned == cleaned)
+    q = q.where(
+        ProfileWording.user_id.is_(None)
+        if user_id is None
+        else ProfileWording.user_id == user_id
+    )
+    return (await db.execute(q)).scalar_one_or_none()
+
+
+async def user_wordings(db, user_id: uuid.UUID) -> list[ProfileWording]:
+    rows = await db.execute(
+        select(ProfileWording)
+        .where(ProfileWording.user_id == user_id)
+        .order_by(ProfileWording.created_at)
+    )
+    return list(rows.scalars())
+
+
+async def shared_wordings(db) -> list[ProfileWording]:
+    rows = await db.execute(
+        select(ProfileWording).where(ProfileWording.user_id.is_(None))
+    )
+    return list(rows.scalars())
+
+
+async def upsert_wording(
+    db,
+    user_id: uuid.UUID,
+    text: str,
+    field_key: str,
+    *,
+    linked_by: str,
+    site: str | None = None,
+    from_form: bool = False,
+    lang: str = "en",
+) -> ProfileWording | None:
+    """One field per wording per user: linking again moves it."""
+    cleaned = clean_question(text, lang)
+    if not cleaned:
+        return None
+    original = " ".join(str(text).split())[:500]
+    row = await wording_for(db, user_id, cleaned)
+    stamp = now()
+    if row is None:
+        row = ProfileWording(
+            id=uuid.uuid4(),
+            user_id=user_id,
+            cleaned=cleaned,
+            original=original,
+            field_key=field_key,
+            lang=lang,
+            linked_by=linked_by,
+            from_form=from_form,
+            sites_seen=[site] if site else [],
+            times_seen=1,
+            created_at=stamp,
+            updated_at=stamp,
+        )
+        db.add(row)
+    else:
+        if row.field_key != field_key:
+            row.field_key = field_key
+            row.linked_by = linked_by
+        row.original = original
+        row.times_seen = (row.times_seen or 0) + 1
+        row.from_form = row.from_form or from_form
+        if site:
+            sites = [s for s in (row.sites_seen or []) if s != site]
+            row.sites_seen = [*sites, site][-SITES_KEPT:]
+        row.updated_at = stamp
+    await db.flush()
+    return row
+
+
+async def delete_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID) -> bool:
+    row = await db.get(ProfileWording, wording_id)
+    if row is None or row.user_id != user_id:
+        return False  # shared rows (user_id NULL) can't be deleted by users
+    await db.delete(row)
+    await db.flush()
+    return True

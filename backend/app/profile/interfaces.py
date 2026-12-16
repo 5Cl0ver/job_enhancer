@@ -1,0 +1,125 @@
+"""The seams later steps plug into (spec 083, contracts section 5).
+
+Step one ships the simplest working version of each, so a later step swaps
+the implementation without touching callers:
+
+- ``Matcher``: a form question → a field. Step one: ``ExactMatcher`` (exact
+  cleaned wording or legacy key only; nothing is guessed). Step 2's rules
+  matcher keeps the same shape.
+- ``FieldSuggester``: the AI fallback (research D4). Step one:
+  ``NullSuggester``. It receives only the wording and the choice labels, and
+  is never called for a sensitive field or a question ``never_sent`` flags
+  (``may_suggest``).
+- ``emit``: learning events. Step one only logs (keys, never values); step 4
+  subscribes here.
+"""
+
+import logging
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, field
+from typing import Literal, Protocol
+
+from app.profile import catalog, store
+from app.profile.clean import clean_question, legacy_key
+
+log = logging.getLogger(__name__)
+
+Layer = Literal["user_wording", "shared_wording", "catalog_example", "legacy_key"]
+LearningEvent = Literal[
+    "answer_saved", "answer_changed", "wording_linked", "job_outcome", "resume_kept"
+]
+
+
+@dataclass(frozen=True)
+class Question:
+    id: str
+    text: str
+    options: tuple[str, ...] = ()
+    site: str | None = None
+    page_attrs: dict = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class Match:
+    id: str
+    field_key: str | None
+    layer: Layer | None
+    score: float
+
+
+class Matcher(Protocol):
+    async def match(
+        self, db, user_id: uuid.UUID, questions: list[Question]
+    ) -> list[Match]: ...
+
+
+class FieldSuggester(Protocol):
+    async def suggest(
+        self, wording: str, options: list[str], allowed: list[str]
+    ) -> str | None: ...
+
+
+class ExactMatcher:
+    """Exact matches only: the user's own wording, a shared wording, a catalog
+    example, then a legacy key the user's answers already carry."""
+
+    async def match(
+        self, db, user_id: uuid.UUID, questions: list[Question]
+    ) -> list[Match]:
+        mine = {w.cleaned: w.field_key for w in await store.user_wordings(db, user_id)}
+        shared = {w.cleaned: w.field_key for w in await store.shared_wordings(db)}
+        by_legacy: dict[str, str] = {}
+        for a in await store.user_answers(db, user_id):
+            for k in a.legacy_keys or []:
+                by_legacy.setdefault(k, a.field_key)
+        out = []
+        for q in questions:
+            cleaned = clean_question(q.text)
+            key: str | None = None
+            layer: Layer | None = None
+            if cleaned and cleaned in mine:
+                key, layer = mine[cleaned], "user_wording"
+            elif cleaned and cleaned in shared:
+                key, layer = shared[cleaned], "shared_wording"
+            elif cleaned and catalog.example_field(cleaned):
+                key, layer = catalog.example_field(cleaned), "catalog_example"
+            else:
+                lk = legacy_key(q.text)
+                hit = by_legacy.get(lk) or by_legacy.get(q.text) or _catalog_key(q.text)
+                if lk and hit:
+                    key, layer = hit, "legacy_key"
+            out.append(Match(q.id, key, layer, 1.0 if key else 0.0))
+        return out
+
+
+def _catalog_key(text: str) -> str | None:
+    """``@how_heard`` / ``@first_name`` sent as the question itself."""
+    t = (text or "").strip()
+    if not t.startswith("@"):
+        return None
+    f = catalog.by_legacy_key(t) or catalog.by_profile_key(t[1:])
+    return f.id if f else None
+
+
+class NullSuggester:
+    """Step one sends nothing to any AI."""
+
+    async def suggest(self, wording: str, options: list[str], allowed: list[str]):
+        return None
+
+
+def may_suggest(wording: str, options: Sequence[str], field_key: str | None) -> bool:
+    """May a question go to a ``FieldSuggester`` at all? Never for a
+    sensitive field, never for a question ``never_sent`` flags."""
+    from app.services.answer_suggest import never_sent
+
+    f = catalog.field(field_key) if field_key else None
+    if f is not None and f.sensitive:
+        return False
+    return not never_sent(wording, list(options))
+
+
+async def emit(db, user_id: uuid.UUID, event: LearningEvent, payload: dict) -> None:
+    """Step one: a debug log of the event and its keys (never values)."""
+    log.debug("profile event %s for %s: %s", event, user_id, sorted(payload))

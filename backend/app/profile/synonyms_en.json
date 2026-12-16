@@ -1,0 +1,23 @@
+{
+  "lang": "en",
+  "filler": ["what", "is", "are", "you", "your", "please", "do", "does", "the", "a", "an", "of", "to", "for", "in"],
+  "pivots": ["not", "never", "no", "now", "future", "current", "previous"],
+  "synonyms": {
+    "how old": "age",
+    "salary": "pay",
+    "compensation": "pay",
+    "wage": "pay",
+    "wages": "pay",
+    "visa support": "sponsor",
+    "visa sponsorship": "sponsor",
+    "sponsorship": "sponsor",
+    "e mail": "email",
+    "zip code": "postal code",
+    "zipcode": "postal code",
+    "postcode": "postal code",
+    "telephone": "phone",
+    "surname": "last name",
+    "family name": "last name",
+    "given name": "first name"
+  }
+}

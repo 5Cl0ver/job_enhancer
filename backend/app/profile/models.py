@@ -1,0 +1,280 @@
+"""The career profile's tables (spec 083, data-model.md sections 2 to 6).
+
+Only the profile package imports these. Routers and services call
+``app.profile.read`` / ``write`` / ``search`` instead (plan.md, Clean
+architecture). Every table is deleted with the account (CASCADE) and is in
+the data export; shared wording rows (user_id NULL) hold no answer.
+"""
+
+import uuid
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.models import Base
+
+_EVERYWHERE = text("scope = 'everywhere'")
+_JOB = text("scope = 'job'")
+_MINE = text("user_id IS NOT NULL")
+_SHARED = text("user_id IS NULL")
+
+
+def _id() -> Mapped[uuid.UUID]:
+    return mapped_column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+
+
+def _user(nullable: bool = False, index: bool = False) -> Mapped[Any]:
+    return mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=nullable,
+        index=index,
+    )
+
+
+def _created() -> Mapped[datetime]:
+    return mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+
+
+def _updated() -> Mapped[datetime]:
+    return mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+
+class ProfileCustomField(Base):
+    """A question of the user's own that fits no catalog field, or an essay."""
+
+    __tablename__ = "profile_custom_fields"
+    __table_args__ = (
+        UniqueConstraint("user_id", "key", name="uq_profile_custom_fields_key"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user(index=True)
+    # custom.<8 lowercase base32 characters from the id>
+    key: Mapped[str] = mapped_column(String(40), nullable=False)
+    label: Mapped[str] = mapped_column(String(500), nullable=False)
+    # text, long_text, yes_no, choice, number, date or essay
+    type: Mapped[str] = mapped_column(String(16), nullable=False)
+    # everywhere, job or offer (essays are offer)
+    reuse: Mapped[str] = mapped_column(String(10), nullable=False)
+    sensitive: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    options: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    # form, app, claude or import
+    created_from: Mapped[str] = mapped_column(String(10), nullable=False)
+    # Set when merged into another field; the row is kept, hidden.
+    merged_into: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    def __repr__(self) -> str:
+        return f"<ProfileCustomField {self.key} {self.label[:30]!r}>"
+
+
+class ProfileAnswer(Base):
+    """One answer to one field: everywhere, or for one job (research D13)."""
+
+    __tablename__ = "profile_answers"
+    __table_args__ = (
+        CheckConstraint(
+            "scope in ('everywhere','job')", name="ck_profile_answers_scope"
+        ),
+        CheckConstraint(
+            "scope = 'everywhere' OR company_key IS NOT NULL",
+            name="ck_profile_answers_job_company",
+        ),
+        Index(
+            "uq_profile_answers_everywhere",
+            "user_id",
+            "field_key",
+            unique=True,
+            postgresql_where=_EVERYWHERE,
+            sqlite_where=_EVERYWHERE,
+        ),
+        Index(
+            "uq_profile_answers_job",
+            "user_id",
+            "field_key",
+            "company_key",
+            unique=True,
+            postgresql_where=_JOB,
+            sqlite_where=_JOB,
+        ),
+        Index("ix_profile_answers_user_updated", "user_id", "updated_at"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user()
+    # A catalog id or a custom key
+    field_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    scope: Mapped[str] = mapped_column(
+        String(10), nullable=False, default="everywhere", server_default="everywhere"
+    )
+    saved_job_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("saved_jobs.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    # Job scope only: the lowercased company name, else the site
+    company_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Typed by the field. Null only when forgotten.
+    value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    # The value as a form shows it ("Yes", "85,000 USD a year")
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # you, form, resume, account, claude, import, restore, derived
+    source: Mapped[str] = mapped_column(String(12), nullable=False)
+    source_detail: Mapped[str | None] = mapped_column(String(300), nullable=True)
+    confidence: Mapped[float] = mapped_column(
+        Float, nullable=False, default=1.0, server_default="1.0"
+    )
+    confirmed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # import_clash, unconfirmed_sensitive, no_match, stale
+    needs_look: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    options: Mapped[list | None] = mapped_column(JSON, nullable=True)
+    widget: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    use_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    seen_count: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    last_used_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    forgotten_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Every legacy custom_answers.question_key this answer replaced
+    legacy_keys: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    def __repr__(self) -> str:
+        return f"<ProfileAnswer {self.field_key} {self.scope} {self.source}>"
+
+
+class ProfileAnswerHistory(Base):
+    """One earlier value of an answer (up to 50 kept per answer)."""
+
+    __tablename__ = "profile_answer_history"
+
+    id: Mapped[uuid.UUID] = _id()
+    answer_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("profile_answers.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    user_id: Mapped[uuid.UUID] = _user()
+    old_value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    old_value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    old_source: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    new_value: Mapped[Any] = mapped_column(JSON, nullable=True)
+    new_source: Mapped[str | None] = mapped_column(String(12), nullable=True)
+    # you, form, claude, import, restore or system
+    changed_by: Mapped[str] = mapped_column(String(12), nullable=False)
+    # edit, form_change, import, import_clash, forget, restore, merge,
+    # confirm, derived
+    reason: Mapped[str] = mapped_column(String(20), nullable=False)
+    created_at: Mapped[datetime] = _created()
+
+
+class ProfileWording(Base):
+    """One way a form asked a field. user_id NULL = shared (research D9)."""
+
+    __tablename__ = "profile_wordings"
+    __table_args__ = (
+        Index(
+            "uq_profile_wordings_user",
+            "user_id",
+            "cleaned",
+            unique=True,
+            postgresql_where=_MINE,
+            sqlite_where=_MINE,
+        ),
+        Index(
+            "uq_profile_wordings_shared",
+            "cleaned",
+            unique=True,
+            postgresql_where=_SHARED,
+            sqlite_where=_SHARED,
+        ),
+        Index("ix_profile_wordings_field_key", "field_key"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID | None] = _user(nullable=True)
+    cleaned: Mapped[str] = mapped_column(String(255), nullable=False)
+    original: Mapped[str] = mapped_column(String(500), nullable=False)
+    field_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    lang: Mapped[str] = mapped_column(
+        String(8), nullable=False, default="en", server_default="en"
+    )
+    # import, you, form, rule, ai, shared
+    linked_by: Mapped[str] = mapped_column(String(10), nullable=False)
+    from_form: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default="false"
+    )
+    # Up to 20 hosts, newest last
+    sites_seen: Mapped[list] = mapped_column(
+        JSON, nullable=False, default=list, server_default="[]"
+    )
+    times_seen: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    # Shared rows: how many distinct people agreed
+    people: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    def __repr__(self) -> str:
+        return f"<ProfileWording {self.cleaned!r} -> {self.field_key}>"
+
+
+class ProfileImportRun(Base):
+    """One dry run, import or rollback for one user. The report holds no values."""
+
+    __tablename__ = "profile_import_runs"
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID | None] = _user(nullable=True, index=True)
+    # dry_run, apply or rollback
+    mode: Mapped[str] = mapped_column(String(8), nullable=False)
+    catalog_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    code_version: Mapped[str] = mapped_column(String(40), nullable=False)
+    counts: Mapped[dict] = mapped_column(JSON, nullable=False, default=dict)
+    report: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    started_at: Mapped[datetime] = _created()
+    finished_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)

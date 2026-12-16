@@ -1,0 +1,2185 @@
+{
+ "version": 1,
+ "sections": [
+  {
+   "id": "contact",
+   "label": "Name and contact",
+   "order": 0
+  },
+  {
+   "id": "address",
+   "label": "Address",
+   "order": 1
+  },
+  {
+   "id": "links",
+   "label": "Links",
+   "order": 2
+  },
+  {
+   "id": "auth",
+   "label": "Work authorization",
+   "order": 3
+  },
+  {
+   "id": "selfid",
+   "label": "Self-ID",
+   "order": 4
+  },
+  {
+   "id": "legal",
+   "label": "Age and legal",
+   "order": 5
+  },
+  {
+   "id": "pay",
+   "label": "Pay",
+   "order": 6
+  },
+  {
+   "id": "avail",
+   "label": "Availability",
+   "order": 7
+  },
+  {
+   "id": "exp",
+   "label": "Experience and education",
+   "order": 8
+  },
+  {
+   "id": "app",
+   "label": "About this application",
+   "order": 9
+  },
+  {
+   "id": "wants",
+   "label": "What you want",
+   "order": 10
+  },
+  {
+   "id": "other",
+   "label": "Other questions",
+   "order": 11
+  },
+  {
+   "id": "essays",
+   "label": "Essays",
+   "order": 12
+  }
+ ],
+ "fields": [
+  {
+   "id": "contact.first_name",
+   "section": "contact",
+   "label": "First name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "first_name",
+    "profile_keys": [
+     "first_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "First name",
+     "Given name",
+     "Legal first name"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.middle_name",
+   "section": "contact",
+   "label": "Middle name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "middle_name",
+    "profile_keys": [
+     "middle_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Middle name",
+     "Middle initial"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.last_name",
+   "section": "contact",
+   "label": "Last name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "last_name",
+    "profile_keys": [
+     "last_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Last name",
+     "Family name",
+     "Surname"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.preferred_name",
+   "section": "contact",
+   "label": "Preferred first name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "preferred_name",
+    "profile_keys": [
+     "preferred_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Preferred name",
+     "Preferred first name",
+     "What should we call you?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.preferred_last_name",
+   "section": "contact",
+   "label": "Preferred last name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "preferred_last_name",
+    "profile_keys": [
+     "preferred_last_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Preferred last name"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.name_prefix",
+   "section": "contact",
+   "label": "Name prefix",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "name_prefix"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Prefix",
+     "Title (Mr, Ms, Dr)"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.name_suffix",
+   "section": "contact",
+   "label": "Name suffix",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "name_suffix"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Suffix"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.full_name",
+   "section": "contact",
+   "label": "Full name",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": false,
+   "derive": "full_name",
+   "legacy": {
+    "profile_keys": [
+     "full_name"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Full name",
+     "Name",
+     "Legal name"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.email",
+   "section": "contact",
+   "label": "Email",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "email",
+    "profile_keys": [
+     "email",
+     "email_confirm"
+    ],
+    "meanings": []
+   },
+   "examples": {
+    "en": [
+     "Email",
+     "Email address",
+     "Confirm email"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.phone",
+   "section": "contact",
+   "label": "Phone",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "phone",
+    "profile_keys": [
+     "phone"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Phone",
+     "Phone number",
+     "Mobile number",
+     "Cell phone"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.phone_type",
+   "section": "contact",
+   "label": "Phone type",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "phone_type",
+    "profile_keys": [
+     "phone_type"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Phone type",
+     "Phone device type"
+    ]
+   },
+   "options": [
+    "mobile",
+    "home",
+    "work"
+   ],
+   "share": true
+  },
+  {
+   "id": "contact.phone_country",
+   "section": "contact",
+   "label": "Phone country code",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "phone_country",
+    "profile_keys": [
+     "phone_country"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Country code",
+     "Phone country"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.work_phone",
+   "section": "contact",
+   "label": "Work phone",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "work_phone"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Work phone"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "contact.method",
+   "section": "contact",
+   "label": "Preferred contact method",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "contact_method"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Preferred method of contact",
+     "How should we contact you?"
+    ]
+   },
+   "options": [
+    "Email",
+    "Phone",
+    "Text message"
+   ],
+   "share": true
+  },
+  {
+   "id": "address.line1",
+   "section": "address",
+   "label": "Street address",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "address_line1",
+    "profile_keys": [
+     "address_line1"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Address",
+     "Street address",
+     "Address line 1"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.line2",
+   "section": "address",
+   "label": "Address line 2",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "address_line2",
+    "profile_keys": [
+     "address_line2"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Address line 2",
+     "Apartment, suite"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.line3",
+   "section": "address",
+   "label": "Address line 3",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "address_line3"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Address line 3"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.city",
+   "section": "address",
+   "label": "City",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "city",
+    "profile_keys": [
+     "city"
+    ]
+   },
+   "examples": {
+    "en": [
+     "City",
+     "Town"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.state",
+   "section": "address",
+   "label": "State or province",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "state",
+    "profile_keys": [
+     "state"
+    ]
+   },
+   "examples": {
+    "en": [
+     "State",
+     "Province",
+     "State/Province",
+     "Region"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.postal_code",
+   "section": "address",
+   "label": "Postal code",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "postal_code",
+    "profile_keys": [
+     "postal_code"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Zip code",
+     "Postal code",
+     "ZIP"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.country",
+   "section": "address",
+   "label": "Country",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "country",
+    "profile_keys": [
+     "country"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Country",
+     "Country of residence"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.location",
+   "section": "address",
+   "label": "Where you are based",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": false,
+   "derive": "location",
+   "legacy": {
+    "profile_keys": [
+     "location"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Location",
+     "Where are you based?",
+     "Current location"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "address.based_in_country",
+   "section": "address",
+   "label": "Lives in your country",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "based_in_country",
+    "profile_keys": [
+     "based_in_country",
+     "not_based_in_country"
+    ],
+    "meanings": [
+     "based_in_country"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you based in the U.S.?",
+     "Do you currently reside in the United States?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "links.linkedin",
+   "section": "links",
+   "label": "LinkedIn",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "linkedin_url",
+    "profile_keys": [
+     "linkedin_url"
+    ]
+   },
+   "examples": {
+    "en": [
+     "LinkedIn",
+     "LinkedIn profile",
+     "LinkedIn URL"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "links.github",
+   "section": "links",
+   "label": "GitHub",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "github_url",
+    "profile_keys": [
+     "github_url"
+    ]
+   },
+   "examples": {
+    "en": [
+     "GitHub",
+     "GitHub URL"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "links.portfolio",
+   "section": "links",
+   "label": "Portfolio or website",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "portfolio_url",
+    "profile_keys": [
+     "portfolio_url"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Website",
+     "Portfolio",
+     "Personal website"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "links.other",
+   "section": "links",
+   "label": "Other link",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Other website",
+     "Other link"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.authorized",
+   "section": "auth",
+   "label": "Authorized to work",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "column": "authorized_to_work",
+    "profile_keys": [
+     "authorized_to_work",
+     "not_authorized_to_work"
+    ],
+    "keys": [
+     "@authorized_to_work"
+    ],
+    "meanings": [
+     "work_authorized"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you legally authorized to work in the United States?",
+     "Are you authorized to work in this country?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.sponsorship",
+   "section": "auth",
+   "label": "Needs visa sponsorship",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "column": "requires_sponsorship",
+    "profile_keys": [
+     "requires_sponsorship",
+     "no_sponsorship_needed"
+    ],
+    "keys": [
+     "@requires_sponsorship"
+    ],
+    "meanings": [
+     "needs_sponsorship"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Will you now or in the future require sponsorship for employment visa status?",
+     "Do you require visa sponsorship?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.citizen",
+   "section": "auth",
+   "label": "Citizen of your country",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "column": "citizen",
+    "profile_keys": [
+     "citizen",
+     "not_citizen"
+    ],
+    "meanings": [
+     "citizen"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you a U.S. citizen?",
+     "Are you a citizen?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.citizen_or_resident",
+   "section": "auth",
+   "label": "Citizen or permanent resident",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": false,
+   "derive": "citizen_or_resident",
+   "legacy": {
+    "profile_keys": [
+     "citizen_or_resident"
+    ],
+    "meanings": [
+     "citizen_or_resident"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you a U.S. citizen or permanent resident?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.citizenship_country",
+   "section": "auth",
+   "label": "Country of citizenship",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "citizenship_country"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Country of citizenship",
+     "What is your citizenship?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.status",
+   "section": "auth",
+   "label": "Work authorization status",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "work_auth_status"
+    ]
+   },
+   "examples": {
+    "en": [
+     "What is your current work authorization status?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.unrestricted",
+   "section": "auth",
+   "label": "Can work without restriction",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": false,
+   "derive": "work_unrestricted",
+   "legacy": {
+    "profile_keys": [
+     "work_unrestricted"
+    ],
+    "meanings": [
+     "work_unrestricted"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you able to work for any employer without restriction?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.visa_type",
+   "section": "auth",
+   "label": "Visa type",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Visa type",
+     "What visa do you hold?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.clearance",
+   "section": "auth",
+   "label": "Security clearance",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "security_clearance"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you have an active security clearance?",
+     "Clearance level"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "auth.government_employee",
+   "section": "auth",
+   "label": "Government employee now or before",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "government_employee"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you a current or former government employee?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "selfid.gender",
+   "section": "selfid",
+   "label": "Gender",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "gender",
+    "keys": [
+     "@sensitive_gender"
+    ],
+    "meanings": []
+   },
+   "examples": {
+    "en": [
+     "Gender",
+     "What is your gender?"
+    ]
+   },
+   "options": [
+    "Male",
+    "Female",
+    "Non-binary",
+    "I don't wish to answer"
+   ],
+   "share": true
+  },
+  {
+   "id": "selfid.pronouns",
+   "section": "selfid",
+   "label": "Pronouns",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "pronouns",
+    "keys": [
+     "@sensitive_pronouns"
+    ],
+    "meanings": [
+     "pronouns"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Pronouns",
+     "What are your pronouns?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "selfid.race",
+   "section": "selfid",
+   "label": "Race or ethnicity",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "race",
+    "keys": [
+     "@sensitive_race"
+    ],
+    "meanings": [
+     "eeo"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Race",
+     "Ethnicity",
+     "Race/Ethnicity"
+    ]
+   },
+   "options": [
+    "American Indian or Alaska Native",
+    "Asian",
+    "Black or African American",
+    "Native Hawaiian or Other Pacific Islander",
+    "White",
+    "Two or More Races",
+    "I don't wish to answer"
+   ],
+   "share": true
+  },
+  {
+   "id": "selfid.hispanic",
+   "section": "selfid",
+   "label": "Hispanic or Latino",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "hispanic",
+    "keys": [
+     "@sensitive_hispanic"
+    ],
+    "meanings": []
+   },
+   "examples": {
+    "en": [
+     "Are you Hispanic or Latino?"
+    ]
+   },
+   "options": [
+    "Yes",
+    "No",
+    "I don't wish to answer"
+   ],
+   "share": true
+  },
+  {
+   "id": "selfid.veteran",
+   "section": "selfid",
+   "label": "Veteran status",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "veteran",
+    "keys": [
+     "@sensitive_veteran"
+    ],
+    "meanings": []
+   },
+   "examples": {
+    "en": [
+     "Veteran status",
+     "Are you a protected veteran?"
+    ]
+   },
+   "options": [
+    "I identify as one or more of the classifications of protected veteran",
+    "I am not a protected veteran",
+    "I don't wish to answer"
+   ],
+   "share": true
+  },
+  {
+   "id": "selfid.disability",
+   "section": "selfid",
+   "label": "Disability status",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "disability",
+    "keys": [
+     "@sensitive_disability"
+    ],
+    "meanings": []
+   },
+   "examples": {
+    "en": [
+     "Disability status",
+     "Do you have a disability?"
+    ]
+   },
+   "options": [
+    "Yes, I have a disability (or previously had a disability)",
+    "No, I do not have a disability and have not had one in the past",
+    "I do not want to answer"
+   ],
+   "share": true
+  },
+  {
+   "id": "age.over_18",
+   "section": "legal",
+   "label": "Over 18",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "column": "over_18",
+    "profile_keys": [
+     "over_18"
+    ],
+    "meanings": [
+     "over_18"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you 18 years of age or older?",
+     "Are you at least 18?",
+     "Are you over 18?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "age.years",
+   "section": "legal",
+   "label": "Age",
+   "type": "number",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": false,
+   "derive": "age_from_birth_date",
+   "legacy": {},
+   "examples": {
+    "en": [
+     "How old are you?",
+     "What is your age?",
+     "Age"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "age.over_21",
+   "section": "legal",
+   "label": "Over 21",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "over_21"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you 21 or older?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "age.birth_date",
+   "section": "legal",
+   "label": "Date of birth",
+   "type": "date",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Date of birth",
+     "Birth date",
+     "DOB"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.criminal_record",
+   "section": "legal",
+   "label": "Criminal record",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "criminal_record"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Have you ever been convicted of a felony?",
+     "Have you been convicted of a crime?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.non_compete",
+   "section": "legal",
+   "label": "Bound by a non-compete",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "non_compete"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you subject to a non-compete agreement?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.background_check",
+   "section": "legal",
+   "label": "Consents to a background check",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "keys": [
+     "@background_check"
+    ],
+    "meanings": [
+     "background_check"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you willing to undergo a background check?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.drug_test",
+   "section": "legal",
+   "label": "Will take a drug test",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "keys": [
+     "@drug_test"
+    ],
+    "meanings": [
+     "drug_test"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you willing to take a drug test?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.drivers_license",
+   "section": "legal",
+   "label": "Has a driver's license",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "keys": [
+     "@license"
+    ],
+    "meanings": [
+     "drivers_license"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you have a valid driver's license?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.conflict_of_interest",
+   "section": "legal",
+   "label": "Conflict of interest",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "conflict_of_interest"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you have any conflicts of interest?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "legal.agreement",
+   "section": "legal",
+   "label": "Agreements and signatures",
+   "type": "text",
+   "reuse": "never",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "agreement"
+    ]
+   },
+   "examples": {
+    "en": [
+     "I agree",
+     "Signature",
+     "I certify that the information is true"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "consent.sms",
+   "section": "legal",
+   "label": "Text message consent",
+   "type": "self_id",
+   "reuse": "everywhere",
+   "sensitive": true,
+   "store": true,
+   "legacy": {
+    "sensitive_kind": "sms_consent",
+    "keys": [
+     "@sensitive_sms_consent"
+    ],
+    "meanings": [
+     "sms_consent"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you consent to receive text messages?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "pay.expected",
+   "section": "pay",
+   "label": "Pay you're after",
+   "type": "money",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "min_pay",
+    "also_columns": [
+     "desired_salary"
+    ],
+    "profile_keys": [
+     "desired_salary"
+    ],
+    "meanings": [
+     "salary"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Desired salary",
+     "Expected salary",
+     "Salary expectations",
+     "What are your compensation expectations?",
+     "Minimum salary",
+     "Desired pay"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "pay.period",
+   "section": "pay",
+   "label": "Pay period",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": false,
+   "derive": "salary_period",
+   "legacy": {
+    "profile_keys": [
+     "salary_period"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Salary type",
+     "Per year or per hour"
+    ]
+   },
+   "options": [
+    "year",
+    "hour"
+   ],
+   "share": true
+  },
+  {
+   "id": "pay.current",
+   "section": "pay",
+   "label": "Current pay",
+   "type": "money",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Current salary",
+     "Current compensation"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.start_date",
+   "section": "avail",
+   "label": "Earliest start date",
+   "type": "date",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "start_date",
+    "profile_keys": [
+     "start_date",
+     "start_date_day",
+     "start_date_month",
+     "start_date_year"
+    ],
+    "meanings": [
+     "start_date"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Earliest start date",
+     "When can you start?",
+     "Available start date"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.notice_period",
+   "section": "avail",
+   "label": "Notice period",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "notice_period",
+    "profile_keys": [
+     "notice_period"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Notice period",
+     "How much notice do you need to give?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.relocate",
+   "section": "avail",
+   "label": "Willing to relocate",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "willing_to_relocate",
+    "profile_keys": [
+     "willing_to_relocate"
+    ],
+    "meanings": [
+     "willing_relocate"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you willing to relocate?",
+     "Would you relocate?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.travel",
+   "section": "avail",
+   "label": "Willing to travel",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "willing_travel"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you willing to travel?",
+     "What percentage of travel are you open to?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.remote",
+   "section": "avail",
+   "label": "Remote or on-site preference",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "remote_preference"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you prefer remote, hybrid or on-site?"
+    ]
+   },
+   "options": [
+    "Remote",
+    "Hybrid",
+    "On-site"
+   ],
+   "share": true
+  },
+  {
+   "id": "avail.on_site",
+   "section": "avail",
+   "label": "Can work on site",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "on_site"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you able to work on-site?",
+     "Can you commute to our office?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.shift",
+   "section": "avail",
+   "label": "Shift, evening and weekend work",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "shift_work"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Are you willing to work weekends?",
+     "Can you work evening shifts?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.employment_type",
+   "section": "avail",
+   "label": "Employment type",
+   "type": "multi_choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "employment_type"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Employment type",
+     "Are you looking for full-time or part-time?"
+    ]
+   },
+   "options": [
+    "Full-time",
+    "Part-time",
+    "Contract",
+    "Internship"
+   ],
+   "share": true
+  },
+  {
+   "id": "avail.lift",
+   "section": "avail",
+   "label": "Can lift the stated weight",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "lift_weight"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Can you lift 50 lbs?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "avail.physical",
+   "section": "avail",
+   "label": "Meets physical requirements",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "physical_requirements"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Can you perform the physical requirements of this job?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.current_title",
+   "section": "exp",
+   "label": "Current job title",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "current_title"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Current title",
+     "Current job title"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.current_company",
+   "section": "exp",
+   "label": "Current company",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "current_company"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Current company",
+     "Current employer"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.years_total",
+   "section": "exp",
+   "label": "Years of experience",
+   "type": "number",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "keys": [
+     "@years_experience"
+    ],
+    "meanings": [
+     "years_experience"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Years of experience",
+     "How many years of experience do you have?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.education_level",
+   "section": "exp",
+   "label": "Highest education",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "keys": [
+     "@education_level"
+    ],
+    "meanings": [
+     "education_level"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Highest level of education",
+     "What is your highest degree?"
+    ]
+   },
+   "options": [
+    "High school",
+    "Associate",
+    "Bachelor's",
+    "Master's",
+    "Doctorate"
+   ],
+   "share": true
+  },
+  {
+   "id": "exp.degree",
+   "section": "exp",
+   "label": "Degree",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "degree"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Degree"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.degree_completed",
+   "section": "exp",
+   "label": "Degree completed",
+   "type": "yes_no",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "degree_completed"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Have you completed your degree?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.school",
+   "section": "exp",
+   "label": "School",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "school"
+    ]
+   },
+   "examples": {
+    "en": [
+     "School",
+     "University",
+     "College"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.field_of_study",
+   "section": "exp",
+   "label": "Field of study",
+   "type": "text",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "field_of_study"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Field of study",
+     "Major",
+     "Discipline"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.graduation_year",
+   "section": "exp",
+   "label": "Graduation year",
+   "type": "number",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "profile_keys": [
+     "graduation_year"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Graduation year",
+     "Year of graduation"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.languages",
+   "section": "exp",
+   "label": "Languages",
+   "type": "languages",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "languages",
+    "meanings": [
+     "languages"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Languages",
+     "What languages do you speak?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.certifications",
+   "section": "exp",
+   "label": "Certifications",
+   "type": "list",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "certification"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Certifications",
+     "Do you have any certifications?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "exp.skills",
+   "section": "exp",
+   "label": "Skills",
+   "type": "list",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": false,
+   "derive": "skills",
+   "legacy": {
+    "profile_keys": [
+     "skills"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Skills"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.how_heard",
+   "section": "app",
+   "label": "How you heard about the job",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "how_heard",
+    "keys": [
+     "@how_heard"
+    ],
+    "meanings": [
+     "how_heard"
+    ]
+   },
+   "examples": {
+    "en": [
+     "How did you hear about us?",
+     "How did you hear about this position?",
+     "Source"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.referred_by",
+   "section": "app",
+   "label": "Referred by",
+   "type": "text",
+   "reuse": "job",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "referred_by_employee"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Were you referred by an employee?",
+     "Referral name"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.worked_here_before",
+   "section": "app",
+   "label": "Worked here before",
+   "type": "yes_no",
+   "reuse": "job",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "worked_here_before"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Have you previously worked for this company?",
+     "Are you a former employee?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.applied_before",
+   "section": "app",
+   "label": "Applied here before",
+   "type": "yes_no",
+   "reuse": "job",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "applied_before"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Have you applied here before?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.relatives_here",
+   "section": "app",
+   "label": "Relatives at this company",
+   "type": "yes_no",
+   "reuse": "job",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "meanings": [
+     "relatives_here"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Do you have relatives working at this company?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.why_company",
+   "section": "app",
+   "label": "Why this company",
+   "type": "long_text",
+   "reuse": "job",
+   "sensitive": false,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Why do you want to work here?",
+     "Why are you interested in this role?"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.cover_letter",
+   "section": "app",
+   "label": "Cover letter",
+   "type": "file",
+   "reuse": "never",
+   "sensitive": false,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": [
+     "Cover letter"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "app.today_date",
+   "section": "app",
+   "label": "Today's date",
+   "type": "date",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": false,
+   "derive": "today",
+   "legacy": {
+    "profile_keys": [
+     "today_date"
+    ]
+   },
+   "examples": {
+    "en": [
+     "Today's date",
+     "Date"
+    ]
+   },
+   "share": true
+  },
+  {
+   "id": "wants.place",
+   "section": "wants",
+   "label": "Where you want to work",
+   "type": "place",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "search_place"
+   },
+   "examples": {
+    "en": []
+   },
+   "share": true
+  },
+  {
+   "id": "wants.radius",
+   "section": "wants",
+   "label": "Search radius",
+   "type": "number",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "search_radius",
+    "also_columns": [
+     "search_radius_unit"
+    ]
+   },
+   "examples": {
+    "en": []
+   },
+   "share": true
+  },
+  {
+   "id": "wants.remote_rule",
+   "section": "wants",
+   "label": "Remote rule",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "remote_rule"
+   },
+   "examples": {
+    "en": []
+   },
+   "options": [
+    "any",
+    "only",
+    "no"
+   ],
+   "share": true
+  },
+  {
+   "id": "wants.avoid_words",
+   "section": "wants",
+   "label": "Words to avoid",
+   "type": "list",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "avoid_words"
+   },
+   "examples": {
+    "en": []
+   },
+   "share": true
+  },
+  {
+   "id": "wants.skip_companies",
+   "section": "wants",
+   "label": "Companies to skip",
+   "type": "list",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {
+    "column": "skip_companies"
+   },
+   "examples": {
+    "en": []
+   },
+   "share": true
+  },
+  {
+   "id": "wants.mode",
+   "section": "wants",
+   "label": "Focused or exploring",
+   "type": "choice",
+   "reuse": "everywhere",
+   "sensitive": false,
+   "store": true,
+   "legacy": {},
+   "examples": {
+    "en": []
+   },
+   "options": [
+    "focused",
+    "exploring"
+   ],
+   "share": true
+  }
+ ]
+}

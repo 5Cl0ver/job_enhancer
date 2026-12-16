@@ -1,0 +1,175 @@
+{
+ "note": "legacy_key values come from the extension's own normalizeQuestion (run with node on 2026-12-16); clean_question is the store key (contracts 1.4). Step 2 runs this file against the JavaScript copy.",
+ "vectors": [
+  {
+   "input": "How old are you?",
+   "clean_question": "age",
+   "legacy_key": "how old are you"
+  },
+  {
+   "input": "What is your age?",
+   "clean_question": "age",
+   "legacy_key": "what is your age"
+  },
+  {
+   "input": "Age",
+   "clean_question": "age",
+   "legacy_key": "age"
+  },
+  {
+   "input": "Age *",
+   "clean_question": "age",
+   "legacy_key": "age"
+  },
+  {
+   "input": "Âge ?",
+   "clean_question": "age",
+   "legacy_key": "ge"
+  },
+  {
+   "input": "Café latte",
+   "clean_question": "cafe latte",
+   "legacy_key": "caf latte"
+  },
+  {
+   "input": "ＡＧＥ",
+   "clean_question": "age",
+   "legacy_key": ""
+  },
+  {
+   "input": "年齢",
+   "clean_question": "年齢",
+   "legacy_key": ""
+  },
+  {
+   "input": "Год рождения",
+   "clean_question": "год рождения",
+   "legacy_key": ""
+  },
+  {
+   "input": "4) Are you 18 or older?",
+   "clean_question": "18 or older",
+   "legacy_key": "are you 18 or older"
+  },
+  {
+   "input": "Q3. Do you need sponsorship?",
+   "clean_question": "need sponsor",
+   "legacy_key": "do you need sponsorship"
+  },
+  {
+   "input": "(12) Will you relocate?",
+   "clean_question": "will relocate",
+   "legacy_key": "will you relocate"
+  },
+  {
+   "input": "11) Do you require a visa? NOTE: Individuals on a student visa should answer “Yes”.",
+   "clean_question": "require visa",
+   "legacy_key": "do you require a visa"
+  },
+  {
+   "input": "Note: answer for the U.S. Are you authorized to work?",
+   "clean_question": "authoriz work",
+   "legacy_key": "are you authorized to work"
+  },
+  {
+   "input": "18 or older?",
+   "clean_question": "18 or older",
+   "legacy_key": "18 or older"
+  },
+  {
+   "input": "3.5 GPA or higher?",
+   "clean_question": "3 5 gpa or higher",
+   "legacy_key": "3 5 gpa or higher"
+  },
+  {
+   "input": "Years of React experience? *",
+   "clean_question": "year react experience",
+   "legacy_key": "years of react experience"
+  },
+  {
+   "input": "How did you hear about us? (required)",
+   "clean_question": "how did hear about us",
+   "legacy_key": "how did you hear about us"
+  },
+  {
+   "input": "Desired Salary",
+   "clean_question": "desir pay",
+   "legacy_key": "desired salary"
+  },
+  {
+   "input": "Are you NOT authorized to work in the US?",
+   "clean_question": "not authoriz work us",
+   "legacy_key": "are you not authorized to work in the us"
+  },
+  {
+   "input": "Will you now or in the future require sponsorship?",
+   "clean_question": "will now or future require sponsor",
+   "legacy_key": "will you now or in the future require sponsorship"
+  },
+  {
+   "input": "Relocation",
+   "clean_question": "relocat",
+   "legacy_key": "relocation"
+  },
+  {
+   "input": "Are you willing to relocate?",
+   "clean_question": "will relocate",
+   "legacy_key": "are you willing to relocate"
+  },
+  {
+   "input": "Email address (optional)",
+   "clean_question": "email addres",
+   "legacy_key": "email address"
+  },
+  {
+   "input": "Phone number*",
+   "clean_question": "phone number",
+   "legacy_key": "phone number"
+  },
+  {
+   "input": "Salary expectations",
+   "clean_question": "pay expectat",
+   "legacy_key": "salary expectations"
+  },
+  {
+   "input": "What are your compensation expectations?",
+   "clean_question": "pay expectat",
+   "legacy_key": "what are your compensation expectations"
+  },
+  {
+   "input": "  Multiple   spaces  ",
+   "clean_question": "multiple spac",
+   "legacy_key": "multiple spaces"
+  },
+  {
+   "input": "",
+   "clean_question": "",
+   "legacy_key": ""
+  },
+  {
+   "input": "Relocating",
+   "clean_question": "relocat",
+   "legacy_key": "relocating"
+  },
+  {
+   "input": "Phone number",
+   "clean_question": "phone number",
+   "legacy_key": "phone number"
+  },
+  {
+   "input": "Expected salary",
+   "clean_question": "expect pay",
+   "legacy_key": "expected salary"
+  },
+  {
+   "input": "Age (required)",
+   "clean_question": "age",
+   "legacy_key": "age"
+  },
+  {
+   "input": "Ａｇｅ",
+   "clean_question": "age",
+   "legacy_key": ""
+  }
+ ]
+}
