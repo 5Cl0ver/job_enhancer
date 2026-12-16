@@ -466,6 +466,9 @@ async def upsert_wording(
         if row.field_key != field_key:
             row.field_key = field_key
             row.linked_by = linked_by
+            # Only the new link's own origin counts (a move in the app is
+            # never a form vote, D9).
+            row.from_form = from_form
         row.original = original
         row.times_seen = (row.times_seen or 0) + 1
         row.from_form = row.from_form or from_form

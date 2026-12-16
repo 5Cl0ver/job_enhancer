@@ -62,9 +62,9 @@ Golden tests come first: backend/tests/test_profile_golden.py records today's re
 
 ## Phase 6: Shared wordings and code map (PR 4)
 
-- [ ] T029 Write tests/test_profile_shared.py, then backend/app/profile/shared.py `promote`, and add the daily job in backend/app/main.py. The test checks D9: 3 people with accounts at least 7 days old, no rival field with 2 or more, never a value, sensitive wordings only as links, and deletion with the account.
-- [ ] T030 Code map: write backend/app/profile/MANIFEST.md and the edits listed in plan.md "Code map update" to backend/app/MANIFEST.md, models/, services/, api/, schemas/, extension/MANIFEST.md and docs/architecture.md.
-- [ ] T031 Run every suite: backend pytest, frontend vitest, and the extension's vitest and Playwright e2e, with the switch off and on.
+- [X] T029 Write tests/test_profile_shared.py, then backend/app/profile/shared.py `promote`, and add the daily job in backend/app/main.py. The test checks D9: 3 people with accounts at least 7 days old, no rival field with 2 or more, never a value, sensitive wordings only as links, and deletion with the account.
+- [X] T030 Code map: write backend/app/profile/MANIFEST.md and the edits listed in plan.md "Code map update" to backend/app/MANIFEST.md, models/, services/, api/, schemas/, extension/MANIFEST.md and docs/architecture.md.
+- [X] T031 Run every suite: backend pytest, frontend vitest, and the extension's vitest and Playwright e2e, with the switch off and on.
 - [ ] T032 Run the Chrome test and the Me pages check in quickstart.md on a local or staging server with the owner's data copy. Save the screenshots to the PR.
 
 ## Dependencies

@@ -111,6 +111,9 @@ flowchart LR
   generated from the API's OpenAPI schema.
 - Background jobs handle reminders, saved-search refreshes, email checks and
   clean-up.
+- One career profile: every answer sits once in a store typed by a fixed field
+  catalog, and the app, Job Catcher and the AI connector all read it through
+  one service. It moved in behind a switch with a dry run and a rollback.
 
 More in [docs/architecture.md](docs/architecture.md) and the feature list in
 [docs/FEATURES.md](docs/FEATURES.md).
