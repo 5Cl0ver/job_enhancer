@@ -26,6 +26,8 @@ from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.resume import Resume
 from app.models.taught_field import TaughtField
 from app.models.user import User
+from app.profile import legacy, switch
+from app.profile import read as profile_read
 from app.schemas.resume import CoverLetterFileOut
 from app.services import (
     ai_boost,
@@ -54,7 +56,12 @@ async def get_bundle(
     # The usual résumé read before 029 and never edited is read again once
     # (it changes the version, so Job Catcher picks it up).
     await resume_history.upgrade_active(db, user.id)
-    current = await svc.bundle_version(db, user.id, user.email or "")
+    on = await switch.uses_store(db, user)  # spec 083, R5
+    current = (
+        await profile_read.bundle_version(db, user)
+        if on
+        else await svc.bundle_version(db, user.id, user.email or "")
+    )
     # Is the app's free AI writing on (spec 041)? Job Catcher's Write tab
     # never offers it while it's paused. Sent every time: it's no data.
     ai = settings.ai_writing_on
@@ -72,7 +79,13 @@ async def get_bundle(
             "smart_boost": boost,
             "rules": rules,
         }
-    bundle = await svc.build_bundle(db, user.id, user.email or "")
+    if on:
+        bundle = await profile_read.autofill_bundle(db, user)
+    else:
+        bundle = await svc.build_bundle(db, user.id, user.email or "")
+        if await switch.shadowing(db, user):
+            mine = await profile_read.autofill_bundle(db, user)
+            switch.compare("bundle", user.id, _shape(bundle), _shape(mine))
     bundle["ai_writing"] = ai
     bundle["smart_boost"] = boost
     bundle["rules"] = rules
@@ -82,6 +95,17 @@ async def get_bundle(
     if bundle["history_pending"] and resume_id is not None:
         background.add_task(resume_history.read_in_background, resume_id)
     return bundle
+
+
+def _shape(bundle: dict) -> dict:
+    """What shadow mode compares (spec 083): the profile, which answer keys
+    there are and what they hold, and the email. Only key paths are logged."""
+    return {
+        "email": bundle.get("email"),
+        "profile": bundle.get("profile"),
+        "answers": {a["question_key"]: a["answer"] for a in bundle.get("answers", [])},
+        "history": bundle.get("history"),
+    }
 
 
 # ---- Taught boxes (spec 017, contracts/taught-api.md) -------------------------
@@ -139,6 +163,7 @@ def _same_box(a: dict, b: dict) -> bool:
 @router.post("/taught", status_code=201)
 async def teach(
     body: TaughtIn,
+    request: Request,
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
@@ -179,6 +204,8 @@ async def teach(
         answer=body.answer,
     )
     db.add(row)
+    if await switch.uses_store(db, user):  # spec 083, W13
+        await legacy.taught_saved(db, user, row, source=switch.source_of(request))
     await db.commit()
     return {"id": str(row.id)}
 
@@ -236,6 +263,8 @@ async def edit_taught(
         raise HTTPException(status_code=404, detail="Not found")
     row.profile_key = body.profile_key
     row.answer = body.answer
+    if await switch.uses_store(db, user):  # spec 083, W13
+        await legacy.taught_saved(db, user, row, source="you")
     await db.commit()
     return {"id": str(row.id)}
 

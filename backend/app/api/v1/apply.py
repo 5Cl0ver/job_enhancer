@@ -24,6 +24,7 @@ from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.apply import ProfileFact
 from app.models.user import User
+from app.profile import legacy, switch
 from app.schemas.apply import (
     AnswersIn,
     ApplyStart,
@@ -703,6 +704,11 @@ async def list_facts(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> list[FactOut]:
+    if await switch.uses_store(db, user):  # spec 083, R3
+        rows = sorted(
+            await legacy.fact_rows(db, user.id), key=lambda f: f["created_at"]
+        )
+        return [FactOut.model_validate(f) for f in rows]
     return [
         FactOut.model_validate(f)
         for f in await master_profile.facts(db, user.id, limit=None)
@@ -716,6 +722,17 @@ async def edit_fact(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> FactOut:
+    if await switch.uses_store(db, user):  # spec 083, W12
+        if await legacy.edit_fact(db, user.id, fact_id, data.answer.strip()) is None:
+            raise HTTPException(status_code=404, detail="Not found")
+        await db.commit()
+        row = await legacy.fact_question(db, user.id, fact_id)
+        return FactOut(
+            id=fact_id,
+            question=row["question"],
+            answer=row["answer"],
+            saved_job_id=row["saved_job_id"],
+        )
     fact = await _fact(db, user, fact_id)
     fact.answer = data.answer.strip()
     fact.updated_at = svc._now()
@@ -729,5 +746,10 @@ async def delete_fact(
     user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ) -> None:
+    if await switch.uses_store(db, user):  # spec 083, W12
+        if not await legacy.take_back_fact(db, user.id, fact_id):
+            raise HTTPException(status_code=404, detail="Not found")
+        await db.commit()
+        return
     await db.delete(await _fact(db, user, fact_id))
     await db.commit()

@@ -321,6 +321,10 @@ async def custom_answer_rows(db, user_id: uuid.UUID) -> list[dict]:
         label = read.label_of(a.field_key, loaded.custom)
         fw = words.get(a.field_key, [])
         keys = [k for k in a.legacy_keys or [] if not k.startswith(REF)]
+        if a.scope == "everywhere":
+            # An old one-site key now answers everywhere (D13): it is served
+            # by its everywhere key, never as one site's (bundle rule 4).
+            keys = [k for k in keys if "|" not in k or k.startswith("essay|")]
         if not keys and _from_facts(a):
             continue  # a fact: served by fact_rows, as today
         if not keys:
@@ -548,3 +552,430 @@ def ref_tag(kind: str, ident: str, value: Any) -> str:
     if kind == "fact":
         return f"{REF}fact:{ident}:{digest}"
     return f"{REF}{kind}:{ident_hash}:{digest}"
+
+
+# ── writers behind the old endpoints (spec 083 PR 3, readers-writers.md) ─
+_EMPTY = (None, "", [], {})
+
+
+async def _set_or_forget(db, user_id: uuid.UUID, key: str, value: Any, source: str):
+    from app.profile import write
+
+    if value in _EMPTY:
+        a = await store.get_answer(db, user_id, key)
+        if a is not None and a.forgotten_at is None:
+            await store.forget(db, a, changed_by="you" if source == "you" else "form")
+        return None
+    return await write.set_answer(db, user_id, key, value, source=source)
+
+
+async def save_profile_fields(db, user: User, values: dict, *, source: str) -> None:
+    """PUT application-profile and PUT looking-for (W1, W3): each column sent
+    goes to its field; a cleared one is forgotten. Pay is one figure (D2)."""
+    uid = user.id
+    done: set[str] = set()
+    if "min_pay" in values:
+        await _set_or_forget(db, uid, "pay.expected", values["min_pay"] or None, source)
+        done |= {"min_pay", "desired_salary"}
+    elif "desired_salary" in values:
+        amount = values["desired_salary"]
+        pay = (
+            {"amount": amount, "currency": "USD", "period": "year"} if amount else None
+        )
+        await _set_or_forget(db, uid, "pay.expected", pay, source)
+        done.add("desired_salary")
+    if "search_radius" in values or "search_radius_unit" in values:
+        current = await store.get_answer(db, uid, "wants.radius")
+        cur = (
+            current.value
+            if current is not None and isinstance(current.value, dict)
+            else {}
+        )
+        radius = values.get("search_radius", cur.get("value"))
+        unit = values.get("search_radius_unit", cur.get("unit")) or "mi"
+        value = {"value": radius, "unit": unit} if radius else None
+        await _set_or_forget(db, uid, "wants.radius", value, source)
+        done |= {"search_radius", "search_radius_unit"}
+    if "sensitive_answers" in values:
+        chosen = values["sensitive_answers"] or {}
+        for f in catalog.FIELDS.values():
+            kind = f.legacy.sensitive_kind
+            if kind:
+                value = chosen.get(kind) if isinstance(chosen.get(kind), dict) else None
+                await _set_or_forget(db, uid, f.id, value, source)
+        done.add("sensitive_answers")
+    for col, value in values.items():
+        f = catalog.by_column(col)
+        if col in done or f is None:
+            continue
+        await _set_or_forget(db, uid, f.id, value, source)
+
+
+async def fill_from_resume(db, user: User, extracted: dict) -> list[str]:
+    """W2: only empty fields, from the résumé (unconfirmed, D14)."""
+    from app.profile import write
+
+    filled = []
+    for col, value in extracted.items():
+        f = catalog.by_column(col)
+        if f is None or value in _EMPTY:
+            continue
+        current = await store.get_answer(db, user.id, f.id)
+        if current is not None and current.value is not None:
+            continue
+        try:
+            await write.set_answer(
+                db, user.id, f.id, value, source="resume", source_detail="resume"
+            )
+        except write.ProfileError:
+            continue
+        filled.append(col)
+    return filled
+
+
+async def _place_answer(
+    db,
+    user_id,
+    place: Placement,
+    value: Any,
+    *,
+    source: str,
+    legacy_key_: str | None,
+    wording: str | None,
+    site: str | None = None,
+    options=None,
+    widget=None,
+    saved_job_id=None,
+):
+    """Save one old-style answer where its key lands, making its custom field
+    when it has none; a value its field can't take goes to a custom field."""
+    from app.profile import write
+
+    field_key = place.field_key
+    if field_key is None:
+        c = place.custom
+        cf = await write.create_custom_field(
+            db,
+            user_id,
+            c.label,
+            type=c.type,
+            reuse=c.reuse,
+            sensitive=c.sensitive,
+            options=list(c.options) if c.options else None,
+            created_from="claude" if source == "claude" else "form",
+        )
+        field_key = cf.key
+    if place.flip:
+        value = flip_value(value)
+    text = value if isinstance(value, str) else None
+    try:
+        return await write.set_answer(
+            db,
+            user_id,
+            field_key,
+            value,
+            source=source,
+            company_key=place.company_key if place.scope == "job" else None,
+            saved_job_id=saved_job_id,
+            wording=wording,
+            site=site,
+            options=options,
+            widget=widget,
+            legacy_key=legacy_key_,
+            value_text=text,
+        )
+    except write.BadValue:
+        cf = await write.create_custom_field(
+            db,
+            user_id,
+            wording or field_key,
+            type="text",
+            reuse="everywhere",
+            created_from="form",
+        )
+        return await write.set_answer(
+            db,
+            user_id,
+            cf.key,
+            str(value),
+            source=source,
+            wording=wording,
+            site=site,
+            legacy_key=legacy_key_,
+        )
+
+
+async def save_custom_answers(db, user: User, items, *, source: str) -> None:
+    """PUT custom-answers (W4). ``confirmed`` items only count as seen."""
+    uid = user.id
+    for item in items:
+        if item.confirmed:
+            a = (await keyed_answers(db, uid)).get(item.question_key)
+            if a is not None:
+                a.seen_count = (a.seen_count or 1) + 1
+            continue
+        place = await key_to_field(
+            db,
+            uid,
+            item.question_key,
+            item.question_text,
+            options=item.options,
+            host=item.host,
+        )
+        await _place_answer(
+            db,
+            uid,
+            place,
+            item.answer,
+            source=source,
+            legacy_key_=item.question_key,
+            wording=item.question_text,
+            site=item.host,
+            options=item.options,
+            widget=item.widget,
+        )
+    await db.flush()
+
+
+async def keyed_answers(db, user_id: uuid.UUID) -> dict:
+    """Every key Job Catcher may know an answer by (its legacy keys and the
+    bundle's keys) → the answer."""
+    loaded = await read._load(db, user_id)
+    # Forgotten answers too: their keys must stay known (D15).
+    loaded.answers = await store.user_answers(db, user_id, include_forgotten=True)
+    words: dict[str, list] = {}
+    for w in loaded.wordings:
+        words.setdefault(w.field_key, []).append(w)
+    out = {}
+    for a in loaded.answers:
+        for k in a.legacy_keys or []:
+            if not k.startswith(REF):
+                out.setdefault(k, a)
+        for entry in read._entries(a, loaded, words.get(a.field_key, [])):
+            out.setdefault(entry["question_key"], a)
+    return out
+
+
+async def mark_custom_used(db, user_id: uuid.UUID, keys) -> None:
+    """POST custom-answers/used (W5)."""
+    by_key = await keyed_answers(db, user_id)
+    hit = {by_key[k].id: by_key[k] for k in keys if k in by_key}
+    await store.mark_used(db, list(hit.values()))
+
+
+async def forget_custom_answer(db, user_id: uuid.UUID, question_key: str) -> bool:
+    """DELETE custom-answers/{key} (W6) and ``apply_learn.forget`` (W8): the
+    answer is forgotten (D15), so Claude never learns it again."""
+    a = (await keyed_answers(db, user_id)).get(question_key)
+    if a is None:
+        return False
+    if question_key not in (a.legacy_keys or []):
+        a.legacy_keys = [*(a.legacy_keys or []), question_key]
+    await store.forget(db, a, changed_by="you")
+    return True
+
+
+async def learn_from_claude(db, user_id: uuid.UUID, pairs) -> int:
+    """``apply_learn.learn`` (W7): Claude's answers, never over the user's
+    and never a forgotten one (``set_answer`` rule 2)."""
+    from app.services.apply_learn import normalize
+
+    n = 0
+    known = await keyed_answers(db, user_id)
+    for question, answer in pairs:
+        key = normalize(question)[:200]
+        if key in known:
+            continue  # answered, or forgotten (D15): never over it
+        place = await key_to_field(db, user_id, key, question)
+        if place.field_key is not None:
+            current = await store.get_answer(
+                db,
+                user_id,
+                place.field_key,
+                company_key=place.company_key if place.scope == "job" else None,
+            )
+            if current is not None:
+                continue  # answered or forgotten: never over it
+        change = await _place_answer(
+            db,
+            user_id,
+            place,
+            answer,
+            source="claude",
+            legacy_key_=key,
+            wording=question,
+        )
+        n += bool(change and change.changed)
+    return n
+
+
+# Facts (W9 to W12): a thing told to Claude is an answer with a fact ref.
+async def remember_fact(
+    db,
+    user_id: uuid.UUID,
+    question: str,
+    answer: str,
+    *,
+    saved_job_id: uuid.UUID | None = None,
+):
+    from app.profile import write
+
+    company = await write.company_of(db, saved_job_id)
+    place = await key_to_field(
+        db, user_id, clean_question(question), question, company=company
+    )
+    change = await _place_answer(
+        db,
+        user_id,
+        place,
+        answer,
+        source="you",
+        legacy_key_=None,
+        wording=question,
+        saved_job_id=saved_job_id,
+    )
+    a = change.answer
+    tag = ref_tag("fact", str(a.id), "")
+    if not any(k.startswith(f"{REF}fact:{a.id}") for k in a.legacy_keys or []):
+        a.legacy_keys = [*(a.legacy_keys or []), tag]
+    a.source_detail = f"profile_facts:{a.id}"
+    await db.flush()
+    return a
+
+
+async def edit_fact(db, user_id: uuid.UUID, fact_id: uuid.UUID, answer: str):
+    from app.profile import write
+
+    a = await answer_for_fact(db, user_id, fact_id)
+    if a is None:
+        return None
+    await write.set_answer(
+        db,
+        user_id,
+        a.field_key,
+        answer,
+        source="you",
+        company_key=a.company_key if a.scope == "job" else None,
+        value_text=answer,
+    )
+    return a
+
+
+async def take_back_fact(db, user_id: uuid.UUID, fact_id: uuid.UUID) -> bool:
+    """A fact deleted, or a chat answer taken back: the answer is forgotten
+    when the fact was all it held, else only the fact's ref goes."""
+    a = await answer_for_fact(db, user_id, fact_id)
+    if a is None:
+        return False
+    mine = [k for k in a.legacy_keys or [] if k.startswith(f"{REF}fact:{fact_id}")]
+    rest = [k for k in a.legacy_keys or [] if k not in mine]
+    if a.id == fact_id or not rest:
+        await store.forget(db, a, changed_by="you")
+    else:
+        a.legacy_keys = rest
+        await db.flush()
+    return True
+
+
+async def fact_question(db, user_id: uuid.UUID, fact_id: uuid.UUID) -> dict | None:
+    for row in await fact_rows(db, user_id):
+        if row["id"] == fact_id or row["answer_id"] == fact_id:
+            return row
+    return None
+
+
+async def export_block(db, user_id: uuid.UUID) -> dict:
+    """The data export's ``profile`` block (FR-011): answers, history,
+    wordings and custom fields. The user's own data, all of it."""
+    from app.profile.models import ProfileAnswerHistory, ProfileCustomField
+
+    def at(dt):
+        return dt.isoformat() if dt else None
+
+    answers = await store.user_answers(db, user_id, include_forgotten=True)
+    history = await db.scalars(
+        select(ProfileAnswerHistory)
+        .where(ProfileAnswerHistory.user_id == user_id)
+        .order_by(ProfileAnswerHistory.created_at)
+    )
+    custom = await db.scalars(
+        select(ProfileCustomField).where(ProfileCustomField.user_id == user_id)
+    )
+    return {
+        "catalog_version": catalog.VERSION,
+        "answers": [
+            {
+                "id": str(a.id),
+                "field_key": a.field_key,
+                "scope": a.scope,
+                "company_key": a.company_key,
+                "value": a.value,
+                "value_text": a.value_text,
+                "source": a.source,
+                "confirmed_at": at(a.confirmed_at),
+                "needs_look": a.needs_look,
+                "use_count": a.use_count,
+                "last_used_at": at(a.last_used_at),
+                "forgotten_at": at(a.forgotten_at),
+                "updated_at": at(a.updated_at),
+            }
+            for a in answers
+        ],
+        "history": [
+            {
+                "answer_id": str(h.answer_id),
+                "old_value": h.old_value,
+                "new_value": h.new_value,
+                "changed_by": h.changed_by,
+                "reason": h.reason,
+                "created_at": at(h.created_at),
+            }
+            for h in history
+        ],
+        "wordings": [
+            {
+                "text": w.original,
+                "field_key": w.field_key,
+                "linked_by": w.linked_by,
+                "sites_seen": w.sites_seen,
+                "times_seen": w.times_seen,
+            }
+            for w in await store.user_wordings(db, user_id)
+        ],
+        "custom_fields": [
+            {
+                "key": c.key,
+                "label": c.label,
+                "type": c.type,
+                "reuse": c.reuse,
+                "merged_into": c.merged_into,
+            }
+            for c in custom
+        ],
+    }
+
+
+async def taught_saved(db, user: User, row, *, source: str) -> None:
+    """A taught box saved (W13): it stays a site hint, and now says which
+    field it fills; a typed answer is also saved to that field."""
+    if row.profile_key:
+        f = catalog.by_profile_key(row.profile_key)
+        row.field_key = f.id if f else None
+        return
+    if not (row.answer or "").strip():
+        return
+    label = str((row.fingerprint or {}).get("label") or "").strip()
+    place = await key_to_field(
+        db, user.id, clean_question(label), label or "Taught box", host=row.site
+    )
+    change = await _place_answer(
+        db,
+        user.id,
+        place,
+        row.answer,
+        source=source,
+        legacy_key_=None,
+        wording=label or None,
+        site=row.site,
+    )
+    row.field_key = change.answer.field_key if change else None

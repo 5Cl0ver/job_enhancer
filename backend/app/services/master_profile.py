@@ -58,7 +58,34 @@ async def facts(
     return newest[::-1]
 
 
+def _labels(text: str) -> dict[str, int]:
+    """A profile text's line labels ("Email", a question…), for shadow mode:
+    which lines differ, never their values."""
+    out: dict[str, int] = {}
+    for line in text.splitlines():
+        label = line.split(":", 1)[0].split(" -> ", 1)[0].strip()[:80]
+        if label:
+            out[label] = out.get(label, 0) + 1
+    return out
+
+
 async def profile_text(db: AsyncSession, user: User) -> str:
+    """The grounded text Claude writes from. From the career profile store
+    when it serves the user (spec 083, R6); in shadow mode the store's text
+    is worked out too and the differing line labels are logged."""
+    from app.profile import read as profile_read
+    from app.profile import switch
+
+    if await switch.uses_store(db, user):
+        return await profile_read.master_profile_text(db, user)
+    text = await _legacy_profile_text(db, user)
+    if await switch.shadowing(db, user):
+        mine = await profile_read.master_profile_text(db, user)
+        switch.compare("master_profile", user.id, _labels(text), _labels(mine))
+    return text
+
+
+async def _legacy_profile_text(db: AsyncSession, user: User) -> str:
     p = await db.scalar(
         select(ApplicationProfile).where(ApplicationProfile.user_id == user.id)
     )

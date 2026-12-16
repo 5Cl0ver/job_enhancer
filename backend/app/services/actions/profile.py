@@ -12,6 +12,8 @@ from pydantic import Field
 from sqlalchemy import func, select
 
 from app.models.apply import ProfileFact
+from app.profile import legacy as profile_legacy
+from app.profile import switch as profile_switch
 from app.services.actions.base import ActionIn, Ctx, action, out, parse_id
 
 MAX_FACTS = 300
@@ -39,7 +41,21 @@ async def _same_question(ctx: Ctx, question: str) -> ProfileFact | None:
     return next((f for f in rows if f.question.strip().lower() == wanted), None)
 
 
+async def _same_in_store(ctx: Ctx, question: str) -> dict | None:
+    """The store's fact with this very question (spec 083), if any."""
+    wanted = question.strip().lower()
+    for row in await profile_legacy.fact_rows(ctx.db, ctx.user_id):
+        if row["question"].strip().lower() == wanted:
+            return row
+    return None
+
+
 async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
+    if await profile_switch.uses_store(ctx.db, ctx.user):
+        row = await _same_in_store(ctx, data.question)
+        if row is not None:
+            return _change(row["question"], row["answer"], data.answer)
+        return f'Remember "{_plain(data.question)}": "{_plain(data.answer)}"'
     same = await _same_question(ctx, data.question)
     if same is not None:
         return _change(same.question, same.answer, data.answer)
@@ -49,6 +65,22 @@ async def _add_summary(ctx: Ctx, data: AddFactIn) -> str:
 @action("add_fact", AddFactIn, needs_confirm=True, summary=_add_summary)
 async def add_fact(ctx: Ctx, data: AddFactIn) -> dict:
     """A new fact; the same question again changes its answer instead."""
+    if await profile_switch.uses_store(ctx.db, ctx.user):
+        # Spec 083, W10: an answer in the store, confirmed (the user OKed
+        # it in the app). No fact cap: the store holds them.
+        row = await _same_in_store(ctx, data.question)
+        if row is not None:
+            await profile_legacy.edit_fact(ctx.db, ctx.user_id, row["id"], data.answer)
+            fact_id = row["id"]
+        else:
+            kept = await profile_legacy.remember_fact(
+                ctx.db, ctx.user_id, data.question, data.answer
+            )
+            fact_id = kept.id
+        await ctx.db.flush()
+        return out(
+            {"fact_id": fact_id, "question": data.question, "answer": data.answer}
+        )
     same = await _same_question(ctx, data.question)
     now = datetime.now(UTC)
     if same is not None:
@@ -92,13 +124,33 @@ async def _own_fact(ctx: Ctx, fact_id: str) -> ProfileFact:
     return fact
 
 
+async def _store_fact(ctx: Ctx, fact_id: str) -> dict:
+    """A fact in the store by its answer id or an old fact id (spec 083)."""
+    row = await profile_legacy.fact_question(
+        ctx.db, ctx.user_id, parse_id(fact_id, "fact")
+    )
+    if row is None:
+        raise HTTPException(status_code=404, detail="That fact isn't yours.")
+    return row
+
+
 async def _edit_summary(ctx: Ctx, data: EditFactIn) -> str:
+    if await profile_switch.uses_store(ctx.db, ctx.user):
+        row = await _store_fact(ctx, data.fact_id)
+        return _change(row["question"], row["answer"], data.answer)
     fact = await _own_fact(ctx, data.fact_id)
     return _change(fact.question, fact.answer, data.answer)
 
 
 @action("edit_fact", EditFactIn, needs_confirm=True, summary=_edit_summary)
 async def edit_fact(ctx: Ctx, data: EditFactIn) -> dict:
+    if await profile_switch.uses_store(ctx.db, ctx.user):  # spec 083, W11
+        row = await _store_fact(ctx, data.fact_id)
+        await profile_legacy.edit_fact(ctx.db, ctx.user_id, row["id"], data.answer)
+        await ctx.db.flush()
+        return out(
+            {"fact_id": row["id"], "question": row["question"], "answer": data.answer}
+        )
     fact = await _own_fact(ctx, data.fact_id)
     fact.answer, fact.updated_at = data.answer, datetime.now(UTC)
     await ctx.db.flush()

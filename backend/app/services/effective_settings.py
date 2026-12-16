@@ -345,9 +345,11 @@ def default_currency(profile: Any) -> str:
 async def load_profile(
     db: AsyncSession, user_id: uuid.UUID
 ) -> ApplicationProfile | None:
-    return await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
-    )
+    """The profile row, or the same shape from the career profile store when
+    it serves the user (spec 083, R8): every search caller reads it here."""
+    from app.profile.read import legacy_profile
+
+    return await legacy_profile(db, user_id)
 
 
 async def my_skills(db: AsyncSession, user_id: uuid.UUID) -> list[str]:

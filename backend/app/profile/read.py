@@ -644,3 +644,306 @@ async def master_profile_text(db, user) -> str:
         )
         lines.append(text.strip())
     return "\n".join(lines) or "(no profile or résumé saved yet)"
+
+
+# ── what the old readers get (contracts section 3) ───────────────────────
+async def _user(db, user_or_id):
+    from app.models.user import User
+
+    if isinstance(user_or_id, User):
+        return user_or_id
+    return await db.get(User, user_or_id)
+
+
+async def legacy_profile(db, user_or_id):
+    """Today's ``ApplicationProfile`` row, or, when the store serves the user,
+    the same shape built from the store. Readers that took the row (names,
+    place, pay, search settings) swap one line for this."""
+    from app.profile import switch
+
+    user = await _user(db, user_or_id)
+    if user is not None and await switch.uses_store(db, user):
+        return await profile_row(db, user)
+    uid = user.id if user is not None else user_or_id
+    return await db.scalar(
+        select(ApplicationProfile).where(ApplicationProfile.user_id == uid)
+    )
+
+
+async def contact_email(db, user) -> str:
+    """The email applications and letters use: ``contact.email`` when the
+    store serves the user (D11), else the sign-in email, as today."""
+    from app.profile import switch
+
+    if await switch.uses_store(db, user):
+        by_key = (await _load(db, user.id, wordings=False)).everywhere()
+        return _email(by_key, user)
+    return user.email or ""
+
+
+# ── the autofill bundle from the store (contracts section 3) ─────────────
+BUNDLE_SHAPE = "083"
+BUNDLE_CAP = 2000
+
+
+async def bundle_version(db, user) -> str:
+    """A short hash of what the bundle is made of; reads only stamps."""
+    import hashlib
+
+    from sqlalchemy import func
+
+    from app.models.taught_field import TaughtField
+
+    count, answers_at = (
+        await db.execute(
+            select(func.count(), func.max(ProfileAnswer.updated_at)).where(
+                ProfileAnswer.user_id == user.id
+            )
+        )
+    ).one()
+    words, words_at = (
+        await db.execute(
+            select(func.count(), func.max(ProfileWording.updated_at)).where(
+                ProfileWording.user_id == user.id
+            )
+        )
+    ).one()
+    taught_count, taught_at = (
+        await db.execute(
+            select(func.count(), func.max(TaughtField.updated_at)).where(
+                TaughtField.user_id == user.id
+            )
+        )
+    ).one()
+    resumes = (
+        await db.execute(
+            select(
+                Resume.id,
+                Resume.is_master,
+                Resume.is_active,
+                Resume.created_at,
+                Resume.parsed_history_at,
+                Resume.filename,
+            )
+            .where(
+                Resume.user_id == user.id,
+                Resume.is_master.is_(True) | Resume.is_active.is_(True),
+            )
+            .order_by(Resume.created_at.desc())
+        )
+    ).all()
+    parts = [
+        BUNDLE_SHAPE,
+        await contact_email(db, user),
+        count,
+        answers_at,
+        words,
+        words_at,
+        taught_count,
+        taught_at,
+        *[x for r in resumes for x in r],
+    ]
+    raw = "|".join("" if p is None else str(p) for p in parts)
+    return hashlib.sha256(raw.encode()).hexdigest()[:16]
+
+
+def _fill_ok(a: ProfileAnswer, loaded: _Loaded) -> bool:
+    """May Job Catcher fill this answer? Not forgotten, not junk, not a
+    secret, and a sensitive one only once the user confirmed it (D14)."""
+    from app.services.resume_reader import has_page_break_words
+
+    if a.value is None or a.forgotten_at is not None:
+        return False
+    if a.value_text and has_page_break_words(a.value_text):
+        return False
+    if is_sensitive(a.field_key, loaded.custom) and a.confirmed_at is None:
+        return False
+    return not is_secret_question(label_of(a.field_key, loaded.custom))
+
+
+def _entries(a: ProfileAnswer, loaded: _Loaded, words: list[ProfileWording]) -> list:
+    """Bundle rule 3: the keys Job Catcher may find this answer under."""
+    from app.profile.clean import legacy_key
+    from app.profile.legacy import FLIPS, REF, flip_value
+
+    f = catalog.field(a.field_key)
+    custom = loaded.custom.get(a.field_key)
+    keys: dict[str, str] = {}
+    real = [k for k in a.legacy_keys or [] if not k.startswith(REF)]
+    if a.scope == "job":
+        # Bundle rule 4: one company's answer only as "<site>|question".
+        for w in words:
+            keys[f"{a.company_key}|{legacy_key(w.original)}"[:255]] = w.original
+        for k in real:
+            if "|" in k:
+                keys[k] = k.split("|", 1)[1]
+    elif custom is not None and custom.type == "essay":
+        for k in real:
+            keys[k] = k.split("|", 1)[-1]
+        keys.setdefault(f"essay|{legacy_key(custom.label)}"[:255], custom.label)
+    else:
+        for w in words:
+            keys[legacy_key(w.original)] = w.original
+        for k in real:
+            prefix, sep, _ = k.partition("|")
+            if sep and prefix != "essay":
+                continue  # an old one-site key is served as everywhere now
+            keys[k] = k
+        if f is not None:
+            for k in f.legacy.keys:
+                keys.setdefault(k, f.label)
+            if f.legacy.profile_keys:
+                keys.setdefault("@" + f.legacy.profile_keys[0], f.label)
+    out = []
+    for k, question in keys.items():
+        if not k or is_secret_answer(k, question):
+            continue
+        name = k[1:] if k.startswith("@") else ""
+        text = str(flip_value(a.value_text)) if name in FLIPS else a.value_text
+        out.append(
+            {
+                "question_key": k,
+                "question_text": (question or k)[:500],
+                "answer": text,
+                **({"options": a.options} if a.options else {}),
+                **({"source": "claude"} if a.source == "claude" else {}),
+                **({"updated_at": a.updated_at.isoformat()} if a.updated_at else {}),
+            }
+        )
+    return out
+
+
+def _stamp(a: ProfileAnswer) -> float:
+    at = a.last_used_at or a.updated_at or a.created_at
+    return at.timestamp() if at else 0.0
+
+
+async def autofill_bundle(db, user) -> dict:
+    """Today's bundle, built from the store (bundle rules 1 to 8)."""
+    import logging
+
+    from sqlalchemy.orm import defer
+
+    from app.models.taught_field import TaughtField
+    from app.schemas.user import ApplicationProfileSchema
+    from app.services.effective_settings import years_from_history
+    from app.services.resume_reader import has_page_break_words
+
+    loaded = await _load(db, user.id)
+    by_key = loaded.everywhere()
+    words: dict[str, list[ProfileWording]] = {}
+    for w in sorted(loaded.wordings, key=lambda w: w.updated_at or w.created_at):
+        words.setdefault(w.field_key, []).append(w)
+
+    # Rule 2: the profile from the store, one pay figure; a sensitive value
+    # the user never confirmed is left out (D14).
+    row = row_from(user.id, {k: a for k, a in by_key.items() if _fill_ok(a, loaded)})
+    profile = ApplicationProfileSchema.model_validate(row, from_attributes=True)
+
+    # Rule 3: answers of fields with no profile column, newest used first,
+    # at most BUNDLE_CAP entries (rule 8).
+    answers: list[dict] = []
+    seen: set[str] = set()
+    cut = 0
+    for a in sorted(loaded.answers, key=_stamp, reverse=True):
+        if not _fill_ok(a, loaded):
+            continue
+        f = catalog.field(a.field_key)
+        column = f is not None and (f.legacy.column or f.legacy.sensitive_kind)
+        if column and a.scope == "everywhere":
+            continue  # served in "profile", as today
+        for entry in _entries(a, loaded, words.get(a.field_key, [])):
+            if entry["question_key"] in seen:
+                continue
+            if len(answers) >= BUNDLE_CAP:
+                cut += 1
+                continue
+            seen.add(entry["question_key"])
+            answers.append(entry)
+    if cut:
+        logging.getLogger(__name__).warning(
+            "bundle for %s: %d answer entries over the cap left out", user.id, cut
+        )
+    answers.sort(key=lambda e: e["question_key"])
+
+    taught = list(
+        await db.scalars(
+            select(TaughtField)
+            .where(TaughtField.user_id == user.id)
+            .order_by(TaughtField.site, TaughtField.created_at)
+        )
+    )
+    usual = await db.scalar(
+        select(Resume)
+        .options(defer(Resume.file_data))
+        .where(Resume.user_id == user.id, Resume.is_active.is_(True))
+        .order_by(Resume.created_at.desc())
+        .limit(1)
+    )
+    # Rule 5: history from the master résumé; the file stays the usual one.
+    master = (await experience(db, user.id)).resume
+    read_ok = master is not None and master.parsed_history_at is not None
+    history = (
+        {
+            k: v
+            for k, v in (master.parsed_history or {}).items()
+            if k not in ("reader", "edited")
+        }
+        or None
+        if read_ok
+        else None
+    )
+    return {
+        "changed": True,
+        "version": await bundle_version(db, user),
+        # Rule 1: the profile email (D11).
+        "email": _email(by_key, user),
+        "profile": profile.model_dump(),
+        "answers": answers,
+        # Rule 6: taught boxes as today.
+        "taught": [
+            {
+                "id": str(t.id),
+                "site": t.site,
+                "fingerprint": t.fingerprint,
+                "profile_key": t.profile_key,
+                "answer": t.answer,
+                "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+            }
+            for t in taught
+            if not (isinstance(t.answer, str) and has_page_break_words(t.answer))
+        ],
+        "promoted": user.learn_promoted_at is not None,
+        "history": history,
+        "years_experience": (
+            years_from_history(master.parsed_history) if read_ok else None
+        ),
+        "history_pending": master is not None
+        and not read_ok
+        and bool(master.extracted_text),
+        "resume_id": master.id if master is not None else None,
+        "resume": (
+            {
+                "id": str(usual.id),
+                "filename": usual.filename,
+                "mime": usual.mime_type,
+                "updated_at": f"{usual.created_at.isoformat()}|{usual.filename}",
+            }
+            if usual
+            else None
+        ),
+        # Rule 7: two keys Job Catcher ignores until step 2.
+        "catalog_version": catalog.VERSION,
+        "fields": {
+            a.field_key: {
+                "value": a.value,
+                "value_text": a.value_text,
+                "source": a.source,
+                "confirmed": a.confirmed_at is not None,
+                "scope": a.scope,
+                "company_key": a.company_key,
+            }
+            for a in by_key.values()
+            if _fill_ok(a, loaded)
+        },
+    }

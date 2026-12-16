@@ -238,6 +238,15 @@ async def learn(db: AsyncSession, run: ApplyRun) -> int:
     pairs = candidates(run, await _company(db, run))
     if not pairs:
         return 0
+    from app.profile import legacy as profile_legacy
+    from app.profile import switch as profile_switch
+
+    if await profile_switch.uses_store(db, await db.get(User, run.user_id)):
+        # Spec 083, W7: into the store as Claude's (never over the user's,
+        # never a forgotten one).
+        n = await profile_legacy.learn_from_claude(db, run.user_id, pairs)
+        await db.flush()
+        return n
     keys = {normalize(q)[:200] for q, _ in pairs}
     have = set(
         await db.scalars(
@@ -275,6 +284,12 @@ async def forget(db: AsyncSession, user_id: uuid.UUID, question_key: str) -> Non
     user = await db.get(User, user_id)
     if user is None or not question_key:
         return
+    from app.profile import legacy as profile_legacy
+    from app.profile import switch as profile_switch
+
+    if await profile_switch.uses_store(db, user):  # spec 083, W8 (D15)
+        await profile_legacy.forget_custom_answer(db, user_id, question_key)
+        return
     keys = [k for k in (user.forgotten_answers or []) if k != question_key]
     user.forgotten_answers = [*keys, question_key[:255]][-MAX_FORGOTTEN:]
 
@@ -284,6 +299,10 @@ async def unforget(db: AsyncSession, user_id: uuid.UUID, keys: list[str]) -> Non
     user = await db.get(User, user_id)
     if user is None or not user.forgotten_answers:
         return
+    from app.profile import switch as profile_switch
+
+    if await profile_switch.uses_store(db, user):
+        return  # spec 083, W8: saving an answer un-forgets it (set_answer)
     drop = set(keys)
     if drop & set(user.forgotten_answers):
         user.forgotten_answers = [k for k in user.forgotten_answers if k not in drop]

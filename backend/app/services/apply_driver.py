@@ -39,7 +39,6 @@ from typing import Any
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.application_profile import ApplicationProfile
 from app.models.apply import (
     APPLY_FILLING,
     APPLY_FINAL_CHECK,
@@ -762,7 +761,9 @@ def _go_on(run: ApplyRun, key: str) -> None:
 
 
 async def _profile(db: AsyncSession, user_id: uuid.UUID) -> dict[str, Any]:
-    p = await db.get(ApplicationProfile, user_id)
+    from app.profile.read import legacy_profile  # spec 083, R12
+
+    p = await legacy_profile(db, user_id)
     if p is None:
         return {}
     return {

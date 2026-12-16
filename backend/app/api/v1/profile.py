@@ -14,7 +14,6 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -51,10 +50,8 @@ from app.schemas.profile import (
     WordingOut,
     WordingPatch,
 )
-from app.services.extension_connect import TOKEN_PREFIX
 
 router = APIRouter()
-_bearer = HTTPBearer(auto_error=False)
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -71,12 +68,7 @@ async def _me(db: DB, user: Annotated[User, Depends(get_user_or_pass)]) -> User:
 Me = Annotated[User, Depends(_me)]
 
 
-def _source(credentials: HTTPAuthorizationCredentials | None) -> str:
-    token = credentials.credentials if credentials else ""
-    return "form" if token.startswith(TOKEN_PREFIX) else "you"
-
-
-Source = Annotated[str, Depends(lambda c=Depends(_bearer): _source(c))]
+Source = Annotated[str, Depends(switch.source_of)]
 
 
 def _answer(a) -> AnswerOut:
