@@ -70,8 +70,10 @@ export interface FillNeed {
   hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
   /** 071 C: the one sealed AI pass's reading of this box (never a personal question). Absent: no AI (off, or not asked). */
   ai?: CardAi;
-  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. */
-  flag?: "ai_guess" | "ai_disagrees";
+  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. 084: `true` on a `check_match` (filled, to check). */
+  flag?: "ai_guess" | "ai_disagrees" | true;
+  /** 084 "Which is this?": an `unsure_match` row's fields to pick from (the matcher's and the runner-up). */
+  choices?: { field_key: string; label: string }[];
   /** What the box holds now (a flagged row): "Keep" keeps it as the user's own answer. */
   value?: string;
   /** What the card's typing box starts with (074 A2: a date with only the résumé's year, "MM/2023"). */
@@ -145,6 +147,8 @@ export interface FillSuggestion {
 /** Profile answers typed on a page that wait for one tap (answers to questions are kept by themselves, 071 C-2). */
 export interface Pending {
   profile: Record<string, string | number | boolean>;
+  /** The career profile's changed answers (084 D49), by field key: its label and the answer typed. */
+  fields?: Record<string, { label: string; value: string | number | boolean }>;
 }
 /** What a press is doing, or did (background/fillPresence.js). */
 export interface FillStatus {
@@ -243,7 +247,7 @@ export type Fill = {
   tracked: Tracked | null;
   submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {}, fields: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 /** `loads`: how many times the page beside the panel loaded (a reload too, 074): what belongs to one load starts fresh on the next. */
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext; loads: number };
@@ -318,7 +322,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       needYou,
       suggestions,
       frameIds: Object.keys(frames).map(Number),
-      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {} },
+      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {}, fields: ((res?.pending as Pending | undefined)?.fields) || {} },
       keep: !!res?.keep,
       presence: (res?.presence as Presence) || { form: false, app: false, fields: 0, status: null },
       pick: (res?.pick as Pick) || null,

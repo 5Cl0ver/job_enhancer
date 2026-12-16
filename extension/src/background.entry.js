@@ -12,6 +12,9 @@ import { friendlyApiError } from "./errors.js";
 import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
+import { RESOLVE_MS, createProfileMatcher } from "./background/profileMatcher.js";
+import { createProfileSaves } from "./background/profileSaves.js";
+import { dayOf, pendingPicked, savesFor } from "./autofill/profile/save.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
 // The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
@@ -171,6 +174,7 @@ async function storePassNow(token, email) {
     await autofill.wipe();
     // Another account was on this browser (071 C-2): its waiting answers go with it.
     if (before) await dropQueuedFor(String(before).toLowerCase());
+    await dropCareerPending();
   }
   // Owner or not is the app's to say again (the hello below), per account.
   await chrome.storage.local.remove(["je_refresh", "je_is_owner"]);
@@ -261,10 +265,29 @@ async function otherAccount(email) {
   return accountsDiffer(await accountTag(email), je_app_account?.tag);
 }
 
+/**
+ * The career profile's changed answers waiting on every tab's "Update your
+ * profile?" (084 D49): the account's, so they go with it (sign-out, another
+ * account).
+ */
+async function dropCareerPending() {
+  const all = await chrome.storage.session.get(null).catch(() => ({}));
+  for (const [key, held] of Object.entries(all || {})) {
+    if (!key.startsWith("je_pending:") || !held?.fields || !Object.keys(held.fields).length) continue;
+    const tabId = Number(key.slice("je_pending:".length));
+    if (Number.isInteger(tabId)) {
+      await updatePending(tabId, (p) => {
+        p.fields = {};
+      }).catch(() => {});
+    }
+  }
+}
+
 /** Sign out here (the pass revoked, every copy of the account's data wiped). */
 async function signOutHere() {
   // The account's waiting answers, and any given signed out, go with it (071 C-2).
   await dropQueuedFor(await queueOwner());
+  await dropCareerPending();
   await revokePass();
   await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", "je_typing_on", SAVED_CACHE, VOTES_KEY]);
   await autofill.wipe();
@@ -718,6 +741,18 @@ async function flushVotes() {
   return voteQueue.flush((await getValidToken()) ? await queueOwner() : null);
 }
 
+// The answer matcher's part (084, background/profileMatcher.js): the match
+// index and the server's matches, only while the bundle says the user's
+// mode is `shadow` or `on`. Never a value in either key it keeps.
+const profileMatcher = createProfileMatcher({
+  api: cfg.API_BASE,
+  token: () => getValidToken(),
+  // A fill waits on these: never the long waking retries (a resolve call has its own 8 s limit).
+  fetch: (url, opts) => (opts?.signal ? fetch(url, opts) : fetchWithTimeout(url, opts, RESOLVE_MS)),
+  storage: chrome.storage.local,
+  matcher: async () => (await chrome.storage.local.get("je_autofill")).je_autofill?.matcher || null,
+});
+
 const autofill = createAutofillCopy({
   api: cfg.API_BASE,
   token: () => getValidToken(),
@@ -727,6 +762,11 @@ const autofill = createAutofillCopy({
   // The bundle says the map's ETag (and whether it is on) every time.
   onRules: (part) => fillRules.onBundle(part),
   rules: () => fillRules.current(),
+  // Signed out, or another account: the match index and the resolve cache go too (084).
+  onWipe: async () => {
+    await profileMatcher.wipe();
+    await chrome.storage.local.remove(LINKS_KEY);
+  },
 });
 
 // Every answer the user gives is learned (071 C-2): one the app can't take now
@@ -738,6 +778,8 @@ const answerQueue = createAnswerQueue({
   // Profile answers given signed out (074 C) go to the profile on "Add":
   // only into its empty fields; a different value waits for its own tap.
   saveProfile: (fields) => adoptProfile(fields),
+  // The career profile's saves (084): a field's answer, a wording's link, new questions.
+  profileSaves: createProfileSaves({ api: cfg.API_BASE, token: () => getValidToken(), fetch: (url, opts) => wakeFetch(url, opts) }),
 });
 
 /** The tab the panel's "Add" was pressed for (074 C): where "Update your profile?" shows. */
@@ -1318,7 +1360,7 @@ async function getFillSession(tabId) {
   return {
     ...(held || { frames: {} }),
     // What the profile was missing, typed on a page: one tap to keep (answers are kept by themselves, 071 C-2).
-    pending: { profile: pending?.profile || {} },
+    pending: { profile: pending?.profile || {}, fields: shownFields(pending?.fields) },
     // Super autofill is running for the application on screen (081 A: the
     // panel says whether it waits for a first press): on, in time, same job.
     keep: await keepRunning(tabId, keep),
@@ -1334,6 +1376,13 @@ async function getFillSession(tabId) {
     // confirmation for a job Job Catcher couldn't tell.
     submitState: submitState && Date.now() - submitState.at < 15 * 60_000 ? submitState : null,
   };
+}
+
+/** The career profile's changed answers waiting for the tap (084 D49), as the panel shows them: label and answer. */
+function shownFields(fields) {
+  const out = {};
+  for (const [k, f] of Object.entries(fields || {})) out[k] = { label: String(f?.label || k), value: Array.isArray(f?.value) ? f.value.join(", ") : typeof f?.value === "object" && f.value ? String(f.value.text ?? f.value.amount ?? "") : f?.value ?? "" };
+  return out;
 }
 
 // What was saved automatically on this tab (spec 018), for the panel's
@@ -1469,6 +1518,33 @@ function queuedKeyOf(key, owner = null) {
  * back): a marked answer is kept again.
  */
 const stillWaiting = (waiting, key) => waiting.some((e) => e.question_key === key);
+
+// The wordings the new path linked today (084 D33: each at most once a day):
+// cleaned wordings and field keys, never an answer. Gone with the account.
+const LINKS_KEY = "je_wording_links";
+
+/**
+ * What the answer matcher's boxes taught on a page (084 contracts 3.3,
+ * autofill/profile/save.js): kept fills and picks link their wording, a
+ * first answer for an empty field and new questions are saved (through the
+ * answer queue, so offline they wait), and a changed answer waits for the
+ * panel's "Update your profile?" tap (D49). With no account on this
+ * browser nothing is kept: the new path only runs for a signed-in account.
+ */
+async function autoSaveCareer(tabId, msg, owner) {
+  if (!owner) return;
+  const { je_autofill: held, [LINKS_KEY]: links, je_match_index: idx } = await chrome.storage.local.get(["je_autofill", LINKS_KEY, "je_match_index"]);
+  // The account's profile not held yet: every typed answer waits for a tap.
+  const copy = held && String(held.email || "").toLowerCase() === owner ? held : null;
+  const out = savesFor(msg, { copy, index: idx?.index || null, links: links || null, today: dayOf(Date.now()), owner });
+  await chrome.storage.local.set({ [LINKS_KEY]: out.links });
+  if (out.entries.length && (await queueAnswers(out.entries, owner))) flushQueue().catch(() => {});
+  if (Object.keys(out.pending).length) {
+    await updatePending(tabId, (p) => {
+      p.fields = { ...(p.fields || {}), ...out.pending };
+    });
+  }
+}
 
 /** Profile answers typed on a page: the profile's empty fields are filled; changes wait for a tap. */
 async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined, givenSignedOut = []) {
@@ -2971,6 +3047,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // and letter boxes are left for the user's choice.
         const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
         const linked = own || picked;
+        // The saved job this fill is for (084): the new path fills that job's own answers only.
+        const reply = (out) => sendResponse({ ...out, savedJobId: linked?.id || null });
         // Which saved job this fill is for, for its fill record (spec 060).
         if (tab?.id != null) fillJobs.set(tab.id, linked?.id ? { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" } : null);
         const coverLetterId = runLetter !== undefined ? runLetter : linked?.cover_letter_id || null;
@@ -2990,7 +3068,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // it by id (getWorkHistory), else left for Claude.
           const got = await withQueued(await autofill.get({ resumeId: runResume, coverLetterId }));
           const failed = got.chosenFailed ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {};
-          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
+          reply({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
         } else {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
@@ -3006,13 +3084,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Said even with the panel closed (the toolbar, Alt+Shift+J): the
             // press's result shows "?" and the icon's tip says why.
             if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
+            reply({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
           if (own) learnFromRef(tab, own).catch(() => {});
           if (holdFiles) {
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay, foundOn: found });
+            reply({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (picked) {
@@ -3024,7 +3102,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               const what = noResume && noLetter ? "résumé and cover letter" : noResume ? "résumé" : "cover letter";
               await tabJobs.noteProblem(tab.id, `${picked.title}'s ${what} didn't load, so nothing went in ${noResume && noLetter ? "those boxes" : "that box"}. Try again, or use your usual résumé.`);
             }
-            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay, foundOn: found });
+            reply({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay, foundOn: found });
             return;
           }
           // Never a silent switch: the panel says the chosen résumé failed.
@@ -3034,7 +3112,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             await chrome.storage.session.set({ [key]: note });
             if (tab?.id != null) changed(tab.id);
           }
-          sendResponse({ ok: true, ...got, company, pay, foundOn: found });
+          reply({ ok: true, ...got, company, pay, foundOn: found });
         }
       } else if (msg.type === "listResumes") {
         sendResponse(await listResumes());
@@ -3065,6 +3143,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, choice: choice || null, resumeId, jobResumeId: job?.resume_id || null, jobId: job?.id || null });
       } else if (msg.type === "refreshAutofillCopy") {
         sendResponse({ ok: await autofill.refresh() });
+      } else if (msg.type === "getMatchIndex") {
+        // The answer matcher's index (084 contracts 3.1), only while the user's mode isn't off.
+        sendResponse(await profileMatcher.getMatchIndex());
+      } else if (msg.type === "resolveQuestions") {
+        // The boxes the page's local match left (084 contracts 3.2): the
+        // tab's saved job, as this fill's record has it, picks the job's answers.
+        const job = sender.tab?.id != null ? fillJobs.get(sender.tab.id) : null;
+        sendResponse(await profileMatcher.resolveQuestions(msg, { saved_job_id: job?.saved_job_id || null }));
+      } else if (msg.type === "matcherShadow") {
+        // Shadow reports (084 contracts 3.5): the app's endpoint lands with
+        // PR 4; until then the report is dropped here, never sent.
+        sendResponse({ ok: true, sent: false });
       } else if (msg.type === "sessionUpdate") {
         if (sender.tab?.id != null) await storeFillSession(sender.tab.id, sender.frameId ?? 0, msg.session || {});
 
@@ -3112,6 +3202,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           kept = await autoSaveProfile(sender.tab.id, msg.fields || {}, msg.asked || {}, owner, given);
         }
         sendResponse({ ok: true, kept: Array.isArray(kept) ? kept : [] });
+      } else if (msg.type === "profileAnswersNoticed") {
+        // The answer matcher's boxes (084 contracts 3.3), in place of the two
+        // above for them. Never while an Apply with Claude run is open (spec 029).
+        const owner = await ownerOfNotice(msg);
+        if (sender.tab?.id != null && !(await applyRun.inRun().catch(() => true))) await autoSaveCareer(sender.tab.id, msg, owner);
+        sendResponse({ ok: true });
       } else if (msg.type === "idleEmptied") {
         // A box kept a moment after it was finished, emptied since (074 C
         // review): taken back off this browser; only answers given signed out.
@@ -3208,10 +3304,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "savePendingProfile") {
         const fields = msg.fields || {};
         const out = Object.keys(fields).length ? await saveProfileFields(fields) : { ok: true };
+        // The career profile's changed answers the user ticked (084 D49): through the queue, like any save.
+        const career = Array.isArray(msg.career) ? msg.career.map(String) : [];
+        if (out.ok && career.length) {
+          const { [pendingKey(msg.tabId)]: held } = await chrome.storage.session.get(pendingKey(msg.tabId));
+          // Only what was typed for the account signed in now (another account's never goes).
+          const owner = (await getValidToken()) ? await queueOwner() : null;
+          const picked = pendingPicked(held, career, owner);
+          if (picked.length && (await queueAnswers(picked, owner))) await flushQueue().catch(() => {});
+        }
         if (out.ok) {
           autofill.refresh();
           await updatePending(msg.tabId, (held) => {
             held.profile = {};
+            held.fields = {};
           });
         }
         sendResponse(out.ok ? { ok: true } : { ok: false, error: out.error });
@@ -3288,6 +3394,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (msg.type === "dismissPending") {
         await updatePending(msg.tabId, (held) => {
           held.profile = {};
+          held.fields = {};
         });
         sendResponse({ ok: true });
       } else if (msg.type === "setKeepFilling") {
@@ -3726,6 +3833,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         }
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
         const out = await toFrame(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}) }, opts);
+        sendResponse({ ok: !!out, ...(out || {}) });
+      } else if (msg.type === "fillChosen") {
+        // "Which is this?" (084 contracts section 4): the panel's pick, to the
+        // frame that owns the box — only from the panel, never a page.
+        if (!fromExtension(sender)) {
+          sendResponse({ ok: false });
+          return;
+        }
+        if (await fillBlocked()) {
+          sendResponse({ ok: false, reason: "update" });
+          return;
+        }
+        const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
+        const out = await toFrame(msg.tabId, { type: "fillChosen", box: String(msg.box || ""), field_key: String(msg.field_key || "").slice(0, 80) }, opts);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "suggestAnswers") {
         // The quick cards' (spec 060 B): only the panel asks.

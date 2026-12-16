@@ -1,0 +1,2696 @@
+{
+ "_note": "Spec 084 (T030): the server's rules (backend/tests/support/matcher_stub.py) on every question Job Catcher asked on test/real/*.html and test/fixtures/look-alikes-084.html, for the invented applicant e2e/support/applicant-084.json. Written by e2e/support/fake-api.js with REAL_RESOLVE=update; replayed in CI. Do not edit by hand.",
+ "data_version": "279eea42cfbd868d3b8a17256ae6e3681e2b69e8e3dba3a5d268f5a920ba4c9b",
+ "answers": {
+  "016581c11b5c84790359573ab95304166635c66c": {
+   "question": {
+    "text": "If you attended an on-campus or virtual event, which did you attend?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "cards[00000000-0000-4000-a000-000000000201][field4]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "0362bfb35749b89ee417e06fc2b2ae499a513082": {
+   "question": {
+    "text": "Are you a Singapore permanent resident?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "cards[00000000-0000-4000-a000-000000000007][field1]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "080238748e072a4152a54f8ead0c30e145ae9d27": {
+   "question": {
+    "text": "Postal",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "resumator-postal-value",
+     "id": "resumator-postal-value"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "0efe36cbd27606e139e670d7c34f0388abb6ce66": {
+   "question": {
+    "text": "Do you identify as transgender?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "1290e293917de05a23eda7ee1f1d26b76d9022ce": {
+   "question": {
+    "text": "Are you legally authorized to work in the country for which you are applying?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "cards[00000000-0000-4000-a000-000000000002][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "195ea2ee588d486472994bab75a1e882c46618f0": {
+   "question": {
+    "text": "How many years of relevant experience do you have outside internships/academia?",
+    "kind": "radio",
+    "options": [
+     "7+",
+     "5-7",
+     "2-4",
+     "0-1"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174615004",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174615004-labeled-radio-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "1ab0efc79a882f0cf9466d287926e91d022046d6": {
+   "question": {
+    "text": "Are you able to work from our San Francisco HQ 3 days per week?",
+    "kind": "buttons",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "1ac9968627843f55f97d0a71a098129610dc3466": {
+   "question": {
+    "text": "Briefly describe a service or feature you personally built and shipped, and what your specific contribution was",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "resumator-questionnaire[3094619]",
+     "id": "resumator-questionnaire-q3094619"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "20e0c7c64fd215e2f8a801753937df0cdaef8f87": {
+   "question": {
+    "text": "Where can we find your publications, papers or research?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174613004",
+     "id": "question_10174613004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "2248abe891d99e1fa0f0c674fb276aa38e45b464": {
+   "question": {
+    "text": "If you attended an on-campus or virtual event, which did you attend?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "cards[00000000-0000-4000-a000-000000000001][field4]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "22506818db3f4e157c6368ccf3d1f76a17e515ce": {
+   "question": {
+    "text": "0-2 years",
+    "kind": "checkbox",
+    "options": [
+     "0-2 years"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "resumator-checkbox-3094610-1",
+     "id": "resumator-checkbox-3094610-1"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "22dd55e55da784f0b598e8c99054c48bc5293d3c": {
+   "question": {
+    "text": "After the OPT, are you eligible for a 24-month OPT extension or are currently in a 24-month OPT extension based upon a degree from a qualifying U.S. institution in Science, Technology, Engineering, or Mathematics after the Optional Practical Training (OPT)?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "23c447a4d95d125e252d047887dc08bd165f2537": {
+   "question": {
+    "text": "Additional Information",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174621004",
+     "id": "question_10174621004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "25a18fdf3b09dde83433c0350feccda21e03f681": {
+   "question": {
+    "text": "Conference - AI for Good",
+    "kind": "checkbox",
+    "options": [
+     "Conference - AI for Good"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - AI for Good",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-20"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "2848246d7c37e212c0b7083ebc6f174be64f11a1": {
+   "question": {
+    "text": "How would you describe your sexual orientation? (mark all that apply)",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "284c2f11e4f06a64facaa754a3150bfda7d04e61": {
+   "question": {
+    "text": "Are you authorized to work lawfully in the United States for Larkspur Learning?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "28d133ff2cc54fc08b528ab005507baf70156a34": {
+   "question": {
+    "text": "Where are you currently located?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "address.location",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "address.location",
+     "value": "Harborview, OR",
+     "value_text": "Harborview, OR",
+     "source": "derived",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
+  "2b1a11bfab13d3cc36139cbce887db299d4d07f2": {
+   "question": {
+    "text": "I agree to the terms and conditions.",
+    "kind": "checkbox",
+    "options": [
+     "I agree to the terms and conditions."
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "q_terms"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "2bf52062bea40bebe025f73c156ecc3650204a55": {
+   "question": {
+    "text": "As part of our interview process, we may use AI notetakers to transcribe conversations for accuracy and efficiency. Please see our candidate privacy policy for more information on how we process your data. Your decision to opt in or out of this tooling will not impact your candidacy.",
+    "kind": "radio",
+    "options": [
+     "Yes, I consent",
+     "No, I do not consent"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "cards[00000000-0000-4000-a000-000000000006][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "2c628f196c30ba8a023723d4fbc5542323168417": {
+   "question": {
+    "text": "Additional Information",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "f189fed2-624b-41a1-a76f-0c67a2611d1a",
+     "id": "f189fed2-624b-41a1-a76f-0c67a2611d1a"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "300be68b340b1dede97750b5b9adba2202d671df": {
+   "question": {
+    "text": "Underdog",
+    "kind": "checkbox",
+    "options": [
+     "Underdog"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Underdog",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-2"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "3071cd7cf981a87a1634c0f4482b45cb9a2bf87e": {
+   "question": {
+    "text": "GirlGeekX",
+    "kind": "checkbox",
+    "options": [
+     "GirlGeekX"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "GirlGeekX",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-12"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "32426c7f30249c72e3eb15a7385afea1d98bbe8b": {
+   "question": {
+    "text": "Twitter",
+    "kind": "checkbox",
+    "options": [
+     "Twitter"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Twitter",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-3"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "3979b4dfa4dd63de64fce3455ece3414913863b1": {
+   "question": {
+    "text": "Export Control and Compliance: For the sole purpose of determining export licensing requirements, please list any countries of which you are a citizen or legal permanent resident, and when you obtained such status.",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000001][field1]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "3d5b400758042c9d03d556fd4666a48652296946": {
+   "question": {
+    "text": "Are you a naturalized U.S. citizen?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_naturalized"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "4256266785205edece3b4c4a7bcf8118fa69ae08": {
+   "question": {
+    "text": "I confirm I have read the above.",
+    "kind": "checkbox",
+    "options": [
+     "I confirm I have read the above."
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "I confirm I have read the above.",
+     "id": "21434ba9-d727-475d-b994-7d1c10feac6b_7fe82de7-a1d7-4d8a-95a5-e5cc9adc84ea-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "447ab985abf3ca97e593c01473e32fba0502e54b": {
+   "question": {
+    "text": "Additional information",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "comments",
+     "id": "additional-information"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "452a7ee5cbc9c214bce7ded9ef4c8b43f2d45b21": {
+   "question": {
+    "text": "Please provide your city and state of residence",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "resumator-questionnaire[3094604]",
+     "id": "resumator-questionnaire-q3094604"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "45d9923ec208d9adca9a5d55415bba1081beab83": {
+   "question": {
+    "text": "Other source (indicate in Additional Information)",
+    "kind": "checkbox",
+    "options": [
+     "Other source (indicate in Additional Information)"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Other source (indicate in Additional Information)",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "463c943101a823053ec706eb72542409a1dc5652": {
+   "question": {
+    "text": "Hacker News",
+    "kind": "checkbox",
+    "options": [
+     "Hacker News"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Hacker News",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-10"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "4bda613573b1d2c57d5012d398510d3760ad2b35": {
+   "question": {
+    "text": "Please provide an example or evidence of your exceptional ability.",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174611004",
+     "id": "question_10174611004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "4fc72a30b5ccff955c1863b5ba9c91b70ffe3c82": {
+   "question": {
+    "text": "Conference - ICML",
+    "kind": "checkbox",
+    "options": [
+     "Conference - ICML"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - ICML",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-18"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "52943dbf84e59e18f74d80c7c8e022b4dd57e22a": {
+   "question": {
+    "text": "80,000 Hours",
+    "kind": "checkbox",
+    "options": [
+     "80,000 Hours"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "80,000 Hours",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-22"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "537780715a9cde50ef042285fc85d231e6244416": {
+   "question": {
+    "text": "Preferred Name (if applicable)",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "09a328e0-8d57-4f88-86ab-688de1657b17",
+     "id": "09a328e0-8d57-4f88-86ab-688de1657b17"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "contact.preferred_name",
+    "layer": "pattern",
+    "score": 0.92,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "5973981d1de8e4a91b7434ff76a7466e51ab0f16": {
+   "question": {
+    "text": "Do you live within 50 miles of Austin, TX?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_austin"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "5f26dd0d444ea818ae352f4e9b20963f5ac9fbeb": {
+   "question": {
+    "text": "LinkedIn",
+    "kind": "checkbox",
+    "options": [
+     "LinkedIn"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "LinkedIn",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-8"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "5f78fb460a5c21600674f3eac2d2f143ee734921": {
+   "question": {
+    "text": "Have you ever renounced your U.S. citizenship?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_renounced"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "5f8350935bac8f854113e217c2e8fd3818cd714a": {
+   "question": {
+    "text": "Glassdoor",
+    "kind": "checkbox",
+    "options": [
+     "Glassdoor"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Glassdoor",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-11"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "6198299a1ed8174af496f896467bffb246b43381": {
+   "question": {
+    "text": "How has AI changed the way you approach your work?",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "id": "question_38565471002"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "61ac13cbe56583c66b4d68d4a171525381de6107": {
+   "question": {
+    "text": "What is your preferred first name and last name? If your legal first and last name is your preferred name, you do not need to respond.",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000001][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "62a9018b5e67e2f88dbaf336f3a57f910aef2f1e": {
+   "question": {
+    "text": "Are there areas of research you are particularly interested in? If so, please let us know which areas.",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174614004",
+     "id": "question_10174614004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "696e53d6eb680176043ac6cf99f65ad7e7c075c1": {
+   "question": {
+    "text": "We may provide immigration and sponsorship support to new employees based on their unique circumstances.",
+    "kind": "buttons",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "6ab169cfb172f41f12024e84ddfd288702ac57c6": {
+   "question": {
+    "text": "Are you able to work from our US office three days per week?",
+    "kind": "buttons",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "6cdcc5b888723770265c09ece904104cce150461": {
+   "question": {
+    "text": "Conference - ICLR",
+    "kind": "checkbox",
+    "options": [
+     "Conference - ICLR"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - ICLR",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-19"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "6f114b96d9f9cede6a3994280f0fe5723ea5eb20": {
+   "question": {
+    "text": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+    "kind": "checkbox",
+    "options": [
+     "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement."
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_a90e16d2-baaf-4c31-b3e5-70b53f261040-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "7413eb4e123c6b0c66ff51ea0c1f948c9f66912b": {
+   "question": {
+    "text": "Will you require relocation assistance?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_relocation_help"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "74e8d0b0544f0de2fc297a84d541dbd9b7b28be6": {
+   "question": {
+    "text": "Is your work authorization time-limited?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_time_limited"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "7831d5aaaf39d7b2d544d6e4079fbbd5c463a9a6": {
+   "question": {
+    "text": "What has been your favorite project or proudest accomplishment? Why?",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000005][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "78a499069a21594cbe967bfd344b9c39239359e7": {
+   "question": {
+    "text": "If so, are you eligible or currently in a period of Optional Practical Training (OPT)?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "795785457a29f45da02b19d7a3e8dba912496a42": {
+   "question": {
+    "text": "My spouse is a U.S. citizen",
+    "kind": "checkbox",
+    "options": [
+     "My spouse is a U.S. citizen"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "q_spouse_statement"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "7b7d62b67f5aba9f40eb096761b5b5dc1973ac76": {
+   "question": {
+    "text": "How would you describe your current level of experience using AI tools or technologies in your work? Select the option that best fits.",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "7c56e025664d86c04c64a05d48027d9bc2d02eef": {
+   "question": {
+    "text": "Conference - ICPR",
+    "kind": "checkbox",
+    "options": [
+     "Conference - ICPR"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - ICPR",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-17"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "813fa715de6db247d6bab44a46361e5c928291d2": {
+   "question": {
+    "text": "Are you a Singapore citizen?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "cards[00000000-0000-4000-a000-000000000007][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.citizen",
+    "layer": "pattern",
+    "score": 0.9,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "81f9da014d354e450c18084b06e3c1a01eda15c9": {
+   "question": {
+    "text": "Will your spouse require authorization to work in the U.S.?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_spouse_auth"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "93fe033655fd0f9411f93b9fe857a802e03eda9d": {
+   "question": {
+    "text": "2-5 years",
+    "kind": "checkbox",
+    "options": [
+     "2-5 years"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "resumator-checkbox-3094610-2",
+     "id": "resumator-checkbox-3094610-2"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "987db6b00ca666b1dd62f6da3e4c9bd32ee7ba45": {
+   "question": {
+    "text": "Please tell us how you heard about this opportunity.",
+    "kind": "select",
+    "options": [
+     "Select...",
+     "Agency or Non-Copperfield Recruiter",
+     "America's Job Exchange",
+     "BuiltIn",
+     "Campus Ambassador",
+     "Friend or Family",
+     "Glassdoor",
+     "Hackajob",
+     "Hallo",
+     "Handshake",
+     "Job Board (Indeed, Monster, etc.)",
+     "LinkedIn",
+     "Copperfield Event",
+     "Copperfield Medium Blog",
+     "Copperfield Recruiter",
+     "Copperfield Website",
+     "Rewriting the Code",
+     "Tapia",
+     "University Job Board",
+     "University or University Organization",
+     "Other"
+    ],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000004][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "app.how_heard",
+    "layer": "pattern",
+    "score": 0.94,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "9a8e72381606641f711eeb4288d7d231d56029c5": {
+   "question": {
+    "text": "Are you 18 or younger?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_18_or_younger"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "9b633835140523d1fce944f8696748c55a008292": {
+   "question": {
+    "text": "When can you start a new role?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174618004",
+     "id": "question_10174618004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "avail.start_date",
+    "layer": "pattern",
+    "score": 0.95,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "9dc07452eafa5aa668f95710c41c414401917259": {
+   "question": {
+    "text": "Jopwell",
+    "kind": "checkbox",
+    "options": [
+     "Jopwell"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Jopwell",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-9"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "9e54ef4d5711b2cd4688a3ca334dbc361849d7f0": {
+   "question": {
+    "text": "Are you currently located in Latin America?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_latin_america"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "9e7782a56cc261239bdec82a84cda9a04c752317": {
+   "question": {
+    "text": "DiversityX",
+    "kind": "checkbox",
+    "options": [
+     "DiversityX"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "DiversityX",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-13"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a17dc3649a0b3285d8e8368d5d53285cc81d0c0b": {
+   "question": {
+    "text": "Bramble Labs Blog",
+    "kind": "checkbox",
+    "options": [
+     "Bramble Labs Blog"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Bramble Labs Blog",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-7"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a19043a3038e48624a4f95134f0b4473505610a5": {
+   "question": {
+    "text": "5+ years",
+    "kind": "checkbox",
+    "options": [
+     "5+ years"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "resumator-checkbox-3094610-3",
+     "id": "resumator-checkbox-3094610-3"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a2bccc95a656c8f1f85381d4ec9ac8530ac218bf": {
+   "question": {
+    "text": "Name Pronunciation | How do you pronounce your name?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "cards[00000000-0000-4000-a000-000000000001][field2]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a4cfcda0806c4bbd82a9051f7bf5d6a0fcf6c661": {
+   "question": {
+    "text": "What is your most significant technical achievement?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174610004",
+     "id": "question_10174610004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a57747573ad44e5577bdc6f4ed677ac6dff8d90c": {
+   "question": {
+    "text": "The Plug - TP Insights",
+    "kind": "checkbox",
+    "options": [
+     "The Plug - TP Insights"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "The Plug - TP Insights",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-4"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "aa048b147de487bf2239d7ad98ae33d17774971b": {
+   "question": {
+    "text": "Techqueria",
+    "kind": "checkbox",
+    "options": [
+     "Techqueria"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Techqueria",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-5"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "aa52c0f0c0711c62af19e8211625ffa824d4dd5a": {
+   "question": {
+    "text": "How do you pronounce your name? (e.g., 'An-na' or 'Ah-na')",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "id": "question_38565462002"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ac03b2c547f65fc190da448f52f5b442c86faa5a": {
+   "question": {
+    "text": "Conference - NeurIPS",
+    "kind": "checkbox",
+    "options": [
+     "Conference - NeurIPS"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - NeurIPS",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-16"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ac2a552bd2b393472574e029b0d15e8f996bc6cc": {
+   "question": {
+    "text": "How would you describe your racial/ethnic background? (mark all that apply)",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": "selfid.race",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ac53bc335e15b2da8fe2514f313284ebd96f2839": {
+   "question": {
+    "text": "I confirm I am authorized to work in the United States and agree to the privacy policy",
+    "kind": "checkbox",
+    "options": [
+     "I confirm I am authorized to work in the United States and agree to the privacy policy"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "q_confirm"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ac72d6615295c962ef0d824bb5e36b09f860e7a1": {
+   "question": {
+    "text": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+    "kind": "checkbox",
+    "options": [
+     "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement."
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "I acknowledge that I have opened, read, and understood the Arbitration Agreement. I understand that by submitting my application, I am agreeing to be bound by the terms of the Arbitration Agreement.",
+     "id": "21434ba9-d727-475d-b994-7d1c10feac6b_a90e16d2-baaf-4c31-b3e5-70b53f261040-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "b2e3e10d1689b835243878b3cb44d6e0a8619624": {
+   "question": {
+    "text": "Export Control & Compliance: for the sole purpose of determining export licensing requirements, please list any countries of which you are a citizen or legal permanent resident, and when you obtained such status.",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000201][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "b3f13a21c9c03a84dd1fdd898d1a47cacd2ded10": {
+   "question": {
+    "text": "When can you start a new role?",
+    "kind": "date",
+    "options": [],
+    "attrs": {
+     "type": "text"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "avail.start_date",
+    "layer": "pattern",
+    "score": 0.95,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "b657651f44a458e02e5b52858fab8b84d56ced53": {
+   "question": {
+    "text": "Are you fluent in French?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "autocomplete": "off",
+     "type": "text",
+     "id": "question_31032359002"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": "exp.languages",
+    "layer": "pattern",
+    "score": 0.9,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "b96f467e094d6b9484558a80e3c84124e3167803": {
+   "question": {
+    "text": "Language Skill(s) (Check all that apply)",
+    "kind": "checkbox_list",
+    "options": [
+     "English (ENG)",
+     "Spanish (SPA)",
+     "French (FRA)",
+     "German (DEU)",
+     "Japanese (JPN)",
+     "Cantonese (CANT)",
+     "Mandarin (MAN)",
+     "Dutch (NLD)",
+     "Hindi (HIN)",
+     "Arabic (ARA)",
+     "Danish (DAN)",
+     "Turkish (TUR)",
+     "Portuguese (POR)",
+     "Hebrew (HEB)",
+     "Swedish (SWE)",
+     "Norwegian (NOR)",
+     "Italian (ITA)",
+     "Vietnamese (VIE)",
+     "Tagalog (TGL)",
+     "Khmer (KHM)",
+     "Hmong (HMN)",
+     "Telugu (TEL)",
+     "Bengali (BNE)",
+     "Marathi (MAR)",
+     "Urdu (URD)",
+     "Gujarati (GUJ)",
+     "Lithuanian (LIT)",
+     "Korean (KOR)",
+     "American Sign Language (ASL)",
+     "British Sign Language (BSL)",
+     "Choose not to disclose",
+     "Polish",
+     "Other"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "cards[00000000-0000-4000-a000-000000000001][field0]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "exp.languages",
+    "layer": "pattern",
+    "score": 0.9,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ba05f4c0b31fa72afb0302aaaa16ba3832cfb828": {
+   "question": {
+    "text": "Which school do you attend?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {},
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "exp.school",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ba1fa26fd3b12534ad012f6537161125d73269c3": {
+   "question": {
+    "text": "Preferred Name | What would you like us to call you?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "cards[00000000-0000-4000-a000-000000000001][field1]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ba230ba59e3beecf3e97062e26fb2905d1fa0a57": {
+   "question": {
+    "text": "Conference - Scale Transform 2021",
+    "kind": "checkbox",
+    "options": [
+     "Conference - Scale Transform 2021"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - Scale Transform 2021",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-15"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ba81b61b22f177a1610a985c08b3d9006dafb893": {
+   "question": {
+    "text": "Why do you want to work at Copperfield?",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000005][field1]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "app.why_company",
+    "layer": "pattern",
+    "score": 0.9,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "baf66d387f6dbe90f8c85cc40e2bb5680eae4aef": {
+   "question": {
+    "text": "Conference - other",
+    "kind": "checkbox",
+    "options": [
+     "Conference - other"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Conference - other",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-14"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "bc3f7f260d64f82d59334e783a737bfbb583e72e": {
+   "question": {
+    "text": "Are you authorized to work lawfully in the US?",
+    "kind": "radio",
+    "options": [
+     "Other",
+     "No",
+     "Yes"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174617004",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174617004-labeled-radio-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.authorized",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "auth.authorized",
+     "value": true,
+     "value_text": "Yes",
+     "source": "you",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
+  "bfdb4011b01af39c4ba285ae7082af679ec8e81c": {
+   "question": {
+    "text": "Is your spouse a U.S. citizen?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_spouse_citizen"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "c3100095f896923574ebfb798c83c8173922f309": {
+   "question": {
+    "text": "Where did you hear about this job?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": "app.how_heard",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "c80e76d128b021df69803e73e3b426ca814702d0": {
+   "question": {
+    "text": "Will you now, or in the future, require sponsorship (i.e. H-1B visa, etc.) to legally work in the U.S.?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "c8edbe56f5e4b5b7cd46e1ef66ff2eb20fc4062c": {
+   "question": {
+    "text": "Are you authorized to work in the country where the job is located?",
+    "kind": "buttons",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {},
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.authorized",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "auth.authorized",
+     "value": true,
+     "value_text": "Yes",
+     "source": "you",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
+  "cbbcf69cf237ede08cccdab0881c935b4e73a566": {
+   "question": {
+    "text": "Will you now or in the future require sponsorship for employment visa status (e.g., H-1B, etc.)?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "cards[00000000-0000-4000-a000-000000000002][field1]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.sponsorship",
+    "layer": "near",
+    "score": 0.817,
+    "decision": "ask",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "d1376e0ffd756a6fb77db799e6d2d19e25c01f04": {
+   "question": {
+    "text": "If you're less than 3 years out of school, what is your undergraduate GPA?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "id": "question_38565469002"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "d27e4b3f6ed167649e1f79fb685cf9b3faefbb0b": {
+   "question": {
+    "text": "How are you using AI today in your current role? If applicable, show us your last AI experiment.",
+    "kind": "textarea",
+    "options": [],
+    "attrs": {
+     "id": "question_32181260002"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "d32c6c20ed8349f9cf9fb3188b9a491f3b5850c8": {
+   "question": {
+    "text": "Is your emergency contact at least 18 years old?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_contact_18"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "d375fb1b653aa27a209fdd5398d95aed53630a0d": {
+   "question": {
+    "text": "What is your spouse's citizenship status?",
+    "kind": "select",
+    "options": [
+     "Select...",
+     "U.S. Citizen",
+     "Permanent Resident",
+     "Other"
+    ],
+    "attrs": {
+     "name": "q_spouse_status",
+     "id": "q_spouse_status"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "d5efe67c82b593bd9e5adcffc2f49944ac09db69": {
+   "question": {
+    "text": "Are you willing to work from the office location of the job?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "db46e5c1a554a24424f36ae2f0262501c544d68a": {
+   "question": {
+    "text": "I confirm I have read the above.",
+    "kind": "checkbox",
+    "options": [
+     "I confirm I have read the above."
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "I confirm I have read the above.",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_7fe82de7-a1d7-4d8a-95a5-e5cc9adc84ea-labeled-checkbox-0"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": "legal.agreement",
+    "layer": "pattern",
+    "score": 0.97,
+    "decision": "never",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "dc2f503452893c9897ca7dea0502a0029d8ea4ec": {
+   "question": {
+    "text": "Breakout List",
+    "kind": "checkbox",
+    "options": [
+     "Breakout List"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Breakout List",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-21"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "e0ca4e394a3efb2bb6b000c233fbb8b8fc0c0488": {
+   "question": {
+    "text": "How would you describe your gender identity? (mark all that apply)",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "e4545c0669bbc5a64b0248838935b0c62a071484": {
+   "question": {
+    "text": "Sponsorship: Do you require sponsorship, or will you require sponsorship in the future for employment authorization in the United States?",
+    "kind": "select",
+    "options": [
+     "Select...",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "cards[00000000-0000-4000-a000-000000000001][field2]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.sponsorship",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "auth.sponsorship",
+     "value": false,
+     "value_text": "No",
+     "source": "you",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
+  "e79b83a318c518f4e76d427c87099d650be082c3": {
+   "question": {
+    "text": "Bramble Labs Employee",
+    "kind": "checkbox",
+    "options": [
+     "Bramble Labs Employee"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Bramble Labs Employee",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-6"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "ef5fb5ae873f11b0322736083919d2a6443848c3": {
+   "question": {
+    "text": "Do you have a disability or chronic condition (physical, visual, auditory, cognitive, mental, emotional, other) that substantially limits one or more of your major life activities, including mobility, communication (seeing, hearing, speaking), & learning",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": "selfid.disability",
+    "layer": "pattern",
+    "score": 0.95,
+    "decision": "ask",
+    "transform": null,
+    "runner_up": "app.how_heard",
+    "ai": null,
+    "answer": null
+   }
+  },
+  "f11248c661119922af108cfd667fdf96b5722e46": {
+   "question": {
+    "text": "Are you a veteran or active member of the United States Armed Forces?",
+    "kind": "combobox",
+    "options": [],
+    "attrs": {
+     "type": "button"
+    },
+    "system": "greenhouse"
+   },
+   "company": null,
+   "match": {
+    "field_key": "selfid.veteran",
+    "layer": "pattern",
+    "score": 0.95,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "f4951dc53d218acc39a257d9779560b37cf490bb": {
+   "question": {
+    "text": "Custom",
+    "kind": "checkbox",
+    "options": [
+     "Custom"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "id": "customPronounsOption"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "f4a83061e41858425a4cd9fb28e7ed434d7dea4c": {
+   "question": {
+    "text": "Wonder Women Tech",
+    "kind": "checkbox",
+    "options": [
+     "Wonder Women Tech"
+    ],
+    "attrs": {
+     "type": "checkbox",
+     "name": "Wonder Women Tech",
+     "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-1"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "f5d2a0dbff7baa47641e058e6c938035d03c0f6f": {
+   "question": {
+    "text": "Are you eligible to work in Canada?",
+    "kind": "radio",
+    "options": [
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "type": "radio",
+     "name": "q_canada"
+    },
+    "system": "generic"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.authorized",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": {
+     "id": null,
+     "field_key": "auth.authorized",
+     "value": true,
+     "value_text": "Yes",
+     "source": "you",
+     "confirmed": true,
+     "scope": "everywhere",
+     "company_key": null,
+     "saved_job_id": null,
+     "needs_look": null,
+     "last_used_at": null,
+     "use_count": 0,
+     "updated_at": null
+    }
+   }
+  },
+  "f74c9e716ca23221dcb8647e54c65c06d0937f84": {
+   "question": {
+    "text": "Where can we find samples of your code?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174612004",
+     "id": "question_10174612004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "f87ce4a3533f4a4ddaa35713762c07798eb7d6fe": {
+   "question": {
+    "text": "Where can we learn more about you?",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "question_10174620004",
+     "id": "question_10174620004"
+    },
+    "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "fa89556cfac4f8cacfe75042150082721f49d1bc": {
+   "question": {
+    "text": "When are you graduating? Please list the full month and year (e.g. December 2025).",
+    "kind": "text",
+    "options": [],
+    "attrs": {
+     "type": "text",
+     "name": "cards[00000000-0000-4000-a000-000000000201][field2]"
+    },
+    "system": "lever"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  }
+ }
+}

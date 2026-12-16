@@ -44,6 +44,8 @@ export const WAIT_MS: Record<string, number> = {
   fillAction: 75_000,
   focusAction: 75_000,
   fillPicked: 75_000,
+  // "Which is this?" (084): one box, like a Fix.
+  fillChosen: 75_000,
   addToProfile: 75_000,
   readAgain: 60_000,
   scanReport: 30_000,

@@ -27,6 +27,9 @@ import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
 import { buildVotes } from "./autofill/votes.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
+import { createResolveClient, matcherMode } from "./autofill/profile/resolveClient.js";
+import { noticeFrom } from "./autofill/profile/save.js";
+import { runShadow } from "./autofill/profile/shadow.js";
 import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
@@ -380,6 +383,7 @@ let usedHere = false; // autofill ran on this page (learning only notices then)
 let filledAt = ""; // the address a press filled an application on (its later steps in place stay one)
 let lastStep = "";
 let lastCopy = null; // the profile's answers, for noticing typed ones
+let lastDecider = null; // the answer matcher of the last fill (084, mode on): what the page then teaches, "Which is this?"
 // The page `lastCopy` was read on: another page reads it again (spec 040).
 let lastCopyAt = "";
 const choicesSeen = new Map(); // a dropdown's choices, once the fill opened it (spec 033)
@@ -662,6 +666,15 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     foundOn: res.foundOn || "",
     // Years of work from the résumé's dated jobs (the app's one years value, spec 050 C).
     years: Number.isFinite(copy.years_experience) ? copy.years_experience : null,
+    // The answer matcher (084): which path this fill takes (`off` unless the
+    // bundle says so), and with it on, the career profile's answers by
+    // field, the job's own ones, and the sensitive fields still to confirm.
+    matcher: copy.matcher || null,
+    fields: copy.fields || {},
+    job_fields: copy.job_fields || [],
+    needs_confirm: copy.needs_confirm || [],
+    // The saved job this fill is for (084: its own answers only).
+    savedJobId: res.savedJobId || null,
   };
   return lastCopy;
 }
@@ -832,8 +845,14 @@ async function fill(auto, nonce = null) {
     send({ type: "setKeepFilling", on: true });
   }
 
+  // The answer matcher (084 contracts section 1): `off` and `shadow` fill
+  // exactly as today; `on` decides the boxes no taught box or shared rule
+  // covers, with today's reading as its last layer.
+  const decider = matcherMode(copy) === "on" ? await matcherFor(copy) : null;
+  lastDecider = decider;
   const { leftovers, seen, step } = await session.fillKnown(copy, {
     auto,
+    decider,
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
@@ -887,9 +906,50 @@ async function fill(auto, nonce = null) {
   // `signedOut`: filled from what this browser kept while signed out (081 B).
   const out = { ...(sections ? { sections: true } : {}), ...(copy.keptSignedOut ? { signedOut: true } : {}) };
   status({ phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, ...(auto ? { auto: true } : {}), ...out, ...(lastReport.review ? { review: true, checks: lastReport.checks } : {}) }, { now: true });
+  // Shadow mode (084 contracts section 5): only once today's fill is done and said; never awaited.
+  if (matcherMode(copy) === "shadow") shadowAfter(copy);
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, ...out, seen };
+}
+
+/**
+ * The answer matcher for this fill (084, autofill/profile/resolveClient.js):
+ * the match index from the background (none: every box is asked of the
+ * server, or goes to today's path when it can't answer).
+ */
+async function matcherFor(copy) {
+  const got = await send({ type: "getMatchIndex" });
+  return createResolveClient({
+    send,
+    index: got?.ok ? got.index : null,
+    site: location.hostname,
+    system: systemOf(location.href),
+    company: copy.company || null,
+    ai: true,
+  });
+}
+
+// Shadow mode sends one report per page (084 D42): the addresses already reported.
+const shadowed = new Set();
+/**
+ * Shadow mode (084, autofill/profile/shadow.js): the boxes today's fill read
+ * are matched the new way (AI off) and compared; one report goes to the
+ * background. Nothing filled, saved or shown; a failure is only logged.
+ */
+function shadowAfter(copy) {
+  const page = location.href.split("#")[0];
+  if (shadowed.has(page)) return;
+  const seen = session.legacyBoxes();
+  if (!seen.length) return;
+  shadowed.add(page);
+  let version = "";
+  try {
+    version = chrome.runtime.getManifest?.()?.version || "";
+  } catch {}
+  send({ type: "getMatchIndex" })
+    .then((got) => runShadow({ seen, index: got?.ok ? got.index : null, send, system: systemOf(location.href), host: location.hostname, version, company: copy.company || null, log: () => console.debug("Job Catcher: shadow report skipped") }))
+    .catch(() => {});
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */
@@ -943,6 +1003,8 @@ let noticedProfile = "";
 // so the answers are read while they're still on the page.
 let typedSnap = null;
 let profileSnap = null;
+let careerSnap = null;
+let noticedCareer = "";
 let snapTimer = null;
 /** Read what the user answered now (`wait` ms later for a drawn list's pick, whose value shows a moment after). */
 function snapTyped(wait = 0) {
@@ -955,8 +1017,9 @@ function snapTyped(wait = 0) {
       return;
     }
     try {
-      typedSnap = session.typedAnswers(lastCopy?.values || null);
+      typedSnap = session.typedAnswers(lastCopy?.values || null, { skip: matcherOwns() });
       profileSnap = typedProfileNow();
+      careerSnap = careerNow();
     } catch {
       /* a page mid-redraw: the next change reads it again */
     }
@@ -971,8 +1034,28 @@ function snapTyped(wait = 0) {
  */
 function typedProfileNow() {
   const asked = {};
-  const fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy });
+  const fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy, skip: matcherOwns() });
   return Object.keys(fields).length ? { fields, asked } : null;
+}
+
+/**
+ * With the answer matcher on (084): the boxes it decided are learned its way
+ * (profileAnswersNoticed), never also as today's answers — `skip` for those.
+ */
+function matcherOwns() {
+  return lastDecider && matcherMode(lastCopy) === "on" ? (el) => session.matchedBox(el) : null;
+}
+/**
+ * What the boxes the answer matcher decided teach now (084 contracts 3.3,
+ * profile/save.js): kept fills, answers typed for a named field, picks in
+ * "Which is this?", and new questions. Null when there's nothing.
+ */
+function careerNow() {
+  const decider = lastDecider;
+  if (!decider || matcherMode(lastCopy) !== "on") return null;
+  const boxes = session.matcherBoxes().map((b) => ({ ...b, same: b.typed && !!b.field_key && decider.saysAlready(b.field, b.field_key, b.transform, b.value, lastCopy) }));
+  const out = noticeFrom(boxes);
+  return out.kept.length || out.typed.length || out.chosen.length || out.unknown.length ? out : null;
 }
 
 // The sends of the last learning moment (074 C): a sign-in waits for them.
@@ -1033,10 +1116,12 @@ function notice(reason = "") {
   // address (hosts.js learnsHere).
   if (!learnsHere({ app: presenceNow().app, usedHere, url: location.href })) return noticeSends;
   const step = reason === "step";
-  const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null);
+  const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null, { skip: matcherOwns() });
   const profileNow = (step ? profileSnap : typedProfileNow()) || { fields: {}, asked: {} };
+  const career = step ? careerSnap : careerNow();
   typedSnap = null;
   profileSnap = null;
+  careerSnap = null;
   const a = JSON.stringify(answers);
   if (answers.length && a !== noticedAnswers) {
     noticedAnswers = a;
@@ -1055,6 +1140,23 @@ function notice(reason = "") {
   if (Object.keys(fields).length && f !== noticedProfile) {
     noticedProfile = f;
     sends.push(sendNoticed({ type: "profileNoticed", fields, asked, signedOut: profileSignedOut(fields), at: Date.now() }));
+  }
+  // The answer matcher's boxes (084 contracts 3.3), in place of the two above for them.
+  const c = career ? JSON.stringify(career) : "";
+  if (c && c !== noticedCareer) {
+    noticedCareer = c;
+    const company = String(lastCopy?.company || "").trim().toLowerCase();
+    sends.push(
+      send({
+        type: "profileAnswersNoticed",
+        site: siteKey(location.href),
+        companyKnown: companyKnown(location.href),
+        savedJobId: lastCopy?.savedJobId || null,
+        companyKey: company ? company.slice(0, 255) : null,
+        ...career,
+        at: Date.now(),
+      }),
+    );
   }
   noticeSends = Promise.all(sends).then(() => {});
   return noticeSends;
@@ -1084,8 +1186,11 @@ function noticeIdle() {
   const asked = {};
   const boxes = new Map();
   try {
-    answers = session.typedAnswers(lastCopy?.values || null, { skip: stillTyping });
-    fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy, skip: stillTyping, boxes });
+    // The answer matcher's boxes (084) are learned when the user moves on, its own way.
+    const owns = matcherOwns();
+    const skip = owns ? (el) => stillTyping(el) || owns(el) : stillTyping;
+    answers = session.typedAnswers(lastCopy?.values || null, { skip });
+    fields = session.typedProfile(lastCopy?.values || {}, { asked, typedOnly: !lastCopy, skip, boxes });
   } catch {
     return; // a page mid-redraw: the next pause reads it again
   }
@@ -1125,7 +1230,7 @@ function watchForAdvance() {
 // ---- Messages from the panel / background -----------------------------------
 
 // The panel actions that write into one box, and the boxes being written now.
-const BOX_WRITES = new Set(["fix", "useWanted", "undo", "use", "useText", "useProfile"]);
+const BOX_WRITES = new Set(["fix", "useWanted", "undo", "use", "useText", "useProfile", "fillChosen"]);
 const writingBoxes = new Set();
 
 try {
@@ -1186,6 +1291,8 @@ try {
       runTrusted().then(reply, () => reply({ ok: false }));
       return true;
     }
+    // "Which is this?" (084 contracts section 4), relayed by the background: one box's write like any other.
+    if (msg?.type === "fillChosen") msg = { type: "fillAction", action: "fillChosen", id: msg.box, value: msg.field_key };
     if (msg?.type === "fillAction") {
       // One write per box at a time (071 P): a second answer to a box whose
       // first is still going in (the panel stopped waiting on it) never
@@ -1215,6 +1322,14 @@ try {
         if (msg.action === "useText") return said(await session.useText(msg.id, msg.value));
         // Add to profile (spec 034): the value just saved to the profile.
         if (msg.action === "useProfile") return said(await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value]));
+        // "Which is this?" (084): the box filled from the profile's answer for the field picked.
+        if (msg.action === "fillChosen") {
+          const key = typeof msg.value === "string" ? msg.value : "";
+          const field = key && lastDecider ? session.scan().find((f) => f.id === msg.id) : null;
+          if (!field) return { ok: false, reason: "gone" };
+          const r = await session.fillChosen(msg.id, key, lastDecider.decideChosen(field, key, lastCopy || {}));
+          return { ok: !!r.ok, ...(r.reason ? { reason: r.reason } : {}) };
+        }
         if (msg.action === "keep") {
           keepOn = !!msg.value;
           keepAt = location.href;
@@ -1233,7 +1348,7 @@ try {
           if (boxKey && typedSnap) snapTyped();
           // A box written from the panel is read again once the page has
           // settled, like a fill's (spec 060; a Fix does its own).
-          if (["useWanted", "use", "useText", "useProfile"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
+          if (["useWanted", "use", "useText", "useProfile", "fillChosen"].includes(msg.action) && r?.ok) await session.verifySettled().catch(() => {});
           // The "This box" card of a box this press just wrote goes (079 C5).
           if (r?.ok && !["show", "typed", "keep"].includes(msg.action)) dropFocusIfWritten(mark);
           try {

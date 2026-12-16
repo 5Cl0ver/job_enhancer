@@ -8,6 +8,7 @@ import { describe, expect, it } from "vitest";
 import { hasPrivate, itemHtml, privateBank, privateDocFor, publicBank, publicDocFor } from "./banks.js";
 import { MEANINGS, TRICK_PROFILES } from "./meanings.js";
 import { scoreLearning, summarizeLearning } from "./learning.js";
+import { PATH_084, careerFields, specLeaves } from "./path084.js";
 import { judge, judgeExpect, polarity, report, sameAnswer, scoreBank, scoreTricks, summarize, summarizeTricks } from "./score-lib.js";
 
 const baseline = JSON.parse(readFileSync(new URL("./baseline.json", import.meta.url), "utf8"));
@@ -58,6 +59,50 @@ describe("question bank (spec 057)", () => {
     expect(s.wrong + s.missing, bad.join("\n")).toBe(0);
     if (baseline.learning) expect(s.filled_right).toBeGreaterThanOrEqual(baseline.learning.filled_right);
   }, 60_000);
+
+  // Spec 084 (T031, SC-001): the same bank on the new path (the answer
+  // matcher on): the local match, the server's recorded answers
+  // (resolve_084.json), values.js, the legacy layer and the kept gate. No
+  // wrong answer, and no fewer right than today's path (score.json) but for
+  // the boxes the spec itself leaves (path084.js SPEC_LEAVES).
+  describe("the new path (spec 084)", () => {
+    const today = JSON.parse(readFileSync(new URL("./score.json", import.meta.url), "utf8"));
+
+    it("public bank: nothing filled wrong, no fewer right than today's path", async () => {
+      const results = await scoreBank(publicBank(), publicDocFor(), PATH_084);
+      const s = summarize(results);
+      console.log(`\n${report("PUBLIC bank, new path (084)", s)}\n`);
+      expect(PATH_084.missing(), "resolve_084.json lacks these bank ids: run backend test_profile_matcher_bank.py").toEqual([]);
+      expect(s.unjudged, wrongOnes(results)).toBe(0);
+      expect(s.wrong, wrongOnes(results)).toBe(0);
+      // Only the boxes the spec leaves on purpose (path084.js SPEC_LEAVES) may be fewer.
+      expect(s.right + specLeaves(results).length).toBeGreaterThanOrEqual(today.right);
+    }, 120_000);
+
+    for (const name of Object.keys(TRICK_PROFILES)) {
+      it(`tricks, applicant ${name}: nothing filled wrong, every box found, no fewer right than today's path`, async () => {
+        const results = await scoreTricks(publicBank(), publicDocFor(), name, PATH_084);
+        const s = summarizeTricks(results);
+        const bad = results.filter((r) => r.verdict === "wrong" || r.verdict === "missing").map((r) => `${r.id} [${r.verdict}] ${JSON.stringify(r.question)} → ${JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
+        expect(s.wrong + s.missing, bad.join("\n")).toBe(0);
+        expect(s.right + specLeaves(results, name).length).toBeGreaterThanOrEqual(today.tricks[name].right);
+      }, 120_000);
+    }
+
+    it("the applicant's career profile: the bank's legacy profile as the store holds it, no answer invented", () => {
+      const f = careerFields({ first_name: "Wren", last_name: "Calloway", state: "OR", city: "Harborview", authorized_to_work: true, requires_sponsorship: false, desired_salary: "85000" });
+      expect(f["contact.first_name"]).toMatchObject({ value: "Wren", confirmed: true });
+      expect(f["auth.authorized"]).toMatchObject({ value: true, value_text: "Yes" });
+      expect(f["auth.sponsorship"]).toMatchObject({ value: false, value_text: "No" });
+      expect(f["pay.expected"].value).toEqual({ amount: 85000, currency: "USD", period: "year" });
+      expect(f["contact.full_name"]).toMatchObject({ value: "Wren Calloway", source: "derived" });
+      expect(f["address.location"].value).toBe("Harborview, OR");
+      expect(f["auth.unrestricted"].value).toBe(true);
+      // Nothing the profile doesn't say: no preferred name, no citizenship.
+      expect(f["contact.preferred_name"]).toBeUndefined();
+      expect(f["auth.citizen"]).toBeUndefined();
+    });
+  });
 
   it("judges a trick by its accepted answers", () => {
     expect(judgeExpect(["leave"], null)).toBe("right");

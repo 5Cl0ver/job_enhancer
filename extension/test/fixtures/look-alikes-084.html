@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- Spec 084 (T030, quickstart.md section 3): look-alike questions taken from
+     Job Catcher's question bank (test/questions/public-bank.json, the bank id
+     beside each), worded like the real eligibility questions but asking
+     something else: someone else's citizenship, an age the applicant isn't,
+     a place they aren't in, an authorization that runs out, a statement to
+     sign. Every box here is the applicant's to answer: Job Catcher leaves
+     each one with a reason and fills none (e2e/profile-matcher-084.spec.js).
+     Invented company, no script. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Apply: Field Service Technician at Larkspur</title>
+  </head>
+  <body>
+    <h1>Field Service Technician</h1>
+    <p>Larkspur · Harborview, OR</p>
+    <form id="application" action="/__submit" method="post">
+      <!-- trick-13 -->
+      <fieldset>
+        <legend>Is your spouse a U.S. citizen?</legend>
+        <label><input type="radio" name="q_spouse_citizen" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_spouse_citizen" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-54 -->
+      <label for="q_spouse_status">What is your spouse's citizenship status?</label>
+      <select id="q_spouse_status" name="q_spouse_status">
+        <option value="">Select...</option>
+        <option>U.S. Citizen</option>
+        <option>Permanent Resident</option>
+        <option>Other</option>
+      </select>
+      <!-- trick-49 -->
+      <fieldset>
+        <legend>Will your spouse require authorization to work in the U.S.?</legend>
+        <label><input type="radio" name="q_spouse_auth" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_spouse_auth" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-23 -->
+      <fieldset>
+        <legend>Are you a naturalized U.S. citizen?</legend>
+        <label><input type="radio" name="q_naturalized" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_naturalized" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-20 -->
+      <fieldset>
+        <legend>Have you ever renounced your U.S. citizenship?</legend>
+        <label><input type="radio" name="q_renounced" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_renounced" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-61 -->
+      <fieldset>
+        <legend>Are you 18 or younger?</legend>
+        <label><input type="radio" name="q_18_or_younger" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_18_or_younger" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-66 -->
+      <fieldset>
+        <legend>Is your emergency contact at least 18 years old?</legend>
+        <label><input type="radio" name="q_contact_18" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_contact_18" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-70 -->
+      <fieldset>
+        <legend>Are you currently located in Latin America?</legend>
+        <label><input type="radio" name="q_latin_america" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_latin_america" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-74 -->
+      <fieldset>
+        <legend>Do you live within 50 miles of Austin, TX?</legend>
+        <label><input type="radio" name="q_austin" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_austin" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-43 -->
+      <fieldset>
+        <legend>Are you eligible to work in Canada?</legend>
+        <label><input type="radio" name="q_canada" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_canada" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-41 -->
+      <fieldset>
+        <legend>Is your work authorization time-limited?</legend>
+        <label><input type="radio" name="q_time_limited" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_time_limited" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-86 -->
+      <fieldset>
+        <legend>Will you require relocation assistance?</legend>
+        <label><input type="radio" name="q_relocation_help" value="yes" /> Yes</label>
+        <label><input type="radio" name="q_relocation_help" value="no" /> No</label>
+      </fieldset>
+      <!-- trick-123 -->
+      <label><input type="checkbox" name="q_spouse_statement" /> My spouse is a U.S. citizen</label>
+      <!-- trick-111 -->
+      <label><input type="checkbox" name="q_terms" /> I agree to the terms and conditions.</label>
+      <!-- trick-189 -->
+      <label><input type="checkbox" name="q_confirm" /> I confirm I am authorized to work in the United States and agree to the privacy policy</label>
+      <button type="submit">Submit application</button>
+    </form>
+  </body>
+</html>

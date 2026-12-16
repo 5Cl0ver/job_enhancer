@@ -27,6 +27,15 @@
 // here too, under "profile:<key>" with its value: it fills the profile's box
 // on the next application, and on "Add" goes to the profile (`saveProfile`),
 // never to the answers.
+//
+// The career profile's own saves (084 contracts 3.4) wait here too, by key:
+// "field:<field_key>" (an answer for a named field: PUT
+// /v1/profile/fields/{key}), "wording:<cleaned>" (a kept fill's wording to
+// link: POST /v1/profile/wordings) and "form:<cleaned>" (a question no field
+// covers: batched into POST /v1/profile/form-answers, 50 a call). They are
+// never merged into the answers a fill uses (they aren't the old answers),
+// and one the app refuses for good (SECRET, JUNK, BAD_VALUE, ...) is dropped,
+// never tried again.
 
 import { withoutSecrets } from "../autofill/classify/secrets.js";
 
@@ -41,15 +50,43 @@ export const QUEUE_EVERY_MIN = 5;
  * small. Far above any one person's distinct questions (never the old 40).
  */
 export const QUEUE_MAX = 2000;
+/** New questions per POST /v1/profile/form-answers (the app's own limit, 084). */
+export const FORM_BATCH = 50;
 /** The app's own limit on a question's key. */
 export const KEY_MAX = 255;
 
-/** The fields of an answer the app keeps (anything else is dropped). */
-const MORE = ["options", "widget", "host"];
+/** The fields of an answer the app keeps (anything else is dropped). The last five are the career profile's (084). */
+const MORE = ["options", "widget", "host", "field_key", "linked_by", "kind", "company_key", "saved_job_id"];
 /** A profile answer's key: "profile:linkedin_url" (074 C). */
 export const PROFILE_PREFIX = "profile:";
 
 const keyOf = (k) => String(k).slice(0, KEY_MAX);
+/** The career profile's saves (084 contracts 3.4). */
+export const FIELD_PREFIX = "field:";
+export const WORDING_PREFIX = "wording:";
+export const FORM_PREFIX = "form:";
+/** Which of the career profile's saves an entry (or a key) is: "field", "wording", "form", or "" (an answer, a profile answer). */
+export function saveKindOf(e) {
+  const k = String(typeof e === "string" ? e : e?.question_key || "");
+  if (k.startsWith(FIELD_PREFIX)) return "field";
+  if (k.startsWith(WORDING_PREFIX)) return "wording";
+  if (k.startsWith(FORM_PREFIX)) return "form";
+  return "";
+}
+/** A value the career profile keeps (text, a number, yes/no, a list, a pay or a place), at most 4,000 characters of it. */
+function keptValue(v) {
+  if (v == null || v === "") return undefined;
+  if (!["string", "number", "boolean", "object"].includes(typeof v)) return undefined;
+  try {
+    const json = JSON.stringify(v);
+    return json && json.length <= 4000 ? JSON.parse(json) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** A value's words, for the panel's list of answers given signed out. */
+const textOf = (v) => (Array.isArray(v) ? v.join(", ") : v && typeof v === "object" ? String(v.text ?? v.amount ?? v.value ?? "") : String(v ?? ""));
+
 /** The profile field a waiting entry is for, or "" for an answer. */
 export const profileKeyOf = (e) => (String(e?.question_key || "").startsWith(PROFILE_PREFIX) ? e.question_key.slice(PROFILE_PREFIX.length) : "");
 /** A profile entry's value as the profile takes it (a yes/no is true/false, pay a number). */
@@ -57,14 +94,18 @@ const profileValueOf = (e) => (e.value !== undefined ? e.value : e.answer);
 
 /** One queued answer, cleaned: the fields the app takes, plus whose and when. */
 function entryOf(a, owner, at) {
+  const kind = saveKindOf(a);
+  const value = kind === "field" || kind === "form" ? keptValue(a.value) : undefined;
   const out = {
     question_key: keyOf(a.question_key),
     question_text: String(a.question_text || a.question_key).slice(0, 500),
-    answer: String(a.answer).slice(0, 4000),
+    answer: String(kind === "wording" ? "" : value !== undefined && a.answer == null ? textOf(value) : a.answer).slice(0, 4000),
     owner: owner || null,
     at,
   };
   for (const k of MORE) if (a[k] != null && a[k] !== "") out[k] = a[k];
+  // A career profile save keeps its value as the profile takes it (084).
+  if (value !== undefined) out.value = value;
   // A profile answer keeps its value as the profile takes it (true, 85000).
   if (profileKeyOf(out) && ["string", "number", "boolean"].includes(typeof a.value)) out.value = a.value;
   return out;
@@ -123,7 +164,7 @@ export function mergeQueued(copy, entries, owner) {
       profiled++;
     }
   }
-  const mine = newest.filter((e) => !profileKeyOf(e) && !(savedAt(held.get(e.question_key)) > (e.at || 0)));
+  const mine = newest.filter((e) => !profileKeyOf(e) && !saveKindOf(e) && !(savedAt(held.get(e.question_key)) > (e.at || 0)));
   if (!mine.length && !profiled) return copy;
   const keys = new Set(mine.map((e) => e.question_key));
   const answers = [...withoutSecrets(base.answers).filter((a) => !keys.has(a.question_key)), ...withoutSecrets(mine.map(toSave))];
@@ -155,7 +196,8 @@ export function ownerFrom(held) {
 
 /** How many answers were given signed out (the panel's "Add them to this account?"). */
 export function ownerlessCount(entries) {
-  return new Set((entries || []).filter((e) => e.owner == null).map((e) => e.question_key)).size;
+  // (A wording to link holds no answer: never counted as one.)
+  return new Set((entries || []).filter((e) => e.owner == null && saveKindOf(e) !== "wording").map((e) => e.question_key)).size;
 }
 
 /**
@@ -165,6 +207,7 @@ export function ownerlessCount(entries) {
  */
 export function ownerlessList(entries) {
   return [...newestOf(entries, null).values()]
+    .filter((e) => saveKindOf(e) !== "wording")
     .sort((a, b) => (a.at || 0) - (b.at || 0))
     .map((e) => ({ question_text: String(e.question_text || e.question_key).slice(0, 200), answer: String(e.answer).slice(0, 200), profile: !!profileKeyOf(e) }));
 }
@@ -174,14 +217,21 @@ export function ownerlessList(entries) {
  *   storage: {get: (key: string) => Promise<object>, set: (items: object) => Promise<void>},
  *   save: (answers: object[]) => Promise<{saved?: number, error?: string, failed?: string[], refused?: string[], partly?: boolean}>,
  *   saveProfile?: (fields: object) => Promise<{ok?: boolean, error?: string}>,
+ *   profileSaves?: {
+ *     field: (fieldKey: string, body: object) => Promise<{ok?: boolean, refused?: boolean, error?: string}>,
+ *     wording: (body: object) => Promise<{ok?: boolean, refused?: boolean, error?: string}>,
+ *     forms: (body: object) => Promise<{results?: Array<{n: number, error?: string}>, error?: string}>,
+ *   },
  *   now?: () => number,
  *   onChange?: () => void,
  * }} deps  `storage`: chrome.storage.local; `save`: the background's
  *   saveCustomAnswers (its reply shape: `failed` stay for the next try,
  *   `refused` the app will never take); `saveProfile`: the background's
- *   saveProfileFields (074 C: the profile answers); `onChange`: the queue changed.
+ *   saveProfileFields (074 C: the profile answers); `profileSaves`: the
+ *   career profile's three calls (084; `refused`: the app will never take
+ *   it); `onChange`: the queue changed.
  */
-export function createAnswerQueue({ storage, save, saveProfile = null, now = Date.now, onChange = () => {} }) {
+export function createAnswerQueue({ storage, save, saveProfile = null, profileSaves = null, now = Date.now, onChange = () => {} }) {
   // Every read-change-write in order: two answers given at once never lose one.
   let writes = Promise.resolve();
   let flushing = null;
@@ -225,7 +275,7 @@ export function createAnswerQueue({ storage, save, saveProfile = null, now = Dat
    * @returns {Promise<number>} how many were queued
    */
   function add(answers, { owner = null } = {}) {
-    const good = withoutSecrets(answers).filter((a) => a?.question_key && a.answer != null && String(a.answer).trim());
+    const good = withoutSecrets(answers).filter((a) => a?.question_key && fit(a));
     if (!good.length) return Promise.resolve(0);
     return change((list) => {
       const at = now();
@@ -235,6 +285,14 @@ export function createAnswerQueue({ storage, save, saveProfile = null, now = Dat
       const kept = list.filter((e) => !(fresh.has(e.question_key) && (e.owner || null) === (owner || null)));
       return { list: [...kept, ...fresh.values()], changed: true, result: fresh.size };
     });
+  }
+
+  /** Worth keeping: an answer with words; a career profile save with its value (or, a wording, its field). */
+  function fit(a) {
+    const kind = saveKindOf(a);
+    if (kind === "wording") return typeof a.field_key === "string" && !!a.field_key && ["rule", "ai", "you"].includes(a.linked_by);
+    if (kind === "field" || kind === "form") return keptValue(a.value) !== undefined;
+    return a.answer != null && !!String(a.answer).trim();
   }
 
   /** Every waiting answer this account may fill from (signed out: null). */
@@ -324,7 +382,7 @@ export function createAnswerQueue({ storage, save, saveProfile = null, now = Dat
       }
       // One per question, the newest (an older one for the same question goes with it).
       const newest = [...newestOf(mine, owner).values()];
-      const answers = newest.filter((e) => !profileKeyOf(e)).map(toSave);
+      const answers = newest.filter((e) => !profileKeyOf(e) && !saveKindOf(e)).map(toSave);
       const out = answers.length ? await save(answers).catch(() => ({ error: "unreachable" })) : {};
       const refused = new Set(out?.refused || []);
       const failed = out?.error ? new Set(out.failed || answers.map((a) => a.question_key).filter((k) => !refused.has(k))) : new Set();
@@ -335,18 +393,80 @@ export function createAnswerQueue({ storage, save, saveProfile = null, now = Dat
         const got = saveProfile ? await saveProfile(fields).catch(() => ({ error: "unreachable" })) : { error: "no profile save" };
         if (!got?.ok) for (const e of profiled) failed.add(e.question_key);
       }
+      // The career profile's saves (084): each one the app took or refused for good goes.
+      const saved = await sendProfileSaves(newest.filter((e) => saveKindOf(e)));
+      for (const k of saved.failed) failed.add(k);
+      for (const k of saved.refused) refused.add(k);
       // Taken or refused: gone from the queue, only as sent (a newer answer given meanwhile stays).
       const taken = new Set(mine.filter((e) => !failed.has(e.question_key)).map((e) => `${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
       const left = await change((list) => {
         const rest = list.filter((e) => !taken.has(`${e.question_key}\u0001${e.at}\u0001${e.owner || ""}`));
         return { list: rest, changed: rest.length !== list.length, result: rest.filter((e) => visibleTo(e, owner)).length };
       });
-      const sent = [...answers, ...profiled].filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length;
+      const sent = [...answers, ...profiled, ...saved.tried].filter((a) => !failed.has(a.question_key) && !refused.has(a.question_key)).length;
       return { sent, left, dropped: refused.size, stale: older.length };
     })().finally(() => {
       flushing = null;
     });
     return flushing;
+  }
+
+  /**
+   * Send the career profile's saves (084 contracts 3.4): a field's answer
+   * and a wording's link one call each, the new questions in batches of 50
+   * per site and job. A call that fails stays; an item the app refuses is
+   * dropped.
+   * @returns {Promise<{tried: object[], failed: string[], refused: string[]}>}
+   */
+  async function sendProfileSaves(entries) {
+    const out = { tried: entries.map((e) => ({ question_key: e.question_key })), failed: [], refused: [] };
+    if (!entries.length) return out;
+    if (!profileSaves) {
+      out.failed = entries.map((e) => e.question_key);
+      return out;
+    }
+    const verdict = (e, got) => {
+      if (got?.refused) out.refused.push(e.question_key);
+      else if (!got?.ok) out.failed.push(e.question_key);
+    };
+    for (const e of entries.filter((x) => saveKindOf(x) === "field")) {
+      const body = { value: e.value, wording: e.question_text, ...(e.options ? { options: e.options } : {}), ...(e.widget ? { widget: e.widget } : {}), ...(e.host ? { site: e.host } : {}), ...(e.company_key ? { company_key: e.company_key } : {}), ...(e.saved_job_id ? { saved_job_id: e.saved_job_id } : {}) };
+      verdict(e, await profileSaves.field(e.question_key.slice(FIELD_PREFIX.length), body).catch(() => ({ error: "unreachable" })));
+    }
+    for (const e of entries.filter((x) => saveKindOf(x) === "wording")) {
+      const body = { text: e.question_text, field_key: e.field_key, linked_by: e.linked_by, ...(e.host ? { site: e.host } : {}) };
+      verdict(e, await profileSaves.wording(body).catch(() => ({ error: "unreachable" })));
+    }
+    // New questions: one batch per site and job, 50 a call.
+    const groups = new Map();
+    for (const e of entries.filter((x) => saveKindOf(x) === "form")) {
+      const k = [e.host || "", e.company_key || "", e.saved_job_id || ""].join("\u0001");
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k).push(e);
+    }
+    for (const group of groups.values()) {
+      for (let i = 0; i < group.length; i += FORM_BATCH) {
+        const part = group.slice(i, i + FORM_BATCH);
+        const first = part[0];
+        const body = {
+          site: first.host || null,
+          saved_job_id: first.saved_job_id || null,
+          company_key: first.company_key || null,
+          items: part.map((e) => ({ wording: e.question_text, kind: e.kind || "text", options: e.options || null, value: e.value, field_key: e.field_key || null, widget: e.widget || null })),
+        };
+        const got = await profileSaves.forms(body).catch(() => ({ error: "unreachable" }));
+        if (got?.error || !Array.isArray(got?.results)) {
+          for (const e of part) out.failed.push(e.question_key);
+          continue;
+        }
+        // Each item's own answer: an error is the app's word for good (SECRET, JUNK, ...).
+        const errs = new Map(got.results.map((r) => [r?.n, r?.error]));
+        part.forEach((e, n) => {
+          if (errs.get(n)) out.refused.push(e.question_key);
+        });
+      }
+    }
+    return out;
   }
 
   return { add, pending, merged, settle, forget, drop, adopt, idle, flush, read };

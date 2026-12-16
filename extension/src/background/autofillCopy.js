@@ -30,14 +30,33 @@ export function fileNameOf(res, fallback = "resume.pdf") {
   }
 }
 const REFRESH_MS = 60_000;
+// The answer matcher's part of the bundle (084) when it says none: today's path.
+const OFF = Object.freeze({ mode: "off", index_etag: null, ai: "off" });
+const MODES = new Set(["off", "shadow", "on"]);
+const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
+
+/** The bundle's `matcher` part, read safely: anything unknown is `off`. */
+export function matcherOf(b) {
+  const m = b?.matcher;
+  if (!isObject(m) || !MODES.has(m.mode)) return OFF;
+  return { mode: m.mode, index_etag: typeof m.index_etag === "string" ? m.index_etag : null, ai: m.ai === "on" ? "on" : "off" };
+}
+
+/** This browser's own date, YYYY-MM-DD (never the UTC day). */
+export function localDay(d) {
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 const TEXT_RETRY_MS = 10 * 60_000; // a résumé's text that couldn't be read: asked again after this
 
 /**
  * `onRules` hears the bundle's word on the shared rule map (072 D1) every
- * time; `rules` gives the map a fill uses (null: none).
- * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>, onRules?: (part: object) => Promise<unknown>, rules?: () => Promise<object|null>}} deps
+ * time; `rules` gives the map a fill uses (null: none). `onWipe`: the
+ * account's other copies go with this one (084: the match index and the
+ * resolve cache).
+ * @param {{api: string, token: () => Promise<string|null>, wakeFetch: Function, toB64: (buf: ArrayBuffer) => string, onFresh?: (copy: object) => Promise<void>, onRules?: (part: object) => Promise<unknown>, rules?: () => Promise<object|null>, onWipe?: () => Promise<void>}} deps
  */
-export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRules, rules }) {
+export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRules, rules, onWipe }) {
   let inFlight = null;
   // Bumped by wipe(): a refresh that started before a sign-out (or another
   // account's sign-in) must never write the old account's data back.
@@ -93,8 +112,10 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       const headers = { Authorization: `Bearer ${t}` };
       const { [COPY]: held } = await chrome.storage.local.get(COPY);
       // A copy kept before it carried the years (spec 052) is fetched whole, once.
-      const qs = held?.version && "years_experience" in held ? `?version=${encodeURIComponent(held.version)}` : "";
-      const res = await wakeFetch(`${api}/v1/autofill/bundle${qs}`, { headers });
+      const version = held?.version && "years_experience" in held ? `version=${encodeURIComponent(held.version)}&` : "";
+      // This browser's own day (084): the server reads it only with the
+      // matcher on, for a derived age and the bundle's version.
+      const res = await wakeFetch(`${api}/v1/autofill/bundle?${version}today=${localDay(new Date())}`, { headers });
       if (!res.ok) return false;
       const b = await res.json();
       if (gen !== generation) return false; // signed out meanwhile
@@ -105,7 +126,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       // The shared rule map changed, or was turned off (072 D1): said every time.
       if (onRules && b.rules) onRules(b.rules).catch(() => {});
       if (b.changed === false) {
-        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost } });
+        await chrome.storage.local.set({ [COPY]: { ...held, fetched_at: Date.now(), ai_writing: aiWriting, smart_boost: smartBoost, matcher: matcherOf(b) } });
         // A résumé that failed to download last time: try again.
         if (held?.resume) await fetchResume(headers, held.resume, gen).catch(() => {});
         return true;
@@ -127,6 +148,14 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
           promoted: !!b.promoted,
           ai_writing: aiWriting,
           smart_boost: smartBoost,
+          // The answer matcher (084): which path a fill takes, said every
+          // time; with it on, the career profile's answers by catalog field,
+          // the job-scoped ones, and the sensitive fields still to confirm
+          // (keys only).
+          matcher: matcherOf(b),
+          fields: isObject(b.fields) ? b.fields : {},
+          job_fields: Array.isArray(b.job_fields) ? b.job_fields : [],
+          needs_confirm: Array.isArray(b.needs_confirm) ? b.needs_confirm.filter((k) => typeof k === "string") : [],
         },
       });
       if (b.resume) await fetchResume(headers, b.resume, gen).catch(() => {});
@@ -267,7 +296,20 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
       aiResumeId: chosen ? resumeId : r && r === usual ? held.resume?.id || null : null,
       // Is this person's Smart boost on (071 C): the AI pass runs only then.
       smartBoost: held.smart_boost === true,
-      copy: { profile: held.profile, email: held.email, answers: withoutSecrets(held.answers), taught: held.taught || [], history, years_experience: held.years_experience ?? null, rules: ruleMap },
+      copy: {
+        profile: held.profile,
+        email: held.email,
+        answers: withoutSecrets(held.answers),
+        taught: held.taught || [],
+        history,
+        years_experience: held.years_experience ?? null,
+        rules: ruleMap,
+        // The answer matcher's part (084): `off` unless the bundle says otherwise.
+        matcher: held.matcher || OFF,
+        fields: held.fields || {},
+        job_fields: held.job_fields || [],
+        needs_confirm: held.needs_confirm || [],
+      },
       resume: r ? { b64: r.b64, filename: r.filename, mime: r.mime, text: r.text || "" } : null,
       // The job's cover letter (spec 031), or none: its box is left.
       coverLetter: letter ? { b64: letter.b64, filename: letter.filename, mime: letter.mime, text: letter.text } : null,
@@ -283,6 +325,7 @@ export function createAutofillCopy({ api, token, wakeFetch, toB64, onFresh, onRu
     // The saved-jobs list the background matches pages against belonged to
     // that account too (spec 020 review).
     await chrome.storage.local.remove([COPY, RESUME, STAGED, CHOSEN, "je_saved_cache", "je_staged_resume"]);
+    if (onWipe) await onWipe().catch(() => {});
     // Every tab's résumé choice belonged to the account that signed out.
     const all = await chrome.storage.session.get(null).catch(() => ({}));
     const choices = Object.keys(all).filter((k) => k.startsWith("je_resume_choice:"));

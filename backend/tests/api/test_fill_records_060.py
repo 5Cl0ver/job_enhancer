@@ -262,6 +262,47 @@ async def test_free_text_on_the_record_is_refused(client: AsyncClient, bad):
 
 
 @pytest.mark.asyncio
+async def test_a_box_with_the_new_paths_field_and_layer_is_accepted(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """084 T026: Job Catcher's new path says which catalog field (or the word
+    "custom") and which match layer filled a box. Accepted, and not kept
+    until the columns land (T034)."""
+    body = _record(
+        boxes=[
+            _box(
+                meaning="email",
+                field_key="contact.email",
+                match_layer="catalog_example",
+            ),
+            _box(meaning="custom", field_key="custom", match_layer="legacy"),
+            _box(meaning="phone"),
+        ]
+    )
+    r = await client.post(URL, json=body)
+    assert r.status_code == 201, r.text
+    boxes = (await db_session.scalars(select(FillBoxOutcome))).all()
+    assert len(boxes) == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "bad",
+    [
+        {"field_key": "What is your phone number?"},
+        {"field_key": "custom.ab12cd34 Marisol"},
+        {"field_key": "a" * 81},
+        {"match_layer": "The site said: bad zip"},
+        {"match_layer": "a" * 21},
+    ],
+)
+async def test_free_text_in_the_new_paths_keys_is_refused(client: AsyncClient, bad):
+    """SECURITY: the two keys are short ids, never a question or a value."""
+    r = await client.post(URL, json=_record(boxes=[_box() | bad]))
+    assert r.status_code == 422, r.text
+
+
+@pytest.mark.asyncio
 async def test_more_than_300_boxes_is_refused(client: AsyncClient):
     ok = await client.post(URL, json=_record(boxes=[_box()] * 300))
     assert ok.status_code == 201, ok.text

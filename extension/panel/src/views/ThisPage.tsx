@@ -47,6 +47,7 @@ export function ThisPage({ onWrite }: { onWrite: (jobListingId: string | null, o
   const working =
     fill.entries.length + fill.needYou.length > 0 ||
     Object.keys(fill.pending.profile).length > 0 ||
+    Object.keys(fill.pending.fields || {}).length > 0 ||
     !!p?.status;
   const applying = ctx.kind === "application" || !!p?.app || working;
   const apply = (applying || p?.form) && (

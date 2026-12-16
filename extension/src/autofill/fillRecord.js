@@ -27,6 +27,11 @@ export const MAX_BOXES = 300;
 // Which widget driver a list is (072 D2, drivers/index.js): a short id of Job
 // Catcher's own ("react_select", "workday_list"), only for a box one knows.
 const DRIVER = /^[a-z][a-z0-9_]{0,23}$/;
+// The answer matcher's part (084, data-model 1.2): the catalog field a box
+// was filled from ("contact.email"), or the word "custom" for the user's own
+// fields (never their key), and the layer that matched it.
+const FIELD_KEY = /^(custom|[a-z][a-z0-9_]{0,39}(\.[a-z0-9_]{1,39}){1,2})$/;
+export const MATCH_LAYERS = ["user_wording", "shared_wording", "catalog_example", "seed_wording", "legacy_key", "attribute", "pattern", "near", "options", "ai", "chosen", "legacy"];
 
 const ID = /^[a-z][a-z0-9_]{0,39}$/;
 const CODE = /^[a-z][a-z0-9_]{0,31}$/;
@@ -77,9 +82,10 @@ export const panelSource = (via) => (via === "ai" ? "ai" : via === "hint" ? "lea
 
 // Why a box was left, as an outcome: never Job Catcher's to answer; tried and
 // not taken; something there to check; else nothing to put in it.
-const RISKY = new Set(["secret", "sensitive", "pay_range", "consent", "other_person"]);
+// (084: a field the user fills, or a sensitive one to confirm first, is risky; "which is this?" unsure.)
+const RISKY = new Set(["secret", "sensitive", "pay_range", "consent", "other_person", "never_fill", "confirm_sensitive"]);
 const NOT_TAKEN = new Set(["rejected", "didnt_stick"]);
-const UNSURE = new Set(["check_entry"]);
+const UNSURE = new Set(["check_entry", "unsure_match"]);
 /** The outcome of a box left for the user, from its reason. */
 export function leftOutcome(reason) {
   if (RISKY.has(reason)) return "left_risky";
@@ -143,6 +149,8 @@ function cleanBox(b) {
     reason_code: reason,
     method: METHODS.includes(b.method) ? b.method : null,
     ...(typeof b.driver === "string" && DRIVER.test(b.driver) ? { driver: b.driver } : {}),
+    ...(MATCH_LAYERS.includes(b.match_layer) ? { match_layer: b.match_layer } : {}),
+    ...(MATCH_LAYERS.includes(b.match_layer) && typeof b.field_key === "string" && b.field_key.length <= 80 && FIELD_KEY.test(b.field_key) ? { field_key: b.field_key } : {}),
   };
 }
 

@@ -157,6 +157,7 @@ async def build(db, user_id: uuid.UUID, rows: UserRows | None = None) -> dict:
             "label": f.label,
             "legacy_key": first,
             "legacy_not_key": second,
+            "legacy_keys": list(f.legacy.profile_keys),
         }
     for key, label, type_, reuse, sensitive, merged_into, _ in custom:
         if merged_into:
@@ -168,6 +169,7 @@ async def build(db, user_id: uuid.UUID, rows: UserRows | None = None) -> dict:
             "label": label,
             "legacy_key": None,
             "legacy_not_key": None,
+            "legacy_keys": [],
         }
     return {
         "version": VERSION,
