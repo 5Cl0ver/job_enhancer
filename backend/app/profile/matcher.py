@@ -968,6 +968,26 @@ class RulesMatcher:
         return m
 
 
+def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:
+    """Step 11's checks on the AI's answer for a question at ``fallback``
+    (data-model 2.3): a non-sensitive catalog field only (the AI is never
+    offered any other); it must fit the box and its choices (step 2); a
+    strict field is dropped when the question names someone else (step 8);
+    and a yes/no field is dropped when the wording reads its opposite
+    (``negated``), since the AI gives no transform and would fill the wrong
+    answer (D28)."""
+    d = d or data()
+    f = catalog.field(field_key)
+    if f is None or f.sensitive:
+        return False
+    if not fits(field_key, q.kind, option_sets(q.options, d), None, d):
+        return False
+    cleaned = clean_question(q.text)
+    if field_key in d.strict_fields and d.subjects & set(cleaned.split()):
+        return False
+    return plain_link(cleaned, field_key, d)
+
+
 def _sensitive(field_key: str, custom: dict | None = None) -> bool:
     """The catalog's flag, or the user's own custom field's (083 D19)."""
     f = catalog.field(field_key)

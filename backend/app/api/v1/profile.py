@@ -28,6 +28,7 @@ from app.profile import (
     read,
     search,
     store,
+    suggest,
     switch,
     write,
 )
@@ -484,9 +485,13 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
         for q in body.questions
     ]
     matches = await RulesMatcher().match(db, user.id, questions)
-    # Step 11, the AI, comes with PR 2: until then it never runs, so every
-    # call says "off" (and so does a caller that asked for none).
+    # Step 11, the AI: only questions at fallback, only when the caller and
+    # the switch both want it; a sure answer is check, never fill (D32).
     ai_state = "off"
+    if body.ai:
+        matches, ai_state = await suggest.fallback(
+            db, user, questions, matches, company=body.company
+        )
     keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
     company_key = (body.company_key or "").strip().lower()[:255] or None
     if company_key is None and body.saved_job_id is not None:

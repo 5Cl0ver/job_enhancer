@@ -34,6 +34,7 @@ import logging
 import re
 import time
 from collections.abc import Iterable, Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from types import SimpleNamespace
@@ -44,9 +45,17 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.models.usage import AppSetting, UsageCounter
-from app.profile import catalog
+from app.profile import catalog, matcher
 from app.profile.clean import clean_question
-from app.profile.interfaces import AiStatus, FieldSuggester, NullSuggester, Suggestion
+from app.profile.interfaces import (
+    AiStatus,
+    FieldSuggester,
+    Match,
+    NullSuggester,
+    Question,
+    Suggestion,
+    may_suggest,
+)
 from app.services import ai_boost, allowance
 from app.services.ai_boost import strip_pii
 
@@ -551,3 +560,91 @@ class NvidiaSuggester:
         if not timed_out:
             await refund()
         raise _Done("failed")
+
+
+# --------------------------------------------------------------------------- #
+# Step 11 in resolve (data-model 2.3)
+# --------------------------------------------------------------------------- #
+
+SURE_SCORE = 0.80  # a sure AI answer: check
+UNSURE_SCORE = 0.60  # an unsure one: ask
+# The call's own state when its questions came back differently: a reason
+# a question was left wins over an answer, so the reply says why.
+_CALL_STATES: tuple[AiStatus, ...] = (
+    "timeout",
+    "cap",
+    "busy",
+    "failed",
+    "off",
+    "used",
+    "cache",
+)
+
+
+def refused(q: Question, m: Match) -> bool:
+    """Never sent (data-model section 4): ``may_suggest`` says no, the
+    wording cleans to nothing, the box is a file box, or a sensitive field
+    was among the matcher's candidates (``hint_sensitive``)."""
+    return (
+        m.hint_sensitive
+        or q.kind == "file"
+        or not clean_question(q.text)
+        or not may_suggest(q.text, q.options, None)
+    )
+
+
+def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
+    """The AI's answer as a match: ``check`` when sure, ``ask`` when not,
+    never ``fill`` (D32). An answer the matcher's checks refuse
+    (``matcher.ai_keeps``) leaves the question at ``fallback``."""
+    if s.field_key is None or not matcher.ai_keeps(q, s.field_key):
+        return replace(m, ai=s.status)
+    return Match(
+        m.id,
+        s.field_key,
+        "ai",
+        SURE_SCORE if s.sure else UNSURE_SCORE,
+        decision="check" if s.sure else "ask",
+        ai=s.status,
+    )
+
+
+async def fallback(
+    db,
+    user,
+    questions: Sequence[Question],
+    matches: Sequence[Match],
+    *,
+    company: str | None = None,
+    s: dict | None = None,
+) -> tuple[list[Match], AiStatus]:
+    """Step 11: the questions the rules left at ``fallback`` go to the
+    suggester, when the AI switch is on (``suggester``) and ``refused``
+    doesn't keep them back. Every other match comes back as it was. Returns
+    the matches and the call's AI state: ``off`` when nothing was asked."""
+    out = list(matches)
+    ai = await suggester(db, s)
+    if not isinstance(ai, NvidiaSuggester):
+        return out, "off"
+    asked: list[int] = []
+    for i, (q, m) in enumerate(zip(questions, matches, strict=True)):
+        if m.decision != "fallback":
+            continue
+        if refused(q, m):
+            out[i] = replace(m, ai="refused")
+        else:
+            asked.append(i)
+    if not asked:
+        return out, "off"
+    got = await ai.suggest_many(
+        db,
+        user,
+        [(questions[i].text, list(questions[i].options)) for i in asked],
+        allowed_fields(),
+        company=company,
+    )
+    for i, g in zip(asked, got, strict=True):
+        out[i] = _ai_match(questions[i], matches[i], g)
+    states = {g.status for g in got}
+    state = next((st for st in _CALL_STATES if st in states), "off")
+    return out, state
