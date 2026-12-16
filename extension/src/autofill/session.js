@@ -2920,6 +2920,9 @@ export function createSession(deps) {
     const sections = classifySections(list);
     const keyCount = new Map();
     for (const f of list) keyCount.set(f.key, (keyCount.get(f.key) || 0) + 1);
+    const fieldCount = new Map();
+    // (An unsure "Which is this?" box doesn't name its field yet.)
+    for (const m of matched.values()) if (m.fieldKey && m.decision !== "ask") fieldCount.set(m.fieldKey, (fieldCount.get(m.fieldKey) || 0) + 1);
     for (const [id, m] of matched) {
       const field = m.field;
       if (!field?.el?.isConnected || secretField(field) || skip?.(field.el)) continue;
@@ -2950,7 +2953,11 @@ export function createSession(deps) {
       const asPut = !!ours && !ours.overUser && !ours.panel && holds(field, now, ours.entry.value);
       const kept = asPut && (ours.outcome || "verified") === "verified";
       // An unticked check box nobody touched says nothing.
-      const typed = !asPut && (byUser || !!ours?.panel) && !!now && !(field.kind === "checkbox" && !byUser);
+      // Two boxes asking the same field (yours and an emergency contact's) or
+      // a company's, shipping or billing box: not clearly the user's own, so
+      // never a typed answer for that field (as typedProfile, never learned).
+      const notMine = !!m.fieldKey && (fieldCount.get(m.fieldKey) > 1 || NOT_MINE.test(q));
+      const typed = !asPut && !notMine && (byUser || !!ours?.panel) && !!now && !(field.kind === "checkbox" && !byUser);
       out.push({
         field,
         field_key: m.fieldKey,

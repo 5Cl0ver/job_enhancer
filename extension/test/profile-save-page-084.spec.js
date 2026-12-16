@@ -157,6 +157,27 @@ describe("what the new path never learns from a page (today's guards)", () => {
     expect(entries.map((e) => e.question_text)).toEqual(["Shoe size"]);
   });
 
+  it("two boxes asking the same field, or a company's or shipping box, never teach that field (today's typedProfile rule)", async () => {
+    const html = `<form>
+      <label for="p1">Phone</label><input id="p1" type="tel">
+      <label for="p2">Emergency contact phone</label><input id="p2" type="tel">
+      <label for="cp">Company phone number</label><input id="cp" type="tel">
+      <label for="sh">Shoe size</label><input id="sh" type="text">
+    </form>`;
+    const phone = { field_key: "contact.phone", layer: "near", score: 0.9, decision: "fill" };
+    const server = { Phone: phone, "Emergency contact phone": phone, "Company phone number": phone, "Shoe size": { field_key: null, layer: null, score: 0, decision: "unknown" } };
+    const { type, notice } = await filled({ html, server });
+    type("#p1", "555-0100");
+    type("#p2", "555-0199");
+    type("#cp", "555-0123");
+    const out = notice();
+    expect(out.typed.filter((t) => t.field_key === "contact.phone")).toEqual([]);
+    const text = JSON.stringify(out);
+    for (const v of ["555-0100", "555-0199", "555-0123"]) expect(text).not.toContain(v);
+    const { entries, pending } = savesFor({ site: "jobs.example", ...out }, { copy, index: INDEX, today: "2026-12-16" });
+    expect(JSON.stringify({ entries, pending })).not.toContain("555-01");
+  });
+
   it("\"Which is this?\" picking a self-ID field may choose its answer (the user's own, confirmed)", async () => {
     const html = `<form><fieldset id="ty"><legend>Your gender identity</legend>
       <label><input type="radio" name="g" value="Man">Man</label><label><input type="radio" name="g" value="Woman">Woman</label>
