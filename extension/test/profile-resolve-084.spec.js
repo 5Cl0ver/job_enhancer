@@ -265,6 +265,15 @@ describe("small parts", () => {
     expect(rec({ field_key: "contact.phone", match_layer: "guess" })).not.toHaveProperty("field_key");
   });
 
+  it("a sensitive field too: today's profile holds only confirmed answers (083 D14), so its work status comes from a confirmed citizenship", async () => {
+    const f = { id: "s", question: "Work authorization status", kind: "select", options: [{ label: "U.S. Citizen" }, { label: "Permanent Resident" }], el: null };
+    const legacy = () => ({ values: ["U.S. Citizen"], source: "profile", key: "work_auth_status" });
+    const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ id: q.id, field_key: "auth.status", layer: "catalog_example", score: 0.97, decision: "fill" })) }), index: INDEX });
+    d.start([f]);
+    await d.wait();
+    expect(d.decide(f, copyOf(), legacy)).toMatchObject({ values: ["U.S. Citizen"], matchLayer: "legacy" });
+  });
+
   it("a named field with no answer goes to today's path, which fills what it worked out itself (T030, D52)", async () => {
     // Today's path calls the first name the preferred name; the profile has no preferred name of its own.
     const f = { id: "p", question: "Preferred First Name", kind: "text", options: [], el: null };
@@ -279,11 +288,8 @@ describe("small parts", () => {
     expect(left).toMatchObject({ skip: "no_answer", fieldKey: "contact.preferred_name", matchLayer: "catalog_example" });
   });
 
-  it("never for a sensitive field, an answer waiting for its confirmation, or the sponsorship note", async () => {
+  it("never for an answer waiting for its confirmation or the sponsorship note", async () => {
     const legacyYes = () => ({ values: ["Yes"], source: "profile", key: "citizen" });
-    const citizen = { id: "c", question: "Are you a U.S. citizen?", kind: "radio", options: [{ label: "Yes" }, { label: "No" }], el: null };
-    const sensitive = await decideWith(citizen, { field_key: "auth.citizen", layer: "pattern", score: 0.93, decision: "fill" }, copyOf());
-    expect(sensitive).toMatchObject({ skip: "no_answer", fieldKey: "auth.citizen" });
     const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ id: q.id, field_key: "auth.authorized", layer: "pattern", score: 0.93, decision: "fill" })) }), index: INDEX });
     const auth = { id: "a", question: "Are you legally authorized to work here?", kind: "radio", options: [{ label: "Yes" }, { label: "No" }], el: null };
     d.start([auth]);

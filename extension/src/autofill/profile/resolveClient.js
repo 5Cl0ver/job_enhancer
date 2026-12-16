@@ -23,8 +23,8 @@
 // choose from; `never` → `never_fill`; `unknown` → `new_question`;
 // `fallback`, a failed or timed-out call, a box the server didn't answer,
 // or a field this index doesn't describe → today's path (`legacy()`, D52),
-// recorded with the layer `legacy`; so is a non-sensitive field with no
-// answer in the profile that today's path fills on its own (T030).
+// recorded with the layer `legacy`; so is a field with no answer in the
+// profile that today's path fills on its own (T030).
 //
 // Every decision carries `fieldKey` (a catalog key, `custom` for the user's
 // own fields, or null) and `matchLayer` for the fill record (data-model
@@ -209,10 +209,12 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         const d = valueDecision(field, copy, m, info, m.answer || null);
         // No answer in the profile is no safety reason: today's path may have
         // worked one out itself (the first name as the preferred name, a
-        // start date from the notice period), so it fills what it fills
-        // today (D52, T030). Never for a sensitive field, an answer waiting
-        // for its confirmation, or the sponsorship note.
-        if (d.skip === "no_answer" && !d.note && !info.sensitive) {
+        // start date from the notice period, a work status from citizenship),
+        // so it fills what it fills today (D52, T030). Its profile holds no
+        // sensitive answer the user hasn't confirmed (083 D14), and an answer
+        // waiting for confirmation (`confirm_sensitive`) or the sponsorship
+        // note never comes here.
+        if (d.skip === "no_answer" && !d.note) {
           const l = legacyLayer(legacy);
           if (l && !l.skip) return l;
         }

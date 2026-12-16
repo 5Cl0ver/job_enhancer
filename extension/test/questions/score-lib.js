@@ -6,7 +6,8 @@
 //   right    the answer the applicant would give
 //   wrong    a different answer, or any answer in a box that's the user's
 //   left     an answerable question left empty
-// Nothing here changes how Job Catcher fills; it only watches.
+// Nothing here changes how Job Catcher fills; it only watches. Spec 084:
+// the same scorer runs the new path too (path084.js, `npm run score:084`).
 import { Window } from "happy-dom";
 import { profileValues } from "../../src/autofill/classify/profileKeys.js";
 import { untouchableChoice } from "../../src/autofill/classify/profileKeys.js";
@@ -110,15 +111,20 @@ function firstMatch(candidates, options) {
   return -1;
 }
 
+/** Today's path: the decision `resolve()` makes for the box. */
+const TODAY = (field, copy) => resolve(field, copy);
+
 /**
  * What the fill would leave in this box: the chosen option's label or the
- * typed value (`got`), or null with why it stays empty.
+ * typed value (`got`), or null with why it stays empty. `decide`: the
+ * path's decision for the box (today's `resolve()`, or the new path's,
+ * path084.js); the writing and judging are the same for both.
  * @returns {Promise<{got: string|null, why: string, source?: string}>}
  */
-export async function fillOf(field, copy) {
+export async function fillOf(field, copy, decide = TODAY) {
   let d;
   try {
-    d = resolve(field, copy);
+    d = await decide(field, copy);
   } catch (e) {
     return { got: null, why: `error: ${e.message}` };
   }
@@ -222,17 +228,18 @@ export function bucketOf(item) {
 
 /**
  * Score every item. `docFor(item)` gives the item's page document (the same
- * document for every item on one page).
+ * document for every item on one page). `path`: another path's
+ * `{copy, decide}` (path084.js); none is today's.
  */
-export async function scoreBank(items, docFor) {
-  const copy = applicantCopy();
+export async function scoreBank(items, docFor, path = null) {
+  const copy = path ? path.copy(applicantCopy(), PROFILE) : applicantCopy();
   const fieldsOf = new Map();
   const results = [];
   for (const item of items) {
     const doc = docFor(item);
     if (!fieldsOf.has(doc)) fieldsOf.set(doc, pageFields(doc));
     const field = findField(fieldsOf.get(doc), item);
-    const fill = field ? await fillOf(field, copy) : { got: null, why: "box not found" };
+    const fill = field ? await fillOf(field, copy, path ? (f, c) => path.decide(f, c, item) : TODAY) : { got: null, why: "box not found" };
     results.push({ id: item.id, site: item.site, meaning: item.meaning, kind: item.kind, question: item.question, bucket: bucketOf(item), verdict: judge(item, fill.got), got: fill.got, why: fill.why, source: fill.source || "" });
   }
   return results;
@@ -336,7 +343,7 @@ const trickBucket = (wants) => (wants.every((w) => w === "leave") ? "leave" : wa
  * bank's own (A) — each meaning-labelled box that is the user's ("leave"): a
  * fill there is wrong whoever applies. Give each applicant fresh pages.
  */
-export async function scoreTricks(items, docFor, name) {
+export async function scoreTricks(items, docFor, name, path = null) {
   const results = [];
   const fieldsOf = new Map();
   for (const item of items) {
@@ -346,7 +353,8 @@ export async function scoreTricks(items, docFor, name) {
     const doc = docFor(item);
     if (!fieldsOf.has(doc)) fieldsOf.set(doc, pageFields(doc));
     const field = findField(fieldsOf.get(doc), item);
-    const fill = field ? await fillOf(field, trickCopy(name, item)) : { got: null, why: "box not found" };
+    const copy = path ? path.copy(trickCopy(name, item), TRICK_PROFILES[name]) : trickCopy(name, item);
+    const fill = field ? await fillOf(field, copy, path ? (f, c) => path.decide(f, c, item) : TODAY) : { got: null, why: "box not found" };
     results.push({ id: item.id, question: item.question, kind: item.kind, bucket: trickBucket(wants), wants, verdict: field ? judgeExpect(wants, fill.got) : "missing", got: fill.got, why: fill.why, source: fill.source || "" });
   }
   return results;

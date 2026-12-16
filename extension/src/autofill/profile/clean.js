@@ -10,7 +10,8 @@
 //   ("How old are you?" and "What is your age?" both clean to "age"), and the
 //   pivot words that change the meaning (not, never, now…) always kept.
 // - `legacyKey(text)`: today's key, which is `normalizeQuestion` itself.
-import WORDS from "../../../../backend/app/profile/synonyms_en.json";
+// (With the import attribute plain Node reads it too: npm run score:084.)
+import WORDS from "../../../../backend/app/profile/synonyms_en.json" with { type: "json" };
 import { cleanQuestion as questionText } from "../classify/question.js";
 import { normalizeQuestion } from "../classify/answers.js";
 

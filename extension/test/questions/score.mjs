@@ -10,6 +10,9 @@
 //   npm run score -- --update        also make this run the baseline (baseline.json)
 //   npm run score -- --build-private (re)build the private bank from the recordings,
 //                                    keeping its labels; new questions get "?"
+//   npm run score:084                (spec 084, `--path=084`) the public bank on the
+//                                    NEW path (path084.js): fails on any wrong answer
+//                                    or fewer right than score.json; writes nothing
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -20,6 +23,37 @@ import { scoreLearning, summarizeLearning } from "./learning.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = new Set(process.argv.slice(2));
+
+// Spec 084 (T031, SC-001): the new path, scored against today's score.json.
+if (args.has("--path=084")) {
+  const { PATH_084, specLeaves } = await import("./path084.js");
+  const today = JSON.parse(readFileSync(join(here, "score.json"), "utf8"));
+  const fails = [];
+  const pub = await scoreBank(publicBank(), publicDocFor(), PATH_084);
+  const s = summarize(pub);
+  const leftOnPurpose = specLeaves(pub);
+  console.log(`\n${report("PUBLIC bank, new path (084)", s)}`);
+  console.log(`  left on purpose (path084.js SPEC_LEAVES): ${leftOnPurpose.join(", ") || "none"}`);
+  if (args.has("--misses")) console.log(misses(pub));
+  if (s.wrong) fails.push(`public bank: ${s.wrong} wrong\n${misses(pub.filter((r) => r.verdict !== "left"))}`);
+  if (s.right + leftOnPurpose.length < today.right) {
+    fails.push(`public bank: ${s.right} right (+${leftOnPurpose.length} left on purpose), fewer than score.json's ${today.right}\n${misses(pub.filter((r) => r.verdict === "left" && !leftOnPurpose.includes(r.id)))}`);
+  }
+  for (const name of Object.keys(TRICK_PROFILES)) {
+    const res = await scoreTricks(publicBank(), publicDocFor(), name, PATH_084);
+    const t = summarizeTricks(res);
+    const own = specLeaves(res, name);
+    console.log(`\nTRICKS, applicant ${name}, new path: ${t.right}/${t.answerable} answerable right, ${t.left} left${own.length ? ` (${own.join(", ")} on purpose)` : ""}, ${t.either} may be left, ${t.leave} the user's — WRONG ${t.wrong}${t.missing ? `, ${t.missing} BOX NOT FOUND` : ""}`);
+    for (const r of res.filter((r) => r.verdict === "wrong" || r.verdict === "missing" || (r.verdict === "left" && !own.includes(r.id)))) {
+      console.log(`  [${r.verdict}] ${r.id} (${r.kind}) ${JSON.stringify(r.question.slice(0, 90))} → ${r.got == null ? `left: ${r.why}` : JSON.stringify(r.got)} (wants ${r.wants.join(" / ")})`);
+    }
+    if (t.wrong || t.missing) fails.push(`tricks ${name}: ${t.wrong} wrong, ${t.missing} not found`);
+    if (t.right + own.length < today.tricks[name].right) fails.push(`tricks ${name}: ${t.right} right, fewer than score.json's ${today.tricks[name].right}`);
+  }
+  if (PATH_084.missing().length) fails.push(`resolve_084.json lacks ${PATH_084.missing().join(", ")}: run backend test_profile_matcher_bank.py`);
+  console.log(fails.length ? `\nNEW PATH FAILS:\n${fails.map((f) => `- ${f}`).join("\n")}` : "\nNew path: no wrong answer, no fewer right than score.json.");
+  process.exit(fails.length ? 1 : 0);
+}
 
 if (args.has("--build-private")) {
   const items = buildPrivate();
