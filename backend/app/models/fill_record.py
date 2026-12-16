@@ -5,7 +5,8 @@ box Job Catcher wrote or left. They measure the real fill rate per site and
 per version. They NEVER hold what was typed, a question's words, a label or a
 choice's text: only short ids from Job Catcher's own vocabulary (a box's
 meaning such as ``phone`` or the literal ``custom``, its kind, where the
-answer came from, what happened). The API schema enforces that
+answer came from, what happened; since 084 the catalog field and the match
+layer). The API schema enforces that
 (``api/v1/fill_records.py``: ``extra="forbid"``, enum-shaped strings only).
 """
 
@@ -126,5 +127,12 @@ class FillBoxOutcome(Base):
     # workday_list | … — a short id of Job Catcher's own; None for a box no
     # driver knows (or a Job Catcher before 0.72.0).
     driver: Mapped[str | None] = mapped_column(String(24), nullable=True)
+    # Spec 084 (data-model 1.2): the catalog field the new path filled from
+    # ("contact.email") or the word "custom", and the match layer that named
+    # it (user_wording … ai, chosen, legacy). None on today's path (or a Job
+    # Catcher before 0.83.0); anything not in the catalog or the list is
+    # stored as None (api/v1/fill_records.py).
+    field_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
+    match_layer: Mapped[str | None] = mapped_column(String(20), nullable=True)
 
     record: Mapped[FillRecord] = relationship(back_populates="boxes")

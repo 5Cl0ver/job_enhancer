@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import noload, selectinload
@@ -106,6 +106,8 @@ async def store(
             reason_code=b.get("reason_code") or None,
             method=b.get("method") or None,
             driver=b.get("driver") or None,
+            field_key=b.get("field_key") or None,
+            match_layer=b.get("match_layer") or None,
         )
         for i, b in enumerate(boxes)
     ]
@@ -141,9 +143,10 @@ async def history(
 ) -> dict[str, Any]:
     """The user's records since ``since`` (30 days by default, never more
     than 90 days back), newest first, with totals and the fill rate per
-    system and per version. The rate is verified boxes over boxes Job Catcher
-    had an answer for. The totals are summed by the database; only ``limit``
-    records are read, and their boxes only when ``with_boxes`` asks."""
+    system, per version and per match layer (084). The rate is verified
+    boxes over boxes Job Catcher had an answer for. The totals are summed by
+    the database; only ``limit`` records are read, and their boxes only when
+    ``with_boxes`` asks."""
     oldest = datetime.now(UTC) - timedelta(days=MAX_DAYS)
     since = max(_aware(since), oldest) if since else default_since()
     where = [FillRecord.user_id == user_id, FillRecord.created_at >= since]
@@ -173,6 +176,7 @@ async def history(
             "totals": (await _rollups(db, where))[0],
             "by_system": await _rollups(db, where, FillRecord.system),
             "by_version": await _rollups(db, where, FillRecord.version),
+            "by_layer": await _by_layer(db, where),
         },
     }
 
@@ -211,3 +215,35 @@ async def _rollups(
     if by is None:
         return out
     return sorted(out, key=lambda g: (-g["records"], g[by.key]))
+
+
+async def _by_layer(db: AsyncSession, where: list[Any]) -> list[dict[str, Any]]:
+    """The fill rate per match layer (084, contracts section 8), over the
+    boxes of the same records: verified boxes over boxes written. ``None``
+    is today's path (a box no layer named). Most boxes first."""
+    wrote = case((FillBoxOutcome.outcome.in_(_WROTE), 1), else_=0)
+    held = case((FillBoxOutcome.outcome == "verified", 1), else_=0)
+    rows = await db.execute(
+        select(
+            FillBoxOutcome.match_layer,
+            func.count(FillBoxOutcome.id),
+            func.coalesce(func.sum(wrote), 0),
+            func.coalesce(func.sum(held), 0),
+        )
+        .join(FillRecord, FillRecord.id == FillBoxOutcome.fill_record_id)
+        .where(*where)
+        .group_by(FillBoxOutcome.match_layer)
+    )
+    out = []
+    for layer, boxes, known, verified in rows.all():
+        known, verified = int(known), int(verified)
+        out.append(
+            {
+                "match_layer": layer,
+                "boxes": int(boxes),
+                "answer_known": known,
+                "verified": verified,
+                "verified_rate": round(verified / known, 3) if known else None,
+            }
+        )
+    return sorted(out, key=lambda g: (-g["boxes"], g["match_layer"] or ""))

@@ -278,3 +278,38 @@ class ProfileImportRun(Base):
         DateTime(timezone=True), nullable=True
     )
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class ProfileMatcherShadow(Base):
+    """One page Job Catcher filled in shadow mode (spec 084, research D42,
+    data-model 1.1): per box the legacy key, the new field, decision, layer,
+    score and whether they agree. Never a value; a cleaned wording only for
+    a disagreement on a field nobody counts as sensitive (``shadow.record``
+    checks it again). Kept 30 days (``shadow.purge``)."""
+
+    __tablename__ = "profile_matcher_shadow"
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user(index=True)
+    # fillRecord.systemOf(url): greenhouse, lever, workday, generic...
+    system: Mapped[str] = mapped_column(String(24), nullable=False)
+    # The page's host only (no path, query or port)
+    host: Mapped[str] = mapped_column(String(255), nullable=False)
+    extension_version: Mapped[str] = mapped_column(String(16), nullable=False)
+    # At most 200 rows: {kind, legacy, field_key, decision, layer, score,
+    # agree, cleaned}
+    boxes: Mapped[list] = mapped_column(JSON, nullable=False, default=list)
+    boxes_seen: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    boxes_agree: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), index=True
+    )
+
+    def __repr__(self) -> str:
+        return (
+            f"<ProfileMatcherShadow {self.system} {self.boxes_agree}/{self.boxes_seen}>"
+        )

@@ -262,12 +262,12 @@ async def test_free_text_on_the_record_is_refused(client: AsyncClient, bad):
 
 
 @pytest.mark.asyncio
-async def test_a_box_with_the_new_paths_field_and_layer_is_accepted(
+async def test_a_box_with_the_new_paths_field_and_layer_is_kept(
     client: AsyncClient, db_session: AsyncSession
 ):
-    """084 T026: Job Catcher's new path says which catalog field (or the word
-    "custom") and which match layer filled a box. Accepted, and not kept
-    until the columns land (T034)."""
+    """084 T026 / T034 (contracts section 8): Job Catcher's new path says
+    which catalog field (or the word "custom") and which match layer filled
+    a box. Both are kept; a legacy-path box has neither."""
     body = _record(
         boxes=[
             _box(
@@ -276,13 +276,49 @@ async def test_a_box_with_the_new_paths_field_and_layer_is_accepted(
                 match_layer="catalog_example",
             ),
             _box(meaning="custom", field_key="custom", match_layer="legacy"),
+            _box(meaning="how_heard", field_key="app.how_heard", match_layer="chosen"),
             _box(meaning="phone"),
         ]
     )
     r = await client.post(URL, json=body)
     assert r.status_code == 201, r.text
-    boxes = (await db_session.scalars(select(FillBoxOutcome))).all()
-    assert len(boxes) == 3
+    boxes = (
+        await db_session.scalars(
+            select(FillBoxOutcome).order_by(FillBoxOutcome.position)
+        )
+    ).all()
+    assert [(b.field_key, b.match_layer) for b in boxes] == [
+        ("contact.email", "catalog_example"),
+        ("custom", "legacy"),
+        ("app.how_heard", "chosen"),
+        (None, None),
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "odd",
+    [
+        # Shaped like a key, but no catalog field and not the word "custom".
+        {"field_key": "contact.shoe_size"},
+        {"field_key": "custom.ab12cd34"},
+        # Shaped like a layer, but not one of the list.
+        {"match_layer": "guess"},
+        {"match_layer": "user_wordings"},
+    ],
+)
+async def test_an_unknown_field_or_layer_is_kept_as_null(
+    client: AsyncClient, db_session: AsyncSession, odd
+):
+    """contracts section 8: anything but a catalog key or "custom", or a
+    layer of the list, is stored as null; the record itself is kept."""
+    good = {"field_key": "contact.email", "match_layer": "pattern"}
+    r = await client.post(URL, json=_record(boxes=[_box() | good | odd]))
+    assert r.status_code == 201, r.text
+    box = await db_session.scalar(select(FillBoxOutcome))
+    kept = {"field_key": box.field_key, "match_layer": box.match_layer}
+    for k in good:
+        assert kept[k] == (None if k in odd else good[k])
 
 
 @pytest.mark.asyncio
@@ -384,6 +420,61 @@ async def test_history_is_the_users_own_newest_first_with_rates(
 
 
 @pytest.mark.asyncio
+async def test_the_fill_rate_by_match_layer(client: AsyncClient):
+    """084 T034 (contracts section 8): the summary breaks verified_rate down
+    by the layer that matched each box; null is today's path."""
+    await client.post(
+        URL,
+        json=_record(
+            boxes=[
+                _box(field_key="contact.phone", match_layer="pattern"),
+                _box("did_not_stick", field_key="address.city", match_layer="pattern"),
+                _box(field_key="contact.email", match_layer="catalog_example"),
+                _box("changed_by_user", field_key="custom", match_layer="legacy"),
+                _box("left_no_answer", source="none", match_layer="near"),
+                _box(),
+                _box("invalid"),
+            ]
+        ),
+    )
+    await client.post(
+        URL,
+        json=_record(
+            system="lever",
+            boxes=[_box(field_key="contact.phone", match_layer="pattern")],
+        ),
+    )
+    out = (await client.get(URL)).json()
+    by_layer = {g["match_layer"]: g for g in out["summary"]["by_layer"]}
+    assert by_layer["pattern"] == {
+        "match_layer": "pattern",
+        "boxes": 3,
+        "answer_known": 3,
+        "verified": 2,
+        "verified_rate": round(2 / 3, 3),
+    }
+    assert by_layer["catalog_example"]["verified_rate"] == 1.0
+    assert by_layer["legacy"]["verified_rate"] == 0.0
+    # A box left, nothing written: never a made-up rate.
+    assert by_layer["near"]["answer_known"] == 0
+    assert by_layer["near"]["verified_rate"] is None
+    assert by_layer[None]["boxes"] == 2
+    assert by_layer[None]["verified_rate"] == 0.5
+    # Most boxes first; the filters apply to it as to the rest.
+    assert out["summary"]["by_layer"][0]["match_layer"] == "pattern"
+    lever = (await client.get(URL, params={"system": "lever"})).json()
+    assert lever["summary"]["by_layer"] == [
+        {
+            "match_layer": "pattern",
+            "boxes": 1,
+            "answer_known": 1,
+            "verified": 1,
+            "verified_rate": 1.0,
+        }
+    ]
+
+
+@pytest.mark.asyncio
 async def test_history_reads_only_what_it_shows(
     client: AsyncClient, db_session: AsyncSession, test_user: User
 ):
@@ -428,10 +519,14 @@ async def test_history_reads_only_what_it_shows(
     assert out["summary"]["by_system"][0]["records"] == 5
     assert datetime.fromisoformat(out["since"]) >= now - timedelta(days=91)
     fills = [s for s in statements if "fill_" in s]
-    assert not any("fill_box_outcomes" in s for s in fills)
+    # Boxes are never read one by one: only the per-layer sums (084) touch
+    # them, in one grouped statement.
+    boxes = [s for s in fills if "fill_box_outcomes" in s]
+    assert len(boxes) == 1
+    assert "GROUP BY fill_box_outcomes.match_layer" in boxes[0]
     assert any("LIMIT" in s.upper() for s in fills)
-    assert sum("SUM(" in s.upper() for s in fills) == 3
-    assert sum("GROUP BY" in s.upper() for s in fills) == 2
+    assert sum("SUM(" in s.upper() for s in fills) == 4
+    assert sum("GROUP BY" in s.upper() for s in fills) == 3
 
 
 @pytest.mark.asyncio

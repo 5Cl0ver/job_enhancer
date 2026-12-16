@@ -9,16 +9,18 @@ to travel. ``tests/api/test_fill_records_060.py`` proves both.
 
 import uuid
 from datetime import datetime
-from typing import Literal
+from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 from slowapi import Limiter
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_current_user, get_user_or_pass
 from app.models.user import User
+from app.profile import catalog
+from app.profile.interfaces import Layer
 from app.services import fill_records as svc
 from app.utils.rate_limit import rate_limit_key
 
@@ -35,7 +37,9 @@ _VERSION = r"^\d+(\.\d+){1,3}$"
 _HOST = r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
 # Spec 084 (data-model 1.2): the catalog field the new path filled from
 # ("contact.email") or the word "custom", and the layer that matched it.
-# Short ids only; accepted and not stored until their columns land (T034).
+# Short ids only (free text is refused); a well-formed one that is no
+# catalog field, or no layer of the list, is kept as null (contracts
+# section 8).
 _FIELD_KEY = r"^(custom|[a-z][a-z0-9_]{0,39}(\.[a-z0-9_]{1,39}){1,2})$"
 _LAYER = r"^[a-z][a-z0-9_]{0,19}$"
 
@@ -78,6 +82,11 @@ StepKind = Literal[
 ]
 
 
+# The match layers a box may name (data-model 1.2): the matcher's own, the
+# user's pick in "Which is this?" and the legacy layer (research D52).
+MATCH_LAYERS = frozenset((*get_args(Layer), "chosen", "legacy"))
+
+
 class BoxIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -91,6 +100,16 @@ class BoxIn(BaseModel):
     driver: str | None = Field(None, pattern=_DRIVER)
     field_key: str | None = Field(None, max_length=80, pattern=_FIELD_KEY)
     match_layer: str | None = Field(None, pattern=_LAYER)
+
+    @field_validator("field_key")
+    @classmethod
+    def _known_field(cls, v: str | None) -> str | None:
+        return v if v == "custom" or (v and catalog.field(v)) else None
+
+    @field_validator("match_layer")
+    @classmethod
+    def _known_layer(cls, v: str | None) -> str | None:
+        return v if v in MATCH_LAYERS else None
 
 
 class FillRecordIn(BaseModel):
@@ -181,10 +200,20 @@ class VersionRollup(Rollup):
     version: str
 
 
+class LayerRollup(BaseModel):
+    # The layer that matched the box (084); None is today's path.
+    match_layer: str | None
+    boxes: int
+    answer_known: int
+    verified: int
+    verified_rate: float | None
+
+
 class SummaryOut(BaseModel):
     totals: Rollup
     by_system: list[SystemRollup]
     by_version: list[VersionRollup]
+    by_layer: list[LayerRollup]
 
 
 class HistoryOut(BaseModel):
@@ -205,7 +234,8 @@ async def list_fill_records(
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """The user's own fill records since ``since`` (the last 30 days by
-    default), newest first, with the fill rate per system and per version."""
+    default), newest first, with the fill rate per system, per version and
+    per match layer (084)."""
     return await svc.history(
         db, user.id, since=since, system=system, version=version, limit=limit
     )
