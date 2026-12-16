@@ -90,22 +90,27 @@ def has_key() -> bool:
     return bool((settings.nvidia_api_key or "").strip())
 
 
-async def key_refused(db) -> bool:
-    """The match breaker in ``ai_model_health`` (data-model 1.3) is open
-    for a refused key, until its ``until``. A rate limit's hold is not a
+_UNREAD = object()
+
+
+async def key_refused(db, breaker=_UNREAD) -> bool:
+    """The match breaker (``suggest.BREAKER_KEY``, its own row) is open for
+    a refused key, until its ``until``. A rate limit's hold is not a
     refusal: the AI stays on and each call answers ``busy`` without sending
-    (D31). ``suggest`` opens and closes the breaker."""
+    (D31). ``suggest`` opens and closes the breaker. ``breaker``: the open
+    breaker (``suggest.breaker``) if read."""
     from app.profile import suggest
 
-    b = await suggest.breaker(db)
+    b = await suggest.breaker(db) if breaker is _UNREAD else breaker
     return b is not None and b.get("why") != "rate"
 
 
-async def ai_for(db, s: dict | None = None) -> Literal["off", "on"]:
+async def ai_for(db, s: dict | None = None, *, breaker=_UNREAD) -> Literal["off", "on"]:
     """``off`` when the matcher or its AI switch is off, no key is set, or
     the breaker is open for a refused key; ``on`` otherwise (a rate limit's
-    hold included). ``s``: the ``setting`` if read."""
+    hold included). ``s``: the ``setting`` if read; ``breaker``: the open
+    breaker if read."""
     s = s if s is not None else await setting(db)
     if s["mode"] == "off" or s["ai"] != "on" or not has_key():
         return "off"
-    return "off" if await key_refused(db) else "on"
+    return "off" if await key_refused(db, breaker) else "on"

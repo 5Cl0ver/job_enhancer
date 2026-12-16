@@ -39,15 +39,21 @@ BOOST_KINDS = (
     "boost_letter",
     # One sealed AI pass over a page's open questions (071 C).
     "boost_fill",
-    # The career profile's AI fallback (spec 084, D31): one call holds up to
-    # 25 questions a matcher left; cache hits cost nothing.
-    "boost_match",
 )
-# The helpers behind the person's own Smart boost switch (Me → My AI).
-# ``boost_match`` is not one: only a question's wording and choice labels go
-# out, so the switch doesn't gate it (spec 084, D30).
-SMART_BOOST_KINDS = tuple(k for k in BOOST_KINDS if k != "boost_match")
-DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
+# The career profile's AI fallback (spec 084, D31): one call holds up to 25
+# questions a matcher left; cache hits cost nothing. Counted like a Smart
+# boost helper (``boost_take``, the app's day) but not one: only a
+# question's wording and choice labels go out, so the person's Smart boost
+# switch doesn't gate it and Me → My AI doesn't list it (D30).
+MATCH_KINDS = ("boost_match",)
+DAILY_KINDS = (
+    "ai_document",
+    "ai_read",
+    "ai_autofill",
+    "live_search",
+    *BOOST_KINDS,
+    *MATCH_KINDS,
+)
 # Every Smart boost call (anyone's) also spends one of the app's day, so one
 # person can't drain the shared free AI credits (user_id NULL row).
 BOOST_APP = "boost_app_day"
@@ -324,8 +330,7 @@ async def boost_refund(
 
 
 async def boost_left(db: AsyncSession, user: User) -> dict[str, int]:
-    """Each Smart boost helper's calls left today for this person (for Me →
-    My AI; ``boost_match`` is not one of them)."""
+    """Each helper's calls left today for this person (for Me → My AI)."""
     cfg = await limits(db)
     day = period_for("boost_titles")
     used = dict(
@@ -334,12 +339,12 @@ async def boost_left(db: AsyncSession, user: User) -> dict[str, int]:
                 select(UsageCounter.kind, UsageCounter.count).where(
                     UsageCounter.user_id == user.id,
                     UsageCounter.period == day,
-                    UsageCounter.kind.in_(SMART_BOOST_KINDS),
+                    UsageCounter.kind.in_(BOOST_KINDS),
                 )
             )
         ).all()
     )
-    return {k: max(0, cfg[k] - used.get(k, 0)) for k in SMART_BOOST_KINDS}
+    return {k: max(0, cfg[k] - used.get(k, 0)) for k in BOOST_KINDS}
 
 
 async def _unbump(
@@ -475,7 +480,7 @@ def kinds_on() -> dict[str, bool]:
         "live_search": True,
         # Smart boost is each person's own switch (Me → My AI), which shows
         # its own "left today"; no label elsewhere.
-        **dict.fromkeys(BOOST_KINDS, False),
+        **dict.fromkeys((*BOOST_KINDS, *MATCH_KINDS), False),
     }
 
 

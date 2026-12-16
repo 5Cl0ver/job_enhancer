@@ -3,8 +3,9 @@ shared cache's key, and how it asks.
 
 Only questions the rules left at ``fallback`` ever get here, and only when
 ``interfaces.may_suggest`` allows them (never a sensitive field, never a
-question ``never_sent`` flags). What goes out is the question's wording and
-its choice labels, nothing else: the page's company becomes "the company"
+question ``never_sent`` flags or whose words touch a sensitive field). What
+goes out is the question's wording and its choice labels, nothing else: the
+page's company becomes "the company"
 (so the same question at two employers shares one cache entry, and the
 employer isn't sent) and ``ai_boost.strip_pii`` takes out anything personal
 a page put in a label. The model picks from the non-sensitive catalog
@@ -24,11 +25,14 @@ a call. Each call takes one of a server-wide bucket of ``AI_MATCH_RPM``
 requests a minute (given back when the person is capped, since nothing is
 sent), one of the person's ``boost_match`` and one of the app's
 ``boost_app_day`` (the owner counted, never stopped), all inside a 5 second
-deadline. The person's details for ``strip_pii`` are read in ai_boost's own
-session, never the caller's. A refused key (401, 403) opens the breaker
-for an hour with one outage report; a rate limit (429) opens it for its
-``Retry-After``, while the AI stays on and answers ``busy``; a server
-error, a model timeout or a junk reply goes on to the next model.
+deadline, of which each model but the last gets at most ``ATTEMPT_S``. A
+call that brings no answer is given back to the person. The person's
+details for ``strip_pii`` are read in ai_boost's own session, never the
+caller's. A refused key (401, 403) opens the breaker (its own
+``AppSetting`` row, ``BREAKER_KEY``) for an hour with one outage report; a
+rate limit (429) opens it for its ``Retry-After``, while the AI stays on
+and answers ``busy``; a server error, a model timeout or a junk reply goes
+on to the next model.
 None of it breaks a fill: each question comes back with why it has no
 answer. Logs hold counts, never a word that was sent.
 """
@@ -61,6 +65,7 @@ from app.profile.interfaces import (
     Question,
     Suggestion,
     may_suggest,
+    sensitive_words,
 )
 from app.services import ai_boost, allowance
 from app.services.ai_boost import strip_pii
@@ -69,6 +74,11 @@ logger = logging.getLogger(__name__)
 
 MAX_ITEMS = 25  # questions in one model call (as fill_assist)
 DEADLINE_S = 5.0  # the whole AI part of one resolve call
+# One model's share of it: a hung first model leaves the next one time (the
+# last model tried gets all that is left). Under MIN_ATTEMPT_S left, no
+# model is tried.
+ATTEMPT_S = 2.5
+MIN_ATTEMPT_S = 0.25
 HELPER = "match"  # ai_boost's cache helper; its allowance is boost_match
 AUTH_HOLD_S = 3600  # a refused key: the breaker stays open an hour
 RATE_HOLD_S = 60  # a rate limit without a usable Retry-After
@@ -112,12 +122,67 @@ def allowed_fields() -> list[str]:
     return list(_allowed())
 
 
+# Company names that are also everyday words: a page's "target salary",
+# "a gap in employment" or "indeed" isn't the employer (review). With the
+# vocabulary of every catalog field and the sensitive concepts, a name in
+# here is replaced only where it plainly stands for the employer.
+EVERYDAY_NAMES = frozenset(
+    (
+        "apple", "block", "box", "chase", "compass", "delta", "gap", "indeed",
+        "meta", "oracle", "ring", "shell", "signal", "slack", "square",
+        "stripe", "target", "unity", "visa", "zoom",
+    )
+)  # fmt: skip
+
+
+@lru_cache(maxsize=1)
+def _known_words() -> frozenset[str]:
+    """Cleaned words the catalog's fields and the sensitive concepts use."""
+    from app.profile.interfaces import SENSITIVE_CONCEPTS
+
+    d = matcher.data()
+    words: set[str] = set()
+    for f in catalog.CATALOG.fields:
+        words |= matcher._vocabulary(f.id, d)
+    for concept in SENSITIVE_CONCEPTS:
+        words.update(clean_question(concept).split())
+    return frozenset(words)
+
+
+def _everyday(name: str) -> bool:
+    """A one-word company name that is also a word a question uses."""
+    return name.lower() in EVERYDAY_NAMES or clean_question(name) in _known_words()
+
+
 def _company_names(company: str | None) -> list[str]:
     """The page's company as written, and without its legal ending, longest
-    first. Under two letters: nothing (it would match inside words)."""
+    first. Three letters or more: a shorter name ("AI", "HR") would replace
+    the word, not the employer."""
     name = (company or "").strip()
     names = {name, _LEGAL_END.sub("", name).strip(" ,.")}
-    return sorted((n for n in names if len(n) >= 2), key=len, reverse=True)
+    return sorted((n for n in names if len(n) > 2), key=len, reverse=True)
+
+
+_ADDRESS_BEFORE = re.compile(r"[@./:-]$")
+_ADDRESS_AFTER = re.compile(r"^[.@/-]\w")
+
+
+def _plainly_the_employer(m: re.Match) -> bool:
+    """An everyday-word name stands for the employer only inside an address
+    (a domain), or capitalised in the middle of a sentence of ordinary
+    case ("Why Target?", not "What is your target salary?", "Target Start
+    Date" or "TARGET")."""
+    text, i, j = m.string, m.start(), m.end()
+    if _ADDRESS_BEFORE.search(text[:i]) or _ADDRESS_AFTER.match(text[j:]):
+        return True
+    word = m.group(0)
+    if not word[:1].isupper() or text.isupper():
+        return False
+    if re.search(r"(?:^|[.!?])\W*$", text[:i]):
+        return False  # a sentence's first word
+    others = [w for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() != word.lower()]
+    titled = sum(w[0].isupper() for w in others)
+    return not (len(others) >= 2 and titled * 2 > len(others))
 
 
 def _without_company(text: str, names: Sequence[str], *, loose: bool = True) -> str:
@@ -125,26 +190,30 @@ def _without_company(text: str, names: Sequence[str], *, loose: bool = True) -> 
     not where the name sits inside an address (after ``@``, ``.``, ``/``,
     ``:`` or ``-``, or before ``.x``, ``@``, ``/`` or ``-x``): an email or a
     link of the person's at the employer's domain must reach ``strip_pii``
-    whole."""
+    whole. A one-word name that is also an everyday word
+    (``EVERYDAY_NAMES``, a word of the catalog's) is replaced only where it
+    plainly stands for the employer (``_plainly_the_employer``)."""
     before, after = r"(?<!\w)", r"(?!\w)"
     if not loose:
         before, after = r"(?<![\w@./:-])", r"(?!\w|[.@/-]\w)"
     for name in names:
-        words = r"\s+".join(re.escape(w) for w in name.split())
-        text = re.sub(rf"{before}{words}{after}", THE_COMPANY, text, flags=re.I)
+        words = name.split()
+        pattern = before + r"\s+".join(re.escape(w) for w in words) + after
+        if len(words) == 1 and _everyday(name):
+
+            def swap(m: re.Match) -> str:
+                return THE_COMPANY if _plainly_the_employer(m) else m.group(0)
+
+            text = re.sub(pattern, swap, text, flags=re.I)
+        else:
+            text = re.sub(pattern, THE_COMPANY, text, flags=re.I)
     return text
 
 
-def _cut(options: Iterable[str]) -> list[str]:
-    out = [str(o or "").strip()[:CHOICE_CHARS].strip() for o in options]
-    return [o for o in out if o][:MAX_CHOICES]
-
-
-def _first(options: Iterable[str]) -> list[str]:
-    """The first 20 labels that hold anything, whole: they are cut to 80
-    characters only after ``strip_pii`` (a cut email or name is no longer
-    found)."""
-    out = [str(o or "").strip() for o in options]
+def _labels(options: Iterable[str], chars: int | None = None) -> list[str]:
+    """The first 20 labels that hold anything, stripped, each cut to
+    ``chars`` when given."""
+    out = (str(o or "").strip()[:chars].strip() for o in options)
     return [o for o in out if o][:MAX_CHOICES]
 
 
@@ -163,8 +232,9 @@ def prepare(
     goes first, so a company that holds the person's name is still "the
     company"; inside an email or a link it goes only after ``strip_pii``,
     which needs the person's own address whole ("fabianr@acme.com" must not
-    become "fabianr@the company.com"). Each label is cleaned whole before
-    it is cut."""
+    become "fabianr@the company.com"). Each label is cleaned whole (the
+    first 20 that hold anything) before it is cut, since a cut email or
+    name is found by nothing."""
     names, private = list(names), list(private)
     company_names = _company_names(company)
 
@@ -172,21 +242,23 @@ def prepare(
         text = _without_company(text or "", company_names, loose=False)
         return _without_company(strip_pii(text, names, private), company_names)
 
-    return clean(wording).strip(), _cut(clean(o) for o in _first(options))
+    return clean(wording).strip(), _labels(
+        (clean(o) for o in _labels(options)), CHOICE_CHARS
+    )
 
 
 def build_messages(items: Sequence[tuple[str, Sequence[str]]]) -> list[dict]:
     """One system and one user message for up to 25 prepared questions
-    (``prepare``). The system message lists the allowed fields as
-    ``key: label`` lines; the user message is a JSON list of
-    ``{"n", "q", "choices"}``. Nothing else: no site, company, user or
+    (``prepare``: the choices go as they are). The system message lists the
+    allowed fields as ``key: label`` lines; the user message is a JSON list
+    of ``{"n", "q", "choices"}``. Nothing else: no site, company, user or
     answer. More than 25 items is a programming error (ValueError)."""
     if len(items) > MAX_ITEMS:
         raise ValueError(f"at most {MAX_ITEMS} questions a call, not {len(items)}")
     fields = "\n".join(f"{k}: {catalog.field(k).label}" for k in _allowed())
     system = f"{SYSTEM}\n\nFields:\n{fields}\n\n{REPLY}"
     questions = [
-        {"n": n, "q": str(wording or ""), "choices": _cut(options)}
+        {"n": n, "q": str(wording or ""), "choices": list(options)}
         for n, (wording, options) in enumerate(items, start=1)
     ]
     return [
@@ -253,8 +325,11 @@ _bucket = _Bucket()
 
 
 # --------------------------------------------------------------------------- #
-# The breaker (AppSetting ai_model_health, key match_breaker: data-model 1.3)
+# The breaker (its own AppSetting row, so the daily model check, which
+# rewrites ai_model_health, never reads or writes it: review)
 # --------------------------------------------------------------------------- #
+
+BREAKER_KEY = "profile_matcher_breaker"  # {until, why, noticed}
 
 
 def _when(value) -> datetime | None:
@@ -265,31 +340,41 @@ def _when(value) -> datetime | None:
     return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
 
 
-async def _health(db) -> tuple[AppSetting | None, dict]:
-    row = await db.get(AppSetting, ai_boost.HEALTH_KEY)
-    value = row.value if row is not None and isinstance(row.value, dict) else {}
-    return row, dict(value)
-
-
-async def _write(db, row: AppSetting | None, value: dict) -> None:
+async def _row(db) -> tuple[AppSetting | None, dict | None]:
+    row = await db.get(AppSetting, BREAKER_KEY)
     if row is None:
-        db.add(AppSetting(key=ai_boost.HEALTH_KEY, value=value))
-    else:
-        row.value = value  # a new dict: the JSON column sees the change
-    await db.flush()
+        return None, None
+    return row, dict(row.value) if isinstance(row.value, dict) else {}
 
 
-async def breaker(db) -> dict | None:
-    """The open breaker as ``{until, why}``; None when there is none or its
-    ``until`` has passed."""
-    _row, value = await _health(db)
-    b = value.get(ai_boost.MATCH_BREAKER)
+async def entry(db) -> dict | None:
+    """The breaker's row as kept (open, run out, or only ``noticed`` after
+    the owner's reset); None when there is none."""
+    return (await _row(db))[1]
+
+
+def is_open(b: dict | None) -> dict | None:
+    """``{until, why}`` while ``b`` (an ``entry``) holds the AI back."""
     if not isinstance(b, dict):
         return None
     until = _when(b.get("until"))
     if until is None or until <= datetime.now(UTC):
         return None
     return {"until": b.get("until"), "why": b.get("why")}
+
+
+async def breaker(db) -> dict | None:
+    """The open breaker as ``{until, why}``; None when there is none or its
+    ``until`` has passed."""
+    return is_open(await entry(db))
+
+
+async def _write(db, row: AppSetting | None, value: dict) -> None:
+    if row is None:
+        db.add(AppSetting(key=BREAKER_KEY, value=value))
+    else:
+        row.value = value  # a new dict: the JSON column sees the change
+    await db.flush()
 
 
 def _retry_after(value: str | int | None) -> int:
@@ -306,14 +391,13 @@ async def trip(
     db, why: Literal["auth", "rate"], retry_after: str | int | None = None
 ) -> None:
     """Open the breaker: an hour for a refused key, with one outage report
-    per outage (``noticed`` stays set until a good answer or the owner's
-    reset), and ``Retry-After`` or 60 seconds for a rate limit. Flushes;
-    the caller commits."""
+    per outage (``noticed`` stays set until a good answer), and
+    ``Retry-After`` or 60 seconds for a rate limit. Flushes; the caller
+    commits."""
     from app.services import bug_reports
 
-    row, value = await _health(db)
-    before = value.get(ai_boost.MATCH_BREAKER)
-    noticed = isinstance(before, dict) and bool(before.get("noticed"))
+    row, before = await _row(db)
+    noticed = bool((before or {}).get("noticed"))
     if why == "auth" and not noticed:
         try:
             async with db.begin_nested():
@@ -322,34 +406,44 @@ async def trip(
         except Exception:  # noqa: BLE001 — a report never keeps the breaker shut
             logger.warning("Couldn't report the AI matching outage", exc_info=True)
     hold = AUTH_HOLD_S if why == "auth" else _retry_after(retry_after)
-    value[ai_boost.MATCH_BREAKER] = {
-        "until": (datetime.now(UTC) + timedelta(seconds=hold)).isoformat(),
-        "why": why,
-        "noticed": noticed,
-    }
-    await _write(db, row, value)
+    await _write(
+        db,
+        row,
+        {
+            "until": (datetime.now(UTC) + timedelta(seconds=hold)).isoformat(),
+            "why": why,
+            "noticed": noticed,
+        },
+    )
 
 
 async def _recovered(db) -> None:
-    """A good answer: a breaker left from before goes, and the outage it
-    reported is marked back up. Flushes; the caller commits."""
+    """A good answer: the breaker's row goes, and the outage it reported is
+    marked back up. Flushes; the caller commits."""
     from app.services import bug_reports
 
-    row, value = await _health(db)
-    b = value.pop(ai_boost.MATCH_BREAKER, None)
-    if b is None:
+    row, b = await _row(db)
+    if row is None:
         return
-    await _write(db, row, value)
-    if isinstance(b, dict) and b.get("noticed"):
+    await db.delete(row)
+    await db.flush()
+    if (b or {}).get("noticed"):
         await bug_reports.service_up(db, OUTAGE_NAME)
 
 
 async def reset_breaker(db) -> None:
-    """The owner's reset: the breaker closes now. Flushes; the caller
-    commits."""
-    row, value = await _health(db)
-    if value.pop(ai_boost.MATCH_BREAKER, None) is not None:
-        await _write(db, row, value)
+    """The owner's reset: the breaker closes now. An outage it reported
+    stays ``noticed`` (not marked back up yet: the new key may be refused
+    too, and that is the same outage), so the next good answer marks it
+    back up. Flushes; the caller commits."""
+    row, b = await _row(db)
+    if row is None:
+        return
+    if (b or {}).get("noticed"):
+        await _write(db, row, {"noticed": True})
+    else:
+        await db.delete(row)
+        await db.flush()
 
 
 async def calls_today(db) -> int:
@@ -400,23 +494,40 @@ async def _own(work) -> None:
         logger.warning("AI matching bookkeeping failed", exc_info=True)
 
 
+_UNREAD = object()  # the breaker's row not read yet
+
+
 async def suggester(db, s: dict | None = None) -> FieldSuggester:
     """``NvidiaSuggester`` when a key is set, the matcher and its AI switch
     are on and the breaker is closed (``matcher_switch.ai_for``);
     ``NullSuggester`` otherwise. ``s``: the ``profile_matcher`` setting when
-    the caller has read it."""
+    the caller has read it. The breaker's row is read once, here, and handed
+    to the suggester."""
     from app.profile import matcher_switch
 
-    on = await matcher_switch.ai_for(db, s) == "on"
-    return NvidiaSuggester() if on else NullSuggester()
+    b = await entry(db)
+    on = await matcher_switch.ai_for(db, s, breaker=is_open(b)) == "on"
+    return NvidiaSuggester(entry=b) if on else NullSuggester()
+
+
+class _Ledger:
+    """What the batch in flight holds, so the overall deadline can give it
+    back: the person's ``period`` while no answer came, and a bucket token
+    taken for a request not sent yet."""
+
+    def __init__(self) -> None:
+        self.period: str | None = None
+        self.unsent = False
 
 
 class NvidiaSuggester:
     """The AI fallback (research D30 to D32): the owner's key for every
-    user, a question's wording and choice labels only."""
+    user, a question's wording and choice labels only. ``entry``: the
+    breaker's row as ``suggester`` read it (read here when not given)."""
 
-    def __init__(self, *, deadline_s: float = DEADLINE_S):
+    def __init__(self, *, deadline_s: float = DEADLINE_S, entry=_UNREAD):
         self.deadline_s = deadline_s
+        self.entry = entry
 
     async def suggest(self, wording: str, options: list[str], allowed: list[str]):
         """083's one-question shape. There is no person to count a call to,
@@ -444,6 +555,7 @@ class NvidiaSuggester:
         keep = set(allowed) & set(_allowed())
         out: dict[int, Suggestion] = {}
         counts = {"cache": 0, "asked": 0, "calls": 0}
+        ledger = _Ledger()
 
         def give(n: int, field: str | None, sure, status: AiStatus) -> None:
             field = field if field in keep else None
@@ -456,10 +568,13 @@ class NvidiaSuggester:
 
         try:
             async with asyncio.timeout_at(end):
-                await self._ask_all(db, user, items, company, give, rest, counts)
+                await self._ask_all(
+                    db, user, items, company, give, rest, counts, end, ledger
+                )
         except TimeoutError:
             rest("timeout")
-        except Exception:  # noqa: BLE001 — the AI fallback never breaks a fill
+            await self._settle(user, ledger)
+        except Exception:  # noqa: BLE001 - the AI fallback never breaks a fill
             logger.warning("AI matching failed", exc_info=True)
             rest("failed")
         rest("failed")  # nothing is left by then; never a short list
@@ -473,7 +588,27 @@ class NvidiaSuggester:
         )
         return [out[n] for n in range(1, len(items) + 1)]
 
-    async def _ask_all(self, db, user, items, company, give, rest, counts) -> None:
+    async def _settle(self, user, ledger: _Ledger) -> None:
+        """The deadline came with a batch in flight and no answer: a bucket
+        token taken for a request never sent goes back, and so does the
+        person's call (a request sent stays in the bucket: NVIDIA's minute
+        counted it)."""
+        if ledger.unsent:
+            ledger.unsent = False
+            _bucket.give_back()
+        if ledger.period is not None:
+            period, ledger.period = ledger.period, None
+
+            async def give_back(db) -> None:
+                await allowance.boost_refund(
+                    db, user.id, ai_boost.HELPERS[HELPER], period
+                )
+
+            await _own(give_back)
+
+    async def _ask_all(
+        self, db, user, items, company, give, rest, counts, end, ledger
+    ) -> None:
         # Read now: the caller's object is never loaded again from here, and
         # the caller's session is never used (a failure or the deadline
         # there would leave resolve's session broken).
@@ -484,7 +619,9 @@ class NvidiaSuggester:
             email=user.email,
             profile_store_since=getattr(user, "profile_store_since", None),
         )
-        b = await self._open_breaker()
+        if self.entry is _UNREAD:
+            self.entry = await self._read_entry()
+        b = is_open(self.entry)
         if b is not None:
             # A refused key: off without trying; a rate limit: busy.
             rest("busy" if b.get("why") == "rate" else "off")
@@ -507,7 +644,9 @@ class NvidiaSuggester:
             q, choices = prepare(
                 wording, options, company=company, names=names, private=private
             )
-            if not clean_question(q):
+            # The owner's rule again, on what would go out: never a
+            # sensitive question's wording.
+            if not clean_question(q) or sensitive_words(q, choices):
                 give(n, None, False, "refused")
                 continue
             key = cache_key(q, choices)
@@ -526,7 +665,7 @@ class NvidiaSuggester:
             batch = keys[i : i + MAX_ITEMS]
             try:
                 answers = await self._ask_batch(
-                    me, [sent[k] for k in batch], models, counts
+                    me, [sent[k] for k in batch], models, counts, end, ledger
                 )
             except _Done as done:
                 if done.everything:
@@ -554,23 +693,34 @@ class NvidiaSuggester:
                     give(n, field, sure, "used")
             await ai_boost.cache_put_many(HELPER, kept)
 
-    async def _open_breaker(self) -> dict | None:
-        """The breaker as it is right now (another request may have opened
-        it since this suggester was chosen)."""
+    async def _read_entry(self) -> dict | None:
+        """The breaker's row, read in ai_boost's own session."""
         found: dict = {}
 
         async def read(db) -> None:
-            found["b"] = await breaker(db)
+            found["b"] = await entry(db)
 
         await _own(read)
         return found.get("b")
 
     async def _ask_batch(
-        self, me, questions: list[tuple[str, list[str]]], models: list[str], counts
+        self,
+        me,
+        questions: list[tuple[str, list[str]]],
+        models: list[str],
+        counts,
+        end: float,
+        ledger: _Ledger,
     ) -> dict[int, _Answer]:
-        """One call of up to 25 questions: {n: answer}. Raises ``_Done``."""
+        """One call of up to 25 questions: {n: answer}. Raises ``_Done``. A
+        cap or an empty bucket ends every later batch too (``everything``).
+        Each model gets at most ``ATTEMPT_S`` of what is left of the
+        deadline (the last one all of it), so a hung first model leaves the
+        next one time to answer."""
+        loop = asyncio.get_running_loop()
         if not _bucket.take():
-            raise _Done("busy")
+            raise _Done("busy", everything=True)
+        ledger.unsent = True
         period: dict = {}
 
         async def take(db) -> None:
@@ -578,10 +728,14 @@ class NvidiaSuggester:
 
         await _own(take)
         if period.get("p") is None:
+            ledger.unsent = False
             _bucket.give_back()  # nothing was sent
-            raise _Done("cap")
+            raise _Done("cap", everything=True)
+        ledger.period = period["p"]
 
         async def refund() -> None:
+            ledger.period = None
+
             async def give_back(db) -> None:
                 await allowance.boost_refund(
                     db, me.id, ai_boost.HELPERS[HELPER], period["p"]
@@ -591,41 +745,56 @@ class NvidiaSuggester:
 
         messages = build_messages(questions)
         max_tokens = 64 + 32 * len(questions)
-        timed_out = False
         for i, model in enumerate(models):
-            if i and not _bucket.take():
+            if i:
+                if not _bucket.take():
+                    await refund()
+                    raise _Done("busy", everything=True)
+                ledger.unsent = True
+            left = end - loop.time()
+            if left < MIN_ATTEMPT_S:
+                ledger.unsent = False
+                _bucket.give_back()  # not sent: no time left to wait for it
                 await refund()
-                raise _Done("busy")
+                raise _Done("timeout", everything=True)
+            wait = left if i == len(models) - 1 else min(left, ATTEMPT_S)
             counts["calls"] += 1
+            ledger.unsent = False
             try:
-                text = await ai_boost.post_chat(model, messages, max_tokens)
+                text = await ai_boost.post_chat(
+                    model, messages, max_tokens, timeout_s=wait
+                )
             except ai_boost._NextModel as exc:
-                timed_out = timed_out or exc.timed_out
                 logger.info("AI matching: model=%s %s, next", model, exc.why)
                 continue
             except ai_boost._Stop as stop:
                 logger.info("AI matching: model=%s %s, stop", model, stop)
                 await refund()
-                status, wait = stop.status, stop.retry_after
+                status, retry = stop.status, stop.retry_after
                 if status in (401, 403):
                     await _own(lambda db: trip(db, "auth"))
                     raise _Done("off", everything=True) from None
                 if status == 429:
-                    await _own(lambda db, wait=wait: trip(db, "rate", wait))
+                    await _own(lambda db, retry=retry: trip(db, "rate", retry))
                     raise _Done("busy", everything=True) from None
                 raise _Done("failed") from None
             reply = ai_boost.parse_reply(text, _Reply)
             if reply is None:
                 logger.info("AI matching: model=%s junk reply, next", model)
                 continue
-            await _own(_recovered)
+            ledger.period = None  # answered: the call counts
+            if self.entry is not None:
+                # A breaker's row was there (run out, or kept after the
+                # owner's reset): a good answer clears it, once.
+                self.entry = None
+                await _own(_recovered)
             answers: dict[int, _Answer] = {}
             for a in reply.answers:
                 answers.setdefault(a.n, a)
             return answers
-        # Every model failed. A timeout may still have been done and paid.
-        if not timed_out:
-            await refund()
+        # Every model failed, timeouts too: no answer, so the person's call
+        # is given back (review; the requests sent stay in the bucket).
+        await refund()
         raise _Done("failed")
 
 

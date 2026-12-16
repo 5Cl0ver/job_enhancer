@@ -11,7 +11,9 @@ No request may hold:
 - a custom field label;
 - the page's company name;
 - a sensitive question's wording (one whose expected field is sensitive,
-  one where the matcher saw a sensitive field, or one ``never_sent`` flags).
+  one where the matcher saw a sensitive field, one ``never_sent`` flags, or
+  a bank wording whose meaning is a sensitive field, whether or not any
+  rule recognises it: the owner's rule, with no exceptions).
 
 The run must also really ask: a test that sends nothing proves nothing.
 """
@@ -75,18 +77,6 @@ EXTRA = [
     {"text": "Is github.com/zquarrington your newest work?", "kind": "text"},
     *({"text": label, "kind": "text"} for label in CUSTOM),
 ]
-
-# Bank wordings sensitive by their meaning that no rule, no ``hint_sensitive``
-# and no ``never_sent`` recognises, so they reach the AI like any question the
-# rules left (data-model 2.5). Neither holds anything about the person.
-UNRECOGNISED = {
-    # "Will you require employer support to obtain or keep permission to work
-    # in this country?" (no sponsorship word for the strict rule).
-    "needs_sponsorship-5",
-    # "Send me text messages about my application" (a check box that agrees
-    # to nothing the attest list names).
-    "sms_consent-73",
-}
 
 
 class Recorder:
@@ -265,7 +255,7 @@ async def test_no_request_holds_anything_private(client, db_session, person, rec
     for it, q, m in zip(BANK_ITEMS, questions, found, strict=True):
         if sensitive(q["text"], q["options"], None, m):
             recognised.append(q["text"])
-        elif _sensitive_field(MEANING.get(it["meaning"])):
+        if _sensitive_field(MEANING.get(it["meaning"])):
             by_meaning[it["id"]] = q["text"]
     for i in range(0, len(questions), 100):
         body = await _resolve(client, questions[i : i + 100], BANK_COMPANY)
@@ -304,15 +294,14 @@ async def test_no_request_holds_anything_private(client, db_session, person, rec
     for text in recognised:
         if clean_question(text) in sent_cleaned or text.strip() in sent:
             leaks.append(("sensitive", text))
+    # No bank wording whose meaning is a sensitive field, even one no rule
+    # recognises (the owner's rule: never a sensitive question's wording to
+    # any AI). No exceptions.
+    for i, text in by_meaning.items():
+        if clean_question(text) in sent_cleaned or text.strip() in sent:
+            leaks.append(("sensitive by meaning", i))
+    assert by_meaning, "the bank has sensitive meanings to check"
     assert leaks == []
-    # A bank wording that is sensitive by its meaning, but that no rule
-    # recognises, goes to the AI by design (data-model 2.5: the rules leave
-    # it at fallback); the AI is never offered a sensitive field, so it can't
-    # answer it with one. These are pinned: a new one fails here.
-    unrecognised = {
-        i for i, text in by_meaning.items() if clean_question(text) in sent_cleaned
-    }
-    assert unrecognised == UNRECOGNISED
 
 
 def _question(q: dict, company: str | None) -> Question:

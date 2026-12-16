@@ -20,6 +20,7 @@ import logging
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal, Protocol
 
 from app.profile import catalog, store
@@ -171,13 +172,127 @@ class NullSuggester:
         return [Suggestion(n, None, False, "off") for n in range(1, len(items) + 1)]
 
 
+# The owner's rule: a sensitive question's wording never goes to any AI, even
+# one no rule recognises ("Will you require employer support to obtain or
+# keep permission to work in this country?", "Send me text messages about my
+# application"). Each entry is a concept: a question whose cleaned words hold
+# all of an entry's cleaned words (in any order), or a choice label that
+# does, is about a sensitive field and is never sent. Reviewed by hand; a
+# test checks every sensitive wording of the catalog, the seed, the vectors
+# and Job Catcher's bank against it, and that everyday questions still go.
+SENSITIVE_CONCEPTS: tuple[str, ...] = (
+    # Work authorization, sponsorship, visas, citizenship, clearance.
+    "sponsor",
+    "visa",
+    "h1b",
+    "h-1b",
+    "immigration",
+    "citizen",
+    "citizenship",
+    "nationality",
+    "green card",
+    "permanent resident",
+    "work permit",
+    "permission work",
+    "permitted work",
+    "authorized",
+    "authorised",
+    "authorization",
+    "authorisation",
+    "eligible work",
+    "eligible employment",
+    "eligibility",
+    "right work",
+    "legally work",
+    "lawfully work",
+    "work without restriction",
+    "clearance",
+    "government employee",
+    # Self-identification.
+    "gender",
+    "sex",
+    "sexual",
+    "race",
+    "racial",
+    "ethnic",
+    "ethnicity",
+    "hispanic",
+    "latino",
+    "pronouns",
+    "transgender",
+    "religion",
+    "marital",
+    "veteran",
+    "military",
+    "armed forces",
+    "disability",
+    "disabled",
+    # Age.
+    "age",
+    "birth",
+    "birthday",
+    "dob",
+    "older",
+    "younger",
+    "years old",
+    "over 18",
+    "under 18",
+    "least 18",
+    "over 21",
+    "under 21",
+    "least 21",
+    # Criminal record.
+    "criminal",
+    "convicted",
+    "felony",
+    "misdemeanor",
+    "arrested",
+    "offense",
+    "offence",
+    # Consent, text messages.
+    "consent",
+    "sms",
+    "text message",
+    "text alerts",
+    "text me",
+    "opt in",
+    "opt out",
+    # Signature, certifying.
+    "signature",
+    "sign",
+    "certify",
+    "attest",
+)
+
+
+@lru_cache(maxsize=1)
+def _concepts() -> tuple[frozenset[str], ...]:
+    out = (frozenset(clean_question(p).split()) for p in SENSITIVE_CONCEPTS)
+    return tuple(c for c in out if c)
+
+
+def sensitive_words(wording: str, options: Sequence[str] = ()) -> bool:
+    """Do the wording's cleaned words (or a choice label's) hold one of
+    ``SENSITIVE_CONCEPTS``? Then the question is about a sensitive field,
+    whatever the rules made of it."""
+    concepts = _concepts()
+    for text in (wording, *options):
+        words = set(clean_question(str(text or "")).split())
+        if words and any(c <= words for c in concepts):
+            return True
+    return False
+
+
 def may_suggest(wording: str, options: Sequence[str], field_key: str | None) -> bool:
     """May a question go to a ``FieldSuggester`` at all? Never for a
-    sensitive field, never for a question ``never_sent`` flags."""
+    sensitive field, never for a question ``never_sent`` flags, and never
+    for one whose words touch a sensitive field (``sensitive_words``)."""
     from app.services.answer_suggest import never_sent
 
     f = catalog.field(field_key) if field_key else None
     if f is not None and f.sensitive:
+        return False
+    if sensitive_words(wording, options):
         return False
     return not never_sent(wording, list(options))
 

@@ -73,7 +73,7 @@ async def _out(db: AsyncSession, user: User) -> SmartBoostOut:
         on=bool(user.smart_boost),
         consented_at=user.smart_boost_consented_at,
         caps_left={k.removeprefix("boost_"): v for k, v in left.items()},
-        caps={k.removeprefix("boost_"): cfg[k] for k in allowance.SMART_BOOST_KINDS},
+        caps={k.removeprefix("boost_"): cfg[k] for k in allowance.BOOST_KINDS},
         exempt=user.role == "admin",
         writing_on=settings.ai_writing_on,
         available=bool(settings.nvidia_api_key.strip()),

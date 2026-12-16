@@ -74,9 +74,6 @@ HELPERS = {
     "match": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
-# The career profile's AI fallback keeps its breaker in the same row (spec
-# 084, data-model 1.3): the daily check keeps it when it writes the models.
-MATCH_BREAKER = "match_breaker"
 OK, EOL, FAILING = "ok", "eol", "failing"
 
 # Tests swap in a fake (httpx.MockTransport): no test ever reaches NVIDIA.
@@ -403,14 +400,18 @@ class _Stop(Exception):
         self.status, self.retry_after = status, retry_after
 
 
-async def post_chat(model: str, messages: list[dict], max_tokens: int) -> str:
+async def post_chat(
+    model: str, messages: list[dict], max_tokens: int, timeout_s: float | None = None
+) -> str:
     """One model's reply text. Raises _NextModel or _Stop. Public for the
-    career profile's AI fallback (spec 084, app/profile/suggest)."""
+    career profile's AI fallback (spec 084, app/profile/suggest), which
+    gives each model ``timeout_s`` of its own deadline; ``TIMEOUT_S`` (and
+    a second more for the whole call) otherwise."""
+    limit = TIMEOUT_S if timeout_s is None else timeout_s
+    whole = TIMEOUT_S + 1 if timeout_s is None else timeout_s
     try:
-        async with asyncio.timeout(TIMEOUT_S + 1):
-            async with httpx.AsyncClient(
-                timeout=TIMEOUT_S, transport=_transport
-            ) as client:
+        async with asyncio.timeout(whole):
+            async with httpx.AsyncClient(timeout=limit, transport=_transport) as client:
                 r = await client.post(
                     API_URL,
                     headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
@@ -440,10 +441,6 @@ async def post_chat(model: str, messages: list[dict], max_tokens: int) -> str:
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise _NextModel("unreadable reply") from None
     return str(content or "")
-
-
-# The old name, kept: this module's callers (and tests) look it up here.
-_post = post_chat
 
 
 # --------------------------------------------------------------------------- #
@@ -748,7 +745,7 @@ async def _ask_models(
     for model in await models_to_try(db):
         t0 = time.monotonic()
         try:
-            text = await _post(model, messages, max_tokens)
+            text = await post_chat(model, messages, max_tokens)
         except _NextModel as exc:
             timed_out = timed_out or exc.timed_out
             logger.info("Smart boost %s: model=%s %s, next", helper, model, exc.why)
@@ -785,7 +782,7 @@ async def model_health(db: AsyncSession) -> dict[str, dict]:
 async def probe(model: str) -> tuple[str, str]:
     """(state, detail) for one model, by really asking it to say OK."""
     try:
-        await _post(model, [{"role": "user", "content": "Say OK."}], 16)
+        await post_chat(model, [{"role": "user", "content": "Say OK."}], 16)
     except _NextModel as exc:
         return (EOL if exc.gone else FAILING), exc.why
     except _Stop as exc:
@@ -810,8 +807,6 @@ async def check_models(session_factory: async_sessionmaker[AsyncSession]) -> Non
                 m: {"state": state, "checked_at": now, "detail": detail}
                 for m, (state, detail) in results.items()
             }
-            if isinstance(before.get(MATCH_BREAKER), dict):
-                value[MATCH_BREAKER] = before[MATCH_BREAKER]
             row = await db.get(AppSetting, HEALTH_KEY)
             if row is None:
                 db.add(AppSetting(key=HEALTH_KEY, value=value))

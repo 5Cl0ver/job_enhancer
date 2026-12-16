@@ -148,6 +148,21 @@ describe("the owner's view", () => {
     expect(await screen.findByRole("button", { name: "Saved" })).toBeInTheDocument();
   });
 
+  it("sets the matching help for new questions (spec 084)", async () => {
+    const values = { live_search: 5, boost_match: 40 };
+    get.mockResolvedValue(values);
+    put.mockImplementation((_p: string, body: object) => Promise.resolve(body));
+    wrap(<AllowancesCard />, "/admin");
+    const box = await screen.findByLabelText("Matching help for new questions a day");
+    await waitFor(() => expect(box).toHaveValue("40"));
+    await userEvent.clear(box);
+    await userEvent.type(box, "12");
+    await userEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/v1/admin/allowances", { ...values, boost_match: 12 }),
+    );
+  });
+
   it("won't save something that isn't a number", async () => {
     get.mockResolvedValue({ ai_document: 10, ai_read: 5, ai_autofill: 100, live_search: 5, jsearch_month_cap: 200, jsearch_owner_reserve: 40, jsearch_person_month: 30 });
     wrap(<AllowancesCard />, "/admin");

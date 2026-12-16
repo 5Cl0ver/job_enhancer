@@ -494,10 +494,12 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
     # it; a sure answer is check, never fill (D32). The employer is never
     # sent: the page's company, else the job's, becomes "the company".
     ai_state = "off"
-    if body.ai and await matcher_switch.mode_for(db, user) == "on":
-        matches, ai_state = await suggest.fallback(
-            db, user, questions, matches, company=body.company or company_key
-        )
+    if body.ai:
+        s = await matcher_switch.setting(db)  # read once for both
+        if await matcher_switch.mode_for(db, user, s=s) == "on":
+            matches, ai_state = await suggest.fallback(
+                db, user, questions, matches, company=body.company or company_key, s=s
+            )
     keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
     answers = await read.values(
         db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id

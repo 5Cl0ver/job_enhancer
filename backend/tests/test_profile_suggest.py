@@ -83,18 +83,26 @@ async def _count(db, user_id, kind) -> int:
 
 def test_match_helper_spends_boost_match():
     assert ai_boost.HELPERS["match"] == "boost_match"
-    assert "boost_match" in allowance.BOOST_KINDS
+    assert allowance.MATCH_KINDS == ("boost_match",)
     assert "boost_match" in allowance.DAILY_KINDS
     assert allowance.DEFAULTS["boost_match"] == 40
+    assert allowance.kinds_on()["boost_match"] is False
 
 
 def test_boost_match_is_not_a_smart_boost_switch_helper():
     """Nothing about the person is sent, so the person's Smart boost switch
-    does not gate it (D30): Me → My AI keeps its seven helpers."""
-    assert "boost_match" not in allowance.SMART_BOOST_KINDS
-    assert set(allowance.SMART_BOOST_KINDS) == set(allowance.BOOST_KINDS) - {
-        "boost_match"
-    }
+    does not gate it (D30): Me → My AI keeps its seven helpers, and
+    ``BOOST_KINDS`` is main's (review)."""
+    assert "boost_match" not in allowance.BOOST_KINDS
+    assert allowance.BOOST_KINDS == (
+        "boost_titles",
+        "boost_look",
+        "boost_answer",
+        "boost_reword",
+        "boost_suggest",
+        "boost_letter",
+        "boost_fill",
+    )
 
 
 def test_boost_match_has_a_plain_name():
@@ -103,7 +111,7 @@ def test_boost_match_has_a_plain_name():
 
 
 async def test_post_chat_is_the_public_post(fake):
-    assert ai_boost._post is ai_boost.post_chat
+    assert not hasattr(ai_boost, "_post")
     f = fake("hello")
     msgs = [{"role": "user", "content": "Say OK."}]
     assert await ai_boost.post_chat("vendor/model", msgs, 16) == "hello"
@@ -258,7 +266,7 @@ def test_the_user_message_holds_only_n_q_and_choices():
 
 def test_choices_are_cut_to_20_of_80_characters():
     long = ["x" * 120] + [f"Choice {i}" for i in range(40)]
-    (item,) = _items(suggest.build_messages([("Pick one", long)]))
+    (item,) = _items(suggest.build_messages([suggest.prepare("Pick one", long)]))
     assert len(item["choices"]) == 20
     assert item["choices"][0] == "x" * 80
     assert all(len(c) <= 80 for c in item["choices"])
@@ -528,24 +536,25 @@ async def _ask(db, user, items, allowed=None, **kw) -> list:
     )
 
 
-async def _health_row(db) -> AppSetting | None:
-    """The row as it is now (written in ai_boost's own sessions)."""
-    row = await db.get(AppSetting, ai_boost.HEALTH_KEY)
-    if row is not None:
-        await db.refresh(row)
-    return row
+async def _breaker_row(db) -> AppSetting | None:
+    """The breaker's row as it is now (written in ai_boost's own
+    sessions)."""
+    return await db.scalar(
+        select(AppSetting)
+        .where(AppSetting.key == suggest.BREAKER_KEY)
+        .execution_options(populate_existing=True)
+    )
 
 
 async def _breaker_value(db) -> dict | None:
-    row = await _health_row(db)
-    return (row.value or {}).get(ai_boost.MATCH_BREAKER) if row else None
+    row = await _breaker_row(db)
+    return dict(row.value) if row else None
 
 
 async def _expire_breaker(db) -> None:
-    row = await _health_row(db)
+    row = await _breaker_row(db)
     past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
-    b = {**row.value[ai_boost.MATCH_BREAKER], "until": past}
-    row.value = {**row.value, ai_boost.MATCH_BREAKER: b}
+    row.value = {**row.value, "until": past}
     await db.commit()
 
 
@@ -702,9 +711,10 @@ async def test_the_5_second_deadline(db_session, test_user, ai_on, script):
     out = await _ask(db_session, test_user, [("Q1", []), ("Q2", [])], deadline_s=1.0)
     assert time.monotonic() - started < 4.0
     assert [(o.field_key, o.status) for o in out] == [(None, "timeout")] * 2
-    # Not cached, and not given back (the model may have answered and been paid).
+    # Not cached, and no answer came: the person's call is given back
+    # (review).
     assert await ai_boost.cache_get_many("match", [suggest.cache_key("Q1", [])]) == {}
-    assert await _count(db_session, test_user.id, "boost_match") == 1
+    assert await _count(db_session, test_user.id, "boost_match") == 0
 
 
 async def test_a_model_timeout_tries_the_next_model(
@@ -990,7 +1000,9 @@ async def test_admin_resets_the_breaker(
     r = await admin_client.post("/v1/admin/profile-matcher/breaker/reset")
     assert r.status_code == 200, r.text
     assert r.json() == {"breaker": None}
-    assert await _breaker_value(db_session) is None
+    # Closed; the outage it reported stays noticed for the next good answer.
+    assert await _breaker_value(db_session) == {"noticed": True}
+    assert await suggest.breaker(db_session) is None
     assert await matcher_switch.ai_for(db_session) == "on"
     body = (await admin_client.get("/v1/admin/profile-matcher")).json()
     assert body["breaker"] is None
@@ -999,3 +1011,281 @@ async def test_admin_resets_the_breaker(
 async def test_only_the_owner_resets_the_breaker(client):
     r = await client.post("/v1/admin/profile-matcher/breaker/reset")
     assert r.status_code == 403
+
+
+# --------------------------------------------------------------------------- #
+# Review: the owner's rule, a sensitive question's wording never goes out
+# --------------------------------------------------------------------------- #
+
+from app.profile.interfaces import may_suggest, sensitive_words  # noqa: E402
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Will you require employer support to obtain or keep permission to "
+        "work in this country?",
+        "Send me text messages about my application",
+        "What is your immigration status?",
+        "Are you legally eligible for employment in the U.S.?",
+        "Are you lawfully permitted to work in the United States?",
+        "Have you ever been arrested?",
+        "Are you younger than 18?",
+        "Do you identify as transgender?",
+        "Please type your electronic signature",
+        "I certify that the above is true",
+        "I consent to be contacted by SMS",
+        "Have you served in the military?",
+    ],
+)
+def test_a_sensitive_wording_no_rule_knows_is_never_sent(wording):
+    assert sensitive_words(wording)
+    assert not may_suggest(wording, [], None)
+
+
+def test_a_sensitive_choice_label_keeps_the_question_back():
+    assert not may_suggest("Which applies to you?", ["U.S. citizen", "Other"], None)
+
+
+@pytest.mark.parametrize(
+    "wording",
+    [
+        "Link to your portfolio",
+        "GitHub profile",
+        "When can you start?",
+        "How did you hear about us?",
+        "Tell us about your work experience",
+        "Why do you want to work here?",
+        "Years of experience with Python",
+        "Are you willing to travel?",
+        "Do you have any certifications?",
+        "Message to the hiring manager",
+        "What is your notice period?",
+        "Website",
+    ],
+)
+def test_an_everyday_question_still_goes(wording):
+    assert not sensitive_words(wording)
+    assert may_suggest(wording, [], None)
+
+
+def test_every_known_sensitive_wording_is_kept_back():
+    """Every catalog example and seed wording of a sensitive field, and every
+    bank wording whose meaning is one, holds a sensitive concept."""
+    from .test_profile_matcher_bank import BANK, MEANING
+
+    known = {**catalog.cleaned_examples(), **matcher.data().seed}
+    missed = [
+        w
+        for w, key in known.items()
+        if catalog.field(key)
+        and catalog.field(key).sensitive
+        and not sensitive_words(w)
+        and may_suggest(w, [], None)
+    ]
+    for it in json.loads(BANK.read_text("utf-8"))["items"]:
+        f = catalog.field(MEANING.get(it["meaning"]) or "")
+        if (
+            f
+            and f.sensitive
+            and may_suggest(it["question"], it.get("options") or [], None)
+        ):
+            missed.append(it["question"])
+    assert missed == []
+
+
+# --------------------------------------------------------------------------- #
+# Review: per-model time, the deadline's refund, cap/busy end everything,
+# the breaker's own row, the owner's reset, the company as an everyday word
+# --------------------------------------------------------------------------- #
+
+
+async def test_a_hung_first_model_leaves_the_next_one_time(
+    db_session, test_user, ai_on, monkeypatch
+):
+    async def hang_first(request):
+        body = json.loads(request.content)
+        if body["model"] == M1:
+            await asyncio.sleep(30)
+        return _reply(answer()(Script.questions(body)))
+
+    monkeypatch.setattr(suggest, "ATTEMPT_S", 0.3)
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(hang_first))
+    started = time.monotonic()
+    (out,) = await _ask(db_session, test_user, [("Q", [])], deadline_s=1.5)
+    assert time.monotonic() - started < 1.4
+    assert (out.field_key, out.status) == (FIELD_A, "used")
+    assert await _count(db_session, test_user.id, "boost_match") == 1
+
+
+async def test_the_deadline_before_sending_gives_the_token_back(
+    db_session, test_user, ai_on, script, monkeypatch
+):
+    """The deadline comes while the allowance is taken: nothing was sent,
+    so the bucket's token goes back (review)."""
+    monkeypatch.setattr(settings, "ai_match_rpm", 1)
+    real = allowance.boost_take
+
+    async def slow(db, user, kind):
+        await asyncio.sleep(5)
+        return await real(db, user, kind)
+
+    monkeypatch.setattr(allowance, "boost_take", slow)
+    f = script(default=answer())
+    (out,) = await _ask(db_session, test_user, [("Q1", [])], deadline_s=0.3)
+    assert out.status == "timeout" and f.calls == []
+    monkeypatch.setattr(allowance, "boost_take", real)
+    (out,) = await _ask(db_session, test_user, [("Q2", [])])
+    assert out.status == "used"
+
+
+async def test_a_cap_ends_every_later_batch(
+    db_session, test_user, ai_on, script, monkeypatch
+):
+    await allowance.save_limits(db_session, {"boost_match": 1})
+    await db_session.commit()
+    script(default=answer())
+    takes = []
+    real = allowance.boost_take
+
+    async def counted(db, user, kind):
+        takes.append(kind)
+        return await real(db, user, kind)
+
+    monkeypatch.setattr(allowance, "boost_take", counted)
+    out = await _ask(db_session, test_user, [(f"Question {i}", []) for i in range(60)])
+    assert [o.status for o in out] == ["used"] * 25 + ["cap"] * 35
+    assert len(takes) == 2  # the third batch isn't tried
+
+
+async def test_an_empty_bucket_ends_every_later_batch(
+    db_session, test_user, ai_on, script, monkeypatch
+):
+    monkeypatch.setattr(settings, "ai_match_rpm", 1)
+    f = script(default=answer())
+    out = await _ask(db_session, test_user, [(f"Question {i}", []) for i in range(60)])
+    assert [o.status for o in out] == ["used"] * 25 + ["busy"] * 35
+    assert len(f.calls) == 1
+    # Ten minutes later the bucket is full again: one try answers.
+    ai_on["t"] += 600
+    assert (await _ask(db_session, test_user, [("Q", [])]))[0].status == "used"
+
+
+async def test_the_breaker_lives_in_its_own_row(db_session, test_user, ai_on, script):
+    script(401)
+    await _ask(db_session, test_user, [("Q", [])])
+    assert (await _breaker_value(db_session))["why"] == "auth"
+    health = await ai_boost.model_health(db_session)
+    assert all(isinstance(v, dict) and "until" not in v for v in health.values())
+
+
+async def test_the_daily_check_cannot_erase_a_breaker_it_read_before(
+    db_session, test_user, ai_on, script, engine, monkeypatch
+):
+    """The model check reads ai_model_health, probes, then writes it: a
+    breaker opened in between survives (review: it has its own row)."""
+    real_probe = ai_boost.probe
+
+    async def probe_then_trip(model):
+        if model == M1:
+            script(401)
+            await _ask(db_session, test_user, [("Q", [])])
+        script(default="OK")
+        return await real_probe(model)
+
+    monkeypatch.setattr(ai_boost, "probe", probe_then_trip)
+    await ai_boost.check_models(async_sessionmaker(bind=engine))
+    assert (await _breaker_value(db_session))["why"] == "auth"
+    assert await suggest.breaker(db_session) is not None
+
+
+async def test_a_reset_then_a_good_answer_marks_the_outage_up(
+    admin_client, db_session, test_user, ai_on, script
+):
+    await _switch(db_session)
+    script(401)
+    await _ask(db_session, test_user, [("Q", [])])
+    report = await bug_reports._outage_report(db_session, suggest.OUTAGE_NAME)
+    reset = "/v1/admin/profile-matcher/breaker/reset"
+    assert (await admin_client.post(reset)).status_code == 200
+    # The new key is refused too: the same outage, no second report.
+    script(403)
+    await _ask(db_session, test_user, [("Q", [])])
+    await db_session.refresh(report)
+    assert report.count == 1
+    assert (await admin_client.post(reset)).status_code == 200
+    # A key that works: the report says it is back and the row is gone.
+    script(default=answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "used"
+    assert await _breaker_value(db_session) is None
+    detail = await bug_reports.detail(db_session, report.id)
+    assert any(e["data"].get("field") == "recovered" for e in detail["events"])
+
+
+async def test_resolve_reads_the_setting_and_the_breaker_once(
+    client, db_session, test_user, ai_on, script, monkeypatch
+):
+    from app.api.v1 import profile as profile_api
+    from app.profile import switch
+
+    await switch.set_mode(db_session, "on")
+    test_user.profile_store_since = datetime.now(UTC)
+    await _switch(db_session)
+    script(default=answer())
+    calls = {"setting": 0, "entry": 0, "recovered": 0}
+
+    def counting(name, fn):
+        async def wrapped(*a, **k):
+            calls[name] += 1
+            return await fn(*a, **k)
+
+        return wrapped
+
+    monkeypatch.setattr(
+        matcher_switch, "setting", counting("setting", matcher_switch.setting)
+    )
+    monkeypatch.setattr(suggest, "entry", counting("entry", suggest.entry))
+    monkeypatch.setattr(
+        suggest, "_recovered", counting("recovered", suggest._recovered)
+    )
+    profile_api._limiter.reset()
+    question = {"id": "1", "text": "What is your favourite book?", "kind": "text"}
+    r = await client.post("/v1/profile/resolve", json={"questions": [question]})
+    profile_api._limiter.reset()
+    assert r.status_code == 200, r.text
+    assert r.json()["ai"] == "used"
+    assert calls == {"setting": 1, "entry": 1, "recovered": 0}
+
+
+@pytest.mark.parametrize(
+    ("company", "text", "want"),
+    [
+        ("Visa", "Do you need a visa to travel?", "Do you need a visa to travel?"),
+        (
+            "Visa",
+            "Why do you want to join Visa?",
+            "Why do you want to join the company?",
+        ),
+        ("Gap", "Please explain any gap in your work history", None),
+        ("Gap", "Employment Gap Explanation", None),
+        ("Target", "What is your target salary?", None),
+        ("Target", "Target Start Date", None),
+        ("Target", "Why work at Target?", "Why work at the company?"),
+        (
+            "Target",
+            "Read https://target.com/values first",
+            "Read https://the company.com/values first",
+        ),
+        ("Indeed", "Indeed, tell us more", None),
+        ("AI", "Describe your AI experience", None),
+        ("HR", "Have you worked in HR?", None),
+        (
+            "Acme Corp",
+            "Why Acme Corp? What does ACME mean to you?",
+            "Why the company? What does the company mean to you?",
+        ),
+    ],
+)
+def test_a_company_that_is_an_everyday_word(company, text, want):
+    assert suggest.prepare(text, [], company=company)[0] == (want or text)
