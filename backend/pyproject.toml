@@ -106,6 +106,9 @@ testpaths = ["tests"]
 # `evals/` (offline scoring tools) is imported by tests but not packaged.
 pythonpath = ["."]
 filterwarnings = ["ignore::DeprecationWarning"]
+markers = [
+    "speed: timing checks against a fixed budget; skipped when SKIP_SPEED_TESTS is set (slow CI runners)",
+]
 
 [tool.mypy]
 python_version = "3.11"
