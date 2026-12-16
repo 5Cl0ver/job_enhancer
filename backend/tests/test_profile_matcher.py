@@ -25,28 +25,10 @@ VECTORS = json.loads(
     (Path(__file__).parent / "data" / "match_vectors.json").read_text("utf-8")
 )["vectors"]
 
-# TEMPORARY SCAFFOLD (T004/T005 → removed by the agent that lands T006/T007).
-# T005 builds steps 0 to 3 only (attestation, option sets, the fit check and
-# the exact tables). The cases whose expected layer comes from a step not
-# built yet are expected to fail until then, keyed by the expected layer and
-# nothing else, so no case can hide behind this list by id. strict=False lets
-# a case that already passes stay green. Delete NOT_BUILT_YET and its use in
-# _cases() once steps 4 to 10 land (T006, T007): every vector must then pass
-# with no mark at all.
-NOT_BUILT_YET = {"attribute", "pattern", "near", "options"}
-
 
 def _cases():
     for v in VECTORS:
-        marks = []
-        if v["expect"].get("layer") in NOT_BUILT_YET:
-            marks.append(
-                pytest.mark.xfail(
-                    reason=f"layer {v['expect']['layer']} lands in T006/T007",
-                    strict=False,
-                )
-            )
-        yield pytest.param(v, id=v["id"], marks=marks)
+        yield pytest.param(v, id=v["id"])
 
 
 async def _wordings(db, user_id, vector) -> None:
@@ -427,3 +409,133 @@ async def test_a_pattern_rule_can_name_the_attestation_exception(db_session, tes
         kind="checkbox",
     )
     assert m.field_key == "consent.sms"
+
+
+# --- steps 8 to 10 and 12 (T007) ---------------------------------------------
+
+C = matcher.Candidate
+
+
+def _decide(cands, sets=()):
+    return matcher.decide(cands, list(sets), None, matcher.data(), qid="q")
+
+
+def test_two_layers_agreeing_add_the_bonus():
+    m = _decide(
+        [C("contact.email", 0.90, "attribute"), C("contact.email", 0.92, "pattern")]
+    )
+    assert (m.field_key, m.layer, m.score, m.decision) == (
+        "contact.email",
+        "pattern",
+        0.95,
+        "fill",
+    )
+    # A near best with one other layer is no agreement...
+    m = _decide([C("app.how_heard", 0.80, "near"), C("app.how_heard", 0.70, "pattern")])
+    assert (m.score, m.decision) == (0.80, "check")
+    # ...two non-near layers are, whatever the best one is.
+    m = _decide(
+        [
+            C("app.how_heard", 0.80, "near"),
+            C("app.how_heard", 0.70, "pattern"),
+            C("app.how_heard", 0.70, "attribute"),
+        ]
+    )
+    assert m.score == 0.83
+    m = _decide(
+        [C("contact.email", 0.98, "attribute"), C("contact.email", 0.97, "pattern")]
+    )
+    assert m.score == 0.99  # never above 0.99
+
+
+def test_a_set_naming_the_field_adds_its_bonus_but_not_to_itself():
+    m = _decide([C("app.how_heard", 0.84, "pattern")], ["how_heard"])
+    assert (m.score, m.decision) == (0.86, "check")
+    m = _decide([C("app.how_heard", 0.85, "options")], ["how_heard"])
+    assert m.score == 0.85
+
+
+def test_a_close_runner_up_makes_the_user_pick():
+    m = _decide(
+        [C("contact.email", 0.95, "attribute"), C("contact.phone", 0.92, "pattern")]
+    )
+    assert (m.field_key, m.decision, m.runner_up) == (
+        "contact.email",
+        "ask",
+        "contact.phone",
+    )
+    m = _decide(
+        [C("contact.email", 0.97, "attribute"), C("contact.phone", 0.91, "pattern")]
+    )
+    assert (m.decision, m.runner_up) == ("fill", None)
+
+
+def test_sensitive_fields_fill_only_on_a_sure_strong_match():
+    assert _decide([C("selfid.race", 0.92, "pattern")]).decision == "fill"
+    assert _decide([C("selfid.race", 0.92, "options")]).decision == "ask"
+    assert _decide([C("selfid.race", 0.85, "pattern")]).decision == "ask"
+    m = _decide([C("selfid.race", 0.74, "pattern")])
+    assert (m.field_key, m.decision) == (None, "fallback")
+
+
+def test_scores_give_fill_check_or_nothing():
+    assert _decide([C("contact.email", 0.90, "near")]).decision == "fill"
+    assert _decide([C("contact.email", 0.75, "near")]).decision == "check"
+    m = _decide([C("contact.email", 0.74, "near")])
+    assert (m.field_key, m.decision) == (None, "fallback")
+    assert _decide([]).decision == "fallback"
+
+
+def test_negate_is_returned_only_for_yes_no_fields():
+    m = _decide([C("avail.relocate", 0.93, "pattern", "negate")])
+    assert m.transform == "negate"
+    m = _decide([C("contact.email", 0.93, "pattern", "negate")])
+    assert m.transform is None
+
+
+async def test_strict_fields_are_dropped_when_the_question_names_someone_else(
+    db_session, test_user
+):
+    m = await _one(
+        db_session,
+        test_user,
+        "Is your spouse a U.S. citizen?",
+        kind="radio",
+        options=("Yes", "No"),
+    )
+    assert (m.field_key, m.decision) == (None, "fallback")
+    # The user's own wording is exact: it is kept.
+    db_session.add(
+        _row(test_user.id, "Is your spouse a U.S. citizen?", "auth.citizen", "you")
+    )
+    await db_session.flush()
+    m = await _one(
+        db_session,
+        test_user,
+        "Is your spouse a U.S. citizen?",
+        kind="radio",
+        options=("Yes", "No"),
+    )
+    assert (m.field_key, m.layer) == ("auth.citizen", "user_wording")
+
+
+async def test_hint_sensitive_marks_a_sensitive_candidate_even_if_cut(
+    db_session, test_user
+):
+    races = (
+        "American Indian or Alaska Native",
+        "Asian",
+        "Black or African American",
+        "White",
+    )
+    m = await _one(
+        db_session, test_user, "Please identify", kind="radio", options=races
+    )
+    assert (m.field_key, m.hint_sensitive) == ("selfid.race", True)
+    # 'Gender' names a sensitive field that cannot live in a text box.
+    m = await _one(db_session, test_user, "Gender", kind="text")
+    assert (m.field_key, m.hint_sensitive) == (None, True)
+    m = await _one(db_session, test_user, "Email address")
+    assert m.hint_sensitive is False
+    m = await _one(db_session, test_user, "Favourite colour?")
+    assert m.hint_sensitive is False

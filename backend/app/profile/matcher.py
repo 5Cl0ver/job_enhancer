@@ -740,6 +740,7 @@ class RulesMatcher:
 
         nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
         cands: list[Candidate] = []
+        seen: list[Candidate] = [exact] if exact else []
         if exact and fits(exact.field_key, q.kind, sets, None, d):
             cands = [exact]  # final: the later layers don't run for it
         else:
@@ -749,6 +750,7 @@ class RulesMatcher:
             cands += patterns
             cands += near_hits(words, t.mine, d)
             cands += option_hits(sets, d)
+            seen += cands
             # Step 8: drop the misfits, and a strict field named by a
             # non-exact layer when the question is about someone else.
             about_other = bool(d.subjects & set(words))
@@ -758,4 +760,14 @@ class RulesMatcher:
                 if fits(c.field_key, q.kind, sets, None, d)
                 and not (about_other and c.field_key in d.strict_fields)
             ]
-        return decide(cands, sets, None, d, qid=q.id, nothing=nothing)
+        m = decide(cands, sets, None, d, qid=q.id, nothing=nothing)
+        # A sensitive field was named, even if dropped or beaten: the caller
+        # never sends this question to the AI (data-model 2.4).
+        if any(_sensitive(c.field_key) for c in seen):
+            m = replace(m, hint_sensitive=True)
+        return m
+
+
+def _sensitive(field_key: str) -> bool:
+    f = catalog.field(field_key)
+    return f is not None and f.sensitive
