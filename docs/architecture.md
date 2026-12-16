@@ -118,6 +118,8 @@ FastAPI /v1
 
 Career profile (spec 083): one answer per field in `profile_answers`, typed by a fixed catalog that ships with the code. Job Catcher, Claude, cover letters, résumés and search read the same answers through `app/profile`; old endpoints are adapters. A changed answer applies everywhere unless it belongs to one job.
 
+Matching (spec 084): Job Catcher fills exact wordings from a per-user index at once, and sends every other box on the page to `POST /v1/profile/resolve`, where the rules matcher (attributes, word patterns, near wordings, choices, type checks) decides. Only questions the rules can't place go to the AI, with the wording and choices only. Matches the user keeps become their wordings, and 083's daily job shares them.
+
 ---
 
 ## 5. Job data: pluggable sources + dedup
@@ -186,6 +188,7 @@ Run on a schedule inside the FastAPI process:
 - **Bearer token, not cookies** → frontend and backend are on different hosts.
 - **TanStack Query as the only data layer** → caching + one place for auth/errors.
 - **One answer store behind a fixed catalog** → every reader sees the same value; the strangler switch (`profile_store`) and a write-back rollback make the move reversible.
+- **Rules first, AI last, one matcher on the server** → one place to fix a bad match; the AI never fills on its own and never sees an answer.
 
 ---
 
