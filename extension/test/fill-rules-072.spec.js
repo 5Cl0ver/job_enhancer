@@ -184,7 +184,10 @@ async function fill(doc, copyMore = {}) {
   try {
     let done = false;
     session.fillKnown(copy).finally(() => (done = true));
-    for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
+    for (let t = 0; !done && t < 480; t++) {
+      await new Promise((r) => setImmediate(r)); // real work first (see votes-072)
+      await vi.advanceTimersByTimeAsync(250);
+    }
   } finally {
     vi.useRealTimers();
   }

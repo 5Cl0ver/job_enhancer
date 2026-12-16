@@ -272,7 +272,10 @@ describe("real Greenhouse pages (saved live 2026-12-04)", () => {
     try {
       let done = false;
       s.fillKnown(copyOf()).finally(() => (done = true));
-      for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
+      for (let t = 0; !done && t < 480; t++) {
+        await new Promise((r) => setImmediate(r)); // real work first (see votes-072)
+        await vi.advanceTimersByTimeAsync(250);
+      }
     } finally {
       vi.useRealTimers();
     }
@@ -416,7 +419,10 @@ describe.skipIf(!existsSync(JAZZ))("real JazzHR page (test/real/jazzhr-a-1.html,
     try {
       let done = false;
       s.fillKnown(withGithub()).finally(() => (done = true));
-      for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
+      for (let t = 0; !done && t < 480; t++) {
+        await new Promise((r) => setImmediate(r)); // real work first (see votes-072)
+        await vi.advanceTimersByTimeAsync(250);
+      }
     } finally {
       vi.useRealTimers();
     }

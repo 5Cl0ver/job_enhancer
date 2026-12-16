@@ -21,6 +21,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
@@ -439,9 +440,7 @@ async def _place_row(db, uid, row: Row, field_key: str) -> ProfileAnswer | None:
         change.answer.needs_look = "no_match"
         row.action, row.to_field = "custom", "custom"
     answer = change.answer
-    if not change.changed and _norm(answer.value_text) != _norm(
-        row.value_text or row.value
-    ):
+    if not change.changed and not _same(answer, row):
         # Claude's answer never replaces the user's: kept in history instead.
         await _keep_in_history(db, answer, row)
     _add_ref(answer, row.tag)
@@ -453,6 +452,14 @@ async def _place_row(db, uid, row: Row, field_key: str) -> ProfileAnswer | None:
         ):
             answer.last_used_at = row.last_used_at
     return answer
+
+
+def _same(answer: ProfileAnswer, row: Row) -> bool:
+    """Does an old row hold the value the answer already has (as stored, or
+    as a form shows it)?"""
+    if answer.value == row.value:
+        return True
+    return _norm(answer.value_text) == _norm(row.value_text or row.value)
 
 
 def _add_ref(answer: ProfileAnswer, tag: str) -> None:
@@ -474,6 +481,19 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
         if not fresh:
             continue
         field_key = await _field_for(db, uid, fresh[0], made)
+        place = fresh[0].place
+        before = await store.get_answer(
+            db,
+            uid,
+            field_key,
+            company_key=place.company_key if place.scope == "job" else None,
+        )
+        # The answer as it was before this run, to judge a re-apply's rows by.
+        prior = (
+            SimpleNamespace(value=before.value, value_text=before.value_text)
+            if before is not None and before.value is not None
+            else None
+        )
         answer = None
         for row in fresh:
             if row.wording:
@@ -489,8 +509,15 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
             answer = await _place_row(db, uid, row, field_key)
             if row.taught is not None:
                 row.taught.field_key = answer.field_key if answer else field_key
-        values = {_norm(r.value) for r in members}
-        if answer is not None and len(values) > 1 and answer.needs_look is None:
+        if prior is not None:
+            # The field had an answer before this run (a re-apply): only a row
+            # that brings another value is a clash, judged against the answer
+            # as it was, so a write-back's own copy never is and a newer old
+            # value that replaced a settled answer still is (083 live test).
+            clash = any(not _same(prior, r) for r in fresh)
+        else:
+            clash = len({_norm(r.value) for r in members}) > 1
+        if answer is not None and clash and answer.needs_look is None:
             answer.needs_look = "import_clash"
     for row in rows:
         if row.skip == "hint" and row.taught is not None and row.to_field:

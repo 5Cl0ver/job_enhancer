@@ -83,7 +83,10 @@ def flip_value(value: Any) -> Any:
 def _sensitive_question(text: str) -> bool:
     from app.services.apply_learn import _PRIVATE, _SELF_ID
 
-    return bool(_SELF_ID.search(text or "") or _PRIVATE.search(text or ""))
+    if _SELF_ID.search(text or "") or _PRIVATE.search(text or ""):
+        return True
+    # Legal, age and SMS-consent questions too (083 live test, US3.5).
+    return read.private_question(text)
 
 
 def _company_question(text: str) -> bool:
@@ -310,7 +313,9 @@ async def custom_answer_rows(db, user_id: uuid.UUID) -> list[dict]:
     and legacy key, in ``CustomAnswerSchema``'s shape."""
     loaded = await read._load(db, user_id)
     words: dict[str, list] = {}
-    for w in sorted(loaded.wordings, key=lambda w: w.updated_at or w.created_at):
+    for w in sorted(
+        loaded.wordings, key=lambda w: read._aware(w.updated_at or w.created_at)
+    ):
         words.setdefault(w.field_key, []).append(w)
     out: list[dict] = []
     for a in loaded.answers:
