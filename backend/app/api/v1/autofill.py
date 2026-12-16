@@ -50,17 +50,27 @@ router = APIRouter()
 async def get_bundle(
     background: BackgroundTasks,
     version: str | None = Query(None, max_length=64),
+    # No length limit: anything but a nearby ISO day falls back to the
+    # server's (read.bundle_day), so a strange value never fails the call.
+    today: str | None = Query(None),
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:
     """Everything autofill needs, or ``{"changed": false}`` when the version
-    the extension holds is still current."""
+    the extension holds is still current. ``today`` (084, optional): the
+    user's own date, ISO; read only when the user's matcher mode is ``on``,
+    for the age the bundle then holds (``read.bundle_day``)."""
     # The usual résumé read before 029 and never edited is read again once
     # (it changes the version, so Job Catcher picks it up).
     await resume_history.upgrade_active(db, user.id)
     on = await switch.uses_store(db, user)  # spec 083, R5
+    # The rules matcher (spec 084, D41): this user's mode, the match index's
+    # ETag and the AI switch, on every reply like ``rules`` below.
+    matcher = await _matcher_part(db, user, on)
+    matcher_on = matcher["mode"] == "on"
+    day = profile_read.bundle_day(today) if matcher_on else None
     current = (
-        await profile_read.bundle_version(db, user)
+        await profile_read.bundle_version(db, user, matcher_on=matcher_on, today=day)
         if on
         else await svc.bundle_version(db, user.id, user.email or "")
     )
@@ -80,9 +90,12 @@ async def get_bundle(
             "ai_writing": ai,
             "smart_boost": boost,
             "rules": rules,
+            "matcher": matcher,
         }
     if on:
-        bundle = await profile_read.autofill_bundle(db, user)
+        bundle = await profile_read.autofill_bundle(
+            db, user, matcher_on=matcher_on, today=day
+        )
     else:
         bundle = await svc.build_bundle(db, user.id, user.email or "")
         if await switch.shadowing(db, user):
@@ -94,12 +107,34 @@ async def get_bundle(
     bundle["ai_writing"] = ai
     bundle["smart_boost"] = boost
     bundle["rules"] = rules
+    bundle["matcher"] = matcher
     # Not read into work history yet: read it after responding; the next change
     # check picks it up (the version includes when it was read).
     resume_id = bundle.pop("resume_id", None)
     if bundle["history_pending"] and resume_id is not None:
         background.add_task(resume_history.read_in_background, resume_id)
     return bundle
+
+
+async def _matcher_part(db: AsyncSession, user: User, store_on: bool) -> dict:
+    """``{mode, index_etag, ai}`` (084 contracts/api.md section 7). The
+    ETag is null while the user's mode is ``off``; so is the AI.
+    ``store_on`` is ``switch.uses_store`` already worked out for this
+    request; the ``profile_matcher`` setting is read once, and not at all
+    while the store doesn't serve the user."""
+    from app.profile import match_index, matcher_switch
+
+    if not store_on:
+        return {"mode": "off", "index_etag": None, "ai": "off"}
+    s = await matcher_switch.setting(db)
+    mode = await matcher_switch.mode_for(db, user, store_on=True, s=s)
+    if mode == "off":
+        return {"mode": "off", "index_etag": None, "ai": "off"}
+    return {
+        "mode": mode,
+        "index_etag": await match_index.etag(db, user.id),
+        "ai": await matcher_switch.ai_for(db, s),
+    }
 
 
 def _shape(bundle: dict) -> dict:

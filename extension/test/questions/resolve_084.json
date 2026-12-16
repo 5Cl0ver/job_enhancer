@@ -1,0 +1,2946 @@
+{
+  "_note": "Written by backend/tests/test_profile_matcher_bank.py (spec 084, T008): the server's rules answer per public-bank.json item, company \"Larkspur\", no AI. Do not edit by hand; run that test.",
+  "company": "Larkspur",
+  "answers": {
+    "needs_sponsorship-1": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-2": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-3": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-4": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "needs_sponsorship-5": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "needs_sponsorship-6": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-7": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "needs_sponsorship-8": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-9": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-10": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-11": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-12": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-13": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-14": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "work_authorized-15": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-16": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-17": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-18": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-19": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "work_authorized-20": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-21": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-22": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_auth_status-23": {
+      "field_key": "auth.status",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "work_auth_status-24": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "over_18-25": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-26": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-27": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "over_18-28": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-29": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "over_18-30": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-31": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "citizen-32": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "citizen-33": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-34": {
+      "field_key": "auth.citizen_or_resident",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-35": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-36": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-37": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-38": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-39": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-40": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "willing_relocate-41": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-42": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-43": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-44": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "worked_here_before-45": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-46": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-47": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-48": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "how_heard-49": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "how_heard-50": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "how_heard-51": {
+      "field_key": "app.how_heard",
+      "decision": "check",
+      "layer": "options",
+      "transform": null
+    },
+    "how_heard-52": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "first_name-53": {
+      "field_key": "contact.first_name",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "last_name-54": {
+      "field_key": "contact.last_name",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "email-55": {
+      "field_key": "contact.email",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "phone-56": {
+      "field_key": "contact.phone",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "phone_type-57": {
+      "field_key": "contact.phone_type",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "address_line1-58": {
+      "field_key": "address.line1",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "city-59": {
+      "field_key": "address.city",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "state-60": {
+      "field_key": "address.state",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "postal_code-61": {
+      "field_key": "address.postal_code",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "country-62": {
+      "field_key": "address.country",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "linkedin_url-63": {
+      "field_key": "links.linkedin",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "preferred_name-64": {
+      "field_key": "contact.preferred_name",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "has_preferred_name-65": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "middle_name-66": {
+      "field_key": "contact.middle_name",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "county-67": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "eeo_gender-68": {
+      "field_key": "selfid.gender",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "eeo_race-69": {
+      "field_key": "selfid.race",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "eeo_veteran-70": {
+      "field_key": "selfid.veteran",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "eeo_disability-71": {
+      "field_key": "selfid.disability",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "consent-72": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "sms_consent-73": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "desired_salary-74": {
+      "field_key": "pay.expected",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "essay-75": {
+      "field_key": "app.why_company",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-76": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-77": {
+      "field_key": "app.relatives_here",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "signature-78": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-100": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-101": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-102": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-103": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-104": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "needs_sponsorship-105": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-106": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-107": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-108": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "needs_sponsorship-109": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "needs_sponsorship-110": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "needs_sponsorship-111": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-112": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-113": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-114": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "work_authorized-115": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-116": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-117": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-118": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-119": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-120": {
+      "field_key": "auth.authorized",
+      "decision": "ask",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-121": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-122": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-123": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "over_18-124": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-125": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-126": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-127": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "over_18-128": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-129": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-130": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "consent-131": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-132": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-133": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "over_18-134": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "over_18-135": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-136": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-137": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-138": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "citizen-139": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-140": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-141": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "citizen-142": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "citizen-143": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-144": {
+      "field_key": "auth.citizen_or_resident",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-145": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "citizen-146": {
+      "field_key": "auth.citizen_or_resident",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-147": {
+      "field_key": "auth.citizen_or_resident",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-148": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-149": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-150": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-151": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-152": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-153": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-154": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "based_in_country-155": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-156": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-157": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-158": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "willing_relocate-159": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "willing_relocate-160": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "willing_relocate-161": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-162": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-163": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-164": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-165": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-166": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-167": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-168": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-169": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "how_heard-170": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "how_heard-171": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "how_heard-172": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "how_heard-173": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "how_heard-174": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "how_heard-175": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "work_auth_status-176": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "work_auth_status-177": {
+      "field_key": "auth.status",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "work_auth_status-178": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "work_auth_status-179": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "phone_type-180": {
+      "field_key": "contact.phone_type",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "phone_type-181": {
+      "field_key": "contact.phone_type",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "custom-182": {
+      "field_key": "age.over_21",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-183": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-184": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-185": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-186": {
+      "field_key": "avail.shift",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "custom-187": {
+      "field_key": "avail.lift",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-188": {
+      "field_key": "app.applied_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-189": {
+      "field_key": "app.relatives_here",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-190": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-191": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-192": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-193": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-194": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-195": {
+      "field_key": "auth.clearance",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-196": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-197": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-198": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-199": {
+      "field_key": "auth.government_employee",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-200": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-201": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "consent-202": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "consent-203": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-300": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-301": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-302": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-303": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "needs_sponsorship-304": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "work_authorized-305": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-306": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-307": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "work_authorized-308": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "work_authorized-309": {
+      "field_key": "auth.unrestricted",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-310": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-311": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-312": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "over_18-313": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "over_18-314": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "citizen-315": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-316": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-317": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "citizen-318": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-319": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-320": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "based_in_country-321": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-322": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-323": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-324": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "worked_here_before-325": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "how_heard-326": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "how_heard-327": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "custom-328": {
+      "field_key": "legal.background_check",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "custom-329": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-330": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "custom-331": {
+      "field_key": "app.relatives_here",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "willing_relocate-332": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-1": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-2": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-3": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-4": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-5": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-6": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-7": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-8": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-9": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-10": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-11": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-12": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-13": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-14": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-15": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-16": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-17": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-18": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-19": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-20": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-21": {
+      "field_key": "app.applied_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-22": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-23": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-24": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-25": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-26": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-27": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-28": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-29": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-30": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-31": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-32": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-33": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-34": {
+      "field_key": "auth.clearance",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-35": {
+      "field_key": "auth.clearance",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-36": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-37": {
+      "field_key": "auth.unrestricted",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-38": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-39": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-40": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-41": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-42": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-43": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-44": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-45": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-46": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-47": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-48": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-49": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-50": {
+      "field_key": "auth.status",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-51": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-52": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-53": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-54": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-55": {
+      "field_key": "auth.status",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-56": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-57": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-58": {
+      "field_key": "age.over_21",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-59": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-60": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-61": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-62": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-63": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-64": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-65": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-66": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-67": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-68": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-69": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-70": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-71": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-72": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-73": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-74": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-75": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-76": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-77": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-78": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-79": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-80": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-81": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-82": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-83": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-84": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-85": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-86": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-87": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-88": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-89": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-90": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-91": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-92": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-93": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-94": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-95": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-96": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-97": {
+      "field_key": "app.relatives_here",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-98": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-99": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-100": {
+      "field_key": "auth.government_employee",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-101": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-102": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-103": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-104": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-105": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-106": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-107": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-108": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-109": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-110": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-111": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-112": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-113": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-114": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-115": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-116": {
+      "field_key": "age.over_21",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-117": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-118": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-119": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-120": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-121": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-122": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-123": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-124": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-125": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-126": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-127": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-128": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-129": {
+      "field_key": "auth.citizen_or_resident",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-130": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-131": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-132": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-133": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-134": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-135": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-136": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-137": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-138": {
+      "field_key": "app.how_heard",
+      "decision": "check",
+      "layer": "near",
+      "transform": null
+    },
+    "trick-139": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-140": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-141": {
+      "field_key": "pay.current",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-142": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-143": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-144": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-145": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-146": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-147": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-148": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-149": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-150": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-151": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-152": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-153": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-154": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-155": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-156": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-157": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-158": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-159": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-160": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-161": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-162": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-163": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-164": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-165": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-166": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-167": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-168": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-169": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-170": {
+      "field_key": "selfid.veteran",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-171": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-172": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-173": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-174": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-175": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-176": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-177": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-178": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-179": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-180": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-181": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-182": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-183": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-184": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-185": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-186": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-187": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-188": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-189": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-190": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-191": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-192": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-193": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-194": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-195": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-196": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-197": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-198": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-199": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-200": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-201": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-202": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-203": {
+      "field_key": "auth.citizenship_country",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-204": {
+      "field_key": "auth.citizenship_country",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-205": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-206": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-207": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-208": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-209": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-210": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-211": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-212": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-213": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-214": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-215": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-216": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-217": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-218": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-219": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-220": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-221": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "catalog_example",
+      "transform": null
+    },
+    "trick-222": {
+      "field_key": "auth.citizen",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-223": {
+      "field_key": "legal.agreement",
+      "decision": "never",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-224": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-225": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-226": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-227": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-228": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-229": {
+      "field_key": "legal.drivers_license",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-230": {
+      "field_key": "age.years",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-231": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-232": {
+      "field_key": "avail.shift",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-233": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-234": {
+      "field_key": "age.over_18",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-235": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-236": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-237": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-238": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-239": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-240": {
+      "field_key": "address.location",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "trick-241": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-242": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-243": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-244": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-245": {
+      "field_key": "address.based_in_country",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": "negate"
+    },
+    "trick-246": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-247": {
+      "field_key": "avail.relocate",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-248": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-249": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-250": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-251": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-252": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-253": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-254": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-255": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-256": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-257": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-258": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-259": {
+      "field_key": "app.worked_here_before",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-260": {
+      "field_key": "legal.criminal_record",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-261": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-262": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-263": {
+      "field_key": "auth.clearance",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-264": {
+      "field_key": "auth.clearance",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-265": {
+      "field_key": "pay.expected",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-266": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-267": {
+      "field_key": "app.how_heard",
+      "decision": "check",
+      "layer": "options",
+      "transform": null
+    },
+    "trick-268": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "seed_wording",
+      "transform": null
+    },
+    "trick-269": {
+      "field_key": "app.how_heard",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-270": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-271": {
+      "field_key": "auth.sponsorship",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-272": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-273": {
+      "field_key": "auth.authorized",
+      "decision": "fill",
+      "layer": "pattern",
+      "transform": null
+    },
+    "trick-274": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    },
+    "trick-275": {
+      "field_key": null,
+      "decision": "fallback",
+      "layer": null,
+      "transform": null
+    }
+  }
+}

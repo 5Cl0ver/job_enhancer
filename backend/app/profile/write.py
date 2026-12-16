@@ -37,7 +37,16 @@ Source = Literal[
 ]
 AnswerChange = store.AnswerChange
 CUSTOM_TYPES = frozenset(
-    {"text", "long_text", "yes_no", "choice", "number", "date", "essay"}
+    {
+        "text",
+        "long_text",
+        "yes_no",
+        "choice",
+        "multi_choice",  # spec 084: a check list or chips on a form
+        "number",
+        "date",
+        "essay",
+    }
 )
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 _CURRENCY = re.compile(r"^[A-Z]{3}$")
@@ -74,6 +83,14 @@ class SecretAnswer(ProfileError):
 
 class JunkAnswer(ProfileError):
     code = "JUNK_ANSWER"
+
+
+class NegatedWording(ProfileError):
+    """The wording asks the field's opposite ("Are you under 18?" for over
+    18): a plain link would fill the wrong answer (spec 084, Notes from the
+    build). The pattern layer matches it each time, with its transform."""
+
+    code = "NEGATED_WORDING"
 
 
 class BadValue(ProfileError):
@@ -485,9 +502,18 @@ async def link_wording(
     linked_by: str,
 ):
     spec = await field_spec(db, user_id, field_key)
+    _plain(text, spec.key)
     return await store.upsert_wording(
         db, user_id, text, spec.key, linked_by=linked_by, site=site, from_form=from_form
     )
+
+
+def _plain(text: str, field_key: str) -> None:
+    from app.profile.clean import clean_question
+    from app.profile.matcher import plain_link
+
+    if not plain_link(clean_question(text), field_key):
+        raise NegatedWording(field_key)
 
 
 async def unlink_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID) -> bool:
@@ -634,13 +660,189 @@ async def resolve_needs_look(
 
 async def relink_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID, field_key: str):
     """Point one of the user's wordings at another field."""
+    from app.profile.matcher import plain_link
+
     row = await db.get(ProfileWording, wording_id)
     if row is None or row.user_id != user_id:
         return None
     spec = await field_spec(db, user_id, field_key)
+    if not plain_link(row.cleaned, spec.key):
+        raise NegatedWording(spec.key)
     row.field_key = spec.key
     row.linked_by = "you"
     row.from_form = False  # moved in the app: never a form vote (D9)
     row.updated_at = store.now()
     await db.flush()
     return row
+
+
+# ── answers typed on a form (spec 084, research D40) ─────────────────────
+# The box kind a new question came in → its custom field's type
+# (contracts/api.md 1.5). A file box is never saved.
+KIND_TYPES = {
+    "text": "text",
+    "textarea": "long_text",
+    "editable": "long_text",
+    "date": "date",
+    "month": "date",
+    "select": "choice",
+    "combobox": "choice",
+    "radio": "choice",
+    "buttons": "choice",
+    "checkbox_list": "multi_choice",
+    "chips": "multi_choice",
+    "checkbox": "yes_no",
+}
+_FORM_ERRORS = {
+    SecretAnswer: "SECRET",
+    JunkAnswer: "JUNK",
+    BadValue: "BAD_VALUE",
+    UnknownField: "UNKNOWN_FIELD",
+}
+
+
+@dataclass(frozen=True)
+class FormAnswer:
+    wording: str
+    kind: str
+    value: Any
+    options: list[str] | None = None
+    field_key: str | None = None
+    widget: str | None = None
+
+
+@dataclass(frozen=True)
+class FormAnswerResult:
+    n: int
+    field_key: str | None
+    created: bool = False
+    changed: bool = False
+    error: str | None = None
+
+
+async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
+    """The field this question already has: the user's own link of the
+    wording (a catalog field or a custom one), or a custom field whose label
+    cleans the same (083 D19: one field per question, never two). A link
+    that reads its field's opposite is no answer's home (``NegatedWording``):
+    the question then gets a custom field of its own."""
+    from app.profile.clean import clean_question
+    from app.profile.matcher import plain_link
+    from app.profile.models import ProfileCustomField
+
+    w = await store.wording_for(db, user_id, cleaned)
+    if w is not None and plain_link(cleaned, w.field_key):
+        return w.field_key
+    rows = await db.scalars(
+        select(ProfileCustomField)
+        .where(ProfileCustomField.user_id == user_id)
+        .order_by(ProfileCustomField.created_at)
+    )
+    for cf in rows:
+        if clean_question(cf.label) == cleaned:
+            return cf.key
+    return None
+
+
+async def save_form_answers(
+    db,
+    user_id: uuid.UUID,
+    items: list[FormAnswer],
+    *,
+    site: str | None,
+    saved_job_id: uuid.UUID | None = None,
+    company_key: str | None = None,
+    source: Source = "form",
+) -> list[FormAnswerResult]:
+    """Answers the user typed into boxes on a form, in one batch (D40).
+
+    A named field is saved as ``set_answer`` does it, with the box's wording
+    linked. A question no field covers gets a custom field of its own (or
+    the one it already has), its wording linked, then the answer. A secret,
+    junk or a bad value is refused for that item only; the rest are saved.
+    """
+    from app.profile import interfaces
+    from app.profile.clean import clean_question
+    from app.profile.legacy import _company_question, _sensitive_question
+
+    out: list[FormAnswerResult] = []
+    for n, item in enumerate(items):
+        key = item.field_key
+        created = False
+        try:
+            if item.kind == "file":
+                out.append(FormAnswerResult(n, None, error="FILE"))
+                continue
+            if key is None:
+                ctype = KIND_TYPES.get(item.kind, "text")
+                cleaned = clean_question(item.wording)
+                if not cleaned:
+                    raise BadValue("wording", "words")
+                if is_secret_question(item.wording):
+                    raise SecretAnswer("custom")
+                # Checked before a field is made, so a refusal leaves nothing.
+                _, text = coerce("custom", ctype, item.value)
+                if has_page_break_words(text):
+                    raise JunkAnswer("custom")
+                key = await _own_field(db, user_id, cleaned)
+                if key is None:
+                    # A company's own question is kept for that job when
+                    # there is one, else only offered, never filled (083
+                    # D13, as the import does it).
+                    reuse = None
+                    if _company_question(item.wording):
+                        has_job = (company_key or "").strip() or await company_of(
+                            db, saved_job_id, user_id
+                        )
+                        reuse = "job" if has_job else "offer"
+                    cf = await create_custom_field(
+                        db,
+                        user_id,
+                        item.wording,
+                        type=ctype,
+                        reuse=reuse,
+                        sensitive=_sensitive_question(item.wording),
+                        options=list(item.options)
+                        if item.options and ctype in {"choice", "multi_choice"}
+                        else None,
+                        created_from="form",
+                    )
+                    key, created = cf.key, True
+            change = await set_answer(
+                db,
+                user_id,
+                key,
+                item.value,
+                source=source,
+                saved_job_id=saved_job_id,
+                company_key=company_key,
+                wording=item.wording,
+                site=site,
+                options=item.options,
+                widget=item.widget,
+            )
+        except ProfileError as exc:
+            code = next(
+                (c for t, c in _FORM_ERRORS.items() if isinstance(exc, t)), exc.code
+            )
+            out.append(
+                FormAnswerResult(
+                    n, None if code == "UNKNOWN_FIELD" else key, error=code
+                )
+            )
+            continue
+        out.append(
+            FormAnswerResult(n, change.answer.field_key, created, change.changed)
+        )
+        # Keys only, never a value (083 FR-007).
+        await interfaces.emit(
+            db, user_id, "wording_linked", {"field_key": change.answer.field_key}
+        )
+        if change.changed:
+            await interfaces.emit(
+                db,
+                user_id,
+                "answer_saved",
+                {"field_key": change.answer.field_key, "source": source},
+            )
+    return out

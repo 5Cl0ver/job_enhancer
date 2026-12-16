@@ -43,6 +43,9 @@ jobs:
             backend:
               - *shared
               - 'backend/**'
+              # test_profile_matcher_bank.py runs the matcher over Job Catcher's bank (084).
+              - 'extension/test/questions/public-bank.json'
+              - 'extension/test/questions/resolve_084.json'
             frontend:
               - *shared
               - 'frontend/**'

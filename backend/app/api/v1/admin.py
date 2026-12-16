@@ -256,3 +256,69 @@ async def set_profile_store(
     mode = await switch.set_mode(db, body.mode)
     await db.commit()
     return {"mode": mode}
+
+
+# --------------------------------------------------------------------------- #
+# The rules matcher's switch (spec 084, research D41): the owner only.
+# --------------------------------------------------------------------------- #
+class ProfileMatcherIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "shadow", "pilot", "on"] | None = None
+    pilot_users: list[uuid.UUID] | None = Field(None, max_length=50)
+    ai: Literal["off", "on"] | None = None
+
+
+async def _profile_matcher_view(db: AsyncSession) -> dict:
+    from app.profile import matcher, matcher_switch
+
+    return {
+        "setting": await matcher_switch.setting(db),
+        # PR 2 fills the breaker and today's AI count, PR 4 the shadow
+        # summary (contracts/api.md section 6).
+        "breaker": None,
+        "ai_today": {"calls": 0},
+        "data_version": matcher.data().version,
+        "shadow": None,
+    }
+
+
+@router.get("/profile-matcher")
+async def get_profile_matcher(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The matcher switch, its AI switch and how they are doing."""
+    return await _profile_matcher_view(db)
+
+
+@router.put("/profile-matcher")
+async def put_profile_matcher(
+    body: ProfileMatcherIn,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Change the matcher's mode, its pilot users or its AI switch. Every
+    Job Catcher picks it up on its next bundle check."""
+    from app.profile import matcher_switch
+
+    pilot = None
+    if body.pilot_users is not None:
+        pilot = list(dict.fromkeys(body.pilot_users))
+        found = set(
+            await db.scalars(
+                select(User.id).where(User.id.in_(pilot), User.deleted_at.is_(None))
+            )
+        )
+        if len(found) != len(pilot):
+            raise HTTPException(status_code=422, detail={"code": "UNKNOWN_USER"})
+    if body.ai == "on" and not matcher_switch.has_key():
+        raise HTTPException(status_code=422, detail={"code": "NO_AI_KEY"})
+    setting = await matcher_switch.set_setting(
+        db,
+        mode=body.mode,
+        pilot_users=[str(u) for u in pilot] if pilot is not None else None,
+        ai=body.ai,
+    )
+    await db.commit()
+    return {"setting": setting}

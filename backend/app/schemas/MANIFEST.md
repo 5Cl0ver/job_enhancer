@@ -7,7 +7,7 @@ read directly from ORM objects.
 | File | Key schemas |
 |---|---|
 | `user.py` | `UserProfile`, `UserUpdate` |
-| `profile.py` | The career profile (spec 083): `ProfileView`, `FieldView` / `FieldDetail`, `AnswerOut`, `HistoryOut`, `WordingOut`, `Hit`, `AnswerIn`, `ResolveIn` / `ResolveOut`, `NeedsLookItem`, `CustomFieldIn` / `Out`, `ImportSummary` |
+| `profile.py` | The career profile (spec 083): `ProfileView`, `FieldView` / `FieldDetail`, `AnswerOut`, `HistoryOut`, `WordingOut`, `Hit`, `AnswerIn`, `ResolveIn` / `ResolveOut` (spec 084: `QuestionIn` gains `kind` (`ScanKind`, optional: none means a select when choices came, else text), `attrs` (`AttrsIn`, unknown keys dropped) and `system`; `ResolveIn` gains `company`, `saved_job_id`, `company_key`, `ai`; `MatchOut` gains `score`, `decision`, `transform`, `runner_up`, `ai`; `ResolveOut` gains `ai`, `data_version`), `NeedsLookItem`, `WordingIn` (spec 084: `linked_by`), `FormAnswersIn` / `FormAnswersOut` (spec 084), `CustomFieldIn` / `Out`, `ImportSummary` |
 | `job.py` | `JobListingSchema`, `PaginatedMeta`, `JobSearchResponse` |
 | `collection.py` | `CollectionCreate`, `CollectionUpdate`, `CollectionSchema` |
 | `job_link.py` | `JobOption`, `LinkJobRequest`, `LinkEventRequest`, `LinkResult`, `LinkUndo` (what Undo needs to put a link back) |

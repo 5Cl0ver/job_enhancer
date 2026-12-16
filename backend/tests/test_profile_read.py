@@ -252,3 +252,129 @@ def test_private_question_rule():
     assert not read.private_answer("A minor in math")
     long = "I organised a hackathon on citizenship data for the city council in 2024."
     assert not read.private_answer(long)
+
+
+# ── spec 084, T014: the bundle's new parts when the matcher is on ─────────
+async def _saved_job(db, user, company):
+    from app.models.job_listing import JobListing
+    from app.models.saved_job import SavedJob
+
+    listing = JobListing(
+        title="Engineer",
+        company=company,
+        source="manual",
+        external_id=f"x-{company}",
+        location="Remote",
+        apply_url="https://example.com/apply",
+        content_hash=f"h-{company}".ljust(64, "0"),
+        title_normalized="engineer",
+        company_normalized=company.lower(),
+    )
+    db.add(listing)
+    await db.flush()
+    job = SavedJob(user_id=user.id, job_listing_id=listing.id)
+    db.add(job)
+    await db.flush()
+    return job
+
+
+NEW_PARTS = {"job_fields", "needs_confirm"}
+
+
+async def test_bundle_is_083s_while_the_matcher_is_not_on(db_session, test_user):
+    await _fill(db_session, test_user)
+    plain = await read.autofill_bundle(db_session, test_user)
+    off = await read.autofill_bundle(db_session, test_user, matcher_on=False)
+    assert off == plain
+    assert not NEW_PARTS & set(off)
+    assert all(f["source"] != "derived" for f in off["fields"].values())
+
+
+async def test_bundle_with_the_matcher_on(db_session, test_user):
+    uid = test_user.id
+    await _fill(db_session, test_user)
+    await _resume(
+        db_session,
+        test_user,
+        master=True,
+        text="master",
+        history={"jobs": [], "skills": ["Python", "SQL"]},
+    )
+    await write.set_answer(db_session, uid, "auth.sponsorship", False, source="you")
+    # Saved by Claude: sensitive and not confirmed yet.
+    await write.set_answer(db_session, uid, "auth.citizen", True, source="claude")
+    job = await _saved_job(db_session, test_user, "Larkspur")
+    await write.set_answer(
+        db_session,
+        uid,
+        "app.why_company",
+        "Your quills are the best.",
+        source="you",
+        saved_job_id=job.id,
+    )
+    plain = await read.autofill_bundle(db_session, test_user)
+    on = await read.autofill_bundle(db_session, test_user, matcher_on=True)
+
+    # Everything 083 had is still there, the same; the version moves, so a
+    # Job Catcher holding the 083 bundle fetches the new one.
+    assert on["version"] != plain["version"]
+    for key, value in plain.items():
+        if key not in ("fields", "version"):
+            assert on[key] == value, key
+    for key, value in plain["fields"].items():
+        assert on["fields"][key] == value, key
+    assert set(on) - set(plain) == NEW_PARTS
+
+    # Derived fields, worked out, with source "derived".
+    derived = {k: v for k, v in on["fields"].items() if v["source"] == "derived"}
+    assert derived["contact.full_name"]["value"] == "Robin Vale"
+    assert derived["contact.full_name"]["confirmed"] is True
+    assert derived["address.location"]["value"] == "Fernwick, OR"
+    assert derived["exp.skills"]["value"] == ["Python", "SQL"]
+    assert derived["auth.unrestricted"]["value"] is True
+    # Worked out from an unconfirmed sensitive answer: left out (D14).
+    assert "auth.citizen_or_resident" not in derived
+    assert set(derived) <= {k for k in on["fields"] if k not in plain["fields"]}
+
+    # The job answers, for Job Catcher to use on that job's page only.
+    assert on["job_fields"] == [
+        {
+            "field_key": "app.why_company",
+            "value": "Your quills are the best.",
+            "value_text": "Your quills are the best.",
+            "saved_job_id": str(job.id),
+            "company_key": "larkspur",
+            "confirmed": True,
+        }
+    ]
+    # Keys only, never the value.
+    assert on["needs_confirm"] == ["auth.citizen"]
+
+
+async def test_a_forgotten_company_answer_never_hides_the_live_one(
+    db_session, test_user
+):
+    """values(): a forgotten company answer never beats the live everywhere
+    one (PR 1 review). ``_load`` already leaves forgotten rows out; the
+    company map filters them too, as the saved-job map does, so this holds
+    whatever ``_load`` reads."""
+    from app.profile import store
+
+    uid = test_user.id
+    await store.save_answer(
+        db_session, uid, "app.why_company", "Everywhere", source="you"
+    )
+    change = await store.save_answer(
+        db_session,
+        uid,
+        "app.why_company",
+        "For Acme",
+        source="you",
+        scope="job",
+        company_key="acme",
+    )
+    got = await read.values(db_session, uid, ["app.why_company"], company_key="acme")
+    assert got["app.why_company"].value == "For Acme"
+    await store.forget(db_session, change.answer, changed_by="you")
+    got = await read.values(db_session, uid, ["app.why_company"], company_key="acme")
+    assert got["app.why_company"].value == "Everywhere"

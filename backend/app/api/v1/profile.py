@@ -14,15 +14,26 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from slowapi import Limiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
-from app.profile import catalog, read, search, store, switch, write
+from app.profile import (
+    catalog,
+    match_index,
+    matcher,
+    read,
+    search,
+    store,
+    switch,
+    write,
+)
 from app.profile.clean import clean_question
-from app.profile.interfaces import ExactMatcher, Question
+from app.profile.interfaces import Question
+from app.profile.matcher import RulesMatcher
 from app.profile.models import ProfileAnswer, ProfileImportRun
 from app.schemas.profile import (
     AnswerChangeOut,
@@ -31,6 +42,8 @@ from app.schemas.profile import (
     CustomFieldIn,
     CustomFieldOut,
     FieldDetail,
+    FormAnswersIn,
+    FormAnswersOut,
     HistoryOut,
     Hits,
     ImportSummary,
@@ -50,8 +63,10 @@ from app.schemas.profile import (
     WordingOut,
     WordingPatch,
 )
+from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
+_limiter = Limiter(key_func=rate_limit_key)
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -178,6 +193,20 @@ async def get_catalog(
     body, etag = _CATALOG
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
+    return Response(body, media_type="application/json", headers={"ETag": etag})
+
+
+# ── the match index (spec 084, contracts section 3) ──────────────────────
+@router.get("/match-index")
+async def get_match_index(request: Request, db: DB, user: Me) -> Response:
+    """The exact wordings Job Catcher fills from at once. No values."""
+    rows = await match_index.user_rows(db, user.id)  # read once, used twice
+    etag = await match_index.etag(db, user.id, rows)
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+    body = json.dumps(
+        await match_index.build(db, user.id, rows), ensure_ascii=False, sort_keys=True
+    ).encode()
     return Response(body, media_type="application/json", headers={"ETag": etag})
 
 
@@ -331,7 +360,8 @@ async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
             body.field_key,
             site=body.site,
             from_form=source == "form",
-            linked_by=source,
+            # 084 D33: Job Catcher says how it matched a kept fill.
+            linked_by=(body.linked_by or source) if source == "form" else source,
         )
     except write.ProfileError as exc:
         raise _profile_errors(exc) from exc
@@ -339,6 +369,47 @@ async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
         raise _error(422, "BAD_VALUE", field="text", expected="words")
     await db.commit()
     return {"wording": _wording(w)}
+
+
+@router.post(
+    "/form-answers", response_model=FormAnswersOut, response_model_exclude_unset=True
+)
+async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) -> dict:
+    """Answers typed on a form, in one batch (084 D40): a custom field per
+    new question, the wording linked, the answer kept. Errors per item."""
+    results = await write.save_form_answers(
+        db,
+        user.id,
+        [
+            write.FormAnswer(
+                wording=i.wording,
+                kind=i.kind,
+                value=i.value,
+                options=i.options,
+                field_key=i.field_key,
+                widget=i.widget,
+            )
+            for i in body.items
+        ],
+        site=body.site,
+        saved_job_id=body.saved_job_id,
+        company_key=body.company_key,
+        source=source,
+    )
+    await db.commit()
+    return {
+        "results": [
+            {"n": r.n, "field_key": r.field_key, "error": r.error}
+            if r.error
+            else {
+                "n": r.n,
+                "field_key": r.field_key,
+                "created": r.created,
+                "changed": r.changed,
+            }
+            for r in results
+        ]
+    }
 
 
 @router.patch("/wordings/{wording_id}", response_model=OneWording)
@@ -389,30 +460,65 @@ async def merge(db: DB, user: Me, key: str, body: MergeIn) -> dict:
 
 
 # ── resolve, needs a look, import summary ─────────────────────────────────
+# A field the matcher named gets its answer only when Job Catcher may put it
+# in the box straight away (data-model 2.3 step 12).
+_ANSWERED = frozenset({"fill", "check"})
+
+
 @router.post("/resolve", response_model=ResolveOut)
-async def resolve(db: DB, user: Me, body: ResolveIn) -> dict:
+@_limiter.limit("30/minute")
+async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
+    """Questions → fields, decisions and answers (084 contracts section 2).
+    The page's company is used only inside the matcher, never kept."""
     questions = [
-        Question(id=q.id, text=q.text, options=tuple(q.options or ()), site=q.site)
+        Question(
+            id=q.id,
+            text=q.text,
+            options=tuple(q.options or ()),
+            site=q.site,
+            kind=q.kind,
+            attrs=q.attrs.model_dump(exclude_none=True) if q.attrs else {},
+            system=q.system,
+            company=body.company,
+        )
         for q in body.questions
     ]
-    matches = await ExactMatcher().match(db, user.id, questions)
-    keys = {m.field_key for m in matches if m.field_key}
-    answers = await read.values(db, user.id, keys)
+    matches = await RulesMatcher().match(db, user.id, questions)
+    # Step 11, the AI, comes with PR 2: until then it never runs, so every
+    # call says "off" (and so does a caller that asked for none).
+    ai_state = "off"
+    keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
+    company_key = (body.company_key or "").strip().lower()[:255] or None
+    if company_key is None and body.saved_job_id is not None:
+        company_key = await write.company_of(db, body.saved_job_id, user.id)
+    answers = await read.values(
+        db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
+    )
     out = []
-    for m in matches:
-        a = answers.get(m.field_key) if m.field_key else None
+    for m, q in zip(matches, body.questions, strict=True):
+        a = answers.get(m.field_key) if m.decision in _ANSWERED else None
         # A sensitive answer is never handed out on a guess (D14).
         if a is not None and a.sensitive and not a.confirmed:
+            a = None
+        # A 083-shaped caller (no kind) reads ``answer`` and never
+        # ``transform``: it would put the stored answer, not its opposite,
+        # in a "Are you under 18?" box (contracts/api.md section 2).
+        if m.transform and q.kind is None:
             a = None
         out.append(
             {
                 "id": m.id,
                 "field_key": m.field_key,
                 "layer": m.layer,
+                "score": m.score,
+                "decision": m.decision,
+                "transform": m.transform,
+                "runner_up": m.runner_up,
+                "ai": m.ai,
                 "answer": _answer(a) if a else None,
             }
         )
-    return {"matches": out}
+    return {"matches": out, "ai": ai_state, "data_version": matcher.data().version}
 
 
 @router.get("/needs-look", response_model=NeedsLookOut)

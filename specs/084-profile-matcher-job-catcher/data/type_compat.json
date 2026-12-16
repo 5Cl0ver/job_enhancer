@@ -1,0 +1,121 @@
+{
+ "version": 1,
+ "note": "Layer 7. Which box kinds (scan.js field kinds) can hold each catalog type. A match whose field type is not allowed for the box kind is dropped. 'checkbox' alone means a lone tick box.",
+ "kinds": [
+  "text",
+  "textarea",
+  "select",
+  "combobox",
+  "chips",
+  "date",
+  "month",
+  "editable",
+  "checkbox",
+  "radio",
+  "checkbox_list",
+  "buttons",
+  "file"
+ ],
+ "types": {
+  "text": [
+   "text",
+   "textarea",
+   "select",
+   "combobox",
+   "editable"
+  ],
+  "long_text": [
+   "textarea",
+   "text",
+   "editable"
+  ],
+  "yes_no": [
+   "select",
+   "combobox",
+   "radio",
+   "buttons",
+   "checkbox",
+   "text"
+  ],
+  "choice": [
+   "select",
+   "combobox",
+   "radio",
+   "buttons",
+   "chips",
+   "text",
+   "checkbox_list"
+  ],
+  "multi_choice": [
+   "checkbox_list",
+   "chips",
+   "select",
+   "combobox"
+  ],
+  "date": [
+   "date",
+   "month",
+   "text",
+   "select",
+   "combobox"
+  ],
+  "number": [
+   "text",
+   "select",
+   "combobox",
+   "radio",
+   "buttons"
+  ],
+  "money": [
+   "text",
+   "select",
+   "combobox",
+   "radio"
+  ],
+  "place": [
+   "text",
+   "combobox",
+   "select"
+  ],
+  "list": [
+   "text",
+   "textarea",
+   "chips",
+   "checkbox_list",
+   "combobox"
+  ],
+  "self_id": [
+   "select",
+   "combobox",
+   "radio",
+   "buttons",
+   "checkbox_list",
+   "chips"
+  ],
+  "languages": [
+   "text",
+   "textarea",
+   "chips",
+   "checkbox_list",
+   "select",
+   "combobox"
+  ],
+  "file": [
+   "file"
+  ],
+  "essay": [
+   "textarea",
+   "text",
+   "editable"
+  ]
+ },
+ "fields": {
+  "consent.sms": [
+   "checkbox",
+   "radio",
+   "select",
+   "buttons"
+  ]
+ },
+ "fields_note": "A field listed here uses its own list in place of its type's list. Fields whose reuse is 'never' skip layer 7, because they are never filled."
+}

@@ -250,3 +250,252 @@ async def test_changed_false_stays_cheap(client, db_session, moved):
         await client.get("/v1/autofill/bundle", params={"version": first["version"]})
     ).json()
     assert third["changed"] is True and third["profile"]["city"] == "Portland"
+
+
+# ── spec 084, T014: the matcher's part of the bundle ──────────────────────
+async def test_matcher_off_or_shadow_is_083s_bundle_plus_the_matcher_key(
+    client, db_session, moved
+):
+    from app.profile import matcher_switch
+
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    bundle_url = URLS[-1]
+    first = (await client.get(bundle_url)).json()
+    assert first["matcher"] == {"mode": "off", "index_etag": None, "ai": "off"}
+    base = {k: v for k, v in first.items() if k != "matcher"}
+    cases = [
+        ({"mode": "off"}, "off"),
+        ({"mode": "shadow"}, "shadow"),
+        ({"mode": "pilot", "pilot_users": []}, "shadow"),
+    ]
+    for setting, mode in cases:
+        await matcher_switch.set_setting(db_session, **setting)
+        await db_session.commit()
+        got = (await client.get(bundle_url)).json()
+        assert {k: v for k, v in got.items() if k != "matcher"} == base, setting
+        assert got["matcher"]["mode"] == mode
+        assert (got["matcher"]["index_etag"] is None) == (mode == "off")
+        # The rest of today's 083 endpoints are unchanged too.
+        for url in URLS[:-1]:
+            assert (await client.get(url)).status_code == 200
+
+
+async def test_matcher_key_on_every_reply(client, db_session, moved, monkeypatch):
+    from app.config import settings
+    from app.profile import match_index, matcher_switch
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test-key")
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(db_session, mode="shadow", ai="on")
+    await db_session.commit()
+    first = (await client.get("/v1/autofill/bundle")).json()
+    etag = await match_index.etag(db_session, moved.id)
+    assert first["matcher"] == {"mode": "shadow", "index_etag": etag, "ai": "on"}
+    again = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert again["changed"] is False
+    assert again["matcher"] == first["matcher"]
+
+
+async def test_store_off_bundle_carries_matcher_off(client, db_session, owner):
+    from app.profile import matcher_switch
+
+    await matcher_switch.set_setting(db_session, mode="on", ai="on")
+    await db_session.commit()
+    got = (await client.get("/v1/autofill/bundle")).json()
+    assert got["matcher"] == {"mode": "off", "index_etag": None, "ai": "off"}
+    assert "job_fields" not in got and "needs_confirm" not in got
+
+
+async def test_matcher_on_adds_its_parts_and_moves_the_version(
+    client, db_session, moved
+):
+    from app.profile import matcher_switch
+
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    before = (await client.get("/v1/autofill/bundle")).json()
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await db_session.commit()
+    # A Job Catcher holding the 083 version gets the new bundle at once.
+    got = (
+        await client.get("/v1/autofill/bundle", params={"version": before["version"]})
+    ).json()
+    assert got["changed"] is True and got["version"] != before["version"]
+    assert got["matcher"]["mode"] == "on" and got["matcher"]["index_etag"]
+    assert set(got) - set(before) == {"job_fields", "needs_confirm"}
+    assert got["fields"]["contact.full_name"] == {
+        "value": "Robin Vale",
+        "value_text": "Robin Vale",
+        "source": "derived",
+        "confirmed": True,
+        "scope": "everywhere",
+        "company_key": None,
+    }
+    for key, value in before["fields"].items():
+        assert got["fields"][key] == value, key
+
+
+async def test_matcher_on_bundle_moves_with_the_day_and_leaves_today_to_the_page(
+    client, db_session, moved, monkeypatch
+):
+    """data-model 5: the version changes when ``fields`` change. A derived
+    age changes with the day; today's date is worked out by Job Catcher in
+    the user's own time zone (``COMPUTED_KEYS``), never by the server."""
+    from datetime import date
+
+    from app.profile import matcher_switch, read
+
+    class Day(date):
+        now = date(2026, 12, 16)
+
+        @classmethod
+        def today(cls):
+            return cls.now
+
+    monkeypatch.setattr(read, "date", Day)
+    monkeypatch.setattr(read, "server_day", lambda: Day.now)
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await db_session.commit()
+    first = (await client.get("/v1/autofill/bundle")).json()
+    assert "app.today_date" not in first["fields"]
+    same = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert same["changed"] is False
+    Day.now = date(2026, 12, 17)
+    nxt = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert nxt["changed"] is True and nxt["version"] != first["version"]
+    # With the matcher off the version is 083's: no day in it.
+    await matcher_switch.set_setting(db_session, mode="off", pilot_users=[])
+    await db_session.commit()
+    off = (await client.get("/v1/autofill/bundle")).json()
+    Day.now = date(2026, 12, 18)
+    again = (
+        await client.get("/v1/autofill/bundle", params={"version": off["version"]})
+    ).json()
+    assert again["changed"] is False
+
+
+async def test_matcher_on_bundle_works_the_age_out_on_the_users_own_day(
+    client, db_session, moved, monkeypatch
+):
+    """``?today=`` (084, PR 1 review): Job Catcher may say what day it is
+    where the user is. Within a day of the server's UTC date it is used for
+    the derived age and the version; otherwise the server's date is."""
+    from datetime import date
+
+    from app.profile import matcher_switch, read, write
+
+    monkeypatch.setattr(read, "server_day", lambda: date(2026, 12, 16))
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await write.set_answer(
+        db_session, moved.id, "age.birth_date", "2000-12-17", source="you"
+    )
+    await db_session.commit()
+
+    async def get(today=None):
+        params = {"today": today} if today else {}
+        return (await client.get("/v1/autofill/bundle", params=params)).json()
+
+    server = await get()
+    assert server["fields"]["age.years"]["value"] == 25
+    mine = await get("2026-12-17")  # already the 17th where the user is
+    assert mine["fields"]["age.years"]["value"] == 26
+    assert mine["version"] != server["version"]
+    assert (await get("2026-12-16"))["version"] == server["version"]
+    for strange in (
+        "2026-12-20",
+        "2026-12-14",
+        "not-a-day",
+        "2026-13-01",
+        "2026-12-17T08:30:00+05:30",
+        "y" * 300,
+    ):
+        got = await get(strange)
+        assert got["fields"]["age.years"]["value"] == 25, strange
+        assert got["version"] == server["version"], strange
+    # Held version + the user's day: unchanged while the day is the same.
+    again = (
+        await client.get(
+            "/v1/autofill/bundle",
+            params={"version": mine["version"], "today": "2026-12-17"},
+        )
+    ).json()
+    assert again["changed"] is False
+
+
+async def test_matcher_off_bundle_ignores_today(client, db_session, moved):
+    """Switch off: ``today`` changes nothing, byte for byte."""
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    plain = (await client.get("/v1/autofill/bundle")).content
+    for today in (
+        "2026-12-17",
+        "2026-12-17T08:30:00+05:30",  # a full ISO date and time
+        "x" * 500,  # junk, however long
+        "",
+    ):
+        r = await client.get("/v1/autofill/bundle", params={"today": today})
+        assert r.status_code == 200, today[:40]
+        assert r.content == plain, today[:40]
+
+
+async def test_the_bundle_reads_the_store_switch_and_matcher_setting_once(
+    client, db_session, moved, monkeypatch
+):
+    """PR 1 review: the matcher part reuses the request's ``uses_store``
+    and reads the ``profile_matcher`` setting once (mode and AI)."""
+    from app.config import settings
+    from app.profile import matcher_switch
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test-key")
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(db_session, mode="shadow", ai="on")
+    await db_session.commit()
+    calls = {"uses_store": 0, "setting": 0}
+    real_uses, real_setting = switch.uses_store, matcher_switch.setting
+
+    async def uses_store(db, user):
+        calls["uses_store"] += 1
+        return await real_uses(db, user)
+
+    async def setting(db):
+        calls["setting"] += 1
+        return await real_setting(db)
+
+    monkeypatch.setattr(switch, "uses_store", uses_store)
+    monkeypatch.setattr(matcher_switch, "setting", setting)
+    got = (await client.get("/v1/autofill/bundle")).json()
+    assert got["matcher"]["mode"] == "shadow" and got["matcher"]["ai"] == "on"
+    assert calls["setting"] == 1
+    # The matcher part itself never asks the store switch again.
+    from app.api.v1 import autofill
+
+    calls.update(uses_store=0, setting=0)
+    part = await autofill._matcher_part(db_session, moved, True)
+    assert part == got["matcher"]
+    assert calls == {"uses_store": 0, "setting": 1}
+    calls.update(setting=0)
+    off = await autofill._matcher_part(db_session, moved, False)
+    assert off == {"mode": "off", "index_etag": None, "ai": "off"}
+    assert calls == {"uses_store": 0, "setting": 0}
