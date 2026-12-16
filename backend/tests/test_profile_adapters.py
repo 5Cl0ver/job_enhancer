@@ -177,11 +177,15 @@ async def test_chat_answers_become_store_facts(db_session, on):
     a = await store.answer_by_id(db_session, on.id, __import__("uuid").UUID(fid))
     assert a.value == "June 1" and a.confirmed_at is not None
     assert (await db_session.scalars(select(ProfileFact))).all() == []
-    # Taken back: forgotten.
+    # Taken back: no longer a fact. It joined a catalog field (start date),
+    # so the field's answer stays for the user to change.
     await runs_svc.record_answers(
         db_session, run, [{"id": "q1", "skipped": True}], done=False, source="app"
     )
-    assert a.forgotten_at is not None
+    from app.profile import legacy
+
+    assert await legacy.fact_rows(db_session, on.id) == []
+    assert a.forgotten_at is None
 
 
 # T019: facts (W10, W11, W12, R3, R7)
@@ -402,3 +406,124 @@ async def test_unchanged_readers(client, db_session, on):
     assert (await client.get("/v1/skill-inventory")).status_code == 200
     assert (await client.get("/v1/onboarding")).status_code in (200, 404)
     assert (await master_profile.master_resume(db_session, on.id)).filename == "m.pdf"
+
+
+# ── review fixes (PR #240) ───────────────────────────────────────────────
+async def test_junk_and_secret_answers_never_fail_a_batch(client, db_session, on):
+    r = await client.put(
+        "/v1/users/me/custom-answers",
+        headers=PASS,
+        json={
+            "answers": [
+                {
+                    "question_key": "current employer",
+                    "question_text": "Current employer",
+                    "answer": "Northwind Labs (continued)",
+                },
+                {
+                    "question_key": "do you own a bike",
+                    "question_text": "Do you own a bike?",
+                    "answer": "Yes",
+                },
+            ]
+        },
+    )
+    assert r.status_code == 200
+    keys = {x["question_key"] for x in r.json()}
+    assert keys == {"do you own a bike"}
+
+
+async def test_an_essay_saved_twice_is_one_field(client, db_session, on):
+    from app.profile.models import ProfileCustomField
+
+    item = {
+        "question_key": "essay|tell us about a project",
+        "question_text": "Tell us about a project",
+        "answer": "One",
+    }
+    await client.put("/v1/users/me/custom-answers", json={"answers": [item]})
+    await client.put(
+        "/v1/users/me/custom-answers", json={"answers": [{**item, "answer": "Two"}]}
+    )
+    fields = (await db_session.scalars(select(ProfileCustomField))).all()
+    assert len(fields) == 1
+    rows = (await client.get("/v1/users/me/custom-answers")).json()
+    assert [(x["question_key"], x["answer"]) for x in rows] == [
+        ("essay|tell us about a project", "Two")
+    ]
+
+
+async def test_deleting_a_learned_key_keeps_the_profile_answer(client, db_session, on):
+    await client.put("/v1/users/me/application-profile", json={"phone": "+1 555 0100"})
+    await client.put(
+        "/v1/users/me/custom-answers",
+        json={
+            "answers": [
+                {
+                    "question_key": "@phone",
+                    "question_text": "Mobile number",
+                    "answer": "+1 555 0100",
+                }
+            ]
+        },
+    )
+    assert (
+        await client.delete("/v1/users/me/custom-answers/@phone")
+    ).status_code == 204
+    assert (await client.get("/v1/users/me/application-profile")).json()[
+        "phone"
+    ] == "+1 555 0100"
+
+
+async def test_a_taught_box_never_overwrites_an_everywhere_answer(
+    client, db_session, on
+):
+    await write.set_answer(
+        db_session, on.id, "contact.first_name", "Robin", source="you"
+    )
+    await db_session.commit()
+    await client.post(
+        "/v1/autofill/taught",
+        headers=PASS,
+        json={
+            "site": "a.com",
+            "fingerprint": {"label": "First name"},
+            "answer": "R. (Agency)",
+        },
+    )
+    await client.post(
+        "/v1/autofill/taught",
+        headers=PASS,
+        json={"site": "a.com", "fingerprint": {"label": ""}, "answer": "Blue"},
+    )
+    assert await _value(db_session, on, "contact.first_name") == "Robin"
+    rows = {t.answer: t for t in (await db_session.scalars(select(TaughtField))).all()}
+    assert rows["R. (Agency)"].field_key == "contact.first_name"
+    assert rows["Blue"].field_key is None
+
+
+async def test_taking_back_a_chat_answer_keeps_the_profile_field(db_session, on):
+    from app.profile import legacy
+
+    await write.set_answer(
+        db_session, on.id, "contact.phone", "+1 555 0100", source="you"
+    )
+    a = await legacy.remember_fact(db_session, on.id, "Phone", "+1 555 0199")
+    assert a.field_key == "contact.phone"
+    await legacy.take_back_fact(db_session, on.id, a.id)
+    assert a.forgotten_at is None
+
+
+async def test_shadow_failure_never_breaks_the_bundle(
+    client, db_session, test_user, monkeypatch
+):
+    await switch.set_mode(db_session, "shadow")
+    test_user.profile_store_since = datetime.now(UTC)
+    await db_session.commit()
+
+    async def boom(*a, **k):
+        raise RuntimeError("store path failed")
+
+    monkeypatch.setattr(read, "autofill_bundle", boom)
+    r = await client.get("/v1/autofill/bundle", headers=PASS)
+    assert r.status_code == 200 and r.json()["changed"] is True

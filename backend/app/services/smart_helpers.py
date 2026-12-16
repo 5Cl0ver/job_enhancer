@@ -504,7 +504,8 @@ async def answer_draft(
     from app.profile import switch as profile_switch
 
     if await profile_switch.uses_store(db, user):  # spec 083, R14
-        known = key if key in await profile_legacy.keyed_answers(db, user.id) else None
+        a = (await profile_legacy.keyed_answers(db, user.id)).get(key)
+        known = key if a is not None and a.forgotten_at is None else None
     else:
         known = await db.scalar(
             select(CustomAnswer.question_key).where(

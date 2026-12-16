@@ -614,7 +614,8 @@ async def _remember_in_store(
     kept = await profile_legacy.remember_fact(
         db, run.user_id, q["question"], answer, saved_job_id=run.saved_job_id
     )
-    q["fact_id"] = str(kept.id)
+    if kept is not None:
+        q["fact_id"] = str(kept.id)
 
 
 async def record_answers(

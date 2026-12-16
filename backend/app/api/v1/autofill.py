@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import logging
 import uuid
 
 from fastapi import (
@@ -41,6 +42,7 @@ from app.services.extension_connect import TOKEN_PREFIX
 from app.services.fill_rules import service as fill_rules
 from app.utils.content_disposition import file_headers
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
@@ -84,8 +86,11 @@ async def get_bundle(
     else:
         bundle = await svc.build_bundle(db, user.id, user.email or "")
         if await switch.shadowing(db, user):
-            mine = await profile_read.autofill_bundle(db, user)
-            switch.compare("bundle", user.id, _shape(bundle), _shape(mine))
+            try:
+                mine = await profile_read.autofill_bundle(db, user)
+                switch.compare("bundle", user.id, _shape(bundle), _shape(mine))
+            except Exception:  # noqa: BLE001 — shadow never breaks the real one
+                logger.warning("profile shadow bundle failed", exc_info=True)
     bundle["ai_writing"] = ai
     bundle["smart_boost"] = boost
     bundle["rules"] = rules

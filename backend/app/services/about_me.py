@@ -308,9 +308,9 @@ async def about_me(
         # Not read yet: read now for this answer only (the reader stores it
         # on its own schedule).
         history = await asyncio.to_thread(resume_reader.read, resume.extracted_text)
-    profile = await db.scalar(
-        select(ApplicationProfile).where(ApplicationProfile.user_id == user_id)
-    )
+    from app.profile.read import legacy_profile  # spec 083, R8
+
+    profile = await legacy_profile(db, user_id)
     have = skill_inventory.have(await skill_inventory.list_skills(db, user_id))
     about = build(
         resume=resume, history=history, profile=profile, track=track, have=have

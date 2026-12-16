@@ -115,3 +115,12 @@ Things the code showed while building, and the choice made in each case to keep 
     - A taught box with no label is never named after its answer.
     - A dry run after an apply marks rows already moved as `already`.
 25. **Review of PR 2: kept as decided.** Rollback writes `desired_salary` from the one pay figure (D2), rather than keeping the old column value. The old value is in the pay answer's history.
+26. **Review of PR 3 (#240): fixed.**
+    - A refused value (a secret, page-break junk, a field never saved) is left out quietly, as the old endpoints did. It never fails the whole batch or the user's Submit with a 500.
+    - Shadow mode can't break what is served: a failure on the store path is logged and the legacy answer goes out.
+    - A key the store already knows (an essay, an `@m:…#detail` key) goes back to its own answer, never a new custom field.
+    - Deleting a learned key that sits on a profile field (phone, how heard) removes only that key; the profile's answer stays, as the old delete never touched the column.
+    - Taking back a chat fact forgets the answer only when it was a question of the user's own that only that fact answered; on a catalog field only the fact goes.
+    - A typed taught-box answer joins its field only when the field has no answer (else it goes to history, the import's rule); a box with no label is a site hint only.
+    - Smart helpers don't treat a forgotten answer as known; About me reads the store; a renamed or merged custom field moves the bundle version.
+27. **Review of PR 3: left for later.** A changed bundle request still loads the user's answers about three times. That's fine at today's sizes; tune it in step 2, when Job Catcher reads `fields` directly.

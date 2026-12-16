@@ -6,6 +6,7 @@ done" one the user picked in Settings › Résumés; none picked = the usual one
 Claude must tailor ONLY from this — never invent facts.
 """
 
+import logging
 import uuid
 
 from sqlalchemy import select
@@ -80,8 +81,13 @@ async def profile_text(db: AsyncSession, user: User) -> str:
         return await profile_read.master_profile_text(db, user)
     text = await _legacy_profile_text(db, user)
     if await switch.shadowing(db, user):
-        mine = await profile_read.master_profile_text(db, user)
-        switch.compare("master_profile", user.id, _labels(text), _labels(mine))
+        try:
+            mine = await profile_read.master_profile_text(db, user)
+            switch.compare("master_profile", user.id, _labels(text), _labels(mine))
+        except Exception:  # noqa: BLE001 — shadow never breaks the real one
+            logging.getLogger(__name__).warning(
+                "profile shadow master text failed", exc_info=True
+            )
     return text
 
 

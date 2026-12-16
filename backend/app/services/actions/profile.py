@@ -76,6 +76,8 @@ async def add_fact(ctx: Ctx, data: AddFactIn) -> dict:
             kept = await profile_legacy.remember_fact(
                 ctx.db, ctx.user_id, data.question, data.answer
             )
+            if kept is None:
+                raise HTTPException(status_code=422, detail="That can't be kept.")
             fact_id = kept.id
         await ctx.db.flush()
         return out(

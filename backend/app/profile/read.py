@@ -715,6 +715,13 @@ async def bundle_version(db, user) -> str:
             )
         )
     ).one()
+    custom_count, custom_at = (
+        await db.execute(
+            select(func.count(), func.max(ProfileCustomField.updated_at)).where(
+                ProfileCustomField.user_id == user.id
+            )
+        )
+    ).one()
     resumes = (
         await db.execute(
             select(
@@ -741,6 +748,8 @@ async def bundle_version(db, user) -> str:
         words_at,
         taught_count,
         taught_at,
+        custom_count,
+        custom_at,
         *[x for r in resumes for x in r],
     ]
     raw = "|".join("" if p is None else str(p) for p in parts)

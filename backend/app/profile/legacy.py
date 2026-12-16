@@ -693,35 +693,53 @@ async def _place_answer(
             reuse="everywhere",
             created_from="form",
         )
-        return await write.set_answer(
-            db,
-            user_id,
-            cf.key,
-            str(value),
-            source=source,
-            wording=wording,
-            site=site,
-            legacy_key=legacy_key_,
-        )
+        try:
+            return await write.set_answer(
+                db,
+                user_id,
+                cf.key,
+                str(value),
+                source=source,
+                wording=wording,
+                site=site,
+                legacy_key=legacy_key_,
+            )
+        except write.ProfileError:
+            return None
+    except write.ProfileError:
+        # A secret, page-break junk, or a field that is never saved: left
+        # out quietly, as the old endpoints did (spec 055).
+        return None
 
 
 async def save_custom_answers(db, user: User, items, *, source: str) -> None:
     """PUT custom-answers (W4). ``confirmed`` items only count as seen."""
     uid = user.id
+    known = await keyed_answers(db, uid)
     for item in items:
+        a = known.get(item.question_key)
         if item.confirmed:
-            a = (await keyed_answers(db, uid)).get(item.question_key)
             if a is not None:
                 a.seen_count = (a.seen_count or 1) + 1
             continue
-        place = await key_to_field(
-            db,
-            uid,
-            item.question_key,
-            item.question_text,
-            options=item.options,
-            host=item.host,
-        )
+        if a is not None:
+            place = Placement(
+                a.field_key,
+                a.scope,
+                a.company_key,
+                flip=item.question_key[1:] in FLIPS,
+                kind="known",
+                question=item.question_text,
+            )
+        else:
+            place = await key_to_field(
+                db,
+                uid,
+                item.question_key,
+                item.question_text,
+                options=item.options,
+                host=item.host,
+            )
         await _place_answer(
             db,
             uid,
@@ -769,6 +787,13 @@ async def forget_custom_answer(db, user_id: uuid.UUID, question_key: str) -> boo
     a = (await keyed_answers(db, user_id)).get(question_key)
     if a is None:
         return False
+    f = catalog.field(a.field_key)
+    if f is not None and (f.legacy.column or f.legacy.sensitive_kind):
+        # The profile's own answer: only this learned key goes, as the old
+        # delete never touched the profile column.
+        a.legacy_keys = [k for k in a.legacy_keys or [] if k != question_key]
+        await db.flush()
+        return True
     if question_key not in (a.legacy_keys or []):
         a.legacy_keys = [*(a.legacy_keys or []), question_key]
     await store.forget(db, a, changed_by="you")
@@ -834,6 +859,8 @@ async def remember_fact(
         wording=question,
         saved_job_id=saved_job_id,
     )
+    if change is None:
+        return None  # refused (a secret, junk): never kept
     a = change.answer
     tag = ref_tag("fact", str(a.id), "")
     if not any(k.startswith(f"{REF}fact:{a.id}") for k in a.legacy_keys or []):
@@ -867,12 +894,19 @@ async def take_back_fact(db, user_id: uuid.UUID, fact_id: uuid.UUID) -> bool:
     a = await answer_for_fact(db, user_id, fact_id)
     if a is None:
         return False
-    mine = [k for k in a.legacy_keys or [] if k.startswith(f"{REF}fact:{fact_id}")]
+    mine = [
+        k
+        for k in a.legacy_keys or []
+        if k.startswith(f"{REF}fact:{fact_id}") or k.startswith(f"{REF}fact:{a.id}")
+    ]
     rest = [k for k in a.legacy_keys or [] if k not in mine]
-    if a.id == fact_id or not rest:
+    if not rest and catalog.field(a.field_key) is None:
+        # A question of the user's own that only this fact answered.
         await store.forget(db, a, changed_by="you")
     else:
         a.legacy_keys = rest
+        if (a.source_detail or "").startswith("profile_facts:"):
+            a.source_detail = None  # no longer a thing told to Claude
         await db.flush()
     return True
 
@@ -965,9 +999,31 @@ async def taught_saved(db, user: User, row, *, source: str) -> None:
     if not (row.answer or "").strip():
         return
     label = str((row.fingerprint or {}).get("label") or "").strip()
-    place = await key_to_field(
-        db, user.id, clean_question(label), label or "Taught box", host=row.site
-    )
+    if not clean_question(label):
+        return  # no question to answer: a site hint only
+    place = await key_to_field(db, user.id, clean_question(label), label, host=row.site)
+    if place.field_key is not None:
+        current = await store.get_answer(
+            db,
+            user.id,
+            place.field_key,
+            company_key=place.company_key if place.scope == "job" else None,
+        )
+        if current is not None and current.value is not None:
+            # As the import does: the field's answer stays; this one is kept
+            # in its history when it differs.
+            if (current.value_text or "") != row.answer.strip():
+                await store.add_history(
+                    db,
+                    current,
+                    old_value=row.answer.strip(),
+                    old_value_text=row.answer.strip(),
+                    old_source=source,
+                    changed_by=source if source in ("you", "form") else "system",
+                    reason="form_change",
+                )
+            row.field_key = current.field_key
+            return
     change = await _place_answer(
         db,
         user.id,
