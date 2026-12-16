@@ -115,6 +115,9 @@ class WordingIn(BaseModel):
     text: str = Field(min_length=1, max_length=1000)
     field_key: str = Field(max_length=80)
     site: str | None = Field(default=None, max_length=255)
+    # Spec 084 (D33): how Job Catcher matched a kept fill. Read only with
+    # Job Catcher's pass; from the app a link is always the user's own.
+    linked_by: Literal["rule", "ai", "you"] | None = None
 
 
 class WordingPatch(BaseModel):
@@ -247,3 +250,32 @@ class NeedsLookIn(BaseModel):
 class ImportSummary(BaseModel):
     counts: dict | None
     finished_at: datetime | None
+
+
+# ── answers typed on a form (spec 084, contracts section 4) ──────────────
+class FormAnswerIn(BaseModel):
+    wording: str = Field(min_length=1, max_length=1000)
+    kind: ScanKind = "text"
+    options: list[str] | None = Field(default=None, max_length=200)
+    value: Any = None
+    field_key: str | None = Field(default=None, max_length=80)
+    widget: str | None = Field(default=None, max_length=20)
+
+
+class FormAnswersIn(BaseModel):
+    site: str | None = Field(default=None, max_length=255)
+    saved_job_id: uuid.UUID | None = None
+    company_key: str | None = Field(default=None, max_length=255)
+    items: list[FormAnswerIn] = Field(max_length=50)
+
+
+class FormAnswerResultOut(BaseModel):
+    n: int
+    field_key: str | None
+    created: bool | None = None
+    changed: bool | None = None
+    error: str | None = None
+
+
+class FormAnswersOut(BaseModel):
+    results: list[FormAnswerResultOut]

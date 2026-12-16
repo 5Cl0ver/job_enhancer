@@ -42,6 +42,8 @@ from app.schemas.profile import (
     CustomFieldIn,
     CustomFieldOut,
     FieldDetail,
+    FormAnswersIn,
+    FormAnswersOut,
     HistoryOut,
     Hits,
     ImportSummary,
@@ -357,7 +359,8 @@ async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
             body.field_key,
             site=body.site,
             from_form=source == "form",
-            linked_by=source,
+            # 084 D33: Job Catcher says how it matched a kept fill.
+            linked_by=(body.linked_by or source) if source == "form" else source,
         )
     except write.ProfileError as exc:
         raise _profile_errors(exc) from exc
@@ -365,6 +368,47 @@ async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
         raise _error(422, "BAD_VALUE", field="text", expected="words")
     await db.commit()
     return {"wording": _wording(w)}
+
+
+@router.post(
+    "/form-answers", response_model=FormAnswersOut, response_model_exclude_unset=True
+)
+async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) -> dict:
+    """Answers typed on a form, in one batch (084 D40): a custom field per
+    new question, the wording linked, the answer kept. Errors per item."""
+    results = await write.save_form_answers(
+        db,
+        user.id,
+        [
+            write.FormAnswer(
+                wording=i.wording,
+                kind=i.kind,
+                value=i.value,
+                options=i.options,
+                field_key=i.field_key,
+                widget=i.widget,
+            )
+            for i in body.items
+        ],
+        site=body.site,
+        saved_job_id=body.saved_job_id,
+        company_key=body.company_key,
+        source=source,
+    )
+    await db.commit()
+    return {
+        "results": [
+            {"n": r.n, "field_key": r.field_key, "error": r.error}
+            if r.error
+            else {
+                "n": r.n,
+                "field_key": r.field_key,
+                "created": r.created,
+                "changed": r.changed,
+            }
+            for r in results
+        ]
+    }
 
 
 @router.patch("/wordings/{wording_id}", response_model=OneWording)
