@@ -61,6 +61,12 @@ class User(Base):
     # Real use of the app or Job Catcher (spec 019 R10), touched at most every
     # 15 minutes by auth. The admin's "active" counts and user list read it.
     last_active_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Career profile (spec 083): when this user's answers moved into the one
+    # store. Set by the import's apply, cleared by its rollback. The store
+    # serves them only while this is set AND the profile_store switch is on.
+    profile_store_since: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True)
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

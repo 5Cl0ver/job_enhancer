@@ -7,6 +7,7 @@ read directly from ORM objects.
 | File | Key schemas |
 |---|---|
 | `user.py` | `UserProfile`, `UserUpdate` |
+| `profile.py` | The career profile (spec 083): `ProfileView`, `FieldView` / `FieldDetail`, `AnswerOut`, `HistoryOut`, `WordingOut`, `Hit`, `AnswerIn`, `ResolveIn` / `ResolveOut`, `NeedsLookItem`, `CustomFieldIn` / `Out`, `ImportSummary` |
 | `job.py` | `JobListingSchema`, `PaginatedMeta`, `JobSearchResponse` |
 | `collection.py` | `CollectionCreate`, `CollectionUpdate`, `CollectionSchema` |
 | `job_link.py` | `JobOption`, `LinkJobRequest`, `LinkEventRequest`, `LinkResult`, `LinkUndo` (what Undo needs to put a link back) |

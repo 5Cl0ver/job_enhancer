@@ -45,6 +45,28 @@ PASS_ROUTES = {
     ("POST", "/v1/saved-jobs/{saved_job_id}/cover-letter/write"),
     # A résumé tailored in Job Catcher's Write tab becomes the job's (spec 041).
     ("POST", "/v1/saved-jobs/{saved_job_id}/resume/document"),
+    # The career profile (spec 083): the same answers Job Catcher already
+    # reads and writes through application-profile and custom-answers, as
+    # one store. Job Catcher moves to these in step 2; the catalog is public
+    # to it either way.
+    ("GET", "/v1/profile"),
+    ("GET", "/v1/profile/catalog"),
+    ("GET", "/v1/profile/search"),
+    ("GET", "/v1/profile/fields/{field_key}"),
+    ("PUT", "/v1/profile/fields/{field_key}"),
+    ("DELETE", "/v1/profile/fields/{field_key}"),
+    ("POST", "/v1/profile/answers/{answer_id}/confirm"),
+    ("POST", "/v1/profile/history/{history_id}/restore"),
+    ("POST", "/v1/profile/used"),
+    ("POST", "/v1/profile/wordings"),
+    ("PATCH", "/v1/profile/wordings/{wording_id}"),
+    ("DELETE", "/v1/profile/wordings/{wording_id}"),
+    ("POST", "/v1/profile/custom-fields"),
+    ("POST", "/v1/profile/custom-fields/{key}/merge"),
+    ("POST", "/v1/profile/resolve"),
+    ("GET", "/v1/profile/needs-look"),
+    ("POST", "/v1/profile/needs-look/{answer_id}"),
+    ("GET", "/v1/profile/import-summary"),
     ("GET", "/v1/autofill/bundle"),
     ("POST", "/v1/autofill/taught"),
     ("GET", "/v1/autofill/taught"),

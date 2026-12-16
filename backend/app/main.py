@@ -6,7 +6,7 @@ from contextlib import AsyncExitStack, asynccontextmanager
 from datetime import UTC, datetime, timedelta
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from fastapi import FastAPI, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi import Limiter, _rate_limit_exceeded_handler
@@ -292,9 +292,15 @@ app.add_middleware(
 async def validation_exception_handler(
     request: Request, exc: Exception
 ) -> JSONResponse:
+    # A coded error (spec 083: {"code": "BAD_VALUE", "field", "expected"})
+    # keeps its shape; everything else stays a plain message.
+    if isinstance(exc, HTTPException) and isinstance(exc.detail, dict):
+        content = {"detail": exc.detail}
+    else:
+        content = {"detail": str(exc)}
     return JSONResponse(
         status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-        content={"detail": str(exc)},
+        content=content,
     )
 
 

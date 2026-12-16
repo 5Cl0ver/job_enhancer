@@ -28,6 +28,7 @@ from app.api.v1 import (
     looking_for,
     notify,
     onboarding,
+    profile,
     recordings,
     resume_builder,
     resume_pieces,
@@ -78,6 +79,7 @@ api_router.include_router(
 api_router.include_router(users.router, prefix="/users", tags=["Users"])
 api_router.include_router(smart_boost.router, prefix="/me", tags=["Smart boost"])
 api_router.include_router(looking_for.router, prefix="/users", tags=["Users"])
+api_router.include_router(profile.router, prefix="/profile", tags=["Career profile"])
 api_router.include_router(boost.router, prefix="/boost", tags=["Smart boost"])
 # One sealed AI pass per page (071 C); the retired suggestions (spec 060 B).
 api_router.include_router(answers.router, prefix="/answers", tags=["Smart boost"])

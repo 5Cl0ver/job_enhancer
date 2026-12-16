@@ -1,0 +1,630 @@
+"""The profile's read API (spec 083, contracts 1.1).
+
+Every reader gets the same answers from here. ``profile_row`` rebuilds an
+``ApplicationProfile``-shaped view from the store, so today's pure helpers
+(``effective_settings.resolve``, ``person_names.goes_by``…) give the same
+results from either source. Derived fields (research D20) are worked out at
+read time and never stored.
+
+Sensitive fields and forgotten answers never reach AI or Claude text:
+``ai_safe_answers`` and ``personal_details`` are the only lists AI code may
+use (FR-010).
+"""
+
+import uuid
+from collections.abc import Iterable
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from types import SimpleNamespace
+from typing import Any
+
+from sqlalchemy import select
+
+from app.models.application_profile import ApplicationProfile
+from app.models.resume import Resume
+from app.profile import catalog, store
+from app.profile.models import ProfileAnswer, ProfileCustomField, ProfileWording
+from app.services.bots.config import yearly
+from app.services.secret_answers import is_secret_answer, is_secret_question
+
+_COLUMNS = tuple(ApplicationProfile.__table__.columns.keys())
+_PERIOD_WORD = {
+    "year": "Yearly",
+    "hour": "Hourly",
+    "month": "Monthly",
+    "week": "Weekly",
+    "day": "Daily",
+}
+
+
+# ── views ─────────────────────────────────────────────────────────────────
+@dataclass(frozen=True)
+class Answer:
+    id: uuid.UUID | None
+    field_key: str
+    label: str
+    value: Any
+    value_text: str | None
+    source: str
+    confirmed: bool
+    sensitive: bool
+    scope: str = "everywhere"
+    company_key: str | None = None
+    saved_job_id: uuid.UUID | None = None
+    needs_look: str | None = None
+    last_used_at: datetime | None = None
+    use_count: int = 0
+    legacy_keys: tuple[str, ...] = ()
+    options: tuple | None = None
+    updated_at: datetime | None = None
+    question: str | None = None  # the newest wording the user linked, if any
+
+
+@dataclass(frozen=True)
+class WordingView:
+    id: uuid.UUID
+    text: str
+    sites_seen: tuple[str, ...]
+    linked_by: str
+
+
+@dataclass(frozen=True)
+class FieldView:
+    key: str
+    label: str
+    type: str
+    sensitive: bool
+    reuse: str
+    answer: Answer | None
+    job_answers: tuple[Answer, ...] = ()
+    also_answers: tuple[WordingView, ...] = ()
+    needs_look: str | None = None
+
+
+@dataclass(frozen=True)
+class SectionView:
+    id: str
+    label: str
+    fields: tuple[FieldView, ...]
+
+
+@dataclass(frozen=True)
+class ProfileView:
+    catalog_version: int
+    sections: tuple[SectionView, ...]
+    needs_look_count: int
+
+
+@dataclass(frozen=True)
+class Experience:
+    resume: Resume | None
+    history: dict | None
+    years: int | None
+    skills: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class TailoringContext:
+    goes_by: str
+    for_file: str
+    first_name: str | None
+    last_name: str | None
+    email: str | None
+    phone: str | None
+    location: str | None
+    contact_line: str
+    links: dict[str, str]
+    resume: Resume | None
+    skills: list[str]
+    answers: list[Answer]
+
+
+# ── loading ───────────────────────────────────────────────────────────────
+@dataclass
+class _Loaded:
+    answers: list[ProfileAnswer]
+    custom: dict[str, ProfileCustomField]
+    wordings: list[ProfileWording]
+
+    def everywhere(self) -> dict[str, ProfileAnswer]:
+        return {
+            a.field_key: a
+            for a in self.answers
+            if a.scope == "everywhere" and a.forgotten_at is None
+        }
+
+
+async def _load(db, user_id: uuid.UUID, *, wordings: bool = True) -> _Loaded:
+    answers = await store.user_answers(db, user_id)
+    custom = {
+        c.key: c
+        for c in (
+            await db.execute(
+                select(ProfileCustomField).where(ProfileCustomField.user_id == user_id)
+            )
+        ).scalars()
+    }
+    words = await store.user_wordings(db, user_id) if wordings else []
+    return _Loaded(answers, custom, words)
+
+
+def label_of(key: str, custom: dict[str, ProfileCustomField]) -> str:
+    f = catalog.field(key)
+    if f is not None:
+        return f.label
+    cf = custom.get(key)
+    return cf.label if cf is not None else key
+
+
+def is_sensitive(key: str, custom: dict[str, ProfileCustomField]) -> bool:
+    f = catalog.field(key)
+    if f is not None:
+        return f.sensitive
+    cf = custom.get(key)
+    return bool(cf and cf.sensitive)
+
+
+def _newest_wording(words: list[ProfileWording]) -> dict[str, str]:
+    out: dict[str, str] = {}
+    for w in sorted(words, key=lambda w: w.updated_at or w.created_at):
+        out[w.field_key] = w.original
+    return out
+
+
+def _view(a: ProfileAnswer, loaded: _Loaded, question: str | None = None) -> Answer:
+    return Answer(
+        id=a.id,
+        field_key=a.field_key,
+        label=label_of(a.field_key, loaded.custom),
+        value=a.value,
+        value_text=a.value_text,
+        source=a.source,
+        confirmed=a.confirmed_at is not None,
+        sensitive=is_sensitive(a.field_key, loaded.custom),
+        scope=a.scope,
+        company_key=a.company_key,
+        saved_job_id=a.saved_job_id,
+        needs_look=a.needs_look,
+        last_used_at=a.last_used_at,
+        use_count=a.use_count or 0,
+        legacy_keys=tuple(a.legacy_keys or ()),
+        options=tuple(a.options) if a.options else None,
+        updated_at=a.updated_at,
+        question=question,
+    )
+
+
+# ── derived fields (D20) ──────────────────────────────────────────────────
+def _yes_no(v: Any) -> str | None:
+    return "Yes" if v is True else "No" if v is False else None
+
+
+def _derived_value(rule: str, by_key: dict[str, ProfileAnswer], exp: Experience | None):
+    v = lambda k: by_key[k].value if k in by_key else None  # noqa: E731
+    if rule == "full_name":
+        return (
+            " ".join(x for x in (v("contact.first_name"), v("contact.last_name")) if x)
+            or None
+        )
+    if rule == "location":
+        return (
+            ", ".join(x for x in (v("address.city"), v("address.state")) if x) or None
+        )
+    if rule == "citizen_or_resident":
+        return True if v("auth.citizen") is True else None
+    if rule == "work_unrestricted":
+        auth, sponsor = v("auth.authorized"), v("auth.sponsorship")
+        if auth is False or sponsor is True:
+            return False
+        return True if auth is True and sponsor is False else None
+    if rule == "salary_period":
+        pay = v("pay.expected")
+        return _PERIOD_WORD.get((pay or {}).get("period", "")) if pay else None
+    if rule == "today":
+        return date.today().isoformat()
+    if rule == "skills":
+        return list(exp.skills) if exp and exp.skills else None
+    if rule == "age_from_birth_date":
+        born = v("age.birth_date")
+        try:
+            b = date.fromisoformat(str(born))
+        except ValueError:
+            return None
+        t = date.today()
+        return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
+    return None
+
+
+def _derived_answer(key: str, by_key, exp, custom) -> Answer | None:
+    f = catalog.field(key)
+    if f is None or f.store or not f.derive:
+        return None
+    value = _derived_value(f.derive, by_key, exp)
+    if value is None:
+        return None
+    text = (
+        ", ".join(value)
+        if isinstance(value, list)
+        else _yes_no(value)
+        if isinstance(value, bool)
+        else str(value)
+    )
+    return Answer(
+        id=None,
+        field_key=key,
+        label=f.label,
+        value=value,
+        value_text=text,
+        source="derived",
+        confirmed=True,
+        sensitive=f.sensitive,
+    )
+
+
+# ── the read API ──────────────────────────────────────────────────────────
+async def answer_for(
+    db,
+    user_id: uuid.UUID,
+    field_key: str,
+    *,
+    saved_job_id: uuid.UUID | None = None,
+    company_key: str | None = None,
+) -> Answer | None:
+    """Job scope first when given, then everywhere. Forgotten → None."""
+    if company_key is None and saved_job_id is not None:
+        from app.profile.write import company_of
+
+        company_key = await company_of(db, saved_job_id)
+    got = await values(db, user_id, [field_key], company_key=company_key)
+    return got.get(field_key)
+
+
+async def values(
+    db,
+    user_id: uuid.UUID,
+    keys: Iterable[str],
+    *,
+    company_key: str | None = None,
+) -> dict[str, Answer]:
+    keys = list(keys)
+    loaded = await _load(db, user_id, wordings=False)
+    by_key = loaded.everywhere()
+    job = {
+        a.field_key: a
+        for a in loaded.answers
+        if a.scope == "job" and company_key and a.company_key == company_key
+    }
+    need_exp = any(
+        (catalog.field(k) is not None and catalog.field(k).derive == "skills")
+        for k in keys
+    )
+    exp = await experience(db, user_id) if need_exp else None
+    out: dict[str, Answer] = {}
+    for k in keys:
+        a = job.get(k) or by_key.get(k)
+        if a is not None and a.value is not None:
+            out[k] = _view(a, loaded)
+            continue
+        d = _derived_answer(k, by_key, exp, loaded.custom)
+        if d is not None:
+            out[k] = d
+    return out
+
+
+async def get_profile(db, user, *, include_sensitive: bool) -> ProfileView:
+    loaded = await _load(db, user.id)
+    words_by_field: dict[str, list[ProfileWording]] = {}
+    for w in loaded.wordings:
+        words_by_field.setdefault(w.field_key, []).append(w)
+    by_key = loaded.everywhere()
+    jobs: dict[str, list[ProfileAnswer]] = {}
+    for a in loaded.answers:
+        if a.scope == "job" and a.forgotten_at is None:
+            jobs.setdefault(a.field_key, []).append(a)
+    exp = await experience(db, user.id)
+
+    def field_view(key, label, ftype, sensitive, reuse) -> FieldView:
+        show = include_sensitive or not sensitive
+        a = by_key.get(key)
+        answer = _view(a, loaded) if a is not None and show else None
+        if answer is None and show:
+            answer = _derived_answer(key, by_key, exp, loaded.custom)
+        words = tuple(
+            WordingView(w.id, w.original, tuple(w.sites_seen or ()), w.linked_by)
+            for w in words_by_field.get(key, [])
+        )
+        job_answers = tuple(_view(j, loaded) for j in jobs.get(key, [])) if show else ()
+        return FieldView(
+            key,
+            label,
+            ftype,
+            sensitive,
+            reuse,
+            answer,
+            job_answers,
+            words,
+            a.needs_look if a is not None and show else None,
+        )
+
+    sections = []
+    for s in catalog.SECTIONS:
+        if s.id in catalog.OWN_SECTIONS:
+            want_essay = s.id == "essays"
+            fields = tuple(
+                field_view(cf.key, cf.label, cf.type, cf.sensitive, cf.reuse)
+                for cf in loaded.custom.values()
+                if cf.merged_into is None and (cf.type == "essay") == want_essay
+            )
+        else:
+            fields = tuple(
+                field_view(f.id, f.label, f.type, f.sensitive, f.reuse)
+                for f in catalog.CATALOG.fields
+                if f.section == s.id
+            )
+        sections.append(SectionView(s.id, s.label, fields))
+    needs = sum(
+        1
+        for a in loaded.answers
+        if a.needs_look
+        and a.forgotten_at is None
+        and (include_sensitive or not is_sensitive(a.field_key, loaded.custom))
+    )
+    return ProfileView(catalog.VERSION, tuple(sections), needs)
+
+
+async def experience(db, user_id: uuid.UUID) -> Experience:
+    """The master résumé (else the usual one), its history, years and skills
+    (research D12)."""
+    from app.services.effective_settings import years_from_history
+    from app.services.master_profile import master_resume
+
+    resume = await master_resume(db, user_id)
+    history = resume.parsed_history if resume is not None else None
+    skills = [str(s) for s in (history or {}).get("skills") or [] if s]
+    years = years_from_history(history) if history else None
+    return Experience(resume, history, years, skills)
+
+
+def _safe(a: ProfileAnswer, loaded: _Loaded, question: str | None) -> bool:
+    if a.value is None or a.forgotten_at is not None:
+        return False
+    if is_sensitive(a.field_key, loaded.custom):
+        return False
+    label = label_of(a.field_key, loaded.custom)
+    if is_secret_question(label) or is_secret_question(question):
+        return False
+    return not any(is_secret_answer(k, None) for k in a.legacy_keys or [])
+
+
+async def ai_safe_answers(db, user_id: uuid.UUID) -> list[Answer]:
+    """Non-sensitive, non-forgotten, non-secret answers: the only list an AI
+    or Claude may be shown."""
+    loaded = await _load(db, user_id)
+    newest = _newest_wording(loaded.wordings)
+    return [
+        _view(a, loaded, newest.get(a.field_key))
+        for a in loaded.answers
+        if _safe(a, loaded, newest.get(a.field_key))
+    ]
+
+
+def _text(by_key: dict[str, ProfileAnswer], key: str) -> str:
+    a = by_key.get(key)
+    return str(a.value).strip() if a is not None and isinstance(a.value, str) else ""
+
+
+async def personal_details(db, user) -> tuple[list[str], list[str]]:
+    """(names, other private strings) to strip before any AI call: the same
+    shape as ``ai_boost._personal``, from the store."""
+    by_key = (await _load(db, user.id, wordings=False)).everywhere()
+    names = [user.name or ""] + [
+        _text(by_key, k)
+        for k in (
+            "contact.first_name",
+            "contact.middle_name",
+            "contact.last_name",
+            "contact.preferred_name",
+            "contact.preferred_last_name",
+        )
+    ]
+    private = [user.email or ""] + [
+        _text(by_key, k)
+        for k in (
+            "contact.email",
+            "contact.phone",
+            "contact.work_phone",
+            "address.line1",
+            "address.line2",
+            "address.line3",
+            "links.linkedin",
+            "links.github",
+            "links.portfolio",
+            "links.other",
+        )
+    ]
+    dedupe = lambda xs: list(dict.fromkeys(x for x in xs if x.strip()))  # noqa: E731
+    return dedupe(names), dedupe(private)
+
+
+def row_from(
+    user_id: uuid.UUID, by_key: dict[str, ProfileAnswer], *, with_account: bool = False
+) -> SimpleNamespace:
+    """An ``ApplicationProfile``-shaped view of the store. Values that came
+    from the account (D11) are left out unless ``with_account``: today's
+    columns were empty for them."""
+    row = {c: None for c in _COLUMNS}
+    row["user_id"] = user_id
+    stamps = [a.updated_at for a in by_key.values() if a.updated_at]
+    row["updated_at"] = max(stamps) if stamps else None
+    sensitive: dict[str, Any] = {}
+    for key, a in by_key.items():
+        if a.value is None or (a.source == "account" and not with_account):
+            continue
+        f = catalog.field(key)
+        if f is None:
+            continue
+        if f.legacy.sensitive_kind and isinstance(a.value, dict):
+            sensitive[f.legacy.sensitive_kind] = a.value
+        col = f.legacy.column
+        if not col:
+            continue
+        if key == "pay.expected":
+            row["min_pay"] = dict(a.value)
+            amount, _ = yearly(a.value)
+            row["desired_salary"] = int(amount) if amount else None
+        elif key == "wants.radius":
+            if isinstance(a.value, dict):
+                row["search_radius"] = a.value.get("value")
+                row["search_radius_unit"] = a.value.get("unit") or None
+            else:
+                row["search_radius"] = a.value
+        else:
+            row[col] = a.value
+    row["sensitive_answers"] = sensitive or None
+    return SimpleNamespace(**row)
+
+
+async def profile_row(db, user, *, with_account: bool = False) -> SimpleNamespace:
+    by_key = (await _load(db, user.id, wordings=False)).everywhere()
+    return row_from(user.id, by_key, with_account=with_account)
+
+
+async def search_settings(db, user, *, track=None, bot=None, mission=None, about=False):
+    """Today's ``Effective``, with the profile's floor from ``pay.expected``
+    and place, radius, remote, avoid and skip from ``wants.*``. Overrides keep
+    their order (bot → type → profile); ``min_pay_from`` says where the floor
+    came from."""
+    from dataclasses import replace
+
+    from app.services.effective_settings import clean_pay, my_skills, resolve
+
+    p = await profile_row(db, user)
+    skills: list[str] = []
+    years = None
+    if about:
+        skills = await my_skills(db, user.id)
+        years = (await experience(db, user.id)).years
+    eff = resolve(p, track, bot, skills=skills, years=years)
+    own = getattr(mission, "min_pay", None) if mission is not None else None
+    if own is not None:
+        eff = replace(eff, min_pay=clean_pay(own), min_pay_from="mission")
+    return eff
+
+
+def _email(by_key: dict[str, ProfileAnswer], user) -> str:
+    return _text(by_key, "contact.email") or (user.email or "")
+
+
+async def tailoring_context(db, user) -> TailoringContext:
+    from app.services.person_names import for_file, goes_by
+
+    loaded = await _load(db, user.id)
+    by_key = loaded.everywhere()
+    p = row_from(user.id, by_key, with_account=True)
+    exp = await experience(db, user.id)
+    email = _email(by_key, user) or None
+    location = ", ".join(x for x in (p.city, p.state) if x) or None
+    links = {
+        k: v
+        for k, v in (
+            ("linkedin", p.linkedin_url),
+            ("github", p.github_url),
+            ("portfolio", p.portfolio_url),
+        )
+        if v
+    }
+    contact = " · ".join(x for x in (email, p.phone, location, *links.values()) if x)
+    newest = _newest_wording(loaded.wordings)
+    answers = [
+        _view(a, loaded, newest.get(a.field_key))
+        for a in loaded.answers
+        if _safe(a, loaded, newest.get(a.field_key))
+    ]
+    return TailoringContext(
+        goes_by=goes_by(p) or (user.name or ""),
+        for_file=for_file(p),
+        first_name=p.first_name,
+        last_name=p.last_name,
+        email=email,
+        phone=p.phone,
+        location=location,
+        contact_line=contact,
+        links=links,
+        resume=exp.resume,
+        skills=exp.skills,
+        answers=answers,
+    )
+
+
+# Lines in the master profile, from fields that have a column (the rest are
+# listed as answers). Sensitive fields are never in it (US3.5).
+_PROFILE_LINES = (
+    ("LinkedIn", "links.linkedin"),
+    ("GitHub", "links.github"),
+    ("Portfolio", "links.portfolio"),
+    ("Willing to relocate", "avail.relocate"),
+    ("Lives in their country", "address.based_in_country"),
+)
+
+
+async def master_profile_text(db, user) -> str:
+    """Today's ``profile_text`` layout, from the store. Email is
+    ``contact.email``; one pay figure; no sensitive field or forgotten answer;
+    each answer line ends with its id so Claude can ``edit_fact`` it."""
+    from app.services.effective_settings import (
+        my_skills,
+        pay_words,
+        resolve,
+        where_words,
+    )
+
+    loaded = await _load(db, user.id)
+    by_key = loaded.everywhere()
+    p = row_from(user.id, by_key, with_account=True)
+    exp = await experience(db, user.id)
+    eff = resolve(p, skills=await my_skills(db, user.id), years=exp.years)
+
+    def val(key: str) -> str | None:
+        a = by_key.get(key)
+        if a is None or a.value is None or is_sensitive(key, loaded.custom):
+            return None
+        return _yes_no(a.value) if isinstance(a.value, bool) else a.value_text
+
+    pairs = [
+        ("Name", " ".join(x for x in (p.first_name, p.last_name) if x) or None),
+        ("Email", _email(by_key, user) or None),
+        ("Phone", val("contact.phone")),
+        ("Location", ", ".join(x for x in (p.city, p.state) if x) or None),
+        *((label, val(key)) for label, key in _PROFILE_LINES),
+        ("Pay I'm after", pay_words(eff.min_pay)),
+        ("Where I want to work", where_words(eff)),
+        ("Years of experience (from résumé dates)", eff.years),
+        ("Skills I have", ", ".join(eff.skills) or None),
+        ("Jobs to avoid (words)", ", ".join(eff.avoid_words) or None),
+        ("Companies to skip", ", ".join(eff.skip_companies) or None),
+        ("Earliest start / notice", val("avail.notice_period")),
+    ]
+    lines = [f"- {k}: {v}" for k, v in pairs if v not in (None, "")]
+
+    shown = {"contact.phone", *(key for _, key in _PROFILE_LINES)} | {
+        f.id for f in catalog.CATALOG.fields if f.legacy.column
+    }
+    newest = _newest_wording(loaded.wordings)
+    answers = [
+        a
+        for a in loaded.answers
+        if a.field_key not in shown and _safe(a, loaded, newest.get(a.field_key))
+    ]
+    if answers:
+        lines.append("\nPreviously answered application questions (true, use them):")
+        for a in answers:
+            q = newest.get(a.field_key) or label_of(a.field_key, loaded.custom)
+            lines.append(f'- "{q}" -> {a.value_text} [id: {a.id}]')
+    text = exp.resume.extracted_text if exp.resume else None
+    if text and text.strip():
+        lines.append(
+            "\nRésumé (source of truth — job titles, employers, dates, "
+            "education, skills):"
+        )
+        lines.append(text.strip())
+    return "\n".join(lines) or "(no profile or résumé saved yet)"

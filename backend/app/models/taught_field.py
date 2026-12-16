@@ -37,6 +37,10 @@ class TaughtField(Base):
     # Exactly one of these: a profile answer's key, or a typed answer.
     profile_key: Mapped[str | None] = mapped_column(String(40), nullable=True)
     answer: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # The career-profile field this box fills (spec 083): a catalog id or a
+    # custom key. Set by the import and by taught saves; Job Catcher keeps
+    # reading profile_key / answer until step 2.
+    field_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     use_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
     last_used_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
