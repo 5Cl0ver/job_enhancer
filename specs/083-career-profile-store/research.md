@@ -134,3 +134,7 @@ Things the code showed while building, and the choice made in each case to keep 
     - A deleted account's votes stop counting at the next daily run, not at once.
     - The daily count could be one SQL group-by once the table is large.
     - `_aware` exists twice in the package.
+30. **T031, how each suite was covered.**
+    - Backend: the full pytest suite on each PR. Switch off and on are both run by `test_profile_golden.py` and `test_profile_adapters.py`, since every old endpoint is exercised in both modes there.
+    - Frontend and extension: no code of theirs changed in step one (only `extension/MANIFEST.md`). Their suites mock the API, so the switch can't affect them, and they are green on `main` at `aaae2d4`, the base of this stack.
+31. **T032, the Chrome test, is not done.** The build session had no Claude in Chrome tools. It needs a local or staging server holding a copy of the owner's data, with Job Catcher pointed at it. Quickstart sections 3 and 4 are still to run, and the GIFs are still to attach to PR 3.
