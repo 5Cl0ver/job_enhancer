@@ -70,8 +70,10 @@ export interface FillNeed {
   hint?: { how: "kept" | "near"; answer: string; question?: string; /** A near wording that says the same words, filler aside. */ same?: boolean };
   /** 071 C: the one sealed AI pass's reading of this box (never a personal question). Absent: no AI (off, or not asked). */
   ai?: CardAi;
-  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. */
-  flag?: "ai_guess" | "ai_disagrees";
+  /** 071 C: "ai_guess" — the AI filled it, check it; "ai_disagrees" — the rules filled it and the AI read it differently. 084: `true` on a `check_match` (filled, to check). */
+  flag?: "ai_guess" | "ai_disagrees" | true;
+  /** 084 "Which is this?": an `unsure_match` row's fields to pick from (the matcher's and the runner-up). */
+  choices?: { field_key: string; label: string }[];
   /** What the box holds now (a flagged row): "Keep" keeps it as the user's own answer. */
   value?: string;
   /** What the card's typing box starts with (074 A2: a date with only the résumé's year, "MM/2023"). */

@@ -69,7 +69,67 @@ export const WHY: Record<string, string> = {
   required: "Required, still empty",
   add_entries: "Add these on the page: Job Catcher can't add them here",
   choose_files: "Pick whose résumé to use, above, then fill again",
+  // The answer matcher (084 contracts section 4, D43).
+  check_match: "Filled. Please check",
+  unsure_match: "Not sure which answer this asks for",
+  confirm_sensitive: "Confirm this answer once in your profile",
+  no_answer: "You haven't answered this yet",
+  never_fill: "You fill this one",
+  new_question: "New question",
+  // The AI's state is never the user's concern (D43): it reads as a new question.
+  ai_off: "New question",
 };
+
+/** "Which is this?" (084): the last choice, which leaves the box for the user's own answer. */
+export const SOMETHING_ELSE = "Something else";
+/** What "Something else" says: the box is the user's, and what they type there is learned as a new question. */
+export const TYPE_ON_PAGE = "Type your answer on the page: Job Catcher learns it as a new question.";
+
+/** Where a sensitive answer is confirmed (084): the app's profile page (Me) for that field. "" without the app's address. */
+export function profileUrl(app: string, key?: string): string {
+  return app ? `${app.replace(/\/+$/, "")}/me${key ? `#${encodeURIComponent(key)}` : ""}` : "";
+}
+
+/**
+ * "Which is this?" (084 contracts section 4, D43): an unsure row's choices
+ * (the field the matcher thought of and the runner-up), and "Something
+ * else". A pick goes to the frame that owns the box (`fillChosen`, relayed
+ * by the background), which fills it from the profile's answer for that
+ * field (or says there's none) and learns the wording as the user's.
+ */
+export function WhichIsThis({ need, tabId, onDone }: { need: FillNeed; tabId: number; onDone?: () => void }) {
+  const [busy, setBusy] = React.useState("");
+  const [said, setSaid] = React.useState("");
+  const choices = (need.choices || []).filter((c) => c && c.field_key);
+  async function pick(key: string) {
+    setBusy(key);
+    setSaid("");
+    const r = await send({ type: "fillChosen", tabId, frameId: need.frameId, box: need.id, field_key: key });
+    setBusy("");
+    if (r?.ok) return onDone?.();
+    setSaid(r?.reason === "no_answer" || r?.reason === "confirm_sensitive" ? WHY[String(r.reason)] : r?.reason === "update" ? UPDATE_TO_FILL : noWriteSays(r) || "Couldn't fill it. Try again.");
+  }
+  return (
+    <div className="flex flex-col gap-1.5 pt-1.5" data-testid="which-is-this">
+      <p className="text-xs font-medium">Which is this?</p>
+      <div className="grid grid-cols-1 gap-1.5">
+        {choices.map((c) => (
+          <Button key={c.field_key} variant="outline" size="sm" busy={busy === c.field_key} disabled={!!busy} onClick={() => pick(c.field_key)}>
+            {c.label || c.field_key}
+          </Button>
+        ))}
+        <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => setSaid(TYPE_ON_PAGE)}>
+          {SOMETHING_ELSE}
+        </Button>
+      </div>
+      {said && (
+        <p className="text-xs text-muted-foreground" data-testid="which-said">
+          {said}
+        </p>
+      )}
+    </div>
+  );
+}
 
 // A reason this list doesn't know (a newer page reader, spec 060): still
 // said in plain words, never dropped.
@@ -104,7 +164,9 @@ export function Apply({
   // A box the AI filled (071 C, `flag`): its card asks to check or Keep it;
   // it is filled, so never listed under Need you.
   const flagged = fill.needYou.filter((n) => n.flag && n.reason === "check");
-  const needYou = fill.needYou.filter((n) => n.reason !== "not_added" && !(n.flag && n.reason === "check"));
+  // A box the answer matcher filled to check (084 `check_match`): it is
+  // filled, and shown with the rows to check ("Filled. Please check"), never under Need you.
+  const needYou = fill.needYou.filter((n) => n.reason !== "not_added" && !(n.flag && n.reason === "check") && n.reason !== "check_match");
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;
   // A "Review your application" page (spec 056): a press checks it, nothing is filled.
@@ -1405,13 +1467,18 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const [editing, setEditing] = React.useState(false);
   const [adding, setAdding] = React.useState(false);
   const [addError, setAddError] = React.useState("");
+  // "Which is this?" (084): an unsure row's choices, one tap away.
+  const [choosing, setChoosing] = React.useState(false);
+  const unsure = need.reason === "unsure_match" && !!need.choices?.length;
   // An answer given here is kept for next time unless switched off (spec 044).
   const [keep, setKeep] = React.useState(true);
   // "Not in your profile yet" (spec 034): type it once here, it's saved to
   // your profile and filled in, and every later application has it.
   const addable = need.reason === "no_data" && !!need.key && need.key in PROFILE_LABELS;
   // (`only_you`: a self-identification box, answered on the page — its choices are listed, spec 060.)
-  const canAnswer = !addable && !need.only_you && need.reason !== "secret" && need.reason !== "sensitive" && need.reason !== "consent" && need.reason !== "essay" && need.reason !== "check_entry" && need.reason !== "add_entries" && need.kind !== "file";
+  // (The answer matcher's own rows, 084: an unsure one is answered by "Which is this?", a
+  // sensitive one in the profile, a never-filled one only on the page.)
+  const canAnswer = !addable && !unsure && !need.only_you && !["secret", "sensitive", "consent", "essay", "check_entry", "add_entries", "never_fill", "confirm_sensitive"].includes(need.reason) && need.kind !== "file";
   // A cover-letter box and no letter for this fill's job: write one (no AI),
   // then fill again. The job has one now (or it didn't load): fill again.
   const letterBox = need.kind === "file" && need.reason === "no_data" && need.key === "cover_letter_file" && !!letterJob;
@@ -1469,6 +1536,16 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
             Answer
           </Button>
         )}
+        {unsure && (
+          <Button variant="outline" size="sm" aria-expanded={choosing} onClick={() => setChoosing((v) => !v)}>
+            Which is this?
+          </Button>
+        )}
+        {need.reason === "confirm_sensitive" && !!appUrl() && (
+          <Button variant="outline" size="sm" onClick={() => chrome.tabs.create({ url: profileUrl(appUrl(), need.key) })}>
+            Open profile
+          </Button>
+        )}
         {letter && (
           <Button variant="outline" size="sm" onClick={onLetter}>
             Write one
@@ -1503,6 +1580,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           {addError && <p className="text-xs text-destructive">{addError}</p>}
         </>
       )}
+      {unsure && choosing && tab.id != null && <WhichIsThis need={need} tabId={tab.id} onDone={() => setChoosing(false)} />}
       {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}
       {editing && !tap && (
         <Editor
