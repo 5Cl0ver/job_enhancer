@@ -54,7 +54,7 @@ def _report(**over) -> dict:
                 layer="pattern",
                 score=0.93,
                 agree=False,
-                cleaned="open relocat austin tx",
+                cleaned="open relocat",
             ),
         ],
     } | over
@@ -71,11 +71,8 @@ async def test_a_report_is_kept(client, db_session, test_user):
     assert r.status_code == 204, r.text
     [row] = await _rows(db_session)
     assert row.user_id == test_user.id
-    assert (row.system, row.host, row.extension_version) == (
-        "greenhouse",
-        "boards.greenhouse.example",
-        "0.83.0",
-    )
+    # The host often names the company: never kept (the system is enough).
+    assert (row.system, row.host, row.extension_version) == ("greenhouse", "", "0.83.0")
     assert (row.boxes_seen, row.boxes_agree) == (2, 1)
     assert row.boxes[1] == {
         "kind": "radio",
@@ -85,7 +82,7 @@ async def test_a_report_is_kept(client, db_session, test_user):
         "layer": "pattern",
         "score": 0.93,
         "agree": False,
-        "cleaned": "open relocat austin tx",
+        "cleaned": "open relocat",
     }
 
 
@@ -190,7 +187,7 @@ async def test_signed_out_is_refused(anon_client):
     ("box", "kept"),
     [
         # A disagreement on a plain field: the wording is what fixes a pattern.
-        (_box(agree=False, cleaned="prefer go by"), "prefer go by"),
+        (_box(agree=False, cleaned="prefer name"), "prefer name"),
         # They agree: nothing to fix, no wording.
         (_box(agree=True, cleaned="first name"), None),
         # Sensitive on the new side.
@@ -214,6 +211,12 @@ async def test_signed_out_is_refused(anon_client):
         (_box(agree=False, cleaned="social secur number"), None),
         # Not a cleaned wording at all (capitals, punctuation, digits as ids).
         (_box(agree=False, cleaned="My name is Marisol!"), None),
+        # A word the matcher's own vocabulary doesn't use (a company, a city,
+        # a custom question's own words): never kept, whatever the client says.
+        (_box(agree=False, cleaned="why want work larkspur"), None),
+        (_box(agree=False, cleaned="open relocat austin tx"), None),
+        # A custom field's wording is its label: never kept.
+        (_box(field_key="custom", agree=False, cleaned="open relocat"), None),
     ],
 )
 async def test_a_wording_only_for_a_plain_disagreement(
@@ -236,6 +239,24 @@ async def test_the_legacy_word_is_kept_as_a_word(db_session, test_user):
     )
     [row] = await _rows(db_session)
     assert [b["legacy"] for b in row.boxes] == words
+
+
+@pytest.mark.parametrize(
+    ("over", "key"),
+    [
+        ({"legacy": "seattle_wa"}, "legacy"),
+        ({"field_key": "john.smith"}, "field_key"),
+        ({"layer": "acme_corp"}, "layer"),
+    ],
+)
+async def test_an_id_nobody_knows_is_stored_as_null(db_session, test_user, over, key):
+    """SECURITY: legacy, field_key and layer pass a pattern only; one that
+    is no known id (a name, a city) is never stored."""
+    await shadow.record(
+        db_session, test_user.id, shadow.ShadowIn(**_report(boxes=[_box(**over)]))
+    )
+    [row] = await _rows(db_session)
+    assert row.boxes[0][key] is None
 
 
 async def test_nothing_but_the_listed_keys_is_stored(db_session, test_user):

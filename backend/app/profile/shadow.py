@@ -21,12 +21,13 @@ import re
 import uuid
 from collections import Counter
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, get_args
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.profile import catalog
+from app.profile.interfaces import Layer
 from app.profile.models import ProfileMatcherShadow
 from app.schemas.profile import ShadowBoxIn, ShadowIn
 from app.services.answer_suggest import never_sent
@@ -94,21 +95,51 @@ def _sensitive(box: ShadowBoxIn) -> bool:
     )
 
 
+# The layers a box may name (data-model 1.2), as fill records keep them.
+_LAYERS = frozenset((*get_args(Layer), "chosen", "legacy"))
+# Today's path's words that are no catalog field.
+_LEGACY_WORDS = frozenset(("site", "taught", "learned"))
+
+
+def _vocabulary() -> frozenset[str]:
+    from app.profile.suggest import _known_words
+
+    return _known_words()
+
+
 def _cleaned(box: ShadowBoxIn) -> str | None:
-    """contracts section 5: the wording only for a plain disagreement."""
+    """contracts section 5: the wording only for a plain disagreement, and
+    only when every word is one the matcher's own fields and concepts use.
+    The server never knows the page's company, a city or a custom
+    question's own words, so a word outside that vocabulary drops the whole
+    wording; a custom field's wording is its label and is never kept."""
     c = (box.cleaned or "").strip()
     if box.agree or not c or not _CLEANED.match(c) or _sensitive(box):
+        return None
+    if box.field_key == "custom" or not set(c.split()) <= _vocabulary():
         return None
     return None if never_sent(c, []) or _private(c) else c
 
 
+def _known_legacy(word: str | None) -> str | None:
+    if word in _LEGACY_WORDS or (word and word.startswith("sensitive")):
+        return word
+    return word if _legacy_field(word) else None
+
+
+def _known_field(key: str | None) -> str | None:
+    return key if key == "custom" or (key and catalog.field(key)) else None
+
+
 def _row(box: ShadowBoxIn) -> dict[str, Any]:
+    # SECURITY: every id is a known one (as fill records keep them); a
+    # well-formed word that is none (a name, a city) is stored as null.
     return {
         "kind": box.kind,
-        "legacy": box.legacy,
-        "field_key": box.field_key,
+        "legacy": _known_legacy(box.legacy),
+        "field_key": _known_field(box.field_key),
         "decision": box.decision,
-        "layer": box.layer,
+        "layer": box.layer if box.layer in _LAYERS else None,
         "score": round(float(box.score), 2),
         "agree": bool(box.agree),
         "cleaned": _cleaned(box),
@@ -123,7 +154,8 @@ async def record(db: AsyncSession, user_id: uuid.UUID, report: ShadowIn) -> None
         ProfileMatcherShadow(
             user_id=user_id,
             system=report.system or "generic",
-            host=report.host,
+            # The host often names the company: never kept.
+            host="",
             extension_version=report.extension_version,
             boxes=boxes,
             boxes_seen=len(boxes),

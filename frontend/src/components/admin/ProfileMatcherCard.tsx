@@ -61,6 +61,7 @@ export function ProfileMatcherCard() {
   const reset = useResetMatcherBreaker();
   const [pilot, setPilot] = useState("");
   const [modeError, setModeError] = useState("");
+  const [confirmOn, setConfirmOn] = useState(false);
   const [aiError, setAiError] = useState("");
   const [pilotError, setPilotError] = useState("");
   const savedPilot = data?.setting.pilot_users.join(", ") ?? "";
@@ -72,10 +73,16 @@ export function ProfileMatcherCard() {
   const pilotChanged = typed.join(",") !== setting.pilot_users.join(",");
   const pilotValid = typed.length <= 50 && typed.every((id) => UUID.test(id));
 
-  const setMode = (mode: MatcherMode) => {
-    if (mode === setting.mode || save.isPending) return;
+  const sendMode = (mode: MatcherMode) => {
+    setConfirmOn(false);
     setModeError("");
     save.mutate({ mode }, { onError: (e) => setModeError(refusal(e)) });
+  };
+  // "On" switches every user with a career profile at once: asked first.
+  const setMode = (mode: MatcherMode) => {
+    if (mode === setting.mode || save.isPending) return;
+    if (mode === "on") return setConfirmOn(true);
+    sendMode(mode);
   };
   const setAi = async (on: boolean) => {
     setAiError("");
@@ -103,6 +110,19 @@ export function ProfileMatcherCard() {
           <p className="text-sm text-muted-foreground">
             {MODE_SAYS[setting.mode]} Rules {data.data_version}.
           </p>
+          {confirmOn && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 rounded-card border p-3 text-sm">
+              <p className="min-w-0 flex-1 basis-56">
+                Switch everyone with a career profile to the new matcher? Pilot tries it on chosen people first.
+              </p>
+              <Button size="sm" disabled={save.isPending} onClick={() => sendMode("on")}>
+                Switch everyone on
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => setConfirmOn(false)}>
+                Cancel
+              </Button>
+            </div>
+          )}
           {modeError && (
             <p role="alert" className="text-sm text-problem">
               {modeError}

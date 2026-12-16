@@ -81,6 +81,21 @@ describe("The answer matcher's admin card (084 FR-022)", () => {
     await waitFor(() => expect(screen.getByRole("radio", { name: "Shadow" })).toHaveAttribute("aria-checked", "true"));
   });
 
+  it("On (everyone) asks first: no PUT until Switch everyone on; Cancel sends nothing", async () => {
+    get.mockResolvedValue(VIEW);
+    put.mockResolvedValue({ setting: { ...VIEW.setting, mode: "on" } });
+    renderCard();
+    fireEvent.click(await screen.findByRole("radio", { name: "On" }));
+    expect(put).not.toHaveBeenCalled();
+    expect(screen.getByText(/Switch everyone with a career profile/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(put).not.toHaveBeenCalled();
+    expect(screen.queryByText(/Switch everyone with a career profile/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "On" }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch everyone on" }));
+    await waitFor(() => expect(put).toHaveBeenCalledWith("/v1/admin/profile-matcher", { mode: "on" }));
+  });
+
   it("pilot: shows the pilot users and saves a new list", async () => {
     get.mockResolvedValue({ ...VIEW, setting: { mode: "pilot", pilot_users: [PILOT], ai: "off" } });
     put.mockResolvedValue({ setting: { mode: "pilot", pilot_users: [PILOT, OTHER], ai: "off" } });
