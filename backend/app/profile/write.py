@@ -238,7 +238,11 @@ def coerce(key: str, ftype: str, raw: Any) -> tuple[Any, str]:
 
 
 # ── scope ─────────────────────────────────────────────────────────────────
-async def company_of(db, saved_job_id: uuid.UUID | None) -> str | None:
+async def company_of(
+    db, saved_job_id: uuid.UUID | None, user_id: uuid.UUID | None = None
+) -> str | None:
+    """A saved job's company, lowercased; None for a job that isn't the
+    user's (``user_id`` given) or doesn't exist."""
     if saved_job_id is None:
         return None
     from app.models.job_listing import JobListing
@@ -248,7 +252,10 @@ async def company_of(db, saved_job_id: uuid.UUID | None) -> str | None:
         await db.execute(
             select(SavedJob.custom_company, JobListing.company)
             .join(JobListing, JobListing.id == SavedJob.job_listing_id)
-            .where(SavedJob.id == saved_job_id)
+            .where(
+                SavedJob.id == saved_job_id,
+                *([SavedJob.user_id == user_id] if user_id is not None else []),
+            )
         )
     ).first()
     if row is None:
@@ -271,6 +278,14 @@ async def _derive_age(db, user_id: uuid.UUID, birth_answer: ProfileAnswer) -> No
     years = _age(born, date.today())
     confirmed = birth_answer.confirmed_at is not None
     for key, flag in (("age.over_18", years >= 18), ("age.over_21", years >= 21)):
+        current = await store.get_answer(db, user_id, key)
+        if (
+            not confirmed
+            and current is not None
+            and current.value is not None
+            and current.source in store.USER_SOURCES
+        ):
+            continue  # an unconfirmed birth date never overrides the user
         await store.save_answer(
             db,
             user_id,
@@ -319,9 +334,10 @@ async def set_answer(
     scope = "everywhere"
     if spec.reuse == "job":
         scope = "job"
-        company_key = (company_key or "").strip().lower()[:255] or await company_of(
-            db, saved_job_id
-        )
+        mine = await company_of(db, saved_job_id, user_id)
+        if saved_job_id is not None and mine is None:
+            saved_job_id = None  # not this user's job: never linked
+        company_key = (company_key or "").strip().lower()[:255] or mine
         if not company_key:
             raise NeedsJob(spec.key)
     else:
@@ -369,9 +385,16 @@ async def forget_answer(
     company_key: str | None = None,
     changed_by: str = "you",
 ) -> ProfileAnswer | None:
-    if company_key is None and saved_job_id is not None:
-        company_key = await company_of(db, saved_job_id)
-    answer = await store.get_answer(db, user_id, field_key, company_key=company_key)
+    spec = await field_spec(db, user_id, field_key)
+    if spec.reuse == "job":
+        company_key = (company_key or "").strip().lower()[:255] or await company_of(
+            db, saved_job_id, user_id
+        )
+        if not company_key:
+            return None
+    else:
+        company_key = None
+    answer = await store.get_answer(db, user_id, spec.key, company_key=company_key)
     if answer is not None:
         await store.forget(db, answer, changed_by=changed_by)
     return answer
@@ -407,7 +430,27 @@ async def confirm_answer(db, user_id: uuid.UUID, answer_id: uuid.UUID):
 
 
 async def restore(db, user_id: uuid.UUID, history_id: uuid.UUID):
-    return await store.restore(db, user_id, history_id)
+    """Put an old value back through ``set_answer`` (types, secrets, the
+    birth date's flags). An empty old value means it was forgotten then."""
+    row = await store.history_by_id(db, user_id, history_id)
+    if row is None:
+        return None
+    answer = await db.get(ProfileAnswer, row.answer_id)
+    if answer is None:
+        return None
+    if row.old_value is None:
+        await store.forget(db, answer, changed_by="restore")
+        return answer
+    change = await set_answer(
+        db,
+        user_id,
+        answer.field_key,
+        row.old_value,
+        source="restore",
+        company_key=answer.company_key if answer.scope == "job" else None,
+        value_text=row.old_value_text,
+    )
+    return change.answer
 
 
 async def mark_used(
@@ -488,6 +531,12 @@ async def merge_fields(db, user_id: uuid.UUID, from_key: str, into_key: str):
     if source_field is None or source_field.merged_into:
         raise UnknownField(from_key)
     target = await field_spec(db, user_id, into_key)
+    if target.key == from_key:
+        raise BadValue("into", "another field (this one is merged into it)")
+    if target.reuse == "never" or not target.store:
+        raise NotSaved(target.key)
+    if (target.reuse == "job") != (source_field.reuse == "job"):
+        raise BadValue("into", "a field kept the same way (per job or everywhere)")
 
     words = await db.execute(
         select(ProfileWording).where(

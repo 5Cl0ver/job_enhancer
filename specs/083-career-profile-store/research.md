@@ -79,3 +79,14 @@ Things the code showed while building, and the choice made in each case to keep 
 8. **The catalog route needs a sign-in.** Every `/v1/profile` route accepts the app session or Job Catcher's pass (contracts section 2), so they are all in `tests/api/test_pass_routes.py`'s allowlist. `GET /catalog` skips only the switch check.
 9. **The master profile leaves out the work-authorization lines.** US3.5 says no `auth.*` field reaches Claude's text, so "Authorized to work", "Needs visa sponsorship" and "Citizen of their country" are gone when the store is on. plan.md's "Intended differences" didn't list this; it is added there as item 8. The two pay lines (desired salary, minimum pay) become one, "Pay I'm after" (D2).
 10. **`personal_details` returns `(names, private)`.** contracts.md says `list[str]`, but its only callers (`ai_boost._personal`, `fill_assist`) take the two lists apart, so the store version keeps that shape.
+22. **Review of PR 1 (#238): fixed.**
+    - A merge can't target the field it would merge into (no cycle), nor a field that can't hold it (derived, never saved, or kept per job versus everywhere).
+    - A derived sensitive value (work unrestricted, age) is only as confirmed as the answers it comes from (D14).
+    - An unconfirmed birth date never overrides the user's own over-18/21 answer.
+    - `forget_answer` finds what `set_answer` saved: the same company-key normalization, the field's own scope, and merged keys followed.
+    - A saved job that isn't the user's is never linked; `company_of` checks the owner.
+    - `restore` goes through `set_answer`'s rules; an empty old value means "forgotten then".
+23. **Review of PR 1: left for later, on purpose.**
+    - Two first saves of the same new field at the same moment can still 500 on the unique index (the client retries). Fixing it needs an upsert per dialect, which is better done once step 2 moves Job Catcher onto `/v1/profile`.
+    - `GET /fields/{key}` builds the whole profile, and `/resolve` reads answers twice. This is fine at today's sizes; tune it in step 2, where these routes become hot.
+    - Stored over-18/21 flags can go stale as the user ages. That follows data-model.md (D5: stored, recomputed when the birth date is saved). Deriving them at read time is a later decision.

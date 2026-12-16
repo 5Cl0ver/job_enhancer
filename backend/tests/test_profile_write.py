@@ -357,3 +357,107 @@ async def test_resolve_needs_look(db_session, test_user):
         await write.resolve_needs_look(db_session, uid, r.answer.id, "delete") is None
     )
     assert (await _answer(db_session, uid, "auth.visa_type")).forgotten_at is not None
+
+
+# ── review fixes (PR #238) ───────────────────────────────────────────────
+async def test_merge_never_into_itself(db_session, test_user):
+    uid = test_user.id
+    a = await write.create_custom_field(
+        db_session, uid, "A?", type="text", created_from="form"
+    )
+    b = await write.create_custom_field(
+        db_session, uid, "B?", type="text", created_from="form"
+    )
+    await write.set_answer(db_session, uid, a.key, "kept", source="you")
+    await write.merge_fields(db_session, uid, b.key, a.key)
+    with pytest.raises(write.BadValue):
+        await write.merge_fields(db_session, uid, a.key, b.key)
+    assert (await _answer(db_session, uid, a.key)).value == "kept"
+
+
+async def test_merge_needs_a_field_that_can_hold_it(db_session, test_user):
+    uid = test_user.id
+    a = await write.create_custom_field(
+        db_session, uid, "A?", type="text", created_from="form"
+    )
+    with pytest.raises(write.NotSaved):
+        await write.merge_fields(db_session, uid, a.key, "contact.full_name")
+    with pytest.raises(write.BadValue):
+        await write.merge_fields(db_session, uid, a.key, "app.why_company")
+
+
+async def test_derived_sensitive_value_is_unconfirmed_from_a_guess(
+    db_session, test_user
+):
+    from app.profile import read
+
+    uid = test_user.id
+    await write.set_answer(db_session, uid, "auth.authorized", True, source="claude")
+    await write.set_answer(db_session, uid, "auth.sponsorship", False, source="claude")
+    got = await read.values(db_session, uid, ["auth.unrestricted"])
+    assert got["auth.unrestricted"].value is True
+    assert got["auth.unrestricted"].confirmed is False
+
+
+async def test_unconfirmed_birth_date_never_overrides_the_user(db_session, test_user):
+    uid = test_user.id
+    await write.set_answer(db_session, uid, "age.over_21", True, source="you")
+    await write.set_answer(
+        db_session, uid, "age.birth_date", "2010-01-01", source="claude"
+    )
+    a = await _answer(db_session, uid, "age.over_21")
+    assert a.value is True and a.source == "you"
+
+
+async def test_forget_finds_what_set_answer_saved(db_session, test_user):
+    uid = test_user.id
+    await write.set_answer(
+        db_session, uid, "app.referred_by", "Sam", source="you", company_key="Acme"
+    )
+    gone = await write.forget_answer(
+        db_session, uid, "app.referred_by", company_key="Acme"
+    )
+    assert gone is not None and gone.forgotten_at is not None
+    await write.set_answer(db_session, uid, "address.city", "X", source="you")
+    job = await _saved_job(db_session, test_user)
+    gone = await write.forget_answer(
+        db_session, uid, "address.city", saved_job_id=job.id
+    )
+    assert gone is not None and gone.forgotten_at is not None
+
+
+async def test_another_users_job_is_never_linked(db_session, test_user):
+    from app.services.users import create_user
+
+    other = await create_user(db_session, email="o2@test.dev", name="O")
+    theirs = await _saved_job(db_session, other, company="Globex")
+    with pytest.raises(write.NeedsJob):
+        await write.set_answer(
+            db_session,
+            test_user.id,
+            "app.referred_by",
+            "x",
+            source="you",
+            saved_job_id=theirs.id,
+        )
+    r = await write.set_answer(
+        db_session,
+        test_user.id,
+        "app.referred_by",
+        "x",
+        source="you",
+        saved_job_id=theirs.id,
+        company_key="acme",
+    )
+    assert r.answer.saved_job_id is None and r.answer.company_key == "acme"
+
+
+async def test_restore_an_empty_value_forgets(db_session, test_user):
+    uid = test_user.id
+    await write.set_answer(db_session, uid, "app.how_heard", "LinkedIn", source="you")
+    await write.forget_answer(db_session, uid, "app.how_heard")
+    back = await write.set_answer(
+        db_session, uid, "app.how_heard", "Indeed", source="you"
+    )
+    a = await write.restore(db_session, uid, back.history_id)
+    assert a.forgotten_at is not None and a.value is None

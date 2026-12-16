@@ -235,6 +235,17 @@ def _derived_value(rule: str, by_key: dict[str, ProfileAnswer], exp: Experience 
     return None
 
 
+# The answers each derived field is worked out from (for its confirmation).
+_DERIVED_FROM = {
+    "full_name": ("contact.first_name", "contact.last_name"),
+    "location": ("address.city", "address.state"),
+    "citizen_or_resident": ("auth.citizen",),
+    "work_unrestricted": ("auth.authorized", "auth.sponsorship"),
+    "salary_period": ("pay.expected",),
+    "age_from_birth_date": ("age.birth_date",),
+}
+
+
 def _derived_answer(key: str, by_key, exp, custom) -> Answer | None:
     f = catalog.field(key)
     if f is None or f.store or not f.derive:
@@ -256,7 +267,12 @@ def _derived_answer(key: str, by_key, exp, custom) -> Answer | None:
         value=value,
         value_text=text,
         source="derived",
-        confirmed=True,
+        # Only as confirmed as what it is worked out from (D14).
+        confirmed=all(
+            by_key[k].confirmed_at is not None
+            for k in _DERIVED_FROM.get(f.derive, ())
+            if k in by_key
+        ),
         sensitive=f.sensitive,
     )
 
@@ -274,7 +290,7 @@ async def answer_for(
     if company_key is None and saved_job_id is not None:
         from app.profile.write import company_of
 
-        company_key = await company_of(db, saved_job_id)
+        company_key = await company_of(db, saved_job_id, user_id)
     got = await values(db, user_id, [field_key], company_key=company_key)
     return got.get(field_key)
 
