@@ -12,7 +12,7 @@ Rules for every task:
 ## Phase 1: Setup (PR 1, `084-a-rules-matcher`)
 
 - [X] T001 Create specs/084-profile-matcher-job-catcher/ with these spec files (the `data/` and `tools/` folders included). Copy the six data files (`concepts_en.json`, `patterns_en.json`, `attributes.json`, `option_sets_en.json`, `type_compat.json`, `seed_wordings_en.json`) to backend/app/profile/data/. Copy `match_vectors.json` to backend/tests/data/match_vectors.json. Run `python3 -I specs/084-profile-matcher-job-catcher/tools/proto.py specs/084-profile-matcher-job-catcher/data backend/app/profile` and check it prints "112 vectors, 0 fail" against the merged 083 catalog.
-- [ ] T002 Write backend/tests/test_profile_matcher_data.py, then `load()` and `MatchData` in backend/app/profile/matcher.py (data-model sections 2.2 and 3). The test checks that:
+- [X] T002 Write backend/tests/test_profile_matcher_data.py, then `load()` and `MatchData` in backend/app/profile/matcher.py (data-model sections 2.2 and 3). The test checks that:
   - each file matches its schema, and a broken copy of each file raises at load;
   - every field key named anywhere exists in the catalog, and every `#concept` exists in concepts_en.json;
   - pattern rule ids are unique;
