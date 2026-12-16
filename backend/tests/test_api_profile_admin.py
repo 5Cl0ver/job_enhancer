@@ -21,7 +21,7 @@ def sessions(engine, monkeypatch):
 
 ROUTES = [
     ("POST", "/v1/admin/profile-import", {"mode": "dry_run"}),
-    ("GET", f"/v1/admin/profile-import/{uuid.uuid4()}", None),
+    ("GET", "/v1/admin/profile-import/00000000-0000-4000-8000-000000000083", None),
     ("PUT", "/v1/admin/profile-store", {"mode": "on"}),
 ]
 
