@@ -820,7 +820,7 @@ async def remember_fact(
 ):
     from app.profile import write
 
-    company = await write.company_of(db, saved_job_id)
+    company = await write.company_of(db, saved_job_id, user_id)
     place = await key_to_field(
         db, user_id, clean_question(question), question, company=company
     )
