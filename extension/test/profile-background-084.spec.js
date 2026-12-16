@@ -2,7 +2,7 @@
 // the background's match index and resolve calls, with a fake server and a
 // fake storage. Invented questions and answers only.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ATTR_MAX, CACHE_KEY, CACHE_MAX, CACHE_MS, INDEX_KEY, RESOLVE_MS, cacheKeyOf, createProfileMatcher, questionOut } from "../src/background/profileMatcher.js";
+import { ATTR_MAX, CACHE_KEY, CACHE_MAX, CACHE_MS, INDEX_KEY, RESOLVE_MS, SHADOW_MS, cacheKeyOf, createProfileMatcher, questionOut, shadowOut } from "../src/background/profileMatcher.js";
 
 /** chrome.storage.local as a plain object. */
 function disk(start = {}) {
@@ -267,5 +267,93 @@ describe("je_resolve_cache: 24 hours, 2,000 entries, no values (data-model 6)", 
     expect(await cacheKeyOf({ ...base, system: "workday" })).not.toBe(k);
     expect(await cacheKeyOf({ ...base, attrs: { name: "q2" } })).not.toBe(k);
     expect(k).toMatch(/^[0-9a-f]{40}$/);
+  });
+});
+
+describe("sendShadow: one report per page to the app (contracts 3.5, api.md 5)", () => {
+  const REPORT = {
+    system: "greenhouse",
+    host: "boards.greenhouse.example",
+    extension_version: "0.83.0",
+    boxes: [
+      { kind: "text", legacy: "first_name", field_key: "contact.first_name", decision: "fill", layer: "catalog_example", score: 0.97, agree: true, cleaned: null },
+      { kind: "radio", legacy: null, field_key: "avail.relocate", decision: "fill", layer: "pattern", score: 0.93, agree: false, cleaned: "open relocat austin tx" },
+    ],
+  };
+  const shadowServer = (status = 204) => {
+    const calls = [];
+    const fetch = vi.fn(async (url, opts = {}) => {
+      calls.push({ url, opts, body: opts.body ? JSON.parse(opts.body) : null });
+      return reply(status, null);
+    });
+    return { fetch, calls };
+  };
+
+  it("posts the report once, as it is, with the pass, while the user's mode is shadow", async () => {
+    const srv = shadowServer();
+    const { pm } = make({ mode: "shadow", srv });
+    expect(await pm.sendShadow(REPORT)).toEqual({ ok: true, sent: true });
+    expect(srv.calls).toHaveLength(1);
+    const [call] = srv.calls;
+    expect(call.url).toBe("https://api.example/v1/profile/matcher-shadow");
+    expect(call.opts.method).toBe("POST");
+    expect(call.opts.headers.Authorization).toBe("Bearer jcx_pass");
+    expect(call.body).toEqual(REPORT);
+  });
+
+  it("sends nothing unless the mode is shadow, or signed out", async () => {
+    for (const mode of ["off", "on", undefined]) {
+      const srv = shadowServer();
+      const { pm } = make({ mode, srv });
+      expect(await pm.sendShadow(REPORT)).toEqual({ ok: true, sent: false, why: "not_shadow" });
+      expect(srv.fetch).not.toHaveBeenCalled();
+    }
+    const srv = shadowServer();
+    const { pm } = make({ mode: "shadow", srv, signedIn: false });
+    expect(await pm.sendShadow(REPORT)).toEqual({ ok: true, sent: false, why: "signed_out" });
+    expect(srv.fetch).not.toHaveBeenCalled();
+  });
+
+  it("a refused or failed post is said once, never queued or tried again", async () => {
+    for (const status of [409, 422, 500]) {
+      const srv = shadowServer(status);
+      const { pm, storage } = make({ mode: "shadow", srv });
+      expect(await pm.sendShadow(REPORT)).toEqual({ ok: true, sent: false, why: "error" });
+      expect(srv.fetch).toHaveBeenCalledTimes(1);
+      expect(Object.keys(storage.held)).toEqual([]);
+    }
+    const down = { fetch: vi.fn(async () => Promise.reject(new TypeError("offline"))) };
+    const { pm } = make({ mode: "shadow", srv: down });
+    expect(await pm.sendShadow(REPORT)).toEqual({ ok: true, sent: false, why: "offline" });
+    expect(down.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("is stopped after its time limit", async () => {
+    vi.useFakeTimers();
+    const fetch = vi.fn((url, opts) => new Promise((_, rej) => opts.signal.addEventListener("abort", () => rej(new DOMException("aborted", "AbortError")))));
+    const { pm } = make({ mode: "shadow", srv: { fetch } });
+    const out = pm.sendShadow(REPORT);
+    await vi.advanceTimersByTimeAsync(SHADOW_MS + 1);
+    expect(await out).toEqual({ ok: true, sent: false, why: "timeout" });
+  });
+
+  it("SECURITY: only the listed keys leave the browser, every box cut to them, at most 200 boxes", async () => {
+    const odd = {
+      ...REPORT,
+      url: "https://boards.greenhouse.example/acme/jobs/1",
+      company: "Acme",
+      boxes: [{ ...REPORT.boxes[0], value: "Marisol Quintero-Vale", question: "What is your first name?" }, ...Array.from({ length: 230 }, () => REPORT.boxes[1])],
+    };
+    const out = shadowOut(odd);
+    expect(Object.keys(out).sort()).toEqual(["boxes", "extension_version", "host", "system"]);
+    expect(out.boxes).toHaveLength(200);
+    expect(Object.keys(out.boxes[0]).sort()).toEqual(["agree", "cleaned", "decision", "field_key", "kind", "layer", "legacy", "score"]);
+    expect(JSON.stringify(out)).not.toMatch(/Marisol|Acme|first name\?/);
+    expect(shadowOut(null)).toBe(null);
+    expect(shadowOut({ ...REPORT, boxes: [] })).toBe(null);
+    const srv = shadowServer();
+    const { pm } = make({ mode: "shadow", srv });
+    expect(await pm.sendShadow({ boxes: "nope" })).toEqual({ ok: true, sent: false, why: "empty" });
+    expect(srv.fetch).not.toHaveBeenCalled();
   });
 });

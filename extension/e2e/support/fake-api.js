@@ -194,6 +194,7 @@ export async function startFakeApi() {
     resolve: null,
     resolveMisses: [], // questions the recording lacked (a stale resolve_084.json)
     profileSaves: [], // what the new path saved: {method, path, body}
+    shadowReports: [], // shadow mode's reports, as the server took them (PR 4)
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -320,6 +321,12 @@ export async function startFakeApi() {
     "POST /v1/profile/wordings": (b) => {
       state.profileSaves.push({ method: "POST", path: "/v1/profile/wordings", body: b });
       return { status: 201, body: { id: `w${state.profileSaves.length}`, field_key: b?.field_key } };
+    },
+    // Shadow reports (084 PR 4): taken only while the user's mode is shadow.
+    "POST /v1/profile/matcher-shadow": (b) => {
+      if (state.matcher?.mode !== "shadow") return { status: 409, body: { detail: { code: "MATCHER_NOT_SHADOW" } } };
+      state.shadowReports.push(b);
+      return { status: 204 };
     },
     "POST /v1/profile/form-answers": (b) => {
       state.profileSaves.push({ method: "POST", path: "/v1/profile/form-answers", body: b });

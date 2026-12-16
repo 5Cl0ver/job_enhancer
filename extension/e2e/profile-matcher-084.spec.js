@@ -9,7 +9,8 @@
 //   - The legacy layer (D52): a box the server leaves at `fallback`, and every
 //     box of a call that failed, is filled by today's path, recorded `legacy`.
 //   - Shadow (D42): the page fills exactly as with the switch off; the
-//     comparison asks the server without the AI and sends nothing more.
+//     comparison asks the server without the AI and sends one report, with
+//     no value in it, and nothing more.
 //   - The look-alike page (test/fixtures/look-alikes-084.html): every box is
 //     left with a reason, none filled; the "I confirm" box is "You fill this one".
 // Invented applicant only.
@@ -47,6 +48,7 @@ test.beforeEach(async () => {
   api.state.resolve = null;
   api.state.resolveMisses = [];
   api.state.profileSaves = [];
+  api.state.shadowReports = [];
   api.state.fillRecords = [];
   api.state.bundleVersion++;
   await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill", "je_autofill_pending", "je_autofill_saved", "je_match_index", "je_resolve_cache", "je_wording_links", "je_answer_queue"]));
@@ -164,7 +166,7 @@ test("the legacy layer: a failed resolve call leaves nothing behind today's path
   expect(boxes).toContainEqual(expect.objectContaining({ field_key: "contact.first_name", match_layer: "catalog_example" }));
 });
 
-test("shadow: the page fills exactly as with the switch off; the comparison asks without the AI and sends nothing else", async () => {
+test("shadow: the page fills exactly as with the switch off; the comparison asks without the AI and sends one report, no value", async () => {
   // The switch off: today's fill, as the reference.
   const values = async (page) => Promise.all(["#fn", "#em", "#home", "#li", "#shoe"].map((s) => page.locator(s).inputValue()));
   const off = await openPage();
@@ -187,9 +189,17 @@ test("shadow: the page fills exactly as with the switch off; the comparison asks
   await expect.poll(() => api.calls("/v1/profile/resolve").length, { timeout: 10_000 }).toBeGreaterThanOrEqual(1);
   expect(await values(page)).toEqual(today);
   for (const c of api.calls("/v1/profile/resolve")) expect(c.body.ai).toBe(false);
-  // Nothing saved the new way, and no report leaves until the server takes them (PR 4).
+  // One report for the page (PR 4), with no value in it; nothing saved the new way.
+  await expect.poll(() => api.state.shadowReports.length, { timeout: 10_000 }).toBe(1);
   await page.waitForTimeout(1000);
-  expect(api.calls("/v1/profile/matcher-shadow")).toHaveLength(0);
+  expect(api.calls("/v1/profile/matcher-shadow")).toHaveLength(1);
+  const [report] = api.state.shadowReports;
+  expect(Object.keys(report).sort()).toEqual(["boxes", "extension_version", "host", "system"]);
+  expect(report.host).toBe("jobs.larkspur.example");
+  expect(report.boxes.length).toBeGreaterThan(0);
+  for (const b of report.boxes) expect(Object.keys(b).sort()).toEqual(["agree", "cleaned", "decision", "field_key", "kind", "layer", "legacy", "score"]);
+  const sent = JSON.stringify(report);
+  for (const v of [PERSON.profile.first_name, PERSON.profile.last_name, PERSON.email, PERSON.profile.linkedin_url]) expect(sent).not.toContain(v);
   expect(api.state.profileSaves).toEqual([]);
   await page.close();
   // The fill records are today's: no field or layer of the matcher in them.
