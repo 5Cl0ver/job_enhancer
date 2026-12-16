@@ -39,7 +39,14 @@ BOOST_KINDS = (
     "boost_letter",
     # One sealed AI pass over a page's open questions (071 C).
     "boost_fill",
+    # The career profile's AI fallback (spec 084, D31): one call holds up to
+    # 25 questions a matcher left; cache hits cost nothing.
+    "boost_match",
 )
+# The helpers behind the person's own Smart boost switch (Me → My AI).
+# ``boost_match`` is not one: only a question's wording and choice labels go
+# out, so the switch doesn't gate it (spec 084, D30).
+SMART_BOOST_KINDS = tuple(k for k in BOOST_KINDS if k != "boost_match")
 DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
 # Every Smart boost call (anyone's) also spends one of the app's day, so one
 # person can't drain the shared free AI credits (user_id NULL row).
@@ -67,6 +74,8 @@ DEFAULTS: dict[str, int] = {
     "boost_letter": 3,
     # One call a page (a step's open questions, at most 25).
     "boost_fill": 40,
+    # One call a page's new questions (at most 25), spec 084.
+    "boost_match": 40,
     BOOST_APP: 500,
 }
 MAX_VALUE = 10_000
@@ -83,6 +92,7 @@ _NAMES = {
     "boost_suggest": ("Smart boost answer suggestions", []),
     "boost_letter": ("Smart boost letter drafts", []),
     "boost_fill": ("Smart boost page answers", []),
+    "boost_match": ("Matching help for new questions", []),
 }
 
 
@@ -314,7 +324,8 @@ async def boost_refund(
 
 
 async def boost_left(db: AsyncSession, user: User) -> dict[str, int]:
-    """Each helper's calls left today for this person (for Me → My AI)."""
+    """Each Smart boost helper's calls left today for this person (for Me →
+    My AI; ``boost_match`` is not one of them)."""
     cfg = await limits(db)
     day = period_for("boost_titles")
     used = dict(
@@ -323,12 +334,12 @@ async def boost_left(db: AsyncSession, user: User) -> dict[str, int]:
                 select(UsageCounter.kind, UsageCounter.count).where(
                     UsageCounter.user_id == user.id,
                     UsageCounter.period == day,
-                    UsageCounter.kind.in_(BOOST_KINDS),
+                    UsageCounter.kind.in_(SMART_BOOST_KINDS),
                 )
             )
         ).all()
     )
-    return {k: max(0, cfg[k] - used.get(k, 0)) for k in BOOST_KINDS}
+    return {k: max(0, cfg[k] - used.get(k, 0)) for k in SMART_BOOST_KINDS}
 
 
 async def _unbump(

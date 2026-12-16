@@ -68,6 +68,10 @@ HELPERS = {
     "letter": "boost_letter",
     # One sealed pass over a page's open questions (071 C): fill_assist.
     "fill": "boost_fill",
+    # The career profile's AI fallback (spec 084, D30): app/profile/suggest.
+    # Not behind the person's switch (only a question's wording and choice
+    # labels go out), so it calls ``post_chat`` itself, never ``ask``.
+    "match": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"
@@ -388,8 +392,9 @@ class _Stop(Exception):
     """No model will answer now (key rejected, rate limited, bad request)."""
 
 
-async def _post(model: str, messages: list[dict], max_tokens: int) -> str:
-    """One model's reply text. Raises _NextModel or _Stop."""
+async def post_chat(model: str, messages: list[dict], max_tokens: int) -> str:
+    """One model's reply text. Raises _NextModel or _Stop. Public for the
+    career profile's AI fallback (spec 084, app/profile/suggest)."""
     try:
         async with asyncio.timeout(TIMEOUT_S + 1):
             async with httpx.AsyncClient(
@@ -420,6 +425,10 @@ async def _post(model: str, messages: list[dict], max_tokens: int) -> str:
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
         raise _NextModel("unreadable reply") from None
     return str(content or "")
+
+
+# The old name, kept: this module's callers (and tests) look it up here.
+_post = post_chat
 
 
 # --------------------------------------------------------------------------- #
