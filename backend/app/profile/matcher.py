@@ -191,6 +191,10 @@ class MatchData:
     type_compat: TypeCompat
     seed: dict[str, str]  # cleaned → field_key
     pivots: frozenset[str]  # 083's pivot words
+    # Step 6's pool: every catalog example, label and seed wording, as its
+    # token set and its field (weight 0.88; the user's own wordings, 0.90,
+    # are added per call).
+    near: tuple[tuple[frozenset[str], str], ...]
     version: str  # sha256 of the six files
 
 
@@ -342,6 +346,9 @@ def load(path: Path = DATA_DIR) -> MatchData:
             _need(seeds.setdefault(c, key) == key, f"{where} belongs to {seeds.get(c)}")
 
     pivots = json.loads((Path(__file__).parent / "synonyms_en.json").read_text("utf-8"))
+    near = tuple(
+        (frozenset(c.split()), key) for c, key in {**examples, **seeds}.items()
+    )
     digest = hashlib.sha256()
     for name in DATA_FILES:  # line endings don't change the version
         digest.update(raws[name][1].replace(b"\r\n", b"\n"))
@@ -367,6 +374,7 @@ def load(path: Path = DATA_DIR) -> MatchData:
         type_compat=tc,
         seed=seeds,
         pivots=frozenset(pivots.get("pivots", ())),
+        near=near,
         version=digest.hexdigest(),
     )
 
@@ -448,6 +456,137 @@ def fits(
     return not any(s in veto or s in veto_field for s in sets)
 
 
+# An id or name that is only a number, or holds a UUID, is made per page or
+# per posting: it says nothing about the field (data-model 2.3 step 4).
+_UUID = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
+)
+
+
+def _opaque(value: str) -> bool:
+    return not value or value.isdigit() or bool(_UUID.search(value))
+
+
+def attribute_hits(attrs: dict, system: str | None, d: MatchData) -> list[Candidate]:
+    """Step 4 (layer 3, D35): the box's own attributes. ``autocomplete``
+    tokens (0.95) and the input type (0.90) on every page; a hiring system's
+    ids, names and automation ids (0.97) only on that system's pages."""
+    att = d.attributes
+    out: list[Candidate] = []
+    auto = attrs.get("autocomplete")
+    for t in auto.split() if isinstance(auto, str) else ():
+        if t in att.autocomplete:
+            out.append(Candidate(att.autocomplete[t], 0.95, "attribute"))
+    kind = attrs.get("type")
+    if isinstance(kind, str) and kind in att.input_type:
+        out.append(Candidate(att.input_type[kind], 0.90, "attribute"))
+    s = att.systems.get(system) if isinstance(system, str) else None
+    if s is None:
+        return out
+    for which, table in (("id", s.id), ("name", s.name), ("automation", s.automation)):
+        v = attrs.get(which)
+        if not isinstance(v, str) or _opaque(v):
+            continue
+        if s.strip_prefix:
+            v = re.sub(s.strip_prefix, "", v)
+        if not _opaque(v) and v in table:
+            out.append(Candidate(table[v], 0.97, "attribute"))
+    return out
+
+
+def _find(seq: tuple[str, ...], sub: tuple[str, ...]) -> list[int]:
+    n = len(sub)
+    return [i for i in range(len(seq) - n + 1) if seq[i : i + n] == sub]
+
+
+def _present(
+    t: tuple[str, ...], item: str, company: tuple[str, ...], d: MatchData, cover: set
+) -> bool:
+    """Does the item occur in ``t`` as consecutive tokens? Every place it
+    occurs is added to ``cover``. ``{company}`` is the page's company, or
+    nothing when none was sent."""
+    if item == COMPANY:
+        phrases: Phrases = (company,) if company else ()
+    else:
+        phrases = d.items.get(item, ())
+    hit = False
+    for ph in phrases:
+        for i in _find(t, ph):
+            hit = True
+            cover.update(range(i, i + len(ph)))
+    return hit
+
+
+def pattern_hits(
+    t: tuple[str, ...], company: tuple[str, ...], d: MatchData
+) -> list[Candidate]:
+    """Step 5 (layer 4, D28, D50): the word rules over the cleaned tokens.
+
+    A negation word no ``all`` or ``any`` item covers skips the rule (an
+    unread "not" must never fill the opposite answer). ``only`` rules, and
+    every rule for a strict field, need every token covered; for a strict
+    field the ``filler`` items (the page's company among them) count too."""
+    out: list[Candidate] = []
+    for r in d.rules:
+        if r.max_tokens and len(t) > r.max_tokens:
+            continue
+        cover: set[int] = set()
+        if not all(_present(t, it, company, d, cover) for it in r.all):
+            continue
+        # Every ``any`` item is read (no short cut), so each one covers.
+        if r.any and not any([_present(t, it, company, d, cover) for it in r.any]):
+            continue
+        if any(_present(t, it, company, d, set()) for it in r.none):
+            continue
+        if any(w in d.negation for i, w in enumerate(t) if i not in cover):
+            continue
+        strict = r.field in d.strict_fields
+        if r.only is not None or strict:
+            for it in (*(r.only or ()), *(d.filler if strict else ())):
+                _present(t, it, company, d, cover)
+            if len(cover) < len(t):
+                continue
+        out.append(Candidate(r.field, r.score, "pattern", r.transform))
+    return out
+
+
+def near_hits(
+    t: tuple[str, ...], mine: dict[str, str], d: MatchData
+) -> list[Candidate]:
+    """Step 6 (layer 5): a known wording that shares most of its words with
+    the question, never across a different pivot word or number. Score =
+    weight (0.90 for the user's own wordings, 0.88 for the catalog's and the
+    seed's) x the overlap, from 0.60 up."""
+    words = set(t)
+    if not words:
+        return []
+
+    def pivots(ws) -> set[str]:
+        return {w for w in ws if w in d.pivots or w.isdigit()}
+
+    mine_pool = [(frozenset(c.split()), key, 0.90) for c, key in mine.items()]
+    known_pool = [(ws, key, 0.88) for ws, key in d.near]
+    want = pivots(words)
+    out: list[Candidate] = []
+    for ws, key, weight in (*mine_pool, *known_pool):
+        if not ws or pivots(ws) != want:
+            continue
+        overlap = len(ws & words) / len(ws | words)
+        if overlap >= 0.60:
+            out.append(Candidate(key, round(weight * overlap, 3), "near"))
+    return out
+
+
+def option_hits(sets: Sequence[str], d: MatchData) -> list[Candidate]:
+    """Step 7 (layer 6, D36): a detected set that names a field."""
+    out: list[Candidate] = []
+    for name in sets:
+        s = d.option_sets.sets[name]
+        if s.discover and s.field and s.score:
+            out.append(Candidate(s.field, s.score, "options"))
+    return out
+
+
 def decide(
     cands: Sequence[Candidate],
     sets: Sequence[str],
@@ -517,9 +656,10 @@ class RulesMatcher:
     """Layers 1 to 8 (research D24 to D29, data-model section 2), behind
     083's ``Matcher`` protocol.
 
-    Built in steps (084 tasks T005 to T007). Here so far: step 0 (the
-    attestation check), step 1 (option sets), step 2 (the fit check), step 3
-    (the exact tables) and the decision (steps 9 and 10)."""
+    Steps 0 to 10 of data-model 2.3: the attestation check, option sets, the
+    fit check, the exact tables, attributes, patterns, near wordings, option
+    evidence, the drop, the score and the decision. Step 11 (the AI) and
+    step 12 (the answer) belong to ``resolve``."""
 
     def __init__(self, data: MatchData | None = None):
         self._data = data
@@ -574,16 +714,27 @@ class RulesMatcher:
     def _one(self, q: Question, t: _Tables) -> Match:
         d = self.d
         cleaned = clean_question(q.text)
+        words = tuple(cleaned.split())
+        company = tokens(q.company) if isinstance(q.company, str) else ()
         sets = option_sets(q.options, d)
         exact = self._exact(q, cleaned, t)
+        patterns = pattern_hits(words, company, d)
 
         # Step 0 (D50): a lone check box that certifies, confirms or agrees is
-        # the user's statement to make, before anything else, unless a match
-        # names one of the exceptions (text message consent).
-        if q.kind == "checkbox" and d.attest & set(cleaned.split()):
-            # T006 adds the fields the pattern rules name (data-model 2.3
-            # step 0: "an exact wording or a pattern rule").
-            named = {exact.field_key} if exact else set()
+        # the user's statement to make, before anything else, unless an exact
+        # wording or a pattern rule names one of the exceptions (text message
+        # consent).
+        if q.kind == "checkbox" and d.attest & set(words):
+            named = {c.field_key for c in patterns}
+            if cleaned:
+                named |= {
+                    t.mine.get(cleaned),
+                    t.shared.get(cleaned),
+                    catalog.example_field(cleaned),
+                    d.seed.get(cleaned),
+                }
+            if exact:
+                named.add(exact.field_key)
             if not named & d.attest_except:
                 return Match(q.id, ATTEST_FIELD, "pattern", 0.97, decision="never")
 
@@ -591,4 +742,20 @@ class RulesMatcher:
         cands: list[Candidate] = []
         if exact and fits(exact.field_key, q.kind, sets, None, d):
             cands = [exact]  # final: the later layers don't run for it
+        else:
+            # Steps 4 to 7, in this order (the first of two equal scores
+            # for one field gives the layer).
+            cands += attribute_hits(q.attrs or {}, q.system, d)
+            cands += patterns
+            cands += near_hits(words, t.mine, d)
+            cands += option_hits(sets, d)
+            # Step 8: drop the misfits, and a strict field named by a
+            # non-exact layer when the question is about someone else.
+            about_other = bool(d.subjects & set(words))
+            cands = [
+                c
+                for c in cands
+                if fits(c.field_key, q.kind, sets, None, d)
+                and not (about_other and c.field_key in d.strict_fields)
+            ]
         return decide(cands, sets, None, d, qid=q.id, nothing=nothing)

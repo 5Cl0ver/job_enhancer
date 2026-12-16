@@ -272,3 +272,158 @@ async def test_a_strange_question_never_raises(
     assert (m.field_key, m.decision, m.layer) == (None, "fallback", None)
     assert "Secret wording" not in caplog.text
     assert "question q" in caplog.text
+
+
+# --- steps 4 to 8, one by one (T006) -----------------------------------------
+
+from dataclasses import replace  # noqa: E402
+
+from app.profile.matcher import Attributes, tokens  # noqa: E402
+
+
+def _fields(cands):
+    return [(c.field_key, c.score, c.layer, c.transform) for c in cands]
+
+
+def test_attributes_autocomplete_and_input_type():
+    d = matcher.data()
+    got = matcher.attribute_hits({"autocomplete": "section-a given-name"}, None, d)
+    assert _fields(got) == [("contact.first_name", 0.95, "attribute", None)]
+    got = matcher.attribute_hits({"type": "tel"}, None, d)
+    assert _fields(got) == [("contact.phone", 0.90, "attribute", None)]
+    # Ignored tokens and odd values name nothing, and never raise.
+    assert matcher.attribute_hits({"autocomplete": "off"}, None, d) == []
+    assert matcher.attribute_hits({"type": ["email"], "autocomplete": 3}, None, d) == []
+
+
+def test_attributes_per_hiring_system():
+    d = matcher.data()
+    got = matcher.attribute_hits({"automation": "formField-gender"}, "workday", d)
+    assert _fields(got) == [("selfid.gender", 0.97, "attribute", None)]
+    # iCIMS puts a number in front of the name: strip_prefix takes it off.
+    got = matcher.attribute_hits(
+        {"name": "-12_PersonProfileFields.FirstName"}, "icims", d
+    )
+    assert [c.field_key for c in got] == ["contact.first_name"]
+    # A system's ids are only read on that system's pages.
+    assert matcher.attribute_hits({"id": "first_name"}, None, d) == []
+    assert matcher.attribute_hits({"id": "first_name"}, "lever", d) == []
+
+
+def test_attributes_never_look_up_numbers_or_uuids():
+    d = matcher.data()
+    raw = d.attributes.model_dump(by_alias=True)
+    raw["systems"]["greenhouse"]["id"].update(
+        {
+            "12345": "contact.email",
+            "q-0b5e1c2a-3f4d-4e6f-8a9b-1c2d3e4f5a6b": "contact.email",
+        }
+    )
+    d2 = replace(d, attributes=Attributes.model_validate(raw))
+    for v in ("12345", "q-0b5e1c2a-3f4d-4e6f-8a9b-1c2d3e4f5a6b"):
+        assert matcher.attribute_hits({"id": v}, "greenhouse", d2) == []
+    assert [
+        c.field_key for c in matcher.attribute_hits({"id": "email"}, "greenhouse", d2)
+    ] == ["contact.email"]
+
+
+def test_patterns_all_none_and_max_tokens():
+    d = matcher.data()
+    got = matcher.pattern_hits(tokens("First name"), (), d)
+    assert ("contact.first_name", 0.92, "pattern", None) in _fields(got)
+    # a 'none' item blocks the rule...
+    got = matcher.pattern_hits(tokens("Reference first name"), (), d)
+    assert "contact.first_name" not in [c.field_key for c in got]
+    # ...and so does a wording longer than max_tokens.
+    long = tokens("first name of the hiring manager who interviewed you")
+    assert "contact.first_name" not in [
+        c.field_key for c in matcher.pattern_hits(long, (), d)
+    ]
+
+
+def test_patterns_negation_guard_and_negate_rules():
+    d = matcher.data()
+    plain = matcher.pattern_hits(tokens("Are you willing to relocate?"), (), d)
+    assert _fields(plain) == [("avail.relocate", 0.93, "pattern", None)]
+    # 'not' is not covered by the plain rule: it is skipped (D28), and the
+    # rule that reads the 'not' names the field with negate.
+    got = matcher.pattern_hits(tokens("Are you NOT willing to relocate?"), (), d)
+    assert _fields(got) == [("avail.relocate", 0.90, "pattern", "negate")]
+
+
+def test_strict_fields_need_every_word_covered_with_the_company_as_filler():
+    d = matcher.data()
+    t = tokens("Will you require visa sponsorship to work for Larkspur?")
+    assert matcher.pattern_hits(t, (), d) == []
+    got = matcher.pattern_hits(t, tokens("Larkspur"), d)
+    assert [c.field_key for c in got] == ["auth.sponsorship"]
+    # Another company's name is not filler.
+    assert matcher.pattern_hits(t, tokens("Acme"), d) == []
+    # A word no item covers keeps a strict field out.
+    t = tokens("Are you a naturalized U.S. citizen?")
+    assert matcher.pattern_hits(t, (), d) == []
+
+
+def test_near_wordings_need_the_same_pivots():
+    d = matcher.data()
+    mine = {
+        clean_question(
+            "Which team at the company would you most like to join first?"
+        ): "custom.team1"
+    }
+    t = tokens("Which team at this company would you most like to join first?")
+    got = matcher.near_hits(t, mine, d)
+    assert [(c.field_key, c.layer) for c in got] == [("custom.team1", "near")]
+    assert 0.75 <= got[0].score < 0.90  # weight 0.90 x the overlap
+    # 'not' is a pivot: a wording that differs by it is never near.
+    t = tokens("Are you NOT willing to relocate?")
+    mine = {clean_question("Are you willing to relocate?"): "avail.relocate"}
+    assert "avail.relocate" not in [c.field_key for c in matcher.near_hits(t, mine, d)]
+    assert matcher.near_hits((), mine, d) == []
+
+
+def test_near_reads_catalog_examples_and_seed_wordings():
+    d = matcher.data()
+    got = matcher.near_hits(
+        tokens("Are you at present legally authorized to work in the United States?"),
+        {},
+        d,
+    )
+    assert all(c.layer == "near" and c.score <= 0.88 for c in got)
+
+
+def test_option_sets_that_discover_name_their_field():
+    d = matcher.data()
+    got = matcher.option_hits(["race", "yes_no"], d)
+    assert _fields(got) == [("selfid.race", 0.92, "options", None)]
+    assert matcher.option_hits(["yes_no", "yes_no_long"], d) == []
+
+
+async def test_attributes_fill_an_empty_wording(db_session, test_user):
+    m = await _one(db_session, test_user, "", attrs={"autocomplete": "email"})
+    assert (m.field_key, m.layer, m.decision) == ("contact.email", "attribute", "fill")
+
+
+async def test_the_page_company_counts_only_when_sent(db_session, test_user):
+    q = "Will you require visa sponsorship to work for Larkspur?"
+    m = await _one(
+        db_session,
+        test_user,
+        q,
+        kind="radio",
+        options=("Yes", "No"),
+        company="Larkspur",
+    )
+    assert (m.field_key, m.layer, m.decision) == ("auth.sponsorship", "pattern", "fill")
+    m = await _one(db_session, test_user, q, kind="radio", options=("Yes", "No"))
+    assert (m.field_key, m.decision) == (None, "fallback")
+
+
+async def test_a_pattern_rule_can_name_the_attestation_exception(db_session, test_user):
+    m = await _one(
+        db_session,
+        test_user,
+        "I consent to receive SMS updates about my application",
+        kind="checkbox",
+    )
+    assert m.field_key == "consent.sms"
