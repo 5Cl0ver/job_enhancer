@@ -1,0 +1,28 @@
+{
+  "_note": "Spec 084 (T030): the browser tests' invented applicant (fake-api.js PERSON) as the career profile holds them, in the shape of the bundle's `fields` (contracts/api.md section 7, data-model section 5). Read by fake-api.js for the bundle and by backend/tests/support/matcher_stub.py for resolve's answers. Invented: no real person.",
+  "fields": {
+    "contact.first_name": { "value": "Wren", "value_text": "Wren", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "contact.last_name": { "value": "Calloway", "value_text": "Calloway", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "contact.email": { "value": "wren@example.com", "value_text": "wren@example.com", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "contact.phone": { "value": "555-010-4477", "value_text": "555-010-4477", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.line1": { "value": "12 Ferry Lane", "value_text": "12 Ferry Lane", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.city": { "value": "Harborview", "value_text": "Harborview", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.state": { "value": "OR", "value_text": "OR", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.postal_code": { "value": "97000", "value_text": "97000", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.country": { "value": "United States", "value_text": "United States", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "links.linkedin": { "value": "https://www.linkedin.example/in/wren-calloway", "value_text": "https://www.linkedin.example/in/wren-calloway", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "links.github": { "value": "https://github.example/wrencalloway", "value_text": "https://github.example/wrencalloway", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "links.portfolio": { "value": "https://wren.example", "value_text": "https://wren.example", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "auth.authorized": { "value": true, "value_text": "Yes", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "auth.sponsorship": { "value": false, "value_text": "No", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "avail.relocate": { "value": true, "value_text": "Yes", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "avail.notice_period": { "value": "2 weeks", "value_text": "2 weeks", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "pay.expected": { "value": { "amount": 85000, "currency": "USD", "period": "year" }, "value_text": "85,000 USD a year", "source": "you", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "contact.full_name": { "value": "Wren Calloway", "value_text": "Wren Calloway", "source": "derived", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "address.location": { "value": "Harborview, OR", "value_text": "Harborview, OR", "source": "derived", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "auth.unrestricted": { "value": true, "value_text": "Yes", "source": "derived", "confirmed": true, "scope": "everywhere", "company_key": null },
+    "pay.period": { "value": "Yearly", "value_text": "Yearly", "source": "derived", "confirmed": true, "scope": "everywhere", "company_key": null }
+  },
+  "job_fields": [],
+  "needs_confirm": []
+}

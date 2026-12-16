@@ -39,7 +39,7 @@ async function replay(real, then = null) {
   api.reset();
   api.state.answers = [];
   api.state.taught = [];
-  await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill", "je_autofill_pending", "je_autofill_saved"]));
+  await ext.worker.evaluate(() => chrome.storage.local.remove(["je_autofill", "je_autofill_pending", "je_autofill_saved", "je_match_index", "je_resolve_cache", "je_wording_links"]));
   const undo = await servePage(ext.context, real, api.url);
   const page = await ext.context.newPage();
   try {
@@ -107,6 +107,125 @@ test("public real pages: box-by-box, compared with the baseline", async () => {
     expect(now[real.name].boxes.length, `${real.name}: Job Catcher read no boxes`).toBeGreaterThan(0);
     expect(now[real.name], `${real.name} changed: if on purpose, run with REAL_BASELINE=update and commit baseline.json`).toEqual(before[real.name]);
   }
+});
+
+/** What every box of every frame holds now, in page order (the same page twice gives the same order). */
+async function controls(page) {
+  const out = [];
+  for (const [n, frame] of page.frames().entries()) {
+    const got = await frame
+      .evaluate(() =>
+        [...document.querySelectorAll("input, select, textarea")]
+          .filter((el) => !["hidden", "file", "submit", "button", "image", "reset"].includes((el.type || "").toLowerCase()))
+          .map((el) => {
+            const value =
+              el.type === "checkbox" || el.type === "radio" ? (el.checked ? "checked" : "") : el.tagName === "SELECT" ? (el.selectedIndex > 0 ? el.options[el.selectedIndex].text : "") : el.value;
+            return { name: el.name || el.id || el.getAttribute("aria-label") || "", value: String(value || "").trim() };
+          }),
+      )
+      .catch(() => []);
+    got.forEach((c, i) => out.push({ at: `${n}:${i}`, ...c }));
+  }
+  return out;
+}
+
+const filledCount = (boxes) => boxes.filter((l) => / \| filled \(/.test(l)).length;
+
+// Boxes today's path fills that the new path leaves for a SAFETY reason
+// (plan.md "Intended differences" item 2: unsure_match, confirm_sensitive,
+// never_fill), each looked at by hand: the page, the box's question as its
+// line starts, and the page's own name for the box.
+const SAFETY_LEAVES = [
+  // A sensitive field found only by a near wording (D26 rule 3): the user picks it in "Which is this?".
+  { page: "lever-a-1", question: "Will you now or in the future require sponsorship for employment visa status", reason: "unsure_match", control: "cards[00000000-0000-4000-a000-000000000002][field1]" },
+];
+// Boxes the new path fills that today's path leaves, each judged right by hand
+// for the invented applicant (fake-api.js PERSON): the page, the page's own
+// name for the box, and what goes in.
+const NEW_FILLS = [
+  // "Sponsorship: Do you require sponsorship, or will you require sponsorship in the…" (a pattern rule, D50): the applicant needs none.
+  { page: "lever-a-2", control: "cards[00000000-0000-4000-a000-000000000001][field2]", value: "No" },
+];
+const SAFETY = new Set(["unsure_match", "confirm_sensitive", "never_fill"]);
+
+// The answer matcher on (spec 084, T030, SC-002): every public page is filled
+// twice, today's path and then the new one, from the same applicant (the
+// server's answers replayed from test/real/resolve_084.json). The new path
+// fills at least as many boxes as the baseline, never changes what today's
+// path put in a box, fills a sensitive field only from a confirmed answer,
+// and never fills a field into a kind of box its type can't live in.
+test("public real pages with the answer matcher on: at least the baseline, no wrong sensitive fill, no type mismatch", async () => {
+  test.skip(UPDATE, "Writing the baseline: today's path only.");
+  test.setTimeout(1_200_000);
+  const before = JSON.parse(readFileSync(BASELINE, "utf8"));
+  const index = api.state.matchIndex;
+  const kindsOf = (type, key) => index.type_compat.fields?.[key] || index.type_compat.types[type] || [];
+  const widget = { text: "text", editable: "textarea", textarea: "textarea", select: "select", combobox: "combobox", radio: "radio", buttons: "radio", checkbox: "checkbox", checkbox_list: "checkbox", date: "date", month: "date", spin: "date", chips: "chips", file: "file" };
+  api.state.resolveMisses = [];
+  const problems = [];
+  const added = [];
+  try {
+    for (const real of publicPages()) {
+      api.state.matcher = null;
+      let legacy = [];
+      await replay(real, async (page) => {
+        legacy = await controls(page);
+      });
+      api.state.matcher = { mode: "on", ai: "off" };
+      api.state.fillRecords = [];
+      let now = [];
+      const out = await replay(real, async (page) => {
+        now = await controls(page);
+      });
+      // The press's fill record (what each box was filled from): said when the page goes.
+      if (out.press.startsWith("filled"))
+        await expect
+          .poll(() => api.state.fillRecords.length, { timeout: 15_000 })
+          .toBeGreaterThanOrEqual(1)
+          .catch(() => problems.push(`${real.name}: no fill record`));
+      const baseline = before[real.name].boxes;
+      const want = filledCount(baseline);
+      const got = filledCount(out.boxes);
+      console.log(`\n${real.name} (${real.ats}) with the matcher on · ${out.press} · filled ${got} (baseline ${want})\n${out.boxes.map((l) => `  - ${l}`).join("\n")}`);
+      // A box the baseline filled and the new path left for a safety reason: only the ones looked at.
+      let safe = 0;
+      out.boxes.forEach((line, i) => {
+        // "question | kind | decision" (a question may hold " | " itself).
+        const cut = line.lastIndexOf(" | ");
+        const box = line.slice(0, cut);
+        const label = box.slice(0, box.lastIndexOf(" | "));
+        const reason = /^left for you \((\w+)\)/.exec(line.slice(cut + 3))?.[1];
+        if (!SAFETY.has(reason) || !/ \| filled \(/.test(baseline[i] || "") || !baseline[i].startsWith(`${box} | `)) return;
+        if (SAFETY_LEAVES.some((s) => s.page === real.name && s.reason === reason && line.startsWith(s.question))) safe++;
+        else problems.push(`${real.name}: "${label}" left (${reason}) where the baseline filled it: look at it, then list it in SAFETY_LEAVES`);
+      });
+      if (got + safe < want) problems.push(`${real.name}: filled ${got}, fewer than the baseline's ${want}`);
+      // Never a different answer in a box today's path filled; a new fill only as judged.
+      for (const [i, c] of now.entries()) {
+        const was = legacy[i];
+        const left = SAFETY_LEAVES.some((s) => s.page === real.name && s.control === c.name) && !c.value;
+        if (was?.value && c.value !== was.value && !left) problems.push(`${real.name}: box ${c.at} (${c.name}) holds "${c.value}", today's path put "${was.value}"`);
+        else if (!was?.value && c.value) {
+          added.push(`${real.name}: box ${c.at} (${c.name}) = "${c.value}"`);
+          if (!NEW_FILLS.some((n) => n.page === real.name && n.control === c.name && n.value === c.value)) problems.push(`${real.name}: box ${c.at} (${c.name}) newly filled with "${c.value}": judge it, then list it in NEW_FILLS`);
+        }
+      }
+      for (const b of api.state.fillRecords.flatMap((r) => r.boxes || [])) {
+        if (!b.field_key || b.field_key === "custom" || !["verified", "did_not_stick", "invalid", "changed_by_user"].includes(b.outcome)) continue;
+        const f = index.fields[b.field_key];
+        if (!f) continue;
+        // A sensitive field only from the applicant's own confirmed answer.
+        if (f.sensitive && !api.state.fields[b.field_key]?.confirmed) problems.push(`${real.name}: sensitive ${b.field_key} filled (${b.match_layer}) with no confirmed answer`);
+        // Never a field into a box its type can't live in (type_compat.json).
+        if (!kindsOf(f.type, b.field_key).some((k) => widget[k] === b.widget)) problems.push(`${real.name}: ${b.field_key} (${f.type}) filled into a ${b.widget} box`);
+      }
+    }
+  } finally {
+    api.state.matcher = null;
+  }
+  console.log(`\nBoxes the new path filled that today's path left:\n${added.map((l) => `  - ${l}`).join("\n") || "  (none)"}`);
+  expect(api.state.resolveMisses, "test/real/resolve_084.json lacks these questions: run with REAL_RESOLVE=update (and BACKEND_PYTHON) and commit it").toEqual([]);
+  expect(problems).toEqual([]);
 });
 
 test("the owner's private recordings: box-by-box", async () => {

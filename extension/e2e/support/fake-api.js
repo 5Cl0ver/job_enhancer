@@ -7,9 +7,69 @@
 //   api.override("/v1/answers/fill-assist", { status: 500 });
 //   api.calls("/v1/scout/captures")             // what the extension sent
 //   await api.close();
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { gunzipSync } from "node:zlib";
+
+// ---- The answer matcher (spec 084, T030) ------------------------------------
+// The applicant above as the career profile holds them (the bundle's `fields`),
+// the match index the server builds for a user with no wordings (kept current
+// by backend test_profile_match_index_copy.py), and the server's answers to
+// resolve, replayed from test/real/resolve_084.json (the real pages' and the
+// look-alike page's questions). With REAL_RESOLVE=update a question the
+// recording lacks is sent once to the server's own rules
+// (backend/tests/support/matcher_stub.py, run with the backend's Python, or
+// BACKEND_PYTHON) and its answer kept. Without it, a question the recording
+// lacks is answered `fallback` and listed in `state.resolveMisses`, so a stale
+// file shows; backend test_matcher_stub.py checks every kept answer is current.
+const EXT = dirname(dirname(dirname(fileURLToPath(import.meta.url)))); // extension/
+export const APPLICANT_084 = join(EXT, "e2e", "support", "applicant-084.json");
+export const RESOLVE_084 = join(EXT, "test", "real", "resolve_084.json");
+const MATCH_INDEX = JSON.parse(readFileSync(join(EXT, "test", "fixtures", "match-index.json"), "utf8")).index;
+const RECORD = process.env.REAL_RESOLVE === "update";
+const STUB = join(dirname(EXT), "backend", "tests", "support", "matcher_stub.py");
+
+/** What a recorded answer is keyed by: everything the server's rules read of a question, not its id. */
+export function resolveKey(q, company) {
+  const attrs = Object.fromEntries(Object.entries(q?.attrs || {}).filter(([, v]) => v != null).sort(([a], [b]) => a.localeCompare(b)));
+  const parts = [q?.text || "", q?.kind || "", q?.options || [], attrs, q?.system || "", company || ""];
+  return createHash("sha1").update(JSON.stringify(parts)).digest("hex");
+}
+
+function readRecording() {
+  return existsSync(RESOLVE_084) ? JSON.parse(readFileSync(RESOLVE_084, "utf8")) : { answers: {} };
+}
+
+/** The server's rules, one process for the whole run (REAL_RESOLVE=update only). */
+let stub = null;
+function stubAsk(body) {
+  if (!stub) {
+    const py = process.env.BACKEND_PYTHON || join(dirname(EXT), "backend", ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
+    const proc = spawn(py, ["-I", STUB, APPLICANT_084], { stdio: ["pipe", "pipe", "inherit"] });
+    const waiting = [];
+    let buf = "";
+    proc.stdout.setEncoding("utf8");
+    proc.stdout.on("data", (chunk) => {
+      buf += chunk;
+      let at;
+      while ((at = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, at);
+        buf = buf.slice(at + 1);
+        waiting.shift()?.(JSON.parse(line));
+      }
+    });
+    proc.unref();
+    stub = { proc, waiting };
+  }
+  return new Promise((r) => {
+    stub.waiting.push(r);
+    stub.proc.stdin.write(JSON.stringify(body) + "\n");
+  });
+}
 
 /** The invented person every test fills forms for. */
 export const PERSON = {
@@ -122,6 +182,18 @@ export async function startFakeApi() {
     // Continue or a Stop; and the boards a running run left out.
     botHealth: {},
     botSkipped: [],
+    // The answer matcher (spec 084): null — no `matcher` in the bundle, so
+    // every fill takes today's path, as before 084. {mode: "on"|"shadow",
+    // ai} — the bundle says it, with the applicant's career profile.
+    matcher: null,
+    fields: JSON.parse(readFileSync(APPLICANT_084, "utf8")).fields,
+    jobFields: [],
+    needsConfirm: [],
+    matchIndex: MATCH_INDEX,
+    // (body) => reply: answer resolve by hand instead of the recording.
+    resolve: null,
+    resolveMisses: [], // questions the recording lacked (a stale resolve_084.json)
+    profileSaves: [], // what the new path saved: {method, path, body}
   };
   const log = []; // {method, path, body, at}
   const overrides = new Map(); // path -> {status, body, delay} | (req, body) => {status, body}
@@ -199,12 +271,19 @@ export async function startFakeApi() {
       return { body: { available: true, reason: null, suggestions } };
     },
     "GET /v1/autofill/bundle": (_b, req) => {
-      const version = `b${state.bundleVersion}`;
+      // The matcher's mode is part of the version, as the server's is (a switch moves it).
+      const mode = state.matcher?.mode || null;
+      const version = `b${state.bundleVersion}${mode ? `-${mode}` : ""}`;
+      // The answer matcher (084, contracts/api.md section 7): on every reply when set.
+      const matcher = mode ? { matcher: { mode, index_etag: indexEtag(), ai: state.matcher.ai || "off" } } : {};
       if (new URL(req.url, "http://x").searchParams.get("version") === version) {
-        return { body: { changed: false, version, ai_writing: state.aiWriting, smart_boost: state.smartBoost } };
+        return { body: { changed: false, version, ai_writing: state.aiWriting, smart_boost: state.smartBoost, ...matcher } };
       }
+      const on = mode === "on" ? { catalog_version: 1, fields: state.fields, job_fields: state.jobFields, needs_confirm: state.needsConfirm } : {};
       return {
         body: {
+          ...matcher,
+          ...on,
           changed: true,
           version,
           ai_writing: state.aiWriting,
@@ -222,6 +301,29 @@ export async function startFakeApi() {
             : null,
         },
       };
+    },
+    // ---- The answer matcher (spec 084) ----
+    "GET /v1/profile/match-index": (_b, req) => {
+      if (!state.matcher) return { status: 409, body: { code: "PROFILE_STORE_OFF" } };
+      const etag = indexEtag();
+      if (req.headers["if-none-match"] === etag) return { raw: "", status: 304, headers: { ETag: etag } };
+      return { raw: JSON.stringify(state.matchIndex), headers: { "content-type": "application/json", ETag: etag } };
+    },
+    "POST /v1/profile/resolve": async (b) => {
+      if (state.resolve) return { body: await state.resolve(b) };
+      return { body: await resolveFromRecording(b) };
+    },
+    "PUT /v1/profile/fields/:key": (b, req) => {
+      state.profileSaves.push({ method: "PUT", path: req.url.split("?")[0], body: b });
+      return { body: { field_key: decodeURIComponent(req.url.split("?")[0].split("/").pop()), changed: true } };
+    },
+    "POST /v1/profile/wordings": (b) => {
+      state.profileSaves.push({ method: "POST", path: "/v1/profile/wordings", body: b });
+      return { status: 201, body: { id: `w${state.profileSaves.length}`, field_key: b?.field_key } };
+    },
+    "POST /v1/profile/form-answers": (b) => {
+      state.profileSaves.push({ method: "POST", path: "/v1/profile/form-answers", body: b });
+      return { body: { results: (b?.items || []).map((_, n) => ({ n, field_key: `custom.e2e${n}`, created: true, changed: true })) } };
     },
     "POST /v1/autofill/taught": (b) => {
       const t = { id: `t${state.taught.length + 1}`, ...b };
@@ -634,6 +736,49 @@ export async function startFakeApi() {
     return order && ["queued", "working"].includes(order.status) ? order : null;
   }
 
+  /** The match index's ETag: its own content (a test that changes the index moves it). */
+  function indexEtag() {
+    return `"${createHash("sha256").update(JSON.stringify(state.matchIndex)).digest("hex").slice(0, 32)}"`;
+  }
+
+  /**
+   * POST /v1/profile/resolve from the recording (084): each question's
+   * recorded answer under its own id. With REAL_RESOLVE=update the ones the
+   * recording lacks go to the server's rules once and are kept.
+   */
+  async function resolveFromRecording(b) {
+    const company = typeof b?.company === "string" ? b.company : null;
+    const questions = Array.isArray(b?.questions) ? b.questions : [];
+    const rec = readRecording();
+    const keys = questions.map((q) => resolveKey(q, company));
+    const missing = questions.filter((_, i) => !rec.answers[keys[i]]);
+    if (missing.length && RECORD) {
+      const out = await stubAsk({ ...b, questions: missing, ai: false });
+      if (!Array.isArray(out?.matches)) throw new Error(`matcher stub: ${JSON.stringify(out)}`);
+      const fresh = readRecording();
+      out.matches.forEach((m, i) => {
+        const q = missing[i];
+        const { id: _id, ...match } = m;
+        fresh.answers[resolveKey(q, company)] = { question: { text: q.text, kind: q.kind, options: q.options || [], attrs: q.attrs || {}, system: q.system || null }, company, match };
+      });
+      fresh.data_version = out.data_version;
+      const answers = Object.fromEntries(Object.entries(fresh.answers).sort(([a], [b2]) => a.localeCompare(b2)));
+      const note =
+        "Spec 084 (T030): the server's rules (backend/tests/support/matcher_stub.py) on every question Job Catcher asked on test/real/*.html and test/fixtures/look-alikes-084.html, for the invented applicant e2e/support/applicant-084.json. Written by e2e/support/fake-api.js with REAL_RESOLVE=update; replayed in CI. Do not edit by hand.";
+      writeFileSync(RESOLVE_084, JSON.stringify({ _note: note, data_version: fresh.data_version, answers }, null, 1) + "\n");
+      return resolveFromRecording(b);
+    }
+    const matches = questions.map((q, i) => {
+      const hit = rec.answers[keys[i]];
+      if (!hit) {
+        state.resolveMisses.push(q.text);
+        return { id: q.id, field_key: null, layer: null, score: 0, decision: "fallback", transform: null, runner_up: null, ai: null, answer: null };
+      }
+      return { ...hit.match, id: q.id };
+    });
+    return { matches, ai: "off", data_version: rec.data_version || null };
+  }
+
   const server = createServer(async (req, res) => {
     const path = (req.url || "/").split("?")[0];
     const body = await readBody(req);
@@ -658,13 +803,14 @@ export async function startFakeApi() {
     if (/^GET \/v1\/autofill\/cover-letters\/[^/]+$/.test(key)) key = "GET /v1/autofill/cover-letters/:id";
     if (/^POST \/v1\/autofill\/resumes\/[^/]+\/read$/.test(key)) key = "POST /v1/autofill/resumes/:id/read";
     if (/^DELETE \/v1\/users\/me\/custom-answers\/[^/]+$/.test(key) && !key.endsWith("/used")) key = "DELETE /v1/users/me/custom-answers/:key";
+    if (/^PUT \/v1\/profile\/fields\/[^/]+$/.test(key)) key = "PUT /v1/profile/fields/:key";
     const o = overrides.get(path) ?? overrides.get(key);
     const wait = (typeof o === "object" && o?.delay) || delay;
     if (wait) await new Promise((r) => setTimeout(r, wait));
     let out;
     if (typeof o === "function") out = await o(body, req);
     else if (o && (o.status || o.body)) out = o;
-    else if (routes[key]) out = routes[key](body, req);
+    else if (routes[key]) out = await routes[key](body, req);
     else out = { status: 404, body: { detail: `fake api: no route for ${key}` } };
     if (out.raw) {
       res.writeHead(out.status || 200, out.headers || {});

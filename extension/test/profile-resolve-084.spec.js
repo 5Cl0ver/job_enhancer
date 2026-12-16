@@ -265,6 +265,35 @@ describe("small parts", () => {
     expect(rec({ field_key: "contact.phone", match_layer: "guess" })).not.toHaveProperty("field_key");
   });
 
+  it("a named field with no answer goes to today's path, which fills what it worked out itself (T030, D52)", async () => {
+    // Today's path calls the first name the preferred name; the profile has no preferred name of its own.
+    const f = { id: "p", question: "Preferred First Name", kind: "text", options: [], el: null };
+    const legacy = () => ({ values: ["Wren"], source: "profile", key: "preferred_name" });
+    const d = createResolveClient({ send: async () => ({ ok: true, matches: [] }), index: INDEX });
+    d.start([f]);
+    await d.wait();
+    const got = d.decide(f, copyOf(), legacy);
+    expect(got).toMatchObject({ values: ["Wren"], key: "preferred_name", fieldKey: "contact.preferred_name", matchLayer: "legacy" });
+    // Today's path leaves it too: the new path's own reason stays.
+    const left = d.decide(f, copyOf(), () => ({ skip: "no_data", key: "preferred_name" }));
+    expect(left).toMatchObject({ skip: "no_answer", fieldKey: "contact.preferred_name", matchLayer: "catalog_example" });
+  });
+
+  it("never for a sensitive field, an answer waiting for its confirmation, or the sponsorship note", async () => {
+    const legacyYes = () => ({ values: ["Yes"], source: "profile", key: "citizen" });
+    const citizen = { id: "c", question: "Are you a U.S. citizen?", kind: "radio", options: [{ label: "Yes" }, { label: "No" }], el: null };
+    const sensitive = await decideWith(citizen, { field_key: "auth.citizen", layer: "pattern", score: 0.93, decision: "fill" }, copyOf());
+    expect(sensitive).toMatchObject({ skip: "no_answer", fieldKey: "auth.citizen" });
+    const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ id: q.id, field_key: "auth.authorized", layer: "pattern", score: 0.93, decision: "fill" })) }), index: INDEX });
+    const auth = { id: "a", question: "Are you legally authorized to work here?", kind: "radio", options: [{ label: "Yes" }, { label: "No" }], el: null };
+    d.start([auth]);
+    await d.wait();
+    const sponsored = copyOf({ fields: { ...FIELDS, "auth.sponsorship": { value: true, value_text: "Yes", source: "you", confirmed: true } } });
+    expect(d.decide(auth, sponsored, legacyYes)).toMatchObject({ skip: "no_answer", note: expect.any(String) });
+    const waiting = copyOf({ fields: {}, needs_confirm: ["auth.authorized"] });
+    expect(d.decide(auth, waiting, legacyYes)).toMatchObject({ skip: "confirm_sensitive" });
+  });
+
   it("an undecided box is PENDING until the server answers", () => {
     const decider = createResolveClient({ send: () => new Promise(() => {}), index: INDEX });
     const f = { id: "z", question: "Shoe size", kind: "text", options: [], el: null };

@@ -46,6 +46,9 @@ jobs:
               # test_profile_matcher_bank.py runs the matcher over Job Catcher's bank (084).
               - 'extension/test/questions/public-bank.json'
               - 'extension/test/questions/resolve_084.json'
+              # test_matcher_stub.py checks the real pages' recording is current (084 T030).
+              - 'extension/test/real/resolve_084.json'
+              - 'extension/e2e/support/applicant-084.json'
             frontend:
               - *shared
               - 'frontend/**'

@@ -26,6 +26,16 @@ describe("text, long_text, essay", () => {
   it("an empty string is no answer", () => {
     expect(valueFor(F("text"), E("  "), box("text"))).toBeNull();
   });
+  it("a state or a country in the words today's path uses first, its other forms after (T030)", () => {
+    expect(valueFor(F("text", { legacy_key: "state" }), E("OR"), box("text"))).toEqual(["Oregon", "OR"]);
+    expect(valueFor(F("text", { legacy_key: "state" }), E("Oregon"), box("select"))).toEqual(["Oregon", "OR"]);
+    expect(valueFor(F("text", { legacy_key: "state" }), E("Bavaria"), box("text"))).toEqual(["Bavaria"]);
+    const usa = valueFor(F("text", { legacy_key: "country" }), E("United States"), box("select"));
+    expect(usa[0]).toBe("United States");
+    expect(usa).toContain("USA");
+    // Any other text field is the string alone.
+    expect(valueFor(F("text", { legacy_key: "city" }), E("OR"), box("text"))).toEqual(["OR"]);
+  });
 });
 
 describe("yes_no", () => {

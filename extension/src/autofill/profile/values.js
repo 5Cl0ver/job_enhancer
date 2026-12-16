@@ -12,11 +12,12 @@
 //   check (pay, legal, country, signature) runs as it does today, or a skip
 //   with the panel's reason (`no_answer`, `confirm_sensitive`, ...).
 //
-// The kept helpers (answers.js, optionMatch.js, pay.js, years.js) are only
-// called; none of them changes.
+// The kept helpers (answers.js, optionMatch.js, pay.js, years.js, and
+// profileKeys.js's place forms) are only called; none of them changes.
 import { isPlaceholderOption, matchOption } from "../classify/answers.js";
 import { isDecline, mapKeptAnswer } from "../classify/optionMatch.js";
 import { askedUnit, payAmount, payMismatch, PROFILE_CURRENCY } from "../classify/pay.js";
+import { countryForms, stateForms } from "../classify/profileKeys.js";
 import { yearsOption } from "../classify/years.js";
 
 const TEXT = new Set(["text", "textarea", "editable"]);
@@ -116,7 +117,12 @@ function fill(field, entry, box, transform) {
     case "long_text":
     case "essay": {
       const s = str(v);
-      return s && (TEXT.has(kind) || CHOICE.has(kind)) ? values([s]) : null;
+      if (!s || !(TEXT.has(kind) || CHOICE.has(kind))) return null;
+      // A state or a country as today's path words it ("Oregon" before
+      // "OR"), so a box today's path fills holds the same words, and a list
+      // finds the place in either form.
+      const forms = field.legacy_key === "state" ? stateForms(s) : field.legacy_key === "country" ? countryForms(s) : [s];
+      return values(forms.length ? forms : [s]);
     }
     case "yes_no": {
       if (typeof v !== "boolean") return null;
