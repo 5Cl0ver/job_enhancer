@@ -604,7 +604,10 @@ def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
     - no plain rule for the field reads it, but one does once the negation
       words are taken out, and a negation word stands just before (within
       ``REACH`` tokens of) a word that rule reads ("unwilling to undergo a
-      background check", "don't need sponsorship").
+      background check", "don't need sponsorship"); or
+    - no plain rule for the field reads it even then, and a negation word
+      stands just before one of the field's own words (``_vocabulary``:
+      "ineligible to work", "without a visa").
 
     A negation elsewhere ("...will not disqualify you", "without
     sponsorship" for work authorization, "(no minors)") is plain, as 083
@@ -628,18 +631,64 @@ def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
     gone = set().union(*neg)
     keep = [i for i in range(len(t)) if i not in gone]  # stripped -> original
     s = tuple(t[i] for i in keep)
+
+    def turned(read: set[int]) -> bool:
+        return any(
+            end < i <= end + REACH for at in neg for end in (max(at),) for i in read
+        )
+
+    ruled = False
     for r in d.rules:
         if r.field != field_key or r.transform:
             continue
         cover = _items(r, s, (), d)
         if cover is None or not _whole(r, s, (), d, cover):
             continue
-        read = {keep[i] for i in cover}
-        for at in neg:
-            end = max(at)
-            if any(end < i <= end + REACH for i in read):
-                return True
-    return False
+        ruled = True
+        if turned({keep[i] for i in cover}):
+            return True
+    if ruled:
+        return False
+    # No rule reads it: a negation just before one of the field's own words
+    # ("ineligible to work", "without a visa") still turns it over, unless
+    # the words before the first negation already ask the field plainly
+    # (a note after the question: "Willing to relocate? No relocation
+    # assistance").
+    first = min(min(at) for at in neg)
+    head = t[:first]
+    for r in d.rules:
+        if r.field != field_key or r.transform:
+            continue
+        cover = _items(r, head, (), d)
+        if cover is not None and _whole(r, head, (), d, cover):
+            return False
+    words = _vocabulary(field_key, d)
+    return turned({i for i, w in enumerate(t) if w in words})
+
+
+# Words too common to say which field a negation turns over.
+_COMMON = frozenset(
+    ("have", "this", "where", "will", "now", "or", "at", "been", "ever", "currently")
+)
+
+
+def _vocabulary(field_key: str, d: MatchData) -> frozenset[str]:
+    """A field's own words, cleaned: its plain rules' ``all`` and ``any``
+    items, its catalog examples and its seed wordings; common words, and
+    one- or two-letter pieces that aren't numbers, left out."""
+    words: set[str] = set()
+    for r in d.rules:
+        if r.field == field_key and not r.transform:
+            for it in (*r.all, *(r.any or ())):
+                for ph in d.items.get(it, ()):
+                    words.update(ph)
+    known = {**catalog.cleaned_examples(), **d.seed}
+    for cleaned, key in known.items():
+        if key == field_key:
+            words.update(cleaned.split())
+    return frozenset(
+        w for w in words if w not in _COMMON and (len(w) > 2 or w.isdigit())
+    )
 
 
 REACH = 3  # how far after a negation word the word it turns over may be

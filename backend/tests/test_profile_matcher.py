@@ -871,3 +871,71 @@ async def test_contractions_never_fill_the_plain_answer(
         m.field_key == field and m.decision in {"fill", "check"} and not m.transform
     )
     assert not plain_fill, m
+
+
+@pytest.mark.parametrize(
+    "text, field, negated",
+    [
+        # Reversals no plain rule reads, even with the negation taken out:
+        # caught by the field's own words (re-check of 41090147).
+        ("Are you ineligible to work in the US?", "auth.authorized", True),
+        ("Is there any reason you cannot work in the US?", "auth.authorized", True),
+        (
+            "Are you able to start work without the company sponsoring a visa?",
+            "auth.sponsorship",
+            True,
+        ),
+        ("Can you work here without a visa?", "auth.sponsorship", True),
+        # Disclaimers stay plain.
+        (
+            "Are you authorized to work in the US? We cannot sponsor",
+            "auth.authorized",
+            False,
+        ),
+        (
+            "Are you authorized to work in the US? Not required for remote roles",
+            "auth.authorized",
+            False,
+        ),
+        (
+            "Are you eligible to work in the US? (We do not sponsor visas)",
+            "auth.authorized",
+            False,
+        ),
+        ("Will you require sponsorship? If no, skip", "auth.sponsorship", False),
+        ("Will you need sponsorship? Do not include OPT", "auth.sponsorship", False),
+        ("Are you over 18? Not applicable to interns", "age.over_18", False),
+        (
+            "Are you willing to relocate? No relocation assistance provided",
+            "avail.relocate",
+            False,
+        ),
+        ("Are you able to pass a drug test? If not, explain", "legal.drug_test", False),
+    ],
+)
+def test_negated_by_the_fields_own_words(text, field, negated):
+    assert matcher.negated(clean_question(text), field) is negated
+
+
+def test_no_plain_bank_item_is_refused_as_a_link():
+    """Every yes/no bank item that doesn't turn its meaning around (no
+    ``right``) and that the matcher doesn't read under ``negate`` stays a
+    plain link."""
+    import json as _json
+
+    from tests.test_profile_matcher_bank import MEANING
+
+    root = Path(__file__).parents[2] / "extension" / "test" / "questions"
+    bank = _json.loads((root / "public-bank.json").read_text("utf-8"))["items"]
+    res = _json.loads((root / "resolve_084.json").read_text("utf-8"))["answers"]
+    wrong = []
+    for it in bank:
+        field = MEANING.get(it["meaning"])
+        f = matcher.catalog.field(field) if field else None
+        if f is None or f.type != "yes_no" or "right" in it:
+            continue
+        if res.get(it["id"], {}).get("transform") == "negate":
+            continue
+        if matcher.negated(clean_question(it["question"]), field):
+            wrong.append((it["id"], it["question"]))
+    assert wrong == []
