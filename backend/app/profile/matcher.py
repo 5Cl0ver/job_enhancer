@@ -394,6 +394,9 @@ EXACT_LAYERS = (
     "seed_wording",
     "legacy_key",
 )
+# The four exact layers step 8 never drops (data-model 2.3; the legacy-key
+# layer is exact for the fill but not for the subject drop).
+EXACT_WORDINGS = frozenset(EXACT_LAYERS[:4])
 # Layers whose sure match may fill a sensitive field (D26 rule 3).
 STRONG_LAYERS = frozenset((*EXACT_LAYERS, "attribute", "pattern"))
 FILL = 0.90  # and up: fill
@@ -598,7 +601,10 @@ def decide(
 ) -> Match:
     """Steps 9 and 10 (D26): the best candidate per field, the agreement
     bonuses, then the decision. ``nothing`` is the decision when no field is
-    left (``fallback``, or ``unknown`` for an empty wording or a file box)."""
+    left (``fallback``, or ``unknown`` for an empty wording or a file box).
+    ``custom`` (custom field key → ``(sensitive, reuse)``) gives a user's own
+    field the catalog's rules: a sensitive one fills only on a sure, strong
+    match, and an ``offer`` one is only offered (083 D19)."""
     empty = Match(qid, None, None, 0.0, decision=nothing)
     if not cands:
         return empty
@@ -627,11 +633,17 @@ def decide(
         top.score,
         transform=top.transform if f is not None and f.type == "yes_no" else None,
     )
-    if f is not None and f.reuse == "never":
+    if f is not None:
+        reuse = f.reuse
+    else:
+        reuse = (custom or {}).get(top.field_key, (False, "everywhere"))[1]
+    if reuse == "never":
         return replace(hit, decision="never")
     if len(ranked) > 1 and ranked[1].score >= top.score - TIE:
         return replace(hit, decision="ask", runner_up=ranked[1].field_key)
-    if f is not None and f.sensitive:
+    if reuse == "offer":
+        return replace(hit, decision="ask")
+    if _sensitive(top.field_key, custom):
         if top.score < CHECK:
             return empty
         sure = top.score >= FILL and top.layer in STRONG_LAYERS
@@ -650,6 +662,7 @@ class _Tables:
     mine: dict[str, str]  # cleaned → field_key
     shared: dict[str, str]
     by_legacy: dict[str, str]  # legacy key → field_key
+    custom: dict[str, tuple[bool, str]]  # custom field key → (sensitive, reuse)
 
 
 class RulesMatcher:
@@ -690,7 +703,11 @@ class RulesMatcher:
         for a in await store.user_answers(db, user_id):
             for k in a.legacy_keys or []:
                 by_legacy.setdefault(k, a.field_key)
-        return _Tables(mine, shared, by_legacy)
+        custom = {
+            cf.key: (bool(cf.sensitive), cf.reuse)
+            for cf in await store.custom_fields(db, user_id)
+        }
+        return _Tables(mine, shared, by_legacy, custom)
 
     def _exact(self, q: Question, cleaned: str, t: _Tables) -> Candidate | None:
         """Step 3, in order, the first hit wins (D24). Built here, not by
@@ -739,9 +756,28 @@ class RulesMatcher:
                 return Match(q.id, ATTEST_FIELD, "pattern", 0.97, decision="never")
 
         nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
+        about_other = bool(d.subjects & set(words))
+
+        def other_person(c: Candidate) -> bool:
+            """Step 8's subject drop: a strict or sensitive field named by
+            any layer but the four exact ones (user, shared, catalog, seed;
+            so the legacy-key layer too) when the question is about someone
+            else, never the user's own answer to fill (D29, D50)."""
+            return (
+                about_other
+                and c.layer not in EXACT_WORDINGS
+                and (
+                    c.field_key in d.strict_fields or _sensitive(c.field_key, t.custom)
+                )
+            )
+
         cands: list[Candidate] = []
         seen: list[Candidate] = [exact] if exact else []
-        if exact and fits(exact.field_key, q.kind, sets, None, d):
+        if (
+            exact
+            and fits(exact.field_key, q.kind, sets, None, d)
+            and not other_person(exact)
+        ):
             cands = [exact]  # final: the later layers don't run for it
         else:
             # Steps 4 to 7, in this order (the first of two equal scores
@@ -751,23 +787,23 @@ class RulesMatcher:
             cands += near_hits(words, t.mine, d)
             cands += option_hits(sets, d)
             seen += cands
-            # Step 8: drop the misfits, and a strict field named by a
-            # non-exact layer when the question is about someone else.
-            about_other = bool(d.subjects & set(words))
+            # Step 8: drop the misfits and the other person's fields.
             cands = [
                 c
                 for c in cands
-                if fits(c.field_key, q.kind, sets, None, d)
-                and not (about_other and c.field_key in d.strict_fields)
+                if fits(c.field_key, q.kind, sets, None, d) and not other_person(c)
             ]
-        m = decide(cands, sets, None, d, qid=q.id, nothing=nothing)
+        m = decide(cands, sets, t.custom, d, qid=q.id, nothing=nothing)
         # A sensitive field was named, even if dropped or beaten: the caller
         # never sends this question to the AI (data-model 2.4).
-        if any(_sensitive(c.field_key) for c in seen):
+        if any(_sensitive(c.field_key, t.custom) for c in seen):
             m = replace(m, hint_sensitive=True)
         return m
 
 
-def _sensitive(field_key: str) -> bool:
+def _sensitive(field_key: str, custom: dict | None = None) -> bool:
+    """The catalog's flag, or the user's own custom field's (083 D19)."""
     f = catalog.field(field_key)
-    return f is not None and f.sensitive
+    if f is not None:
+        return f.sensitive
+    return bool((custom or {}).get(field_key, (False, ""))[0])

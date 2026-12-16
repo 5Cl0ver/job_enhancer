@@ -58,13 +58,17 @@ class Question:
     options: tuple[str, ...] = ()
     site: str | None = None
     page_attrs: dict = field(default_factory=dict)  # 083's name, kept
-    kind: str = "text"  # scan.js kind
+    # scan.js kind. None (a 083-shaped caller sent none): a select when
+    # choices came with it, else a text box (084 contracts/api.md section 2).
+    kind: str | None = None
     # autocomplete, type, name, id, automation
     attrs: dict = field(default_factory=dict)
     system: str | None = None  # fillRecord.systemOf(url)
     company: str | None = None  # the page's company (never stored or logged)
 
     def __post_init__(self) -> None:
+        if self.kind is None:
+            object.__setattr__(self, "kind", "select" if self.options else "text")
         if not self.attrs and self.page_attrs:
             object.__setattr__(self, "attrs", dict(self.page_attrs))
 

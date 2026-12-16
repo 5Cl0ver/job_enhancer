@@ -293,3 +293,48 @@ async def test_no_ai_while_the_switch_is_off(client, on, db_session, monkeypatch
 async def test_still_409_while_the_store_is_off(client):
     r = await client.post(URL, json={"questions": [{"id": "1", "text": "Age"}]})
     assert r.status_code == 409
+
+
+# ── PR 1 review fixes ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, options, field",
+    [
+        ("Gender", ["Male", "Female", "Decline to self-identify"], "selfid.gender"),
+        ("What is your gender?", ["Male", "Female", "Decline"], "selfid.gender"),
+    ],
+)
+async def test_an_old_client_with_choices_and_no_kind_keeps_its_match(
+    client, on, db_session, text, options, field
+):
+    """A 083 client sends no kind: with choices the box is read as a select,
+    so a self-ID field ExactMatcher matched is still matched."""
+    await write.set_answer(
+        db_session,
+        on.id,
+        "selfid.gender",
+        {"on": True, "choices": ["Female"]},
+        source="you",
+    )
+    await db_session.commit()
+    (m,) = (await _one(client, {"id": "g", "text": text, "options": options}))[
+        "matches"
+    ]
+    assert (m["field_key"], m["decision"]) == (field, "fill")
+    assert m["answer"] is not None
+
+
+async def test_an_old_client_never_gets_an_answer_it_must_negate(
+    client, on, db_session
+):
+    """A 083 client reads ``answer`` and not ``transform``: a negated
+    wording's answer goes only to a caller that sent ``kind`` (PR 3's)."""
+    await write.set_answer(db_session, on.id, "age.over_18", True, source="you")
+    await db_session.commit()
+    old = {"id": "u", "text": "Are you under 18?", "options": ["Yes", "No"]}
+    (m,) = (await _one(client, old))["matches"]
+    assert (m["field_key"], m["transform"]) == ("age.over_18", "negate")
+    assert m["answer"] is None
+    (m,) = (await _one(client, {**old, "kind": "radio"}))["matches"]
+    assert m["transform"] == "negate" and m["answer"]["value"] is True

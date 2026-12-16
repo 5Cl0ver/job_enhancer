@@ -494,10 +494,15 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
         db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
     )
     out = []
-    for m in matches:
+    for m, q in zip(matches, body.questions, strict=True):
         a = answers.get(m.field_key) if m.decision in _ANSWERED else None
         # A sensitive answer is never handed out on a guess (D14).
         if a is not None and a.sensitive and not a.confirmed:
+            a = None
+        # A 083-shaped caller (no kind) reads ``answer`` and never
+        # ``transform``: it would put the stored answer, not its opposite,
+        # in a "Are you under 18?" box (contracts/api.md section 2).
+        if m.transform and q.kind is None:
             a = None
         out.append(
             {

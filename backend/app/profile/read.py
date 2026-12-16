@@ -803,7 +803,8 @@ async def bundle_version(db, user, *, matcher_on: bool = False) -> str:
         custom_count,
         custom_at,
         *[x for r in resumes for x in r],
-        *(["084:matcher_on"] if matcher_on else []),
+        # The derived fields the matcher adds (age) move with the day.
+        *(["084:matcher_on", date.today().isoformat()] if matcher_on else []),
     ]
     raw = "|".join("" if p is None else str(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -1026,6 +1027,10 @@ def _matcher_parts(bundle: dict, loaded: _Loaded, by_key, exp) -> None:
     usable = {k: a for k, a in by_key.items() if _fill_ok(a, loaded)}
     for f in catalog.CATALOG.fields:
         if f.store or not f.derive or f.id in bundle["fields"]:
+            continue
+        # Today's date is the page's own (the user's time zone, worked out
+        # fresh by Job Catcher, ``COMPUTED_KEYS``), never the server's.
+        if f.derive == "today":
             continue
         d = _derived_answer(f.id, usable, exp, loaded.custom)
         # Only as confirmed as what it comes from; never a sensitive guess.

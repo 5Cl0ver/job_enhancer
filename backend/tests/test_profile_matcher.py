@@ -539,3 +539,163 @@ async def test_hint_sensitive_marks_a_sensitive_candidate_even_if_cut(
     assert m.hint_sensitive is False
     m = await _one(db_session, test_user, "Favourite colour?")
     assert m.hint_sensitive is False
+
+
+# ── PR 1 review fixes ──────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize(
+    "text, field",
+    [
+        ("Has your spouse ever been convicted of a felony?", "legal.criminal_record"),
+        (
+            "Has any member of your household been convicted of a crime?",
+            "legal.criminal_record",
+        ),
+        ("Has a relative been convicted of a felony?", "legal.criminal_record"),
+        ("Is your spouse a protected veteran?", "selfid.veteran"),
+        ("Does your child have a disability?", "selfid.disability"),
+        ("Does your spouse have a security clearance?", "auth.clearance"),
+    ],
+)
+async def test_sensitive_fields_are_dropped_when_the_question_names_someone_else(
+    db_session, test_user, text, field
+):
+    """D29 and D50: a question about another person never gets the user's
+    own sensitive answer from a non-exact layer."""
+    m = await _one(db_session, test_user, text, kind="radio", options=("Yes", "No"))
+    assert m.decision not in ("fill", "check"), (m.field_key, m.layer, m.score)
+    assert m.field_key != field
+    assert m.hint_sensitive is True  # and never sent to the AI
+
+
+async def test_a_legacy_key_hit_is_not_exact_for_a_question_about_someone_else(
+    db_session, test_user
+):
+    """data-model 2.3 step 8: only the four exact layers are kept for a
+    strict field when the question names another person."""
+    from app.profile.clean import legacy_key
+
+    text = "Is your spouse a U.S. citizen?"
+    await write.set_answer(
+        db_session,
+        test_user.id,
+        "auth.citizen",
+        True,
+        source="form",
+        legacy_key=legacy_key(text),
+    )
+    m = await _one(db_session, test_user, text, kind="radio", options=("Yes", "No"))
+    assert (m.field_key, m.decision) == (None, "fallback")
+    # The same legacy key on a question about the user is still used.
+    own = "Are you a citizen of the country you're applying in?"
+    await write.set_answer(
+        db_session,
+        test_user.id,
+        "auth.citizen",
+        True,
+        source="form",
+        legacy_key=legacy_key(own),
+    )
+    m = await _one(db_session, test_user, own, kind="radio", options=("Yes", "No"))
+    assert (m.field_key, m.layer) == ("auth.citizen", "legacy_key")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I agreed to a background check",
+        "Agreed: I have a valid driver's license",
+        "I certified I can work night shifts",
+        "Acknowledged: I am willing to work weekends",
+        "I verify that I have a valid driver's license",
+        "I affirm I have a valid driver's license",
+        "I have declared all my past employers",
+        "The applicant agrees to a drug test",
+        "I certify that I can work weekends",
+    ],
+)
+async def test_attestation_reads_every_form_of_the_verbs(db_session, test_user, text):
+    m = await _one(db_session, test_user, text, kind="checkbox")
+    assert (m.field_key, m.decision) == ("legal.agreement", "never")
+
+
+async def test_a_sensitive_custom_field_is_never_filled_on_a_near_guess(
+    db_session, test_user
+):
+    cf = await write.create_custom_field(
+        db_session,
+        test_user.id,
+        "Visa details",
+        type="text",
+        sensitive=True,
+        created_from="form",
+    )
+    await write.link_wording(
+        db_session,
+        test_user.id,
+        "What is your current immigration visa type and expiry details",
+        cf.key,
+        from_form=True,
+        linked_by="you",
+    )
+    m = await _one(
+        db_session,
+        test_user,
+        "What is your current immigration visa type and exact expiry details",
+    )
+    assert (m.field_key, m.layer) == (cf.key, "near")
+    assert m.decision == "ask"
+    assert m.hint_sensitive is True
+    # Its own exact wording is a sure, strong match: filled as usual.
+    m = await _one(
+        db_session,
+        test_user,
+        "What is your current immigration visa type and expiry details",
+    )
+    assert (m.field_key, m.decision, m.hint_sensitive) == (cf.key, "fill", True)
+
+
+async def test_an_offer_custom_field_is_offered_never_filled(db_session, test_user):
+    """083 D19: reuse ``offer`` is only offered, never filled by itself."""
+    cf = await write.create_custom_field(
+        db_session, test_user.id, "Why us", type="essay", created_from="form"
+    )
+    assert cf.reuse == "offer"
+    await write.link_wording(
+        db_session,
+        test_user.id,
+        "Why do you want to work on our quill team",
+        cf.key,
+        from_form=True,
+        linked_by="you",
+    )
+    m = await _one(db_session, test_user, "Why do you want to work on our quill team")
+    assert (m.field_key, m.layer, m.decision) == (cf.key, "user_wording", "ask")
+
+
+@pytest.mark.parametrize(
+    "text, options, field",
+    [
+        ("Gender", ("Male", "Female", "Decline to self-identify"), "selfid.gender"),
+        (
+            "Veteran status",
+            (
+                "I am a protected veteran",
+                "I am not a protected veteran",
+                "I don't wish to answer",
+            ),
+            "selfid.veteran",
+        ),
+    ],
+)
+async def test_no_kind_with_choices_is_read_as_a_select(
+    db_session, test_user, text, options, field
+):
+    """A 083-shaped question sends no kind: with choices it is a select, as
+    ExactMatcher matched it (contracts/api.md section 2)."""
+    q = Question("q", text, options=options)
+    assert q.kind == "select"
+    assert Question("q", text).kind == "text"
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [q])
+    assert (m.field_key, m.decision) == (field, "fill")

@@ -341,3 +341,49 @@ async def test_matcher_on_adds_its_parts_and_moves_the_version(
     }
     for key, value in before["fields"].items():
         assert got["fields"][key] == value, key
+
+
+async def test_matcher_on_bundle_moves_with_the_day_and_leaves_today_to_the_page(
+    client, db_session, moved, monkeypatch
+):
+    """data-model 5: the version changes when ``fields`` change. A derived
+    age changes with the day; today's date is worked out by Job Catcher in
+    the user's own time zone (``COMPUTED_KEYS``), never by the server."""
+    from datetime import date
+
+    from app.profile import matcher_switch, read
+
+    class Day(date):
+        now = date(2026, 12, 16)
+
+        @classmethod
+        def today(cls):
+            return cls.now
+
+    monkeypatch.setattr(read, "date", Day)
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await db_session.commit()
+    first = (await client.get("/v1/autofill/bundle")).json()
+    assert "app.today_date" not in first["fields"]
+    same = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert same["changed"] is False
+    Day.now = date(2026, 12, 17)
+    nxt = (
+        await client.get("/v1/autofill/bundle", params={"version": first["version"]})
+    ).json()
+    assert nxt["changed"] is True and nxt["version"] != first["version"]
+    # With the matcher off the version is 083's: no day in it.
+    await matcher_switch.set_setting(db_session, mode="off", pilot_users=[])
+    await db_session.commit()
+    off = (await client.get("/v1/autofill/bundle")).json()
+    Day.now = date(2026, 12, 18)
+    again = (
+        await client.get("/v1/autofill/bundle", params={"version": off["version"]})
+    ).json()
+    assert again["changed"] is False

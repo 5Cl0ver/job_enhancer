@@ -187,8 +187,10 @@ class QuestionIn(BaseModel):
     text: str = Field(max_length=1000)
     options: list[str] | None = Field(default=None, max_length=200)
     site: str | None = Field(default=None, max_length=255)
-    # Spec 084 (all optional, so 083's callers send what they did).
-    kind: ScanKind = "text"
+    # Spec 084 (all optional, so 083's callers send what they did). No kind:
+    # a select when choices came, else a text box (``Question``); a caller
+    # that sends none also gets no answer it would have to negate.
+    kind: ScanKind | None = None
     attrs: AttrsIn | None = None
     system: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,24}$")
 
