@@ -8,8 +8,7 @@ import pytest
 
 from app.config import settings
 from app.models.usage import AppSetting
-from app.profile import matcher, matcher_switch, switch
-from app.services import ai_boost
+from app.profile import matcher, matcher_switch, suggest, switch
 from app.services.users import create_user
 
 
@@ -126,15 +125,15 @@ async def test_an_open_breaker_turns_the_ai_off(db_session, key):
     until = datetime.now(UTC) + timedelta(minutes=30)
     db_session.add(
         AppSetting(
-            key=ai_boost.HEALTH_KEY,
-            value={"match_breaker": {"until": until.isoformat(), "why": "auth"}},
+            key=suggest.BREAKER_KEY,
+            value={"until": until.isoformat(), "why": "auth"},
         )
     )
     await db_session.flush()
     assert await matcher_switch.ai_for(db_session) == "off"
-    row = await db_session.get(AppSetting, ai_boost.HEALTH_KEY)
+    row = await db_session.get(AppSetting, suggest.BREAKER_KEY)
     past = datetime.now(UTC) - timedelta(minutes=1)
-    row.value = {"match_breaker": {"until": past.isoformat(), "why": "auth"}}
+    row.value = {"until": past.isoformat(), "why": "auth"}
     await db_session.flush()
     assert await matcher_switch.ai_for(db_session) == "on"
 

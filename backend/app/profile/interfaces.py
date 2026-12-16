@@ -17,9 +17,11 @@ the implementation without touching callers:
 """
 
 import logging
+import re
 import uuid
 from collections.abc import Sequence
 from dataclasses import dataclass, field
+from functools import lru_cache
 from typing import Literal, Protocol
 
 from app.profile import catalog, store
@@ -171,13 +173,209 @@ class NullSuggester:
         return [Suggestion(n, None, False, "off") for n in range(1, len(items) + 1)]
 
 
+# The owner's rule: a sensitive question's wording never goes to any AI, even
+# one no rule recognises ("Will you require employer support to obtain or
+# keep permission to work in this country?", "Send me text messages about my
+# application"). Each entry is a concept: a question whose cleaned words hold
+# all of an entry's cleaned words (in any order), or a choice label that
+# does, is about a sensitive field and is never sent. Reviewed by hand; a
+# test checks every sensitive wording of the catalog, the seed, the vectors
+# and Job Catcher's bank against it, and that everyday questions still go.
+SENSITIVE_CONCEPTS: tuple[str, ...] = (
+    # Work authorization, sponsorship, visas, citizenship, clearance.
+    "sponsor",
+    "visa",
+    "h1b",
+    "h-1b",
+    "immigration",
+    "citizen",
+    "citizenship",
+    "nationality",
+    "green card",
+    "permanent resident",
+    "work permit",
+    "permission work",
+    "permitted work",
+    "authorized",
+    "authorised",
+    "authorization",
+    "authorisation",
+    "eligible work",
+    "eligible employment",
+    "eligibility",
+    "right work",
+    "legally work",
+    "lawfully work",
+    "work without restriction",
+    "clearance",
+    "government employee",
+    "unauthorized",
+    "legal status",
+    "work pass",
+    "employment pass",
+    "foreign person",
+    "foreign national",
+    "export control",
+    "itar",
+    # Self-identification.
+    "protected class",
+    "maiden",
+    "gender",
+    "sex",
+    "sexual",
+    "race",
+    "racial",
+    "ethnic",
+    "ethnicity",
+    "hispanic",
+    "latino",
+    "pronouns",
+    "transgender",
+    "religion",
+    "marital",
+    "veteran",
+    "military",
+    "armed forces",
+    "disability",
+    "disabled",
+    # Age.
+    "age",
+    "birth",
+    "birthday",
+    "dob",
+    "older",
+    "younger",
+    "years old",
+    "over 18",
+    "under 18",
+    "least 18",
+    "over 21",
+    "under 21",
+    "least 21",
+    "not 18",
+    "old enough",
+    # Criminal record.
+    "criminal",
+    "convicted",
+    "felony",
+    "misdemeanor",
+    "arrested",
+    "offense",
+    "offence",
+    "probation",
+    "parole",
+    "charged crime",
+    "employed government",
+    # Consent, text messages.
+    "consent",
+    "sms",
+    "text message",
+    "text alerts",
+    "text me",
+    "opt in",
+    "opt out",
+    "whatsapp",
+    # Signature, certifying, declaring.
+    "signature",
+    "sign",
+    "certify",
+    "attest",
+    "declare",
+    "declaration",
+)
+# Read on the words as written, before cleaning: "EAR" (the Export
+# Administration Regulations) only as a whole word in capitals, "texts"
+# (the cleaner makes it "text", which a "Text field" label is too), and the
+# roots of Spanish work-authorization words.
+_RAW_SENSITIVE = re.compile(
+    r"(?<![A-Za-z])EAR(?![A-Za-z])|(?i:(?<![a-z])texts(?![a-z]))|(?i:(?<![a-z])(?:autoriz|trabaj|ciudadan|patrocin))"
+)
+# Common words of other languages that English questions don't use. With a
+# letter outside ASCII, they mark a wording as not clearly English: no list
+# of English words can read it, so it is held back (review 3).
+_FOREIGN_WORDS = frozenset(
+    (
+        "para", "tiene", "usted", "ustedes", "necesita", "puede", "trabajar",
+        "experiencia", "estados", "unidos", "por", "que", "cual", "cuando",
+        "donde", "como", "vous", "avez", "etes", "votre", "nous", "pour",
+        "avec", "travailler", "sie", "haben", "sind", "ihre", "arbeiten",
+        "erfahren", "wie", "uns", "voce", "trabalhar", "possui", "anni",
+        "lavorare",
+    )
+)  # fmt: skip
+FUZZY_MIN_LETTERS = 6  # a cleaned word this long may be a typo of a concept's
+FUZZY_SCORE = 88  # rapidfuzz ratio: one letter left out or added, not swapped
+
+
+@lru_cache(maxsize=1)
+def _concepts() -> tuple[frozenset[str], ...]:
+    out = (frozenset(clean_question(p).split()) for p in SENSITIVE_CONCEPTS)
+    return tuple(c for c in out if c)
+
+
+@lru_cache(maxsize=1)
+def _long_concept_words() -> frozenset[str]:
+    return frozenset(w for c in _concepts() for w in c if len(w) >= FUZZY_MIN_LETTERS)
+
+
+@lru_cache(maxsize=4096)
+def _near_concept_word(word: str) -> str | None:
+    """A concept word this cleaned word is a likely typo of ("citzen" for
+    "citizen"): both at least ``FUZZY_MIN_LETTERS`` long, rapidfuzz ratio at
+    least ``FUZZY_SCORE`` (a letter left out or added; a letter swapped for
+    another, "content" for "consent", is not enough)."""
+    from rapidfuzz import fuzz
+
+    if len(word) < FUZZY_MIN_LETTERS:
+        return None
+    for w in _long_concept_words():
+        if fuzz.ratio(word, w) >= FUZZY_SCORE:
+            return w
+    return None
+
+
+def clearly_english(text: str) -> bool:
+    """No letter outside ASCII and none of ``_FOREIGN_WORDS``. A wording in
+    another language can't be read by the English concept list, so it is
+    held back rather than guessed at."""
+    if any(ch.isalpha() and ord(ch) > 127 for ch in text):
+        return False
+    words = re.findall(r"[a-z]+", text.lower())
+    return not any(w in _FOREIGN_WORDS for w in words)
+
+
+def _held_back(text: str) -> bool:
+    if not text.strip():
+        return False
+    if not clearly_english(text) or _RAW_SENSITIVE.search(text):
+        return True
+    words = set(clean_question(text).split())
+    if not words:
+        return False
+    words |= {n for n in map(_near_concept_word, words - _long_concept_words()) if n}
+    return any(c <= words for c in _concepts())
+
+
+def sensitive_words(wording: str, options: Sequence[str] = ()) -> bool:
+    """Is the wording (or a choice label) held back from the AI? When its
+    cleaned words hold one of ``SENSITIVE_CONCEPTS`` (a cleaned word within
+    a letter of a long concept word counts as it), its words as written
+    match ``_RAW_SENSITIVE``, or it isn't ``clearly_english``. Then the
+    question may be about a sensitive field, whatever the rules made of it
+    (the owner's rule)."""
+    return any(_held_back(str(t or "")) for t in (wording, *options))
+
+
 def may_suggest(wording: str, options: Sequence[str], field_key: str | None) -> bool:
     """May a question go to a ``FieldSuggester`` at all? Never for a
-    sensitive field, never for a question ``never_sent`` flags."""
+    sensitive field, never for a question ``never_sent`` flags, and never
+    for one whose words touch a sensitive field (``sensitive_words``)."""
     from app.services.answer_suggest import never_sent
 
     f = catalog.field(field_key) if field_key else None
     if f is not None and f.sensitive:
+        return False
+    if sensitive_words(wording, options):
         return False
     return not never_sent(wording, list(options))
 

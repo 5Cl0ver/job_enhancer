@@ -11,7 +11,6 @@ users listed and ``shadow`` to everyone else, so the owner goes first while
 everyone else sends comparison data.
 """
 
-from datetime import UTC, datetime
 from typing import Literal
 
 from app.config import settings
@@ -91,28 +90,27 @@ def has_key() -> bool:
     return bool((settings.nvidia_api_key or "").strip())
 
 
-async def breaker_open(db) -> bool:
-    """The match breaker in ``ai_model_health`` (data-model 1.3) is open
-    until its ``until``. PR 2's ``suggest`` opens and closes it."""
-    from app.services.ai_boost import HEALTH_KEY
-
-    row = await db.get(AppSetting, HEALTH_KEY)
-    b = (row.value or {}).get("match_breaker") if row is not None else None
-    if not isinstance(b, dict):
-        return False
-    try:
-        until = datetime.fromisoformat(str(b.get("until")))
-    except ValueError:
-        return False
-    if until.tzinfo is None:
-        until = until.replace(tzinfo=UTC)
-    return until > datetime.now(UTC)
+_UNREAD = object()
 
 
-async def ai_for(db, s: dict | None = None) -> Literal["off", "on"]:
+async def key_refused(db, breaker=_UNREAD) -> bool:
+    """The match breaker (``suggest.BREAKER_KEY``, its own row) is open for
+    a refused key, until its ``until``. A rate limit's hold is not a
+    refusal: the AI stays on and each call answers ``busy`` without sending
+    (D31). ``suggest`` opens and closes the breaker. ``breaker``: the open
+    breaker (``suggest.breaker``) if read."""
+    from app.profile import suggest
+
+    b = await suggest.breaker(db) if breaker is _UNREAD else breaker
+    return b is not None and b.get("why") != "rate"
+
+
+async def ai_for(db, s: dict | None = None, *, breaker=_UNREAD) -> Literal["off", "on"]:
     """``off`` when the matcher or its AI switch is off, no key is set, or
-    the breaker is open; ``on`` otherwise. ``s``: the ``setting`` if read."""
+    the breaker is open for a refused key; ``on`` otherwise (a rate limit's
+    hold included). ``s``: the ``setting`` if read; ``breaker``: the open
+    breaker if read."""
     s = s if s is not None else await setting(db)
     if s["mode"] == "off" or s["ai"] != "on" or not has_key():
         return "off"
-    return "off" if await breaker_open(db) else "on"
+    return "off" if await key_refused(db, breaker) else "on"

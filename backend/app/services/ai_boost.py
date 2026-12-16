@@ -68,6 +68,10 @@ HELPERS = {
     "letter": "boost_letter",
     # One sealed pass over a page's open questions (071 C): fill_assist.
     "fill": "boost_fill",
+    # The career profile's AI fallback (spec 084, D30): app/profile/suggest.
+    # Not behind the person's switch (only a question's wording and choice
+    # labels go out), so it calls ``post_chat`` itself, never ``ask``.
+    "match": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"
@@ -385,16 +389,29 @@ class _NextModel(Exception):
 
 
 class _Stop(Exception):
-    """No model will answer now (key rejected, rate limited, bad request)."""
+    """No model will answer now (key rejected, rate limited, bad request).
+    ``status`` is the HTTP status and ``retry_after`` the 429's
+    ``Retry-After`` header, as sent (the AI fallback's breaker reads both)."""
+
+    def __init__(
+        self, why: str, status: int | None = None, retry_after: str | None = None
+    ):
+        super().__init__(why)
+        self.status, self.retry_after = status, retry_after
 
 
-async def _post(model: str, messages: list[dict], max_tokens: int) -> str:
-    """One model's reply text. Raises _NextModel or _Stop."""
+async def post_chat(
+    model: str, messages: list[dict], max_tokens: int, timeout_s: float | None = None
+) -> str:
+    """One model's reply text. Raises _NextModel or _Stop. Public for the
+    career profile's AI fallback (spec 084, app/profile/suggest), which
+    gives each model ``timeout_s`` of its own deadline; ``TIMEOUT_S`` (and
+    a second more for the whole call) otherwise."""
+    limit = TIMEOUT_S if timeout_s is None else timeout_s
+    whole = TIMEOUT_S + 1 if timeout_s is None else timeout_s
     try:
-        async with asyncio.timeout(TIMEOUT_S + 1):
-            async with httpx.AsyncClient(
-                timeout=TIMEOUT_S, transport=_transport
-            ) as client:
+        async with asyncio.timeout(whole):
+            async with httpx.AsyncClient(timeout=limit, transport=_transport) as client:
                 r = await client.post(
                     API_URL,
                     headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
@@ -414,7 +431,11 @@ async def _post(model: str, messages: list[dict], max_tokens: int) -> str:
     if r.status_code >= 500:
         raise _NextModel(f"HTTP {r.status_code}")
     if r.status_code != 200:
-        raise _Stop(f"HTTP {r.status_code}")
+        raise _Stop(
+            f"HTTP {r.status_code}",
+            status=r.status_code,
+            retry_after=r.headers.get("Retry-After"),
+        )
     try:
         content = r.json()["choices"][0]["message"].get("content")
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
@@ -724,7 +745,7 @@ async def _ask_models(
     for model in await models_to_try(db):
         t0 = time.monotonic()
         try:
-            text = await _post(model, messages, max_tokens)
+            text = await post_chat(model, messages, max_tokens)
         except _NextModel as exc:
             timed_out = timed_out or exc.timed_out
             logger.info("Smart boost %s: model=%s %s, next", helper, model, exc.why)
@@ -761,7 +782,7 @@ async def model_health(db: AsyncSession) -> dict[str, dict]:
 async def probe(model: str) -> tuple[str, str]:
     """(state, detail) for one model, by really asking it to say OK."""
     try:
-        await _post(model, [{"role": "user", "content": "Say OK."}], 16)
+        await post_chat(model, [{"role": "user", "content": "Say OK."}], 16)
     except _NextModel as exc:
         return (EOL if exc.gone else FAILING), exc.why
     except _Stop as exc:

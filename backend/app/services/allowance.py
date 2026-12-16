@@ -40,7 +40,20 @@ BOOST_KINDS = (
     # One sealed AI pass over a page's open questions (071 C).
     "boost_fill",
 )
-DAILY_KINDS = ("ai_document", "ai_read", "ai_autofill", "live_search", *BOOST_KINDS)
+# The career profile's AI fallback (spec 084, D31): one call holds up to 25
+# questions a matcher left; cache hits cost nothing. Counted like a Smart
+# boost helper (``boost_take``, the app's day) but not one: only a
+# question's wording and choice labels go out, so the person's Smart boost
+# switch doesn't gate it and Me → My AI doesn't list it (D30).
+MATCH_KINDS = ("boost_match",)
+DAILY_KINDS = (
+    "ai_document",
+    "ai_read",
+    "ai_autofill",
+    "live_search",
+    *BOOST_KINDS,
+    *MATCH_KINDS,
+)
 # Every Smart boost call (anyone's) also spends one of the app's day, so one
 # person can't drain the shared free AI credits (user_id NULL row).
 BOOST_APP = "boost_app_day"
@@ -67,6 +80,8 @@ DEFAULTS: dict[str, int] = {
     "boost_letter": 3,
     # One call a page (a step's open questions, at most 25).
     "boost_fill": 40,
+    # One call a page's new questions (at most 25), spec 084.
+    "boost_match": 40,
     BOOST_APP: 500,
 }
 MAX_VALUE = 10_000
@@ -83,6 +98,7 @@ _NAMES = {
     "boost_suggest": ("Smart boost answer suggestions", []),
     "boost_letter": ("Smart boost letter drafts", []),
     "boost_fill": ("Smart boost page answers", []),
+    "boost_match": ("Matching help for new questions", []),
 }
 
 
@@ -464,7 +480,7 @@ def kinds_on() -> dict[str, bool]:
         "live_search": True,
         # Smart boost is each person's own switch (Me → My AI), which shows
         # its own "left today"; no label elsewhere.
-        **dict.fromkeys(BOOST_KINDS, False),
+        **dict.fromkeys((*BOOST_KINDS, *MATCH_KINDS), False),
     }
 
 

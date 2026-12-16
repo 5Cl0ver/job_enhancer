@@ -25,9 +25,11 @@ from app.profile import (
     catalog,
     match_index,
     matcher,
+    matcher_switch,
     read,
     search,
     store,
+    suggest,
     switch,
     write,
 )
@@ -484,13 +486,21 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
         for q in body.questions
     ]
     matches = await RulesMatcher().match(db, user.id, questions)
-    # Step 11, the AI, comes with PR 2: until then it never runs, so every
-    # call says "off" (and so does a caller that asked for none).
-    ai_state = "off"
-    keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
     company_key = (body.company_key or "").strip().lower()[:255] or None
     if company_key is None and body.saved_job_id is not None:
         company_key = await write.company_of(db, body.saved_job_id, user.id)
+    # Step 11, the AI: only questions at fallback, only when the caller, the
+    # switch and the user's own mode (not a pilot's other users) all want
+    # it; a sure answer is check, never fill (D32). The employer is never
+    # sent: the page's company, else the job's, becomes "the company".
+    ai_state = "off"
+    if body.ai:
+        s = await matcher_switch.setting(db)  # read once for both
+        if await matcher_switch.mode_for(db, user, s=s) == "on":
+            matches, ai_state = await suggest.fallback(
+                db, user, questions, matches, company=body.company or company_key, s=s
+            )
+    keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
     answers = await read.values(
         db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
     )

@@ -77,7 +77,7 @@ class NvidiaSuggester:
 
 def suggester(db_setting: dict) -> FieldSuggester: ...
     # NvidiaSuggester when settings.nvidia_api_key is set, profile_matcher.ai is "on"
-    # and the breaker is closed; NullSuggester otherwise.
+    # and the breaker is not open for a refused key; NullSuggester otherwise.
 
 def allowed_fields() -> list[str]: ...          # non-sensitive catalog fields, stored or derived
 def build_messages(items: list[tuple[str, list[str]]]) -> list[dict]: ...   # data-model 4
@@ -99,7 +99,7 @@ MODES = ("off", "shadow", "pilot", "on")
 async def setting(db) -> dict: ...              # {"mode", "pilot_users", "ai"} with defaults
 async def set_setting(db, *, mode=None, pilot_users=None, ai=None) -> dict: ...
 async def mode_for(db, user) -> Literal["off", "shadow", "on"]: ...   # data-model 1.3 table
-async def ai_for(db) -> Literal["off", "on"]: ...  # "off" when the switch is off, no key, or the breaker is open
+async def ai_for(db) -> Literal["off", "on"]: ...  # "off" when the switch is off, no key, or the breaker is open for a refused key (a rate limit: "on", calls say busy)
 ```
 
 ### 1.5 `write.py` (one new function)

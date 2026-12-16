@@ -43,6 +43,10 @@ class Settings(BaseSettings):
     # The same pause for writing documents and the Autofill AI pass: while
     # off, the app shows no "AI documents left today" labels (spec 019 R13).
     ai_writing_on: bool = False
+    # The career profile's AI fallback (spec 084, D31): one server-wide token
+    # bucket of this many NVIDIA requests a minute (under the trial key's 40).
+    # The server runs one uvicorn process; with more workers, divide by them.
+    ai_match_rpm: int = Field(default=30, ge=1)
 
     # Job APIs — OPTIONAL. Adzuna + JSearch need keys; without them those two
     # sources just return nothing (the app still aggregates from the keyless
