@@ -27,8 +27,8 @@ Rules for every task:
 
 ## Phase 3: US2, the import (PR 2)
 
-- [ ] T012 Write tests/test_profile_legacy.py, then backend/app/profile/legacy.py: `key_to_field` and every row of data-model section 9, including the pay merge (D10), the email (D11), the `@key` duplicates, `@m:` keys with a `#detail` part, `site|` and `essay|` keys, facts (D22), and typed taught answers.
-- [ ] T013 Write tests/test_profile_migrate.py, then backend/app/profile/migrate.py. A fixture user has every kind of legacy row. The test checks that:
+- [X] T012 Write tests/test_profile_legacy.py, then backend/app/profile/legacy.py: `key_to_field` and every row of data-model section 9, including the pay merge (D10), the email (D11), the `@key` duplicates, `@m:` keys with a `#detail` part, `site|` and `essay|` keys, facts (D22), and typed taught answers.
+- [X] T013 Write tests/test_profile_migrate.py, then backend/app/profile/migrate.py. A fixture user has every kind of legacy row. The test checks that:
   - a dry run writes only the run row;
   - apply places 100% of rows, and the counts add up;
   - apply twice gives an identical store;
@@ -36,7 +36,7 @@ Rules for every task:
   - legacy rows are untouched;
   - the report holds no values;
   - rollback rebuilds the legacy rows, including changes made after apply (the round-trip test, SC-002).
-- [ ] T014 Add the admin routes in backend/app/api/v1/admin.py (`profile-import`, `profile-store`) and the CLI `python -m app.profile.migrate --mode dry_run|apply|rollback [--user UUID]`. Test that admin access is enforced and that the background run writes one row per user.
+- [X] T014 Add the admin routes in backend/app/api/v1/admin.py (`profile-import`, `profile-store`) and the CLI `python -m app.profile.migrate --mode dry_run|apply|rollback [--user UUID]`. Test that admin access is enforced and that the background run writes one row per user.
 
 ## Phase 4: US1 and US3, every reader and writer (PR 3)
 
