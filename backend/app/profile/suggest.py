@@ -5,24 +5,30 @@ Only questions the rules left at ``fallback`` ever get here, and only when
 ``interfaces.may_suggest`` allows them (never a sensitive field, never a
 question ``never_sent`` flags). What goes out is the question's wording and
 its choice labels, nothing else: the page's company becomes "the company"
-first (so the same question at two employers shares one cache entry, and
-the employer isn't sent), then ``ai_boost.strip_pii`` takes out anything
-personal a page put in a label. The model picks from the non-sensitive
-catalog fields only, or ``none``: custom fields are never offered, because
-their labels are wordings the user saved (data-model section 4).
+(so the same question at two employers shares one cache entry, and the
+employer isn't sent) and ``ai_boost.strip_pii`` takes out anything personal
+a page put in a label. The model picks from the non-sensitive catalog
+fields only, never a strict one (D50), or ``none``: custom fields are never
+offered, because their labels are wordings the user saved (data-model
+section 4).
 
 The cache key (data-model 1.4) is the SHA-256 of ``catalog.VERSION``, the
 cleaned wording and the sorted cleaned labels, so it is the same for every
-user who meets the question.
+user who meets the question. A sure answer is kept with who asked (a
+hash): for anyone else a hit is only a suggestion (``ask``), since the
+other questions of the call it came from could have steered it.
 
 ``NvidiaSuggester.suggest_many`` asks (research D31): the shared cache
 first (a ``none`` answer too; a hit costs nothing), then up to 25 questions
 a call. Each call takes one of a server-wide bucket of ``AI_MATCH_RPM``
-requests a minute, one of the person's ``boost_match`` and one of the app's
+requests a minute (given back when the person is capped, since nothing is
+sent), one of the person's ``boost_match`` and one of the app's
 ``boost_app_day`` (the owner counted, never stopped), all inside a 5 second
-deadline. A refused key (401, 403) opens the breaker for an hour with one
-outage report; a rate limit (429) opens it for its ``Retry-After``; a
-server error, a model timeout or a junk reply goes on to the next model.
+deadline. The person's details for ``strip_pii`` are read in ai_boost's own
+session, never the caller's. A refused key (401, 403) opens the breaker
+for an hour with one outage report; a rate limit (429) opens it for its
+``Retry-After``, while the AI stays on and answers ``busy``; a server
+error, a model timeout or a junk reply goes on to the next model.
 None of it breaks a fill: each question comes back with why it has no
 answer. Logs hold counts, never a word that was sent.
 """
@@ -89,16 +95,20 @@ _LEGAL_END = re.compile(
 
 @lru_cache(maxsize=1)
 def _allowed() -> tuple[str, ...]:
+    strict = matcher.data().strict_fields
     return tuple(
         f.id
         for f in catalog.CATALOG.fields
-        if not f.sensitive and (f.store or f.derive)
+        if not f.sensitive and (f.store or f.derive) and f.id not in strict
     )
 
 
 def allowed_fields() -> list[str]:
     """The fields the model may pick: non-sensitive catalog fields that are
-    stored or derived, in catalog order. Never a custom field."""
+    stored or derived, in catalog order. Never a custom field, and never a
+    strict field (D50: only a rule that accounts for every word answers
+    "Are you based in the country?"; a look-alike such as "Are you based in
+    Germany?" has another answer)."""
     return list(_allowed())
 
 
@@ -110,15 +120,31 @@ def _company_names(company: str | None) -> list[str]:
     return sorted((n for n in names if len(n) >= 2), key=len, reverse=True)
 
 
-def _without_company(text: str, names: Sequence[str]) -> str:
+def _without_company(text: str, names: Sequence[str], *, loose: bool = True) -> str:
+    """``names`` as whole words become "the company". With ``loose`` false,
+    not where the name sits inside an address (after ``@``, ``.``, ``/``,
+    ``:`` or ``-``, or before ``.x``, ``@``, ``/`` or ``-x``): an email or a
+    link of the person's at the employer's domain must reach ``strip_pii``
+    whole."""
+    before, after = r"(?<!\w)", r"(?!\w)"
+    if not loose:
+        before, after = r"(?<![\w@./:-])", r"(?!\w|[.@/-]\w)"
     for name in names:
         words = r"\s+".join(re.escape(w) for w in name.split())
-        text = re.sub(rf"(?<!\w){words}(?!\w)", THE_COMPANY, text, flags=re.I)
+        text = re.sub(rf"{before}{words}{after}", THE_COMPANY, text, flags=re.I)
     return text
 
 
 def _cut(options: Iterable[str]) -> list[str]:
     out = [str(o or "").strip()[:CHOICE_CHARS].strip() for o in options]
+    return [o for o in out if o][:MAX_CHOICES]
+
+
+def _first(options: Iterable[str]) -> list[str]:
+    """The first 20 labels that hold anything, whole: they are cut to 80
+    characters only after ``strip_pii`` (a cut email or name is no longer
+    found)."""
+    out = [str(o or "").strip() for o in options]
     return [o for o in out if o][:MAX_CHOICES]
 
 
@@ -131,17 +157,22 @@ def prepare(
     private: Iterable[str] = (),
 ) -> tuple[str, list[str]]:
     """(wording, choices) as they may go out: the page's ``company`` (and
-    the company without its legal ending) replaced by "the company", then
+    the company without its legal ending) replaced by "the company",
     ``strip_pii`` with the person's ``names`` and ``private`` strings, then
-    the choices cut to 20 of 80 characters. The company goes first, so a
-    company that holds the person's name is still "the company"."""
+    the choices cut to 20 of 80 characters. The company standing as words
+    goes first, so a company that holds the person's name is still "the
+    company"; inside an email or a link it goes only after ``strip_pii``,
+    which needs the person's own address whole ("fabianr@acme.com" must not
+    become "fabianr@the company.com"). Each label is cleaned whole before
+    it is cut."""
     names, private = list(names), list(private)
     company_names = _company_names(company)
 
     def clean(text: str) -> str:
-        return strip_pii(_without_company(text or "", company_names), names, private)
+        text = _without_company(text or "", company_names, loose=False)
+        return _without_company(strip_pii(text, names, private), company_names)
 
-    return clean(wording).strip(), _cut(clean(o) for o in _cut(options))
+    return clean(wording).strip(), _cut(clean(o) for o in _first(options))
 
 
 def build_messages(items: Sequence[tuple[str, Sequence[str]]]) -> list[dict]:
@@ -171,6 +202,12 @@ def cache_key(wording: str, options: Sequence[str]) -> str:
     labels = sorted(c for c in (clean_question(o) for o in options) if c)
     raw = "\n".join([str(catalog.VERSION), clean_question(wording), *labels])
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _asker(user_id) -> str:
+    """Who asked, as kept beside a sure answer in the shared cache: a short
+    hash of the account id, never the id itself."""
+    return hashlib.sha256(f"match-asker\n{user_id}".encode()).hexdigest()[:16]
 
 
 # --------------------------------------------------------------------------- #
@@ -205,6 +242,11 @@ class _Bucket:
             self._tokens -= 1
             return True
         return False
+
+    def give_back(self) -> None:
+        """A token taken for a request that was never sent."""
+        if self._tokens is not None:
+            self._tokens = min(float(settings.ai_match_rpm), self._tokens + 1)
 
 
 _bucket = _Bucket()
@@ -432,14 +474,33 @@ class NvidiaSuggester:
         return [out[n] for n in range(1, len(items) + 1)]
 
     async def _ask_all(self, db, user, items, company, give, rest, counts) -> None:
-        # Read now: the caller's object is never loaded again from here.
-        me = SimpleNamespace(id=user.id, role=user.role)
+        # Read now: the caller's object is never loaded again from here, and
+        # the caller's session is never used (a failure or the deadline
+        # there would leave resolve's session broken).
+        me = SimpleNamespace(
+            id=user.id,
+            role=user.role,
+            name=user.name,
+            email=user.email,
+            profile_store_since=getattr(user, "profile_store_since", None),
+        )
         b = await self._open_breaker()
         if b is not None:
             # A refused key: off without trying; a rate limit: busy.
             rest("busy" if b.get("why") == "rate" else "off")
             return
-        names, private = await ai_boost.personal_details(db, user)
+        found: dict = {}
+
+        async def details(own) -> None:
+            found["d"] = await ai_boost.personal_details(own, me)
+
+        await _own(details)
+        if "d" not in found:
+            # Nothing goes out unless the person can be taken out of it.
+            rest("failed")
+            return
+        names, private = found["d"]
+        by = _asker(me.id)
         pending: dict[str, list[int]] = {}  # cache key -> question numbers
         sent: dict[str, tuple[str, list[str]]] = {}
         for n, (wording, options) in enumerate(items, start=1):
@@ -453,9 +514,12 @@ class NvidiaSuggester:
             pending.setdefault(key, []).append(n)
             sent.setdefault(key, (q, choices))
         for key, hit in (await ai_boost.cache_get_many(HELPER, list(pending))).items():
+            # Another person's sure answer is only a suggestion: the other
+            # questions of the call it came from could have steered it.
+            sure = bool(hit.get("sure")) and hit.get("by") == by
             for n in pending.pop(key):
                 counts["cache"] += 1
-                give(n, hit.get("field_key"), hit.get("sure"), "cache")
+                give(n, hit.get("field_key"), sure, "cache")
         keys = list(pending)
         models = await ai_boost.models_in_order() if keys else []
         for i in range(0, len(keys), MAX_ITEMS):
@@ -479,7 +543,9 @@ class NvidiaSuggester:
                 sure = a is not None and a.sure and field is not None
                 if a is not None:  # a missing n is no answer: not kept
                     kept[k] = (
-                        {"field_key": field, "sure": sure}
+                        {"field_key": field, "sure": sure, "by": by}
+                        if sure
+                        else {"field_key": field, "sure": False}
                         if field
                         else {"field_key": None}
                     )
@@ -512,6 +578,7 @@ class NvidiaSuggester:
 
         await _own(take)
         if period.get("p") is None:
+            _bucket.give_back()  # nothing was sent
             raise _Done("cap")
 
         async def refund() -> None:
@@ -600,9 +667,16 @@ def refused(q: Question, m: Match, labels: frozenset[str] = frozenset()) -> bool
 def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
     """The AI's answer as a match: ``check`` when sure, ``ask`` when not,
     never ``fill`` (D32). An answer the matcher's checks refuse
-    (``matcher.ai_keeps``) leaves the question at ``fallback``."""
+    (``matcher.ai_keeps``) leaves the question at ``fallback``. A field
+    kept for no one (``reuse: never``, a statement the user makes) is
+    ``never`` as step 10 makes it, and an unsure guess at one names no
+    field (step 10's floor comes first)."""
     if s.field_key is None or not matcher.ai_keeps(q, s.field_key):
         return replace(m, ai=s.status)
+    if catalog.field(s.field_key).reuse == "never":
+        if not s.sure:
+            return replace(m, ai=s.status)
+        return Match(m.id, s.field_key, "ai", SURE_SCORE, decision="never", ai=s.status)
     return Match(
         m.id,
         s.field_key,

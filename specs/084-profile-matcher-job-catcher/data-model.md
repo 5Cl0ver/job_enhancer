@@ -152,7 +152,7 @@ class Question:
     - `F.reuse == "offer"` (a custom field): `ask`;
     - `F` sensitive: `s ≥ 0.90` and the layer is one of `user_wording`, `shared_wording`, `catalog_example`, `seed_wording`, `legacy_key`, `attribute`, `pattern` → `fill`; otherwise `ask`;
     - `s ≥ 0.90`: `fill`; otherwise (`0.75 ≤ s < 0.90`): `check`.
-11. **AI** (after the matcher, in `resolve`): questions at `fallback` go to the suggester when allowed (section 4). An AI answer sets `field_key`, layer `ai`, score 0.80 if sure else 0.60, decision `check` if sure else `ask`, and is then put through step 2's fit check (a misfit AI answer is dropped).
+11. **AI** (after the matcher, in `resolve`): questions at `fallback` go to the suggester when allowed (section 4). An AI answer sets `field_key`, layer `ai`, score 0.80 if sure else 0.60, decision `check` if sure else `ask`, and is then put through step 2's fit check (a misfit AI answer is dropped). The AI never answers a strict field (it is never offered one, and one named is dropped: research D50, Notes from the build), and a sure answer for a `reuse: never` field is `never`, as in step 10 (an unsure one names no field).
 12. **Answer.** As 083's resolve: the user's answer for `field_key`, dropped if sensitive and unconfirmed. `transform: "negate"` is returned only for `yes_no` fields.
 
 ### 2.4 Output
@@ -219,7 +219,7 @@ On every bundle reply, including `{"changed": false}`:
 "matcher": {"mode": "on", "index_etag": "\"3f9c...\"", "ai": "off"}
 ```
 
-`mode` is the user's mode (section 1.3). `index_etag` is the current ETag of the user's match index, so Job Catcher refetches it only when it changes. `ai` is the switch as it applies right now (`off` while the breaker is open).
+`mode` is the user's mode (section 1.3). `index_etag` is the current ETag of the user's match index, so Job Catcher refetches it only when it changes. `ai` is the switch as it applies right now (`off` while the breaker is open for a refused key; a rate limit's hold leaves it `on`, and resolve says `busy`).
 
 When the user's matcher mode is `on` (section 1.3), the full bundle's `fields` also holds (with `off` or `shadow` the bundle is 083's, plus `matcher`):
 

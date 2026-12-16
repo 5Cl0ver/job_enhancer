@@ -13,6 +13,7 @@ reaches NVIDIA.
 
 import json
 from datetime import UTC, datetime
+from pathlib import Path
 
 import httpx
 import pytest
@@ -20,12 +21,43 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.api.v1 import profile as profile_api
 from app.config import settings
+from app.models.job_listing import JobListing
+from app.models.saved_job import SavedJob
 from app.profile import catalog, matcher, matcher_switch, suggest, switch, write
 from app.profile.clean import clean_question
 from app.profile.interfaces import Match, Question
 from app.services import ai_boost
 
 URL = "/v1/profile/resolve"
+BANK = (
+    Path(__file__).resolve().parents[2]
+    / "extension"
+    / "test"
+    / "questions"
+    / "public-bank.json"
+)
+
+
+async def _saved_job(db, user, company):
+    listing = JobListing(
+        title="Engineer",
+        company=company,
+        source="manual",
+        external_id=f"x-{company}",
+        location="Remote",
+        apply_url="https://example.com/apply",
+        content_hash=f"h-{company}".ljust(64, "0"),
+        title_normalized="engineer",
+        company_normalized=company.lower(),
+    )
+    db.add(listing)
+    await db.flush()
+    job = SavedJob(user_id=user.id, job_listing_id=listing.id)
+    db.add(job)
+    await db.flush()
+    return job
+
+
 M1, M2 = "model/one", "model/two"
 
 
@@ -33,7 +65,7 @@ class Fake:
     """Answers each request from ``pick(q) -> (field, sure)``, or with a
     status code; records every body."""
 
-    def __init__(self, pick=lambda q: ("avail.relocate", True), status=200):
+    def __init__(self, pick=lambda q: ("avail.on_site", True), status=200):
         self.pick, self.status = pick, status
         self.calls: list[dict] = []
 
@@ -116,6 +148,7 @@ def _q(i, text, kind="radio", options=("Yes", "No"), **kw) -> dict:
 
 
 MOVE = _q("m", "Could you move to Denver?")
+ONSITE = _q("m", "Could you work on site in Denver?")
 SHOE = _q("s", "Shoe size", kind="select", options=("8", "9"))
 
 
@@ -123,14 +156,14 @@ SHOE = _q("s", "Shoe size", kind="select", options=("8", "9"))
 
 
 async def test_a_sure_answer_is_check_with_the_answer(client, ai_on, fake, db_session):
-    await write.set_answer(db_session, ai_on.id, "avail.relocate", True, source="you")
+    await write.set_answer(db_session, ai_on.id, "avail.on_site", True, source="you")
     await db_session.commit()
-    f = fake(pick=lambda q: ("avail.relocate", True))
-    body = await _resolve(client, MOVE)
+    f = fake(pick=lambda q: ("avail.on_site", True))
+    body = await _resolve(client, ONSITE)
     (m,) = body["matches"]
     assert {k: m[k] for k in m if k != "answer"} == {
         "id": "m",
-        "field_key": "avail.relocate",
+        "field_key": "avail.on_site",
         "layer": "ai",
         "score": 0.8,
         "decision": "check",
@@ -146,12 +179,12 @@ async def test_a_sure_answer_is_check_with_the_answer(client, ai_on, fake, db_se
 async def test_an_unsure_answer_is_ask_without_an_answer(
     client, ai_on, fake, db_session
 ):
-    await write.set_answer(db_session, ai_on.id, "avail.relocate", True, source="you")
+    await write.set_answer(db_session, ai_on.id, "avail.on_site", True, source="you")
     await db_session.commit()
-    fake(pick=lambda q: ("avail.relocate", False))
-    (m,) = (await _resolve(client, MOVE))["matches"]
+    fake(pick=lambda q: ("avail.on_site", False))
+    (m,) = (await _resolve(client, ONSITE))["matches"]
     assert (m["field_key"], m["layer"], m["score"], m["decision"]) == (
-        "avail.relocate",
+        "avail.on_site",
         "ai",
         0.6,
         "ask",
@@ -184,9 +217,9 @@ async def test_the_ai_never_fills(client, ai_on, fake):
 
 
 async def test_a_second_call_is_served_from_the_cache(client, ai_on, fake):
-    f = fake(pick=lambda q: ("avail.relocate", True))
-    await _resolve(client, MOVE)
-    body = await _resolve(client, MOVE)
+    f = fake(pick=lambda q: ("avail.on_site", True))
+    await _resolve(client, ONSITE)
+    body = await _resolve(client, ONSITE)
     assert len(f.calls) == 1
     assert body["ai"] == "cache" and body["matches"][0]["ai"] == "cache"
     assert body["matches"][0]["decision"] == "check"
@@ -214,17 +247,21 @@ async def test_the_subject_drop_applies_to_the_ai(client, ai_on, fake, text):
 async def test_a_misfit_ai_answer_is_dropped(client, ai_on, fake):
     """Step 2's fit check: an email is no Yes/No radio's answer."""
     fake(pick=lambda q: ("contact.email", True))
-    (m,) = (await _resolve(client, MOVE))["matches"]
+    (m,) = (await _resolve(client, ONSITE))["matches"]
     assert (m["field_key"], m["decision"]) == (None, "fallback")
 
 
 @pytest.mark.parametrize(
-    "text", ["Are you unwilling to move to Denver?", "Would you never move to Denver?"]
+    "text, field",
+    [
+        ("Are you unwilling to work weekend shifts?", "avail.shift"),
+        ("Would you be unable to come to the office in Denver?", "avail.on_site"),
+    ],
 )
-async def test_the_ai_never_crosses_a_negation(client, ai_on, fake, text):
+async def test_the_ai_never_crosses_a_negation(client, ai_on, fake, text, field):
     """A yes/no answer for a wording that reads the field's opposite would
     fill the wrong answer (D28): dropped, as a link of it would be."""
-    fake(pick=lambda q: ("avail.relocate", True))
+    fake(pick=lambda q: (field, True))
     (m,) = (await _resolve(client, _q("n", text)))["matches"]
     assert (m["field_key"], m["decision"]) == (None, "fallback")
 
@@ -322,17 +359,181 @@ async def test_the_page_company_goes_out_as_the_company(client, ai_on, fake):
     assert [q["q"] for q in f.sent()] == ["Why the company?"]
 
 
+@pytest.mark.parametrize("how", ["saved_job_id", "company_key"])
+async def test_the_saved_jobs_company_goes_out_as_the_company(
+    client, ai_on, fake, db_session, how
+):
+    """A call that names the job only by ``saved_job_id`` or ``company_key``
+    (no ``company``) still never sends the employer's name."""
+    job = await _saved_job(db_session, ai_on, "Larkspur Quillworks")
+    await db_session.commit()
+    f = fake(pick=lambda q: (None, False))
+    ref = (
+        {"saved_job_id": str(job.id)}
+        if how == "saved_job_id"
+        else {"company_key": "larkspur quillworks"}
+    )
+    await _resolve(
+        client, _q(1, "Why Larkspur Quillworks?", kind="textarea", options=()), **ref
+    )
+    assert [q["q"] for q in f.sent()] == ["Why the company?"]
+
+
+# ── strict fields, reuse never, the rate-limit hold, pilot (review) ────────
+
+STRICT_FOR_AI = ("address.based_in_country", "avail.relocate")
+LOOK_ALIKES = [
+    "Are you currently located in Latin America?",
+    "Are you currently based in Germany?",
+    "Do you currently reside in Canada?",
+    "Could you move to Denver?",
+    "Would you relocate to our Austin office?",
+]
+
+
+def _bank_tricks() -> list[dict]:
+    bank = json.loads(BANK.read_text("utf-8"))["items"]
+    return [
+        _q(it["id"], it["question"], kind=it["kind"], options=it.get("options") or ())
+        for it in bank
+        if it["meaning"] == "trick"
+    ]
+
+
+@pytest.mark.parametrize("field", STRICT_FOR_AI)
+async def test_the_ai_never_answers_a_strict_field(
+    client, ai_on, fake, db_session, field
+):
+    """D50: a strict yes/no fact is filled only by a rule that reads every
+    word. An AI that always names the strict field must give no AI match on
+    any of the bank's look-alikes (with the person's answers stored)."""
+    for key in STRICT_FOR_AI:
+        await write.set_answer(db_session, ai_on.id, key, True, source="you")
+    await db_session.commit()
+    fake(pick=lambda q: (field, True))
+    qs = [_q(f"n{i}", t) for i, t in enumerate(LOOK_ALIKES)] + _bank_tricks()
+    got = []
+    for i in range(0, len(qs), 100):
+        got += (await _resolve(client, *qs[i : i + 100], company="Larkspur"))["matches"]
+    assert [m for m in got if m["layer"] == "ai"] == []
+    named = {m["id"] for m in got if m["id"].startswith("n")}
+    assert named == {f"n{i}" for i in range(len(LOOK_ALIKES))}
+    for m in got:
+        if m["id"].startswith("n"):
+            assert (m["decision"], m["answer"]) == ("fallback", None)
+
+
+def test_strict_fields_are_never_offered_to_the_ai():
+    assert not set(matcher.data().strict_fields) & set(suggest.allowed_fields())
+
+
+async def test_a_reuse_never_field_from_the_ai_is_never(client, ai_on, fake):
+    """data-model 2.3 step 10: a field kept for no one (a letter or a
+    statement the user writes each time) is ``never``, whoever named it; an
+    unsure guess at one names no field (the floor comes first)."""
+    q = _q("i", "Paste your letter of motivation", kind="textarea", options=())
+    fake(pick=lambda q: ("app.cover_letter", True))
+    (m,) = (await _resolve(client, q))["matches"]
+    assert (m["field_key"], m["layer"], m["decision"], m["answer"]) == (
+        "app.cover_letter",
+        "ai",
+        "never",
+        None,
+    )
+    fake(pick=lambda q: ("app.cover_letter", False))
+    other = _q("j", "Your motivation letter, please", kind="textarea", options=())
+    (m,) = (await _resolve(client, other))["matches"]
+    assert (m["field_key"], m["layer"], m["decision"]) == (None, None, "fallback")
+
+
+async def test_a_rate_limit_hold_reads_as_busy_not_off(client, ai_on, fake):
+    """D31: while a 429's hold is open, resolve says ``busy`` (and sends
+    nothing), not ``off``."""
+    f = fake(status=429)
+    first = await _resolve(client, MOVE)
+    assert first["ai"] == "busy" and first["matches"][0]["ai"] == "busy"
+    body = await _resolve(client, SHOE)
+    assert body["ai"] == "busy" and body["matches"][0]["ai"] == "busy"
+    assert len(f.calls) == 1
+
+
+async def test_a_pilot_runs_the_ai_only_for_its_users(
+    client, ai_on, fake, db_session, admin_user
+):
+    """With mode ``pilot``, a user outside the pilot (their own mode is
+    ``shadow``) never spends the AI, whatever their call asks for."""
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(admin_user.id)]
+    )
+    await db_session.commit()
+    f = fake()
+    body = await _resolve(client, MOVE, ai=True)
+    assert body["ai"] == "off" and body["matches"][0]["ai"] is None
+    assert f.calls == []
+    # In the pilot: asked.
+    await matcher_switch.set_setting(db_session, pilot_users=[str(ai_on.id)])
+    await db_session.commit()
+    fake(pick=lambda q: (None, False))
+    assert (await _resolve(client, SHOE))["ai"] == "used"
+
+
+async def test_the_callers_session_is_never_used_by_the_ai(
+    client, ai_on, fake, db_session, monkeypatch
+):
+    """The person's details for ``strip_pii`` are read in ai_boost's own
+    session, so a failure or a deadline there never leaves the request's
+    session broken; a failed read sends nothing and the rules' answers
+    still come back."""
+    seen = []
+    real = ai_boost.personal_details
+
+    async def spy(db, user):
+        seen.append(db)
+        return await real(db, user)
+
+    monkeypatch.setattr(ai_boost, "personal_details", spy)
+    fake(pick=lambda q: (None, False))
+    await _resolve(client, SHOE)
+    assert seen and all(db is not db_session for db in seen)
+
+    async def broken(db, user):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(ai_boost, "personal_details", broken)
+    f = fake()
+    first = _q("f", "First name", kind="text", options=())
+    body = await _resolve(client, first, _q("s2", "Hat size", kind="text", options=()))
+    assert body["ai"] == "failed" and f.calls == []
+    assert body["matches"][0]["decision"] == "fill"
+    assert body["matches"][1]["ai"] == "failed"
+
+
 # ── step 11's checks, on their own ─────────────────────────────────────────
 
 
 @pytest.mark.parametrize(
     "text, kind, options, field, kept",
     [
-        ("Could you move to Denver?", "radio", ("Yes", "No"), "avail.relocate", True),
-        ("Could you move to Denver?", "radio", ("Yes", "No"), "contact.email", False),
+        ("Could you work on site?", "radio", ("Yes", "No"), "avail.on_site", True),
+        ("Could you work on site?", "radio", ("Yes", "No"), "contact.email", False),
+        # A strict field, whatever the wording (D50).
+        ("Could you move to Denver?", "radio", ("Yes", "No"), "avail.relocate", False),
+        (
+            "Are you based in Germany?",
+            "radio",
+            ("Yes", "No"),
+            "address.based_in_country",
+            False,
+        ),
         ("Would they move to Denver?", "radio", ("Yes", "No"), "avail.relocate", False),
         ("Would they like a badge?", "text", (), "contact.preferred_name", True),
-        ("Are you unwilling to move?", "radio", ("Yes", "No"), "avail.relocate", False),
+        (
+            "Are you unwilling to work shifts?",
+            "radio",
+            ("Yes", "No"),
+            "avail.shift",
+            False,
+        ),
         ("Are you unwilling to say?", "text", (), "contact.preferred_name", True),
         ("Could you move to Denver?", "radio", ("Yes", "No"), "auth.citizen", False),
         ("Could you move to Denver?", "radio", ("Yes", "No"), "custom.ab12", False),

@@ -21,7 +21,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.config import Settings, settings
 from app.models.usage import AppSetting, UsageCounter
-from app.profile import catalog, matcher_switch, suggest
+from app.profile import catalog, matcher, matcher_switch, suggest
 from app.profile.clean import clean_question
 from app.profile.interfaces import NullSuggester
 from app.services import ai_boost, allowance, bug_reports
@@ -203,11 +203,14 @@ def _items(messages: list[dict]) -> list[dict]:
 
 
 def test_allowed_fields_are_the_non_sensitive_catalog_fields():
+    """Never a strict field either (D50: only a rule that reads every word
+    may answer one; review)."""
     allowed = suggest.allowed_fields()
+    strict = matcher.data().strict_fields
     want = [
         f.id
         for f in catalog.CATALOG.fields
-        if not f.sensitive and (f.store or f.derive)
+        if not f.sensitive and (f.store or f.derive) and f.id not in strict
     ]
     assert allowed == want
     assert len(allowed) == len(set(allowed)) > 60
@@ -305,6 +308,58 @@ def test_the_company_goes_first_then_strip_pii():
     assert q.startswith("Why the company?")
     assert "jo.ng@example.com" not in q and "Jo" not in q
     assert "[name]" in q
+
+
+@pytest.mark.parametrize(
+    "text, private",
+    [
+        ("Send my offer to fabianr@acme.com?", "fabianr@acme.com"),
+        (
+            "Is https://acme.com/careers/fabianr-portfolio your portfolio?",
+            "https://acme.com/careers/fabianr-portfolio",
+        ),
+        ("Is x@proton.me your email?", "x@proton.me"),
+    ],
+)
+def test_a_private_value_holding_the_company_is_still_stripped(text, private):
+    """The company is replaced around ``strip_pii``, never inside the
+    person's own email or link: "fabianr@the company.com" would send the
+    rest of it (review)."""
+    company = "Proton" if "proton" in text else "Acme"
+    q, opts = suggest.prepare(
+        text,
+        [f"Yes, {private}", "No"],
+        company=company,
+        names=["Fabian Rodriguez"],
+        private=[private],
+    )
+    sent = json.dumps([q, opts]).lower()
+    assert "fabianr" not in sent and "x@" not in sent
+    assert company.lower() not in sent
+    assert "[private]" in q
+
+
+def test_an_employers_own_link_loses_the_company_too():
+    q, _ = suggest.prepare(
+        "Have you read https://acme.com/values before applying?", [], company="Acme"
+    )
+    assert "acme" not in q.lower() and "the company" in q
+
+
+def test_a_choice_is_cleaned_whole_before_it_is_cut():
+    """A long label that ends in the person's email: cutting first would
+    leave a piece no pattern knows ("fabianrodz@gma") (review)."""
+    email = "fabianrodz@gmail.com"
+    label = "Send updates to my email address on file, " + "x" * 30 + " " + email
+    assert len(label) > suggest.CHOICE_CHARS
+    _, opts = suggest.prepare("How should we reach you?", [label, "Phone"], private=[])
+    assert "fabian" not in json.dumps(opts)
+    _, opts = suggest.prepare(
+        "Who are you?",
+        ["y" * 75 + " Fabian Rodriguez", "Someone else"],
+        names=["Fabian Rodriguez"],
+    )
+    assert "fabi" not in opts[0].lower() and all(len(o) <= 80 for o in opts)
 
 
 def test_strip_pii_runs_on_the_wording_and_the_choices():
@@ -588,23 +643,30 @@ async def test_the_shared_cache_serves_every_user_none_answers_too(
         (None, "used"),
     ]
     # Another person, the same questions (choices in another order): no
-    # call, nothing spent, the none kept too.
+    # call, nothing spent, the none kept too. Another person's sure answer
+    # is only a suggestion (``ask``): the other questions of the batch it
+    # came from could have steered it (review).
     again = await _ask(
         db_session,
         admin_user,
         [("how did you hear about us", ["Ad", "Friend"]), items[1]],
     )
     assert [(o.field_key, o.sure, o.status) for o in again] == [
-        (FIELD_A, True, "cache"),
+        (FIELD_A, False, "cache"),
         (None, False, "cache"),
     ]
     assert len(f.calls) == 1
     assert await _count(db_session, admin_user.id, "boost_match") == 0
+    # The person who asked keeps their own sure answer.
+    mine = await _ask(db_session, test_user, items[:1])
+    assert [(o.field_key, o.sure, o.status) for o in mine] == [(FIELD_A, True, "cache")]
     kept = await ai_boost.cache_get_many(
         "match", [suggest.cache_key(*items[0]), suggest.cache_key(*items[1])]
     )
+    by = suggest._asker(test_user.id)
+    assert by != suggest._asker(admin_user.id) and str(test_user.id) not in by
     assert kept == {
-        suggest.cache_key(*items[0]): {"field_key": FIELD_A, "sure": True},
+        suggest.cache_key(*items[0]): {"field_key": FIELD_A, "sure": True, "by": by},
         suggest.cache_key(*items[1]): {"field_key": None},
     }
 
@@ -678,6 +740,24 @@ async def test_the_server_wide_bucket(
     ai_on["t"] += 30
     assert (await _ask(db_session, admin_user, [("Q3", [])]))[0].status == "used"
     assert (await _ask(db_session, admin_user, [("Q4", [])]))[0].status == "busy"
+
+
+async def test_a_capped_call_gives_its_bucket_token_back(
+    db_session, test_user, admin_user, ai_on, script, monkeypatch
+):
+    """A person past their allowance sends nothing, so they never empty the
+    server-wide bucket for everyone else (review)."""
+    monkeypatch.setattr(settings, "ai_match_rpm", 1)
+    await allowance.save_limits(db_session, {"boost_match": 1})
+    await db_session.commit()
+    await allowance.boost_take(db_session, test_user, "boost_match")
+    await db_session.commit()
+    f = script(default=answer())
+    for q in ("Q1", "Q2", "Q3"):
+        assert (await _ask(db_session, test_user, [(q, [])]))[0].status == "cap"
+    assert f.calls == []
+    (out,) = await _ask(db_session, admin_user, [("Q4", [])])
+    assert out.status == "used" and len(f.calls) == 1
 
 
 async def test_the_bucket_counts_each_model_tried(
