@@ -562,3 +562,40 @@ async def test_a_fact_is_listed_once(db_session, test_user):
     await migrate.run_user(db_session, test_user, "apply")
     rows = await legacy.fact_rows(db_session, test_user.id)
     assert [r["id"] for r in rows] == [fact.id]
+
+
+async def test_reapply_after_rollback_adds_no_noise(db_session, test_user):
+    """Live test (2026-12-16): after a rollback, desired_salary holds the one
+    pay figure; applying again must not log 80,000 -> 80,000 as a clash, nor
+    put a settled pay answer back in Needs a look."""
+    db_session.add(
+        ApplicationProfile(
+            user_id=test_user.id,
+            min_pay={"amount": 80000, "currency": "USD", "period": "year"},
+            desired_salary=95000,
+            updated_at=T0,
+        )
+    )
+    db_session.add(
+        _ca(
+            test_user,
+            "careers.acme.com|desired salary",
+            "Desired salary",
+            "100,000",
+            at=T0,
+            host="careers.acme.com",
+        )
+    )
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    pay = await store.get_answer(db_session, test_user.id, "pay.expected")
+    assert pay.needs_look == "import_clash"
+    await write.confirm_answer(db_session, test_user.id, pay.id)  # the user settles it
+    await migrate.run_user(db_session, test_user, "rollback")
+    before = (await _store(db_session, test_user))["history"]
+    run = await migrate.run_user(db_session, test_user, "apply")
+    assert run.error is None
+    assert (await _store(db_session, test_user))["history"] == before
+    assert (
+        await store.get_answer(db_session, test_user.id, "pay.expected")
+    ).needs_look is None

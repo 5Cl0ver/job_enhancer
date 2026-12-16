@@ -33,7 +33,7 @@ import { pageFacts } from "./pageFacts.js";
 import { watchSubmits } from "./autofill/submitWatch.js";
 import { createStepWatch, sameStep, stepOf } from "./autofill/pageStep.js";
 import { watchApplyPresses } from "./autofill/applyClick.js";
-import { createCapture, watchCapture } from "./autofill/capture.js";
+import { createCapture, isAdvanceLabel, watchCapture } from "./autofill/capture.js";
 import { extractFromJsonLd } from "./extract/jsonld.js";
 
 /** The hiring company in the page's own job data (JSON-LD), or "". */
@@ -1706,7 +1706,8 @@ function start() {
       if (!record) return;
       const b = (e.composedPath?.() || []).find((n) => n?.matches?.('button, [role="button"], input[type="submit"]'));
       const label = (b?.value || b?.textContent || "").replace(/\s+/g, " ").trim();
-      if (label && label.length <= 40 && ADVANCE.test(label)) syncRecord();
+      // Next / Continue / Submit, the words capture.js knows (arrows aside).
+      if (label && label.length <= 40 && isAdvanceLabel(label)) syncRecord();
     },
     true,
   );

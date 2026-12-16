@@ -191,3 +191,48 @@ async def test_profile_row_matches_legacy_columns(db_session, test_user):
     assert row.sensitive_answers == {
         "veteran": {"on": True, "choices": ["I am not a protected veteran"]}
     }
+
+
+# ── live test fixes (2026-12-16): legal and personal custom answers ───────
+async def test_legal_and_personal_custom_answers_never_reach_claude(
+    db_session, test_user
+):
+    uid = test_user.id
+    asked = [
+        ("Have you ever been convicted of a felony?", "No"),
+        ("What kind of visa do you currently hold?", "US Citizen"),
+        ("Would you like to receive communications via SMS and/or WhatsApp?", "Yes"),
+        # A vague question whose answer says it all.
+        ("Identify Your Current Status", "U.S. Citizen"),
+        ("Favourite office plant?", "Fern"),
+    ]
+    for question, answer in asked:
+        cf = await write.create_custom_field(
+            db_session, uid, question, type="text", created_from="form"
+        )
+        await write.set_answer(
+            db_session, uid, cf.key, answer, source="form", wording=question
+        )
+    safe = {a.question for a in await read.ai_safe_answers(db_session, uid)}
+    assert safe == {"Favourite office plant?"}
+    text = await read.master_profile_text(db_session, test_user)
+    assert "Fern" in text
+    for word in ("felony", "visa", "SMS", "Current Status"):
+        assert word not in text
+    ctx = await read.tailoring_context(db_session, test_user)
+    assert {a.question for a in ctx.answers} == {"Favourite office plant?"}
+
+
+async def test_the_catalog_decides_for_its_own_fields(db_session, test_user):
+    """A driver's license is a catalog field the catalog calls not sensitive:
+    its answer stays in the AI-safe list even though its words are legal-ish."""
+    await write.set_answer(
+        db_session,
+        test_user.id,
+        "legal.drivers_license",
+        True,
+        source="form",
+        wording="Do you have a valid Driver's License?",
+    )
+    keys = {a.field_key for a in await read.ai_safe_answers(db_session, test_user.id)}
+    assert "legal.drivers_license" in keys

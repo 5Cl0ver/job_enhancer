@@ -83,7 +83,10 @@ def flip_value(value: Any) -> Any:
 def _sensitive_question(text: str) -> bool:
     from app.services.apply_learn import _PRIVATE, _SELF_ID
 
-    return bool(_SELF_ID.search(text or "") or _PRIVATE.search(text or ""))
+    if _SELF_ID.search(text or "") or _PRIVATE.search(text or ""):
+        return True
+    # Legal, age and SMS-consent questions too (083 live test, US3.5).
+    return read.private_question(text)
 
 
 def _company_question(text: str) -> bool:

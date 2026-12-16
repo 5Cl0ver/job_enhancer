@@ -203,3 +203,32 @@ async def test_fact_rows(db_session, test_user):
     facts = await legacy.fact_rows(db_session, uid)
     assert facts[0]["id"] == fid and facts[0]["answer"] == "June 1"
     assert facts[0]["question"] == "Earliest start?"
+
+
+# ── live test fixes (2026-12-16) ──────────────────────────────────────────
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Have you ever been convicted of a felony?",
+        "What's your citizenship / employment eligibility?",
+        "Would you like to receive communications via SMS and/or WhatsApp?",
+        "Do you have a disability?",
+    ],
+)
+async def test_legal_and_personal_questions_become_sensitive_custom_fields(
+    db_session, test_user, question
+):
+    from app.profile import catalog
+
+    p = await _place(db_session, test_user, legacy.legacy_key(question), question)
+    if p.field_key is not None:  # an exact catalog wording: its own sensitive field
+        assert catalog.field(p.field_key).sensitive is True
+    else:
+        assert p.custom.sensitive is True
+
+
+async def test_an_ordinary_question_stays_ordinary(db_session, test_user):
+    p = await _place(
+        db_session, test_user, "favourite office plant", "Favourite office plant?"
+    )
+    assert p.custom.sensitive is False

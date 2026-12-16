@@ -439,9 +439,7 @@ async def _place_row(db, uid, row: Row, field_key: str) -> ProfileAnswer | None:
         change.answer.needs_look = "no_match"
         row.action, row.to_field = "custom", "custom"
     answer = change.answer
-    if not change.changed and _norm(answer.value_text) != _norm(
-        row.value_text or row.value
-    ):
+    if not change.changed and not _same(answer, row):
         # Claude's answer never replaces the user's: kept in history instead.
         await _keep_in_history(db, answer, row)
     _add_ref(answer, row.tag)
@@ -453,6 +451,14 @@ async def _place_row(db, uid, row: Row, field_key: str) -> ProfileAnswer | None:
         ):
             answer.last_used_at = row.last_used_at
     return answer
+
+
+def _same(answer: ProfileAnswer, row: Row) -> bool:
+    """Does an old row hold the value the answer already has (as stored, or
+    as a form shows it)?"""
+    if answer.value == row.value:
+        return True
+    return _norm(answer.value_text) == _norm(row.value_text or row.value)
 
 
 def _add_ref(answer: ProfileAnswer, tag: str) -> None:
@@ -489,8 +495,13 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
             answer = await _place_row(db, uid, row, field_key)
             if row.taught is not None:
                 row.taught.field_key = answer.field_key if answer else field_key
-        values = {_norm(r.value) for r in members}
-        if answer is not None and len(values) > 1 and answer.needs_look is None:
+        if len(fresh) < len(members):
+            # Applied before: only a row that brings another value is a clash
+            # (a write-back's own copy of an answer never is; 083 live test).
+            clash = answer is not None and any(not _same(answer, r) for r in fresh)
+        else:
+            clash = len({_norm(r.value) for r in members}) > 1
+        if answer is not None and clash and answer.needs_look is None:
             answer.needs_look = "import_clash"
     for row in rows:
         if row.skip == "hint" and row.taught is not None and row.to_field:

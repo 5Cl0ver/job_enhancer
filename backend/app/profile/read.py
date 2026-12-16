@@ -11,10 +11,11 @@ Sensitive fields and forgotten answers never reach AI or Claude text:
 use (FR-010).
 """
 
+import re
 import uuid
 from collections.abc import Iterable
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from types import SimpleNamespace
 from typing import Any
 
@@ -35,6 +36,27 @@ _PERIOD_WORD = {
     "week": "Weekly",
     "day": "Daily",
 }
+
+
+def _aware(dt: datetime) -> datetime:
+    return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
+
+
+# Personal and legal questions (and answers) that never reach an AI, even
+# when they sit in a custom field (083 live test, US3.5): the app's own
+# never-draft rule (boost_rules.private_kind), plus SMS consent.
+_PRIVATE_KINDS = frozenset({"secret", "self_id", "legal", "age"})
+_SMS = re.compile(r"\bsms\b|whatsapp|text messag", re.I)
+
+
+def private_question(*texts: str | None) -> bool:
+    """Is any of these (a question, its label, the answer) personal or legal?"""
+    from app.services.boost_rules import private_kind
+
+    for t in texts:
+        if t and (private_kind(t) in _PRIVATE_KINDS or _SMS.search(t)):
+            return True
+    return False
 
 
 # ── views ─────────────────────────────────────────────────────────────────
@@ -409,6 +431,12 @@ def _safe(a: ProfileAnswer, loaded: _Loaded, question: str | None) -> bool:
     label = label_of(a.field_key, loaded.custom)
     if is_secret_question(label) or is_secret_question(question):
         return False
+    # The catalog decides for its own fields (D7: a driver's license is not
+    # sensitive); a custom field is judged by its question and answer.
+    if catalog.field(a.field_key) is None and private_question(
+        label, question, a.value_text
+    ):
+        return False
     return not any(is_secret_answer(k, None) for k in a.legacy_keys or [])
 
 
@@ -470,7 +498,7 @@ def row_from(
     columns were empty for them."""
     row = {c: None for c in _COLUMNS}
     row["user_id"] = user_id
-    stamps = [a.updated_at for a in by_key.values() if a.updated_at]
+    stamps = [_aware(a.updated_at) for a in by_key.values() if a.updated_at]
     row["updated_at"] = max(stamps) if stamps else None
     sensitive: dict[str, Any] = {}
     for key, a in by_key.items():
