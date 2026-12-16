@@ -277,7 +277,7 @@ test("public real pages with the answer matcher in shadow: the same as the basel
       if (JSON.stringify(out) !== JSON.stringify(legacyOf(before[real.name]))) problems.push(`${real.name}: in shadow ${out.press}, not the baseline's ${before[real.name].press} box for box`);
       const sent = JSON.stringify(api.state.shadowReports);
       for (const v of secrets) if (sent.includes(v)) problems.push(`${real.name}: the shadow report holds "${v}"`);
-      for (const r of api.state.shadowReports) if (r.host !== new URL(real.url).host) problems.push(`${real.name}: a report names ${r.host}`);
+      for (const r of api.state.shadowReports) if (r.host !== "") problems.push(`${real.name}: a report names ${r.host}`);
     }
     for (const c of api.calls("/v1/profile/resolve").slice(asked)) if (c.body.ai !== false) problems.push("a shadow resolve call asked with the AI");
   } finally {

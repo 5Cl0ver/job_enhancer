@@ -195,7 +195,7 @@ test("shadow: the page fills exactly as with the switch off; the comparison asks
   expect(api.calls("/v1/profile/matcher-shadow")).toHaveLength(1);
   const [report] = api.state.shadowReports;
   expect(Object.keys(report).sort()).toEqual(["boxes", "extension_version", "host", "system"]);
-  expect(report.host).toBe("jobs.larkspur.example");
+  expect(report.host).toBe(""); // the host often names the company: never sent
   expect(report.boxes.length).toBeGreaterThan(0);
   for (const b of report.boxes) expect(Object.keys(b).sort()).toEqual(["agree", "cleaned", "decision", "field_key", "kind", "layer", "legacy", "score"]);
   const sent = JSON.stringify(report);
