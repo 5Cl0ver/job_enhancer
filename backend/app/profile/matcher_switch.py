@@ -11,7 +11,6 @@ users listed and ``shadow`` to everyone else, so the owner goes first while
 everyone else sends comparison data.
 """
 
-from datetime import UTC, datetime
 from typing import Literal
 
 from app.config import settings
@@ -93,20 +92,10 @@ def has_key() -> bool:
 
 async def breaker_open(db) -> bool:
     """The match breaker in ``ai_model_health`` (data-model 1.3) is open
-    until its ``until``. PR 2's ``suggest`` opens and closes it."""
-    from app.services.ai_boost import HEALTH_KEY
+    until its ``until``. ``suggest`` opens and closes it."""
+    from app.profile import suggest
 
-    row = await db.get(AppSetting, HEALTH_KEY)
-    b = (row.value or {}).get("match_breaker") if row is not None else None
-    if not isinstance(b, dict):
-        return False
-    try:
-        until = datetime.fromisoformat(str(b.get("until")))
-    except ValueError:
-        return False
-    if until.tzinfo is None:
-        until = until.replace(tzinfo=UTC)
-    return until > datetime.now(UTC)
+    return await suggest.breaker(db) is not None
 
 
 async def ai_for(db, s: dict | None = None) -> Literal["off", "on"]:

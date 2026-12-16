@@ -270,14 +270,15 @@ class ProfileMatcherIn(BaseModel):
 
 
 async def _profile_matcher_view(db: AsyncSession) -> dict:
-    from app.profile import matcher, matcher_switch
+    from app.profile import matcher, matcher_switch, suggest
 
     return {
         "setting": await matcher_switch.setting(db),
-        # PR 2 fills the breaker and today's AI count, PR 4 the shadow
-        # summary (contracts/api.md section 6).
-        "breaker": None,
-        "ai_today": {"calls": 0},
+        # The AI fallback's breaker ({until, why} while open) and today's
+        # calls, everyone's (contracts/api.md section 6). PR 4 fills the
+        # shadow summary.
+        "breaker": await suggest.breaker(db),
+        "ai_today": {"calls": await suggest.calls_today(db)},
         "data_version": matcher.data().version,
         "shadow": None,
     }
@@ -322,3 +323,17 @@ async def put_profile_matcher(
     )
     await db.commit()
     return {"setting": setting}
+
+
+@router.post("/profile-matcher/breaker/reset")
+async def reset_profile_matcher_breaker(
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Close the AI fallback's breaker now (a new key is in, say). The next
+    question that needs the AI tries it again."""
+    from app.profile import suggest
+
+    await suggest.reset_breaker(db)
+    await db.commit()
+    return {"breaker": None}

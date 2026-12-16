@@ -1,24 +1,30 @@
 """The AI fallback (spec 084, research D30 to D32): the plumbing it rides on
 (T016: ``ai_boost`` helper ``match`` and ``post_chat``, ``AI_MATCH_RPM``,
-the ``boost_match`` allowance) and what it sends (T017).
+the ``boost_match`` allowance), what it sends (T017) and how it asks: the
+shared cache, the limits, the deadline and the breaker (T018, research D31).
 
 Every test talks to a fake HTTP transport (``ai_boost._transport``):
 nothing ever reaches NVIDIA. Invented accounts only.
 """
 
+import asyncio
 import hashlib
 import json
+import time
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 from pydantic import ValidationError
 from sqlalchemy import select
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.config import Settings, settings
-from app.models.usage import UsageCounter
-from app.profile import catalog, suggest
+from app.models.usage import AppSetting, UsageCounter
+from app.profile import catalog, matcher_switch, suggest
 from app.profile.clean import clean_question
-from app.services import ai_boost, allowance
+from app.profile.interfaces import NullSuggester
+from app.services import ai_boost, allowance, bug_reports
 
 
 def _reply(content: str, status: int = 200) -> httpx.Response:
@@ -372,3 +378,544 @@ async def test_only_the_built_messages_reach_the_wire(fake):
     wire = json.dumps(body)
     for gone in ("Acme", "sam.lee@example.com", "Sam", "Lee"):
         assert gone not in wire
+
+
+# --------------------------------------------------------------------------- #
+# T018: NvidiaSuggester.suggest_many, every row of research D31
+# --------------------------------------------------------------------------- #
+
+M1, M2 = "vendor/first", "vendor/second"
+FIELD_A, FIELD_B = suggest.allowed_fields()[:2]
+
+
+class Script:
+    """A fake NVIDIA that answers each request with the next step of a
+    script, or with ``default`` once the script runs out. A step is a status
+    code, a ``(status, headers)`` pair, a reply text, or a callable taking
+    the questions sent and giving the reply text. Records every body."""
+
+    def __init__(self, *steps, default=None, sleep: float = 0.0):
+        self.steps, self.default, self.sleep = list(steps), default, sleep
+        self.calls: list[dict] = []
+
+    @property
+    def models(self) -> list[str]:
+        return [c["model"] for c in self.calls]
+
+    @staticmethod
+    def questions(body: dict) -> list[dict]:
+        return json.loads(body["messages"][1]["content"])
+
+    async def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.calls.append(body)
+        if self.sleep:
+            await asyncio.sleep(self.sleep)
+        step = self.steps.pop(0) if self.steps else self.default
+        if callable(step):
+            step = step(self.questions(body))
+        if isinstance(step, tuple):
+            return httpx.Response(step[0], headers=step[1], json={"error": "x"})
+        if isinstance(step, int):
+            return _reply("", step)
+        return _reply(step)
+
+
+def answer(field_for_q=lambda q: FIELD_A, sure: bool = True):
+    """A good reply: one answer per question sent."""
+
+    def make(questions: list[dict]) -> str:
+        return json.dumps(
+            {
+                "answers": [
+                    {"n": q["n"], "field": field_for_q(q["q"]), "sure": sure}
+                    for q in questions
+                ]
+            }
+        )
+
+    return make
+
+
+@pytest.fixture
+def script(monkeypatch):
+    def make(*steps, default=None, sleep: float = 0.0) -> Script:
+        s = Script(*steps, default=default, sleep=sleep)
+        monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(s))
+        return s
+
+    return make
+
+
+@pytest.fixture
+def ai_on(monkeypatch, engine):
+    """Two models, the shared sessions on the test database, a full bucket
+    and a clock for it that a test moves by hand."""
+    monkeypatch.setattr(settings, "nvidia_models_raw", f"{M1},{M2}")
+    monkeypatch.setattr(settings, "nvidia_model", "")
+    factory = async_sessionmaker(bind=engine, expire_on_commit=False, autoflush=False)
+    monkeypatch.setattr(ai_boost, "_sessions", lambda: factory)
+    clock = {"t": 1000.0}
+    monkeypatch.setattr(suggest, "_clock", lambda: clock["t"])
+    suggest._bucket.reset()
+    yield clock
+    suggest._bucket.reset()
+
+
+async def _switch(db, mode="on", ai="on"):
+    await matcher_switch.set_setting(db, mode=mode, ai=ai)
+    await db.commit()
+
+
+async def _ask(db, user, items, allowed=None, **kw) -> list:
+    return await suggest.NvidiaSuggester(**kw).suggest_many(
+        db, user, items, allowed or suggest.allowed_fields()
+    )
+
+
+async def _health_row(db) -> AppSetting | None:
+    """The row as it is now (written in ai_boost's own sessions)."""
+    row = await db.get(AppSetting, ai_boost.HEALTH_KEY)
+    if row is not None:
+        await db.refresh(row)
+    return row
+
+
+async def _breaker_value(db) -> dict | None:
+    row = await _health_row(db)
+    return (row.value or {}).get(ai_boost.MATCH_BREAKER) if row else None
+
+
+async def _expire_breaker(db) -> None:
+    row = await _health_row(db)
+    past = (datetime.now(UTC) - timedelta(seconds=1)).isoformat()
+    b = {**row.value[ai_boost.MATCH_BREAKER], "until": past}
+    row.value = {**row.value, ai_boost.MATCH_BREAKER: b}
+    await db.commit()
+
+
+def _seconds_from_now(iso: str) -> float:
+    return (datetime.fromisoformat(iso) - datetime.now(UTC)).total_seconds()
+
+
+async def test_no_key_gives_the_null_suggester(db_session, test_user, ai_on, script):
+    await _switch(db_session)
+    settings.nvidia_api_key = ""
+    s = await suggest.suggester(db_session)
+    assert isinstance(s, NullSuggester)
+    f = script(default=answer())
+    out = await s.suggest_many(db_session, test_user, [("Q", [])], ["x"])
+    assert [o.status for o in out] == ["off"] and f.calls == []
+
+
+@pytest.mark.parametrize(("mode", "ai"), [("on", "off"), ("off", "on")])
+async def test_the_switch_off_gives_the_null_suggester(db_session, ai_on, mode, ai):
+    await _switch(db_session, mode=mode, ai=ai)
+    assert isinstance(await suggest.suggester(db_session), NullSuggester)
+
+
+async def test_key_and_switch_on_give_the_nvidia_suggester(db_session, ai_on):
+    await _switch(db_session)
+    assert isinstance(await suggest.suggester(db_session), suggest.NvidiaSuggester)
+
+
+async def test_a_reply_maps_to_each_question(db_session, test_user, ai_on, script):
+    """A known field is kept with its ``sure``; ``none``, a field outside the
+    allowed list and a missing ``n`` all read as no field."""
+    sensitive = SENSITIVE[0].id
+
+    def reply(questions):
+        return json.dumps(
+            {
+                "answers": [
+                    {"n": 1, "field": FIELD_A, "sure": True},
+                    {"n": 2, "field": FIELD_B, "sure": False},
+                    {"n": 3, "field": "none", "sure": True},
+                    {"n": 4, "field": sensitive, "sure": True},
+                ]
+            }
+        )
+
+    f = script(reply)
+    items = [(f"Question {i}", []) for i in range(1, 6)]
+    out = await _ask(db_session, test_user, items)
+    assert [(o.n, o.field_key, o.sure, o.status) for o in out] == [
+        (1, FIELD_A, True, "used"),
+        (2, FIELD_B, False, "used"),
+        (3, None, False, "used"),
+        (4, None, False, "used"),
+        (5, None, False, "used"),
+    ]
+    assert len(f.calls) == 1 and f.models == [M1]
+    assert await _count(db_session, test_user.id, "boost_match") == 1
+    assert await _count(db_session, None, allowance.BOOST_APP) == 1
+    # A missing n is not an answer: not kept, so it is asked again later.
+    kept = await ai_boost.cache_get_many(
+        "match", [suggest.cache_key(w, o) for w, o in items]
+    )
+    assert len(kept) == 4
+
+
+async def test_the_callers_allowed_list_narrows_the_answer(
+    db_session, test_user, ai_on, script
+):
+    script(answer(lambda q: FIELD_B))
+    (out,) = await _ask(db_session, test_user, [("Q", [])], allowed=[FIELD_A])
+    assert out.field_key is None
+
+
+async def test_the_page_company_never_goes_out(db_session, test_user, ai_on, script):
+    f = script(answer())
+    await suggest.NvidiaSuggester().suggest_many(
+        db_session,
+        test_user,
+        [("Why do you want to work at Acme?", ["Acme's mission", "Other"])],
+        suggest.allowed_fields(),
+        company="Acme",
+    )
+    wire = json.dumps(f.calls)
+    assert "Acme" not in wire and "the company" in wire
+
+
+async def test_the_shared_cache_serves_every_user_none_answers_too(
+    db_session, test_user, admin_user, ai_on, script
+):
+    items = [("How did you hear about us?", ["Friend", "Ad"]), ("Favourite?", [])]
+    f = script(answer(lambda q: FIELD_A if q.startswith("How") else "none"))
+    first = await _ask(db_session, test_user, items)
+    assert [(o.field_key, o.status) for o in first] == [
+        (FIELD_A, "used"),
+        (None, "used"),
+    ]
+    # Another person, the same questions (choices in another order): no
+    # call, nothing spent, the none kept too.
+    again = await _ask(
+        db_session,
+        admin_user,
+        [("how did you hear about us", ["Ad", "Friend"]), items[1]],
+    )
+    assert [(o.field_key, o.sure, o.status) for o in again] == [
+        (FIELD_A, True, "cache"),
+        (None, False, "cache"),
+    ]
+    assert len(f.calls) == 1
+    assert await _count(db_session, admin_user.id, "boost_match") == 0
+    kept = await ai_boost.cache_get_many(
+        "match", [suggest.cache_key(*items[0]), suggest.cache_key(*items[1])]
+    )
+    assert kept == {
+        suggest.cache_key(*items[0]): {"field_key": FIELD_A, "sure": True},
+        suggest.cache_key(*items[1]): {"field_key": None},
+    }
+
+
+async def test_a_question_twice_in_one_call_is_asked_once(
+    db_session, test_user, ai_on, script
+):
+    f = script(answer())
+    out = await _ask(
+        db_session, test_user, [("Same?", []), ("same", []), ("Other", [])]
+    )
+    assert [o.field_key for o in out] == [FIELD_A] * 3
+    assert [q["q"] for q in Script.questions(f.calls[0])] == ["Same?", "Other"]
+
+
+async def test_junk_is_not_cached(db_session, test_user, ai_on, script):
+    f = script("not json", '{"answers": "nope"}')
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (None, "failed")
+    assert f.models == [M1, M2]
+    assert await ai_boost.cache_get_many("match", [suggest.cache_key("Q", [])]) == {}
+    # Nothing came back: the call is given back.
+    assert await _count(db_session, test_user.id, "boost_match") == 0
+    script(answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "used"
+
+
+async def test_the_5_second_deadline(db_session, test_user, ai_on, script):
+    assert suggest.DEADLINE_S == 5.0
+    script(default=answer(), sleep=6.0)
+    started = time.monotonic()
+    out = await _ask(db_session, test_user, [("Q1", []), ("Q2", [])], deadline_s=1.0)
+    assert time.monotonic() - started < 4.0
+    assert [(o.field_key, o.status) for o in out] == [(None, "timeout")] * 2
+    # Not cached, and not given back (the model may have answered and been paid).
+    assert await ai_boost.cache_get_many("match", [suggest.cache_key("Q1", [])]) == {}
+    assert await _count(db_session, test_user.id, "boost_match") == 1
+
+
+async def test_a_model_timeout_tries_the_next_model(
+    db_session, test_user, ai_on, monkeypatch
+):
+    def slow_first(request):
+        body = json.loads(request.content)
+        if body["model"] == M1:
+            raise httpx.ReadTimeout("slow")
+        return _reply(answer()(Script.questions(body)))
+
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(slow_first))
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (FIELD_A, "used")
+
+
+async def test_the_server_wide_bucket(
+    db_session, test_user, admin_user, ai_on, script, monkeypatch
+):
+    monkeypatch.setattr(settings, "ai_match_rpm", 2)
+    f = script(default=answer())
+    for q in ("Q1", "Q2"):
+        assert (await _ask(db_session, test_user, [(q, [])]))[0].status == "used"
+    # Past the bucket (for anyone): busy, no call, nothing spent.
+    (out,) = await _ask(db_session, admin_user, [("Q3", [])])
+    assert (out.field_key, out.status) == (None, "busy")
+    assert len(f.calls) == 2
+    assert await _count(db_session, admin_user.id, "boost_match") == 0
+    # A cache hit still answers, at no cost.
+    (hit,) = await _ask(db_session, admin_user, [("Q1", [])])
+    assert hit.status == "cache"
+    # Half a minute later, one request's worth is back.
+    ai_on["t"] += 30
+    assert (await _ask(db_session, admin_user, [("Q3", [])]))[0].status == "used"
+    assert (await _ask(db_session, admin_user, [("Q4", [])]))[0].status == "busy"
+
+
+async def test_the_bucket_counts_each_model_tried(
+    db_session, test_user, ai_on, script, monkeypatch
+):
+    monkeypatch.setattr(settings, "ai_match_rpm", 1)
+    f = script(500, default=answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "busy" and f.models == [M1]
+    assert await _count(db_session, test_user.id, "boost_match") == 0
+
+
+async def test_boost_match_cap(db_session, test_user, ai_on, script):
+    await allowance.save_limits(db_session, {"boost_match": 1})
+    await db_session.commit()
+    f = script(default=answer())
+    assert (await _ask(db_session, test_user, [("Q1", [])]))[0].status == "used"
+    (out,) = await _ask(db_session, test_user, [("Q2", [])])
+    assert (out.field_key, out.status) == (None, "cap")
+    assert len(f.calls) == 1
+
+
+async def test_the_owner_is_counted_never_stopped(
+    db_session, admin_user, ai_on, script
+):
+    await allowance.save_limits(db_session, {"boost_match": 1})
+    await db_session.commit()
+    script(default=answer())
+    for q in ("Q1", "Q2", "Q3"):
+        assert (await _ask(db_session, admin_user, [(q, [])]))[0].status == "used"
+    assert await _count(db_session, admin_user.id, "boost_match") == 3
+
+
+async def test_the_apps_day_stops_everyone(db_session, admin_user, ai_on, script):
+    await allowance.save_limits(db_session, {"boost_app_day": 1})
+    await db_session.commit()
+    f = script(default=answer())
+    assert (await _ask(db_session, admin_user, [("Q1", [])]))[0].status == "used"
+    assert (await _ask(db_session, admin_user, [("Q2", [])]))[0].status == "cap"
+    assert len(f.calls) == 1
+
+
+async def test_batches_of_25(db_session, test_user, ai_on, script):
+    f = script(default=answer(lambda q: FIELD_B if q.endswith("7") else FIELD_A))
+    items = [(f"Question {i}", []) for i in range(60)]
+    out = await _ask(db_session, test_user, items)
+    assert [len(Script.questions(c)) for c in f.calls] == [25, 25, 10]
+    assert [o.n for o in out] == list(range(1, 61))
+    assert all(o.status == "used" for o in out)
+    assert [o.field_key for o in out] == [
+        FIELD_B if w.endswith("7") else FIELD_A for w, _ in items
+    ]
+    assert await _count(db_session, test_user.id, "boost_match") == 3
+
+
+async def test_a_cap_in_a_later_batch_leaves_the_first(
+    db_session, test_user, ai_on, script
+):
+    await allowance.save_limits(db_session, {"boost_match": 1})
+    await db_session.commit()
+    script(default=answer())
+    out = await _ask(db_session, test_user, [(f"Question {i}", []) for i in range(30)])
+    assert [o.status for o in out] == ["used"] * 25 + ["cap"] * 5
+
+
+@pytest.mark.parametrize("code", [401, 403])
+async def test_a_refused_key_opens_the_breaker_for_an_hour(
+    db_session, test_user, ai_on, script, code
+):
+    await _switch(db_session)
+    f = script(code, default=answer())
+    out = await _ask(db_session, test_user, [(f"Question {i}", []) for i in range(30)])
+    # The second batch isn't tried; nothing is spent.
+    assert [o.status for o in out] == ["off"] * 30
+    assert f.models == [M1]
+    assert await _count(db_session, test_user.id, "boost_match") == 0
+    b = await _breaker_value(db_session)
+    assert b["why"] == "auth" and b["noticed"] is True
+    assert 3590 < _seconds_from_now(b["until"]) <= 3600
+    assert await suggest.breaker(db_session) == {"until": b["until"], "why": "auth"}
+    # One outage report on the Admin page.
+    report = await bug_reports._outage_report(db_session, suggest.OUTAGE_NAME)
+    assert report is not None and report.count == 1
+    assert report.kind == "service_down"
+    # The hour after: off without trying.
+    assert await matcher_switch.ai_for(db_session) == "off"
+    assert isinstance(await suggest.suggester(db_session), NullSuggester)
+    (again,) = await _ask(db_session, test_user, [("Another", [])])
+    assert again.status == "off" and len(f.calls) == 1
+
+
+async def test_one_outage_report_per_outage_and_service_up_after(
+    db_session, test_user, ai_on, script
+):
+    script(401)
+    await _ask(db_session, test_user, [("Q", [])])
+    # The hour passes and the key is still refused: the same outage, no
+    # second report.
+    await _expire_breaker(db_session)
+    assert await suggest.breaker(db_session) is None
+    script(403)
+    await _ask(db_session, test_user, [("Q", [])])
+    report = await bug_reports._outage_report(db_session, suggest.OUTAGE_NAME)
+    await db_session.refresh(report)
+    assert report.count == 1
+    assert (await _breaker_value(db_session))["noticed"] is True
+    # The key works again after the hour: the breaker is gone and the
+    # report says it's back.
+    await _expire_breaker(db_session)
+    script(answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "used"
+    assert await _breaker_value(db_session) is None
+    detail = await bug_reports.detail(db_session, report.id)
+    assert any(e["data"].get("field") == "recovered" for e in detail["events"])
+
+
+@pytest.mark.parametrize(
+    ("headers", "seconds"),
+    [({"Retry-After": "120"}, 120), ({}, 60), ({"Retry-After": "soon"}, 60)],
+)
+async def test_a_rate_limit_opens_the_breaker_for_retry_after(
+    db_session, test_user, ai_on, script, headers, seconds
+):
+    f = script((429, headers), default=answer())
+    out = await _ask(db_session, test_user, [(f"Question {i}", []) for i in range(30)])
+    assert [o.status for o in out] == ["busy"] * 30
+    assert f.models == [M1]
+    assert await _count(db_session, test_user.id, "boost_match") == 0
+    b = await _breaker_value(db_session)
+    assert b["why"] == "rate" and not b["noticed"]
+    assert seconds - 10 < _seconds_from_now(b["until"]) <= seconds
+    assert await bug_reports._outage_report(db_session, suggest.OUTAGE_NAME) is None
+    # Until then: busy without trying.
+    (again,) = await _ask(db_session, test_user, [("Another", [])])
+    assert again.status == "busy" and len(f.calls) == 1
+
+
+async def test_a_server_error_tries_the_next_model(
+    db_session, test_user, ai_on, script
+):
+    f = script(503, answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (FIELD_A, "used")
+    assert f.models == [M1, M2]
+    assert await _count(db_session, test_user.id, "boost_match") == 1
+
+
+async def test_junk_tries_the_next_model(db_session, test_user, ai_on, script):
+    f = script("Sure! The field is the email one.", answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (FIELD_A, "used")
+    assert f.models == [M1, M2]
+
+
+async def test_every_model_failing_is_failed(db_session, test_user, ai_on, script):
+    f = script(500, 502)
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (None, "failed")
+    assert f.models == [M1, M2]
+    assert await _count(db_session, test_user.id, "boost_match") == 0
+    assert await _breaker_value(db_session) is None
+
+
+async def test_a_bad_request_is_failed_without_a_breaker(
+    db_session, test_user, ai_on, script
+):
+    f = script(400, default=answer())
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "failed" and f.models == [M1]
+    assert await _breaker_value(db_session) is None
+
+
+async def test_a_question_with_nothing_left_is_refused(
+    db_session, test_user, ai_on, script
+):
+    f = script(default=answer())
+    (out,) = await _ask(db_session, test_user, [("?? the ??", [])])
+    assert out.status == "refused" and f.calls == []
+
+
+async def test_suggest_many_never_raises(db_session, test_user, ai_on, monkeypatch):
+    async def broken(*a, **k):
+        raise RuntimeError("database gone")
+
+    monkeypatch.setattr(ai_boost, "cache_get_many", broken)
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert (out.field_key, out.status) == (None, "failed")
+
+
+async def test_the_daily_model_check_keeps_the_breaker(
+    db_session, test_user, ai_on, script, engine
+):
+    script(401)
+    await _ask(db_session, test_user, [("Q", [])])
+    script(default="OK")
+    await ai_boost.check_models(async_sessionmaker(bind=engine))
+    b = await _breaker_value(db_session)
+    assert b is not None and b["why"] == "auth"
+    health = await ai_boost.model_health(db_session)
+    assert health[M1]["state"] == ai_boost.OK
+
+
+# Admin (contracts/api.md section 6)
+
+
+async def test_admin_shows_the_breaker_and_todays_calls(
+    admin_client, db_session, test_user, admin_user, ai_on, script
+):
+    body = (await admin_client.get("/v1/admin/profile-matcher")).json()
+    assert body["breaker"] is None and body["ai_today"] == {"calls": 0}
+    script(default=answer())
+    await _ask(db_session, test_user, [("Q1", [])])
+    await _ask(db_session, admin_user, [(f"Question {i}", []) for i in range(30)])
+    script((429, {}))
+    await _ask(db_session, test_user, [("Q9", [])])
+    body = (await admin_client.get("/v1/admin/profile-matcher")).json()
+    assert body["ai_today"] == {"calls": 3}
+    assert body["breaker"]["why"] == "rate"
+    assert set(body["breaker"]) == {"until", "why"}
+
+
+async def test_admin_resets_the_breaker(
+    admin_client, db_session, test_user, ai_on, script
+):
+    await _switch(db_session)
+    script(401)
+    await _ask(db_session, test_user, [("Q", [])])
+    assert await matcher_switch.ai_for(db_session) == "off"
+    r = await admin_client.post("/v1/admin/profile-matcher/breaker/reset")
+    assert r.status_code == 200, r.text
+    assert r.json() == {"breaker": None}
+    assert await _breaker_value(db_session) is None
+    assert await matcher_switch.ai_for(db_session) == "on"
+    body = (await admin_client.get("/v1/admin/profile-matcher")).json()
+    assert body["breaker"] is None
+
+
+async def test_only_the_owner_resets_the_breaker(client):
+    r = await client.post("/v1/admin/profile-matcher/breaker/reset")
+    assert r.status_code == 403

@@ -1,5 +1,5 @@
-"""The AI fallback (spec 084, research D30 to D32): what goes out, and the
-shared cache's key.
+"""The AI fallback (spec 084, research D30 to D32): what goes out, the
+shared cache's key, and how it asks.
 
 Only questions the rules left at ``fallback`` ever get here, and only when
 ``interfaces.may_suggest`` allows them (never a sensitive field, never a
@@ -14,19 +14,51 @@ their labels are wordings the user saved (data-model section 4).
 The cache key (data-model 1.4) is the SHA-256 of ``catalog.VERSION``, the
 cleaned wording and the sorted cleaned labels, so it is the same for every
 user who meets the question.
+
+``NvidiaSuggester.suggest_many`` asks (research D31): the shared cache
+first (a ``none`` answer too; a hit costs nothing), then up to 25 questions
+a call. Each call takes one of a server-wide bucket of ``AI_MATCH_RPM``
+requests a minute, one of the person's ``boost_match`` and one of the app's
+``boost_app_day`` (the owner counted, never stopped), all inside a 5 second
+deadline. A refused key (401, 403) opens the breaker for an hour with one
+outage report; a rate limit (429) opens it for its ``Retry-After``; a
+server error, a model timeout or a junk reply goes on to the next model.
+None of it breaks a fill: each question comes back with why it has no
+answer. Logs hold counts, never a word that was sent.
 """
 
+import asyncio
 import hashlib
 import json
+import logging
 import re
+import time
 from collections.abc import Iterable, Sequence
+from datetime import UTC, datetime, timedelta
 from functools import lru_cache
+from types import SimpleNamespace
+from typing import Literal
 
+from pydantic import BaseModel
+from sqlalchemy import func, select
+
+from app.config import settings
+from app.models.usage import AppSetting, UsageCounter
 from app.profile import catalog
 from app.profile.clean import clean_question
+from app.profile.interfaces import AiStatus, FieldSuggester, NullSuggester, Suggestion
+from app.services import ai_boost, allowance
 from app.services.ai_boost import strip_pii
 
+logger = logging.getLogger(__name__)
+
 MAX_ITEMS = 25  # questions in one model call (as fill_assist)
+DEADLINE_S = 5.0  # the whole AI part of one resolve call
+HELPER = "match"  # ai_boost's cache helper; its allowance is boost_match
+AUTH_HOLD_S = 3600  # a refused key: the breaker stays open an hour
+RATE_HOLD_S = 60  # a rate limit without a usable Retry-After
+OUTAGE_NAME = "NVIDIA question matching"
+OUTAGE_DETAIL = "The key was refused (HTTP 401/403). AI matching is paused for an hour."
 MAX_CHOICES = 20
 CHOICE_CHARS = 80
 THE_COMPANY = "the company"
@@ -130,3 +162,392 @@ def cache_key(wording: str, options: Sequence[str]) -> str:
     labels = sorted(c for c in (clean_question(o) for o in options) if c)
     raw = "\n".join([str(catalog.VERSION), clean_question(wording), *labels])
     return hashlib.sha256(raw.encode()).hexdigest()
+
+
+# --------------------------------------------------------------------------- #
+# The server-wide bucket (one uvicorn process, so one bucket is the server)
+# --------------------------------------------------------------------------- #
+
+
+def _clock() -> float:
+    return time.monotonic()
+
+
+class _Bucket:
+    """``settings.ai_match_rpm`` requests a minute, refilled smoothly, full
+    at the start. The setting is read on every take."""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self._tokens: float | None = None
+        self._at = 0.0
+
+    def take(self) -> bool:
+        rate = float(settings.ai_match_rpm)
+        now = _clock()
+        if self._tokens is None:
+            self._tokens = rate
+        else:
+            self._tokens = min(rate, self._tokens + (now - self._at) * rate / 60)
+        self._at = now
+        if self._tokens >= 1:
+            self._tokens -= 1
+            return True
+        return False
+
+
+_bucket = _Bucket()
+
+
+# --------------------------------------------------------------------------- #
+# The breaker (AppSetting ai_model_health, key match_breaker: data-model 1.3)
+# --------------------------------------------------------------------------- #
+
+
+def _when(value) -> datetime | None:
+    try:
+        when = datetime.fromisoformat(str(value))
+    except ValueError:
+        return None
+    return when if when.tzinfo is not None else when.replace(tzinfo=UTC)
+
+
+async def _health(db) -> tuple[AppSetting | None, dict]:
+    row = await db.get(AppSetting, ai_boost.HEALTH_KEY)
+    value = row.value if row is not None and isinstance(row.value, dict) else {}
+    return row, dict(value)
+
+
+async def _write(db, row: AppSetting | None, value: dict) -> None:
+    if row is None:
+        db.add(AppSetting(key=ai_boost.HEALTH_KEY, value=value))
+    else:
+        row.value = value  # a new dict: the JSON column sees the change
+    await db.flush()
+
+
+async def breaker(db) -> dict | None:
+    """The open breaker as ``{until, why}``; None when there is none or its
+    ``until`` has passed."""
+    _row, value = await _health(db)
+    b = value.get(ai_boost.MATCH_BREAKER)
+    if not isinstance(b, dict):
+        return None
+    until = _when(b.get("until"))
+    if until is None or until <= datetime.now(UTC):
+        return None
+    return {"until": b.get("until"), "why": b.get("why")}
+
+
+def _retry_after(value: str | int | None) -> int:
+    """A 429's ``Retry-After`` in seconds (at most an hour), or 60 when it
+    has none or it isn't a number of seconds (an HTTP date, say)."""
+    try:
+        seconds = int(str(value).strip())
+    except ValueError:
+        return RATE_HOLD_S
+    return min(seconds, AUTH_HOLD_S) if seconds > 0 else RATE_HOLD_S
+
+
+async def trip(
+    db, why: Literal["auth", "rate"], retry_after: str | int | None = None
+) -> None:
+    """Open the breaker: an hour for a refused key, with one outage report
+    per outage (``noticed`` stays set until a good answer or the owner's
+    reset), and ``Retry-After`` or 60 seconds for a rate limit. Flushes;
+    the caller commits."""
+    from app.services import bug_reports
+
+    row, value = await _health(db)
+    before = value.get(ai_boost.MATCH_BREAKER)
+    noticed = isinstance(before, dict) and bool(before.get("noticed"))
+    if why == "auth" and not noticed:
+        try:
+            async with db.begin_nested():
+                await bug_reports.service_down(db, OUTAGE_NAME, OUTAGE_DETAIL)
+            noticed = True
+        except Exception:  # noqa: BLE001 — a report never keeps the breaker shut
+            logger.warning("Couldn't report the AI matching outage", exc_info=True)
+    hold = AUTH_HOLD_S if why == "auth" else _retry_after(retry_after)
+    value[ai_boost.MATCH_BREAKER] = {
+        "until": (datetime.now(UTC) + timedelta(seconds=hold)).isoformat(),
+        "why": why,
+        "noticed": noticed,
+    }
+    await _write(db, row, value)
+
+
+async def _recovered(db) -> None:
+    """A good answer: a breaker left from before goes, and the outage it
+    reported is marked back up. Flushes; the caller commits."""
+    from app.services import bug_reports
+
+    row, value = await _health(db)
+    b = value.pop(ai_boost.MATCH_BREAKER, None)
+    if b is None:
+        return
+    await _write(db, row, value)
+    if isinstance(b, dict) and b.get("noticed"):
+        await bug_reports.service_up(db, OUTAGE_NAME)
+
+
+async def reset_breaker(db) -> None:
+    """The owner's reset: the breaker closes now. Flushes; the caller
+    commits."""
+    row, value = await _health(db)
+    if value.pop(ai_boost.MATCH_BREAKER, None) is not None:
+        await _write(db, row, value)
+
+
+async def calls_today(db) -> int:
+    """Today's AI matching calls, everyone's together (``boost_match``)."""
+    kind = ai_boost.HELPERS[HELPER]
+    total = await db.scalar(
+        select(func.sum(UsageCounter.count)).where(
+            UsageCounter.user_id.is_not(None),
+            UsageCounter.kind == kind,
+            UsageCounter.period == allowance.period_for(kind),
+        )
+    )
+    return int(total or 0)
+
+
+# --------------------------------------------------------------------------- #
+# Asking
+# --------------------------------------------------------------------------- #
+
+
+class _Answer(BaseModel):
+    n: int
+    field: str | None = None
+    sure: bool = False
+
+
+class _Reply(BaseModel):
+    answers: list[_Answer]
+
+
+class _Done(Exception):
+    """A call ended with no answer: its questions get ``status``, and with
+    ``everything`` so does every question not answered yet."""
+
+    def __init__(self, status: AiStatus, everything: bool = False):
+        super().__init__(status)
+        self.status, self.everything = status, everything
+
+
+async def _own(work) -> None:
+    """``work(db)`` in ai_boost's own short session, committed: never the
+    caller's session. Never raises."""
+    try:
+        async with ai_boost._sessions()() as db:
+            await work(db)
+            await db.commit()
+    except Exception:  # noqa: BLE001 — bookkeeping never breaks a fill
+        logger.warning("AI matching bookkeeping failed", exc_info=True)
+
+
+async def suggester(db, s: dict | None = None) -> FieldSuggester:
+    """``NvidiaSuggester`` when a key is set, the matcher and its AI switch
+    are on and the breaker is closed (``matcher_switch.ai_for``);
+    ``NullSuggester`` otherwise. ``s``: the ``profile_matcher`` setting when
+    the caller has read it."""
+    from app.profile import matcher_switch
+
+    on = await matcher_switch.ai_for(db, s) == "on"
+    return NvidiaSuggester() if on else NullSuggester()
+
+
+class NvidiaSuggester:
+    """The AI fallback (research D30 to D32): the owner's key for every
+    user, a question's wording and choice labels only."""
+
+    def __init__(self, *, deadline_s: float = DEADLINE_S):
+        self.deadline_s = deadline_s
+
+    async def suggest(self, wording: str, options: list[str], allowed: list[str]):
+        """083's one-question shape. There is no person to count a call to,
+        so it sends nothing; 084's callers use ``suggest_many``."""
+        return None
+
+    async def suggest_many(
+        self,
+        db,
+        user,
+        items: Sequence[tuple[str, Sequence[str]]],
+        allowed: Sequence[str],
+        *,
+        company: str | None = None,
+    ) -> list[Suggestion]:
+        """One ``Suggestion`` per item, in order (``n`` from 1). ``items``
+        are (wording, choice labels) of questions ``may_suggest`` allowed;
+        ``company`` is the page's company (sent as "the company"). A field
+        outside ``allowed`` (or outside ``allowed_fields``) reads as none.
+        Never raises. ``db`` is only read (the person's details for
+        ``strip_pii``); counters, cache and breaker are written in
+        ai_boost's own sessions, never the caller's."""
+        loop = asyncio.get_running_loop()
+        end = loop.time() + self.deadline_s
+        keep = set(allowed) & set(_allowed())
+        out: dict[int, Suggestion] = {}
+        counts = {"cache": 0, "asked": 0, "calls": 0}
+
+        def give(n: int, field: str | None, sure, status: AiStatus) -> None:
+            field = field if field in keep else None
+            out[n] = Suggestion(n, field, bool(sure) and field is not None, status)
+
+        def rest(status: AiStatus) -> None:
+            for n in range(1, len(items) + 1):
+                if n not in out:
+                    out[n] = Suggestion(n, None, False, status)
+
+        try:
+            async with asyncio.timeout_at(end):
+                await self._ask_all(db, user, items, company, give, rest, counts)
+        except TimeoutError:
+            rest("timeout")
+        except Exception:  # noqa: BLE001 — the AI fallback never breaks a fill
+            logger.warning("AI matching failed", exc_info=True)
+            rest("failed")
+        rest("failed")  # nothing is left by then; never a short list
+        # Counts only: never a word of a question or a reply.
+        logger.info(
+            "AI matching: questions=%d cache=%d asked=%d calls=%d",
+            len(items),
+            counts["cache"],
+            counts["asked"],
+            counts["calls"],
+        )
+        return [out[n] for n in range(1, len(items) + 1)]
+
+    async def _ask_all(self, db, user, items, company, give, rest, counts) -> None:
+        # Read now: the caller's object is never loaded again from here.
+        me = SimpleNamespace(id=user.id, role=user.role)
+        b = await self._open_breaker()
+        if b is not None:
+            # A refused key: off without trying; a rate limit: busy.
+            rest("busy" if b.get("why") == "rate" else "off")
+            return
+        names, private = await ai_boost.personal_details(db, user)
+        pending: dict[str, list[int]] = {}  # cache key -> question numbers
+        sent: dict[str, tuple[str, list[str]]] = {}
+        for n, (wording, options) in enumerate(items, start=1):
+            q, choices = prepare(
+                wording, options, company=company, names=names, private=private
+            )
+            if not clean_question(q):
+                give(n, None, False, "refused")
+                continue
+            key = cache_key(q, choices)
+            pending.setdefault(key, []).append(n)
+            sent.setdefault(key, (q, choices))
+        for key, hit in (await ai_boost.cache_get_many(HELPER, list(pending))).items():
+            for n in pending.pop(key):
+                counts["cache"] += 1
+                give(n, hit.get("field_key"), hit.get("sure"), "cache")
+        keys = list(pending)
+        models = await ai_boost.models_in_order() if keys else []
+        for i in range(0, len(keys), MAX_ITEMS):
+            batch = keys[i : i + MAX_ITEMS]
+            try:
+                answers = await self._ask_batch(
+                    me, [sent[k] for k in batch], models, counts
+                )
+            except _Done as done:
+                if done.everything:
+                    rest(done.status)
+                    return
+                for k in batch:
+                    for n in pending[k]:
+                        give(n, None, False, done.status)
+                continue
+            kept: dict[str, dict] = {}
+            for j, k in enumerate(batch, start=1):
+                a = answers.get(j)
+                field = a.field if a is not None and a.field in _allowed() else None
+                sure = a is not None and a.sure and field is not None
+                if a is not None:  # a missing n is no answer: not kept
+                    kept[k] = (
+                        {"field_key": field, "sure": sure}
+                        if field
+                        else {"field_key": None}
+                    )
+                for n in pending[k]:
+                    counts["asked"] += 1
+                    give(n, field, sure, "used")
+            await ai_boost.cache_put_many(HELPER, kept)
+
+    async def _open_breaker(self) -> dict | None:
+        """The breaker as it is right now (another request may have opened
+        it since this suggester was chosen)."""
+        found: dict = {}
+
+        async def read(db) -> None:
+            found["b"] = await breaker(db)
+
+        await _own(read)
+        return found.get("b")
+
+    async def _ask_batch(
+        self, me, questions: list[tuple[str, list[str]]], models: list[str], counts
+    ) -> dict[int, _Answer]:
+        """One call of up to 25 questions: {n: answer}. Raises ``_Done``."""
+        if not _bucket.take():
+            raise _Done("busy")
+        period: dict = {}
+
+        async def take(db) -> None:
+            period["p"] = await allowance.boost_take(db, me, ai_boost.HELPERS[HELPER])
+
+        await _own(take)
+        if period.get("p") is None:
+            raise _Done("cap")
+
+        async def refund() -> None:
+            async def give_back(db) -> None:
+                await allowance.boost_refund(
+                    db, me.id, ai_boost.HELPERS[HELPER], period["p"]
+                )
+
+            await _own(give_back)
+
+        messages = build_messages(questions)
+        max_tokens = 64 + 32 * len(questions)
+        timed_out = False
+        for i, model in enumerate(models):
+            if i and not _bucket.take():
+                await refund()
+                raise _Done("busy")
+            counts["calls"] += 1
+            try:
+                text = await ai_boost.post_chat(model, messages, max_tokens)
+            except ai_boost._NextModel as exc:
+                timed_out = timed_out or exc.timed_out
+                logger.info("AI matching: model=%s %s, next", model, exc.why)
+                continue
+            except ai_boost._Stop as stop:
+                logger.info("AI matching: model=%s %s, stop", model, stop)
+                await refund()
+                status, wait = stop.status, stop.retry_after
+                if status in (401, 403):
+                    await _own(lambda db: trip(db, "auth"))
+                    raise _Done("off", everything=True) from None
+                if status == 429:
+                    await _own(lambda db, wait=wait: trip(db, "rate", wait))
+                    raise _Done("busy", everything=True) from None
+                raise _Done("failed") from None
+            reply = ai_boost.parse_reply(text, _Reply)
+            if reply is None:
+                logger.info("AI matching: model=%s junk reply, next", model)
+                continue
+            await _own(_recovered)
+            answers: dict[int, _Answer] = {}
+            for a in reply.answers:
+                answers.setdefault(a.n, a)
+            return answers
+        # Every model failed. A timeout may still have been done and paid.
+        if not timed_out:
+            await refund()
+        raise _Done("failed")

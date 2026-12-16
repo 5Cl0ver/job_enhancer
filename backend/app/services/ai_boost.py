@@ -74,6 +74,9 @@ HELPERS = {
     "match": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
+# The career profile's AI fallback keeps its breaker in the same row (spec
+# 084, data-model 1.3): the daily check keeps it when it writes the models.
+MATCH_BREAKER = "match_breaker"
 OK, EOL, FAILING = "ok", "eol", "failing"
 
 # Tests swap in a fake (httpx.MockTransport): no test ever reaches NVIDIA.
@@ -389,7 +392,15 @@ class _NextModel(Exception):
 
 
 class _Stop(Exception):
-    """No model will answer now (key rejected, rate limited, bad request)."""
+    """No model will answer now (key rejected, rate limited, bad request).
+    ``status`` is the HTTP status and ``retry_after`` the 429's
+    ``Retry-After`` header, as sent (the AI fallback's breaker reads both)."""
+
+    def __init__(
+        self, why: str, status: int | None = None, retry_after: str | None = None
+    ):
+        super().__init__(why)
+        self.status, self.retry_after = status, retry_after
 
 
 async def post_chat(model: str, messages: list[dict], max_tokens: int) -> str:
@@ -419,7 +430,11 @@ async def post_chat(model: str, messages: list[dict], max_tokens: int) -> str:
     if r.status_code >= 500:
         raise _NextModel(f"HTTP {r.status_code}")
     if r.status_code != 200:
-        raise _Stop(f"HTTP {r.status_code}")
+        raise _Stop(
+            f"HTTP {r.status_code}",
+            status=r.status_code,
+            retry_after=r.headers.get("Retry-After"),
+        )
     try:
         content = r.json()["choices"][0]["message"].get("content")
     except (ValueError, KeyError, IndexError, TypeError, AttributeError):
@@ -795,6 +810,8 @@ async def check_models(session_factory: async_sessionmaker[AsyncSession]) -> Non
                 m: {"state": state, "checked_at": now, "detail": detail}
                 for m, (state, detail) in results.items()
             }
+            if isinstance(before.get(MATCH_BREAKER), dict):
+                value[MATCH_BREAKER] = before[MATCH_BREAKER]
             row = await db.get(AppSetting, HEALTH_KEY)
             if row is None:
                 db.add(AppSetting(key=HEALTH_KEY, value=value))
