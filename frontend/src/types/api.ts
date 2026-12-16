@@ -197,6 +197,43 @@ export interface FillRulesView {
   rules: FillRuleRow[];
 }
 
+/** The answer matcher's switch (spec 084, research D41). */
+export type MatcherMode = "off" | "shadow" | "pilot" | "on";
+
+export interface MatcherSetting {
+  mode: MatcherMode;
+  /** User ids that get the new path in `pilot` (everyone else: shadow). */
+  pilot_users: string[];
+  ai: "off" | "on";
+}
+
+/** One hiring system's shadow reports (084 D42): counts and cleaned wordings, never who. */
+export interface ShadowSystem {
+  system: string;
+  pages: number;
+  boxes: number;
+  agree: number;
+  /** null while nothing was compared. */
+  agree_rate: number | null;
+  disagreements: { cleaned: string; legacy: string | null; field_key: string | null; count: number }[];
+}
+
+export interface ShadowSummary {
+  days: number;
+  totals: { pages: number; boxes: number; agree: number; agree_rate: number | null };
+  systems: ShadowSystem[];
+}
+
+/** GET /v1/admin/profile-matcher (contracts/api.md section 6). */
+export interface ProfileMatcherView {
+  setting: MatcherSetting;
+  /** The AI fallback's breaker while open: "auth" = the key was refused, "rate" = too many calls. */
+  breaker: { until: string; why: string } | null;
+  ai_today: { calls: number };
+  data_version: string;
+  shadow: ShadowSummary | null;
+}
+
 /** One question's meaning as people voted it (072 D4). */
 export interface MeaningVoteRow {
   key: string;
