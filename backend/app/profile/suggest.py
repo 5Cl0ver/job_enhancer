@@ -45,7 +45,7 @@ from sqlalchemy import func, select
 
 from app.config import settings
 from app.models.usage import AppSetting, UsageCounter
-from app.profile import catalog, matcher
+from app.profile import catalog, matcher, store
 from app.profile.clean import clean_question
 from app.profile.interfaces import (
     AiStatus,
@@ -581,14 +581,18 @@ _CALL_STATES: tuple[AiStatus, ...] = (
 )
 
 
-def refused(q: Question, m: Match) -> bool:
+def refused(q: Question, m: Match, labels: frozenset[str] = frozenset()) -> bool:
     """Never sent (data-model section 4): ``may_suggest`` says no, the
     wording cleans to nothing, the box is a file box, or a sensitive field
-    was among the matcher's candidates (``hint_sensitive``)."""
+    was among the matcher's candidates (``hint_sensitive``). Nor a wording
+    that cleans like one of the person's custom field ``labels`` (cleaned):
+    a label is the person's own words (SC-005)."""
+    cleaned = clean_question(q.text)
     return (
         m.hint_sensitive
         or q.kind == "file"
-        or not clean_question(q.text)
+        or not cleaned
+        or cleaned in labels
         or not may_suggest(q.text, q.options, None)
     )
 
@@ -626,12 +630,17 @@ async def fallback(
     ai = await suggester(db, s)
     if not isinstance(ai, NvidiaSuggester):
         return out, "off"
+    waiting = [i for i, m in enumerate(matches) if m.decision == "fallback"]
+    if not waiting:
+        return out, "off"
+    labels = frozenset(
+        clean_question(cf.label)
+        for cf in await store.custom_fields(db, user.id, include_merged=True)
+    )
     asked: list[int] = []
-    for i, (q, m) in enumerate(zip(questions, matches, strict=True)):
-        if m.decision != "fallback":
-            continue
-        if refused(q, m):
-            out[i] = replace(m, ai="refused")
+    for i in waiting:
+        if refused(questions[i], matches[i], labels):
+            out[i] = replace(matches[i], ai="refused")
         else:
             asked.append(i)
     if not asked:

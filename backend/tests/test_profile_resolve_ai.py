@@ -21,7 +21,8 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from app.api.v1 import profile as profile_api
 from app.config import settings
 from app.profile import catalog, matcher, matcher_switch, suggest, switch, write
-from app.profile.interfaces import Question
+from app.profile.clean import clean_question
+from app.profile.interfaces import Match, Question
 from app.services import ai_boost
 
 URL = "/v1/profile/resolve"
@@ -344,3 +345,40 @@ def test_ai_keeps(text, kind, options, field, kept):
 
 def test_the_ai_is_never_offered_a_sensitive_field():
     assert not any(catalog.field(k).sensitive for k in suggest.allowed_fields())
+
+
+@pytest.mark.parametrize(
+    "question, hint, labels, out",
+    [
+        (Question("1", "Shoe size", ("8", "9"), kind="select"), False, (), False),
+        # A sensitive field was a candidate, even if it was cut.
+        (Question("1", "Shoe size", ("8", "9"), kind="select"), True, (), True),
+        (Question("1", "Shoe size", kind="file"), False, (), True),
+        (Question("1", "?", kind="text"), False, (), True),
+        (Question("1", "Your preferred pronouns", kind="text"), False, (), True),
+        # The person's own label (a custom field), as cleaned.
+        (Question("1", "Shoe size?", kind="text"), False, ("shoe size",), True),
+    ],
+)
+def test_refused(question, hint, labels, out):
+    m = Match("1", None, None, 0.0, hint_sensitive=hint)
+    labels = frozenset(clean_question(x) for x in labels)
+    assert suggest.refused(question, m, labels) is out
+
+
+async def test_a_question_worded_as_a_custom_label_is_never_sent(
+    client, ai_on, fake, db_session
+):
+    await write.create_custom_field(
+        db_session,
+        ai_on.id,
+        "Name of your childhood quokka",
+        type="text",
+        created_from="app",
+    )
+    await db_session.commit()
+    f = fake(pick=lambda q: (None, False))
+    q = _q("c", "Name of your childhood quokka?", kind="text", options=())
+    (m,) = (await _resolve(client, q, SHOE))["matches"][:1]
+    assert m["ai"] == "refused" and m["decision"] == "fallback"
+    assert [x["q"] for x in f.sent()] == ["Shoe size"]
