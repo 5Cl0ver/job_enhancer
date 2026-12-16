@@ -130,3 +130,21 @@ async def test_deleted_with_the_account(db_session):
     await db_session.flush()
     await shared.promote(db_session)
     assert await _shared(db_session) == {}
+
+
+# ── review fixes (PR #241) ───────────────────────────────────────────────
+async def test_a_move_in_the_app_is_not_a_form_vote(db_session):
+    people = await _people(db_session, 3)
+    for u in people:
+        await _link(db_session, u, Q, "avail.notice_period")
+        await write.link_wording(
+            db_session, u.id, Q, "exp.years_total", from_form=False, linked_by="you"
+        )
+    assert await shared.promote(db_session) == 0
+
+
+async def test_never_over_a_catalog_wording(db_session):
+    people = await _people(db_session, 3)
+    for u in people:
+        await _link(db_session, u, "First name", "contact.email")
+    assert await shared.promote(db_session) == 0

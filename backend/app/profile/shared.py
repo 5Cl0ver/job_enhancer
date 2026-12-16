@@ -53,7 +53,7 @@ async def promote(db, now: datetime | None = None) -> int:
     ).all()
     people: dict[str, dict[str, set]] = defaultdict(lambda: defaultdict(set))
     texts: dict[tuple[str, str], Counter] = defaultdict(Counter)
-    langs: dict[str, str] = {}
+    langs: dict[tuple[str, str], Counter] = defaultdict(Counter)
     for cleaned, key, uid, original, lang, created in rows:
         if catalog.field(key) is None:  # a custom field: never shared
             continue
@@ -62,7 +62,7 @@ async def promote(db, now: datetime | None = None) -> int:
             continue
         people[cleaned][key].add(uid)
         texts[(cleaned, key)][original] += 1
-        langs.setdefault(cleaned, lang or "en")
+        langs[(cleaned, key)][lang or "en"] += 1
 
     wanted: dict[str, tuple[str, int]] = {}
     for cleaned, by_field in people.items():
@@ -73,6 +73,9 @@ async def promote(db, now: datetime | None = None) -> int:
         key = winners[0]
         if any(n >= RIVAL_MIN for k, n in counts.items() if k != key):
             continue  # disputed
+        built_in = catalog.example_field(cleaned)
+        if built_in is not None and built_in != key:
+            continue  # never over the catalog's own wording of another field
         wanted[cleaned] = (key, counts[key])
 
     current = {w.cleaned: w for w in await store.shared_wordings(db)}
@@ -80,7 +83,8 @@ async def promote(db, now: datetime | None = None) -> int:
     if gone:
         await db.execute(delete(ProfileWording).where(ProfileWording.id.in_(gone)))
     for cleaned, (key, n) in wanted.items():
-        original = texts[(cleaned, key)].most_common(1)[0][0]
+        original = _most_common(texts[(cleaned, key)])
+        lang = _most_common(langs[(cleaned, key)])
         row = current.get(cleaned)
         if row is None:
             db.add(
@@ -90,7 +94,7 @@ async def promote(db, now: datetime | None = None) -> int:
                     cleaned=cleaned,
                     original=original[:500],
                     field_key=key,
-                    lang=langs.get(cleaned, "en"),
+                    lang=lang,
                     linked_by="shared",
                     from_form=True,
                     sites_seen=[],
@@ -108,10 +112,14 @@ async def promote(db, now: datetime | None = None) -> int:
     return len(wanted)
 
 
-async def promote_daily() -> None:
-    """The daily job: its own session and commit."""
-    from app.database import AsyncSessionLocal
+def _most_common(counter: Counter) -> str:
+    """The most common; a tie goes to the first in order (stable day to day)."""
+    top = max(counter.values())
+    return sorted(k for k, n in counter.items() if n == top)[0]
 
-    async with AsyncSessionLocal() as db:
+
+async def promote_daily(session_factory) -> None:
+    """The daily job: its own session and commit."""
+    async with session_factory() as db:
         await promote(db)
         await db.commit()

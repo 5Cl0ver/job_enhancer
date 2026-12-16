@@ -124,3 +124,13 @@ Things the code showed while building, and the choice made in each case to keep 
     - A typed taught-box answer joins its field only when the field has no answer (else it goes to history, the import's rule); a box with no label is a site hint only.
     - Smart helpers don't treat a forgotten answer as known; About me reads the store; a renamed or merged custom field moves the bundle version.
 27. **Review of PR 3: left for later.** A changed bundle request still loads the user's answers about three times. That's fine at today's sizes; tune it in step 2, when Job Catcher reads `fields` directly.
+28. **Review of PR 4 (#241): fixed.**
+    - A wording moved to another field in the app stops counting as a form vote.
+    - A shared wording never overrides the catalog's own example of another field: three accounts can't redirect "First name".
+    - A shared row's original text and language come from the winning field's rows, with ties broken in a fixed order.
+    - The daily job takes the session factory like the other jobs, and never runs twice at once.
+29. **Review of PR 4: for later.**
+    - An owner "block this shared wording" switch needs an Admin screen (step 3).
+    - A deleted account's votes stop counting at the next daily run, not at once.
+    - The daily count could be one SQL group-by once the table is large.
+    - `_aware` exists twice in the package.

@@ -640,6 +640,7 @@ async def relink_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID, field_ke
     spec = await field_spec(db, user_id, field_key)
     row.field_key = spec.key
     row.linked_by = "you"
+    row.from_form = False  # moved in the app: never a form vote (D9)
     row.updated_at = store.now()
     await db.flush()
     return row

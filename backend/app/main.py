@@ -187,8 +187,11 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         trigger="interval",
         hours=24,
         next_run_time=datetime.now(UTC) + timedelta(minutes=7),
+        args=[AsyncSessionLocal],
         id="profile_shared_wordings",
         replace_existing=True,
+        max_instances=1,
+        coalesce=True,
     )
     from app.services.admin_service import health_watch
 
