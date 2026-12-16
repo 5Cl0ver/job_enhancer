@@ -178,6 +178,18 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         id="ai_cache_purge",
         replace_existing=True,
     )
+    from app.profile.shared import promote_daily as profile_wordings
+
+    # Career profile (spec 083, D9): wordings enough people agree on are
+    # shared (a question's words and its field only, never an answer).
+    scheduler.add_job(
+        profile_wordings,
+        trigger="interval",
+        hours=24,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=7),
+        id="profile_shared_wordings",
+        replace_existing=True,
+    )
     from app.services.admin_service import health_watch
 
     # Bugs & ideas (spec 032): a service turning down is reported once.

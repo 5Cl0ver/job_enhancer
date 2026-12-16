@@ -24,6 +24,7 @@ lifecycle.
 | `schemas/` | Pydantic request/response models — the API contract |
 | `services/` | Business logic (async functions). `services/sources/` = pluggable job-source adapters |
 | `models/` | SQLAlchemy ORM models (database tables) |
+| `profile/` | The career profile (spec 083): field catalog, the one answer store, search, legacy adapters and the import. Every profile read and write goes through it. |
 | `middleware/` | Auth dependency — verifies Supabase JWTs via JWKS |
 | `utils/` | Small helpers (e.g. `rate_limit.py`; `web_address.py`: a link the app keeps must be on a public host, spec 040) |
 

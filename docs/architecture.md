@@ -116,6 +116,8 @@ FastAPI /v1
 **Why:** pages never fetch directly; all server data goes through hooks →
 `lib/api.ts`. One choke point for auth headers, error handling, and caching.
 
+Career profile (spec 083): one answer per field in `profile_answers`, typed by a fixed catalog that ships with the code. Job Catcher, Claude, cover letters, résumés and search read the same answers through `app/profile`; old endpoints are adapters. A changed answer applies everywhere unless it belongs to one job.
+
 ---
 
 ## 5. Job data: pluggable sources + dedup
@@ -171,6 +173,7 @@ Run on a schedule inside the FastAPI process:
 | saved-search refresh | daily | powers the "New Matches" feed |
 | listing expiry | daily | marks stale listings expired (kept for tracking) |
 | deleted-account purge | daily | hard-deletes soft-deleted accounts |
+| shared profile wordings | daily | shares a question's wording once 3 people agree on its field (spec 083, D9); never an answer |
 
 ---
 
@@ -182,6 +185,7 @@ Run on a schedule inside the FastAPI process:
 - **Asymmetric JWT (JWKS)** → verify with a public key, no shared secret.
 - **Bearer token, not cookies** → frontend and backend are on different hosts.
 - **TanStack Query as the only data layer** → caching + one place for auth/errors.
+- **One answer store behind a fixed catalog** → every reader sees the same value; the strangler switch (`profile_store`) and a write-back rollback make the move reversible.
 
 ---
 

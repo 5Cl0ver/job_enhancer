@@ -6,6 +6,8 @@ design system) built around the tab beside it: **This page** (fill an applicatio
 Indeed), **My jobs**, **Write** (cover letter / tailored résumé), **Settings**.
 Product context: [docs/FEATURES.md](../docs/FEATURES.md); install/use/test: [README.md](README.md).
 
+The bundle's `answers` and `profile` are served from the 083 store; shape unchanged.
+
 ## Extraction (the core, and where the reliability lives)
 
 | File | Purpose |
