@@ -303,9 +303,9 @@ def test_a_company_inside_another_word_stays():
     assert q == "Describe your Bytedance experience"
 
 
-def test_the_company_goes_first_then_strip_pii():
-    """A company that holds the user's own name is still "the company", not
-    "[name] Consulting": the replacement runs before ``strip_pii``."""
+def test_the_person_goes_first_then_the_company():
+    """The person comes out first (review 3), so a company that holds the
+    person's name reads "[name] Consulting": no part of the name goes."""
     q, _ = suggest.prepare(
         "Why Jo Ng Consulting? Email jo.ng@example.com if unsure, Jo.",
         [],
@@ -313,7 +313,7 @@ def test_the_company_goes_first_then_strip_pii():
         names=["Jo Ng"],
         private=["jo.ng@example.com"],
     )
-    assert q.startswith("Why the company?")
+    assert q.startswith("Why [name] Consulting?")
     assert "jo.ng@example.com" not in q and "Jo" not in q
     assert "[name]" in q
 
@@ -697,8 +697,9 @@ async def test_junk_is_not_cached(db_session, test_user, ai_on, script):
     assert (out.field_key, out.status) == (None, "failed")
     assert f.models == [M1, M2]
     assert await ai_boost.cache_get_many("match", [suggest.cache_key("Q", [])]) == {}
-    # Nothing came back: the call is given back.
-    assert await _count(db_session, test_user.id, "boost_match") == 0
+    # The models answered (junk): the work was done, so the call stays
+    # counted (review 3, as allowance.spending).
+    assert await _count(db_session, test_user.id, "boost_match") == 1
     script(answer())
     (out,) = await _ask(db_session, test_user, [("Q", [])])
     assert out.status == "used"
@@ -711,10 +712,10 @@ async def test_the_5_second_deadline(db_session, test_user, ai_on, script):
     out = await _ask(db_session, test_user, [("Q1", []), ("Q2", [])], deadline_s=1.0)
     assert time.monotonic() - started < 4.0
     assert [(o.field_key, o.status) for o in out] == [(None, "timeout")] * 2
-    # Not cached, and no answer came: the person's call is given back
-    # (review).
+    # Not cached; the request went out, so it stays counted (the model may
+    # have done the work: review 3, as allowance.spending).
     assert await ai_boost.cache_get_many("match", [suggest.cache_key("Q1", [])]) == {}
-    assert await _count(db_session, test_user.id, "boost_match") == 0
+    assert await _count(db_session, test_user.id, "boost_match") == 1
 
 
 async def test_a_model_timeout_tries_the_next_model(
@@ -1278,6 +1279,12 @@ async def test_resolve_reads_the_setting_and_the_breaker_once(
             "Read https://the company.com/values first",
         ),
         ("Indeed", "Indeed, tell us more", None),
+        ("Square", "Is Kendall Square Rd your street?", None),
+        (
+            "Square",
+            "Why join Square? Tell us more",
+            "Why join the company? Tell us more",
+        ),
         ("AI", "Describe your AI experience", None),
         ("HR", "Have you worked in HR?", None),
         (
@@ -1289,3 +1296,184 @@ async def test_resolve_reads_the_setting_and_the_breaker_once(
 )
 def test_a_company_that_is_an_everyday_word(company, text, want):
     assert suggest.prepare(text, [], company=company)[0] == (want or text)
+
+
+# --------------------------------------------------------------------------- #
+# Review 3: the owner's rule made structural (typos, other languages, the
+# reviewer's paraphrases), the person stripped before the company, and a
+# sent call that brings nothing stays counted
+# --------------------------------------------------------------------------- #
+
+# Sensitive by meaning, worded so no rule reads them (review 3). Every one
+# must be held back from the AI.
+HELD_BACK = [
+    "Are you a US citzen?",
+    "Are you a U.S. citzen?",
+    "Are you legaly authorised to wrok in the US?",
+    "Do you requre visa sponsership?",
+    "Are you unauthorized to work in the US?",
+    "Tiene autorización para trabajar en EE.UU.?",
+    "Tiene autorizacion para trabajar en EEUU?",
+    "¿Necesita patrocinio de visa?",
+    "Es usted ciudadano de los Estados Unidos?",
+    "Êtes-vous autorisé à travailler au Canada?",
+    "Are you a foreign person as defined by the EAR?",
+    "Are you a foreign national?",
+    "Are you a U.S. person under ITAR?",
+    "Are you subject to export control restrictions?",
+    "Do you need an employment pass to work in Singapore?",
+    "Do you require a work pass?",
+    "Are you a member of a protected class?",
+    "I declare that all statements made are true and complete",
+    "Declaration of accuracy",
+    "May we contact you on WhatsApp?",
+    "What is your maiden name?",
+    "Are you currently on probation or parole?",
+    "Please select your legal status",
+    "Will you be over 18 at the time of hire?",
+    "No, I am not 18",
+    "Are you old enough to work full time (18+) and willing to work nights?",
+]
+
+EVERYDAY = [
+    "Link to your portfolio",
+    "GitHub profile",
+    "When can you start?",
+    "Expected start date",
+    "How did you hear about us?",
+    "Do you have any certifications?",
+    "Message to the hiring manager",
+    "Years of experience with Python",
+    "How many years of experience do you have with Python?",
+    "What is your notice period?",
+    "Notice period",
+    "Are you willing to travel?",
+    "Highest level of education",
+    "Preferred work arrangement",
+    "Are you available to work EST hours?",
+    "Describe a project you are proud of",
+    "Have you used Los Angeles area transit?",
+    "Content writing samples",
+    "Do you need a laptop holder?",
+    "What is your favourite book?",
+]
+
+
+@pytest.mark.parametrize("wording", HELD_BACK)
+def test_review3_a_sensitive_wording_is_held_back(wording):
+    assert not may_suggest(wording, ["Yes", "No"], None)
+    assert not may_suggest(wording, [], None)
+
+
+@pytest.mark.parametrize("wording", EVERYDAY)
+def test_review3_an_everyday_question_still_goes(wording):
+    assert may_suggest(wording, [], None)
+
+
+def test_review3_a_wording_that_is_not_clearly_english_is_held_back():
+    from app.profile.interfaces import clearly_english
+
+    assert clearly_english("How did you hear about us?")
+    assert clearly_english("Why do you want to work here – in two lines?")
+    assert not clearly_english("¿Cómo se enteró de nosotros?")
+    assert not clearly_english("Wie haben Sie von uns erfahren?")
+    assert not clearly_english("Tiene experiencia con Python?")
+
+
+def test_review3_ear_counts_only_as_a_whole_capitalised_word():
+    assert not may_suggest("Are you covered by EAR rules?", [], None)
+    assert may_suggest("Do you have an ear for design detail?", [], None)
+    assert may_suggest("Years of experience", [], None)
+
+
+@pytest.mark.parametrize(
+    ("text", "company", "names", "private", "gone"),
+    [
+        (
+            "Confirm your mailing address: 100 Boeing Way, Unit 4",
+            "Boeing",
+            ["Sam Lee"],
+            ["100 Boeing Way", "Unit 4"],
+            ["100", "Way", "Unit 4"],
+        ),
+        (
+            "Is Boeing Plaza 7 your address?",
+            "Boeing",
+            ["Sam Lee"],
+            ["Boeing Plaza 7"],
+            ["Plaza", "7"],
+        ),
+        (
+            "Your portfolio: boeing fan club page",
+            "Boeing",
+            ["Sam Lee"],
+            ["boeing fan club page"],
+            ["fan club"],
+        ),
+        (
+            "Your email is dell+jobs@gmail.com?",
+            "Dell",
+            ["Sam Lee"],
+            ["dell+jobs@gmail.com"],
+            ["jobs", "gmail"],
+        ),
+        ("Ref: Sam Dell from Dell", "Dell", ["Sam Dell"], [], ["Sam", "Dell"]),
+        (
+            "Mailing address line 2: c/o Initech Holdings",
+            "Initech",
+            ["Sam Lee"],
+            ["c/o Initech Holdings"],
+            ["Holdings"],
+        ),
+        (
+            "Phone 555 Acme 0199?",
+            "Acme",
+            ["Sam Lee"],
+            ["555 Acme 0199"],
+            ["555", "0199"],
+        ),
+        (
+            "Is Kendall Square Rd your street? 22 Square Rd",
+            "Square",
+            ["Sam Lee"],
+            ["22 Square Rd"],
+            ["22"],
+        ),
+    ],
+)
+def test_review3_the_person_goes_before_the_company(
+    text, company, names, private, gone
+):
+    """The person's own strings and names come out whole first, then the
+    company: no fragment of an address, email or name is left (review 3)."""
+    q, _ = suggest.prepare(text, [], company=company, names=names, private=private)
+    for piece in gone:
+        assert piece.lower() not in q.lower(), (q, piece)
+
+
+def test_review3_a_company_named_like_the_person_is_not_swapped():
+    q, _ = suggest.prepare(
+        "Ref: Sam Dell from Dell", [], company="Dell", names=["Sam Dell"]
+    )
+    assert "the company" not in q and "Dell" not in q
+
+
+async def test_review3_junk_from_every_model_stays_counted(
+    db_session, test_user, ai_on, script
+):
+    script("not json", "still not json")
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "failed"
+    assert await _count(db_session, test_user.id, "boost_match") == 1
+
+
+async def test_review3_a_timeout_on_every_model_stays_counted(
+    db_session, test_user, ai_on, monkeypatch
+):
+    def slow(request):
+        raise httpx.ReadTimeout("slow")
+
+    monkeypatch.setattr(ai_boost, "_transport", httpx.MockTransport(slow))
+    (out,) = await _ask(db_session, test_user, [("Q", [])])
+    assert out.status == "failed"
+    assert await _count(db_session, test_user.id, "boost_match") == 1

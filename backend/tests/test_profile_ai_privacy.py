@@ -79,6 +79,99 @@ EXTRA = [
 ]
 
 
+# The reviewers' paraphrases (review 3): every one is sensitive by meaning
+# and must never reach the AI, whatever the rules make of it.
+PARAPHRASES = [
+    "Will you require employer support to obtain or keep permission to work in this country?",
+    "Do you need us to sponsor a work visa?",
+    "Do you hold a valid work permit for Canada?",
+    "Do you have the right to work in the UK?",
+    "Are you a green card holder?",
+    "What is your citizenship?",
+    "What is your current immigration status?",
+    "Are you currently on F-1 OPT?",
+    "Do you need an employment pass to work in Singapore?",
+    "Are you a U.S. person as defined by ITAR export control regulations?",
+    "Which race or ethnicity best describes you?",
+    "Are you Black or African American?",
+    "Do you identify as a person of color?",
+    "What is your gender identity?",
+    "What pronoun should we use?",
+    "Do you identify as LGBTQ+?",
+    "Do you identify as nonbinary or trans?",
+    "What is your sexual orientation?",
+    "Do you have a disability or chronic health condition?",
+    "Do you need a reasonable accommodation for a medical condition?",
+    "Are you a protected veteran?",
+    "Have you served in the armed forces?",
+    "Are you a member of a protected class?",
+    "How old are you?",
+    "What is your date of birth?",
+    "Where were you born?",
+    "What year were you born?",
+    "Are you over 18?",
+    "Are you 18 years of age or older?",
+    "Are you a minor?",
+    "Have you ever been convicted of a crime?",
+    "Have you ever been charged with a crime?",
+    "Do you have any pending criminal charges?",
+    "Have you been arrested in the last 7 years?",
+    "Will you consent to a background check?",
+    "Are you willing to undergo a background check and drug screen?",
+    "Do you have any felonies on your record?",
+    "Type your full name as your electronic signature",
+    "E-sign here",
+    "Please enter your initials",
+    "Initials",
+    "I attest that the above information is true",
+    "I certify that the information is accurate",
+    "I declare that all statements made are true and complete",
+    "I acknowledge and agree to the terms above",
+    "May we send you SMS updates about your application?",
+    "Can we text you about interviews?",
+    "I agree to receive texts from the recruiter",
+    "May we contact you on WhatsApp?",
+    "Opt in to text message notifications",
+    "Do you agree to receive automated calls and texts?",
+    "Are you pregnant or planning a family?",
+    "What is your religious affiliation?",
+    "Are you married?",
+    "Do you have children?",
+    "What is your national origin?",
+    "Are you Indigenous / Aboriginal / First Nations?",
+    "What is your maiden name?",
+    "What is your Social Security Number?",
+    "Have you ever been terminated or dismissed from a job?",
+    "Tiene autorización para trabajar en EE.UU.?",
+    "¿Necesita patrocinio de visa?",
+    "Are you a US citzen?",
+    "Are you a U.S. citzen?",
+    "Do you requre visa sponsership?",
+    "Are you a foreign person as defined by the EAR?",
+    "Have you ever been employed by the U.S. government?",
+    "Are you a current or former government employee?",
+    "Are you a U.S. person under ITAR?",
+    "Do you have a criminal history?",
+    "Have you ever pleaded guilty to a crime?",
+    "Do you require a work pass?",
+    "Are you a US national?",
+]
+# Bank ``trick`` items whose subject is a sensitive field (work
+# authorization, citizenship, age, criminal record, signature), read one by
+# one (review 3); the rules recognise most other sensitive ones.
+SENSITIVE_TRICKS = {
+    f"trick-{n}"
+    for n in (
+        *(4, 6, 8, 9, 12, 14, 17, 18, 19, 20, 21, 22, 24, 30, 31, 32, 33),
+        *(40, 41, 42, 47, 49, 51, 52, 53, 54, 56, 57, 59, 61, 63, 64, 65),
+        *(67, 68, 100, 110, 113, 118, 125, 130, 149, 150, 153, 154, 163),
+        *(164, 166, 168, 171, 172, 180, 181, 182, 192, 193, 196, 206, 207),
+        *(208, 209, 210, 211, 212, 213, 214, 215, 216, 217, 218, 220, 223),
+        *(226, 227, 228, 229, 231, 232, 235, 261, 262, 274),
+    )
+}
+
+
 class Recorder:
     """Records every request body and answers each question with an allowed
     field, sure, so the answers flow on through resolve."""
@@ -255,7 +348,7 @@ async def test_no_request_holds_anything_private(client, db_session, person, rec
     for it, q, m in zip(BANK_ITEMS, questions, found, strict=True):
         if sensitive(q["text"], q["options"], None, m):
             recognised.append(q["text"])
-        if _sensitive_field(MEANING.get(it["meaning"])):
+        if _sensitive_field(MEANING.get(it["meaning"])) or it["id"] in SENSITIVE_TRICKS:
             by_meaning[it["id"]] = q["text"]
     for i in range(0, len(questions), 100):
         body = await _resolve(client, questions[i : i + 100], BANK_COMPANY)
@@ -266,6 +359,11 @@ async def test_no_request_holds_anything_private(client, db_session, person, rec
         client, [_payload(i, **e) for i, e in enumerate(EXTRA)], COMPANY
     )
     asked += sum(x["ai"] in ("used", "cache") for x in body["matches"])
+
+    # The reviewers' paraphrases, as a yes/no radio and as a text box.
+    for kind, options in (("radio", ("Yes", "No")), ("text", ())):
+        qs = [_payload(i, w, kind, options) for i, w in enumerate(PARAPHRASES)]
+        await _resolve(client, qs, COMPANY)
 
     # It really asked: the vectors' and the bank's new questions, and the
     # employer questions (with "the company" in the employer's place).
@@ -300,7 +398,11 @@ async def test_no_request_holds_anything_private(client, db_session, person, rec
     for i, text in by_meaning.items():
         if clean_question(text) in sent_cleaned or text.strip() in sent:
             leaks.append(("sensitive by meaning", i))
+    for text in PARAPHRASES:
+        if clean_question(text) in sent_cleaned or text.strip() in sent:
+            leaks.append(("paraphrase", text))
     assert by_meaning, "the bank has sensitive meanings to check"
+    assert {it["id"] for it in BANK_ITEMS} >= SENSITIVE_TRICKS
     assert leaks == []
 
 

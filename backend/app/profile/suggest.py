@@ -26,13 +26,14 @@ requests a minute (given back when the person is capped, since nothing is
 sent), one of the person's ``boost_match`` and one of the app's
 ``boost_app_day`` (the owner counted, never stopped), all inside a 5 second
 deadline, of which each model but the last gets at most ``ATTEMPT_S``. A
-call that brings no answer is given back to the person. The person's
-details for ``strip_pii`` are read in ai_boost's own session, never the
-caller's. A refused key (401, 403) opens the breaker (its own
-``AppSetting`` row, ``BREAKER_KEY``) for an hour with one outage report; a
-rate limit (429) opens it for its ``Retry-After``, while the AI stays on
-and answers ``busy``; a server error, a model timeout or a junk reply goes
-on to the next model.
+call that brings no answer is given back only when none of its requests
+can have been worked on (a timeout or a junk reply stays counted, as
+``allowance.spending``). The person's details for ``strip_pii`` are read
+in ai_boost's own session, never the caller's. A refused key (401, 403)
+opens the breaker (its own ``AppSetting`` row, ``BREAKER_KEY``) for an
+hour with one outage report; a rate limit (429) opens it for its
+``Retry-After``, while the AI stays on and answers ``busy``; a server
+error, a model timeout or a junk reply goes on to the next model.
 None of it breaks a fill: each question comes back with why it has no
 answer. Logs hold counts, never a word that was sent.
 """
@@ -180,6 +181,13 @@ def _plainly_the_employer(m: re.Match) -> bool:
         return False
     if re.search(r"(?:^|[.!?])\W*$", text[:i]):
         return False  # a sentence's first word
+    before = re.search(r"([A-Za-z]+)\s+$", text[:i])
+    if re.match(r"\s+[A-Z]", text[j:]) or (
+        before
+        and before.group(1)[0].isupper()
+        and not re.search(r"(?:^|[.!?])\W*$", text[: before.start(1)])
+    ):
+        return False  # part of a longer name ("Kendall Square Rd")
     others = [w for w in re.findall(r"[A-Za-z]{3,}", text) if w.lower() != word.lower()]
     titled = sum(w[0].isupper() for w in others)
     return not (len(others) >= 2 and titled * 2 > len(others))
@@ -225,22 +233,21 @@ def prepare(
     names: Iterable[str] = (),
     private: Iterable[str] = (),
 ) -> tuple[str, list[str]]:
-    """(wording, choices) as they may go out: the page's ``company`` (and
-    the company without its legal ending) replaced by "the company",
-    ``strip_pii`` with the person's ``names`` and ``private`` strings, then
-    the choices cut to 20 of 80 characters. The company standing as words
-    goes first, so a company that holds the person's name is still "the
-    company"; inside an email or a link it goes only after ``strip_pii``,
-    which needs the person's own address whole ("fabianr@acme.com" must not
-    become "fabianr@the company.com"). Each label is cleaned whole (the
-    first 20 that hold anything) before it is cut, since a cut email or
-    name is found by nothing."""
+    """(wording, choices) as they may go out: ``strip_pii`` with the
+    person's ``names`` and ``private`` strings first, so the person's own
+    address, email, link or name comes out whole (review 3: "100 Boeing
+    Way" must not become "100 the company Way"); then the page's
+    ``company`` (and the company without its legal ending) becomes "the
+    company", except a name that is one of the person's own (a "Dell" who
+    applies to Dell); then the choices are cut to 20 of 80 characters. Each
+    label is cleaned whole (the first 20 that hold anything) before it is
+    cut, since a cut email or name is found by nothing."""
     names, private = list(names), list(private)
-    company_names = _company_names(company)
+    mine = {part.lower() for n in names for part in (n, *n.split())}
+    company_names = [n for n in _company_names(company) if n.lower() not in mine]
 
     def clean(text: str) -> str:
-        text = _without_company(text or "", company_names, loose=False)
-        return _without_company(strip_pii(text, names, private), company_names)
+        return _without_company(strip_pii(text or "", names, private), company_names)
 
     return clean(wording).strip(), _labels(
         (clean(o) for o in _labels(options)), CHOICE_CHARS
@@ -511,13 +518,18 @@ async def suggester(db, s: dict | None = None) -> FieldSuggester:
 
 
 class _Ledger:
-    """What the batch in flight holds, so the overall deadline can give it
-    back: the person's ``period`` while no answer came, and a bucket token
-    taken for a request not sent yet."""
+    """What the batch in flight holds, so the overall deadline can settle
+    it: the person's ``period`` while no answer came, a bucket token taken
+    for a request not sent yet, a request out right now (``in_flight``),
+    and whether a request went out and may have been worked on (a timeout
+    or a junk reply: ``worked``). As ``allowance.spending``: a call is given
+    back only when no request of it can have been worked on."""
 
     def __init__(self) -> None:
         self.period: str | None = None
         self.unsent = False
+        self.in_flight = False
+        self.worked = False
 
 
 class NvidiaSuggester:
@@ -589,14 +601,14 @@ class NvidiaSuggester:
         return [out[n] for n in range(1, len(items) + 1)]
 
     async def _settle(self, user, ledger: _Ledger) -> None:
-        """The deadline came with a batch in flight and no answer: a bucket
-        token taken for a request never sent goes back, and so does the
-        person's call (a request sent stays in the bucket: NVIDIA's minute
-        counted it)."""
+        """The deadline came with a batch and no answer: a bucket token
+        taken for a request never sent goes back, and so does the person's
+        call when no request of it went out (one that went out may have
+        been worked on; NVIDIA's minute counted it too)."""
         if ledger.unsent:
             ledger.unsent = False
             _bucket.give_back()
-        if ledger.period is not None:
+        if ledger.period is not None and not (ledger.in_flight or ledger.worked):
             period, ledger.period = ledger.period, None
 
             async def give_back(db) -> None:
@@ -732,8 +744,15 @@ class NvidiaSuggester:
             _bucket.give_back()  # nothing was sent
             raise _Done("cap", everything=True)
         ledger.period = period["p"]
+        ledger.worked = ledger.in_flight = False
 
         async def refund() -> None:
+            """Give the call back, unless a request of it went out and may
+            have been worked on (a timeout or a junk reply): those stay
+            counted, so the caps bound what NVIDIA is asked to do."""
+            if ledger.worked:
+                ledger.period = None
+                return
             ledger.period = None
 
             async def give_back(db) -> None:
@@ -759,15 +778,18 @@ class NvidiaSuggester:
                 raise _Done("timeout", everything=True)
             wait = left if i == len(models) - 1 else min(left, ATTEMPT_S)
             counts["calls"] += 1
-            ledger.unsent = False
+            ledger.unsent, ledger.in_flight = False, True
             try:
                 text = await ai_boost.post_chat(
                     model, messages, max_tokens, timeout_s=wait
                 )
             except ai_boost._NextModel as exc:
+                ledger.in_flight = False
+                ledger.worked = ledger.worked or exc.timed_out
                 logger.info("AI matching: model=%s %s, next", model, exc.why)
                 continue
             except ai_boost._Stop as stop:
+                ledger.in_flight = False
                 logger.info("AI matching: model=%s %s, stop", model, stop)
                 await refund()
                 status, retry = stop.status, stop.retry_after
@@ -778,8 +800,10 @@ class NvidiaSuggester:
                     await _own(lambda db, retry=retry: trip(db, "rate", retry))
                     raise _Done("busy", everything=True) from None
                 raise _Done("failed") from None
+            ledger.in_flight = False
             reply = ai_boost.parse_reply(text, _Reply)
             if reply is None:
+                ledger.worked = True  # it answered: the work was done
                 logger.info("AI matching: model=%s junk reply, next", model)
                 continue
             ledger.period = None  # answered: the call counts
@@ -792,8 +816,8 @@ class NvidiaSuggester:
             for a in reply.answers:
                 answers.setdefault(a.n, a)
             return answers
-        # Every model failed, timeouts too: no answer, so the person's call
-        # is given back (review; the requests sent stay in the bucket).
+        # Every model failed: given back unless one timed out or answered
+        # junk (review 3, as allowance.spending).
         await refund()
         raise _Done("failed")
 
