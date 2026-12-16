@@ -12,6 +12,8 @@ import { friendlyApiError } from "./errors.js";
 import { parseSummary } from "./savedSync.js";
 import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
+import { RESOLVE_MS, createProfileMatcher } from "./background/profileMatcher.js";
+import { createProfileSaves } from "./background/profileSaves.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
 // The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
@@ -718,6 +720,18 @@ async function flushVotes() {
   return voteQueue.flush((await getValidToken()) ? await queueOwner() : null);
 }
 
+// The answer matcher's part (084, background/profileMatcher.js): the match
+// index and the server's matches, only while the bundle says the user's
+// mode is `shadow` or `on`. Never a value in either key it keeps.
+const profileMatcher = createProfileMatcher({
+  api: cfg.API_BASE,
+  token: () => getValidToken(),
+  // A fill waits on these: never the long waking retries (a resolve call has its own 8 s limit).
+  fetch: (url, opts) => (opts?.signal ? fetch(url, opts) : fetchWithTimeout(url, opts, RESOLVE_MS)),
+  storage: chrome.storage.local,
+  matcher: async () => (await chrome.storage.local.get("je_autofill")).je_autofill?.matcher || null,
+});
+
 const autofill = createAutofillCopy({
   api: cfg.API_BASE,
   token: () => getValidToken(),
@@ -727,6 +741,8 @@ const autofill = createAutofillCopy({
   // The bundle says the map's ETag (and whether it is on) every time.
   onRules: (part) => fillRules.onBundle(part),
   rules: () => fillRules.current(),
+  // Signed out, or another account: the match index and the resolve cache go too (084).
+  onWipe: () => profileMatcher.wipe(),
 });
 
 // Every answer the user gives is learned (071 C-2): one the app can't take now
@@ -738,6 +754,8 @@ const answerQueue = createAnswerQueue({
   // Profile answers given signed out (074 C) go to the profile on "Add":
   // only into its empty fields; a different value waits for its own tap.
   saveProfile: (fields) => adoptProfile(fields),
+  // The career profile's saves (084): a field's answer, a wording's link, new questions.
+  profileSaves: createProfileSaves({ api: cfg.API_BASE, token: () => getValidToken(), fetch: (url, opts) => wakeFetch(url, opts) }),
 });
 
 /** The tab the panel's "Add" was pressed for (074 C): where "Update your profile?" shows. */
@@ -2971,6 +2989,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         // and letter boxes are left for the user's choice.
         const holdFiles = !own && !runTab && !picked && (await tabJobs.holdsFiles(tab, nonce).catch(() => false));
         const linked = own || picked;
+        // The saved job this fill is for (084): the new path fills that job's own answers only.
+        const reply = (out) => sendResponse({ ...out, savedJobId: linked?.id || null });
         // Which saved job this fill is for, for its fill record (spec 060).
         if (tab?.id != null) fillJobs.set(tab.id, linked?.id ? { saved_job_id: linked.id, job_confidence: own ? "linked" : "asked" } : null);
         const coverLetterId = runLetter !== undefined ? runLetter : linked?.cover_letter_id || null;
@@ -2990,7 +3010,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           // it by id (getWorkHistory), else left for Claude.
           const got = await withQueued(await autofill.get({ resumeId: runResume, coverLetterId }));
           const failed = got.chosenFailed ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {};
-          sendResponse({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
+          reply({ ok: true, ...got, ...failed, resumeId: runResume, company, pay, foundOn: found });
         } else {
           const { key, choice, resumeId: chosen } = await resumeFor(tab);
           // A picked job's own résumé (its tailored one), else the usual.
@@ -3006,13 +3026,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             // Said even with the panel closed (the toolbar, Alt+Shift+J): the
             // press's result shows "?" and the icon's tip says why.
             if (tab?.id != null) await chrome.storage.session.set({ [heldKey(tab.id)]: { page: pageOf(tab.url), at: Date.now() } });
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
+            reply({ ok: true, ...got, resume: null, coverLetter: null, copy: got.copy && { ...got.copy, history: null }, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (tab?.id != null) chrome.storage.session.remove(heldKey(tab.id)).catch(() => {});
           if (own) learnFromRef(tab, own).catch(() => {});
           if (holdFiles) {
-            sendResponse({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay, foundOn: found });
+            reply({ ok: true, ...got, resume: null, coverLetter: null, holdFiles: true, company, pay, foundOn: found });
             return;
           }
           if (picked) {
@@ -3024,7 +3044,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
               const what = noResume && noLetter ? "résumé and cover letter" : noResume ? "résumé" : "cover letter";
               await tabJobs.noteProblem(tab.id, `${picked.title}'s ${what} didn't load, so nothing went in ${noResume && noLetter ? "those boxes" : "that box"}. Try again, or use your usual résumé.`);
             }
-            sendResponse({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay, foundOn: found });
+            reply({ ok: true, ...got, ...(noResume ? { resume: null, copy: got.copy && { ...got.copy, history: null } } : {}), company, pay, foundOn: found });
             return;
           }
           // Never a silent switch: the panel says the chosen résumé failed.
@@ -3034,7 +3054,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
             await chrome.storage.session.set({ [key]: note });
             if (tab?.id != null) changed(tab.id);
           }
-          sendResponse({ ok: true, ...got, company, pay, foundOn: found });
+          reply({ ok: true, ...got, company, pay, foundOn: found });
         }
       } else if (msg.type === "listResumes") {
         sendResponse(await listResumes());
@@ -3065,6 +3085,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse({ ok: true, choice: choice || null, resumeId, jobResumeId: job?.resume_id || null, jobId: job?.id || null });
       } else if (msg.type === "refreshAutofillCopy") {
         sendResponse({ ok: await autofill.refresh() });
+      } else if (msg.type === "getMatchIndex") {
+        // The answer matcher's index (084 contracts 3.1), only while the user's mode isn't off.
+        sendResponse(await profileMatcher.getMatchIndex());
+      } else if (msg.type === "resolveQuestions") {
+        // The boxes the page's local match left (084 contracts 3.2): the
+        // tab's saved job, as this fill's record has it, picks the job's answers.
+        const job = sender.tab?.id != null ? fillJobs.get(sender.tab.id) : null;
+        sendResponse(await profileMatcher.resolveQuestions(msg, { saved_job_id: job?.saved_job_id || null }));
+      } else if (msg.type === "matcherShadow") {
+        // Shadow reports (084 contracts 3.5): the app's endpoint lands with
+        // PR 4; until then the report is dropped here, never sent.
+        sendResponse({ ok: true, sent: false });
       } else if (msg.type === "sessionUpdate") {
         if (sender.tab?.id != null) await storeFillSession(sender.tab.id, sender.frameId ?? 0, msg.session || {});
 
