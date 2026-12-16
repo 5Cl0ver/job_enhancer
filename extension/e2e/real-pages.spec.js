@@ -5,6 +5,9 @@
 //   box-by-box result is compared with test/real/baseline.json, so a change in
 //   what Job Catcher does on a real page shows in the PR. After a deliberate
 //   change, write the new baseline with REAL_BASELINE=update and commit it.
+//   Beside each page's legacy result, `matcher_on` keeps the answer matcher's
+//   counts (spec 084, T037): the press and the boxes filled with the switch on;
+//   rewrite them with MATCHER_BASELINE=update. Each update keeps the other's part.
 // - The owner's private recordings (test/real-private/, git-ignored): filled
 //   and printed only. With none there (CI), that test is skipped.
 import { test, expect } from "@playwright/test";
@@ -16,6 +19,10 @@ import { PUBLIC_DIR, boxLines, privateRecordings, publicPages, servePage } from 
 
 const BASELINE = join(PUBLIC_DIR, "baseline.json");
 const UPDATE = process.env.REAL_BASELINE === "update";
+const UPDATE_084 = process.env.MATCHER_BASELINE === "update";
+
+/** A page's legacy result as baseline.json keeps it (no `matcher_on`). */
+const legacyOf = ({ press, boxes }) => ({ press, boxes });
 
 let api;
 let ext;
@@ -95,6 +102,9 @@ test("public real pages: box-by-box, compared with the baseline", async () => {
     console.log(`\n${real.name} (${real.ats}) · ${out.press}\n${out.boxes.map((l) => `  - ${l}`).join("\n")}`);
   }
   if (UPDATE) {
+    // The answer matcher's counts stay as they were (MATCHER_BASELINE rewrites them).
+    const kept = existsSync(BASELINE) ? JSON.parse(readFileSync(BASELINE, "utf8")) : {};
+    for (const name of Object.keys(now)) if (kept[name]?.matcher_on) now[name].matcher_on = kept[name].matcher_on;
     writeFileSync(BASELINE, JSON.stringify(now, null, 2) + "\n");
     console.log(`\nBaseline written: ${BASELINE}`);
     return;
@@ -105,7 +115,7 @@ test("public real pages: box-by-box, compared with the baseline", async () => {
   // Every page found a form, and filled the same boxes the same way as the baseline.
   for (const real of pages) {
     expect(now[real.name].boxes.length, `${real.name}: Job Catcher read no boxes`).toBeGreaterThan(0);
-    expect(now[real.name], `${real.name} changed: if on purpose, run with REAL_BASELINE=update and commit baseline.json`).toEqual(before[real.name]);
+    expect(now[real.name], `${real.name} changed: if on purpose, run with REAL_BASELINE=update and commit baseline.json`).toEqual(legacyOf(before[real.name]));
   }
 });
 
@@ -164,6 +174,7 @@ test("public real pages with the answer matcher on: at least the baseline, no wr
   api.state.resolveMisses = [];
   const problems = [];
   const added = [];
+  const counts = {};
   try {
     for (const real of publicPages()) {
       api.state.matcher = null;
@@ -186,6 +197,12 @@ test("public real pages with the answer matcher on: at least the baseline, no wr
       const baseline = before[real.name].boxes;
       const want = filledCount(baseline);
       const got = filledCount(out.boxes);
+      counts[real.name] = { press: out.press, filled: got };
+      // The new path's counts beside the legacy ones (T037): a change shows in the PR.
+      const kept = before[real.name].matcher_on;
+      if (!UPDATE_084 && !kept) problems.push(`${real.name}: baseline.json has no matcher_on counts: run with MATCHER_BASELINE=update and commit it`);
+      else if (!UPDATE_084 && (kept.press !== out.press || kept.filled !== got))
+        problems.push(`${real.name}: with the matcher on ${out.press}, filled ${got}; baseline.json says ${kept.press}, filled ${kept.filled}: if on purpose, run with MATCHER_BASELINE=update and commit it`);
       console.log(`\n${real.name} (${real.ats}) with the matcher on · ${out.press} · filled ${got} (baseline ${want})\n${out.boxes.map((l) => `  - ${l}`).join("\n")}`);
       // A box the baseline filled and the new path left for a safety reason: only the ones looked at.
       let safe = 0;
@@ -222,6 +239,11 @@ test("public real pages with the answer matcher on: at least the baseline, no wr
     }
   } finally {
     api.state.matcher = null;
+  }
+  if (UPDATE_084 && !problems.length && !api.state.resolveMisses.length) {
+    for (const [name, c] of Object.entries(counts)) before[name].matcher_on = c;
+    writeFileSync(BASELINE, JSON.stringify(before, null, 2) + "\n");
+    console.log(`\nThe answer matcher's counts written: ${BASELINE}`);
   }
   console.log(`\nBoxes the new path filled that today's path left:\n${added.map((l) => `  - ${l}`).join("\n") || "  (none)"}`);
   expect(api.state.resolveMisses, "test/real/resolve_084.json lacks these questions: run with REAL_RESOLVE=update (and BACKEND_PYTHON) and commit it").toEqual([]);

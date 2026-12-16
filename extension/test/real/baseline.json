@@ -17,7 +17,11 @@
       "I acknowledge that I have opened, read, and understood the Arbitration Agreemen… | checkbox (1) | left for you (consent)",
       "I confirm I have read the above. | checkbox (1) | left for you (consent)",
       "Veteran Status | radio (3) | left for you (sensitive)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 5, left 8",
+      "filled": 5
+    }
   },
   "ashby-a-2": {
     "press": "filled 8, left 12",
@@ -67,7 +71,11 @@
       "I acknowledge that I have opened, read, and understood the Arbitration Agreemen… | checkbox (1) | left for you (consent)",
       "I confirm I have read the above. | checkbox (1) | left for you (consent)",
       "Veteran Status | radio (3) | left for you (sensitive)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 8, left 12",
+      "filled": 8
+    }
   },
   "careers-073-1": {
     "press": "no fill: no form reported on https://kestrel.example/careers/search",
@@ -78,7 +86,11 @@
       "(no label) | combobox | not a profile question",
       "Get industry insights and updates from Kestrel | text | never filled (marketing)",
       "United States. Choose your country | combobox | profile answer: country"
-    ]
+    ],
+    "matcher_on": {
+      "press": "no fill: no form reported on https://kestrel.example/careers/search",
+      "filled": 0
+    }
   },
   "greenhouse-a-1": {
     "press": "filled 6, left 5",
@@ -96,7 +108,11 @@
       "Are you fluent in French? | combobox | left for you (unknown)",
       "How are you using AI today in your current role? If applicable, show us your la… | textarea | left for you (unknown)",
       "Attach | file | would leave: other_file"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 6, left 5",
+      "filled": 6
+    }
   },
   "greenhouse-a-2": {
     "press": "filled 8, left 15",
@@ -126,7 +142,11 @@
       "Do you identify as transgender? | combobox | left for you (sensitive)",
       "Do you have a disability or chronic condition (physical, visual, auditory, cogn… | combobox | left for you (sensitive)",
       "Are you a veteran or active member of the United States Armed Forces? | combobox | left for you (sensitive)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 8, left 15",
+      "filled": 8
+    }
   },
   "jazzhr-a-1": {
     "press": "filled 10, left 2",
@@ -156,7 +176,11 @@
       "Have you worked in regulated or air-gapped environments (FedRAMP, SOC 2, ISO 27… | select (3) | would leave: unknown",
       "Do you have machine learning or AI experience in production? | select (3) | would leave: unknown",
       "What is your current U.S. work authorization status? | select (8) | would leave: unknown (work_auth_status)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 10, left 2",
+      "filled": 10
+    }
   },
   "lever-072-1": {
     "press": "filled 6, left 10",
@@ -179,7 +203,11 @@
       "Gender | select (4) | left for you (sensitive)",
       "Race | select (9) | left for you (sensitive)",
       "Veteran status | select (4) | left for you (sensitive)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 6, left 10",
+      "filled": 6
+    }
   },
   "lever-a-1": {
     "press": "filled 11, left 9",
@@ -206,7 +234,11 @@
       "Are you a Singapore citizen? | radio (2) | left for you (no_data)",
       "Are you a Singapore permanent resident? | radio (2) | left for you (unknown)",
       "Additional information | textarea | left for you (essay)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 10, left 10",
+      "filled": 10
+    }
   },
   "lever-a-2": {
     "press": "filled 7, left 9",
@@ -229,13 +261,21 @@
       "Gender | select (4) | left for you (sensitive)",
       "Race | select (9) | left for you (sensitive)",
       "Veteran status | select (4) | left for you (sensitive)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 8, left 8",
+      "filled": 8
+    }
   },
   "smartrecruiters-054a-1": {
     "press": "filled 0, left 0",
     "boxes": [
       "Choose a file or drop it here | file | would leave: other_file",
       "Choose a file or drop it here | file | would fill: profile (resume_file)"
-    ]
+    ],
+    "matcher_on": {
+      "press": "filled 0, left 0",
+      "filled": 0
+    }
   }
 }
