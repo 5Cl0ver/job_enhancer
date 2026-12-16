@@ -1,9 +1,9 @@
 """Admin dashboard endpoints (US6 — Admin Dashboard)."""
 
 import uuid
-from typing import Annotated
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -175,3 +175,84 @@ async def put_fill_rules(
     )
     await db.commit()
     return await fill_rules.admin_view(db)
+
+
+# --------------------------------------------------------------------------- #
+# Career profile import and switch (spec 083): the owner only.
+# --------------------------------------------------------------------------- #
+class ProfileImportIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["dry_run", "apply", "rollback"]
+    user_id: uuid.UUID | None = None
+
+
+class ProfileStoreIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    mode: Literal["off", "shadow", "on"]
+
+
+@router.post("/profile-import")
+async def start_profile_import(
+    body: ProfileImportIn,
+    background: BackgroundTasks,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """A dry run, an import or a rollback: for one user now, or for every
+    user in the background (one run row each; ids handed back at once)."""
+    from app.profile import migrate
+
+    if body.user_id is not None:
+        user = await db.get(User, body.user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="No such user")
+        run = await migrate.run_user(db, user, body.mode)
+        await db.commit()
+        return {"run_ids": [str(run.id)]}
+    if migrate.busy():
+        raise HTTPException(status_code=409, detail="An import is already running")
+    pairs = [(uid, uuid.uuid4()) for uid in await migrate.user_ids(db)]
+    background.add_task(migrate.run_all, body.mode, pairs)
+    return {"run_ids": [str(run_id) for _, run_id in pairs]}
+
+
+@router.get("/profile-import/{run_id}")
+async def get_profile_import(
+    run_id: uuid.UUID,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """One run with its report (where each old row went; never a value)."""
+    from app.profile.models import ProfileImportRun
+
+    run = await db.get(ProfileImportRun, run_id)
+    if run is None:
+        raise HTTPException(status_code=404, detail="No such run")
+    return {
+        "id": str(run.id),
+        "user_id": str(run.user_id) if run.user_id else None,
+        "mode": run.mode,
+        "catalog_version": run.catalog_version,
+        "code_version": run.code_version,
+        "counts": run.counts,
+        "report": run.report,
+        "started_at": run.started_at,
+        "finished_at": run.finished_at,
+        "error": run.error,
+    }
+
+
+@router.put("/profile-store")
+async def set_profile_store(
+    body: ProfileStoreIn,
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """The career profile switch: off, shadow or on (research D18)."""
+    from app.profile import switch
+
+    mode = await switch.set_mode(db, body.mode)
+    await db.commit()
+    return {"mode": mode}
