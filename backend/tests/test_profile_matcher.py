@@ -736,11 +736,15 @@ async def test_an_unread_negation_word_never_fills_the_plain_answer(
 
 def test_weak_candidates_name_no_field_whatever_the_runner_up():
     """Step 10 applies the 0.75 floor first: two weak guesses are no
-    question for the user, and a weak guess at a never field is no field."""
+    question for the user. A never field wins at any score: a weak guess at
+    it is still never filled, by any path (the legacy layer included)."""
     m = _decide([C("contact.email", 0.55, "near"), C("contact.phone", 0.53, "near")])
     assert (m.field_key, m.decision, m.runner_up) == (None, "fallback", None)
-    m = _decide([C(matcher.ATTEST_FIELD, 0.60, "near")])
-    assert (m.field_key, m.decision) == (None, "fallback")
+    for key in (matcher.ATTEST_FIELD, "app.cover_letter"):
+        m = _decide([C(key, 0.60, "near")])
+        assert (m.field_key, m.decision) == (key, "never"), key
+        m = _decide([C(key, 0.60, "near"), C("contact.email", 0.58, "near")])
+        assert (m.field_key, m.decision, m.runner_up) == (key, "never", None)
     m = _decide([C(matcher.ATTEST_FIELD, 0.80, "near")])
     assert (m.field_key, m.decision) == (matcher.ATTEST_FIELD, "never")
     # A runner-up still counts once the best clears the floor, even if the
@@ -771,6 +775,36 @@ def test_weak_candidates_name_no_field_whatever_the_runner_up():
         # The catalog's own example holds "without" and is plain by review.
         ("Can you work without restriction?", "auth.unrestricted", False),
         ("Are you under 18?", "contact.first_name", False),  # not a yes/no field
+        # A negation word that doesn't turn this field over (re-check of
+        # f5f2a106): plain links, kept as 083 keeps them.
+        (
+            "Are you permitted to work in the U.S. without restriction?",
+            "auth.authorized",
+            False,
+        ),
+        ("Are you able to work without visa sponsorship?", "auth.authorized", False),
+        ("Are you able to work without visa sponsorship?", "auth.sponsorship", True),
+        (
+            "Are you legally eligible to work in the US without sponsorship?",
+            "auth.authorized",
+            False,
+        ),
+        ("Can you work in the US without restriction?", "auth.authorized", False),
+        (
+            "Have you ever been convicted of a felony? A conviction will not "
+            "automatically disqualify you.",
+            "legal.criminal_record",
+            False,
+        ),
+        (
+            "Are you authorized to work in the United States? (Answering no will "
+            "not disqualify you)",
+            "auth.authorized",
+            False,
+        ),
+        ("Are you at least 18 years old? (no minors)", "age.over_18", False),
+        ("You don't need sponsorship?", "auth.sponsorship", True),
+        ("Do you not need sponsorship?", "auth.sponsorship", True),
     ],
 )
 def test_negated_wordings(text, field, negated):
@@ -804,3 +838,36 @@ async def test_a_plain_link_that_reads_the_opposite_is_never_an_exact_fill(
     )
     assert not (m.field_key == "legal.drug_test" and m.transform is None), m
     assert m.layer != "shared_wording"
+
+
+def test_contractions_are_negation_words():
+    """ "cannot", "can't" and "don't" (cleaned "can t", "don t") are read by
+    the guard; "can" alone is not a negation word."""
+    d = matcher.data()
+    t = matcher.tokens("You don't need sponsorship?")
+    assert "sponsor" in t
+    plain = [c for c in matcher.pattern_hits(t, (), d) if c.transform is None]
+    assert not any(c.field_key == "auth.sponsorship" for c in plain)
+    t = matcher.tokens("Can you work in the US without restriction?")
+    assert any(
+        c.field_key == "auth.unrestricted" for c in matcher.pattern_hits(t, (), d)
+    )
+    assert "cannot" in d.negation and "can" not in d.negation
+
+
+@pytest.mark.parametrize(
+    "text, field",
+    [
+        ("Is there any reason you cannot work in the US?", "auth.authorized"),
+        ("You don't need sponsorship?", "auth.sponsorship"),
+        ("You can't relocate?", "avail.relocate"),
+    ],
+)
+async def test_contractions_never_fill_the_plain_answer(
+    db_session, test_user, text, field
+):
+    m = await _one(db_session, test_user, text, kind="radio", options=("Yes", "No"))
+    plain_fill = (
+        m.field_key == field and m.decision in {"fill", "check"} and not m.transform
+    )
+    assert not plain_fill, m

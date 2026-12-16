@@ -177,7 +177,10 @@ class MatchData:
     concepts: dict[str, Phrases]  # name → cleaned phrases (empty ones dropped)
     items: dict[str, Phrases]  # every rule and filler item → its phrases
     rules: tuple[PatternRule, ...]
-    negation: frozenset[str]  # cleaned tokens
+    negation: frozenset[str]  # one-token words, cleaned ("unwill")
+    # Words that clean to more than one token ("can't" is "can t"): a
+    # negation only as the whole sequence, never "can" alone.
+    negation_phrases: tuple[tuple[str, ...], ...]
     attest: frozenset[str]  # cleaned tokens
     attest_except: frozenset[str]
     subjects: frozenset[str]  # cleaned tokens
@@ -357,7 +360,10 @@ def load(path: Path = DATA_DIR) -> MatchData:
         items=items,
         rules=pat.rules,
         # Cleaned like the question's tokens, so "unwilling" is "unwill".
-        negation=frozenset(t for w in pat.negation for t in tokens(w)),
+        negation=frozenset(tokens(w)[0] for w in pat.negation if len(tokens(w)) == 1),
+        negation_phrases=tuple(
+            sorted({tokens(w) for w in pat.negation if len(tokens(w)) > 1})
+        ),
         attest=frozenset(t for w in pat.attest for t in tokens(w)),
         attest_except=frozenset(pat.attest_except),
         subjects=frozenset(t for w in pat.subjects for t in tokens(w)),
@@ -521,47 +527,91 @@ def _present(
     return hit
 
 
+def negations(t: tuple[str, ...], d: MatchData) -> list[frozenset[int]]:
+    """Where ``t`` says no: each negation word's position, and each
+    negation phrase's positions ("can t") as one."""
+    out = [frozenset((i,)) for i, w in enumerate(t) if w in d.negation]
+    for ph in d.negation_phrases:
+        out += [frozenset(range(i, i + len(ph))) for i in _find(t, ph)]
+    return out
+
+
+def _items(
+    r: PatternRule, t: tuple[str, ...], company: tuple[str, ...], d: MatchData
+) -> set[int] | None:
+    """The positions a rule's ``all`` and ``any`` items cover, or None when
+    the rule doesn't apply (``max_tokens``, an item missing, a ``none``)."""
+    if r.max_tokens and len(t) > r.max_tokens:
+        return None
+    cover: set[int] = set()
+    if not all(_present(t, it, company, d, cover) for it in r.all):
+        return None
+    # Every ``any`` item is read (no short cut), so each one covers.
+    if r.any and not any([_present(t, it, company, d, cover) for it in r.any]):
+        return None
+    if any(_present(t, it, company, d, set()) for it in r.none):
+        return None
+    return cover
+
+
+def _whole(
+    r: PatternRule,
+    t: tuple[str, ...],
+    company: tuple[str, ...],
+    d: MatchData,
+    cover: set[int],
+) -> bool:
+    """``only`` rules, and every rule for a strict field, need every token
+    covered (the filler items too, for a strict field)."""
+    strict = r.field in d.strict_fields
+    if r.only is None and not strict:
+        return True
+    cover = set(cover)
+    for it in (*(r.only or ()), *(d.filler if strict else ())):
+        _present(t, it, company, d, cover)
+    return len(cover) >= len(t)
+
+
 def pattern_hits(
     t: tuple[str, ...], company: tuple[str, ...], d: MatchData
 ) -> list[Candidate]:
     """Step 5 (layer 4, D28, D50): the word rules over the cleaned tokens.
 
-    A negation word no ``all`` or ``any`` item covers skips the rule (an
-    unread "not" must never fill the opposite answer). ``only`` rules, and
-    every rule for a strict field, need every token covered; for a strict
-    field the ``filler`` items (the page's company among them) count too."""
+    A negation word (or phrase) no ``all`` or ``any`` item covers skips the
+    rule (an unread "not" must never fill the opposite answer). ``only``
+    rules, and every rule for a strict field, need every token covered; for
+    a strict field the ``filler`` items (the page's company among them)
+    count too."""
     out: list[Candidate] = []
+    neg = negations(t, d)
     for r in d.rules:
-        if r.max_tokens and len(t) > r.max_tokens:
+        cover = _items(r, t, company, d)
+        if cover is None:
             continue
-        cover: set[int] = set()
-        if not all(_present(t, it, company, d, cover) for it in r.all):
+        if any(not at <= cover for at in neg):
             continue
-        # Every ``any`` item is read (no short cut), so each one covers.
-        if r.any and not any([_present(t, it, company, d, cover) for it in r.any]):
+        if not _whole(r, t, company, d, cover):
             continue
-        if any(_present(t, it, company, d, set()) for it in r.none):
-            continue
-        if any(w in d.negation for i, w in enumerate(t) if i not in cover):
-            continue
-        strict = r.field in d.strict_fields
-        if r.only is not None or strict:
-            for it in (*(r.only or ()), *(d.filler if strict else ())):
-                _present(t, it, company, d, cover)
-            if len(cover) < len(t):
-                continue
         out.append(Candidate(r.field, r.score, "pattern", r.transform))
     return out
 
 
 def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
     """Would a plain link of this cleaned wording to a yes/no catalog field
-    fill the opposite answer? True when a ``negate`` rule names the field for
-    it, or when it holds a negation word and no plain rule for the field
-    reads it (the guard of step 5). The catalog's examples and the seed
-    wordings of the field are plain by review. Such a wording is never
-    linked, shared, indexed or matched exactly (Notes from the build): the
-    pattern layer, which knows the transform, decides it each time."""
+    fill the opposite answer? Only a true reversal of this field counts:
+
+    - a ``negate`` rule names the field for the wording ("under 18"); or
+    - no plain rule for the field reads it, but one does once the negation
+      words are taken out, and a negation word stands just before (within
+      ``REACH`` tokens of) a word that rule reads ("unwilling to undergo a
+      background check", "don't need sponsorship").
+
+    A negation elsewhere ("...will not disqualify you", "without
+    sponsorship" for work authorization, "(no minors)") is plain, as 083
+    links it. The catalog's examples and the seed wordings of the field are
+    plain by review. A reversed wording is never linked, shared, indexed or
+    matched exactly (Notes from the build): the pattern layer, which knows
+    the transform, decides it each time."""
     d = d or data()
     f = catalog.field(field_key)
     if f is None or f.type != "yes_no" or not cleaned:
@@ -572,7 +622,27 @@ def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
     hits = [c for c in pattern_hits(t, (), d) if c.field_key == field_key]
     if any(c.transform for c in hits):
         return True
-    return not hits and bool(d.negation & set(t))
+    neg = negations(t, d)
+    if hits or not neg:
+        return False
+    gone = set().union(*neg)
+    keep = [i for i in range(len(t)) if i not in gone]  # stripped -> original
+    s = tuple(t[i] for i in keep)
+    for r in d.rules:
+        if r.field != field_key or r.transform:
+            continue
+        cover = _items(r, s, (), d)
+        if cover is None or not _whole(r, s, (), d, cover):
+            continue
+        read = {keep[i] for i in cover}
+        for at in neg:
+            end = max(at)
+            if any(end < i <= end + REACH for i in read):
+                return True
+    return False
+
+
+REACH = 3  # how far after a negation word the word it turns over may be
 
 
 @lru_cache(maxsize=8192)
@@ -667,16 +737,18 @@ def decide(
         top.score,
         transform=top.transform if f is not None and f.type == "yes_no" else None,
     )
-    # Below 0.75 no field is named at all, whatever the runner-up or the
-    # field's reuse (Notes from the build: two weak guesses are no question).
-    if top.score < CHECK:
-        return empty
     if f is not None:
         reuse = f.reuse
     else:
         reuse = (custom or {}).get(top.field_key, (False, "everywhere"))[1]
+    # A never field wins at any score: it is never filled, by any path (a
+    # fallback would hand the box to the legacy layer).
     if reuse == "never":
         return replace(hit, decision="never")
+    # Below 0.75 no field is named, whatever the runner-up (Notes from the
+    # build: two weak guesses are no question for the user).
+    if top.score < CHECK:
+        return empty
     if len(ranked) > 1 and ranked[1].score >= top.score - TIE:
         return replace(hit, decision="ask", runner_up=ranked[1].field_key)
     if reuse == "offer":

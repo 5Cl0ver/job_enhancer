@@ -421,7 +421,14 @@ async def test_matcher_on_bundle_works_the_age_out_on_the_users_own_day(
     assert mine["fields"]["age.years"]["value"] == 26
     assert mine["version"] != server["version"]
     assert (await get("2026-12-16"))["version"] == server["version"]
-    for strange in ("2026-12-20", "2026-12-14", "not-a-day", "2026-13-01"):
+    for strange in (
+        "2026-12-20",
+        "2026-12-14",
+        "not-a-day",
+        "2026-13-01",
+        "2026-12-17T08:30:00+05:30",
+        "y" * 300,
+    ):
         got = await get(strange)
         assert got["fields"]["age.years"]["value"] == 25, strange
         assert got["version"] == server["version"], strange
@@ -441,10 +448,15 @@ async def test_matcher_off_bundle_ignores_today(client, db_session, moved):
     await switch.set_mode(db_session, "on")
     await db_session.commit()
     plain = (await client.get("/v1/autofill/bundle")).content
-    with_day = (
-        await client.get("/v1/autofill/bundle", params={"today": "2026-12-17"})
-    ).content
-    assert with_day == plain
+    for today in (
+        "2026-12-17",
+        "2026-12-17T08:30:00+05:30",  # a full ISO date and time
+        "x" * 500,  # junk, however long
+        "",
+    ):
+        r = await client.get("/v1/autofill/bundle", params={"today": today})
+        assert r.status_code == 200, today[:40]
+        assert r.content == plain, today[:40]
 
 
 async def test_the_bundle_reads_the_store_switch_and_matcher_setting_once(

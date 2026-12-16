@@ -124,7 +124,7 @@ class Question:
    - the field's `reuse` is `never` (these skip the check), or
    - the box `kind` is in `type_compat.fields[field]` if present, else in `type_compat.types[field.type]`; **and** no detected set is in `option_sets.veto[field.type]` or `option_sets.veto_fields[field]`.
    A custom field (not in the catalog) always fits.
-3. **Exact.** In this order, the first hit wins: user wording (1.00, `user_wording`), shared wording (0.97, `shared_wording`), catalog example (0.97, `catalog_example`), seed wording (0.96, `seed_wording`), legacy key (0.95, `legacy_key`, as `ExactMatcher` does it). If the hit fits, it is the only candidate: go to step 9. A user or shared wording that reads its `yes_no` catalog field's opposite (`matcher.negated`: a `negate` rule names the field for it, or it holds a negation word no plain rule for the field reads; never a catalog example or seed wording of that field) is left out of the exact tables and of step 6's pool, so step 5 decides it with its transform; such a link is never made, shared or put in the match index either.
+3. **Exact.** In this order, the first hit wins: user wording (1.00, `user_wording`), shared wording (0.97, `shared_wording`), catalog example (0.97, `catalog_example`), seed wording (0.96, `seed_wording`), legacy key (0.95, `legacy_key`, as `ExactMatcher` does it). If the hit fits, it is the only candidate: go to step 9. A user or shared wording that reads its `yes_no` catalog field's opposite (`matcher.negated`, a true reversal only: a `negate` rule names the field for it, or no plain rule for the field reads it but one does once the negation words are taken out, with a negation word at most 3 tokens before a word that rule reads; never a catalog example or seed wording of that field, and a negation elsewhere in the wording, such as "will not disqualify you", leaves it plain) is left out of the exact tables and of step 6's pool, so step 5 decides it with its transform; such a link is never made, shared or put in the match index either.
 4. **Attributes** (layer 3), only when no exact hit fits:
    - each `attrs.autocomplete` token (space-separated) in `attributes.autocomplete`: that field, 0.95;
    - `attrs.type` in `attributes.input_type` (`email`, `tel`): that field, 0.90;
@@ -133,7 +133,7 @@ class Question:
    - skip if `max_tokens` is set and `len(T) > max_tokens`;
    - an *item* is a `#concept` (any of its phrases) or a literal; an item is *present* when its cleaned token sequence occurs in `T` as consecutive tokens; record the positions it covered;
    - every `all` item present; at least one `any` item present (when `any` is given); no `none` item present;
-   - **negation guard:** if any token of `T` is in `patterns.negation` (cleaned like `T`: "unwilling" is `unwill`) and its position was not covered by an `all` or `any` item, skip;
+   - **negation guard:** if any token of `T` is in `patterns.negation` (cleaned like `T`: "unwilling" is `unwill`; a word that cleans to more than one token, "can't" as `can t`, counts only as that whole sequence, never "can" alone, and the rule is skipped when any of its positions is not covered) and its position was not covered by an `all` or `any` item, skip;
    - when `only` is given: every position in `T` must be covered by an `all`, `any` or `only` item;
    - **strict fields** (`patterns.strict_fields`: the yes/no facts about the applicant where a look-alike has another answer): every position in `T` must be covered by an `all`, `any` or `only` item **or** by an item of `patterns.filler`. The filler item `{company}` stands for the tokens of `clean_question(company)` when a company was sent, and for nothing otherwise;
    - then: candidate (rule's `field`, rule's `score`, `pattern`, rule's `transform`).
@@ -146,8 +146,8 @@ class Question:
    - never above 0.99.
 10. **Decide.** Rank fields by score. Let the best be `F` with score `s`. The rules below are read in order; the first that applies decides.
     - no candidates: `field_key = null`, decision `fallback` (or `unknown` when `C` is empty or the box kind is `file`);
-    - `s < 0.75`: as "no candidates", whatever the runner-up and `F.reuse` (two weak guesses are no question for the user, and a weak guess at a `never` field names no field);
-    - `F.reuse == "never"`: `never`;
+    - `F.reuse == "never"`: `never`, at any score (a `never` field is never filled by any path, the legacy layer included);
+    - `s < 0.75`: as "no candidates", whatever the runner-up (two weak guesses are no question for the user);
     - a runner-up of a different field with score ≥ `s - 0.05`: `ask`, with `runner_up` set;
     - `F.reuse == "offer"` (a custom field): `ask`;
     - `F` sensitive: `s ≥ 0.90` and the layer is one of `user_wording`, `shared_wording`, `catalog_example`, `seed_wording`, `legacy_key`, `attribute`, `pattern` → `fill`; otherwise `ask`;

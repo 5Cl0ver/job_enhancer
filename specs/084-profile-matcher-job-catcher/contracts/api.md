@@ -268,7 +268,7 @@ The Admin page's existing settings area gets one card with these (frontend `page
 
 - Every reply, including `{"changed": false}`, gains `"matcher": {"mode": "off" | "shadow" | "on", "index_etag": "…" | null, "ai": "off" | "on"}`. `index_etag` is null when the mode is `off`.
 - When the user's matcher mode is `on` (section 1.4), the full bundle's `fields` gains derived fields, and two lists are added: `job_fields` and `needs_confirm` (data-model section 5). With `off` or `shadow` the bundle is 083's, plus `matcher`.
-- Optional query `today` (ISO date, the user's own day): read only when the mode is `on`, for the derived age in `fields` and the day in the version. Used when it is within one day of the server's UTC date; otherwise (absent, not a date, or further off) the server's UTC date is used and the call never fails for it. With `off` or `shadow` it changes nothing.
+- Optional query `today` (ISO date `YYYY-MM-DD`, the user's own day; no length limit, anything else is ignored, never a 422): read only when the mode is `on`, for the derived age in `fields` and the day in the version. Used when it is within one day of the server's UTC date; otherwise (absent, not a date, or further off) the server's UTC date is used and the call never fails for it. With `off` or `shadow` it changes nothing.
 - Nothing else in the bundle changes. The legacy keys (`profile`, `answers`, `taught`, ...) stay, because the legacy path and shadow mode still read them.
 
 ## 8. `POST /v1/fill-records` (changed)

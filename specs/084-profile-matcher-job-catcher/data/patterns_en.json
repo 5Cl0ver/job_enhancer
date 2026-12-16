@@ -1,7 +1,7 @@
 {
- "version": 1,
+ "version": 2,
  "lang": "en",
- "note": "Layer 4 rules. Tokens are matched after clean_question; '#name' means any phrase of that concept in concepts_en.json. all = every item; any = at least one; none = no item; only = every leftover token must be in this list; max_tokens counts cleaned tokens. transform 'negate' flips a yes/no answer. Negation guard: if the question holds any of the words in 'negation' that the rule's own all/any items did not match, the rule does not fire.",
+ "note": "Layer 4 rules. Tokens are matched after clean_question; '#name' means any phrase of that concept in concepts_en.json. all = every item; any = at least one; none = no item; only = every leftover token must be in this list; max_tokens counts cleaned tokens. transform 'negate' flips a yes/no answer. Negation guard: if the question holds any of the words in 'negation' that the rule's own all/any items did not match, the rule does not fire. A word that cleans to more than one token (can't is 'can t') is a negation only as that whole sequence.",
  "negation": [
   "not",
   "never",
@@ -13,7 +13,10 @@
   "nor",
   "unwilling",
   "ineligible",
-  "unauthorized"
+  "unauthorized",
+  "cannot",
+  "can't",
+  "don't"
  ],
  "strict_note": "Strict fields are yes/no facts about the applicant where a look-alike question has a different answer. For them, any layer but the exact ones (user, shared, catalog, seed) is dropped when the question holds a word from 'subjects' (it asks about someone else), and a pattern rule fires only when every cleaned token is matched by the rule's own items or by 'filler' (so 'by birth', 'naturalized', 'time limited', 'Canada' or a company's name leave the rule silent).",
  "attest_note": "A lone check box whose words hold any of these (each verb with the forms the cleaner's stemmer leaves apart: agreed and agrees clean to agre, certified to certifi) is a statement for the user to make (an attestation, terms or a signature): the decision is never, with field legal.agreement, before any other layer runs. The one exception: when an exact wording or a pattern rule names a field in attest_except (text message consent, which the user turns on or off themselves as a self-ID answer), matching goes on as usual.",

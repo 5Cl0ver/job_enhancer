@@ -50,7 +50,9 @@ router = APIRouter()
 async def get_bundle(
     background: BackgroundTasks,
     version: str | None = Query(None, max_length=64),
-    today: str | None = Query(None, max_length=10),
+    # No length limit: anything but a nearby ISO day falls back to the
+    # server's (read.bundle_day), so a strange value never fails the call.
+    today: str | None = Query(None),
     user: User = Depends(get_user_or_pass),
     db: AsyncSession = Depends(get_db),
 ) -> dict:

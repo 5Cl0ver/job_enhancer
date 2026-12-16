@@ -51,7 +51,8 @@ def present(tokens, item, cover):
     return hit
 
 PJ = L("patterns_en.json")
-NEG = {t for w in PJ["negation"] for t in toks(w)}  # cleaned, as the question
+NEG = {toks(w)[0] for w in PJ["negation"] if len(toks(w)) == 1}  # cleaned, as the question
+NEGPH = {toks(w) for w in PJ["negation"] if len(toks(w)) > 1}  # "can t": the whole sequence
 STRICT = set(PJ["strict_fields"])
 FILLER = PJ["filler"]
 SUBJ = {t for w in PJ["subjects"] for t in toks(w)}
@@ -74,6 +75,8 @@ def pattern_hits(tokens):
         if any(present(tokens, it, set()) for it in r.get("none", [])):
             continue
         if any(t in NEG for i, t in enumerate(tokens) if i not in cover):
+            continue
+        if any(not set(range(i, i + len(ph))) <= cover for ph in NEGPH for i in find(tokens, ph)):
             continue
         if "only" in r or r["field"] in STRICT:
             for it in r.get("only", []) + (FILLER if r["field"] in STRICT else []):
@@ -217,10 +220,10 @@ def match(q, user=None, shared=None):
     fld = FIELDS.get(f, {"reuse": "everywhere", "sensitive": False})
     out = {"field_key": f, "layer": layer, "score": sc, "sets": sets}
     if tr: out["transform"] = tr
-    if sc < 0.75:  # no field below the floor, whatever the runner-up or reuse
-        return nothing()
-    if fld["reuse"] == "never":
+    if fld["reuse"] == "never":  # a never field wins at any score
         out["decision"] = "never"; return out
+    if sc < 0.75:  # no field below the floor, whatever the runner-up
+        return nothing()
     if len(ranked) > 1 and ranked[1][1][0] >= sc - 0.05:
         out["decision"] = "ask"; out["also"] = ranked[1][0]; return out
     strong = layer in ("user_wording", "shared_wording", "catalog_example", "seed_wording", "attribute", "pattern")

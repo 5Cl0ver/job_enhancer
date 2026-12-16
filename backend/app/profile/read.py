@@ -761,7 +761,7 @@ def bundle_day(asked: str | None) -> date:
     strange one: a wrong clock never breaks the bundle)."""
     server = server_day()
     try:
-        day = date.fromisoformat(asked) if asked else None
+        day = date.fromisoformat(asked) if asked and len(asked) == 10 else None
     except ValueError:
         day = None
     if day is None or abs((day - server).days) > 1:
