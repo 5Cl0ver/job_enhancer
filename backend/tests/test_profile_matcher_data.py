@@ -46,7 +46,9 @@ def test_same_files_as_the_spec():
     for name in [*FILES, "match_vectors.json"]:
         spec_copy = SPEC / name
         if spec_copy.exists():
-            here = DATA / name if name in FILES else Path(__file__).parent / "data" / name
+            here = (
+                DATA / name if name in FILES else Path(__file__).parent / "data" / name
+            )
             assert json.loads(here.read_text("utf-8")) == json.loads(
                 spec_copy.read_text("utf-8")
             ), name
@@ -62,7 +64,11 @@ def test_every_file_has_version_and_note():
 
 
 def _named_fields() -> set[str]:
-    pat, att, opt = RAW["patterns_en.json"], RAW["attributes.json"], RAW["option_sets_en.json"]
+    pat, att, opt = (
+        RAW["patterns_en.json"],
+        RAW["attributes.json"],
+        RAW["option_sets_en.json"],
+    )
     out = {r["field"] for r in pat["rules"]}
     out |= set(pat["strict_fields"]) | set(pat["attest_except"])
     out |= set(att["autocomplete"].values()) | set(att["input_type"].values())

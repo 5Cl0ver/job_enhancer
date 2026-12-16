@@ -141,7 +141,9 @@ async def test_exact_matcher_decides_fill_for_a_hit_and_fallback_otherwise(
     assert (got["b"].decision, got["b"].field_key) == ("fallback", None)
 
 
-async def test_null_suggester_suggest_many_says_off_for_every_item(db_session, test_user):
+async def test_null_suggester_suggest_many_says_off_for_every_item(
+    db_session, test_user
+):
     from app.profile.interfaces import Suggestion
 
     got = await NullSuggester().suggest_many(

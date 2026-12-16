@@ -43,7 +43,9 @@ Layer = Literal[
 # ask the user to look, let the user pick, never fill it, hand it to the next
 # layer, or nothing to match (no words, or a file box).
 Decision = Literal["fill", "check", "ask", "never", "fallback", "unknown"]
-AiStatus = Literal["off", "used", "cache", "busy", "cap", "timeout", "failed", "refused"]
+AiStatus = Literal[
+    "off", "used", "cache", "busy", "cap", "timeout", "failed", "refused"
+]
 LearningEvent = Literal[
     "answer_saved", "answer_changed", "wording_linked", "job_outcome", "resume_kept"
 ]
@@ -57,7 +59,8 @@ class Question:
     site: str | None = None
     page_attrs: dict = field(default_factory=dict)  # 083's name, kept
     kind: str = "text"  # scan.js kind
-    attrs: dict = field(default_factory=dict)  # autocomplete, type, name, id, automation
+    # autocomplete, type, name, id, automation
+    attrs: dict = field(default_factory=dict)
     system: str | None = None  # fillRecord.systemOf(url)
     company: str | None = None  # the page's company (never stored or logged)
 
@@ -76,7 +79,8 @@ class Match:
     transform: str | None = None  # "negate", only on a yes_no field
     runner_up: str | None = None  # the other field when decision is "ask"
     ai: AiStatus | None = None
-    hint_sensitive: bool = False  # a sensitive field was a candidate (never sent to the AI)
+    # A sensitive field was a candidate, even if cut (never sent to the AI).
+    hint_sensitive: bool = False
 
 
 @dataclass(frozen=True)

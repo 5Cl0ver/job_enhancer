@@ -23,16 +23,22 @@ raises ``DataError`` at load, never a half-loaded matcher.
 
 import hashlib
 import json
+import logging
 import re
-from dataclasses import dataclass
+import uuid
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.profile import catalog
-from app.profile.clean import clean_question
+from app.profile import catalog, store
+from app.profile.clean import clean_question, legacy_key
+from app.profile.interfaces import Decision, Layer, Match, Question, _catalog_key
+
+log = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).parent / "data"
 DATA_FILES = (
@@ -289,7 +295,10 @@ def load(path: Path = DATA_DIR) -> MatchData:
         where = f"option_sets_en.json set {name}"
         if s.field:
             _field(s.field, where)
-        _need(not s.discover or (s.field and s.score), f"{where}: discover needs field and score")
+        _need(
+            not s.discover or (s.field and s.score),
+            f"{where}: discover needs field and score",
+        )
         _need(set(s.fits_types) <= types, f"{where}: unknown type in fits_types")
         _need(
             (s.labels is None) != (s.labels_start is None),
@@ -300,10 +309,16 @@ def load(path: Path = DATA_DIR) -> MatchData:
         _need(set(names) <= set(opt.sets), f"option_sets_en.json veto {t}: unknown set")
     for key, names in opt.veto_fields.items():
         _field(key, "option_sets_en.json veto_fields")
-        _need(set(names) <= set(opt.sets), f"option_sets_en.json veto_fields {key}: unknown set")
+        _need(
+            set(names) <= set(opt.sets),
+            f"option_sets_en.json veto_fields {key}: unknown set",
+        )
 
     # Type compatibility.
-    _need(set(tc.kinds) == set(SCAN_KINDS), "type_compat.json: kinds are not scan.js's kinds")
+    _need(
+        set(tc.kinds) == set(SCAN_KINDS),
+        "type_compat.json: kinds are not scan.js's kinds",
+    )
     for t, kinds in tc.types.items():
         _need(t in types | CUSTOM_TYPES, f"type_compat.json: unknown type {t}")
         _need(set(kinds) <= set(tc.kinds), f"type_compat.json {t}: unknown kind")
@@ -321,7 +336,9 @@ def load(path: Path = DATA_DIR) -> MatchData:
             c = clean_question(w)
             where = f"seed_wordings_en.json {key}: {w!r}"
             _need(bool(c), f"{where} cleans to nothing")
-            _need(c not in examples, f"{where} is a catalog example of {examples.get(c)}")
+            _need(
+                c not in examples, f"{where} is a catalog example of {examples.get(c)}"
+            )
             _need(seeds.setdefault(c, key) == key, f"{where} belongs to {seeds.get(c)}")
 
     pivots = json.loads((Path(__file__).parent / "synonyms_en.json").read_text("utf-8"))
@@ -358,3 +375,220 @@ def load(path: Path = DATA_DIR) -> MatchData:
 def data() -> MatchData:
     """The shipped data, loaded once per process (D48)."""
     return load()
+
+
+# ── the matcher ────────────────────────────────────────────────────────────
+
+EXACT_LAYERS = (
+    "user_wording",
+    "shared_wording",
+    "catalog_example",
+    "seed_wording",
+    "legacy_key",
+)
+# Layers whose sure match may fill a sensitive field (D26 rule 3).
+STRONG_LAYERS = frozenset((*EXACT_LAYERS, "attribute", "pattern"))
+FILL = 0.90  # and up: fill
+CHECK = 0.75  # and up: fill and ask the user to look; below: no field
+TIE = 0.05  # a different runner-up this close: the user picks
+BONUS_LAYERS = 0.03  # two or more layers named the field
+BONUS_SET = 0.02  # an option set names the same field
+CAP = 0.99
+
+
+@dataclass(frozen=True)
+class Candidate:
+    field_key: str
+    score: float
+    layer: Layer
+    transform: str | None = None
+
+
+def option_sets(labels: Sequence[str], d: MatchData) -> list[str]:
+    """Step 1: the known sets the box's choices make, once placeholders and
+    decline labels are dropped (D36)."""
+    cleaned = [clean_question(x) for x in labels]
+    cleaned = [
+        c for c in cleaned if c and c not in d.placeholders and c not in d.decline
+    ]
+    if not cleaned:
+        return []
+    found = []
+    for name, s in d.option_sets.sets.items():
+        if len(cleaned) < s.min:
+            continue
+        if s.labels is not None:
+            members = d.set_labels[name]
+            share = sum(c in members for c in cleaned) / len(cleaned)
+        else:  # labels_start: each label starts with one of these words
+            starts = set(s.labels_start or ())
+            share = sum(c.split()[0] in starts for c in cleaned) / len(cleaned)
+        if share >= s.share:
+            found.append(name)
+    return found
+
+
+def fits(
+    field_key: str, kind: str, sets: Sequence[str], custom: dict | None, d: MatchData
+) -> bool:
+    """Step 2 (D27): can the field live in this box, with these choices?
+
+    A field whose ``reuse`` is ``never`` skips the check (it is recognised so
+    it is never filled). A custom field always fits (data-model 2.3 step 2);
+    ``custom`` (the user's custom fields) keeps the contract's shape and is
+    not read here."""
+    f = catalog.field(field_key)
+    if f is None or f.reuse == "never":
+        return True
+    tc = d.type_compat
+    if kind not in tc.fields.get(field_key, tc.types.get(f.type, ())):
+        return False
+    veto = d.option_sets.veto.get(f.type, ())
+    veto_field = d.option_sets.veto_fields.get(field_key, ())
+    return not any(s in veto or s in veto_field for s in sets)
+
+
+def decide(
+    cands: Sequence[Candidate],
+    sets: Sequence[str],
+    custom: dict | None,
+    d: MatchData,
+    *,
+    qid: str = "",
+    nothing: Decision = "fallback",
+) -> Match:
+    """Steps 9 and 10 (D26): the best candidate per field, the agreement
+    bonuses, then the decision. ``nothing`` is the decision when no field is
+    left (``fallback``, or ``unknown`` for an empty wording or a file box)."""
+    empty = Match(qid, None, None, 0.0, decision=nothing)
+    if not cands:
+        return empty
+    best: dict[str, Candidate] = {}
+    layers: dict[str, set[str]] = {}
+    for c in cands:
+        layers.setdefault(c.field_key, set()).add(c.layer)
+        if c.field_key not in best or c.score > best[c.field_key].score:
+            best[c.field_key] = c
+    scored: list[Candidate] = []
+    for key, c in best.items():
+        s, named = c.score, layers[key]
+        if len(named - {"near"}) >= 2 or (len(named) >= 2 and c.layer != "near"):
+            s = min(CAP, s + BONUS_LAYERS)
+        for name in sets:
+            if d.option_sets.sets[name].field == key and c.layer != "options":
+                s = min(CAP, s + BONUS_SET)
+        scored.append(Candidate(key, round(s, 3), c.layer, c.transform))
+    ranked = sorted(scored, key=lambda c: -c.score)
+    top = ranked[0]
+    f = catalog.field(top.field_key)
+    hit = Match(
+        qid,
+        top.field_key,
+        top.layer,
+        top.score,
+        transform=top.transform if f is not None and f.type == "yes_no" else None,
+    )
+    if f is not None and f.reuse == "never":
+        return replace(hit, decision="never")
+    if len(ranked) > 1 and ranked[1].score >= top.score - TIE:
+        return replace(hit, decision="ask", runner_up=ranked[1].field_key)
+    if f is not None and f.sensitive:
+        if top.score < CHECK:
+            return empty
+        sure = top.score >= FILL and top.layer in STRONG_LAYERS
+        return replace(hit, decision="fill" if sure else "ask")
+    if top.score >= FILL:
+        return replace(hit, decision="fill")
+    if top.score >= CHECK:
+        return replace(hit, decision="check")
+    return empty
+
+
+@dataclass(frozen=True)
+class _Tables:
+    """The user's tables, loaded once per ``match`` call."""
+
+    mine: dict[str, str]  # cleaned → field_key
+    shared: dict[str, str]
+    by_legacy: dict[str, str]  # legacy key → field_key
+
+
+class RulesMatcher:
+    """Layers 1 to 8 (research D24 to D29, data-model section 2), behind
+    083's ``Matcher`` protocol.
+
+    Built in steps (084 tasks T005 to T007). Here so far: step 0 (the
+    attestation check), step 1 (option sets), step 2 (the fit check), step 3
+    (the exact tables) and the decision (steps 9 and 10)."""
+
+    def __init__(self, data: MatchData | None = None):
+        self._data = data
+
+    @property
+    def d(self) -> MatchData:
+        return self._data or data()
+
+    async def match(
+        self, db, user_id: uuid.UUID, questions: list[Question]
+    ) -> list[Match]:
+        tables = await self._tables(db, user_id)
+        out = []
+        for q in questions:
+            try:
+                out.append(self._one(q, tables))
+            except Exception:  # never raise on a strange question
+                # The id only: never the wording, which may hold anything.
+                log.warning("matcher failed on question %s", q.id)
+                out.append(Match(q.id, None, None, 0.0, decision="fallback"))
+        return out
+
+    async def _tables(self, db, user_id: uuid.UUID) -> _Tables:
+        """One query per table per call, never one per question."""
+        mine = {w.cleaned: w.field_key for w in await store.user_wordings(db, user_id)}
+        shared = {w.cleaned: w.field_key for w in await store.shared_wordings(db)}
+        by_legacy: dict[str, str] = {}
+        for a in await store.user_answers(db, user_id):
+            for k in a.legacy_keys or []:
+                by_legacy.setdefault(k, a.field_key)
+        return _Tables(mine, shared, by_legacy)
+
+    def _exact(self, q: Question, cleaned: str, t: _Tables) -> Candidate | None:
+        """Step 3, in order, the first hit wins (D24). Built here, not by
+        ``ExactMatcher``, which has no seed layer and scores every hit 1.0."""
+        if cleaned:
+            if cleaned in t.mine:
+                return Candidate(t.mine[cleaned], 1.0, "user_wording")
+            if cleaned in t.shared:
+                return Candidate(t.shared[cleaned], 0.97, "shared_wording")
+            key = catalog.example_field(cleaned)
+            if key:
+                return Candidate(key, 0.97, "catalog_example")
+            if cleaned in self.d.seed:
+                return Candidate(self.d.seed[cleaned], 0.96, "seed_wording")
+        lk = legacy_key(q.text)  # as ExactMatcher does it
+        hit = t.by_legacy.get(lk) or t.by_legacy.get(q.text) or _catalog_key(q.text)
+        if lk and hit:
+            return Candidate(hit, 0.95, "legacy_key")
+        return None
+
+    def _one(self, q: Question, t: _Tables) -> Match:
+        d = self.d
+        cleaned = clean_question(q.text)
+        sets = option_sets(q.options, d)
+        exact = self._exact(q, cleaned, t)
+
+        # Step 0 (D50): a lone check box that certifies, confirms or agrees is
+        # the user's statement to make, before anything else, unless a match
+        # names one of the exceptions (text message consent).
+        if q.kind == "checkbox" and d.attest & set(cleaned.split()):
+            # T006 adds the fields the pattern rules name (data-model 2.3
+            # step 0: "an exact wording or a pattern rule").
+            named = {exact.field_key} if exact else set()
+            if not named & d.attest_except:
+                return Match(q.id, ATTEST_FIELD, "pattern", 0.97, decision="never")
+
+        nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
+        cands: list[Candidate] = []
+        if exact and fits(exact.field_key, q.kind, sets, None, d):
+            cands = [exact]  # final: the later layers don't run for it
+        return decide(cands, sets, None, d, qid=q.id, nothing=nothing)

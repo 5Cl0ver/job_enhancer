@@ -106,3 +106,169 @@ async def test_vector(db_session, test_user, v):
 def test_every_vector_is_here():
     assert len(VECTORS) == 112
     assert len({v["id"] for v in VECTORS}) == 112
+
+
+# --- steps 0 to 3, one by one (T005) -----------------------------------------
+
+from app.profile import matcher, write  # noqa: E402
+
+
+def test_option_sets_drop_placeholders_and_declines():
+    d = matcher.data()
+    # Plain Yes and No are both sets: each label also starts with yes or no.
+    assert matcher.option_sets(["Select...", "Yes", "No"], d) == [
+        "yes_no",
+        "yes_no_long",
+    ]
+    assert "yes_no" in matcher.option_sets(["Yes", "No", "Decline to answer"], d)
+    assert matcher.option_sets(["Select...", "Decline to answer"], d) == []
+    assert matcher.option_sets([], d) == []
+
+
+def test_option_sets_long_yes_no_and_minimums():
+    d = matcher.data()
+    got = matcher.option_sets(["Yes, I am authorized", "No, I am not"], d)
+    assert "yes_no_long" in got and "yes_no" not in got
+    assert matcher.option_sets(["Yes"], d) == []  # below every set's min
+
+
+def test_fits_by_box_kind_and_vetoes():
+    d = matcher.data()
+    assert matcher.fits("contact.first_name", "text", [], None, d)
+    assert not matcher.fits("contact.first_name", "file", [], None, d)
+    assert not matcher.fits("selfid.gender", "text", [], None, d)  # D27
+    assert not matcher.fits("address.state", "select", ["yes_no"], None, d)
+    assert not matcher.fits("selfid.gender", "radio", ["yes_no"], None, d)
+    assert matcher.fits("consent.sms", "checkbox", [], None, d)  # its own list
+
+
+def test_fits_skips_never_fields_and_custom_fields():
+    d = matcher.data()
+    assert matcher.fits(matcher.ATTEST_FIELD, "file", ["yes_no"], None, d)
+    assert matcher.fits("custom.ab12cd34", "file", ["us_states"], None, d)
+
+
+async def _one(db, user, text, **kw):
+    (m,) = await RulesMatcher().match(db, user.id, [Question("q", text, **kw)])
+    return m
+
+
+async def test_attestation_comes_first(db_session, test_user):
+    m = await _one(db_session, test_user, "I agree to the terms", kind="checkbox")
+    assert (m.field_key, m.layer, m.score, m.decision) == (
+        "legal.agreement",
+        "pattern",
+        0.97,
+        "never",
+    )
+    # A user's own wording doesn't beat it...
+    db_session.add(_row(test_user.id, "I confirm my email", "contact.email", "you"))
+    await db_session.flush()
+    m = await _one(db_session, test_user, "I confirm my email", kind="checkbox")
+    assert (m.field_key, m.decision) == ("legal.agreement", "never")
+    # ...and the same words in a text box are not a statement to make.
+    m = await _one(db_session, test_user, "I confirm my email", kind="text")
+    assert (m.field_key, m.layer) == ("contact.email", "user_wording")
+
+
+async def test_text_message_consent_is_the_one_exception(db_session, test_user):
+    m = await _one(
+        db_session,
+        test_user,
+        "Do you consent to receive text messages?",
+        kind="checkbox",
+    )
+    assert (m.field_key, m.layer, m.decision) == (
+        "consent.sms",
+        "catalog_example",
+        "fill",
+    )
+
+
+async def test_exact_layers_in_order_with_their_scores(db_session, test_user):
+    db_session.add(_row(None, "Forename", "contact.preferred_name", "shared"))
+    db_session.add(_row(test_user.id, "How old are you?", "exp.years_total", "you"))
+    await db_session.flush()
+    m = await _one(db_session, test_user, "How old are you?")  # beats the catalog
+    assert (m.field_key, m.layer, m.score) == ("exp.years_total", "user_wording", 1.0)
+    m = await _one(db_session, test_user, "Forename")  # shared beats seed
+    assert (m.field_key, m.layer, m.score) == (
+        "contact.preferred_name",
+        "shared_wording",
+        0.97,
+    )
+    m = await _one(db_session, test_user, "Email address")
+    assert (m.field_key, m.layer, m.score) == ("contact.email", "catalog_example", 0.97)
+    m = await _one(db_session, test_user, "Surname / family name")
+    assert (m.field_key, m.layer, m.score) == (
+        "contact.last_name",
+        "seed_wording",
+        0.96,
+    )
+
+
+async def test_legacy_key_layer(db_session, test_user):
+    await write.set_answer(
+        db_session,
+        test_user.id,
+        "app.how_heard",
+        "LinkedIn",
+        source="form",
+        legacy_key="where did you find this posting",
+    )
+    m = await _one(db_session, test_user, "Where did you find this posting")
+    assert (m.field_key, m.layer, m.score, m.decision) == (
+        "app.how_heard",
+        "legacy_key",
+        0.95,
+        "fill",
+    )
+    m = await _one(db_session, test_user, "@requires_sponsorship", kind="radio")
+    assert (m.field_key, m.layer) == ("auth.sponsorship", "legacy_key")
+
+
+async def test_an_exact_hit_that_does_not_fit_is_not_used(db_session, test_user):
+    m = await _one(db_session, test_user, "How old are you?", kind="file")
+    assert (m.field_key, m.decision) == (None, "unknown")
+    m = await _one(db_session, test_user, "Gender", kind="text")
+    assert (m.field_key, m.decision) == (None, "fallback")
+
+
+async def test_a_never_field_is_recognised_and_never_filled(db_session, test_user):
+    m = await _one(db_session, test_user, "Signature", kind="text")
+    assert (m.field_key, m.decision) == ("legal.agreement", "never")
+
+
+async def test_empty_wording_and_file_boxes_are_unknown(db_session, test_user):
+    assert (await _one(db_session, test_user, "")).decision == "unknown"
+    assert (await _one(db_session, test_user, "Résumé", kind="file")).decision == (
+        "unknown"
+    )
+    assert (await _one(db_session, test_user, "Favourite colour?")).decision == (
+        "fallback"
+    )
+
+
+async def test_many_questions_in_one_call_keep_their_order(db_session, test_user):
+    qs = [
+        Question("a", "How old are you?"),
+        Question("b", "Favourite colour?"),
+        Question("c", "Forename"),
+    ]
+    got = await RulesMatcher().match(db_session, test_user.id, qs)
+    assert [m.id for m in got] == ["a", "b", "c"]
+    assert [m.field_key for m in got] == ["age.years", None, "contact.first_name"]
+
+
+async def test_a_strange_question_never_raises(
+    db_session, test_user, monkeypatch, caplog
+):
+    def boom(*a, **k):
+        raise RuntimeError("bad data")
+
+    monkeypatch.setattr(matcher, "option_sets", boom)
+    with caplog.at_level("WARNING", logger="app.profile.matcher"):
+        m = await _one(db_session, test_user, "Secret wording 42")
+    assert (m.field_key, m.decision, m.layer) == (None, "fallback", None)
+    assert "Secret wording" not in caplog.text
+    assert "question q" in caplog.text

@@ -180,3 +180,14 @@ Common patterns across the five, which the matcher's design rests on:
 - The extension's fill flow today: panel `pressAutofill` → background `pressTab` → `fillPresence.press` → frames' `runAutofill` → `autofill.entry.js` `fill()`: `getAutofillCopy`, `session.fillKnown`, `resolve(field, copy)`, `decide`, `gate()`, `fillOne`. Results go back by `fillStatus` and `sessionUpdate`.
 - Fill rules (072) are fetched by ETag into `je_fill_rules`. The autofill copy is stored at `je_autofill` and refreshed every 60 seconds.
 - Extension manifest version is `0.82.0`.
+
+## Notes from the build
+
+Written while building, where the code or the prototype said something the spec did not. Each one keeps the decision's intent.
+
+- **T002, data checks beyond data-model section 3.** `load()` also refuses: an option set with both or neither of `labels` and `labels_start`; a `discover` set without `field` and `score`; a catalog type with no entry in `type_compat.types` (step 2 would have no kinds to check); an `autocomplete` token that is both used and in `autocomplete_ignored`; a `strip_prefix` that is not a regular expression. The shipped files pass all of them.
+- **T002, the data version.** `MatchData.version` is the SHA-256 of the six files with CRLF line endings read as LF, so a Windows checkout (git turns LF into CRLF there) gives the same version, and the same match-index ETag, as the Linux server.
+- **T005, the legacy key layer.** `tools/proto.py` has no `legacy_key` step and no vector expects that layer. `RulesMatcher` builds it as data-model 2.3 step 3 says (0.95, after seed wordings, the same lookup as `ExactMatcher`: the answer's `legacy_keys`, then an `@key` sent as the question). A unit test covers it (`test_legacy_key_layer`).
+- **T005, `fits(..., custom, ...)`.** contracts/api.md 1.2 gives `fits` and `decide` a `custom` argument, but data-model 2.3 step 2 says a custom field (not in the catalog) always fits, and the prototype agrees. The argument is kept for the contract's shape and is not read.
+- **T005, the decision.** Steps 9 and 10 (`decide`) landed with T005, because an exact hit needs a decision (`fill`, or `never` for `legal.agreement`) for the exact vectors to pass. T007 still adds step 8 (the drop of misfits among the non-exact candidates and the subject drop), `hint_sensitive` and the answer lookup.
+- **T004, a temporary scaffold.** `backend/tests/test_profile_matcher.py` marks the vectors whose expected layer is `attribute`, `pattern`, `near` or `options` as `xfail(strict=False)` (keyed by the expected layer only) until steps 4 to 8 land. The agent that lands T006 and T007 removes `NOT_BUILT_YET`; every vector must then pass with no mark. With T005, all 66 unmarked vectors pass, and two marked ones (`attest-1`, `legal-5`) already pass through step 0 and the decision.
