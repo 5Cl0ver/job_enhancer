@@ -170,7 +170,13 @@ async function fill(doc, session, copy) {
   try {
     let done = false;
     session.fillKnown(copy).finally(() => (done = true));
-    for (let t = 0; !done && t < 480; t++) await vi.advanceTimersByTimeAsync(250);
+    // Real work (the question's crypto.subtle hash) gets its turn before each
+    // fake step; on a busy CI machine the fake clock otherwise ran out the
+    // fill's time budget before the hash was back (flaky on main, 083).
+    for (let t = 0; !done && t < 480; t++) {
+      await new Promise((r) => setImmediate(r));
+      await vi.advanceTimersByTimeAsync(250);
+    }
   } finally {
     vi.useRealTimers();
   }
