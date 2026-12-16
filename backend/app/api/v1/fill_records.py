@@ -33,6 +33,11 @@ _DRIVER = r"^[a-z][a-z0-9_]{0,23}$"
 _VERSION = r"^\d+(\.\d+){1,3}$"
 # A domain only: no scheme, no port, no path, no query.
 _HOST = r"^[a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?$"
+# Spec 084 (data-model 1.2): the catalog field the new path filled from
+# ("contact.email") or the word "custom", and the layer that matched it.
+# Short ids only; accepted and not stored until their columns land (T034).
+_FIELD_KEY = r"^(custom|[a-z][a-z0-9_]{0,39}(\.[a-z0-9_]{1,39}){1,2})$"
+_LAYER = r"^[a-z][a-z0-9_]{0,19}$"
 
 Widget = Literal[
     "text",
@@ -84,6 +89,8 @@ class BoxIn(BaseModel):
     reason_code: str | None = Field(None, pattern=_CODE)
     method: Method | None = None
     driver: str | None = Field(None, pattern=_DRIVER)
+    field_key: str | None = Field(None, max_length=80, pattern=_FIELD_KEY)
+    match_layer: str | None = Field(None, pattern=_LAYER)
 
 
 class FillRecordIn(BaseModel):

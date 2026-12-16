@@ -464,6 +464,8 @@ const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "c
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
 const AI_KINDS = new Set(["text", "select", "radio", "buttons", "combobox", "checkbox_list", "date"]);
+// A box the answer matcher (084) is still asking the server about: the fill comes back for it.
+const LATER = Symbol("later");
 
 // A lone yes/no checkbox is answered Yes (ticked) or No (left unticked).
 const optionLabels = (f) => (f.kind === "checkbox" ? ["Yes", "No"] : (f.options || []).map((o) => o.label).filter(Boolean).slice(0, 60));
@@ -1131,11 +1133,14 @@ export function createSession(deps) {
 
   /**
    * Fill everything known, instantly. Fields that already hold something are
-   * left as they are (the user's or the page's own value).
+   * left as they are (the user's or the page's own value). `decider` (084,
+   * profile/resolveClient.js): the answer matcher's decisions for the boxes
+   * no taught box, shared rule or résumé section covers, used only when the
+   * user's matcher mode is `on`. Without it, today's path.
    * @param {import("./resolve.js").Copy} copy
    * @returns {Promise<{leftovers: object[]}>}
    */
-  async function fillKnown(copy, { auto = false, onProgress, skipFiles = false } = {}) {
+  async function fillKnown(copy, { auto = false, onProgress, skipFiles = false, decider = null } = {}) {
     fillNo++;
     const leftovers = [];
     // A review page (spec 056): its rows are compared, never changed.
@@ -1282,13 +1287,28 @@ export function createSession(deps) {
       // A taught box passes the same last look as any other (spec 053):
       // never a taught amount of pay, a taught name, or a legal answer by a
       // loose match.
+      // The answer matcher (084 contracts section 2): a box a shared rule
+      // fills today is still the rule's (step 1); any other box no taught box
+      // or résumé section covers gets the matcher's decision, and today's
+      // reading only as its last layer (D52).
+      const ruledToday = () => {
+        const r = ruled.get(field.id);
+        return !!r && !!ruleDecision(field, r, fieldCopy, resolve(field, fieldCopy));
+      };
+      const viaMatcher = !!decider && !taught.has(field.id) && !section && field.kind !== "file" && !ruledToday();
       let d = taught.has(field.id)
         ? gate(field, fieldCopy, taughtDecision(field, taught.get(field.id), fieldCopy))
         : section
           ? sectionDecision(field, section, part, entry, fieldCopy)
-          : resolve(field, fieldCopy);
+          : viaMatcher
+            ? decider.decide(field, fieldCopy, () => resolve(field, fieldCopy))
+            : resolve(field, fieldCopy);
+      if (d?.pending) return LATER;
+      // What the fill record says about the matcher's part (data-model 1.2): the field and the layer, never a value.
+      if (viaMatcher) Object.assign(field, { matchKey: d.fieldKey || null, matchLayer: d.matchLayer || null });
+      else delete field.matchLayer;
       // The shared rule map (072 D1): only where the reading above has nothing.
-      const rule = !taught.has(field.id) && !section ? ruled.get(field.id) : null;
+      const rule = !taught.has(field.id) && !section && !viaMatcher ? ruled.get(field.id) : null;
       if (rule) {
         const r = ruleDecision(field, rule, fieldCopy, d);
         if (r) {
@@ -1340,7 +1360,7 @@ export function createSession(deps) {
         // A list on its first choice, or a box nobody's (a work phone), with
         // nothing to put there: as it was (spec 044).
         if (d.quiet || browserDefault(field) || (NEVER_LISTED.has(d.key) && !field.hints?.required)) return;
-        if (d.skip === "unknown" && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
+        if ((d.skip === "unknown" || d.skip === "new_question") && AI_KINDS.has(field.kind) && !isPhoneExtension(field)) {
           leftovers.push(field);
           // A near wording's answer (offered, never filled by the rules): the
           // AI's reading may confirm it (071 C). Never sent to the AI.
@@ -1357,6 +1377,10 @@ export function createSession(deps) {
         // offered ("Use saved answer"), never filled.
         const saved = d.skip === "essay" ? (copy.answers || []).find((a) => a.question_key === answerKey("essay", "", field.key))?.answer : d.offer;
         leave(field, d.skip, saved, d.key, d.note, d.hint, d.earlier);
+        // The matcher's own reasons name the catalog field, and "Which is this?" its two choices (084 contracts 4).
+        const left = viaMatcher && d.matchLayer !== "legacy" ? needYou.get(field.id) : null;
+        if (left && (d.field_key || d.key)) left.item.key = d.field_key || d.key;
+        if (left && d.choices?.length) left.item.choices = d.choices;
         return;
       }
       if (ONCE_KEYS.has(d.key)) {
@@ -1408,14 +1432,31 @@ export function createSession(deps) {
       else if (!res.ok) leave(field, d.sensitive ? "sensitive" : res.reason || "rejected", undefined, undefined, d.sensitive ? undefined : res.note);
     }
 
+    // The answer matcher (084): its local match at once, the rest asked of
+    // the server in one message; boxes waiting on the server are filled when
+    // it answers (a box the user typed in meanwhile is theirs: fillBox's own
+    // checks), the focus left where the user put it.
+    const matcherStart = (boxes) =>
+      decider?.start(boxes.filter((f) => !taught.has(f.id) && !places.get(f.id)?.section && f.kind !== "file" && !declined.has(f.id) && !filled.has(f.id) && !hasValue(f)));
+    async function fillLater(boxes) {
+      if (!boxes.length) return;
+      await decider.wait();
+      const active = deepActive();
+      for (const f of boxes) if (f.el.isConnected) await fillBox(f);
+      if (active && active !== deepActive() && userEdited(active)) active.focus?.();
+    }
+
     place(list);
+    matcherStart(list);
     const seen = new Set();
+    const later = [];
     let i = 0;
     for (const field of list) {
       onProgress?.(++i, list.length);
       seen.add(field.id);
-      await fillBox(field);
+      if ((await fillBox(field)) === LATER) later.push(field);
     }
+    await fillLater(later);
     // Boxes the page shows or switches on while it's filled (Dayforce's
     // State list once the Country is chosen, spec 041; a Workday question that
     // shows the next one, spec 044): another look while new ones appear, six
@@ -1440,10 +1481,13 @@ export function createSession(deps) {
       }
       if (!fresh.length || !sameStep()) break;
       place(all);
+      matcherStart(fresh);
+      const waiting = [];
       for (const field of fresh) {
         seen.add(field.id);
-        await fillBox(field);
+        if ((await fillBox(field)) === LATER) waiting.push(field);
       }
+      await fillLater(waiting);
       chose = choseIn(fresh);
     }
     if (sameStep() && !signup) await formDates();
@@ -2049,7 +2093,9 @@ export function createSession(deps) {
     // `driver`: the widget driver a list is (072 D2), when one knows it.
     const add = (field, source, outcome, reason, method = null) => {
       const driver = driverFor(field)?.id;
-      out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}) });
+      // The answer matcher's field and layer (084), only for a box it decided.
+      const match = field.matchLayer ? { match_layer: field.matchLayer, ...(field.matchKey ? { field_key: field.matchKey } : {}) } : {};
+      out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}), ...match });
     };
     const read = (field) => {
       try {

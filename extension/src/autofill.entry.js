@@ -27,6 +27,7 @@ import { learnKeyFor, resolve } from "./autofill/resolve.js";
 import { createSession, keptAnswers, pointRefusal, ruleDecisionFor } from "./autofill/session.js";
 import { buildVotes } from "./autofill/votes.js";
 import { cleanRecord, hostOf, newRecordId, stepKindOf, systemOf } from "./autofill/fillRecord.js";
+import { createResolveClient, matcherMode } from "./autofill/profile/resolveClient.js";
 import { PACKET_MAX, atsOf, postingTextOf } from "./autofill/classify/aiPacket.js";
 import { watchForSubmit } from "./autofill/track.js";
 import { pageFacts } from "./pageFacts.js";
@@ -662,6 +663,15 @@ async function loadCopy({ auto = false, nonce = null } = {}) {
     foundOn: res.foundOn || "",
     // Years of work from the résumé's dated jobs (the app's one years value, spec 050 C).
     years: Number.isFinite(copy.years_experience) ? copy.years_experience : null,
+    // The answer matcher (084): which path this fill takes (`off` unless the
+    // bundle says so), and with it on, the career profile's answers by
+    // field, the job's own ones, and the sensitive fields still to confirm.
+    matcher: copy.matcher || null,
+    fields: copy.fields || {},
+    job_fields: copy.job_fields || [],
+    needs_confirm: copy.needs_confirm || [],
+    // The saved job this fill is for (084: its own answers only).
+    savedJobId: res.savedJobId || null,
   };
   return lastCopy;
 }
@@ -832,8 +842,13 @@ async function fill(auto, nonce = null) {
     send({ type: "setKeepFilling", on: true });
   }
 
+  // The answer matcher (084 contracts section 1): `off` and `shadow` fill
+  // exactly as today; `on` decides the boxes no taught box or shared rule
+  // covers, with today's reading as its last layer.
+  const decider = matcherMode(copy) === "on" ? await matcherFor(copy) : null;
   const { leftovers, seen, step } = await session.fillKnown(copy, {
     auto,
+    decider,
     onProgress: (done, total) => status({ phase: "filling", done, total, note: "Filling…" }),
   });
   usedHere = true;
@@ -890,6 +905,23 @@ async function fill(auto, nonce = null) {
   // `seen`: how many fields this frame could see — 0 makes the background
   // read the page again before reporting (spec 017).
   return { ok: true, ...lastReport, ...out, seen };
+}
+
+/**
+ * The answer matcher for this fill (084, autofill/profile/resolveClient.js):
+ * the match index from the background (none: every box is asked of the
+ * server, or goes to today's path when it can't answer).
+ */
+async function matcherFor(copy) {
+  const got = await send({ type: "getMatchIndex" });
+  return createResolveClient({
+    send,
+    index: got?.ok ? got.index : null,
+    site: location.hostname,
+    system: systemOf(location.href),
+    company: copy.company || null,
+    ai: true,
+  });
 }
 
 /** The settle re-check, said on the panel's line so "Done" never shows before it (spec 060). */
