@@ -144,3 +144,12 @@ Things the code showed while building, and the choice made in each case to keep 
     - **A timestamp without a timezone** from the database broke `profile_row`'s newest-stamp step when mixed with fresh ones; stamps are made timezone-aware first.
     - Outside 083, the run also found Job Catcher 0.82.0 using `ADVANCE` without importing it (a ReferenceError on every button press while a fill record was open). Fixed in 0.82.1, with a unit test that fails on any undefined name in an entry file.
 33. **Left for step 2:** Job Catcher leaves salary boxes "for you" (pay_range / unknown), so the one pay figure never reaches a form. Email, start date and work history showed no visible change on these forms (the owner's profile email is their sign-in email).
+34. **Review of the live-test fixes (#242).**
+    - Fixed:
+      - The privacy rule checks each of the never-draft patterns on its own (a "certify that I am 18" question is still about age).
+      - An answer is checked only when it is short, and only for legal or self-ID words, so "built a fraud model for a bank" or "18 years" stay.
+      - Re-apply clashes are judged against the answer as it was before the run.
+      - Every wording sort uses timezone-aware stamps.
+      - Job Catcher's click listener uses `capture.js`'s `advanceButtonIn`.
+    - Kept as designed: a legal custom field is now sensitive, so Claude's unconfirmed guess for it isn't filled until the user confirms once (D14).
+    - For later: marking existing custom fields sensitive in the database. The step-3 screens show it; the read-time rule already keeps them from AI.

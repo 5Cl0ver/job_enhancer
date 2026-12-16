@@ -313,7 +313,9 @@ async def custom_answer_rows(db, user_id: uuid.UUID) -> list[dict]:
     and legacy key, in ``CustomAnswerSchema``'s shape."""
     loaded = await read._load(db, user_id)
     words: dict[str, list] = {}
-    for w in sorted(loaded.wordings, key=lambda w: w.updated_at or w.created_at):
+    for w in sorted(
+        loaded.wordings, key=lambda w: read._aware(w.updated_at or w.created_at)
+    ):
         words.setdefault(w.field_key, []).append(w)
     out: list[dict] = []
     for a in loaded.answers:

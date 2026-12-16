@@ -599,3 +599,24 @@ async def test_reapply_after_rollback_adds_no_noise(db_session, test_user):
     assert (
         await store.get_answer(db_session, test_user.id, "pay.expected")
     ).needs_look is None
+
+
+async def test_reapply_flags_a_newer_old_value_that_replaces_a_settled_answer(
+    db_session, test_user
+):
+    """Review of the live-test fixes: after a rollback, an old-table value
+    changed to something new still replaces the answer (newer wins) and is
+    flagged, so the user sees it."""
+    db_session.add(
+        ApplicationProfile(user_id=test_user.id, city="Fernwick", updated_at=T0)
+    )
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    await migrate.run_user(db_session, test_user, "rollback")
+    p = await db_session.scalar(select(ApplicationProfile))
+    p.city = "Portland"
+    p.updated_at = T0 + timedelta(days=30)
+    await db_session.flush()
+    await migrate.run_user(db_session, test_user, "apply")
+    city = await store.get_answer(db_session, test_user.id, "address.city")
+    assert city.value == "Portland" and city.needs_look == "import_clash"

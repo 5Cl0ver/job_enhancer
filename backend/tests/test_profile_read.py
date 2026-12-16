@@ -236,3 +236,19 @@ async def test_the_catalog_decides_for_its_own_fields(db_session, test_user):
     )
     keys = {a.field_key for a in await read.ai_safe_answers(db_session, test_user.id)}
     assert "legal.drivers_license" in keys
+
+
+def test_private_question_rule():
+    assert read.private_question("May we contact you by SMS?")
+    # Every pattern counts on its own: "certify" doesn't hide the age.
+    assert read.private_question("I certify that I am at least 18 years of age")
+    assert not read.private_question("Favourite office plant?")
+    assert not read.private_question("Desired salary")
+    # A short answer can say what a vague question asked...
+    assert read.private_answer("U.S. Citizen")
+    # ...but ordinary answers that merely mention such words are kept.
+    assert not read.private_answer("Built a fraud model for a bank")
+    assert not read.private_answer("18 years")
+    assert not read.private_answer("A minor in math")
+    long = "I organised a hackathon on citizenship data for the city council in 2024."
+    assert not read.private_answer(long)

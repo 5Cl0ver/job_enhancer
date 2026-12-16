@@ -42,21 +42,32 @@ def _aware(dt: datetime) -> datetime:
     return dt if dt.tzinfo else dt.replace(tzinfo=UTC)
 
 
-# Personal and legal questions (and answers) that never reach an AI, even
-# when they sit in a custom field (083 live test, US3.5): the app's own
-# never-draft rule (boost_rules.private_kind), plus SMS consent.
-_PRIVATE_KINDS = frozenset({"secret", "self_id", "legal", "age"})
+# Personal and legal questions that never reach an AI, even when they sit in
+# a custom field (083 live test, US3.5): the patterns of the app's own
+# never-draft rule (boost_rules), each checked on its own, plus SMS consent.
 _SMS = re.compile(r"\bsms\b|whatsapp|text messag", re.I)
+# A short answer is checked too ("Identify your current status" -> "U.S.
+# Citizen"), for legal and self-ID words only: a longer one is prose.
+SHORT_ANSWER = 40
 
 
 def private_question(*texts: str | None) -> bool:
-    """Is any of these (a question, its label, the answer) personal or legal?"""
-    from app.services.boost_rules import private_kind
+    """Does any of these questions (or labels) ask something personal or legal?"""
+    from app.services.boost_rules import _AGE, _LEGAL, _PRIVATE, _SELF_ID
+    from app.services.secret_answers import is_secret_question as secret
 
-    for t in texts:
-        if t and (private_kind(t) in _PRIVATE_KINDS or _SMS.search(t)):
-            return True
-    return False
+    patterns = (_PRIVATE, _SELF_ID, _LEGAL, _AGE, _SMS)
+    return any(t and (secret(t) or any(p.search(t) for p in patterns)) for t in texts)
+
+
+def private_answer(text: str | None) -> bool:
+    """Does a short answer itself say something legal or self-identifying?"""
+    from app.services.boost_rules import _LEGAL, _SELF_ID
+
+    t = " ".join(str(text or "").split())
+    if not t or len(t) > SHORT_ANSWER:
+        return False
+    return bool(_LEGAL.search(t) or _SELF_ID.search(t))
 
 
 # ── views ─────────────────────────────────────────────────────────────────
@@ -188,7 +199,7 @@ def is_sensitive(key: str, custom: dict[str, ProfileCustomField]) -> bool:
 
 def _newest_wording(words: list[ProfileWording]) -> dict[str, str]:
     out: dict[str, str] = {}
-    for w in sorted(words, key=lambda w: w.updated_at or w.created_at):
+    for w in sorted(words, key=lambda w: _aware(w.updated_at or w.created_at)):
         out[w.field_key] = w.original
     return out
 
@@ -433,8 +444,8 @@ def _safe(a: ProfileAnswer, loaded: _Loaded, question: str | None) -> bool:
         return False
     # The catalog decides for its own fields (D7: a driver's license is not
     # sensitive); a custom field is judged by its question and answer.
-    if catalog.field(a.field_key) is None and private_question(
-        label, question, a.value_text
+    if catalog.field(a.field_key) is None and (
+        private_question(label, question) or private_answer(a.value_text)
     ):
         return False
     return not any(is_secret_answer(k, None) for k in a.legacy_keys or [])
@@ -869,7 +880,9 @@ async def autofill_bundle(db, user) -> dict:
     loaded = await _load(db, user.id)
     by_key = loaded.everywhere()
     words: dict[str, list[ProfileWording]] = {}
-    for w in sorted(loaded.wordings, key=lambda w: w.updated_at or w.created_at):
+    for w in sorted(
+        loaded.wordings, key=lambda w: _aware(w.updated_at or w.created_at)
+    ):
         words.setdefault(w.field_key, []).append(w)
 
     # Rule 2: the profile from the store, one pay figure; a sensitive value

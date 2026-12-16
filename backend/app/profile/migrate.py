@@ -21,6 +21,7 @@ import logging
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from types import SimpleNamespace
 from typing import Any
 
 from sqlalchemy import select
@@ -480,6 +481,19 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
         if not fresh:
             continue
         field_key = await _field_for(db, uid, fresh[0], made)
+        place = fresh[0].place
+        before = await store.get_answer(
+            db,
+            uid,
+            field_key,
+            company_key=place.company_key if place.scope == "job" else None,
+        )
+        # The answer as it was before this run, to judge a re-apply's rows by.
+        prior = (
+            SimpleNamespace(value=before.value, value_text=before.value_text)
+            if before is not None and before.value is not None
+            else None
+        )
         answer = None
         for row in fresh:
             if row.wording:
@@ -495,10 +509,12 @@ async def _apply(db, user: User, rows: list[Row], groups) -> dict:
             answer = await _place_row(db, uid, row, field_key)
             if row.taught is not None:
                 row.taught.field_key = answer.field_key if answer else field_key
-        if len(fresh) < len(members):
-            # Applied before: only a row that brings another value is a clash
-            # (a write-back's own copy of an answer never is; 083 live test).
-            clash = answer is not None and any(not _same(answer, r) for r in fresh)
+        if prior is not None:
+            # The field had an answer before this run (a re-apply): only a row
+            # that brings another value is a clash, judged against the answer
+            # as it was, so a write-back's own copy never is and a newer old
+            # value that replaced a settled answer still is (083 live test).
+            clash = any(not _same(prior, r) for r in fresh)
         else:
             clash = len({_norm(r.value) for r in members}) > 1
         if answer is not None and clash and answer.needs_look is None:
