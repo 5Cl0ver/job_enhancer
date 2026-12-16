@@ -4,8 +4,10 @@ Step one ships the simplest working version of each, so a later step swaps
 the implementation without touching callers:
 
 - ``Matcher``: a form question → a field. Step one: ``ExactMatcher`` (exact
-  cleaned wording or legacy key only; nothing is guessed). Step 2's rules
-  matcher keeps the same shape.
+  cleaned wording or legacy key only; nothing is guessed). Step two's
+  ``matcher.RulesMatcher`` keeps the same shape; spec 084 widened
+  ``Question`` and ``Match`` (contracts/api.md 1.1), every new part defaulted
+  so step one's callers are unchanged.
 - ``FieldSuggester``: the AI fallback (research D4). Step one:
   ``NullSuggester``. It receives only the wording and the choice labels, and
   is never called for a sensitive field or a question ``never_sent`` flags
@@ -25,7 +27,23 @@ from app.profile.clean import clean_question, legacy_key
 
 log = logging.getLogger(__name__)
 
-Layer = Literal["user_wording", "shared_wording", "catalog_example", "legacy_key"]
+Layer = Literal[
+    "user_wording",
+    "shared_wording",
+    "catalog_example",
+    "seed_wording",
+    "legacy_key",
+    "attribute",
+    "pattern",
+    "near",
+    "options",
+    "ai",
+]
+# What Job Catcher does with a box (084 research D26): fill it, fill it and
+# ask the user to look, let the user pick, never fill it, hand it to the next
+# layer, or nothing to match (no words, or a file box).
+Decision = Literal["fill", "check", "ask", "never", "fallback", "unknown"]
+AiStatus = Literal["off", "used", "cache", "busy", "cap", "timeout", "failed", "refused"]
 LearningEvent = Literal[
     "answer_saved", "answer_changed", "wording_linked", "job_outcome", "resume_kept"
 ]
@@ -37,7 +55,15 @@ class Question:
     text: str
     options: tuple[str, ...] = ()
     site: str | None = None
-    page_attrs: dict = field(default_factory=dict)
+    page_attrs: dict = field(default_factory=dict)  # 083's name, kept
+    kind: str = "text"  # scan.js kind
+    attrs: dict = field(default_factory=dict)  # autocomplete, type, name, id, automation
+    system: str | None = None  # fillRecord.systemOf(url)
+    company: str | None = None  # the page's company (never stored or logged)
+
+    def __post_init__(self) -> None:
+        if not self.attrs and self.page_attrs:
+            object.__setattr__(self, "attrs", dict(self.page_attrs))
 
 
 @dataclass(frozen=True)
@@ -46,6 +72,19 @@ class Match:
     field_key: str | None
     layer: Layer | None
     score: float
+    decision: Decision = "fallback"
+    transform: str | None = None  # "negate", only on a yes_no field
+    runner_up: str | None = None  # the other field when decision is "ask"
+    ai: AiStatus | None = None
+    hint_sensitive: bool = False  # a sensitive field was a candidate (never sent to the AI)
+
+
+@dataclass(frozen=True)
+class Suggestion:
+    n: int  # the question's place in the batch, from 1
+    field_key: str | None
+    sure: bool = False
+    status: AiStatus = "used"  # "cache" when it came from the cache
 
 
 class Matcher(Protocol):
@@ -58,6 +97,10 @@ class FieldSuggester(Protocol):
     async def suggest(
         self, wording: str, options: list[str], allowed: list[str]
     ) -> str | None: ...
+
+    async def suggest_many(
+        self, db, user, items: list[tuple[str, list[str]]], allowed: list[str]
+    ) -> list[Suggestion]: ...
 
 
 class ExactMatcher:
@@ -89,7 +132,15 @@ class ExactMatcher:
                 hit = by_legacy.get(lk) or by_legacy.get(q.text) or _catalog_key(q.text)
                 if lk and hit:
                     key, layer = hit, "legacy_key"
-            out.append(Match(q.id, key, layer, 1.0 if key else 0.0))
+            out.append(
+                Match(
+                    q.id,
+                    key,
+                    layer,
+                    1.0 if key else 0.0,
+                    decision="fill" if key else "fallback",
+                )
+            )
         return out
 
 
@@ -107,6 +158,9 @@ class NullSuggester:
 
     async def suggest(self, wording: str, options: list[str], allowed: list[str]):
         return None
+
+    async def suggest_many(self, db, user, items, allowed) -> list[Suggestion]:
+        return [Suggestion(n, None, False, "off") for n in range(1, len(items) + 1)]
 
 
 def may_suggest(wording: str, options: Sequence[str], field_key: str | None) -> bool:
