@@ -85,6 +85,14 @@ class JunkAnswer(ProfileError):
     code = "JUNK_ANSWER"
 
 
+class NegatedWording(ProfileError):
+    """The wording asks the field's opposite ("Are you under 18?" for over
+    18): a plain link would fill the wrong answer (spec 084, Notes from the
+    build). The pattern layer matches it each time, with its transform."""
+
+    code = "NEGATED_WORDING"
+
+
 class BadValue(ProfileError):
     code = "BAD_VALUE"
 
@@ -494,9 +502,18 @@ async def link_wording(
     linked_by: str,
 ):
     spec = await field_spec(db, user_id, field_key)
+    _plain(text, spec.key)
     return await store.upsert_wording(
         db, user_id, text, spec.key, linked_by=linked_by, site=site, from_form=from_form
     )
+
+
+def _plain(text: str, field_key: str) -> None:
+    from app.profile.clean import clean_question
+    from app.profile.matcher import plain_link
+
+    if not plain_link(clean_question(text), field_key):
+        raise NegatedWording(field_key)
 
 
 async def unlink_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID) -> bool:
@@ -643,10 +660,14 @@ async def resolve_needs_look(
 
 async def relink_wording(db, user_id: uuid.UUID, wording_id: uuid.UUID, field_key: str):
     """Point one of the user's wordings at another field."""
+    from app.profile.matcher import plain_link
+
     row = await db.get(ProfileWording, wording_id)
     if row is None or row.user_id != user_id:
         return None
     spec = await field_spec(db, user_id, field_key)
+    if not plain_link(row.cleaned, spec.key):
+        raise NegatedWording(spec.key)
     row.field_key = spec.key
     row.linked_by = "you"
     row.from_form = False  # moved in the app: never a form vote (D9)
@@ -699,15 +720,18 @@ class FormAnswerResult:
     error: str | None = None
 
 
-async def _own_custom_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
-    """The user's custom field this question already has: one of its
-    wordings, or its label, cleans the same (083 D19: one field per
-    question, never two)."""
+async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
+    """The field this question already has: the user's own link of the
+    wording (a catalog field or a custom one), or a custom field whose label
+    cleans the same (083 D19: one field per question, never two). A link
+    that reads its field's opposite is no answer's home (``NegatedWording``):
+    the question then gets a custom field of its own."""
     from app.profile.clean import clean_question
+    from app.profile.matcher import plain_link
     from app.profile.models import ProfileCustomField
 
     w = await store.wording_for(db, user_id, cleaned)
-    if w is not None and catalog.is_custom(w.field_key):
+    if w is not None and plain_link(cleaned, w.field_key):
         return w.field_key
     rows = await db.scalars(
         select(ProfileCustomField)
@@ -760,7 +784,7 @@ async def save_form_answers(
                 _, text = coerce("custom", ctype, item.value)
                 if has_page_break_words(text):
                     raise JunkAnswer("custom")
-                key = await _own_custom_field(db, user_id, cleaned)
+                key = await _own_field(db, user_id, cleaned)
                 if key is None:
                     # A company's own question is kept for that job when
                     # there is one, else only offered, never filled (083

@@ -42,16 +42,21 @@ def test_six_files_load():
     assert len(d.version) == 64  # sha256 hex
 
 
-def test_same_files_as_the_spec():
-    for name in [*FILES, "match_vectors.json"]:
-        spec_copy = SPEC / name
-        if spec_copy.exists():
-            here = (
-                DATA / name if name in FILES else Path(__file__).parent / "data" / name
-            )
-            assert json.loads(here.read_text("utf-8")) == json.loads(
-                spec_copy.read_text("utf-8")
-            ), name
+@pytest.mark.parametrize("name", [*FILES, "match_vectors.json"])
+def test_same_files_as_the_spec(name):
+    """data-model 3: the shipped files and the test vectors are byte copies
+    of the spec's ``data/`` (line endings aside: git may turn them). The
+    data version hashes the bytes, so a reformatted copy fails too, and a
+    missing spec copy is a failure, never a skip."""
+    spec_copy = SPEC / name
+    here = DATA / name if name in FILES else Path(__file__).parent / "data" / name
+    assert spec_copy.is_file(), f"no spec copy of {name}"
+    assert here.is_file(), f"no backend copy of {name}"
+
+    def lf(path: Path) -> bytes:
+        return path.read_bytes().replace(b"\r\n", b"\n")
+
+    assert lf(here) == lf(spec_copy), f"{name} differs from the spec's copy"
 
 
 def test_every_file_has_version_and_note():

@@ -177,7 +177,7 @@ class MatchData:
     concepts: dict[str, Phrases]  # name → cleaned phrases (empty ones dropped)
     items: dict[str, Phrases]  # every rule and filler item → its phrases
     rules: tuple[PatternRule, ...]
-    negation: frozenset[str]
+    negation: frozenset[str]  # cleaned tokens
     attest: frozenset[str]  # cleaned tokens
     attest_except: frozenset[str]
     subjects: frozenset[str]  # cleaned tokens
@@ -356,7 +356,8 @@ def load(path: Path = DATA_DIR) -> MatchData:
         concepts=concepts,
         items=items,
         rules=pat.rules,
-        negation=frozenset(pat.negation),
+        # Cleaned like the question's tokens, so "unwilling" is "unwill".
+        negation=frozenset(t for w in pat.negation for t in tokens(w)),
         attest=frozenset(t for w in pat.attest for t in tokens(w)),
         attest_except=frozenset(pat.attest_except),
         subjects=frozenset(t for w in pat.subjects for t in tokens(w)),
@@ -553,6 +554,39 @@ def pattern_hits(
     return out
 
 
+def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
+    """Would a plain link of this cleaned wording to a yes/no catalog field
+    fill the opposite answer? True when a ``negate`` rule names the field for
+    it, or when it holds a negation word and no plain rule for the field
+    reads it (the guard of step 5). The catalog's examples and the seed
+    wordings of the field are plain by review. Such a wording is never
+    linked, shared, indexed or matched exactly (Notes from the build): the
+    pattern layer, which knows the transform, decides it each time."""
+    d = d or data()
+    f = catalog.field(field_key)
+    if f is None or f.type != "yes_no" or not cleaned:
+        return False
+    if catalog.example_field(cleaned) == field_key or d.seed.get(cleaned) == field_key:
+        return False
+    t = tuple(cleaned.split())
+    hits = [c for c in pattern_hits(t, (), d) if c.field_key == field_key]
+    if any(c.transform for c in hits):
+        return True
+    return not hits and bool(d.negation & set(t))
+
+
+@lru_cache(maxsize=8192)
+def _negated(cleaned: str, field_key: str) -> bool:
+    return negated(cleaned, field_key, data())
+
+
+def plain_link(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
+    """A wording link the exact layers may use (not ``negated``)."""
+    if d is None or d is data():
+        return not _negated(cleaned, field_key)
+    return not negated(cleaned, field_key, d)
+
+
 def near_hits(
     t: tuple[str, ...], mine: dict[str, str], d: MatchData
 ) -> list[Candidate]:
@@ -633,6 +667,10 @@ def decide(
         top.score,
         transform=top.transform if f is not None and f.type == "yes_no" else None,
     )
+    # Below 0.75 no field is named at all, whatever the runner-up or the
+    # field's reuse (Notes from the build: two weak guesses are no question).
+    if top.score < CHECK:
+        return empty
     if f is not None:
         reuse = f.reuse
     else:
@@ -644,15 +682,11 @@ def decide(
     if reuse == "offer":
         return replace(hit, decision="ask")
     if _sensitive(top.field_key, custom):
-        if top.score < CHECK:
-            return empty
         sure = top.score >= FILL and top.layer in STRONG_LAYERS
         return replace(hit, decision="fill" if sure else "ask")
     if top.score >= FILL:
         return replace(hit, decision="fill")
-    if top.score >= CHECK:
-        return replace(hit, decision="check")
-    return empty
+    return replace(hit, decision="check")
 
 
 @dataclass(frozen=True)
@@ -697,8 +731,20 @@ class RulesMatcher:
 
     async def _tables(self, db, user_id: uuid.UUID) -> _Tables:
         """One query per table per call, never one per question."""
-        mine = {w.cleaned: w.field_key for w in await store.user_wordings(db, user_id)}
-        shared = {w.cleaned: w.field_key for w in await store.shared_wordings(db)}
+        # A link whose wording reads the field's opposite ("Are you under
+        # 18?" linked to over 18) is left out, so the pattern layer decides
+        # it with its transform; never an exact fill of the opposite.
+        d = self.d
+        mine = {
+            w.cleaned: w.field_key
+            for w in await store.user_wordings(db, user_id)
+            if plain_link(w.cleaned, w.field_key, d)
+        }
+        shared = {
+            w.cleaned: w.field_key
+            for w in await store.shared_wordings(db)
+            if plain_link(w.cleaned, w.field_key, d)
+        }
         by_legacy: dict[str, str] = {}
         for a in await store.user_answers(db, user_id):
             for k in a.legacy_keys or []:

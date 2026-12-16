@@ -349,3 +349,32 @@ async def test_bundle_with_the_matcher_on(db_session, test_user):
     ]
     # Keys only, never the value.
     assert on["needs_confirm"] == ["auth.citizen"]
+
+
+async def test_a_forgotten_company_answer_never_hides_the_live_one(
+    db_session, test_user
+):
+    """values(): a forgotten company answer never beats the live everywhere
+    one (PR 1 review). ``_load`` already leaves forgotten rows out; the
+    company map filters them too, as the saved-job map does, so this holds
+    whatever ``_load`` reads."""
+    from app.profile import store
+
+    uid = test_user.id
+    await store.save_answer(
+        db_session, uid, "app.why_company", "Everywhere", source="you"
+    )
+    change = await store.save_answer(
+        db_session,
+        uid,
+        "app.why_company",
+        "For Acme",
+        source="you",
+        scope="job",
+        company_key="acme",
+    )
+    got = await read.values(db_session, uid, ["app.why_company"], company_key="acme")
+    assert got["app.why_company"].value == "For Acme"
+    await store.forget(db_session, change.answer, changed_by="you")
+    got = await read.values(db_session, uid, ["app.why_company"], company_key="acme")
+    assert got["app.why_company"].value == "Everywhere"

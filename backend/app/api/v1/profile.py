@@ -200,11 +200,12 @@ async def get_catalog(
 @router.get("/match-index")
 async def get_match_index(request: Request, db: DB, user: Me) -> Response:
     """The exact wordings Job Catcher fills from at once. No values."""
-    etag = await match_index.etag(db, user.id)
+    rows = await match_index.user_rows(db, user.id)  # read once, used twice
+    etag = await match_index.etag(db, user.id, rows)
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
     body = json.dumps(
-        await match_index.build(db, user.id), ensure_ascii=False, sort_keys=True
+        await match_index.build(db, user.id, rows), ensure_ascii=False, sort_keys=True
     ).encode()
     return Response(body, media_type="application/json", headers={"ETag": etag})
 

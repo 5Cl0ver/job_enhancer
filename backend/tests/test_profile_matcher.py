@@ -699,3 +699,108 @@ async def test_no_kind_with_choices_is_read_as_a_select(
     assert Question("q", text).kind == "text"
     (m,) = await RulesMatcher().match(db_session, test_user.id, [q])
     assert (m.field_key, m.decision) == (field, "fill")
+
+
+# --- PR 1 review (Notes from the build) ---------------------------------------
+
+
+def test_the_negation_words_are_cleaned_like_the_question():
+    """The guard compares cleaned tokens, so its words are cleaned too:
+    "unwilling" is "unwill", "unauthorized" is "unauthoriz"."""
+    d = matcher.data()
+    assert {"unwill", "unauthoriz", "not", "without"} <= d.negation
+    assert "unwilling" not in d.negation
+
+
+@pytest.mark.parametrize(
+    "text, field",
+    [
+        ("Are you unwilling to travel?", "avail.travel"),
+        ("Are you unwilling to undergo a background check?", "legal.background_check"),
+        ("Are you unwilling to take a drug test?", "legal.drug_test"),
+        ("Are you unauthorized to work in the United States?", "auth.authorized"),
+        ("Are you unauthorized to work in the US?", "auth.authorized"),
+    ],
+)
+async def test_an_unread_negation_word_never_fills_the_plain_answer(
+    db_session, test_user, text, field
+):
+    t = matcher.tokens(text)
+    assert all(c.transform for c in matcher.pattern_hits(t, (), matcher.data()))
+    m = await _one(db_session, test_user, text, kind="radio", options=("Yes", "No"))
+    plain_fill = (
+        m.field_key == field and m.decision in {"fill", "check"} and not m.transform
+    )
+    assert not plain_fill, m
+
+
+def test_weak_candidates_name_no_field_whatever_the_runner_up():
+    """Step 10 applies the 0.75 floor first: two weak guesses are no
+    question for the user, and a weak guess at a never field is no field."""
+    m = _decide([C("contact.email", 0.55, "near"), C("contact.phone", 0.53, "near")])
+    assert (m.field_key, m.decision, m.runner_up) == (None, "fallback", None)
+    m = _decide([C(matcher.ATTEST_FIELD, 0.60, "near")])
+    assert (m.field_key, m.decision) == (None, "fallback")
+    m = _decide([C(matcher.ATTEST_FIELD, 0.80, "near")])
+    assert (m.field_key, m.decision) == (matcher.ATTEST_FIELD, "never")
+    # A runner-up still counts once the best clears the floor, even if the
+    # runner-up itself is below it.
+    m = _decide([C("contact.email", 0.78, "near"), C("contact.phone", 0.74, "near")])
+    assert (m.decision, m.runner_up) == ("ask", "contact.phone")
+
+
+@pytest.mark.parametrize(
+    "text, field, negated",
+    [
+        ("Are you under 18?", "age.over_18", True),
+        ("Are you a non-US citizen?", "auth.citizen", True),
+        (
+            "Are you unwilling to undergo a background check?",
+            "legal.background_check",
+            True,
+        ),
+        # A choice field has no opposite to fill.
+        ("Are you unwilling to travel?", "avail.travel", False),
+        ("Will you not require sponsorship?", "auth.sponsorship", True),
+        ("Are you over 18?", "age.over_18", False),
+        (
+            "Are you willing to undergo a background check?",
+            "legal.background_check",
+            False,
+        ),
+        # The catalog's own example holds "without" and is plain by review.
+        ("Can you work without restriction?", "auth.unrestricted", False),
+        ("Are you under 18?", "contact.first_name", False),  # not a yes/no field
+    ],
+)
+def test_negated_wordings(text, field, negated):
+    assert matcher.negated(clean_question(text), field) is negated
+    assert matcher.plain_link(clean_question(text), field) is not negated
+
+
+async def test_a_plain_link_that_reads_the_opposite_is_never_an_exact_fill(
+    db_session, test_user
+):
+    """A link made before the guard (or by hand): "Are you under 18?" to
+    over 18. The exact layers leave it out, so the pattern layer decides,
+    with its transform; the same for a shared row."""
+    db_session.add(_row(test_user.id, "Are you under 18?", "age.over_18", "you"))
+    db_session.add(
+        _row(
+            None, "Are you unwilling to take a drug test?", "legal.drug_test", "shared"
+        )
+    )
+    await db_session.flush()
+    m = await _one(
+        db_session, test_user, "Are you under 18?", kind="radio", options=("Yes", "No")
+    )
+    assert (m.field_key, m.layer, m.transform) == ("age.over_18", "pattern", "negate")
+    m = await _one(
+        db_session,
+        test_user,
+        "Are you unwilling to take a drug test?",
+        kind="radio",
+        options=("Yes", "No"),
+    )
+    assert not (m.field_key == "legal.drug_test" and m.transform is None), m
+    assert m.layer != "shared_wording"

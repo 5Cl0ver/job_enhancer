@@ -25,7 +25,12 @@ SHARED_CAP = 5000
 _NOT = ("not_", "no_")
 
 
-async def _user_rows(db, user_id: uuid.UUID) -> tuple[list, list]:
+UserRows = tuple[list, list]
+
+
+async def user_rows(db, user_id: uuid.UUID) -> UserRows:
+    """The user's wordings and custom fields (no values), read once per
+    request: the ETag and the index both use them."""
     words = (
         await db.execute(
             select(
@@ -56,12 +61,13 @@ async def _user_rows(db, user_id: uuid.UUID) -> tuple[list, list]:
     return list(words), list(custom)
 
 
-async def etag(db, user_id: uuid.UUID) -> str:
+async def etag(db, user_id: uuid.UUID, rows: UserRows | None = None) -> str:
     """``"`` + 32 hex characters + ``"``. Changes when the matcher's data,
     the catalog, any of the user's wordings or custom fields, or the shared
     wordings change. The user's rows are hashed whole (ids, keys and stamps,
-    no values), so a relink or a delete in the same second still shows."""
-    words, custom = await _user_rows(db, user_id)
+    no values), so a relink or a delete in the same second still shows.
+    ``rows``: ``user_rows`` already read by the caller."""
+    words, custom = rows if rows is not None else await user_rows(db, user_id)
     shared_count, shared_at = (
         await db.execute(
             select(func.count(), func.max(ProfileWording.updated_at)).where(
@@ -109,10 +115,10 @@ def _option_sets(d: matcher.MatchData) -> dict:
     }
 
 
-async def build(db, user_id: uuid.UUID) -> dict:
-    """The index itself (contracts/api.md section 3)."""
+async def build(db, user_id: uuid.UUID, rows: UserRows | None = None) -> dict:
+    """The index itself (contracts/api.md section 3). ``rows`` as ``etag``."""
     d = matcher.data()
-    words, custom = await _user_rows(db, user_id)
+    words, custom = rows if rows is not None else await user_rows(db, user_id)
     shared = (
         await db.execute(
             select(ProfileWording.cleaned, ProfileWording.field_key)
@@ -125,16 +131,20 @@ async def build(db, user_id: uuid.UUID) -> dict:
         )
     ).all()
     # Lowest layer first, so a higher one overwrites it: user, shared,
-    # catalog, seed (data-model 2.3 step 3).
+    # catalog, seed (data-model 2.3 step 3). A link that reads its yes/no
+    # field's opposite is left out, as the server's exact layers leave it
+    # (``matcher.plain_link``): Job Catcher must never fill it at once.
     wordings: dict[str, list[str]] = {}
     for cleaned, key in d.seed.items():
         wordings[cleaned] = [key, "seed_wording"]
     for cleaned, key in catalog.cleaned_examples().items():
         wordings[cleaned] = [key, "catalog_example"]
     for cleaned, key in shared:
-        wordings[cleaned] = [key, "shared_wording"]
+        if matcher.plain_link(cleaned, key, d):
+            wordings[cleaned] = [key, "shared_wording"]
     for _, cleaned, key, _ in words:
-        wordings[cleaned] = [key, "user_wording"]
+        if matcher.plain_link(cleaned, key, d):
+            wordings[cleaned] = [key, "user_wording"]
     wordings.pop("", None)
 
     fields: dict[str, dict] = {}

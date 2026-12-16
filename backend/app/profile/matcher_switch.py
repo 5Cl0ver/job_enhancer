@@ -71,11 +71,17 @@ async def set_setting(db, *, mode=None, pilot_users=None, ai=None) -> dict:
     return dict(value)
 
 
-async def mode_for(db, user) -> UserMode:
-    """The data-model 1.3 table: what this user's Job Catcher runs."""
-    if not await switch.uses_store(db, user):
+async def mode_for(
+    db, user, *, store_on: bool | None = None, s: dict | None = None
+) -> UserMode:
+    """The data-model 1.3 table: what this user's Job Catcher runs.
+    ``store_on`` (``switch.uses_store`` for this user) and ``s`` (the
+    ``setting``) when the caller already has them."""
+    if store_on is None:
+        store_on = await switch.uses_store(db, user)
+    if not store_on:
         return "off"
-    s = await setting(db)
+    s = s if s is not None else await setting(db)
     if s["mode"] == "pilot":
         return "on" if str(user.id) in s["pilot_users"] else "shadow"
     return s["mode"]
@@ -103,10 +109,10 @@ async def breaker_open(db) -> bool:
     return until > datetime.now(UTC)
 
 
-async def ai_for(db) -> Literal["off", "on"]:
+async def ai_for(db, s: dict | None = None) -> Literal["off", "on"]:
     """``off`` when the matcher or its AI switch is off, no key is set, or
-    the breaker is open; ``on`` otherwise."""
-    s = await setting(db)
+    the breaker is open; ``on`` otherwise. ``s``: the ``setting`` if read."""
+    s = s if s is not None else await setting(db)
     if s["mode"] == "off" or s["ai"] != "on" or not has_key():
         return "off"
     return "off" if await breaker_open(db) else "on"

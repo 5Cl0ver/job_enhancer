@@ -228,3 +228,19 @@ async def test_shared_wordings_are_capped(client, on, db_session, monkeypatch):
 async def test_job_catchers_pass_gets_it_too(client, on):
     r = await client.get(URL, headers={"Authorization": "Bearer jcx_test-pass"})
     assert r.status_code == 200
+
+
+async def test_the_users_rows_are_read_once_per_request(client, on, monkeypatch):
+    """PR 1 review: the ETag and the index share one read of the rows."""
+    calls = []
+    real = match_index.user_rows
+
+    async def counted(db, user_id):
+        calls.append(user_id)
+        return await real(db, user_id)
+
+    monkeypatch.setattr(match_index, "user_rows", counted)
+    r = await _get(client)
+    assert r.status_code == 200 and len(calls) == 1
+    assert (await _get(client, r.headers["etag"])).status_code == 304
+    assert len(calls) == 2

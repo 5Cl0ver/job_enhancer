@@ -439,9 +439,13 @@ async def upsert_wording(
     from_form: bool = False,
     lang: str = "en",
 ) -> ProfileWording | None:
-    """One field per wording per user: linking again moves it."""
+    """One field per wording per user: linking again moves it. A wording
+    that reads a yes/no field's opposite is never linked (spec 084,
+    ``matcher.plain_link``): None, as for a wording with no words."""
+    from app.profile.matcher import plain_link
+
     cleaned = clean_question(text, lang)
-    if not cleaned:
+    if not cleaned or not plain_link(cleaned, field_key):
         return None
     original = " ".join(str(text).split())[:500]
     row = await wording_for(db, user_id, cleaned)

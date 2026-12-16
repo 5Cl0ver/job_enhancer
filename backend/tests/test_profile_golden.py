@@ -361,6 +361,7 @@ async def test_matcher_on_bundle_moves_with_the_day_and_leaves_today_to_the_page
             return cls.now
 
     monkeypatch.setattr(read, "date", Day)
+    monkeypatch.setattr(read, "server_day", lambda: Day.now)
     await migrate.run_user(db_session, moved, "apply")
     await switch.set_mode(db_session, "on")
     await matcher_switch.set_setting(
@@ -387,3 +388,102 @@ async def test_matcher_on_bundle_moves_with_the_day_and_leaves_today_to_the_page
         await client.get("/v1/autofill/bundle", params={"version": off["version"]})
     ).json()
     assert again["changed"] is False
+
+
+async def test_matcher_on_bundle_works_the_age_out_on_the_users_own_day(
+    client, db_session, moved, monkeypatch
+):
+    """``?today=`` (084, PR 1 review): Job Catcher may say what day it is
+    where the user is. Within a day of the server's UTC date it is used for
+    the derived age and the version; otherwise the server's date is."""
+    from datetime import date
+
+    from app.profile import matcher_switch, read, write
+
+    monkeypatch.setattr(read, "server_day", lambda: date(2026, 12, 16))
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(
+        db_session, mode="pilot", pilot_users=[str(moved.id)]
+    )
+    await write.set_answer(
+        db_session, moved.id, "age.birth_date", "2000-12-17", source="you"
+    )
+    await db_session.commit()
+
+    async def get(today=None):
+        params = {"today": today} if today else {}
+        return (await client.get("/v1/autofill/bundle", params=params)).json()
+
+    server = await get()
+    assert server["fields"]["age.years"]["value"] == 25
+    mine = await get("2026-12-17")  # already the 17th where the user is
+    assert mine["fields"]["age.years"]["value"] == 26
+    assert mine["version"] != server["version"]
+    assert (await get("2026-12-16"))["version"] == server["version"]
+    for strange in ("2026-12-20", "2026-12-14", "not-a-day", "2026-13-01"):
+        got = await get(strange)
+        assert got["fields"]["age.years"]["value"] == 25, strange
+        assert got["version"] == server["version"], strange
+    # Held version + the user's day: unchanged while the day is the same.
+    again = (
+        await client.get(
+            "/v1/autofill/bundle",
+            params={"version": mine["version"], "today": "2026-12-17"},
+        )
+    ).json()
+    assert again["changed"] is False
+
+
+async def test_matcher_off_bundle_ignores_today(client, db_session, moved):
+    """Switch off: ``today`` changes nothing, byte for byte."""
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await db_session.commit()
+    plain = (await client.get("/v1/autofill/bundle")).content
+    with_day = (
+        await client.get("/v1/autofill/bundle", params={"today": "2026-12-17"})
+    ).content
+    assert with_day == plain
+
+
+async def test_the_bundle_reads_the_store_switch_and_matcher_setting_once(
+    client, db_session, moved, monkeypatch
+):
+    """PR 1 review: the matcher part reuses the request's ``uses_store``
+    and reads the ``profile_matcher`` setting once (mode and AI)."""
+    from app.config import settings
+    from app.profile import matcher_switch
+
+    monkeypatch.setattr(settings, "nvidia_api_key", "test-key")
+    await migrate.run_user(db_session, moved, "apply")
+    await switch.set_mode(db_session, "on")
+    await matcher_switch.set_setting(db_session, mode="shadow", ai="on")
+    await db_session.commit()
+    calls = {"uses_store": 0, "setting": 0}
+    real_uses, real_setting = switch.uses_store, matcher_switch.setting
+
+    async def uses_store(db, user):
+        calls["uses_store"] += 1
+        return await real_uses(db, user)
+
+    async def setting(db):
+        calls["setting"] += 1
+        return await real_setting(db)
+
+    monkeypatch.setattr(switch, "uses_store", uses_store)
+    monkeypatch.setattr(matcher_switch, "setting", setting)
+    got = (await client.get("/v1/autofill/bundle")).json()
+    assert got["matcher"]["mode"] == "shadow" and got["matcher"]["ai"] == "on"
+    assert calls["setting"] == 1
+    # The matcher part itself never asks the store switch again.
+    from app.api.v1 import autofill
+
+    calls.update(uses_store=0, setting=0)
+    part = await autofill._matcher_part(db_session, moved, True)
+    assert part == got["matcher"]
+    assert calls == {"uses_store": 0, "setting": 1}
+    calls.update(setting=0)
+    off = await autofill._matcher_part(db_session, moved, False)
+    assert off == {"mode": "off", "index_etag": None, "ai": "off"}
+    assert calls == {"uses_store": 0, "setting": 0}

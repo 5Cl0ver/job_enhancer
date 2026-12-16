@@ -383,3 +383,63 @@ async def test_a_company_question_with_no_company_is_only_offered(
     assert res.error is None
     (cf,) = await _custom(db_session, test_user.id)
     assert cf.reuse == "offer"
+
+
+# ── PR 1 review ───────────────────────────────────────────────────────────
+async def test_a_wording_linked_to_a_catalog_field_saves_to_that_field(
+    db_session, test_user
+):
+    """The user already linked this wording to a catalog field: a form
+    answer with no field key goes there, never to a new custom field, and
+    the link stays where it was."""
+    await write.link_wording(
+        db_session,
+        test_user.id,
+        "Town you call home",
+        "address.city",
+        from_form=True,
+        linked_by="you",
+    )
+    (res,) = await write.save_form_answers(
+        db_session,
+        test_user.id,
+        [FormAnswer(wording="Town you call home", kind="text", value="Fernwick")],
+        site="a.com",
+    )
+    assert (res.field_key, res.created, res.error) == ("address.city", False, None)
+    assert await _custom(db_session, test_user.id) == []
+    (w,) = list(await db_session.scalars(select(ProfileWording)))
+    assert w.field_key == "address.city"
+    answer = await store.get_answer(db_session, test_user.id, "address.city")
+    assert answer.value == "Fernwick"
+
+
+async def test_not_saved_and_needs_job_are_documented_errors(client, on):
+    """contracts/api.md section 4: a never field is ``NOT_SAVED``; a field
+    kept per job, sent with no job and no company, is ``NEEDS_JOB``."""
+    r = await client.post(
+        URL,
+        headers=PASS,
+        json={
+            "site": "a.com",
+            "items": [
+                {
+                    "wording": "I certify the above is true",
+                    "kind": "checkbox",
+                    "value": "Yes",
+                    "field_key": "legal.agreement",
+                },
+                {
+                    "wording": "Why this company?",
+                    "kind": "textarea",
+                    "value": "Quills.",
+                    "field_key": "app.why_company",
+                },
+            ],
+        },
+    )
+    assert r.status_code == 200
+    assert r.json()["results"] == [
+        {"n": 0, "field_key": "legal.agreement", "error": "NOT_SAVED"},
+        {"n": 1, "field_key": "app.why_company", "error": "NEEDS_JOB"},
+    ]

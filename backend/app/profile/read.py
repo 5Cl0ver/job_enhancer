@@ -232,7 +232,14 @@ def _yes_no(v: Any) -> str | None:
     return "Yes" if v is True else "No" if v is False else None
 
 
-def _derived_value(rule: str, by_key: dict[str, ProfileAnswer], exp: Experience | None):
+def _derived_value(
+    rule: str,
+    by_key: dict[str, ProfileAnswer],
+    exp: Experience | None,
+    today: date | None = None,
+):
+    """``today``: the day to work dates out on (the bundle's, see
+    ``bundle_day``); the server's own date when not given."""
     v = lambda k: by_key[k].value if k in by_key else None  # noqa: E731
     if rule == "full_name":
         return (
@@ -254,7 +261,7 @@ def _derived_value(rule: str, by_key: dict[str, ProfileAnswer], exp: Experience 
         pay = v("pay.expected")
         return _PERIOD_WORD.get((pay or {}).get("period", "")) if pay else None
     if rule == "today":
-        return date.today().isoformat()
+        return (today or date.today()).isoformat()
     if rule == "skills":
         return list(exp.skills) if exp and exp.skills else None
     if rule == "age_from_birth_date":
@@ -263,7 +270,7 @@ def _derived_value(rule: str, by_key: dict[str, ProfileAnswer], exp: Experience 
             b = date.fromisoformat(str(born))
         except ValueError:
             return None
-        t = date.today()
+        t = today or date.today()
         return t.year - b.year - ((t.month, t.day) < (b.month, b.day))
     return None
 
@@ -279,11 +286,13 @@ _DERIVED_FROM = {
 }
 
 
-def _derived_answer(key: str, by_key, exp, custom) -> Answer | None:
+def _derived_answer(
+    key: str, by_key, exp, custom, today: date | None = None
+) -> Answer | None:
     f = catalog.field(key)
     if f is None or f.store or not f.derive:
         return None
-    value = _derived_value(f.derive, by_key, exp)
+    value = _derived_value(f.derive, by_key, exp, today)
     if value is None:
         return None
     text = (
@@ -344,7 +353,10 @@ async def values(
     job = {
         a.field_key: a
         for a in loaded.answers
-        if a.scope == "job" and company_key and a.company_key == company_key
+        if a.scope == "job"
+        and company_key
+        and a.company_key == company_key
+        and a.forgotten_at is None  # a forgotten one never hides the live one
     }
     if saved_job_id is not None:
         job |= {
@@ -736,10 +748,35 @@ BUNDLE_SHAPE = "083"
 BUNDLE_CAP = 2000
 
 
-async def bundle_version(db, user, *, matcher_on: bool = False) -> str:
+def server_day() -> date:
+    """The server's own date, in UTC."""
+    return datetime.now(UTC).date()
+
+
+def bundle_day(asked: str | None) -> date:
+    """The day the bundle's derived fields (age) are worked out on (084):
+    the day Job Catcher says it is where the user is (``?today=`` on
+    ``GET /v1/autofill/bundle``, ISO), when that is within a day of the
+    server's UTC date; the server's UTC date otherwise (no ``today``, or a
+    strange one: a wrong clock never breaks the bundle)."""
+    server = server_day()
+    try:
+        day = date.fromisoformat(asked) if asked else None
+    except ValueError:
+        day = None
+    if day is None or abs((day - server).days) > 1:
+        return server
+    return day
+
+
+async def bundle_version(
+    db, user, *, matcher_on: bool = False, today: date | None = None
+) -> str:
     """A short hash of what the bundle is made of; reads only stamps.
     ``matcher_on`` (084): the bundle gains parts, so the version moves when
-    the user's matcher mode turns ``on`` (and back); otherwise it is 083's."""
+    the user's matcher mode turns ``on`` (and back), and with ``today`` (the
+    bundle's day, ``bundle_day``) since the age it holds moves with the day;
+    otherwise it is 083's and ``today`` is not read."""
     import hashlib
 
     from sqlalchemy import func
@@ -804,7 +841,11 @@ async def bundle_version(db, user, *, matcher_on: bool = False) -> str:
         custom_at,
         *[x for r in resumes for x in r],
         # The derived fields the matcher adds (age) move with the day.
-        *(["084:matcher_on", date.today().isoformat()] if matcher_on else []),
+        *(
+            ["084:matcher_on", (today or bundle_day(None)).isoformat()]
+            if matcher_on
+            else []
+        ),
     ]
     raw = "|".join("" if p is None else str(p) for p in parts)
     return hashlib.sha256(raw.encode()).hexdigest()[:16]
@@ -881,7 +922,9 @@ def _stamp(a: ProfileAnswer) -> float:
     return at.timestamp() if at else 0.0
 
 
-async def autofill_bundle(db, user, *, matcher_on: bool = False) -> dict:
+async def autofill_bundle(
+    db, user, *, matcher_on: bool = False, today: date | None = None
+) -> dict:
     """Today's bundle, built from the store (bundle rules 1 to 8). With
     ``matcher_on`` (084, the user's matcher mode is ``on``) it also holds the
     derived fields, ``job_fields`` and ``needs_confirm`` (data-model 5)."""
@@ -963,7 +1006,7 @@ async def autofill_bundle(db, user, *, matcher_on: bool = False) -> dict:
     )
     bundle = {
         "changed": True,
-        "version": await bundle_version(db, user, matcher_on=matcher_on),
+        "version": await bundle_version(db, user, matcher_on=matcher_on, today=today),
         # Rule 1: the profile email (D11).
         "email": _email(by_key, user),
         "profile": profile.model_dump(),
@@ -1016,11 +1059,11 @@ async def autofill_bundle(db, user, *, matcher_on: bool = False) -> dict:
         },
     }
     if matcher_on:
-        _matcher_parts(bundle, loaded, by_key, exp)
+        _matcher_parts(bundle, loaded, by_key, exp, today or bundle_day(None))
     return bundle
 
 
-def _matcher_parts(bundle: dict, loaded: _Loaded, by_key, exp) -> None:
+def _matcher_parts(bundle: dict, loaded: _Loaded, by_key, exp, today: date) -> None:
     """The bundle's 084 parts (data-model 5, D39), for a user whose matcher
     mode is ``on``: derived fields in ``fields``, the job answers, and the
     keys of sensitive answers still waiting for the user's confirmation."""
@@ -1028,11 +1071,12 @@ def _matcher_parts(bundle: dict, loaded: _Loaded, by_key, exp) -> None:
     for f in catalog.CATALOG.fields:
         if f.store or not f.derive or f.id in bundle["fields"]:
             continue
-        # Today's date is the page's own (the user's time zone, worked out
-        # fresh by Job Catcher, ``COMPUTED_KEYS``), never the server's.
+        # Today's date itself is never sent: Job Catcher works it out fresh
+        # on the page (the user's time zone, ``COMPUTED_KEYS``). The age is
+        # worked out on ``today``, the bundle's day (``bundle_day``).
         if f.derive == "today":
             continue
-        d = _derived_answer(f.id, usable, exp, loaded.custom)
+        d = _derived_answer(f.id, usable, exp, loaded.custom, today)
         # Only as confirmed as what it comes from; never a sensitive guess.
         if d is None or (d.sensitive and not d.confirmed):
             continue

@@ -51,7 +51,7 @@ def present(tokens, item, cover):
     return hit
 
 PJ = L("patterns_en.json")
-NEG = set(PJ["negation"])
+NEG = {t for w in PJ["negation"] for t in toks(w)}  # cleaned, as the question
 STRICT = set(PJ["strict_fields"])
 FILLER = PJ["filler"]
 SUBJ = {t for w in PJ["subjects"] for t in toks(w)}
@@ -217,6 +217,8 @@ def match(q, user=None, shared=None):
     fld = FIELDS.get(f, {"reuse": "everywhere", "sensitive": False})
     out = {"field_key": f, "layer": layer, "score": sc, "sets": sets}
     if tr: out["transform"] = tr
+    if sc < 0.75:  # no field below the floor, whatever the runner-up or reuse
+        return nothing()
     if fld["reuse"] == "never":
         out["decision"] = "never"; return out
     if len(ranked) > 1 and ranked[1][1][0] >= sc - 0.05:

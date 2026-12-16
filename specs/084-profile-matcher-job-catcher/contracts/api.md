@@ -203,7 +203,7 @@ The exact-match index Job Catcher fills from at once (research D25). `If-None-Ma
 }
 ```
 
-- `wordings` is keyed by the cleaned wording. When two layers hold the same cleaned wording, the higher one wins, in the order user, shared, catalog, seed (as data-model 2.3 step 3).
+- `wordings` is keyed by the cleaned wording. When two layers hold the same cleaned wording, the higher one wins, in the order user, shared, catalog, seed (as data-model 2.3 step 3). A user or shared wording that reads its `yes_no` field's opposite is left out, as the server's exact layers leave it out.
 - `fields` lists every catalog field and the user's custom fields (not merged away). It holds no answers. `legacy_key` is the catalog field's first `legacy.profile_keys` entry and `legacy_not_key` its second when that one starts with `not_` or `no_` (both null when the field has none); Job Catcher hands them to the kept gate (research D51).
 - `attest` and `attest_except` are `patterns_en.json`'s lists, cleaned. The local match uses them only to step aside: a check box whose question holds an `attest` word goes to the server, unless its exact hit is an `attest_except` field. Step 0 itself (data-model 2.3) runs on the server, because it needs the pattern rules.
 - `option_sets` holds only what the local fit check needs (no scores, no `discover`).
@@ -227,10 +227,11 @@ Answers a user typed into boxes on a form, in one batch (research D40).
 ```
 
 - At most 50 items. `field_key` is optional: when set, it must be a field the user has, and the call is the same as `PUT /v1/profile/fields/{key}` with that wording.
-- Response: `{"results": [{"n": 0, "field_key": "custom.ab12cd34", "created": true, "changed": true}, {"n": 1, "field_key": null, "error": "SECRET"}]}`. Errors per item: `SECRET`, `JUNK`, `BAD_VALUE`, `UNKNOWN_FIELD`, `FILE`.
+- Response: `{"results": [{"n": 0, "field_key": "custom.ab12cd34", "created": true, "changed": true}, {"n": 1, "field_key": null, "error": "SECRET"}]}`. Errors per item: `SECRET`, `JUNK`, `BAD_VALUE`, `UNKNOWN_FIELD`, `FILE`, and two of 083's, each with the item's `field_key`: `NOT_SAVED` (the field is never kept: `reuse: never` or not stored, such as `legal.agreement`) and `NEEDS_JOB` (a field kept per job, sent with neither `saved_job_id` nor `company_key` nor a company question's job). Neither stops the batch.
+- With `field_key` null, a wording the user already linked (to a catalog field or a custom one) saves to that field; otherwise the question gets its custom field (one per question, 083 D19).
 - Company-specific wordings (083 D13's company pattern) are saved job-scoped with `company_key` and `saved_job_id`.
 
-`PUT /v1/profile/fields/{key}` and `POST /v1/profile/wordings` are unchanged (083). Job Catcher uses `POST /v1/profile/wordings` with its pass to save a kept fill's wording: the source `form` sets `from_form: true`. This step adds one optional key to its body: `linked_by` (`rule` | `ai` | `you`), accepted only with the pass. Without it, the pass keeps 083's rule (`linked_by` = the source, `form`); from the app it is always `you`.
+`PUT /v1/profile/fields/{key}` and `POST /v1/profile/wordings` are unchanged (083), but for one guard: a wording that reads its `yes_no` field's opposite ("Are you under 18?" for `age.over_18`, data-model 2.3 step 3) is never linked. `POST /v1/profile/wordings` and `PATCH /v1/profile/wordings/{id}` answer 422 `{"code": "NEGATED_WORDING"}` for it; `PUT /v1/profile/fields/{key}` and this route save the answer and skip the link. Job Catcher treats `NEGATED_WORDING` as done (the server matches that wording by its pattern each time, with `transform: "negate"`). Job Catcher uses `POST /v1/profile/wordings` with its pass to save a kept fill's wording: the source `form` sets `from_form: true`. This step adds one optional key to its body: `linked_by` (`rule` | `ai` | `you`), accepted only with the pass. Without it, the pass keeps 083's rule (`linked_by` = the source, `form`); from the app it is always `you`.
 
 ## 5. `POST /v1/profile/matcher-shadow` (new)
 
@@ -267,6 +268,7 @@ The Admin page's existing settings area gets one card with these (frontend `page
 
 - Every reply, including `{"changed": false}`, gains `"matcher": {"mode": "off" | "shadow" | "on", "index_etag": "…" | null, "ai": "off" | "on"}`. `index_etag` is null when the mode is `off`.
 - When the user's matcher mode is `on` (section 1.4), the full bundle's `fields` gains derived fields, and two lists are added: `job_fields` and `needs_confirm` (data-model section 5). With `off` or `shadow` the bundle is 083's, plus `matcher`.
+- Optional query `today` (ISO date, the user's own day): read only when the mode is `on`, for the derived age in `fields` and the day in the version. Used when it is within one day of the server's UTC date; otherwise (absent, not a date, or further off) the server's UTC date is used and the call never fails for it. With `off` or `shadow` it changes nothing.
 - Nothing else in the bundle changes. The legacy keys (`profile`, `answers`, `taught`, ...) stay, because the legacy path and shadow mode still read them.
 
 ## 8. `POST /v1/fill-records` (changed)

@@ -5,8 +5,10 @@ wording to the same catalog field, on a form, with accounts at least 7 days
 old and not deleted, and no other field has 2 or more people for that
 wording (the meaning votes' rule, ``services/fill_rules/votes.py``). A shared
 row identifies a question only: it holds no answer, no site and no user.
-Custom fields and wordings typed in the app are never shared. ``promote``
-runs daily and also withdraws rows that no longer qualify.
+Custom fields and wordings typed in the app are never shared, nor (spec
+084) a wording that reads its yes/no field's opposite
+(``matcher.plain_link``). ``promote`` runs daily and also withdraws rows
+that no longer qualify.
 """
 
 import uuid
@@ -16,7 +18,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 
 from app.models.user import User
-from app.profile import catalog, store
+from app.profile import catalog, matcher, store
 from app.profile.models import ProfileWording
 
 MIN_PEOPLE = 3
@@ -56,6 +58,8 @@ async def promote(db, now: datetime | None = None) -> int:
     langs: dict[tuple[str, str], Counter] = defaultdict(Counter)
     for cleaned, key, uid, original, lang, created in rows:
         if catalog.field(key) is None:  # a custom field: never shared
+            continue
+        if not matcher.plain_link(cleaned, key):  # reads the opposite (084)
             continue
         created = _aware(created)
         if created is None or now - created < MIN_ACCOUNT_AGE:
