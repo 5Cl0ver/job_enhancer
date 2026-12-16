@@ -476,6 +476,14 @@ const SIGNUP_KEYS = new Set(["email", "email_confirm"]);
 export const REQUIRED_EMPTY = "Required, still empty";
 const shortLabel = (q) => (q.length > 400 ? q.slice(0, 399) + "…" : q) || "Unlabelled field";
 
+/** How the answer matcher (084) left a box, for what the page teaches (profile/save.js): its decision, or the reason that left a named box. */
+const MATCH_SKIPS = { never_fill: "never", new_question: "unknown", unsure_match: "ask" };
+function matchDecision(d) {
+  if (d.matchLayer === "legacy") return "legacy";
+  if (d.skip) return MATCH_SKIPS[d.skip] || d.skip;
+  return d.check ? "check" : "fill";
+}
+
 /** A plain list showing its first choice only because nothing was picked
  * (no choice marked as chosen in the page itself, spec 044). */
 function browserDefault(field) {
@@ -620,6 +628,8 @@ export function createSession(deps) {
   const wantsTrusted = new Map();
   /** The box in focus when the last fill press ended (Allow typing's retry, 0.78.1). */
   let fillLeftFocus = null;
+  /** id → {field, fieldKey, layer, decision, transform, chosen}: the boxes the answer matcher (084) decided, for what the page then teaches (profile/save.js). Never a value. */
+  const matched = new Map();
 
   /** Boxes the user typed or chose in on this page: never changed by a fill (spec 020). */
   const userEdited = deps.userEdited || (() => false);
@@ -1305,8 +1315,11 @@ export function createSession(deps) {
             : resolve(field, fieldCopy);
       if (d?.pending) return LATER;
       // What the fill record says about the matcher's part (data-model 1.2): the field and the layer, never a value.
-      if (viaMatcher) Object.assign(field, { matchKey: d.fieldKey || null, matchLayer: d.matchLayer || null });
-      else delete field.matchLayer;
+      if (viaMatcher) {
+        Object.assign(field, { matchKey: d.fieldKey || null, matchLayer: d.matchLayer || null });
+        // A box the user picked a field for ("Which is this?") stays that field's.
+        if (!matched.get(field.id)?.chosen) matched.set(field.id, { field, fieldKey: d.matchField || null, layer: d.matchLayer || null, decision: matchDecision(d), transform: d.transform || null });
+      } else delete field.matchLayer;
       // The shared rule map (072 D1): only where the reading above has nothing.
       const rule = !taught.has(field.id) && !section && !viaMatcher ? ruled.get(field.id) : null;
       if (rule) {
@@ -2873,6 +2886,80 @@ export function createSession(deps) {
    * saved, or that it already had it.
    * @param {Array<{question_key: string, answer: string}>} bank  the answers kept already
    */
+  /**
+   * The boxes the answer matcher (084) decided, as the user leaves them
+   * (profile/save.js `noticeFrom`): whether Job Catcher's fill is still
+   * there as it put it (`kept`), or the user typed or chose something
+   * (`typed`), with what the box holds. Never a secret box (a code, a
+   * password), never one `skip` leaves out (still being typed in).
+   */
+  function matcherBoxes({ skip = null } = {}) {
+    const out = [];
+    for (const [id, m] of matched) {
+      const field = m.field;
+      if (!field?.el?.isConnected || secretField(field) || skip?.(field.el)) continue;
+      let now = "";
+      try {
+        now = field.kind === "checkbox" ? (field.el.checked ? "Yes" : "No") : String(readField(field) ?? "").trim();
+      } catch {
+        continue; // a page mid-redraw: the next moment reads it
+      }
+      const ours = filled.get(id);
+      const byUser = [field.el, ...(field.options || []).map((o) => o?.el)].some((el) => el && userEdited(el));
+      const asPut = !!ours && !ours.overUser && !ours.panel && holds(field, now, ours.entry.value);
+      const kept = asPut && (ours.outcome || "verified") === "verified";
+      // An unticked check box nobody touched says nothing.
+      const typed = !asPut && (byUser || !!ours?.panel) && !!now && !(field.kind === "checkbox" && !byUser);
+      out.push({
+        field,
+        field_key: m.fieldKey,
+        layer: m.layer,
+        decision: m.decision,
+        transform: m.transform,
+        chosen: !!m.chosen,
+        wording: String(field.question || "").slice(0, 500),
+        kind: field.kind,
+        widget: field.kind,
+        options: field.kind === "checkbox" ? [] : (field.options || []).map((o) => o?.label).filter(Boolean),
+        value: now,
+        kept,
+        typed,
+        essay: field.kind === "textarea",
+      });
+    }
+    return out;
+  }
+
+  /** Is this box one the answer matcher decided (its learning goes the new path's way, 084)? */
+  const matchedBox = (el) => [...matched.values()].some((m) => m.field?.el === el);
+
+  /**
+   * "Which is this?" (084 contracts section 4): the user picked the field an
+   * unsure box asks for. Filled from the profile's answer for it (`d`, the
+   * new path's decision for that field), recorded with the layer `chosen`;
+   * with no answer, left with `no_answer`. The pick teaches the box's wording.
+   */
+  async function fillChosen(id, fieldKey, d) {
+    const field = find(id);
+    if (!field || !fieldKey) return { ok: false, reason: "gone" };
+    matched.set(field.id, { field, fieldKey, layer: "chosen", decision: "chosen", transform: d?.transform || null, chosen: true });
+    Object.assign(field, { matchKey: d?.fieldKey || null, matchLayer: "chosen" });
+    const left = (reason, note) => {
+      leave(field, reason, undefined, fieldKey, note);
+      const item = needYou.get(field.id)?.item;
+      if (item) item.key = fieldKey;
+    };
+    if (!d || d.skip) {
+      left(d?.skip || "no_answer", d?.note);
+      return { ok: false, reason: d?.skip || "no_answer" };
+    }
+    needYou.delete(field.id);
+    unmark(field);
+    const res = await fillOne(field, d.values, d.source);
+    if (!res.ok) left(res.reason || "rejected", res.note);
+    return res;
+  }
+
   function rememberable(bank = []) {
     // (Personal answers are kept as the user moves on, never from this list.)
     const out = typedAnswers().filter((a) => !a.company && !a.fact && !a.own && !a.confirm);
@@ -2920,6 +3007,9 @@ export function createSession(deps) {
     undoDetail,
     show,
     typedAnswers,
+    matcherBoxes,
+    matchedBox,
+    fillChosen,
     rememberable,
     useWanted,
     typedProfile,

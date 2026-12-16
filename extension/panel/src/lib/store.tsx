@@ -145,6 +145,8 @@ export interface FillSuggestion {
 /** Profile answers typed on a page that wait for one tap (answers to questions are kept by themselves, 071 C-2). */
 export interface Pending {
   profile: Record<string, string | number | boolean>;
+  /** The career profile's changed answers (084 D49), by field key: its label and the answer typed. */
+  fields?: Record<string, { label: string; value: string | number | boolean }>;
 }
 /** What a press is doing, or did (background/fillPresence.js). */
 export interface FillStatus {
@@ -243,7 +245,7 @@ export type Fill = {
   tracked: Tracked | null;
   submitState: SubmitState | null;
 };
-const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
+const NO_FILL: Fill = { entries: [], needYou: [], suggestions: [], frameIds: [], pending: { profile: {}, fields: {} }, keep: false, presence: null, pick: null, focus: null, saved: [], already: [], check: [], tracked: null, submitState: null };
 type Saved = { jobs: SavedJob[]; loaded: boolean; error: string | null };
 /** `loads`: how many times the page beside the panel loaded (a reload too, 074): what belongs to one load starts fresh on the next. */
 type Tab = { id: number | null; url: string; title: string; ctx: PageContext; loads: number };
@@ -318,7 +320,7 @@ export function PanelProvider({ children }: { children: React.ReactNode }) {
       needYou,
       suggestions,
       frameIds: Object.keys(frames).map(Number),
-      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {} },
+      pending: { profile: ((res?.pending as Pending | undefined)?.profile) || {}, fields: ((res?.pending as Pending | undefined)?.fields) || {} },
       keep: !!res?.keep,
       presence: (res?.presence as Presence) || { form: false, app: false, fields: 0, status: null },
       pick: (res?.pick as Pick) || null,

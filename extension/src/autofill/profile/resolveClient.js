@@ -27,11 +27,12 @@
 //
 // Every decision carries `fieldKey` (a catalog key, `custom` for the user's
 // own fields, or null) and `matchLayer` for the fill record (data-model
-// 1.2). Never a value, a label or the question in either.
+// 1.2). Never a value, a label or the question in either. `matchField` (the
+// full key) and `transform` stay on the page, for what it learns (save.js).
 import { gate } from "../classify/precedence.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
-import { profileDecision } from "./values.js";
+import { profileDecision, valueFor } from "./values.js";
 
 /** The decision a box gets while the server hasn't answered for it yet. */
 export const PENDING = Object.freeze({ pending: true });
@@ -167,7 +168,8 @@ export function createResolveClient({ send, index, site = "", system = "", compa
   function legacyLayer(legacy) {
     const d = legacy();
     if (!d) return d;
-    return { ...d, fieldKey: d.key && byLegacy.has(d.key) ? recordKey(byLegacy.get(d.key)) : null, matchLayer: "legacy" };
+    const field = d.key && byLegacy.has(d.key) ? byLegacy.get(d.key) : null;
+    return { ...d, fieldKey: recordKey(field), matchField: field, matchLayer: "legacy" };
   }
 
   /**
@@ -186,12 +188,13 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     const m = k.match;
     const key = typeof m.field_key === "string" ? m.field_key : null;
     const info = key && ready ? fieldOf(ready, key) : null;
-    const tag = { fieldKey: recordKey(key), matchLayer: m.layer || null };
+    // `matchField` (the full key, custom ones too) and `transform` stay on the page: what the user then keeps or types teaches that field (profile/save.js).
+    const tag = { fieldKey: recordKey(key), matchField: key, matchLayer: m.layer || null, transform: m.transform || null };
     switch (m.decision) {
       case "never":
         return { skip: "never_fill", key, ...tag };
       case "unknown":
-        return { skip: "new_question", ...tag, fieldKey: null };
+        return { skip: "new_question", ...tag, fieldKey: null, matchField: null };
       case "ask": {
         const choices = [key, m.runner_up]
           .filter((x, i, all) => typeof x === "string" && x && all.indexOf(x) === i)
@@ -202,12 +205,8 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       case "check": {
         // A field this index doesn't describe can't be formatted: today's path.
         if (!info) return legacyLayer(legacy);
-        const entry = m.answer || copy?.fields?.[key] || jobEntry(copy, key);
-        const pd = profileDecision({ field_key: key, transform: m.transform || null }, info, entry, boxOf(field), copy || {});
-        if (pd.skip) return { ...pd, ...tag };
-        const d = gate(field, copy || {}, pd);
-        if (!d || d.skip) return { ...(d || { skip: "unknown" }), ...tag };
-        return { ...d, ...tag, ...(m.decision === "check" ? { check: CHECK_NOTE } : {}) };
+        const d = valueDecision(field, copy, m, info, m.answer || null);
+        return { ...d, ...tag, ...(!d.skip && m.decision === "check" ? { check: CHECK_NOTE } : {}) };
       }
       default:
         // `fallback`, and anything this Job Catcher doesn't know: today's path.
@@ -215,5 +214,40 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     }
   }
 
-  return { start, decide, wait, PENDING };
+  /** The profile's value for a field, through the kept gate (steps 5 and 6). */
+  function valueDecision(field, copy, m, info, answer = null) {
+    const key = m.field_key;
+    const entry = answer || copy?.fields?.[key] || jobEntry(copy, key);
+    const pd = profileDecision({ field_key: key, transform: m.transform || null }, info, entry, boxOf(field), copy || {});
+    if (pd.skip) return pd;
+    const d = gate(field, copy || {}, pd);
+    return !d || d.skip ? d || { skip: "unknown" } : d;
+  }
+
+  /**
+   * "Which is this?" (contracts section 4): the decision for a box once the
+   * user picked its field, recorded with the layer `chosen`. A field this
+   * index doesn't describe is `no_answer` (never today's guess).
+   */
+  function decideChosen(field, key, copy) {
+    const info = ready && key ? fieldOf(ready, key) : null;
+    const tag = { fieldKey: recordKey(key), matchField: key || null, matchLayer: "chosen", transform: null };
+    if (!info) return { skip: "no_answer", key, ...tag };
+    return { ...valueDecision(field, copy, { field_key: key, transform: null }, info), ...tag };
+  }
+
+  /**
+   * Does what the box holds say what the profile already says for this
+   * field? (A box the user typed the same answer into teaches nothing new.)
+   */
+  function saysAlready(field, key, transform, value, copy) {
+    const info = ready && key ? fieldOf(ready, key) : null;
+    const entry = key ? copy?.fields?.[key] || jobEntry(copy, key) : null;
+    if (!info || !entry || entry.value == null) return false;
+    const want = valueFor({ ...info, key }, entry, boxOf(field), transform || null) || [];
+    const loose = (v) => String(v ?? "").replace(/\s+/g, " ").trim().toLowerCase();
+    return want.some((v) => loose(v) === loose(value));
+  }
+
+  return { start, decide, decideChosen, saysAlready, wait, PENDING };
 }

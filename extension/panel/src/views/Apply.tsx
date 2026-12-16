@@ -1573,16 +1573,23 @@ const show = (v: string | number | boolean) => (v === true ? "Yes" : v === false
 function Learned() {
   const { tab, fill } = usePanel();
   const { profile } = fill.pending;
+  // The career profile's changed answers (084 D49) wait for the same tap, by field key.
+  const career = fill.pending.fields || {};
+  const careerKeys = Object.keys(career);
   const profileKeys = Object.keys(profile);
   const [keepP, setKeepP] = React.useState<Record<string, boolean>>({});
   const [busy, setBusy] = React.useState(false);
   const [note, setNote] = React.useState("");
-  if (!tab.id || (!profileKeys.length && !note)) return null;
+  if (!tab.id || (!profileKeys.length && !careerKeys.length && !note)) return null;
+  const rows = [
+    ...profileKeys.map((k) => ({ id: k, label: PROFILE_LABELS[k] || k, value: profile[k] })),
+    ...careerKeys.map((k) => ({ id: `field:${k}`, label: career[k].label || k, value: career[k].value })),
+  ];
 
   async function saveProfile() {
     const fields = Object.fromEntries(profileKeys.filter((k) => keepP[k] !== false).map((k) => [k, profile[k]]));
     setBusy(true);
-    const r = await send({ type: "savePendingProfile", tabId: tab.id, fields });
+    const r = await send({ type: "savePendingProfile", tabId: tab.id, fields, career: careerKeys.filter((k) => keepP[`field:${k}`] !== false) });
     setBusy(false);
     setNote(r?.ok ? "Saved to your profile. Every application uses it now." : "Couldn't save your profile. Try again.");
   }
@@ -1590,22 +1597,22 @@ function Learned() {
   return (
     <>
       {note && <Alert tone="success">{note}</Alert>}
-      {profileKeys.length > 0 && (
+      {rows.length > 0 && (
         <Card className="flex flex-col gap-2.5">
           <SectionTitle className="text-sm">Update your profile?</SectionTitle>
           <Muted>You typed these; your profile doesn't have them yet (or has them differently).</Muted>
           <ul className="flex flex-col gap-1.5">
-            {profileKeys.map((k) => (
-              <li key={k}>
+            {rows.map((row) => (
+              <li key={row.id}>
                 <label className="flex cursor-pointer items-center gap-2 text-sm">
                   <input
                     type="checkbox"
                     className="size-4 accent-[var(--primary)]"
-                    checked={keepP[k] !== false}
-                    onChange={(e) => setKeepP((m) => ({ ...m, [k]: e.target.checked }))}
+                    checked={keepP[row.id] !== false}
+                    onChange={(e) => setKeepP((m) => ({ ...m, [row.id]: e.target.checked }))}
                   />
-                  <span className="text-muted-foreground">{PROFILE_LABELS[k] || k}</span>
-                  <b className="min-w-0 break-words font-medium">{show(profile[k])}</b>
+                  <span className="text-muted-foreground">{row.label}</span>
+                  <b className="min-w-0 break-words font-medium">{show(row.value)}</b>
                 </label>
               </li>
             ))}
