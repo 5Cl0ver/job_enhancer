@@ -134,6 +134,16 @@ describe("shadow mode (D42)", () => {
     expect(mayShare({ question: "", kind: "text" })).toBe(false);
   });
 
+  it("agreement counts every legacy key of the field: a confirm-email box or a start date's part agrees", () => {
+    const ready = readIndex(INDEX);
+    const byLegacy = new Map();
+    const box = (question) => ({ field: { id: "x", question, kind: "text", options: [] } });
+    const fill = (field_key) => ({ field_key, decision: "fill", layer: "pattern", score: 0.93 });
+    expect(rowOf({ ...box("Confirm email"), legacy: "email_confirm" }, fill("contact.email"), ready, byLegacy)).toMatchObject({ agree: true, cleaned: null });
+    expect(rowOf({ ...box("Start month"), legacy: "start_date_month" }, fill("avail.start_date"), ready, byLegacy)).toMatchObject({ agree: true, cleaned: null });
+    expect(rowOf({ ...box("Start month"), legacy: "email_confirm" }, fill("avail.start_date"), ready, byLegacy)).toMatchObject({ agree: false });
+  });
+
   it("the legacy side is a key or a meaning, never a kept answer's words", () => {
     expect([legacyWord("first_name"), legacyWord("taught"), legacyWord("@m:lift_weight#50lb"), legacyWord("@how_heard"), legacyWord("site|what is your shoe size"), legacyWord("what is your shoe size"), legacyWord(null)]).toEqual([
       "first_name",

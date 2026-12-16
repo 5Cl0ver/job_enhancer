@@ -235,7 +235,7 @@ When the user's matcher mode is `on` (section 1.3), the full bundle's `fields` a
 | Key | Holds | Lifetime |
 |---|---|---|
 | `je_match_index` | The match index (contracts/api.md section 3) and its ETag. | Until the ETag changes. Cleared on sign-out. |
-| `je_resolve_cache` | `{"<sha1 of cleaned wording + kind + sorted cleaned options + system + attrs>": {field_key, decision, layer, score, transform, runner_up, at}}`, at most 2,000 entries, oldest dropped first. AI-made entries are kept too (their decision is already `check` or `ask`). | 24 hours each. Cleared when `je_match_index`'s ETag changes and on sign-out. |
+| `je_resolve_cache` | `{"<sha1 of cleaned wording + kind + sorted cleaned options + system + attrs + the page's company, lowercased>": {field_key, decision, layer, score, transform, runner_up, ai, at, ai_on?}}`, at most 2,000 entries, oldest dropped first. AI-made entries are kept too (their decision is already `check` or `ask`). A `fallback` carries `ai_on` (the bundle's `matcher.ai` when it was made) and is asked again once that differs; one the AI didn't get to (`busy`, `cap`, `timeout`, `failed`, `refused`) is never kept. | 24 hours each. Cleared when `je_match_index`'s ETag changes and on sign-out. |
 | `je_answer_queue` | Unchanged rules (074), plus the new key prefixes `field:`, `wording:` and `form:` beside `profile:` (contracts/extension-messages.md section 3.4). | Until sent. |
 
 No value from the profile is stored in either new key. The cache holds field keys and decisions only.

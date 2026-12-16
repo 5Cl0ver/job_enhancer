@@ -14,7 +14,7 @@ import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { RESOLVE_MS, createProfileMatcher } from "./background/profileMatcher.js";
 import { createProfileSaves } from "./background/profileSaves.js";
-import { dayOf, savesFor } from "./autofill/profile/save.js";
+import { dayOf, pendingPicked, savesFor } from "./autofill/profile/save.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
 // The rule map shipped inside Job Catcher (072 D1): used until the app's is fetched.
@@ -174,6 +174,7 @@ async function storePassNow(token, email) {
     await autofill.wipe();
     // Another account was on this browser (071 C-2): its waiting answers go with it.
     if (before) await dropQueuedFor(String(before).toLowerCase());
+    await dropCareerPending();
   }
   // Owner or not is the app's to say again (the hello below), per account.
   await chrome.storage.local.remove(["je_refresh", "je_is_owner"]);
@@ -264,10 +265,29 @@ async function otherAccount(email) {
   return accountsDiffer(await accountTag(email), je_app_account?.tag);
 }
 
+/**
+ * The career profile's changed answers waiting on every tab's "Update your
+ * profile?" (084 D49): the account's, so they go with it (sign-out, another
+ * account).
+ */
+async function dropCareerPending() {
+  const all = await chrome.storage.session.get(null).catch(() => ({}));
+  for (const [key, held] of Object.entries(all || {})) {
+    if (!key.startsWith("je_pending:") || !held?.fields || !Object.keys(held.fields).length) continue;
+    const tabId = Number(key.slice("je_pending:".length));
+    if (Number.isInteger(tabId)) {
+      await updatePending(tabId, (p) => {
+        p.fields = {};
+      }).catch(() => {});
+    }
+  }
+}
+
 /** Sign out here (the pass revoked, every copy of the account's data wiped). */
 async function signOutHere() {
   // The account's waiting answers, and any given signed out, go with it (071 C-2).
   await dropQueuedFor(await queueOwner());
+  await dropCareerPending();
   await revokePass();
   await chrome.storage.local.remove(["je_token", "je_expires", "je_refresh", "je_email", "je_is_owner", "je_staged_resume", "je_typing_on", SAVED_CACHE, VOTES_KEY]);
   await autofill.wipe();
@@ -1516,7 +1536,7 @@ async function autoSaveCareer(tabId, msg, owner) {
   const { je_autofill: held, [LINKS_KEY]: links, je_match_index: idx } = await chrome.storage.local.get(["je_autofill", LINKS_KEY, "je_match_index"]);
   // The account's profile not held yet: every typed answer waits for a tap.
   const copy = held && String(held.email || "").toLowerCase() === owner ? held : null;
-  const out = savesFor(msg, { copy, index: idx?.index || null, links: links || null, today: dayOf(Date.now()) });
+  const out = savesFor(msg, { copy, index: idx?.index || null, links: links || null, today: dayOf(Date.now()), owner });
   await chrome.storage.local.set({ [LINKS_KEY]: out.links });
   if (out.entries.length && (await queueAnswers(out.entries, owner))) flushQueue().catch(() => {});
   if (Object.keys(out.pending).length) {
@@ -3288,8 +3308,10 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const career = Array.isArray(msg.career) ? msg.career.map(String) : [];
         if (out.ok && career.length) {
           const { [pendingKey(msg.tabId)]: held } = await chrome.storage.session.get(pendingKey(msg.tabId));
-          const picked = career.map((k) => held?.fields?.[k]).filter(Boolean).map(({ label, ...e }) => e);
-          if (picked.length && (await queueAnswers(picked, await queueOwner()))) await flushQueue().catch(() => {});
+          // Only what was typed for the account signed in now (another account's never goes).
+          const owner = (await getValidToken()) ? await queueOwner() : null;
+          const picked = pendingPicked(held, career, owner);
+          if (picked.length && (await queueAnswers(picked, owner))) await flushQueue().catch(() => {});
         }
         if (out.ok) {
           autofill.refresh();

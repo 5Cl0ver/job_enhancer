@@ -133,11 +133,19 @@ async def test_fields(client, on, db_session):
         "label": catalog.field("auth.citizen").label,
         "legacy_key": "citizen",
         "legacy_not_key": "not_citizen",
+        "legacy_keys": ["citizen", "not_citizen"],
     }
     assert fields["auth.sponsorship"]["legacy_not_key"] == "no_sponsorship_needed"
     # A second key that isn't a "not_"/"no_" flip is not the not-key.
     assert fields["contact.email"]["legacy_key"] == "email"
     assert fields["contact.email"]["legacy_not_key"] is None
+    # Every legacy key, for shadow mode's agreement (contracts section 5).
+    assert fields["contact.email"]["legacy_keys"] == ["email", "email_confirm"]
+    assert fields["avail.start_date"]["legacy_keys"][1:] == [
+        "start_date_day",
+        "start_date_month",
+        "start_date_year",
+    ]
     assert fields[cf.key] == {
         "type": "text",
         "reuse": "everywhere",
@@ -145,6 +153,7 @@ async def test_fields(client, on, db_session):
         "label": "What's the name of your first pet?",
         "legacy_key": None,
         "legacy_not_key": None,
+        "legacy_keys": [],
     }
 
 

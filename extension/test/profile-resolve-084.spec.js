@@ -16,6 +16,7 @@ import { CHECK_NOTE, PENDING, createResolveClient, jobEntry, matcherMode, record
 import { siteKey } from "../src/autofill/hosts.js";
 import { collectFields } from "../src/autofill/scan.js";
 import { createSession } from "../src/autofill/session.js";
+import { SELF_ID_SIGNATURE_NOTE } from "../src/autofill/resolve.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const INDEX = JSON.parse(readFileSync(join(here, "fixtures", "match-index.json"), "utf8")).index;
@@ -225,6 +226,58 @@ describe("the new path (contracts section 2)", () => {
     // A named field with no answer, and a sensitive one waiting to be confirmed.
     expect(await decideWith(field("d"), { decision: "fill", field_key: "address.state", layer: "pattern" }, copyOf())).toMatchObject({ skip: "no_answer" });
     expect(await decideWith({ ...field("e"), kind: "radio", options: [{ label: "Yes" }, { label: "No" }] }, { decision: "fill", field_key: "auth.citizen", layer: "pattern" }, copyOf({ needs_confirm: ["auth.citizen"] }))).toMatchObject({ skip: "confirm_sensitive" });
+  });
+
+  it("a `check` match is never also a Need you row: it is shown with the filled rows to check", async () => {
+    const { session, decider } = setup();
+    await session.fillKnown(copyOf(), { decider });
+    const r = session.report();
+    expect(r.entries.find((e) => /town/i.test(e.label))).toMatchObject({ unsure: true, check_note: CHECK_NOTE });
+    expect(r.need_you.some((n) => /town/i.test(n.label))).toBe(false);
+  });
+
+  it("a box today's guard keeps for the user is never filled by a match: the Name on a self-ID form signs it (spec 056)", async () => {
+    const html = `<form><h3>Voluntary Self-Identification of Disability</h3>
+      <label for="nm">Name</label><input id="nm" type="text">
+      <label for="dt">Date</label><input id="dt" type="text"></form>`;
+    const fields = { ...FIELDS, "contact.full_name": { value: "Wren Calloway", value_text: "Wren Calloway", source: "you", confirmed: true } };
+    const { doc, session, decider } = setup({ html });
+    await session.fillKnown(copyOf({ fields }), { decider });
+    expect(val(doc, "#nm")).toBe("");
+    const name = session.report().need_you.find((n) => n.label === "Name");
+    expect(name).toMatchObject({ reason: "sensitive" });
+    expect(name.note).toBe(SELF_ID_SIGNATURE_NOTE);
+  });
+
+  it("an agreement, a secret or a sensitive question for a plain field goes to today's path, whatever the match", async () => {
+    const legacy = () => ({ skip: "consent" });
+    const fill = (field_key) => ({ decision: "fill", field_key, layer: "pattern", score: 0.95 });
+    const copy = copyOf({ fields: { ...FIELDS, "contact.full_name": { value: "Wren Calloway", value_text: "Wren Calloway", confirmed: true } } });
+    const decideOne = async (field, match) => {
+      const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ ...match, id: q.id })) }), index: INDEX });
+      d.start([field]);
+      await d.wait();
+      return d.decide(field, copy, legacy);
+    };
+    const agree = { id: "g", question: "I agree to the terms and conditions", kind: "checkbox", options: [], el: null };
+    expect(await decideOne(agree, fill("contact.full_name"))).toMatchObject({ skip: "consent", matchLayer: "legacy" });
+    const sign = { id: "s", question: "Full name", kind: "text", options: [], el: null, hints: { section: "Voluntary Self-Identification of Disability" } };
+    expect(await decideOne(sign, fill("contact.full_name"))).toMatchObject({ skip: "consent", matchLayer: "legacy" });
+    // A sensitive field asked for by name is the new path's own (its answer is confirmed, or it waits).
+    const gender = { id: "x", question: "Gender", kind: "select", options: [{ label: "Woman" }, { label: "Man" }], el: null };
+    expect(await decideOne(gender, fill("selfid.gender"))).toMatchObject({ skip: "no_answer", fieldKey: "selfid.gender" });
+    expect((await decideOne(gender, fill("selfid.gender"))).matchLayer).not.toBe("legacy");
+  });
+
+  it("a box today's path reads as a field's opposite (a not_ key) names that field under `negate`", async () => {
+    const field = { id: "n", question: "I will not require visa sponsorship now or in the future", kind: "radio", options: [{ label: "Yes" }, { label: "No" }], el: null };
+    const d = createResolveClient({ send: async (msg) => ({ ok: true, matches: msg.questions.map((q) => ({ id: q.id, decision: "fallback", field_key: null, layer: null })) }), index: INDEX });
+    d.start([field]);
+    await d.wait();
+    expect(d.decide(field, copyOf(), () => ({ skip: "unknown", key: "no_sponsorship_needed" }))).toMatchObject({ matchField: "auth.sponsorship", matchLayer: "legacy", transform: "negate" });
+    expect(d.decide(field, copyOf(), () => ({ values: ["Yes"], source: "profile", key: "no_sponsorship_needed" }))).toMatchObject({ matchField: "auth.sponsorship", transform: "negate" });
+    // Its plain key: the field the plain way round.
+    expect(d.decide(field, copyOf(), () => ({ skip: "unknown", key: "requires_sponsorship" }))).toMatchObject({ matchField: "auth.sponsorship", transform: null });
   });
 });
 

@@ -12,7 +12,9 @@
 //   POST /v1/profile/resolve, in calls of 100, each stopped after 8 seconds.
 //   What the server said is kept 24 hours in `je_resolve_cache` (at most
 //   2,000, oldest dropped first), WITHOUT its answer: a hit is matched again
-//   from the copy's `fields`, the same data.
+//   from the copy's `fields`, the same data. Kept per company (the strict
+//   rules read it), and a `fallback` only for the AI state it was made
+//   under (the bundle's `matcher.ai`): once the AI is on, it is asked again.
 // - `wipe()`: sign-out and another account: both keys go.
 //
 // SECURITY: neither key ever holds a profile value. The index holds the
@@ -41,7 +43,8 @@ const OPTIONS_MAX = 200;
 const SYSTEM = /^[a-z0-9_]{1,24}$/;
 const KINDS = new Set(["text", "textarea", "editable", "select", "combobox", "radio", "buttons", "checkbox", "checkbox_list", "chips", "date", "month", "spin", "file"]);
 // AI states that say the AI didn't get to answer this time: never kept, so it's asked again.
-const NOT_YET = new Set(["busy", "cap", "timeout", "failed"]);
+// (`refused`: the key was refused; the breaker closes within the hour.)
+const NOT_YET = new Set(["busy", "cap", "timeout", "failed", "refused"]);
 // What a kept server match holds (never `answer`).
 const KEPT = ["field_key", "decision", "layer", "score", "transform", "runner_up", "ai"];
 
@@ -72,13 +75,16 @@ export function questionOut(q, { site = null, system = null } = {}) {
 
 /**
  * The cache key of data-model section 6: SHA-1 of the cleaned wording, the
- * kind, the sorted cleaned options, the hiring system and the attributes.
+ * kind, the sorted cleaned options, the hiring system and the attributes,
+ * and the page's company (lowercased; "" when none): the server's strict
+ * rules read it, so another company's page is asked again.
  * @returns {Promise<string>} 40 hex characters
  */
-export async function cacheKeyOf(q) {
+export async function cacheKeyOf(q, company = null) {
   const options = q.options.map((o) => cleanQuestion(o)).sort();
   const attrs = ATTR_KEYS.map((k) => q.attrs[k] || "");
-  const text = [cleanQuestion(q.text), q.kind, options.join("\u0001"), q.system || "", attrs.join("\u0001")].join("\u0000");
+  const firm = String(company || "").replace(/\s+/g, " ").trim().toLowerCase();
+  const text = [cleanQuestion(q.text), q.kind, options.join("\u0001"), q.system || "", attrs.join("\u0001"), firm].join("\u0000");
   const bytes = await globalThis.crypto.subtle.digest("SHA-1", new TextEncoder().encode(text));
   return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -207,15 +213,19 @@ export function createProfileMatcher({ api, token, fetch, storage, matcher, now 
     if (!questions.length) return { ok: true, matches: [], ai: "off" };
     const m = await matcher().catch(() => null);
     const etag = m?.index_etag || null;
+    const aiOn = m?.ai === "on";
+    const company = typeof msg?.company === "string" && msg.company.trim() ? msg.company.trim().slice(0, 200) : null;
     const gen = generation;
     const cache = await cacheFor(etag);
     const t0 = now();
-    const keys = await Promise.all(questions.map((q) => cacheKeyOf(q)));
+    const keys = await Promise.all(questions.map((q) => cacheKeyOf(q, company)));
     const matches = [];
     const misses = [];
     questions.forEach((q, i) => {
       const hit = cache.entries[keys[i]];
-      if (hit && t0 - (hit.at || 0) < CACHE_MS) {
+      // A `fallback` kept while the AI was off is asked again once it is on (and the other way round).
+      const stale = hit?.decision === "fallback" && !!hit.ai_on !== aiOn;
+      if (hit && !stale && t0 - (hit.at || 0) < CACHE_MS) {
         const out = { id: q.id, answer: null, cached: true };
         for (const k of KEPT) out[k] = hit[k] ?? null;
         matches.push(out);
@@ -225,7 +235,6 @@ export function createProfileMatcher({ api, token, fetch, storage, matcher, now 
     const t = await token();
     if (!t) return matches.length ? { ok: true, matches, ai: "off", why: "offline" } : { ok: false, why: "offline" };
     const ai = msg?.ai !== false;
-    const company = typeof msg?.company === "string" && msg.company.trim() ? msg.company.trim().slice(0, 200) : null;
     const companyKey = typeof job?.company_key === "string" && job.company_key.trim() ? job.company_key.trim().toLowerCase().slice(0, 255) : company ? company.toLowerCase().slice(0, 255) : null;
     const savedJob = typeof job?.saved_job_id === "string" && /^[0-9a-f-]{36}$/i.test(job.saved_job_id) ? job.saved_job_id : null;
     const calls = [];
@@ -260,7 +269,7 @@ export function createProfileMatcher({ api, token, fetch, storage, matcher, now 
         matches.push({ ...mt, id: questions[i].id });
         // A box the AI didn't get to this time, or one asked without it (shadow): asked again next time.
         if (NOT_YET.has(mt.ai) || (!ai && mt.decision === "fallback")) continue;
-        const e = { at };
+        const e = { at, ...(mt.decision === "fallback" ? { ai_on: aiOn } : {}) };
         for (const k of KEPT) e[k] = mt[k] ?? null;
         fresh[keys[i]] = e;
       }

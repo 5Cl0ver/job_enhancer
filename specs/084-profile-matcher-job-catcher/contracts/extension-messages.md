@@ -110,7 +110,7 @@ The panel's data keeps today's shape: `session.report()` sends filled boxes in `
 | `reason` | Panel text (`Apply.tsx` `WHY`) | When |
 |---|---|---|
 | (none: an `entries` row) | the field's label ("Email") | `fill` |
-| `check_match`, with `flag: true` | "Filled. Please check" | `check` (from near, options or the AI). The box is filled and also listed in `entries`; the panel shows it with the flagged rows, as it does today's `check` items. |
+| (none: an `entries` row with `unsure: true` and `check_note: "Filled. Please check"`) | "Filled. Please check" | `check` (from near, options or the AI). The box is filled and listed in `entries` only, marked to check; the panel shows it with the rows to check (as it shows today's unsure fills), never under Need you. No `check_match` item is sent (`WHY.check_match` stays, unused). |
 | `unsure_match` | "Not sure which answer this asks for" | `ask`. `choices`: the field and the runner-up as `[{field_key, label}]`, plus "Something else". |
 | `confirm_sensitive` | "Confirm this answer once in your profile" | a sensitive field whose answer isn't confirmed |
 | `no_answer` | "You haven't answered this yet" | a named field with no value |
@@ -129,7 +129,7 @@ A `confirm_sensitive` row links to the web app's profile page for that field (`/
 
 1. For every box the legacy path saw: the legacy key (`legacy` in data-model 1.1).
 2. `matchLocal` for each box, then one `resolveQuestions` with `ai: false` for the rest.
-3. `agree` per box: true when the new field's catalog `legacy.profile_keys` include the legacy key, or both left it.
+3. `agree` per box: true when the new field's catalog `legacy.profile_keys` include the legacy key (the index's `legacy_keys`), or both left it.
 4. `cleaned` only where `agree` is false and the field on either side isn't sensitive (the server checks again).
 5. One `matcherShadow` message. Nothing is filled, saved or shown.
 

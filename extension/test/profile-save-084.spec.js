@@ -5,7 +5,7 @@
 // sends (or keeps, offline). Invented answers only.
 import { describe, expect, it, vi } from "vitest";
 import { createAnswerQueue } from "../src/background/answerQueue.js";
-import { flipped, heldAnswer, linkedBy, linksToday, noticeFrom, savesFor } from "../src/autofill/profile/save.js";
+import { dayOf, flipped, heldAnswer, linkedBy, linksToday, noticeFrom, pendingPicked, savesFor } from "../src/autofill/profile/save.js";
 import { cleanQuestion } from "../src/autofill/profile/clean.js";
 import { createResolveClient } from "../src/autofill/profile/resolveClient.js";
 
@@ -105,9 +105,47 @@ describe("the page's half: which boxes teach what", () => {
     ]);
     expect(out.typed.map((t) => t.value)).toEqual(["Yes"]);
   });
+
+  it("a box today's path reads by a field's not_ key teaches that field the right way round", () => {
+    const out = noticeFrom([box({ field_key: "auth.sponsorship", layer: "legacy", decision: "legacy", transform: "negate", wording: "I will not require visa sponsorship", value: "Yes", typed: true })]);
+    expect(out.typed).toEqual([expect.objectContaining({ field_key: "auth.sponsorship", value: "No" })]);
+  });
+
+  it("a private or personal box the page marks is never a new question: its answer stays on the page", () => {
+    const out = noticeFrom([
+      box({ decision: "unknown", wording: "Passport number", value: "X1234567", typed: true, personal: true }),
+      box({ decision: "legacy", wording: "Please explain the conviction", value: "An invented reason", typed: true, personal: true }),
+      box({ decision: "unknown", wording: "Shoe size", value: "9", typed: true }),
+    ]);
+    expect(out.unknown.map((u) => u.wording)).toEqual(["Shoe size"]);
+    expect(JSON.stringify(out)).not.toContain("X1234567");
+  });
 });
 
 describe("the background's half: what is saved, linked and held", () => {
+  it("a sensitive field whose answer waits for its confirmation counts as answered: a different one waits for the tap (D49)", () => {
+    const copy = { fields: {}, needs_confirm: ["selfid.gender"], job_fields: [] };
+    const { entries, pending } = savesFor({ ...MSG, typed: [{ field_key: "selfid.gender", wording: "Gender", value: "Man" }] }, { copy, index: INDEX, today: TODAY });
+    expect(entries).toEqual([]);
+    expect(Object.keys(pending)).toEqual(["selfid.gender"]);
+  });
+
+  it("a held answer belongs to the account it was typed for: another account's is never sent", () => {
+    const { pending } = savesFor({ ...MSG, typed: [{ field_key: "contact.phone", wording: "Phone", value: "503-555-0199" }] }, { copy: COPY, index: INDEX, today: TODAY, owner: OWNER });
+    expect(pending["contact.phone"].owner).toBe(OWNER);
+    const held = { fields: pending };
+    expect(pendingPicked(held, ["contact.phone"], OWNER)).toEqual([{ question_key: "field:contact.phone", question_text: "Phone", value: "503-555-0199", field_key: "contact.phone", host: "jobs.lever.example", company_key: "larkspur" }]);
+    expect(pendingPicked(held, ["contact.phone"], "someone@example.com")).toEqual([]);
+    expect(pendingPicked(held, ["contact.phone"], null)).toEqual([]);
+  });
+
+  it("the day a wording is linked on is the browser's own date, not UTC's", () => {
+    const late = new Date(2026, 11, 16, 23, 30).getTime();
+    const early = new Date(2026, 11, 16, 0, 30).getTime();
+    expect(dayOf(late)).toBe("2026-12-16");
+    expect(dayOf(early)).toBe("2026-12-16");
+  });
+
   it("a first answer for an empty field is saved at once", () => {
     const { entries, pending } = savesFor({ ...MSG, typed: [{ field_key: "avail.start_date", wording: "Start date", value: "2027-01-04", kind: "text", widget: "date" }] }, { copy: COPY, index: INDEX, today: TODAY });
     expect(pending).toEqual({});

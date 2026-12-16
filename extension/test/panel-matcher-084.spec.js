@@ -4,7 +4,9 @@
 // a pick goes to the background as `fillChosen` (relayed to the frame that
 // owns the box), "Something else" leaves the box for the user. The frame's
 // side (the box filled, the record's layer `chosen`) is in
-// test/profile-save-page-084.spec.js.
+// test/profile-save-page-084.spec.js; a `check` fill listed to check (an
+// entry with "Filled. Please check", never a Need you row) in
+// test/profile-resolve-084.spec.js.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as React from "react";
 import { createRoot } from "react-dom/client";
@@ -18,7 +20,6 @@ import { WAIT_MS } from "../panel/src/lib/chrome.ts";
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 const here = dirname(fileURLToPath(import.meta.url));
 const background = readFileSync(join(here, "..", "src", "background.entry.js"), "utf8");
-const apply = readFileSync(join(here, "..", "panel", "src", "views", "Apply.tsx"), "utf8");
 
 describe("the matcher's reasons, in plain words (D43)", () => {
   it("each new reason has its text", () => {
@@ -33,10 +34,6 @@ describe("the matcher's reasons, in plain words (D43)", () => {
   it("`ai_off` reads as \"New question\": the AI's state is never the user's concern", () => {
     expect(WHY.ai_off).toBe("New question");
     expect(WHY.ai_off).toBe(WHY.new_question);
-  });
-
-  it("a `check_match` row is shown with the rows to check, never under Need you", () => {
-    expect(apply).toMatch(/n\.reason !== "check_match"/);
   });
 
   it("a sensitive answer is confirmed in the app's profile, at its field", () => {

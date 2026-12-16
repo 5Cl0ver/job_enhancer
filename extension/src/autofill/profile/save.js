@@ -16,7 +16,9 @@
 // into the box the matcher named, or picked. One already the user's or
 // shared (layers 1 and 2) is never linked again, and each wording at most
 // once a day. A field never kept (`reuse: never`: agreements, signatures)
-// is never saved, and a box the matcher said `never` teaches nothing.
+// is never saved, and a box the matcher said `never` teaches nothing. A box
+// the page marks `personal` (a private number, a legal or health question,
+// an agreement: what today's path never remembers) is never a new question.
 import { yesNo } from "../classify/answers.js";
 import { cleanQuestion } from "./clean.js";
 
@@ -64,6 +66,7 @@ export function flipped(value) {
  *   same?: boolean,               // what it holds is what the profile already says
  *   chosen?: boolean,             // the user picked its field in "Which is this?"
  *   essay?: boolean,
+ *   personal?: boolean,           // a private, legal or health question no field names: never a new question
  * }>} boxes
  */
 export function noticeFrom(boxes) {
@@ -82,7 +85,7 @@ export function noticeFrom(boxes) {
       // Under `negate` the box says the field's opposite: saved the right way round, or not at all.
       const v = b.transform === "negate" ? flipped(value) : value;
       if (v != null) out.typed.push({ field_key: key, wording, value: v.slice(0, max), ...box });
-    } else {
+    } else if (!b.personal) {
       out.unknown.push({ wording, value: value.slice(0, max), ...box });
     }
   }
@@ -102,8 +105,12 @@ export function heldAnswer(copy, key, { savedJobId = null, companyKey = null } =
   );
 }
 
-/** The day a link is remembered for (the browser's own date). */
-export const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+/** The day a link is remembered for: the browser's own date (as the bundle's `today`), never UTC's. */
+export function dayOf(ms) {
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
 
 /** The link memory for today (another day's is empty). */
 export function linksToday(held, today) {
@@ -115,13 +122,15 @@ export function linksToday(held, today) {
  * for the user's tap.
  * @param {{site?: string, companyKey?: string|null, savedJobId?: string|null,
  *   kept?: object[], typed?: object[], chosen?: object[], unknown?: object[]}} msg
- * @param {{copy?: object|null, index?: {fields?: object}|null, links?: {day: string, keys: string[]}, today: string}} held
+ * @param {{copy?: object|null, index?: {fields?: object}|null, links?: {day: string, keys: string[]}, today: string, owner?: string|null}} held
  *   `copy`: the bundle this browser holds for the account (null: not held
  *   yet, so every typed answer waits for a tap); `index`: the match index
- *   (a field's `reuse` and `label`); `links`: the wordings linked today.
+ *   (a field's `reuse` and `label`); `links`: the wordings linked today;
+ *   `owner`: the account the answers were typed for (each waiting one says
+ *   so: only that account's tap ever sends it, `pendingPicked`).
  * @returns {{entries: object[], pending: Record<string, object>, links: {day: string, keys: string[]}}}
  */
-export function savesFor(msg, { copy = null, index = null, links = null, today }) {
+export function savesFor(msg, { copy = null, index = null, links = null, today, owner = null }) {
   const host = String(msg?.site || "").split("/")[0].slice(0, 255);
   const companyKey = msg?.companyKey ? String(msg.companyKey).toLowerCase().slice(0, 255) : null;
   const savedJobId = msg?.savedJobId ? String(msg.savedJobId) : null;
@@ -161,9 +170,12 @@ export function savesFor(msg, { copy = null, index = null, links = null, today }
       ...scope,
     };
     // A first answer is saved at once; a different one waits for the tap (D49).
-    // With no copy of the profile at hand, it can't be told: it waits too.
-    if (copy && !heldAnswer(copy, key, { savedJobId, companyKey })) entries.push(save);
-    else pending[key] = { ...save, label: String(fields[key]?.label || key).slice(0, 120) };
+    // With no copy of the profile at hand, it can't be told: it waits too. So
+    // does a sensitive answer waiting for its confirmation (`needs_confirm`):
+    // the profile has one, the bundle only leaves it out.
+    const waiting = Array.isArray(copy?.needs_confirm) && copy.needs_confirm.includes(key);
+    if (copy && !waiting && !heldAnswer(copy, key, { savedJobId, companyKey })) entries.push(save);
+    else pending[key] = { ...save, label: String(fields[key]?.label || key).slice(0, 120), owner: owner || null };
   }
 
   for (const u of list(msg?.unknown)) {
@@ -181,4 +193,20 @@ export function savesFor(msg, { copy = null, index = null, links = null, today }
     });
   }
   return { entries, pending, links: { day: memory.day, keys: [...seen].slice(-LINKS_MAX) } };
+}
+
+/**
+ * The waiting answers the user ticked in "Update your profile?", as queue
+ * entries: only those typed for the account signed in now (`owner`), never
+ * another account's left on the tab.
+ * @param {{fields?: Record<string, object>}|null} held  the tab's `je_pending`
+ * @param {string[]} keys  the field keys ticked
+ * @param {string|null} owner  the account signed in now
+ */
+export function pendingPicked(held, keys, owner) {
+  if (!owner) return [];
+  return (keys || [])
+    .map((k) => held?.fields?.[k])
+    .filter((e) => e && e.owner === owner)
+    .map(({ label, owner: _, ...e }) => e);
 }

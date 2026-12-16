@@ -45,19 +45,19 @@ const copy = {
   needs_confirm: [],
 };
 
-async function filled() {
-  const doc = new DOMParser().parseFromString(FORM, "text/html");
+async function filled({ html = FORM, server = SERVER, fields = FIELDS } = {}) {
+  const doc = new DOMParser().parseFromString(html, "text/html");
   const edited = new WeakSet();
   const session = createSession({ doc, send: vi.fn(async () => ({})), visible: () => true, userEdited: (el) => edited.has(el) });
-  const send = vi.fn(async (msg) => ({ ok: true, ai: "off", matches: msg.questions.map((q) => ({ id: q.id, transform: null, runner_up: null, ...(SERVER[q.text] || { decision: "fallback", field_key: null, layer: null }) })) }));
+  const send = vi.fn(async (msg) => ({ ok: true, ai: "off", matches: msg.questions.map((q) => ({ id: q.id, transform: null, runner_up: null, ...(server[q.text] || { decision: "fallback", field_key: null, layer: null }) })) }));
   const decider = createResolveClient({ send, index: INDEX, site: "jobs.example", system: "generic" });
-  await session.fillKnown(copy, { decider });
+  await session.fillKnown({ ...copy, fields }, { decider });
   const type = (sel, value) => {
     const el = doc.querySelector(sel);
     el.value = value;
     edited.add(el);
   };
-  const notice = () => noticeFrom(session.matcherBoxes().map((b) => ({ ...b, same: b.typed && !!b.field_key && decider.saysAlready(b.field, b.field_key, b.transform, b.value, copy) })));
+  const notice = () => noticeFrom(session.matcherBoxes().map((b) => ({ ...b, same: b.typed && !!b.field_key && decider.saysAlready(b.field, b.field_key, b.transform, b.value, { ...copy, fields }) })));
   return { doc, session, decider, type, notice };
 }
 
@@ -117,5 +117,60 @@ describe("what a page filled by the new path teaches", () => {
     const r = await session.fillChosen(need.id, "address.state", decider.decideChosen(field, "address.state", { ...copy, fields: FIELDS }));
     expect(r.ok).toBe(false);
     expect(session.report().need_you.find((n) => n.id === need.id)).toMatchObject({ reason: "no_answer", key: "address.state" });
+  });
+});
+
+describe("what the new path never learns from a page (today's guards)", () => {
+  const PRIVATE_FORM = `<form>
+    <label for="pp">Passport Number</label><input id="pp" type="text">
+    <label for="dl">Driver's License Number</label><input id="dl" type="text">
+    <label for="ba">Bank account number</label><input id="ba" type="text">
+    <label for="cv">Have you ever been convicted of a felony? If yes, please explain</label><textarea id="cv"></textarea>
+    <label for="hl">Do you have a medical condition that would affect your work? Please explain</label><textarea id="hl"></textarea>
+    <label for="sh">Shoe size</label><input id="sh" type="text">
+  </form>`;
+  const unknown = { field_key: null, layer: null, score: 0, decision: "unknown" };
+  const fallback = { field_key: null, layer: null, score: 0, decision: "fallback" };
+  const server = {
+    "Passport Number": fallback,
+    "Driver's License Number": unknown,
+    "Bank account number": fallback,
+    "Have you ever been convicted of a felony? If yes, please explain": fallback,
+    "Do you have a medical condition that would affect your work? Please explain": unknown,
+    "Shoe size": unknown,
+  };
+
+  it("a private number, a conviction or a health answer typed in a box no field names is never sent", async () => {
+    const { type, notice } = await filled({ html: PRIVATE_FORM, server });
+    type("#pp", "X1234567");
+    type("#dl", "D7654321");
+    type("#ba", "000123456789");
+    type("#cv", "An invented explanation");
+    type("#hl", "An invented condition");
+    type("#sh", "9");
+    const out = notice();
+    expect(out.unknown.map((u) => u.wording)).toEqual(["Shoe size"]);
+    expect(out.typed).toEqual([]);
+    const text = JSON.stringify(out);
+    for (const v of ["X1234567", "D7654321", "000123456789", "An invented"]) expect(text).not.toContain(v);
+    const { entries } = savesFor({ site: "jobs.example", ...out }, { copy, index: INDEX, today: "2026-12-16" });
+    expect(entries.map((e) => e.question_text)).toEqual(["Shoe size"]);
+  });
+
+  it("\"Which is this?\" picking a self-ID field may choose its answer (the user's own, confirmed)", async () => {
+    const html = `<form><fieldset id="ty"><legend>Your gender identity</legend>
+      <label><input type="radio" name="g" value="Man">Man</label><label><input type="radio" name="g" value="Woman">Woman</label>
+      <label><input type="radio" name="g" value="Decline">I don't wish to answer</label></fieldset></form>`;
+    const fields = { ...FIELDS, "selfid.gender": { value: { on: true, choices: ["Woman"] }, value_text: "Woman", source: "you", confirmed: true } };
+    const server = { "Your gender identity": { field_key: "selfid.gender", runner_up: "selfid.pronouns", layer: "near", score: 0.6, decision: "ask" } };
+    const { doc, session, decider } = await filled({ html, server, fields });
+    // (However the fill read it, the pick is what is tested: the box starts empty.)
+    for (const r of doc.querySelectorAll("input[name=g]")) r.checked = false;
+    const field = session.scan().find((f) => f.kind === "radio");
+    const d = decider.decideChosen(field, "selfid.gender", { ...copy, fields });
+    expect(d).toMatchObject({ values: ["Woman"], sensitive: true });
+    const r = await session.fillChosen(field.id, "selfid.gender", d);
+    expect(r.ok).toBe(true);
+    expect(doc.querySelector("input[value=Woman]").checked).toBe(true);
   });
 });

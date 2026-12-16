@@ -31,6 +31,8 @@
 // 1.2). Never a value, a label or the question in either. `matchField` (the
 // full key) and `transform` stay on the page, for what it learns (save.js).
 import { gate } from "../classify/precedence.js";
+import { fieldGuard } from "../classify/profileKeys.js";
+import { isCompoundQuestion } from "../classify/learnMeaning.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
 import { profileDecision, valueFor } from "./values.js";
@@ -110,11 +112,12 @@ export function createResolveClient({ send, index, site = "", system = "", compa
   /** Boxes the fill asked about that no `start` saw: asked at the next `wait()`. */
   const late = new Map();
   const calls = [];
-  // Legacy key → catalog field, to name the field a legacy-layer fill was (D52).
+  // Legacy key → catalog field, to name the field a legacy-layer fill was
+  // (D52); a `not_` key reads that field's opposite (`negate`).
   const byLegacy = new Map();
   for (const [key, f] of Object.entries(ready?.fields || {})) {
-    if (f?.legacy_key && !byLegacy.has(f.legacy_key)) byLegacy.set(f.legacy_key, key);
-    if (f?.legacy_not_key && !byLegacy.has(f.legacy_not_key)) byLegacy.set(f.legacy_not_key, key);
+    if (f?.legacy_key && !byLegacy.has(f.legacy_key)) byLegacy.set(f.legacy_key, { key, negate: false });
+    if (f?.legacy_not_key && !byLegacy.has(f.legacy_not_key)) byLegacy.set(f.legacy_not_key, { key, negate: true });
   }
 
   function ask(fields) {
@@ -165,12 +168,31 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     await Promise.all(calls.slice());
   }
 
-  /** Today's path for this box (D52), recorded as the layer `legacy`. */
+  /**
+   * Today's path for this box (D52), recorded as the layer `legacy`. A box
+   * it reads by a field's `not_` key ("I will not require sponsorship")
+   * says that field's opposite: `negate`, so what the user types there is
+   * saved the right way round (save.js).
+   */
   function legacyLayer(legacy) {
     const d = legacy();
     if (!d) return d;
-    const field = d.key && byLegacy.has(d.key) ? byLegacy.get(d.key) : null;
-    return { ...d, fieldKey: recordKey(field), matchField: field, matchLayer: "legacy" };
+    const hit = d.key && byLegacy.has(d.key) ? byLegacy.get(d.key) : null;
+    return { ...d, fieldKey: recordKey(hit?.key || null), matchField: hit?.key || null, matchLayer: "legacy", transform: hit?.negate ? "negate" : null };
+  }
+
+  /**
+   * A box today's guard keeps for the user (resolve.js): an agreement or a
+   * signature, a code or a password, a marketing sign-up, two questions in
+   * one, or a self-ID or private question unless it is the sensitive field
+   * the match names (gender for "Gender"). Never filled from a match: today's
+   * path says why ("Your name here signs this self-identification form").
+   */
+  function kept(field, info) {
+    const guard = fieldGuard(field);
+    if (guard === "consent" || guard === "secret" || guard === "marketing") return true;
+    if (guard === "sensitive" && !info?.sensitive) return true;
+    return field.kind !== "file" && field.kind !== "checkbox" && isCompoundQuestion(field.question, field.kind);
   }
 
   /**
@@ -204,8 +226,9 @@ export function createResolveClient({ send, index, site = "", system = "", compa
       }
       case "fill":
       case "check": {
-        // A field this index doesn't describe can't be formatted: today's path.
-        if (!info) return legacyLayer(legacy);
+        // A field this index doesn't describe can't be formatted, and a box
+        // today's guard keeps for the user is never filled by a match: today's path.
+        if (!info || kept(field, info)) return legacyLayer(legacy);
         const d = valueDecision(field, copy, m, info, m.answer || null);
         // No answer in the profile is no safety reason: today's path may have
         // worked one out itself (the first name as the preferred name, a

@@ -164,8 +164,9 @@ export function Apply({
   // A box the AI filled (071 C, `flag`): its card asks to check or Keep it;
   // it is filled, so never listed under Need you.
   const flagged = fill.needYou.filter((n) => n.flag && n.reason === "check");
-  // A box the answer matcher filled to check (084 `check_match`): it is
-  // filled, and shown with the rows to check ("Filled. Please check"), never under Need you.
+  // A box the answer matcher filled to check (084 `check`) comes as an entry
+  // with "Filled. Please check" and is shown with the rows to check; a
+  // `check_match` row (never sent) would never be listed under Need you either.
   const needYou = fill.needYou.filter((n) => n.reason !== "not_added" && !(n.flag && n.reason === "check") && n.reason !== "check_match");
   // An applicant system's Create Account page (spec 034): email only.
   const signup = !!fill.presence?.signup;

@@ -30,6 +30,10 @@
    "address.based_in_country": {
     "label": "Lives in your country",
     "legacy_key": "based_in_country",
+    "legacy_keys": [
+     "based_in_country",
+     "not_based_in_country"
+    ],
     "legacy_not_key": "not_based_in_country",
     "reuse": "everywhere",
     "sensitive": false,
@@ -38,6 +42,9 @@
    "address.city": {
     "label": "City",
     "legacy_key": "city",
+    "legacy_keys": [
+     "city"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -46,6 +53,9 @@
    "address.country": {
     "label": "Country",
     "legacy_key": "country",
+    "legacy_keys": [
+     "country"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -54,6 +64,9 @@
    "address.line1": {
     "label": "Street address",
     "legacy_key": "address_line1",
+    "legacy_keys": [
+     "address_line1"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -62,6 +75,9 @@
    "address.line2": {
     "label": "Address line 2",
     "legacy_key": "address_line2",
+    "legacy_keys": [
+     "address_line2"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -70,6 +86,9 @@
    "address.line3": {
     "label": "Address line 3",
     "legacy_key": "address_line3",
+    "legacy_keys": [
+     "address_line3"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -78,6 +97,9 @@
    "address.location": {
     "label": "Where you are based",
     "legacy_key": "location",
+    "legacy_keys": [
+     "location"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -86,6 +108,9 @@
    "address.postal_code": {
     "label": "Postal code",
     "legacy_key": "postal_code",
+    "legacy_keys": [
+     "postal_code"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -94,6 +119,9 @@
    "address.state": {
     "label": "State or province",
     "legacy_key": "state",
+    "legacy_keys": [
+     "state"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -102,6 +130,7 @@
    "age.birth_date": {
     "label": "Date of birth",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -110,6 +139,9 @@
    "age.over_18": {
     "label": "Over 18",
     "legacy_key": "over_18",
+    "legacy_keys": [
+     "over_18"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -118,6 +150,7 @@
    "age.over_21": {
     "label": "Over 21",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -126,6 +159,7 @@
    "age.years": {
     "label": "Age",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -134,6 +168,7 @@
    "app.applied_before": {
     "label": "Applied here before",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "job",
     "sensitive": false,
@@ -142,6 +177,7 @@
    "app.cover_letter": {
     "label": "Cover letter",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "never",
     "sensitive": false,
@@ -150,6 +186,7 @@
    "app.how_heard": {
     "label": "How you heard about the job",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -158,6 +195,7 @@
    "app.referred_by": {
     "label": "Referred by",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "job",
     "sensitive": false,
@@ -166,6 +204,7 @@
    "app.relatives_here": {
     "label": "Relatives at this company",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "job",
     "sensitive": false,
@@ -174,6 +213,9 @@
    "app.today_date": {
     "label": "Today's date",
     "legacy_key": "today_date",
+    "legacy_keys": [
+     "today_date"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -182,6 +224,7 @@
    "app.why_company": {
     "label": "Why this company",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "job",
     "sensitive": false,
@@ -190,6 +233,7 @@
    "app.worked_here_before": {
     "label": "Worked here before",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "job",
     "sensitive": false,
@@ -198,6 +242,10 @@
    "auth.authorized": {
     "label": "Authorized to work",
     "legacy_key": "authorized_to_work",
+    "legacy_keys": [
+     "authorized_to_work",
+     "not_authorized_to_work"
+    ],
     "legacy_not_key": "not_authorized_to_work",
     "reuse": "everywhere",
     "sensitive": true,
@@ -206,6 +254,10 @@
    "auth.citizen": {
     "label": "Citizen of your country",
     "legacy_key": "citizen",
+    "legacy_keys": [
+     "citizen",
+     "not_citizen"
+    ],
     "legacy_not_key": "not_citizen",
     "reuse": "everywhere",
     "sensitive": true,
@@ -214,6 +266,9 @@
    "auth.citizen_or_resident": {
     "label": "Citizen or permanent resident",
     "legacy_key": "citizen_or_resident",
+    "legacy_keys": [
+     "citizen_or_resident"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -222,6 +277,7 @@
    "auth.citizenship_country": {
     "label": "Country of citizenship",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -230,6 +286,7 @@
    "auth.clearance": {
     "label": "Security clearance",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -238,6 +295,7 @@
    "auth.government_employee": {
     "label": "Government employee now or before",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -246,6 +304,10 @@
    "auth.sponsorship": {
     "label": "Needs visa sponsorship",
     "legacy_key": "requires_sponsorship",
+    "legacy_keys": [
+     "requires_sponsorship",
+     "no_sponsorship_needed"
+    ],
     "legacy_not_key": "no_sponsorship_needed",
     "reuse": "everywhere",
     "sensitive": true,
@@ -254,6 +316,7 @@
    "auth.status": {
     "label": "Work authorization status",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -262,6 +325,9 @@
    "auth.unrestricted": {
     "label": "Can work without restriction",
     "legacy_key": "work_unrestricted",
+    "legacy_keys": [
+     "work_unrestricted"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -270,6 +336,7 @@
    "auth.visa_type": {
     "label": "Visa type",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -278,6 +345,7 @@
    "avail.employment_type": {
     "label": "Employment type",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -286,6 +354,7 @@
    "avail.lift": {
     "label": "Can lift the stated weight",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -294,6 +363,9 @@
    "avail.notice_period": {
     "label": "Notice period",
     "legacy_key": "notice_period",
+    "legacy_keys": [
+     "notice_period"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -302,6 +374,7 @@
    "avail.on_site": {
     "label": "Can work on site",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -310,6 +383,7 @@
    "avail.physical": {
     "label": "Meets physical requirements",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -318,6 +392,9 @@
    "avail.relocate": {
     "label": "Willing to relocate",
     "legacy_key": "willing_to_relocate",
+    "legacy_keys": [
+     "willing_to_relocate"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -326,6 +403,7 @@
    "avail.remote": {
     "label": "Remote or on-site preference",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -334,6 +412,7 @@
    "avail.shift": {
     "label": "Shift, evening and weekend work",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -342,6 +421,12 @@
    "avail.start_date": {
     "label": "Earliest start date",
     "legacy_key": "start_date",
+    "legacy_keys": [
+     "start_date",
+     "start_date_day",
+     "start_date_month",
+     "start_date_year"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -350,6 +435,7 @@
    "avail.travel": {
     "label": "Willing to travel",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -358,6 +444,7 @@
    "consent.sms": {
     "label": "Text message consent",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -366,6 +453,10 @@
    "contact.email": {
     "label": "Email",
     "legacy_key": "email",
+    "legacy_keys": [
+     "email",
+     "email_confirm"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -374,6 +465,9 @@
    "contact.first_name": {
     "label": "First name",
     "legacy_key": "first_name",
+    "legacy_keys": [
+     "first_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -382,6 +476,9 @@
    "contact.full_name": {
     "label": "Full name",
     "legacy_key": "full_name",
+    "legacy_keys": [
+     "full_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -390,6 +487,9 @@
    "contact.last_name": {
     "label": "Last name",
     "legacy_key": "last_name",
+    "legacy_keys": [
+     "last_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -398,6 +498,9 @@
    "contact.method": {
     "label": "Preferred contact method",
     "legacy_key": "contact_method",
+    "legacy_keys": [
+     "contact_method"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -406,6 +509,9 @@
    "contact.middle_name": {
     "label": "Middle name",
     "legacy_key": "middle_name",
+    "legacy_keys": [
+     "middle_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -414,6 +520,9 @@
    "contact.name_prefix": {
     "label": "Name prefix",
     "legacy_key": "name_prefix",
+    "legacy_keys": [
+     "name_prefix"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -422,6 +531,9 @@
    "contact.name_suffix": {
     "label": "Name suffix",
     "legacy_key": "name_suffix",
+    "legacy_keys": [
+     "name_suffix"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -430,6 +542,9 @@
    "contact.phone": {
     "label": "Phone",
     "legacy_key": "phone",
+    "legacy_keys": [
+     "phone"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -438,6 +553,9 @@
    "contact.phone_country": {
     "label": "Phone country code",
     "legacy_key": "phone_country",
+    "legacy_keys": [
+     "phone_country"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -446,6 +564,9 @@
    "contact.phone_type": {
     "label": "Phone type",
     "legacy_key": "phone_type",
+    "legacy_keys": [
+     "phone_type"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -454,6 +575,9 @@
    "contact.preferred_last_name": {
     "label": "Preferred last name",
     "legacy_key": "preferred_last_name",
+    "legacy_keys": [
+     "preferred_last_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -462,6 +586,9 @@
    "contact.preferred_name": {
     "label": "Preferred first name",
     "legacy_key": "preferred_name",
+    "legacy_keys": [
+     "preferred_name"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -470,6 +597,9 @@
    "contact.work_phone": {
     "label": "Work phone",
     "legacy_key": "work_phone",
+    "legacy_keys": [
+     "work_phone"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -478,6 +608,7 @@
    "exp.certifications": {
     "label": "Certifications",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -486,6 +617,9 @@
    "exp.current_company": {
     "label": "Current company",
     "legacy_key": "current_company",
+    "legacy_keys": [
+     "current_company"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -494,6 +628,9 @@
    "exp.current_title": {
     "label": "Current job title",
     "legacy_key": "current_title",
+    "legacy_keys": [
+     "current_title"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -502,6 +639,9 @@
    "exp.degree": {
     "label": "Degree",
     "legacy_key": "degree",
+    "legacy_keys": [
+     "degree"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -510,6 +650,7 @@
    "exp.degree_completed": {
     "label": "Degree completed",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -518,6 +659,7 @@
    "exp.education_level": {
     "label": "Highest education",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -526,6 +668,9 @@
    "exp.field_of_study": {
     "label": "Field of study",
     "legacy_key": "field_of_study",
+    "legacy_keys": [
+     "field_of_study"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -534,6 +679,9 @@
    "exp.graduation_year": {
     "label": "Graduation year",
     "legacy_key": "graduation_year",
+    "legacy_keys": [
+     "graduation_year"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -542,6 +690,7 @@
    "exp.languages": {
     "label": "Languages",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -550,6 +699,9 @@
    "exp.school": {
     "label": "School",
     "legacy_key": "school",
+    "legacy_keys": [
+     "school"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -558,6 +710,9 @@
    "exp.skills": {
     "label": "Skills",
     "legacy_key": "skills",
+    "legacy_keys": [
+     "skills"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -566,6 +721,7 @@
    "exp.years_total": {
     "label": "Years of experience",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -574,6 +730,7 @@
    "legal.agreement": {
     "label": "Agreements and signatures",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "never",
     "sensitive": false,
@@ -582,6 +739,7 @@
    "legal.background_check": {
     "label": "Consents to a background check",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -590,6 +748,7 @@
    "legal.conflict_of_interest": {
     "label": "Conflict of interest",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -598,6 +757,7 @@
    "legal.criminal_record": {
     "label": "Criminal record",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -606,6 +766,7 @@
    "legal.drivers_license": {
     "label": "Has a driver's license",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -614,6 +775,7 @@
    "legal.drug_test": {
     "label": "Will take a drug test",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -622,6 +784,7 @@
    "legal.non_compete": {
     "label": "Bound by a non-compete",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -630,6 +793,9 @@
    "links.github": {
     "label": "GitHub",
     "legacy_key": "github_url",
+    "legacy_keys": [
+     "github_url"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -638,6 +804,9 @@
    "links.linkedin": {
     "label": "LinkedIn",
     "legacy_key": "linkedin_url",
+    "legacy_keys": [
+     "linkedin_url"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -646,6 +815,7 @@
    "links.other": {
     "label": "Other link",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -654,6 +824,9 @@
    "links.portfolio": {
     "label": "Portfolio or website",
     "legacy_key": "portfolio_url",
+    "legacy_keys": [
+     "portfolio_url"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -662,6 +835,7 @@
    "pay.current": {
     "label": "Current pay",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -670,6 +844,9 @@
    "pay.expected": {
     "label": "Pay you're after",
     "legacy_key": "desired_salary",
+    "legacy_keys": [
+     "desired_salary"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -678,6 +855,9 @@
    "pay.period": {
     "label": "Pay period",
     "legacy_key": "salary_period",
+    "legacy_keys": [
+     "salary_period"
+    ],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -686,6 +866,7 @@
    "selfid.disability": {
     "label": "Disability status",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -694,6 +875,7 @@
    "selfid.gender": {
     "label": "Gender",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -702,6 +884,7 @@
    "selfid.hispanic": {
     "label": "Hispanic or Latino",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -710,6 +893,7 @@
    "selfid.pronouns": {
     "label": "Pronouns",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -718,6 +902,7 @@
    "selfid.race": {
     "label": "Race or ethnicity",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -726,6 +911,7 @@
    "selfid.veteran": {
     "label": "Veteran status",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": true,
@@ -734,6 +920,7 @@
    "wants.avoid_words": {
     "label": "Words to avoid",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -742,6 +929,7 @@
    "wants.mode": {
     "label": "Focused or exploring",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -750,6 +938,7 @@
    "wants.place": {
     "label": "Where you want to work",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -758,6 +947,7 @@
    "wants.radius": {
     "label": "Search radius",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -766,6 +956,7 @@
    "wants.remote_rule": {
     "label": "Remote rule",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -774,6 +965,7 @@
    "wants.skip_companies": {
     "label": "Companies to skip",
     "legacy_key": null,
+    "legacy_keys": [],
     "legacy_not_key": null,
     "reuse": "everywhere",
     "sensitive": false,
@@ -2675,6 +2867,7 @@
     "custom.team1": {
      "label": "Which team at the company would you most like to join first?",
      "legacy_key": null,
+     "legacy_keys": [],
      "legacy_not_key": null,
      "reuse": "everywhere",
      "sensitive": false,
@@ -2693,6 +2886,7 @@
     "custom.team1": {
      "label": "Which team at the company would you most like to join first?",
      "legacy_key": null,
+     "legacy_keys": [],
      "legacy_not_key": null,
      "reuse": "everywhere",
      "sensitive": false,
@@ -2720,6 +2914,7 @@
     "custom.ab12cd34": {
      "label": "What's the name of your first pet?",
      "legacy_key": null,
+     "legacy_keys": [],
      "legacy_not_key": null,
      "reuse": "everywhere",
      "sensitive": false,

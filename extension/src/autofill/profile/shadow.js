@@ -72,7 +72,10 @@ export function rowOf(seen, m, ready, byLegacy) {
   const key = typeof m.field_key === "string" && m.field_key ? m.field_key : null;
   const decision = DECISIONS.has(m.decision) ? m.decision : "fallback";
   const info = key && ready ? fieldOf(ready, key) : null;
-  const keys = [info?.legacy_key, info?.legacy_not_key].filter(Boolean);
+  // Every legacy key of the field (contracts section 5 step 3): "Confirm
+  // email" (`email_confirm`) and a start date's month agree too. An index
+  // from before `legacy_keys` names only the first and the `not_` key.
+  const keys = Array.isArray(info?.legacy_keys) && info.legacy_keys.length ? info.legacy_keys : [info?.legacy_key, info?.legacy_not_key].filter(Boolean);
   const leftNew = LEAVES.has(decision) || !key;
   const agree = legacy == null ? leftNew : !leftNew && keys.includes(legacy);
   // Either side's field sensitive (the legacy side by its catalog field): never the words.

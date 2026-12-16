@@ -231,6 +231,32 @@ describe("je_resolve_cache: 24 hours, 2,000 entries, no values (data-model 6)", 
     expect(storage.held[CACHE_KEY]).toBeUndefined();
   });
 
+  it("a `fallback` made while the AI was off (or its key refused) is asked again once the AI is on", async () => {
+    const srv = server({
+      resolve: (body) => reply(200, { ai: "off", matches: body.questions.map((q) => ({ id: q.id, field_key: null, layer: null, score: 0, decision: "fallback", ai: q.id === "r1" ? "refused" : null, answer: null })) }),
+    });
+    const { pm, state } = make({ srv });
+    await pm.resolveQuestions({ ai: true, questions: [Q("b1", "Odd question")] });
+    await pm.resolveQuestions({ ai: true, questions: [Q("b2", "Odd question")] });
+    // Kept while the AI stays off: the same answer.
+    expect(srv.calls.filter((c) => c.url.endsWith("/resolve"))).toHaveLength(1);
+    state.matcher = { ...state.matcher, ai: "on" };
+    await pm.resolveQuestions({ ai: true, questions: [Q("b3", "Odd question")] });
+    expect(srv.calls.filter((c) => c.url.endsWith("/resolve"))).toHaveLength(2);
+    // A key the AI refused: never kept.
+    await pm.resolveQuestions({ ai: true, questions: [Q("r1", "Another odd one")] });
+    await pm.resolveQuestions({ ai: true, questions: [Q("r1", "Another odd one")] });
+    expect(srv.calls.filter((c) => c.url.endsWith("/resolve"))).toHaveLength(4);
+  });
+
+  it("the same question on another company's page is asked again (the strict rules read the company)", async () => {
+    const { pm, srv } = make();
+    await pm.resolveQuestions({ company: null, questions: [Q("b1")] });
+    await pm.resolveQuestions({ company: "Larkspur", questions: [Q("b1")] });
+    await pm.resolveQuestions({ company: " larkspur ", questions: [Q("b1")] });
+    expect(srv.calls.filter((c) => c.url.endsWith("/resolve"))).toHaveLength(2);
+  });
+
   it("the key changes with the kind, the options, the system and the attributes, not with case or spacing", async () => {
     const base = questionOut({ id: "a", text: "Are you over 18?", kind: "radio", options: ["Yes", "No"], attrs: { name: "q1" } }, { system: "lever" });
     const same = questionOut({ id: "b", text: "  are you OVER 18 ", kind: "radio", options: ["No", "Yes"], attrs: { name: "q1" } }, { system: "lever" });

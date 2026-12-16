@@ -2905,12 +2905,40 @@ export function createSession(deps) {
    * there as it put it (`kept`), or the user typed or chose something
    * (`typed`), with what the box holds. Never a secret box (a code, a
    * password), never one `skip` leaves out (still being typed in).
+   *
+   * The same boxes today's learning never remembers (typedAnswers) are left
+   * out: a private number (passport, licence, bank, tax ID), an agreement
+   * or a self-ID tick no field names, a box in a past job's or a
+   * reference's section. A legal fact, health, self-ID, an agreement or a
+   * sign-up, or one of two boxes the page asks the same, may still teach
+   * the field the matcher named for it (the career profile holds those,
+   * D49), but is never a new question (`personal`).
    */
   function matcherBoxes({ skip = null } = {}) {
     const out = [];
+    const list = scan();
+    const sections = classifySections(list);
+    const keyCount = new Map();
+    for (const f of list) keyCount.set(f.key, (keyCount.get(f.key) || 0) + 1);
     for (const [id, m] of matched) {
       const field = m.field;
       if (!field?.el?.isConnected || secretField(field) || skip?.(field.el)) continue;
+      const q = String(field.question || "");
+      const guard = fieldGuard(field);
+      if (PRIVATE.test(q) || guard === "secret") continue;
+      if (field.kind === "checkbox" && guard && !(guard === "sensitive" && m.fieldKey)) continue;
+      const section = sections.get(field.id);
+      if (section === "job" || section === "reference") continue;
+      // (An essay or a page's own preference is a question like any other.)
+      const personal =
+        guard === "sensitive" ||
+        guard === "consent" ||
+        guard === "marketing" ||
+        keyCount.get(field.key) > 1 ||
+        LEGAL_KEYS.has(profileKeyFor(field)) ||
+        LEGAL_QUESTION.test(q) ||
+        isLegalQuestion(q, field.kind) ||
+        isHealthQuestion(q);
       let now = "";
       try {
         now = field.kind === "checkbox" ? (field.el.checked ? "Yes" : "No") : String(readField(field) ?? "").trim();
@@ -2938,6 +2966,7 @@ export function createSession(deps) {
         kept,
         typed,
         essay: field.kind === "textarea",
+        ...(personal ? { personal: true } : {}),
       });
     }
     return out;
@@ -2968,7 +2997,18 @@ export function createSession(deps) {
     }
     needYou.delete(field.id);
     unmark(field);
-    const res = await fillOne(field, d.values, d.source);
+    // A self-ID field's own answer (values.js marks it `sensitive`): its
+    // choice may be picked, as fillKnown lets it (and a drawn list's pick).
+    field.sensitiveOk = !!d.sensitive;
+    const ownPick = !!d.pick && field.kind === "combobox" && !field.pick;
+    if (ownPick) field.pick = d.pick;
+    let res;
+    try {
+      res = await fillOne(field, d.values, d.source);
+    } finally {
+      field.sensitiveOk = false;
+      if (ownPick) delete field.pick;
+    }
     if (!res.ok) left(res.reason || "rejected", res.note);
     return res;
   }

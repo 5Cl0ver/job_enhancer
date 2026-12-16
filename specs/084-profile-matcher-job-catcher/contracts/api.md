@@ -192,9 +192,9 @@ The exact-match index Job Catcher fills from at once (research D25). `If-None-Ma
     "first pet name": ["custom.ab12cd34", "user_wording"]
   },
   "fields": {
-    "contact.first_name": {"type": "text", "reuse": "everywhere", "sensitive": false, "label": "First name", "legacy_key": "first_name", "legacy_not_key": null},
-    "auth.citizen": {"type": "yes_no", "reuse": "everywhere", "sensitive": true, "label": "U.S. citizen", "legacy_key": "citizen", "legacy_not_key": "not_citizen"},
-    "custom.ab12cd34": {"type": "text", "reuse": "everywhere", "sensitive": false, "label": "What's the name of your first pet?", "legacy_key": null, "legacy_not_key": null}
+    "contact.first_name": {"type": "text", "reuse": "everywhere", "sensitive": false, "label": "First name", "legacy_key": "first_name", "legacy_not_key": null, "legacy_keys": ["first_name"]},
+    "auth.citizen": {"type": "yes_no", "reuse": "everywhere", "sensitive": true, "label": "U.S. citizen", "legacy_key": "citizen", "legacy_not_key": "not_citizen", "legacy_keys": ["citizen", "not_citizen"]},
+    "custom.ab12cd34": {"type": "text", "reuse": "everywhere", "sensitive": false, "label": "What's the name of your first pet?", "legacy_key": null, "legacy_not_key": null, "legacy_keys": []}
   },
   "attest": ["certify", "attest", "confirm", "…"],
   "attest_except": ["consent.sms"],
@@ -204,7 +204,7 @@ The exact-match index Job Catcher fills from at once (research D25). `If-None-Ma
 ```
 
 - `wordings` is keyed by the cleaned wording. When two layers hold the same cleaned wording, the higher one wins, in the order user, shared, catalog, seed (as data-model 2.3 step 3). A user or shared wording that reads its `yes_no` field's opposite is left out, as the server's exact layers leave it out.
-- `fields` lists every catalog field and the user's custom fields (not merged away). It holds no answers. `legacy_key` is the catalog field's first `legacy.profile_keys` entry and `legacy_not_key` its second when that one starts with `not_` or `no_` (both null when the field has none); Job Catcher hands them to the kept gate (research D51).
+- `fields` lists every catalog field and the user's custom fields (not merged away). It holds no answers. `legacy_key` is the catalog field's first `legacy.profile_keys` entry and `legacy_not_key` its second when that one starts with `not_` or `no_` (both null when the field has none); Job Catcher hands them to the kept gate (research D51). `legacy_keys` is the whole `legacy.profile_keys` list (`[]` for a custom field), for shadow mode's agreement (extension-messages section 5 step 3).
 - `attest` and `attest_except` are `patterns_en.json`'s lists, cleaned. The local match uses them only to step aside: a check box whose question holds an `attest` word goes to the server, unless its exact hit is an `attest_except` field. Step 0 itself (data-model 2.3) runs on the server, because it needs the pattern rules.
 - `option_sets` holds only what the local fit check needs (no scores, no `discover`).
 - ETag: `"` + the first 32 hex characters of SHA-256 over `data_version`, `catalog_version`, and the user's newest wording and custom field `updated_at` + the shared wordings' newest `updated_at` + `"`. The bundle carries the same value as `matcher.index_etag`.
