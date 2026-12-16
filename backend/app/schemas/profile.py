@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class AnswerOut(BaseModel):
@@ -149,15 +149,58 @@ class MergeIn(BaseModel):
     into: str = Field(max_length=80)
 
 
+# The scan kinds Job Catcher sends (scan.js; spec 084 matcher.SCAN_KINDS).
+ScanKind = Literal[
+    "text",
+    "textarea",
+    "select",
+    "combobox",
+    "chips",
+    "date",
+    "month",
+    "editable",
+    "checkbox",
+    "radio",
+    "checkbox_list",
+    "buttons",
+    "file",
+]
+
+
+class AttrsIn(BaseModel):
+    """A box's own attributes (084 research D35). Unknown keys are dropped."""
+
+    model_config = ConfigDict(extra="ignore")
+
+    autocomplete: str | None = Field(default=None, max_length=200)
+    type: str | None = Field(default=None, max_length=200)
+    name: str | None = Field(default=None, max_length=200)
+    id: str | None = Field(default=None, max_length=200)
+    automation: str | None = Field(default=None, max_length=200)
+
+
 class QuestionIn(BaseModel):
     id: str = Field(max_length=100)
     text: str = Field(max_length=1000)
     options: list[str] | None = Field(default=None, max_length=200)
     site: str | None = Field(default=None, max_length=255)
+    # Spec 084 (all optional, so 083's callers send what they did).
+    kind: ScanKind = "text"
+    attrs: AttrsIn | None = None
+    system: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,24}$")
 
 
 class ResolveIn(BaseModel):
     questions: list[QuestionIn] = Field(max_length=100)
+    # The page's company: neutral words for strict fields only (084 D50).
+    # Never stored, logged or sent to the AI.
+    company: str | None = Field(default=None, max_length=200)
+    # The job open in the tab: picks the job-scoped answers (083 D13).
+    saved_job_id: uuid.UUID | None = None
+    company_key: str | None = Field(default=None, max_length=255)
+    # Does the caller want the AI fallback (Job Catcher sends false in
+    # shadow mode)? It runs only when the switch allows it too.
+    ai: bool = True
 
 
 class MatchOut(BaseModel):
@@ -165,10 +208,18 @@ class MatchOut(BaseModel):
     field_key: str | None
     layer: str | None
     answer: AnswerOut | None = None
+    # Spec 084 (contracts/api.md section 2).
+    score: float = 0.0
+    decision: str = "fallback"
+    transform: str | None = None
+    runner_up: str | None = None
+    ai: str | None = None
 
 
 class ResolveOut(BaseModel):
     matches: list[MatchOut]
+    ai: str = "off"  # the AI state for this call
+    data_version: str | None = None  # the matcher's data version
 
 
 class NeedsLookField(BaseModel):

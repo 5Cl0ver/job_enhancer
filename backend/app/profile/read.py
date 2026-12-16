@@ -334,7 +334,10 @@ async def values(
     keys: Iterable[str],
     *,
     company_key: str | None = None,
+    saved_job_id: uuid.UUID | None = None,
 ) -> dict[str, Answer]:
+    """``saved_job_id`` (084): a job answer linked to that saved job counts
+    too, and wins over one found by ``company_key``."""
     keys = list(keys)
     loaded = await _load(db, user_id, wordings=False)
     by_key = loaded.everywhere()
@@ -343,6 +346,14 @@ async def values(
         for a in loaded.answers
         if a.scope == "job" and company_key and a.company_key == company_key
     }
+    if saved_job_id is not None:
+        job |= {
+            a.field_key: a
+            for a in loaded.answers
+            if a.scope == "job"
+            and a.saved_job_id == saved_job_id
+            and a.forgotten_at is None
+        }
     need_exp = any(
         (catalog.field(k) is not None and catalog.field(k).derive == "skills")
         for k in keys

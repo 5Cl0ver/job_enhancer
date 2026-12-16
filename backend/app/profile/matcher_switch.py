@@ -36,9 +36,7 @@ def _clean(value) -> dict:
         pilot = []
     return {
         "mode": mode if mode in MODES else "off",
-        "pilot_users": [str(u) for u in pilot if isinstance(u, str)][
-            :MAX_PILOT_USERS
-        ],
+        "pilot_users": [str(u) for u in pilot if isinstance(u, str)][:MAX_PILOT_USERS],
         "ai": ai if ai in AI_MODES else "off",
     }
 

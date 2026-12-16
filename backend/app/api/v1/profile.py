@@ -14,15 +14,17 @@ from dataclasses import asdict
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from slowapi import Limiter
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
-from app.profile import catalog, read, search, store, switch, write
+from app.profile import catalog, matcher, read, search, store, switch, write
 from app.profile.clean import clean_question
-from app.profile.interfaces import ExactMatcher, Question
+from app.profile.interfaces import Question
+from app.profile.matcher import RulesMatcher
 from app.profile.models import ProfileAnswer, ProfileImportRun
 from app.schemas.profile import (
     AnswerChangeOut,
@@ -50,8 +52,10 @@ from app.schemas.profile import (
     WordingOut,
     WordingPatch,
 )
+from app.utils.rate_limit import rate_limit_key
 
 router = APIRouter()
+_limiter = Limiter(key_func=rate_limit_key)
 DB = Annotated[AsyncSession, Depends(get_db)]
 
 
@@ -389,18 +393,43 @@ async def merge(db: DB, user: Me, key: str, body: MergeIn) -> dict:
 
 
 # ── resolve, needs a look, import summary ─────────────────────────────────
+# A field the matcher named gets its answer only when Job Catcher may put it
+# in the box straight away (data-model 2.3 step 12).
+_ANSWERED = frozenset({"fill", "check"})
+
+
 @router.post("/resolve", response_model=ResolveOut)
-async def resolve(db: DB, user: Me, body: ResolveIn) -> dict:
+@_limiter.limit("30/minute")
+async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
+    """Questions → fields, decisions and answers (084 contracts section 2).
+    The page's company is used only inside the matcher, never kept."""
     questions = [
-        Question(id=q.id, text=q.text, options=tuple(q.options or ()), site=q.site)
+        Question(
+            id=q.id,
+            text=q.text,
+            options=tuple(q.options or ()),
+            site=q.site,
+            kind=q.kind,
+            attrs=q.attrs.model_dump(exclude_none=True) if q.attrs else {},
+            system=q.system,
+            company=body.company,
+        )
         for q in body.questions
     ]
-    matches = await ExactMatcher().match(db, user.id, questions)
-    keys = {m.field_key for m in matches if m.field_key}
-    answers = await read.values(db, user.id, keys)
+    matches = await RulesMatcher().match(db, user.id, questions)
+    # Step 11, the AI, comes with PR 2: until then it never runs, so every
+    # call says "off" (and so does a caller that asked for none).
+    ai_state = "off"
+    keys = {m.field_key for m in matches if m.field_key and m.decision in _ANSWERED}
+    company_key = (body.company_key or "").strip().lower()[:255] or None
+    if company_key is None and body.saved_job_id is not None:
+        company_key = await write.company_of(db, body.saved_job_id, user.id)
+    answers = await read.values(
+        db, user.id, keys, company_key=company_key, saved_job_id=body.saved_job_id
+    )
     out = []
     for m in matches:
-        a = answers.get(m.field_key) if m.field_key else None
+        a = answers.get(m.field_key) if m.decision in _ANSWERED else None
         # A sensitive answer is never handed out on a guess (D14).
         if a is not None and a.sensitive and not a.confirmed:
             a = None
@@ -409,10 +438,15 @@ async def resolve(db: DB, user: Me, body: ResolveIn) -> dict:
                 "id": m.id,
                 "field_key": m.field_key,
                 "layer": m.layer,
+                "score": m.score,
+                "decision": m.decision,
+                "transform": m.transform,
+                "runner_up": m.runner_up,
+                "ai": m.ai,
                 "answer": _answer(a) if a else None,
             }
         )
-    return {"matches": out}
+    return {"matches": out, "ai": ai_state, "data_version": matcher.data().version}
 
 
 @router.get("/needs-look", response_model=NeedsLookOut)

@@ -67,7 +67,9 @@ async def test_a_broken_row_reads_as_off(db_session):
         ("on", False, "on"),
     ],
 )
-async def test_mode_for_follows_the_table(db_session, test_user, mode, in_pilot, expect):
+async def test_mode_for_follows_the_table(
+    db_session, test_user, mode, in_pilot, expect
+):
     await _moved(db_session, test_user)
     pilot = [str(test_user.id)] if in_pilot else []
     await matcher_switch.set_setting(db_session, mode=mode, pilot_users=pilot)
