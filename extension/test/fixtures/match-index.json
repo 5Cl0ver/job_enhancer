@@ -1,0 +1,2755 @@
+{
+ "index": {
+  "attest": [
+   "acknowledg",
+   "acknowledge",
+   "affirm",
+   "agre",
+   "agree",
+   "attest",
+   "certifi",
+   "certify",
+   "confirm",
+   "consent",
+   "declar",
+   "declare",
+   "sign",
+   "signature",
+   "swear",
+   "swore",
+   "sworn",
+   "verifi",
+   "verify"
+  ],
+  "attest_except": [
+   "consent.sms"
+  ],
+  "catalog_version": 1,
+  "data_version": "279eea42cfbd868d3b8a17256ae6e3681e2b69e8e3dba3a5d268f5a920ba4c9b",
+  "fields": {
+   "address.based_in_country": {
+    "label": "Lives in your country",
+    "legacy_key": "based_in_country",
+    "legacy_not_key": "not_based_in_country",
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "address.city": {
+    "label": "City",
+    "legacy_key": "city",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.country": {
+    "label": "Country",
+    "legacy_key": "country",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.line1": {
+    "label": "Street address",
+    "legacy_key": "address_line1",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.line2": {
+    "label": "Address line 2",
+    "legacy_key": "address_line2",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.line3": {
+    "label": "Address line 3",
+    "legacy_key": "address_line3",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.location": {
+    "label": "Where you are based",
+    "legacy_key": "location",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.postal_code": {
+    "label": "Postal code",
+    "legacy_key": "postal_code",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "address.state": {
+    "label": "State or province",
+    "legacy_key": "state",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "age.birth_date": {
+    "label": "Date of birth",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "date"
+   },
+   "age.over_18": {
+    "label": "Over 18",
+    "legacy_key": "over_18",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "age.over_21": {
+    "label": "Over 21",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "age.years": {
+    "label": "Age",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "number"
+   },
+   "app.applied_before": {
+    "label": "Applied here before",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "job",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "app.cover_letter": {
+    "label": "Cover letter",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "never",
+    "sensitive": false,
+    "type": "file"
+   },
+   "app.how_heard": {
+    "label": "How you heard about the job",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "app.referred_by": {
+    "label": "Referred by",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "job",
+    "sensitive": false,
+    "type": "text"
+   },
+   "app.relatives_here": {
+    "label": "Relatives at this company",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "job",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "app.today_date": {
+    "label": "Today's date",
+    "legacy_key": "today_date",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "date"
+   },
+   "app.why_company": {
+    "label": "Why this company",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "job",
+    "sensitive": false,
+    "type": "long_text"
+   },
+   "app.worked_here_before": {
+    "label": "Worked here before",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "job",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "auth.authorized": {
+    "label": "Authorized to work",
+    "legacy_key": "authorized_to_work",
+    "legacy_not_key": "not_authorized_to_work",
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.citizen": {
+    "label": "Citizen of your country",
+    "legacy_key": "citizen",
+    "legacy_not_key": "not_citizen",
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.citizen_or_resident": {
+    "label": "Citizen or permanent resident",
+    "legacy_key": "citizen_or_resident",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.citizenship_country": {
+    "label": "Country of citizenship",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "text"
+   },
+   "auth.clearance": {
+    "label": "Security clearance",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "choice"
+   },
+   "auth.government_employee": {
+    "label": "Government employee now or before",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.sponsorship": {
+    "label": "Needs visa sponsorship",
+    "legacy_key": "requires_sponsorship",
+    "legacy_not_key": "no_sponsorship_needed",
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.status": {
+    "label": "Work authorization status",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "choice"
+   },
+   "auth.unrestricted": {
+    "label": "Can work without restriction",
+    "legacy_key": "work_unrestricted",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "auth.visa_type": {
+    "label": "Visa type",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "text"
+   },
+   "avail.employment_type": {
+    "label": "Employment type",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "multi_choice"
+   },
+   "avail.lift": {
+    "label": "Can lift the stated weight",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "avail.notice_period": {
+    "label": "Notice period",
+    "legacy_key": "notice_period",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "avail.on_site": {
+    "label": "Can work on site",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "avail.physical": {
+    "label": "Meets physical requirements",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "avail.relocate": {
+    "label": "Willing to relocate",
+    "legacy_key": "willing_to_relocate",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "avail.remote": {
+    "label": "Remote or on-site preference",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "avail.shift": {
+    "label": "Shift, evening and weekend work",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "avail.start_date": {
+    "label": "Earliest start date",
+    "legacy_key": "start_date",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "date"
+   },
+   "avail.travel": {
+    "label": "Willing to travel",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "consent.sms": {
+    "label": "Text message consent",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "contact.email": {
+    "label": "Email",
+    "legacy_key": "email",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.first_name": {
+    "label": "First name",
+    "legacy_key": "first_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.full_name": {
+    "label": "Full name",
+    "legacy_key": "full_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.last_name": {
+    "label": "Last name",
+    "legacy_key": "last_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.method": {
+    "label": "Preferred contact method",
+    "legacy_key": "contact_method",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "contact.middle_name": {
+    "label": "Middle name",
+    "legacy_key": "middle_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.name_prefix": {
+    "label": "Name prefix",
+    "legacy_key": "name_prefix",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.name_suffix": {
+    "label": "Name suffix",
+    "legacy_key": "name_suffix",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.phone": {
+    "label": "Phone",
+    "legacy_key": "phone",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.phone_country": {
+    "label": "Phone country code",
+    "legacy_key": "phone_country",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.phone_type": {
+    "label": "Phone type",
+    "legacy_key": "phone_type",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "contact.preferred_last_name": {
+    "label": "Preferred last name",
+    "legacy_key": "preferred_last_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.preferred_name": {
+    "label": "Preferred first name",
+    "legacy_key": "preferred_name",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "contact.work_phone": {
+    "label": "Work phone",
+    "legacy_key": "work_phone",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.certifications": {
+    "label": "Certifications",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "list"
+   },
+   "exp.current_company": {
+    "label": "Current company",
+    "legacy_key": "current_company",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.current_title": {
+    "label": "Current job title",
+    "legacy_key": "current_title",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.degree": {
+    "label": "Degree",
+    "legacy_key": "degree",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.degree_completed": {
+    "label": "Degree completed",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "exp.education_level": {
+    "label": "Highest education",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "exp.field_of_study": {
+    "label": "Field of study",
+    "legacy_key": "field_of_study",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.graduation_year": {
+    "label": "Graduation year",
+    "legacy_key": "graduation_year",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "number"
+   },
+   "exp.languages": {
+    "label": "Languages",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "languages"
+   },
+   "exp.school": {
+    "label": "School",
+    "legacy_key": "school",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "exp.skills": {
+    "label": "Skills",
+    "legacy_key": "skills",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "list"
+   },
+   "exp.years_total": {
+    "label": "Years of experience",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "number"
+   },
+   "legal.agreement": {
+    "label": "Agreements and signatures",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "never",
+    "sensitive": false,
+    "type": "text"
+   },
+   "legal.background_check": {
+    "label": "Consents to a background check",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "legal.conflict_of_interest": {
+    "label": "Conflict of interest",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "legal.criminal_record": {
+    "label": "Criminal record",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "yes_no"
+   },
+   "legal.drivers_license": {
+    "label": "Has a driver's license",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "legal.drug_test": {
+    "label": "Will take a drug test",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "legal.non_compete": {
+    "label": "Bound by a non-compete",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "yes_no"
+   },
+   "links.github": {
+    "label": "GitHub",
+    "legacy_key": "github_url",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "links.linkedin": {
+    "label": "LinkedIn",
+    "legacy_key": "linkedin_url",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "links.other": {
+    "label": "Other link",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "links.portfolio": {
+    "label": "Portfolio or website",
+    "legacy_key": "portfolio_url",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "text"
+   },
+   "pay.current": {
+    "label": "Current pay",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "money"
+   },
+   "pay.expected": {
+    "label": "Pay you're after",
+    "legacy_key": "desired_salary",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "money"
+   },
+   "pay.period": {
+    "label": "Pay period",
+    "legacy_key": "salary_period",
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "selfid.disability": {
+    "label": "Disability status",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "selfid.gender": {
+    "label": "Gender",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "selfid.hispanic": {
+    "label": "Hispanic or Latino",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "selfid.pronouns": {
+    "label": "Pronouns",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "selfid.race": {
+    "label": "Race or ethnicity",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "selfid.veteran": {
+    "label": "Veteran status",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": true,
+    "type": "self_id"
+   },
+   "wants.avoid_words": {
+    "label": "Words to avoid",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "list"
+   },
+   "wants.mode": {
+    "label": "Focused or exploring",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "wants.place": {
+    "label": "Where you want to work",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "place"
+   },
+   "wants.radius": {
+    "label": "Search radius",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "number"
+   },
+   "wants.remote_rule": {
+    "label": "Remote rule",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "choice"
+   },
+   "wants.skip_companies": {
+    "label": "Companies to skip",
+    "legacy_key": null,
+    "legacy_not_key": null,
+    "reuse": "everywhere",
+    "sensitive": false,
+    "type": "list"
+   }
+  },
+  "option_sets": {
+   "decline": [
+    "decline",
+    "decline answer",
+    "decline self identify",
+    "i choose not disclose",
+    "i dont wish answer",
+    "i not want answer",
+    "i not wish answer",
+    "not specifi",
+    "prefer not answer",
+    "prefer not say"
+   ],
+   "placeholders": [
+    "",
+    "choose",
+    "choose one",
+    "none select",
+    "pick one",
+    "select",
+    "select one",
+    "select opt"
+   ],
+   "sets": {
+    "clearance": {
+     "labels": [
+      "confidential",
+      "interim secret",
+      "none",
+      "public trust",
+      "secret",
+      "top secret",
+      "ts sci",
+      "ts sci with poly"
+     ],
+     "min": 3,
+     "share": 0.7
+    },
+    "disability": {
+     "labels": [
+      "i have disability",
+      "i not have disability",
+      "no i not have disability",
+      "no i not have disability and have not had one past",
+      "yes i have disability",
+      "yes i have disability or have had one past"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "education": {
+     "labels": [
+      "associat",
+      "associat degree",
+      "associate",
+      "associate degree",
+      "bachelor",
+      "bachelor degree",
+      "doctoral degree",
+      "doctorate",
+      "ged",
+      "high school",
+      "high school diploma",
+      "high school or equivalent",
+      "master",
+      "master degree",
+      "mba",
+      "no degree",
+      "other",
+      "phd",
+      "professional degree",
+      "some college"
+     ],
+     "min": 3,
+     "share": 0.7
+    },
+    "employment_type": {
+     "labels": [
+      "contract",
+      "contractor",
+      "freelance",
+      "full time",
+      "intern",
+      "internship",
+      "part time",
+      "per diem",
+      "seasonal",
+      "temp",
+      "temporary"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "gender": {
+     "labels": [
+      "agender",
+      "f",
+      "female",
+      "genderqueer",
+      "i identify as",
+      "m",
+      "male",
+      "man",
+      "non binary",
+      "nonbinary",
+      "other",
+      "self describe",
+      "transgender",
+      "woman",
+      "x"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "hispanic": {
+     "labels": [
+      "hispanic or latino",
+      "no not hispanic or latino",
+      "not hispanic or latino",
+      "yes hispanic or latino"
+     ],
+     "min": 2,
+     "share": 1.0
+    },
+    "how_heard": {
+     "labels": [
+      "angellist",
+      "built",
+      "career fair",
+      "career page",
+      "career site",
+      "company website",
+      "dice",
+      "employee referral",
+      "event",
+      "facebook",
+      "glassdoor",
+      "google",
+      "handshake",
+      "inde",
+      "job board",
+      "linkedin",
+      "monster",
+      "news",
+      "other",
+      "recruiter",
+      "referral",
+      "social media",
+      "twitter",
+      "university",
+      "wellfound",
+      "word mouth",
+      "ziprecruiter"
+     ],
+     "min": 3,
+     "share": 0.6
+    },
+    "phone_type": {
+     "labels": [
+      "cell",
+      "home",
+      "landline",
+      "mobile",
+      "other",
+      "personal",
+      "work"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "pronouns": {
+     "labels": [
+      "he him",
+      "he they",
+      "she her",
+      "she they",
+      "they them",
+      "use my name",
+      "ze zir"
+     ],
+     "min": 2,
+     "share": 0.6
+    },
+    "race": {
+     "labels": [
+      "american indian or alaska native",
+      "asian",
+      "black or african american",
+      "hispanic or latino",
+      "middle eastern or north african",
+      "native hawaiian or other pacific islander",
+      "two or more rac",
+      "white"
+     ],
+     "min": 4,
+     "share": 0.8
+    },
+    "remote": {
+     "labels": [
+      "flexible",
+      "fully remote",
+      "hybrid",
+      "office",
+      "on site",
+      "onsite",
+      "remote"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "us_states": {
+     "labels": [
+      "",
+      "ak",
+      "al",
+      "alabama",
+      "alaska",
+      "ar",
+      "arizona",
+      "arkansa",
+      "az",
+      "ca",
+      "california",
+      "co",
+      "colorado",
+      "connecticut",
+      "ct",
+      "dc",
+      "de",
+      "delaware",
+      "district columbia",
+      "fl",
+      "florida",
+      "ga",
+      "georgia",
+      "hawaii",
+      "hi",
+      "ia",
+      "id",
+      "idaho",
+      "il",
+      "illinoi",
+      "indiana",
+      "iowa",
+      "kansa",
+      "kentucky",
+      "ks",
+      "ky",
+      "la",
+      "louisiana",
+      "ma",
+      "maine",
+      "maryland",
+      "massachusett",
+      "md",
+      "me",
+      "mi",
+      "michigan",
+      "minnesota",
+      "mississippi",
+      "missouri",
+      "mn",
+      "mo",
+      "montana",
+      "ms",
+      "mt",
+      "nc",
+      "nd",
+      "ne",
+      "nebraska",
+      "nevada",
+      "new hampshire",
+      "new jersey",
+      "new mexico",
+      "new york",
+      "nh",
+      "nj",
+      "nm",
+      "north carolina",
+      "north dakota",
+      "nv",
+      "ny",
+      "oh",
+      "ohio",
+      "ok",
+      "oklahoma",
+      "or",
+      "oregon",
+      "pa",
+      "pennsylvania",
+      "rhode island",
+      "ri",
+      "sc",
+      "sd",
+      "south carolina",
+      "south dakota",
+      "tennessee",
+      "texa",
+      "tn",
+      "tx",
+      "ut",
+      "utah",
+      "va",
+      "vermont",
+      "virginia",
+      "vt",
+      "wa",
+      "washington",
+      "west virginia",
+      "wi",
+      "wisconsin",
+      "wv",
+      "wy",
+      "wyom"
+     ],
+     "min": 40,
+     "share": 0.9
+    },
+    "veteran": {
+     "labels": [
+      "i am not protect veteran",
+      "i am not veteran",
+      "i am protect veteran",
+      "i am veteran",
+      "i identify as one or more classificat protect veteran",
+      "not protect veteran",
+      "not veteran",
+      "protect veteran",
+      "veteran"
+     ],
+     "min": 2,
+     "share": 0.8
+    },
+    "yes_no": {
+     "labels": [
+      "false",
+      "n",
+      "no",
+      "true",
+      "y",
+      "yes"
+     ],
+     "min": 2,
+     "share": 1.0
+    },
+    "yes_no_long": {
+     "labels_start": [
+      "yes",
+      "no"
+     ],
+     "min": 2,
+     "share": 1.0
+    }
+   },
+   "veto": {
+    "choice": [],
+    "date": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "money": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "race",
+     "education"
+    ],
+    "number": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "self_id": [
+     "us_states",
+     "education",
+     "how_heard",
+     "clearance",
+     "employment_type"
+    ],
+    "text": [
+     "yes_no",
+     "yes_no_long",
+     "gender",
+     "race",
+     "veteran",
+     "disability"
+    ],
+    "yes_no": [
+     "us_states",
+     "gender",
+     "race",
+     "education",
+     "how_heard",
+     "clearance",
+     "employment_type",
+     "remote",
+     "pronouns"
+    ]
+   },
+   "veto_fields": {
+    "app.how_heard": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "auth.clearance": [
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "auth.status": [
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "avail.remote": [
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "contact.method": [
+     "yes_no",
+     "yes_no_long",
+     "us_states"
+    ],
+    "contact.phone_type": [
+     "yes_no",
+     "yes_no_long",
+     "us_states"
+    ],
+    "exp.education_level": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "race"
+    ],
+    "pay.period": [
+     "yes_no",
+     "yes_no_long",
+     "us_states"
+    ],
+    "selfid.disability": [
+     "us_states",
+     "gender",
+     "race",
+     "veteran"
+    ],
+    "selfid.gender": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "race",
+     "veteran",
+     "disability"
+    ],
+    "selfid.hispanic": [
+     "us_states",
+     "gender",
+     "veteran",
+     "disability"
+    ],
+    "selfid.pronouns": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "race",
+     "veteran",
+     "disability"
+    ],
+    "selfid.race": [
+     "yes_no",
+     "yes_no_long",
+     "us_states",
+     "gender",
+     "veteran",
+     "disability"
+    ],
+    "selfid.veteran": [
+     "us_states",
+     "gender",
+     "race",
+     "disability"
+    ]
+   }
+  },
+  "type_compat": {
+   "fields": {
+    "consent.sms": [
+     "checkbox",
+     "radio",
+     "select",
+     "buttons"
+    ]
+   },
+   "types": {
+    "choice": [
+     "select",
+     "combobox",
+     "radio",
+     "buttons",
+     "chips",
+     "text",
+     "checkbox_list"
+    ],
+    "date": [
+     "date",
+     "month",
+     "text",
+     "select",
+     "combobox"
+    ],
+    "essay": [
+     "textarea",
+     "text",
+     "editable"
+    ],
+    "file": [
+     "file"
+    ],
+    "languages": [
+     "text",
+     "textarea",
+     "chips",
+     "checkbox_list",
+     "select",
+     "combobox"
+    ],
+    "list": [
+     "text",
+     "textarea",
+     "chips",
+     "checkbox_list",
+     "combobox"
+    ],
+    "long_text": [
+     "textarea",
+     "text",
+     "editable"
+    ],
+    "money": [
+     "text",
+     "select",
+     "combobox",
+     "radio"
+    ],
+    "multi_choice": [
+     "checkbox_list",
+     "chips",
+     "select",
+     "combobox"
+    ],
+    "number": [
+     "text",
+     "select",
+     "combobox",
+     "radio",
+     "buttons"
+    ],
+    "place": [
+     "text",
+     "combobox",
+     "select"
+    ],
+    "self_id": [
+     "select",
+     "combobox",
+     "radio",
+     "buttons",
+     "checkbox_list",
+     "chips"
+    ],
+    "text": [
+     "text",
+     "textarea",
+     "select",
+     "combobox",
+     "editable"
+    ],
+    "yes_no": [
+     "select",
+     "combobox",
+     "radio",
+     "buttons",
+     "checkbox",
+     "text"
+    ]
+   }
+  },
+  "version": 1,
+  "wordings": {
+   "18 or older": [
+    "age.over_18",
+    "seed_wording"
+   ],
+   "18 year age or older": [
+    "age.over_18",
+    "catalog_example"
+   ],
+   "21 or older": [
+    "age.over_21",
+    "catalog_example"
+   ],
+   "able work any employer without restrict": [
+    "auth.unrestricted",
+    "catalog_example"
+   ],
+   "able work on site": [
+    "avail.on_site",
+    "catalog_example"
+   ],
+   "addres": [
+    "address.line1",
+    "catalog_example"
+   ],
+   "addres line 1": [
+    "address.line1",
+    "catalog_example"
+   ],
+   "addres line 2": [
+    "address.line2",
+    "catalog_example"
+   ],
+   "addres line 3": [
+    "address.line3",
+    "catalog_example"
+   ],
+   "age": [
+    "age.years",
+    "catalog_example"
+   ],
+   "age year": [
+    "age.years",
+    "seed_wording"
+   ],
+   "agreement and signatur": [
+    "legal.agreement",
+    "catalog_example"
+   ],
+   "apartment suite": [
+    "address.line2",
+    "catalog_example"
+   ],
+   "appli here before": [
+    "app.applied_before",
+    "catalog_example"
+   ],
+   "applicant name": [
+    "contact.full_name",
+    "seed_wording"
+   ],
+   "area study": [
+    "exp.field_of_study",
+    "seed_wording"
+   ],
+   "at least 18": [
+    "age.over_18",
+    "catalog_example"
+   ],
+   "at least 18 year old": [
+    "age.over_18",
+    "seed_wording"
+   ],
+   "authoriz work": [
+    "auth.authorized",
+    "catalog_example"
+   ],
+   "authoriz work this country": [
+    "auth.authorized",
+    "catalog_example"
+   ],
+   "available start date": [
+    "avail.start_date",
+    "catalog_example"
+   ],
+   "bas u s": [
+    "address.based_in_country",
+    "catalog_example"
+   ],
+   "best contact number": [
+    "contact.phone",
+    "seed_wording"
+   ],
+   "birth date": [
+    "age.birth_date",
+    "catalog_example"
+   ],
+   "bound by non compete": [
+    "legal.non_compete",
+    "catalog_example"
+   ],
+   "can commute our office": [
+    "avail.on_site",
+    "catalog_example"
+   ],
+   "can lift 50 lbs": [
+    "avail.lift",
+    "catalog_example"
+   ],
+   "can lift stat weight": [
+    "avail.lift",
+    "catalog_example"
+   ],
+   "can perform physical requirement this job": [
+    "avail.physical",
+    "catalog_example"
+   ],
+   "can work even shift": [
+    "avail.shift",
+    "catalog_example"
+   ],
+   "can work on site": [
+    "avail.on_site",
+    "catalog_example"
+   ],
+   "can work without restrict": [
+    "auth.unrestricted",
+    "catalog_example"
+   ],
+   "candidate name": [
+    "contact.full_name",
+    "seed_wording"
+   ],
+   "cell phone": [
+    "contact.phone",
+    "catalog_example"
+   ],
+   "cell phone number": [
+    "contact.phone",
+    "seed_wording"
+   ],
+   "certificat": [
+    "exp.certifications",
+    "catalog_example"
+   ],
+   "citizen": [
+    "auth.citizen",
+    "catalog_example"
+   ],
+   "citizen country": [
+    "auth.citizen",
+    "catalog_example"
+   ],
+   "citizen or permanent resident": [
+    "auth.citizen_or_resident",
+    "catalog_example"
+   ],
+   "citizenship": [
+    "auth.citizenship_country",
+    "catalog_example"
+   ],
+   "city": [
+    "address.city",
+    "catalog_example"
+   ],
+   "city residence": [
+    "address.city",
+    "seed_wording"
+   ],
+   "city town": [
+    "address.city",
+    "seed_wording"
+   ],
+   "clearance level": [
+    "auth.clearance",
+    "catalog_example"
+   ],
+   "college": [
+    "exp.school",
+    "catalog_example"
+   ],
+   "college university": [
+    "exp.school",
+    "seed_wording"
+   ],
+   "compani skip": [
+    "wants.skip_companies",
+    "catalog_example"
+   ],
+   "confirm email": [
+    "contact.email",
+    "catalog_example"
+   ],
+   "conflict interest": [
+    "legal.conflict_of_interest",
+    "catalog_example"
+   ],
+   "consent background check": [
+    "legal.background_check",
+    "catalog_example"
+   ],
+   "consent receive text messag": [
+    "consent.sms",
+    "catalog_example"
+   ],
+   "country": [
+    "address.country",
+    "catalog_example"
+   ],
+   "country citizenship": [
+    "auth.citizenship_country",
+    "catalog_example"
+   ],
+   "country code": [
+    "contact.phone_country",
+    "catalog_example"
+   ],
+   "country reg": [
+    "address.country",
+    "seed_wording"
+   ],
+   "country residence": [
+    "address.country",
+    "catalog_example"
+   ],
+   "country residence current": [
+    "address.country",
+    "seed_wording"
+   ],
+   "country territory": [
+    "address.country",
+    "seed_wording"
+   ],
+   "cover letter": [
+    "app.cover_letter",
+    "catalog_example"
+   ],
+   "criminal record": [
+    "legal.criminal_record",
+    "catalog_example"
+   ],
+   "current base pay": [
+    "pay.current",
+    "seed_wording"
+   ],
+   "current city and state": [
+    "address.location",
+    "seed_wording"
+   ],
+   "current company": [
+    "exp.current_company",
+    "catalog_example"
+   ],
+   "current company name": [
+    "exp.current_company",
+    "seed_wording"
+   ],
+   "current employer": [
+    "exp.current_company",
+    "catalog_example"
+   ],
+   "current job title": [
+    "exp.current_title",
+    "catalog_example"
+   ],
+   "current locat": [
+    "address.location",
+    "catalog_example"
+   ],
+   "current or former government employee": [
+    "auth.government_employee",
+    "catalog_example"
+   ],
+   "current pay": [
+    "pay.current",
+    "catalog_example"
+   ],
+   "current posit": [
+    "exp.current_title",
+    "seed_wording"
+   ],
+   "current title": [
+    "exp.current_title",
+    "catalog_example"
+   ],
+   "current work authorizat statu": [
+    "auth.status",
+    "catalog_example"
+   ],
+   "currently authoriz work u s": [
+    "auth.authorized",
+    "seed_wording"
+   ],
+   "currently reside unit stat": [
+    "address.based_in_country",
+    "catalog_example"
+   ],
+   "date": [
+    "app.today_date",
+    "catalog_example"
+   ],
+   "date available": [
+    "avail.start_date",
+    "seed_wording"
+   ],
+   "date birth": [
+    "age.birth_date",
+    "catalog_example"
+   ],
+   "date birth mm dd yyyy": [
+    "age.birth_date",
+    "seed_wording"
+   ],
+   "degree": [
+    "exp.degree",
+    "catalog_example"
+   ],
+   "degree complet": [
+    "exp.degree_completed",
+    "catalog_example"
+   ],
+   "desir pay": [
+    "pay.expected",
+    "catalog_example"
+   ],
+   "disability": [
+    "selfid.disability",
+    "seed_wording"
+   ],
+   "disability statu": [
+    "selfid.disability",
+    "catalog_example"
+   ],
+   "discipline": [
+    "exp.field_of_study",
+    "catalog_example"
+   ],
+   "dob": [
+    "age.birth_date",
+    "catalog_example"
+   ],
+   "earliest available start date": [
+    "avail.start_date",
+    "seed_wording"
+   ],
+   "earliest start date": [
+    "avail.start_date",
+    "catalog_example"
+   ],
+   "educat level": [
+    "exp.education_level",
+    "seed_wording"
+   ],
+   "email": [
+    "contact.email",
+    "catalog_example"
+   ],
+   "email addres": [
+    "contact.email",
+    "catalog_example"
+   ],
+   "email addres personal": [
+    "contact.email",
+    "seed_wording"
+   ],
+   "employee referral name": [
+    "app.referred_by",
+    "seed_wording"
+   ],
+   "employment type": [
+    "avail.employment_type",
+    "catalog_example"
+   ],
+   "ethnic background": [
+    "selfid.race",
+    "seed_wording"
+   ],
+   "ethnicity": [
+    "selfid.race",
+    "catalog_example"
+   ],
+   "excit about this role": [
+    "app.why_company",
+    "seed_wording"
+   ],
+   "expect graduat year": [
+    "exp.graduation_year",
+    "seed_wording"
+   ],
+   "expect pay": [
+    "pay.expected",
+    "catalog_example"
+   ],
+   "field study": [
+    "exp.field_of_study",
+    "catalog_example"
+   ],
+   "first first name": [
+    "contact.first_name",
+    "seed_wording"
+   ],
+   "first name": [
+    "contact.first_name",
+    "catalog_example"
+   ],
+   "first name legal": [
+    "contact.first_name",
+    "seed_wording"
+   ],
+   "focus or explor": [
+    "wants.mode",
+    "catalog_example"
+   ],
+   "forename": [
+    "contact.first_name",
+    "seed_wording"
+   ],
+   "former employee": [
+    "app.worked_here_before",
+    "catalog_example"
+   ],
+   "full legal name": [
+    "contact.full_name",
+    "seed_wording"
+   ],
+   "full name": [
+    "contact.full_name",
+    "catalog_example"
+   ],
+   "gender": [
+    "selfid.gender",
+    "catalog_example"
+   ],
+   "gender identity": [
+    "selfid.gender",
+    "seed_wording"
+   ],
+   "github": [
+    "links.github",
+    "catalog_example"
+   ],
+   "github profile": [
+    "links.github",
+    "seed_wording"
+   ],
+   "github url": [
+    "links.github",
+    "catalog_example"
+   ],
+   "github username or url": [
+    "links.github",
+    "seed_wording"
+   ],
+   "government employee now or before": [
+    "auth.government_employee",
+    "catalog_example"
+   ],
+   "graduat date": [
+    "exp.graduation_year",
+    "seed_wording"
+   ],
+   "graduat year": [
+    "exp.graduation_year",
+    "catalog_example"
+   ],
+   "has driver s license": [
+    "legal.drivers_license",
+    "catalog_example"
+   ],
+   "have active security clearance": [
+    "auth.clearance",
+    "catalog_example"
+   ],
+   "have any certificat": [
+    "exp.certifications",
+    "catalog_example"
+   ],
+   "have any conflict interest": [
+    "legal.conflict_of_interest",
+    "catalog_example"
+   ],
+   "have appli here before": [
+    "app.applied_before",
+    "catalog_example"
+   ],
+   "have been convict crime": [
+    "legal.criminal_record",
+    "catalog_example"
+   ],
+   "have been convict misdemeanor or felony": [
+    "legal.criminal_record",
+    "seed_wording"
+   ],
+   "have complet degree": [
+    "exp.degree_completed",
+    "catalog_example"
+   ],
+   "have criminal record": [
+    "legal.criminal_record",
+    "seed_wording"
+   ],
+   "have disability": [
+    "selfid.disability",
+    "catalog_example"
+   ],
+   "have ever been convict criminal offense": [
+    "legal.criminal_record",
+    "seed_wording"
+   ],
+   "have ever been convict felony": [
+    "legal.criminal_record",
+    "catalog_example"
+   ],
+   "have ever work us before": [
+    "app.worked_here_before",
+    "seed_wording"
+   ],
+   "have legal right work unit stat": [
+    "auth.authorized",
+    "seed_wording"
+   ],
+   "have previously been employ by this company": [
+    "app.worked_here_before",
+    "seed_wording"
+   ],
+   "have previously work this company": [
+    "app.worked_here_before",
+    "catalog_example"
+   ],
+   "have relativ work at this company": [
+    "app.relatives_here",
+    "catalog_example"
+   ],
+   "have valid driver s license": [
+    "legal.drivers_license",
+    "catalog_example"
+   ],
+   "highest degree": [
+    "exp.education_level",
+    "catalog_example"
+   ],
+   "highest degree obtain": [
+    "exp.education_level",
+    "seed_wording"
+   ],
+   "highest educat": [
+    "exp.education_level",
+    "catalog_example"
+   ],
+   "highest educat level": [
+    "exp.education_level",
+    "seed_wording"
+   ],
+   "highest level educat": [
+    "exp.education_level",
+    "catalog_example"
+   ],
+   "hispanic latino": [
+    "selfid.hispanic",
+    "seed_wording"
+   ],
+   "hispanic or latino": [
+    "selfid.hispanic",
+    "catalog_example"
+   ],
+   "home addres": [
+    "address.line1",
+    "seed_wording"
+   ],
+   "how did find out about this role": [
+    "app.how_heard",
+    "seed_wording"
+   ],
+   "how did hear about this job": [
+    "app.how_heard",
+    "seed_wording"
+   ],
+   "how did hear about this posit": [
+    "app.how_heard",
+    "catalog_example"
+   ],
+   "how did hear about us": [
+    "app.how_heard",
+    "catalog_example"
+   ],
+   "how did learn about this opportunity": [
+    "app.how_heard",
+    "seed_wording"
+   ],
+   "how heard about job": [
+    "app.how_heard",
+    "catalog_example"
+   ],
+   "how many year experience have": [
+    "exp.years_total",
+    "catalog_example"
+   ],
+   "how many year work experience have": [
+    "exp.years_total",
+    "seed_wording"
+   ],
+   "how much notice need give": [
+    "avail.notice_period",
+    "catalog_example"
+   ],
+   "how should we contact": [
+    "contact.method",
+    "catalog_example"
+   ],
+   "i agree": [
+    "legal.agreement",
+    "catalog_example"
+   ],
+   "i certify that informat true": [
+    "legal.agreement",
+    "catalog_example"
+   ],
+   "languag": [
+    "exp.languages",
+    "catalog_example"
+   ],
+   "languag speak": [
+    "exp.languages",
+    "catalog_example"
+   ],
+   "last name": [
+    "contact.last_name",
+    "catalog_example"
+   ],
+   "last name last name": [
+    "contact.last_name",
+    "seed_wording"
+   ],
+   "last name legal": [
+    "contact.last_name",
+    "seed_wording"
+   ],
+   "legal first name": [
+    "contact.first_name",
+    "catalog_example"
+   ],
+   "legal last name": [
+    "contact.last_name",
+    "seed_wording"
+   ],
+   "legal name": [
+    "contact.full_name",
+    "catalog_example"
+   ],
+   "legally authoriz work unit stat": [
+    "auth.authorized",
+    "catalog_example"
+   ],
+   "legally eligible work unit stat": [
+    "auth.authorized",
+    "seed_wording"
+   ],
+   "legally permitt work country where this job locat": [
+    "auth.authorized",
+    "seed_wording"
+   ],
+   "link linkedin profile": [
+    "links.linkedin",
+    "seed_wording"
+   ],
+   "linkedin": [
+    "links.linkedin",
+    "catalog_example"
+   ],
+   "linkedin profile": [
+    "links.linkedin",
+    "catalog_example"
+   ],
+   "linkedin profile url": [
+    "links.linkedin",
+    "seed_wording"
+   ],
+   "linkedin url": [
+    "links.linkedin",
+    "catalog_example"
+   ],
+   "liv country": [
+    "address.based_in_country",
+    "catalog_example"
+   ],
+   "locat": [
+    "address.location",
+    "catalog_example"
+   ],
+   "locat city": [
+    "address.location",
+    "seed_wording"
+   ],
+   "look full time or part time": [
+    "avail.employment_type",
+    "catalog_example"
+   ],
+   "mail addres": [
+    "address.line1",
+    "seed_wording"
+   ],
+   "major": [
+    "exp.field_of_study",
+    "catalog_example"
+   ],
+   "major field study": [
+    "exp.field_of_study",
+    "seed_wording"
+   ],
+   "meet physical requirement": [
+    "avail.physical",
+    "catalog_example"
+   ],
+   "middle initial": [
+    "contact.middle_name",
+    "catalog_example"
+   ],
+   "middle name": [
+    "contact.middle_name",
+    "catalog_example"
+   ],
+   "military service": [
+    "selfid.veteran",
+    "seed_wording"
+   ],
+   "minimum pay": [
+    "pay.expected",
+    "catalog_example"
+   ],
+   "mobile number": [
+    "contact.phone",
+    "catalog_example"
+   ],
+   "mobile phone": [
+    "contact.phone",
+    "seed_wording"
+   ],
+   "most recent employer": [
+    "exp.current_company",
+    "seed_wording"
+   ],
+   "most recent job title": [
+    "exp.current_title",
+    "seed_wording"
+   ],
+   "name": [
+    "contact.full_name",
+    "catalog_example"
+   ],
+   "name go by": [
+    "contact.preferred_name",
+    "seed_wording"
+   ],
+   "name prefix": [
+    "contact.name_prefix",
+    "catalog_example"
+   ],
+   "name suffix": [
+    "contact.name_suffix",
+    "catalog_example"
+   ],
+   "need sponsor": [
+    "auth.sponsorship",
+    "catalog_example"
+   ],
+   "nickname": [
+    "contact.preferred_name",
+    "seed_wording"
+   ],
+   "notice period": [
+    "avail.notice_period",
+    "catalog_example"
+   ],
+   "notice period week": [
+    "avail.notice_period",
+    "seed_wording"
+   ],
+   "now or will future need sponsor work us": [
+    "auth.sponsorship",
+    "seed_wording"
+   ],
+   "open relocat": [
+    "avail.relocate",
+    "seed_wording"
+   ],
+   "other link": [
+    "links.other",
+    "catalog_example"
+   ],
+   "other website": [
+    "links.other",
+    "catalog_example"
+   ],
+   "over 18": [
+    "age.over_18",
+    "catalog_example"
+   ],
+   "over 21": [
+    "age.over_21",
+    "catalog_example"
+   ],
+   "over age 18": [
+    "age.over_18",
+    "seed_wording"
+   ],
+   "pay expectat": [
+    "pay.expected",
+    "catalog_example"
+   ],
+   "pay period": [
+    "pay.period",
+    "catalog_example"
+   ],
+   "pay re after": [
+    "pay.expected",
+    "catalog_example"
+   ],
+   "pay type": [
+    "pay.period",
+    "catalog_example"
+   ],
+   "per year or per hour": [
+    "pay.period",
+    "catalog_example"
+   ],
+   "percentage travel open": [
+    "avail.travel",
+    "catalog_example"
+   ],
+   "personal website": [
+    "links.portfolio",
+    "catalog_example"
+   ],
+   "phone": [
+    "contact.phone",
+    "catalog_example"
+   ],
+   "phone country": [
+    "contact.phone_country",
+    "catalog_example"
+   ],
+   "phone country code": [
+    "contact.phone_country",
+    "catalog_example"
+   ],
+   "phone device type": [
+    "contact.phone_type",
+    "catalog_example"
+   ],
+   "phone number": [
+    "contact.phone",
+    "catalog_example"
+   ],
+   "phone number mobile": [
+    "contact.phone",
+    "seed_wording"
+   ],
+   "phone type": [
+    "contact.phone_type",
+    "catalog_example"
+   ],
+   "portfolio": [
+    "links.portfolio",
+    "catalog_example"
+   ],
+   "portfolio link": [
+    "links.portfolio",
+    "seed_wording"
+   ],
+   "portfolio or website": [
+    "links.portfolio",
+    "catalog_example"
+   ],
+   "portfolio url": [
+    "links.portfolio",
+    "seed_wording"
+   ],
+   "posses valid driver s license": [
+    "legal.drivers_license",
+    "seed_wording"
+   ],
+   "post code": [
+    "address.postal_code",
+    "seed_wording"
+   ],
+   "postal code": [
+    "address.postal_code",
+    "catalog_example"
+   ],
+   "prefer remote hybrid or on site": [
+    "avail.remote",
+    "catalog_example"
+   ],
+   "preferr contact method": [
+    "contact.method",
+    "catalog_example"
+   ],
+   "preferr first name": [
+    "contact.preferred_name",
+    "catalog_example"
+   ],
+   "preferr first name if different": [
+    "contact.preferred_name",
+    "seed_wording"
+   ],
+   "preferr last name": [
+    "contact.preferred_last_name",
+    "catalog_example"
+   ],
+   "preferr method contact": [
+    "contact.method",
+    "catalog_example"
+   ],
+   "preferr name": [
+    "contact.preferred_name",
+    "catalog_example"
+   ],
+   "prefix": [
+    "contact.name_prefix",
+    "catalog_example"
+   ],
+   "pronoun": [
+    "selfid.pronouns",
+    "catalog_example"
+   ],
+   "protect veteran": [
+    "selfid.veteran",
+    "catalog_example"
+   ],
+   "protect veteran statu": [
+    "selfid.veteran",
+    "seed_wording"
+   ],
+   "province": [
+    "address.state",
+    "catalog_example"
+   ],
+   "race": [
+    "selfid.race",
+    "catalog_example"
+   ],
+   "race ethnicity": [
+    "selfid.race",
+    "catalog_example"
+   ],
+   "race or ethnicity": [
+    "selfid.race",
+    "catalog_example"
+   ],
+   "re enter email addres": [
+    "contact.email",
+    "seed_wording"
+   ],
+   "referr by": [
+    "app.referred_by",
+    "catalog_example"
+   ],
+   "referral name": [
+    "app.referred_by",
+    "catalog_example"
+   ],
+   "referrer name": [
+    "app.referred_by",
+    "seed_wording"
+   ],
+   "reg": [
+    "address.state",
+    "catalog_example"
+   ],
+   "relativ at this company": [
+    "app.relatives_here",
+    "catalog_example"
+   ],
+   "remote or on site preference": [
+    "avail.remote",
+    "catalog_example"
+   ],
+   "remote rule": [
+    "wants.remote_rule",
+    "catalog_example"
+   ],
+   "require sponsor": [
+    "auth.sponsorship",
+    "catalog_example"
+   ],
+   "school": [
+    "exp.school",
+    "catalog_example"
+   ],
+   "school name": [
+    "exp.school",
+    "seed_wording"
+   ],
+   "search radiu": [
+    "wants.radius",
+    "catalog_example"
+   ],
+   "security clearance": [
+    "auth.clearance",
+    "catalog_example"
+   ],
+   "select race": [
+    "selfid.race",
+    "seed_wording"
+   ],
+   "sex": [
+    "selfid.gender",
+    "seed_wording"
+   ],
+   "shift even and weekend work": [
+    "avail.shift",
+    "catalog_example"
+   ],
+   "should we call": [
+    "contact.preferred_name",
+    "catalog_example"
+   ],
+   "signature": [
+    "legal.agreement",
+    "catalog_example"
+   ],
+   "skill": [
+    "exp.skills",
+    "catalog_example"
+   ],
+   "source": [
+    "app.how_heard",
+    "catalog_example"
+   ],
+   "state": [
+    "address.state",
+    "catalog_example"
+   ],
+   "state or province": [
+    "address.state",
+    "catalog_example"
+   ],
+   "state province": [
+    "address.state",
+    "catalog_example"
+   ],
+   "state reg": [
+    "address.state",
+    "seed_wording"
+   ],
+   "street addres": [
+    "address.line1",
+    "catalog_example"
+   ],
+   "street addres line 1": [
+    "address.line1",
+    "seed_wording"
+   ],
+   "subject non compete agreement": [
+    "legal.non_compete",
+    "catalog_example"
+   ],
+   "suffix": [
+    "contact.name_suffix",
+    "catalog_example"
+   ],
+   "text message consent": [
+    "consent.sms",
+    "catalog_example"
+   ],
+   "title mr ms dr": [
+    "contact.name_prefix",
+    "catalog_example"
+   ],
+   "today s date": [
+    "app.today_date",
+    "catalog_example"
+   ],
+   "total year experience": [
+    "exp.years_total",
+    "seed_wording"
+   ],
+   "town": [
+    "address.city",
+    "catalog_example"
+   ],
+   "u s citizen": [
+    "auth.citizen",
+    "catalog_example"
+   ],
+   "u s citizen or permanent resident": [
+    "auth.citizen_or_resident",
+    "catalog_example"
+   ],
+   "university": [
+    "exp.school",
+    "catalog_example"
+   ],
+   "university name": [
+    "exp.school",
+    "seed_wording"
+   ],
+   "us citizen or green card holder": [
+    "auth.citizen_or_resident",
+    "seed_wording"
+   ],
+   "veteran": [
+    "selfid.veteran",
+    "seed_wording"
+   ],
+   "veteran statu": [
+    "selfid.veteran",
+    "catalog_example"
+   ],
+   "visa hold": [
+    "auth.visa_type",
+    "catalog_example"
+   ],
+   "visa type": [
+    "auth.visa_type",
+    "catalog_example"
+   ],
+   "voluntary self identificat disability": [
+    "selfid.disability",
+    "seed_wording"
+   ],
+   "website": [
+    "links.portfolio",
+    "catalog_example"
+   ],
+   "website portfolio": [
+    "links.portfolio",
+    "seed_wording"
+   ],
+   "were referr by employee": [
+    "app.referred_by",
+    "catalog_example"
+   ],
+   "when available start": [
+    "avail.start_date",
+    "seed_wording"
+   ],
+   "when can start": [
+    "avail.start_date",
+    "catalog_example"
+   ],
+   "where bas": [
+    "address.location",
+    "catalog_example"
+   ],
+   "where did hear about us": [
+    "app.how_heard",
+    "seed_wording"
+   ],
+   "where locat": [
+    "address.location",
+    "seed_wording"
+   ],
+   "where want work": [
+    "wants.place",
+    "catalog_example"
+   ],
+   "which gender identify with": [
+    "selfid.gender",
+    "seed_wording"
+   ],
+   "which school did attend": [
+    "exp.school",
+    "seed_wording"
+   ],
+   "who referr": [
+    "app.referred_by",
+    "seed_wording"
+   ],
+   "why interest this role": [
+    "app.why_company",
+    "catalog_example"
+   ],
+   "why interest work here": [
+    "app.why_company",
+    "seed_wording"
+   ],
+   "why this company": [
+    "app.why_company",
+    "catalog_example"
+   ],
+   "why want join us": [
+    "app.why_company",
+    "seed_wording"
+   ],
+   "why want work here": [
+    "app.why_company",
+    "catalog_example"
+   ],
+   "will consent background check": [
+    "legal.background_check",
+    "seed_wording"
+   ],
+   "will now or future require sponsor employment visa statu": [
+    "auth.sponsorship",
+    "catalog_example"
+   ],
+   "will now or future require sponsor employment visa statu e g h 1b visa statu": [
+    "auth.sponsorship",
+    "seed_wording"
+   ],
+   "will relocate": [
+    "avail.relocate",
+    "catalog_example"
+   ],
+   "will relocate this role": [
+    "avail.relocate",
+    "seed_wording"
+   ],
+   "will require h 1b sponsor": [
+    "auth.sponsorship",
+    "seed_wording"
+   ],
+   "will require immigrat sponsor": [
+    "auth.sponsorship",
+    "seed_wording"
+   ],
+   "will submit background check": [
+    "legal.background_check",
+    "seed_wording"
+   ],
+   "will submit drug screen": [
+    "legal.drug_test",
+    "seed_wording"
+   ],
+   "will take drug test": [
+    "legal.drug_test",
+    "catalog_example"
+   ],
+   "will travel": [
+    "avail.travel",
+    "catalog_example"
+   ],
+   "will travel work": [
+    "avail.travel",
+    "seed_wording"
+   ],
+   "will undergo background check": [
+    "legal.background_check",
+    "catalog_example"
+   ],
+   "will work weekend": [
+    "avail.shift",
+    "catalog_example"
+   ],
+   "willingnes travel": [
+    "avail.travel",
+    "seed_wording"
+   ],
+   "word avoid": [
+    "wants.avoid_words",
+    "catalog_example"
+   ],
+   "work authorizat statu": [
+    "auth.status",
+    "catalog_example"
+   ],
+   "work here before": [
+    "app.worked_here_before",
+    "catalog_example"
+   ],
+   "work phone": [
+    "contact.work_phone",
+    "catalog_example"
+   ],
+   "would relocate": [
+    "avail.relocate",
+    "catalog_example"
+   ],
+   "year experience": [
+    "exp.years_total",
+    "catalog_example"
+   ],
+   "year graduat": [
+    "exp.graduation_year",
+    "catalog_example"
+   ],
+   "year professional experience": [
+    "exp.years_total",
+    "seed_wording"
+   ],
+   "zip": [
+    "address.postal_code",
+    "catalog_example"
+   ],
+   "zip postal code": [
+    "address.postal_code",
+    "seed_wording"
+   ]
+  }
+ },
+ "vectors": {
+  "near-1": {
+   "fields": {
+    "custom.team1": {
+     "label": "Which team at the company would you most like to join first?",
+     "legacy_key": null,
+     "legacy_not_key": null,
+     "reuse": "everywhere",
+     "sensitive": false,
+     "type": "text"
+    }
+   },
+   "wordings": {
+    "which team at company would most like join first": [
+     "custom.team1",
+     "user_wording"
+    ]
+   }
+  },
+  "near-2": {
+   "fields": {
+    "custom.team1": {
+     "label": "Which team at the company would you most like to join first?",
+     "legacy_key": null,
+     "legacy_not_key": null,
+     "reuse": "everywhere",
+     "sensitive": false,
+     "type": "text"
+    }
+   },
+   "wordings": {
+    "which team at company would most like join first": [
+     "custom.team1",
+     "user_wording"
+    ]
+   }
+  },
+  "near-3": {
+   "fields": {},
+   "wordings": {
+    "will relocate": [
+     "avail.relocate",
+     "user_wording"
+    ]
+   }
+  },
+  "own-1": {
+   "fields": {
+    "custom.ab12cd34": {
+     "label": "What's the name of your first pet?",
+     "legacy_key": null,
+     "legacy_not_key": null,
+     "reuse": "everywhere",
+     "sensitive": false,
+     "type": "text"
+    }
+   },
+   "wordings": {
+    "s name first pet": [
+     "custom.ab12cd34",
+     "user_wording"
+    ]
+   }
+  },
+  "own-2": {
+   "fields": {},
+   "wordings": {
+    "preferr locat this role": [
+     "wants.place",
+     "user_wording"
+    ]
+   }
+  },
+  "shared-1": {
+   "fields": {},
+   "wordings": {
+    "comfortable work fast pac startup": [
+     "avail.on_site",
+     "shared_wording"
+    ]
+   }
+  }
+ }
+}
