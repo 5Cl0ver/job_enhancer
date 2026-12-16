@@ -88,8 +88,21 @@ describe("shadow mode (D42)", () => {
     const reports = bg.sent.filter((m) => m.type === "matcherShadow");
     expect(reports).toHaveLength(1);
     expect(reports[0].report).toBe(report);
-    expect(report).toMatchObject({ system: "generic", host: "jobs.example", extension_version: "0.83.0" });
+    expect(report).toMatchObject({ system: "generic", host: "", extension_version: "0.83.0" });
     for (const row of report.boxes) expect(Object.keys(row).sort()).toEqual(["agree", "cleaned", "decision", "field_key", "kind", "layer", "legacy", "score"]);
+  });
+
+  it("never the page's company: a wording naming it is dropped, and the host isn't sent", async () => {
+    const ready = readIndex(INDEX);
+    const seen = { field: { id: "q1", kind: "text", question: "When could you start at Larkspur?" }, legacy: null };
+    const m = { field_key: "avail.start_date", decision: "check", layer: "near", score: 0.6 };
+    expect(rowOf(seen, m, ready, new Map(), "Larkspur Labs, Inc.").cleaned).toBe(null);
+    expect(rowOf(seen, m, ready, new Map(), "Acme").cleaned).toBe(cleanQuestion(seen.field.question));
+    const { session } = await filledToday();
+    const bg = background_();
+    const report = await runShadow({ seen: session.legacyBoxes(), index: INDEX, send: bg.send, system: "generic", host: "larkspur.wd5.myworkdayjobs.com", company: "Larkspur" });
+    expect(report.host).toBe("");
+    expect(JSON.stringify(report)).not.toMatch(/larkspur/i);
   });
 
   it("holds no value", async () => {
@@ -178,12 +191,13 @@ describe("shadow mode (D42)", () => {
     expect(report.boxes).toHaveLength(SHADOW_MAX);
   });
 
-  it("runs only in shadow, after today's result is said, once per page; the background drops the report until PR 4", () => {
+  it("runs only in shadow, after today's result is said, once per page; the background posts the report once (PR 4)", () => {
     const after = entry.slice(entry.indexOf('status({ phase: "done", filled: lastReport.filled'));
     expect(after.indexOf('if (matcherMode(copy) === "shadow") shadowAfter(copy);')).toBeGreaterThan(0);
     expect(entry).toMatch(/if \(shadowed\.has\(page\)\) return;/);
     const handler = background.slice(background.indexOf('msg.type === "matcherShadow"'), background.indexOf('msg.type === "sessionUpdate"'));
-    expect(handler).toMatch(/sendResponse\(\{ ok: true, sent: false \}\)/);
-    expect(handler).not.toMatch(/fetch|signedApi|wakeFetch/);
+    // background/profileMatcher.js sendShadow: shadow mode only, the pass, one post, no queue, no retry.
+    expect(handler).toMatch(/sendResponse\(await profileMatcher\.sendShadow\(msg\.report\)\)/);
+    expect(handler).not.toMatch(/wakeFetch|signedApi|Queue|queue\./);
   });
 });

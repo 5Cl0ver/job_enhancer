@@ -15,6 +15,10 @@
 //   from the copy's `fields`, the same data. Kept per company (the strict
 //   rules read it), and a `fallback` only for the AI state it was made
 //   under (the bundle's `matcher.ai`): once the AI is on, it is asked again.
+// - `sendShadow(report)`: shadow mode's one report per page (contracts 3.5)
+//   goes to POST /v1/profile/matcher-shadow, once: no queue, no retry (a lost
+//   report doesn't matter), only while the bundle says `shadow`, stopped
+//   after 8 seconds. Only the keys of api.md section 5 leave (`shadowOut`).
 // - `wipe()`: sign-out and another account: both keys go.
 //
 // SECURITY: neither key ever holds a profile value. The index holds the
@@ -47,6 +51,12 @@ const KINDS = new Set(["text", "textarea", "editable", "select", "combobox", "ra
 const NOT_YET = new Set(["busy", "cap", "timeout", "failed", "refused"]);
 // What a kept server match holds (never `answer`).
 const KEPT = ["field_key", "decision", "layer", "score", "transform", "runner_up", "ai"];
+/** A shadow report's limit (never awaited by a fill: a lost one doesn't matter). */
+export const SHADOW_MS = 8000;
+// The keys of a shadow report and of each box (api.md section 5): nothing else leaves.
+const SHADOW_KEYS = ["system", "host", "extension_version"];
+const SHADOW_BOX_KEYS = ["kind", "legacy", "field_key", "decision", "layer", "score", "agree", "cleaned"];
+const SHADOW_MAX = 200;
 
 const isObject = (x) => !!x && typeof x === "object" && !Array.isArray(x);
 const cut = (v, n) => (typeof v === "string" ? v.slice(0, n) : null);
@@ -71,6 +81,22 @@ export function questionOut(q, { site = null, system = null } = {}) {
     attrs,
     ...(system && SYSTEM.test(system) ? { system } : {}),
   };
+}
+
+/**
+ * A shadow report as it may leave this browser: the listed keys only, each
+ * box cut to its listed keys, at most 200 boxes; null when there is nothing
+ * to send. (profile/shadow.js builds it so; this is the last check.)
+ */
+export function shadowOut(report) {
+  if (!isObject(report) || !Array.isArray(report.boxes)) return null;
+  const boxes = report.boxes
+    .filter(isObject)
+    .slice(0, SHADOW_MAX)
+    .map((b) => Object.fromEntries(SHADOW_BOX_KEYS.map((k) => [k, b[k] ?? null])));
+  if (!boxes.length) return null;
+  const out = Object.fromEntries(SHADOW_KEYS.map((k) => [k, typeof report[k] === "string" ? report[k] : ""]));
+  return { ...out, boxes };
 }
 
 /**
@@ -279,6 +305,36 @@ export function createProfileMatcher({ api, token, fetch, storage, matcher, now 
     return { ok: true, matches, ai: aiState, ...(why ? { why } : {}) };
   }
 
+  /**
+   * One shadow report to the app (contracts 3.5), only while the user's mode
+   * is `shadow`. Posted once: a refusal or a failure is said, never queued or
+   * tried again.
+   * @returns {Promise<{ok: true, sent: boolean, why?: string}>}
+   */
+  async function sendShadow(report) {
+    const body = shadowOut(report);
+    if (!body) return { ok: true, sent: false, why: "empty" };
+    const m = await matcher().catch(() => null);
+    if (m?.mode !== "shadow") return { ok: true, sent: false, why: "not_shadow" };
+    const t = await token();
+    if (!t) return { ok: true, sent: false, why: "signed_out" };
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), SHADOW_MS);
+    try {
+      const res = await fetch(`${api}/v1/profile/matcher-shadow`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${t}`, "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+        signal: ctl.signal,
+      });
+      return res?.ok ? { ok: true, sent: true } : { ok: true, sent: false, why: "error" };
+    } catch {
+      return { ok: true, sent: false, why: ctl.signal.aborted ? "timeout" : "offline" };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /** Signed out, or another account: the index and the server's answers go. */
   async function wipe() {
     generation++;
@@ -286,5 +342,5 @@ export function createProfileMatcher({ api, token, fetch, storage, matcher, now 
     await storage.remove([INDEX_KEY, CACHE_KEY]);
   }
 
-  return { getMatchIndex, resolveQuestions, wipe };
+  return { getMatchIndex, resolveQuestions, sendShadow, wipe };
 }

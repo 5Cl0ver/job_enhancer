@@ -88,6 +88,7 @@ from app.profile.models import (  # noqa: E402, F401, I001
     ProfileAnswerHistory,
     ProfileCustomField,
     ProfileImportRun,
+    ProfileMatcherShadow,
     ProfileWording,
 )
 

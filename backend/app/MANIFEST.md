@@ -11,7 +11,7 @@ lifecycle.
 ## Top-level files
 | File | Purpose |
 |---|---|
-| `main.py` | Builds the FastAPI app: CORS, rate limiting, exception handlers (the last-resort 500 handler also keeps the error in Bugs & ideas, spec 032, and can never raise or loop), mounts the `/v1` routers, `/health` (`{status, version}`), and starts the APScheduler background jobs (in the lifespan; `health_watch` every 15 min) |
+| `main.py` | Builds the FastAPI app: CORS, rate limiting, exception handlers (the last-resort 500 handler also keeps the error in Bugs & ideas, spec 032, and can never raise or loop), mounts the `/v1` routers, `/health` (`{status, version}`), and starts the APScheduler background jobs (in the lifespan; `health_watch` every 15 min; spec 084: `profile_matcher_shadow_purge` daily) |
 | `version.py` | `api_version()`: the deployed commit (Render's `RENDER_GIT_COMMIT`, 7 characters) or `dev`; on `/health` and every caught report |
 | `config.py` | Settings loaded from `.env` (Pydantic `BaseSettings`): `DATABASE_URL`, `SUPABASE_URL`, external API keys, CORS origins, `ADMIN_EMAIL`, `AI_MATCH_RPM` (spec 084: the AI fallback's server-wide requests a minute, default 30) |
 | `database.py` | Async SQLAlchemy engine + session factory; `get_db` dependency (Supabase Postgres, SSL, pooler-safe) |

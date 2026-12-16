@@ -4,7 +4,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 
 class AnswerOut(BaseModel):
@@ -281,3 +281,46 @@ class FormAnswerResultOut(BaseModel):
 
 class FormAnswersOut(BaseModel):
     results: list[FormAnswerResultOut]
+
+
+# ── shadow reports (spec 084, contracts section 5, data-model 1.1) ────────
+# Every string is a short id of Job Catcher's own: a value, a question or a
+# label has nowhere to go, and any key not listed is a 422.
+_SHADOW_ID = r"^[a-z][a-z0-9_]{0,59}$"
+
+
+class ShadowBoxIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: str = Field(pattern=r"^[a-z][a-z_]{0,19}$")
+    # A profile key or meaning id, ``@m:<meaning>``, ``site``, ``taught``,
+    # ``learned``; null when today's path left the box.
+    legacy: str | None = Field(default=None, pattern=r"^(@m:)?[a-z][a-z0-9_]{0,59}$")
+    # The new path's field, or the word ``custom``.
+    field_key: str | None = Field(
+        default=None,
+        max_length=80,
+        pattern=r"^(custom|[a-z][a-z0-9_]{0,39}(\.[a-z0-9_]{1,39}){1,2})$",
+    )
+    decision: Literal["fill", "check", "ask", "never", "fallback"]
+    layer: str | None = Field(default=None, pattern=_SHADOW_ID)
+    score: float = Field(ge=0, le=1)
+    agree: StrictBool
+    # Checked again by ``shadow.record``: kept only for a plain disagreement.
+    cleaned: str | None = Field(default=None, max_length=300)
+
+
+class ShadowIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    # fillRecord.systemOf(url); "" when Job Catcher couldn't tell (generic)
+    system: str = Field(default="", pattern=r"^[a-z0-9_]{0,24}$")
+    # The page's host only: no scheme, port, path or query.
+    host: str = Field(
+        default="",
+        max_length=253,
+        pattern=r"^([a-z0-9]([a-z0-9.-]{0,251}[a-z0-9])?)?$",
+    )
+    extension_version: str = Field(default="", pattern=r"^(\d+(\.\d+){1,3})?$")
+    # Cut to 200 when kept (``shadow.MAX_BOXES``).
+    boxes: list[ShadowBoxIn] = Field(max_length=1000)

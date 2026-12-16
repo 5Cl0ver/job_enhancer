@@ -481,6 +481,10 @@ async def export_data(
             for f in await legacy.fact_rows(db, user.id)
         ]
     profile_block = await legacy.export_block(db, user.id)
+    # Spec 084: Job Catcher's shadow reports (field keys and counts only).
+    from app.profile import shadow
+
+    shadow_reports = await shadow.export_rows(db, user.id)
     apply_runs = (
         (await db.execute(select(ApplyRun).where(ApplyRun.user_id == user.id)))
         .scalars()
@@ -765,6 +769,8 @@ async def export_data(
         # The career profile store (spec 083): every answer, its history, the
         # wordings linked to it and the user's own questions.
         "profile": profile_block,
+        # Spec 084 (research D42): what shadow mode compared, per page.
+        "profile_matcher_shadow": shadow_reports,
         "assistant_confirmations": [
             {
                 "action": c.action,

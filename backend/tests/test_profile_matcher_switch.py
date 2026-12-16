@@ -147,7 +147,7 @@ async def test_owner_only(client, method, body):
     assert r.status_code == 403
 
 
-async def test_admin_get_before_pr2(admin_client):
+async def test_admin_get_with_nothing_yet(admin_client):
     r = await admin_client.get("/v1/admin/profile-matcher")
     assert r.status_code == 200
     assert r.json() == {
@@ -155,7 +155,11 @@ async def test_admin_get_before_pr2(admin_client):
         "breaker": None,
         "ai_today": {"calls": 0},
         "data_version": matcher.data().version,
-        "shadow": None,
+        "shadow": {
+            "days": 7,
+            "totals": {"pages": 0, "boxes": 0, "agree": 0, "agree_rate": None},
+            "systems": [],
+        },
     }
 
 

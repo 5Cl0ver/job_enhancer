@@ -28,6 +28,7 @@ from app.profile import (
     matcher_switch,
     read,
     search,
+    shadow,
     store,
     suggest,
     switch,
@@ -60,6 +61,7 @@ from app.schemas.profile import (
     ProfileView,
     ResolveIn,
     ResolveOut,
+    ShadowIn,
     UsedIn,
     WordingIn,
     WordingOut,
@@ -529,6 +531,25 @@ async def resolve(request: Request, db: DB, user: Me, body: ResolveIn) -> dict:
             }
         )
     return {"matches": out, "ai": ai_state, "data_version": matcher.data().version}
+
+
+@router.post("/matcher-shadow", status_code=204)
+@_limiter.limit("60/minute")
+async def matcher_shadow(
+    request: Request,
+    db: DB,
+    user: Annotated[User, Depends(get_user_or_pass)],
+    body: ShadowIn,
+) -> Response:
+    """One shadow report per page (084 D42, contracts section 5): only while
+    the user's own mode is ``shadow``. No value is accepted (every key is
+    listed, every string a short id); a wording is kept only for a plain
+    disagreement, checked again here."""
+    if await matcher_switch.mode_for(db, user) != "shadow":
+        raise _error(status.HTTP_409_CONFLICT, "MATCHER_NOT_SHADOW")
+    await shadow.record(db, user.id, body)
+    await db.commit()
+    return Response(status_code=204)
 
 
 @router.get("/needs-look", response_model=NeedsLookOut)

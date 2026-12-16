@@ -59,6 +59,13 @@ export function mayShare(field) {
   }
 }
 
+/** Does a cleaned wording hold a word (3+ letters) of the company's name? */
+function namesCompany(cleaned, company) {
+  const words = new Set(cleaned.split(" "));
+  const name = String(company || "").toLowerCase().split(/[^a-z0-9]+/);
+  return name.some((w) => w.length >= 3 && (words.has(w) || words.has(cleanQuestion(w))));
+}
+
 /**
  * One report row per box (data-model 1.1): no value, the wording only on a
  * disagreement about a field nobody counts as sensitive.
@@ -67,7 +74,7 @@ export function mayShare(field) {
  * @param {ReturnType<typeof readIndex>} ready  the index, ready (null: none)
  * @param {Map<string, string>} byLegacy  legacy key → catalog field
  */
-export function rowOf(seen, m, ready, byLegacy) {
+export function rowOf(seen, m, ready, byLegacy, company = null) {
   const legacy = legacyWord(seen.legacy);
   const key = typeof m.field_key === "string" && m.field_key ? m.field_key : null;
   const decision = DECISIONS.has(m.decision) ? m.decision : "fallback";
@@ -81,7 +88,10 @@ export function rowOf(seen, m, ready, byLegacy) {
   // Either side's field sensitive (the legacy side by its catalog field): never the words.
   const legacyField = legacy && ready && byLegacy.has(legacy) ? fieldOf(ready, byLegacy.get(legacy)) : null;
   const sensitive = !!info?.sensitive || !!legacyField?.sensitive;
-  const cleaned = !agree && !sensitive && mayShare(seen.field) ? cleanQuestion(seen.field.question) || null : null;
+  let cleaned = !agree && !sensitive && mayShare(seen.field) ? cleanQuestion(seen.field.question) || null : null;
+  // Never the page's company: a wording naming it is dropped whole (the
+  // server keeps only its matcher's own words besides).
+  if (cleaned && namesCompany(cleaned, company)) cleaned = null;
   return {
     kind: String(seen.field?.kind || "text").slice(0, 20),
     legacy,
@@ -123,10 +133,10 @@ export async function runShadow({ seen, index, send, system = "", host = "", ver
       const got = client.matchOf(s.field.id);
       // A box the server didn't answer (a failed or late call) can't be compared: left out.
       if (!got?.match) continue;
-      rows.push(rowOf(s, got.match, ready, byLegacy));
+      rows.push(rowOf(s, got.match, ready, byLegacy, company));
     }
     if (!rows.length) return null;
-    const report = { system: String(system || "").slice(0, 24), host: String(host || "").slice(0, 255), extension_version: String(version || "").slice(0, 16), boxes: rows.slice(0, SHADOW_MAX) };
+    const report = { system: String(system || "").slice(0, 24), host: "", extension_version: String(version || "").slice(0, 16), boxes: rows.slice(0, SHADOW_MAX) };
     await send({ type: "matcherShadow", report });
     return report;
   } catch (e) {

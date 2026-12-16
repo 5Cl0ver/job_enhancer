@@ -68,6 +68,8 @@ PASS_ROUTES = {
     # questions typed on a form.
     ("GET", "/v1/profile/match-index"),
     ("POST", "/v1/profile/form-answers"),
+    # Spec 084 PR 4: one shadow report per page (never a value).
+    ("POST", "/v1/profile/matcher-shadow"),
     ("GET", "/v1/profile/needs-look"),
     ("POST", "/v1/profile/needs-look/{answer_id}"),
     ("GET", "/v1/profile/import-summary"),

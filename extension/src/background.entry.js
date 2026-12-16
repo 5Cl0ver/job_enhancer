@@ -743,7 +743,8 @@ async function flushVotes() {
 
 // The answer matcher's part (084, background/profileMatcher.js): the match
 // index and the server's matches, only while the bundle says the user's
-// mode is `shadow` or `on`. Never a value in either key it keeps.
+// mode is `shadow` or `on`, and shadow mode's reports. Never a value in
+// either key it keeps or in a report.
 const profileMatcher = createProfileMatcher({
   api: cfg.API_BASE,
   token: () => getValidToken(),
@@ -3152,9 +3153,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const job = sender.tab?.id != null ? fillJobs.get(sender.tab.id) : null;
         sendResponse(await profileMatcher.resolveQuestions(msg, { saved_job_id: job?.saved_job_id || null }));
       } else if (msg.type === "matcherShadow") {
-        // Shadow reports (084 contracts 3.5): the app's endpoint lands with
-        // PR 4; until then the report is dropped here, never sent.
-        sendResponse({ ok: true, sent: false });
+        // Shadow reports (084 contracts 3.5): posted once to the app while
+        // the user's mode is shadow; no queue, no retry (profileMatcher.js).
+        sendResponse(await profileMatcher.sendShadow(msg.report));
       } else if (msg.type === "sessionUpdate") {
         if (sender.tab?.id != null) await storeFillSession(sender.tab.id, sender.frameId ?? 0, msg.session || {});
 

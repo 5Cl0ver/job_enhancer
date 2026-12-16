@@ -193,6 +193,20 @@ async def _scheduler_lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
         max_instances=1,
         coalesce=True,
     )
+    from app.profile.shadow import purge as profile_shadow_purge
+
+    # Profile matcher (spec 084, D42): shadow reports are kept 30 days.
+    scheduler.add_job(
+        profile_shadow_purge,
+        trigger="interval",
+        hours=24,
+        next_run_time=datetime.now(UTC) + timedelta(minutes=9),
+        args=[AsyncSessionLocal],
+        id="profile_matcher_shadow_purge",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
     from app.services.admin_service import health_watch
 
     # Bugs & ideas (spec 032): a service turning down is reported once.

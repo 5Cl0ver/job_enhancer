@@ -270,17 +270,17 @@ class ProfileMatcherIn(BaseModel):
 
 
 async def _profile_matcher_view(db: AsyncSession) -> dict:
-    from app.profile import matcher, matcher_switch, suggest
+    from app.profile import matcher, matcher_switch, shadow, suggest
 
     return {
         "setting": await matcher_switch.setting(db),
-        # The AI fallback's breaker ({until, why} while open) and today's
-        # calls, everyone's (contracts/api.md section 6). PR 4 fills the
-        # shadow summary.
+        # The AI fallback's breaker ({until, why} while open), today's calls
+        # (everyone's) and the last 7 days of shadow reports per hiring
+        # system (contracts/api.md section 6).
         "breaker": await suggest.breaker(db),
         "ai_today": {"calls": await suggest.calls_today(db)},
         "data_version": matcher.data().version,
-        "shadow": None,
+        "shadow": await shadow.summary(db, 7),
     }
 
 
@@ -323,6 +323,21 @@ async def put_profile_matcher(
     )
     await db.commit()
     return {"setting": setting}
+
+
+@router.get("/profile-matcher/shadow")
+async def get_profile_matcher_shadow(
+    days: int = Query(7, ge=1, le=30),
+    system: str | None = Query(None, pattern=r"^[a-z0-9_]{1,24}$"),
+    _user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+) -> dict:
+    """Shadow reports of the last ``days``, per hiring system (084 D42):
+    pages, boxes, the agree rate and the disagreeing wordings seen most.
+    Never who sent them, never a value."""
+    from app.profile import shadow
+
+    return await shadow.summary(db, days, system=system)
 
 
 @router.post("/profile-matcher/breaker/reset")

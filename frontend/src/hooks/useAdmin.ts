@@ -1,6 +1,13 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import type { AdminUserRow, Allowances, FillRulesView, UserProfile } from "@/types/api";
+import type {
+  AdminUserRow,
+  Allowances,
+  FillRulesView,
+  MatcherSetting,
+  ProfileMatcherView,
+  UserProfile,
+} from "@/types/api";
 
 interface ServiceStatus {
   name: string;
@@ -100,5 +107,35 @@ export function useSaveFillRules() {
     mutationFn: (body: { enabled: boolean; disabled_ids: string[]; blocked_votes?: string[] }) =>
       api.put<FillRulesView>("/v1/admin/fill-rules", body),
     onSuccess: (saved) => qc.setQueryData(["admin", "fill-rules"], saved),
+  });
+}
+
+const MATCHER = ["admin", "profile-matcher"];
+
+/** The answer matcher (spec 084): its switch, AI breaker, today's AI calls, shadow reports. */
+export function useProfileMatcher() {
+  return useQuery<ProfileMatcherView>({
+    queryKey: MATCHER,
+    queryFn: () => api.get<ProfileMatcherView>("/v1/admin/profile-matcher"),
+  });
+}
+
+/** Change the mode, the pilot users or the AI switch; only the parts given. */
+export function useSaveProfileMatcher() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: Partial<MatcherSetting>) =>
+      api.put<{ setting: MatcherSetting }>("/v1/admin/profile-matcher", body),
+    onSuccess: ({ setting }) =>
+      qc.setQueryData<ProfileMatcherView>(MATCHER, (v) => (v ? { ...v, setting } : v)),
+  });
+}
+
+/** Close the AI fallback's breaker now. */
+export function useResetMatcherBreaker() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.post<{ breaker: null }>("/v1/admin/profile-matcher/breaker/reset", {}),
+    onSuccess: () => qc.setQueryData<ProfileMatcherView>(MATCHER, (v) => (v ? { ...v, breaker: null } : v)),
   });
 }
