@@ -70,7 +70,7 @@ Rules for every task:
 - [X] T036 [P] [US6] frontend/src/components/admin/ProfileMatcherCard.tsx in the style of FillRulesCard.tsx, mounted in frontend/src/routes/AdminPage.tsx (FR-022): the switch and `pilot_users`, the AI switch, the shadow summary per system, the breaker state and today's AI count. Vitest covers each state and the PUT on change.
 - [X] T037 Update extension/test/real/baseline.json with the new-path counts beside the legacy counts.
 - [X] T038 Code map: the exact text in plan.md "Code map update", applied to every MANIFEST.md listed there and to docs/architecture.md.
-- [ ] T039 Run every suite with the switch `off`, `shadow` and `on` (SC-006): backend pytest, frontend vitest, extension vitest, `npm run score`, `npm run score:084` and `npm run test:e2e`.
+- [X] T039 Run every suite with the switch `off`, `shadow` and `on` (SC-006): backend pytest, frontend vitest, extension vitest, `npm run score`, `npm run score:084` and `npm run test:e2e`.
 - [ ] T040 [US6] Run the Chrome test and the rollback drill in quickstart.md sections 3 and 4, with the owner in `pilot`, on a local or staging server with a copy of the owner's data. Attach the GIFs and the notes on every box left to PR 4 (SC-007). Open PR 4 as a draft on top of PR 3.
 
 ## Dependencies

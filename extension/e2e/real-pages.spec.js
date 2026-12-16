@@ -250,6 +250,43 @@ test("public real pages with the answer matcher on: at least the baseline, no wr
   expect(problems).toEqual([]);
 });
 
+// The answer matcher in shadow (spec 084, SC-006, T039): every public page
+// fills box for box as the baseline (nothing a user sees changes), and the
+// comparison asks without the AI and sends a report holding no value.
+test("public real pages with the answer matcher in shadow: the same as the baseline, a report with no value", async () => {
+  test.skip(UPDATE || UPDATE_084, "Writing the baseline: today's path only.");
+  test.setTimeout(1_200_000);
+  const before = JSON.parse(readFileSync(BASELINE, "utf8"));
+  const secrets = [PERSON.email, PERSON.profile.first_name, PERSON.profile.last_name, PERSON.profile.phone, PERSON.profile.address_line1, PERSON.profile.linkedin_url].filter(Boolean);
+  api.state.resolveMisses = [];
+  const asked = api.calls("/v1/profile/resolve").length;
+  const problems = [];
+  try {
+    for (const real of publicPages()) {
+      api.state.matcher = { mode: "shadow", ai: "on" };
+      api.state.shadowReports = [];
+      // A page with boxes sends its report after the fill, from the open page: wait for it there.
+      const boxed = !/^(no fill|filled 0, left 0$)/.test(before[real.name].press);
+      const out = await replay(real, async () => {
+        if (!boxed) return;
+        await expect
+          .poll(() => api.state.shadowReports.length, { timeout: 20_000 })
+          .toBeGreaterThanOrEqual(1)
+          .catch(() => problems.push(`${real.name}: no shadow report`));
+      });
+      if (JSON.stringify(out) !== JSON.stringify(legacyOf(before[real.name]))) problems.push(`${real.name}: in shadow ${out.press}, not the baseline's ${before[real.name].press} box for box`);
+      const sent = JSON.stringify(api.state.shadowReports);
+      for (const v of secrets) if (sent.includes(v)) problems.push(`${real.name}: the shadow report holds "${v}"`);
+      for (const r of api.state.shadowReports) if (r.host !== new URL(real.url).host) problems.push(`${real.name}: a report names ${r.host}`);
+    }
+    for (const c of api.calls("/v1/profile/resolve").slice(asked)) if (c.body.ai !== false) problems.push("a shadow resolve call asked with the AI");
+  } finally {
+    api.state.matcher = null;
+  }
+  expect(api.state.resolveMisses, "test/real/resolve_084.json lacks these questions: run with REAL_RESOLVE=update (and BACKEND_PYTHON) and commit it").toEqual([]);
+  expect(problems).toEqual([]);
+});
+
 test("the owner's private recordings: box-by-box", async () => {
   const recs = privateRecordings();
   test.skip(recs.length === 0, "No private recordings in test/real-private/ (download them from Admin > Saved test pages).");
