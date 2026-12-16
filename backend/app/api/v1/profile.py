@@ -21,7 +21,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.database import get_db
 from app.middleware.auth import get_user_or_pass
 from app.models.user import User
-from app.profile import catalog, matcher, read, search, store, switch, write
+from app.profile import (
+    catalog,
+    match_index,
+    matcher,
+    read,
+    search,
+    store,
+    switch,
+    write,
+)
 from app.profile.clean import clean_question
 from app.profile.interfaces import Question
 from app.profile.matcher import RulesMatcher
@@ -182,6 +191,19 @@ async def get_catalog(
     body, etag = _CATALOG
     if request.headers.get("if-none-match") == etag:
         return Response(status_code=304, headers={"ETag": etag})
+    return Response(body, media_type="application/json", headers={"ETag": etag})
+
+
+# ── the match index (spec 084, contracts section 3) ──────────────────────
+@router.get("/match-index")
+async def get_match_index(request: Request, db: DB, user: Me) -> Response:
+    """The exact wordings Job Catcher fills from at once. No values."""
+    etag = await match_index.etag(db, user.id)
+    if request.headers.get("if-none-match") == etag:
+        return Response(status_code=304, headers={"ETag": etag})
+    body = json.dumps(
+        await match_index.build(db, user.id), ensure_ascii=False, sort_keys=True
+    ).encode()
     return Response(body, media_type="application/json", headers={"ETag": etag})
 
 
