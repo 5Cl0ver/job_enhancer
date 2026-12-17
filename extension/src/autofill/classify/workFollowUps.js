@@ -15,7 +15,7 @@ import { fieldGuard } from "./profileKeys.js";
 
 export const FOLLOW_UP_KINDS = ["reason_leaving", "supervisor", "supervisor_phone", "may_contact"];
 
-const MAX = { reason_leaving: 200, supervisor: 200, supervisor_phone: 40, may_contact: 3 };
+const MAX = { reason_leaving: 200, supervisor: 200, supervisor_phone: 40, may_contact: 100 };
 // What one of these never is: an agreement, a declaration, a way to reach the user.
 const NOT_ONE = /\b(certify|agree|authori[sz]|consent|acknowledge|attest|declare|e-?mail|text message|sms|title|position)\b/i;
 const CHOICE = new Set(["radio", "select", "combobox", "buttons"]);
@@ -67,14 +67,46 @@ export function jobLabel(job) {
   return (title && company ? `${title} at ${company}` : company || title).slice(0, 300);
 }
 
-/** What is kept for a follow-up: one short line; "May we contact?" only Yes or No. "" = nothing to keep. */
+/**
+ * What is kept for a follow-up: one short line, the user's own words. For
+ * "May we contact?" only an answer that IS Yes or No (case, spaces and
+ * punctuation aside: "yes", "No.") becomes Yes or No; anything else ("N/A",
+ * "Not applicable", "Prefer not to say", "Yes, you may") is kept exactly as
+ * chosen, never read as Yes or No ("N/A" once became "No": a wrong fill).
+ * "" = nothing to keep.
+ */
 export function followUpAnswer(kind, value) {
   const s = String(value ?? "")
     .replace(/\s+/g, " ")
     .trim();
-  if (!s || !(kind in MAX)) return "";
-  if (kind === "may_contact") return /^y(es)?\b/i.test(s) ? "Yes" : /^no?\b/i.test(s) ? "No" : "";
-  return s.length > MAX[kind] ? "" : s;
+  if (!s || !(kind in MAX) || s.length > MAX[kind]) return "";
+  if (kind === "may_contact") {
+    const f = fold(s);
+    if (f === "yes") return "Yes";
+    if (f === "no") return "No";
+  }
+  return s;
+}
+
+const CHOICES = new Set(["radio", "select", "combobox", "buttons"]);
+/** Two choices say the same: case, spaces, accents and punctuation aside, nothing else. */
+export const sameChoice = (a, b) => !!fold(a) && fold(a) === fold(b);
+
+/**
+ * What goes into this box for a kept answer, or "" (left as a card): a typed
+ * box takes it as kept; a box with choices only its one option saying
+ * exactly that (`sameChoice`), never a near one ("No" never into "N/A" or
+ * "Not applicable", "Laid off" never into "Laid off - position eliminated").
+ * A typeahead whose list isn't read yet gets the answer, to be picked only
+ * as that exact option when it opens (the caller's `field.pick`).
+ */
+export function followUpChoice(field, answer) {
+  const a = String(answer ?? "").trim();
+  if (!a || !CHOICES.has(field?.kind)) return a;
+  const opts = (field.options || []).map((o) => String(o?.label ?? "")).filter((l) => l.trim());
+  if (!opts.length) return field.kind === "combobox" ? a : "";
+  const hit = opts.filter((l) => sameChoice(l, a));
+  return hit.length === 1 ? hit[0] : "";
 }
 
 /** What goes into the box for a kept answer. */

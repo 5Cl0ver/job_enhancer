@@ -188,3 +188,77 @@ test("a confirm is only ever for the job this page is tied to", async () => {
   expect(await ext.bg({ type: "getWorkChoice", tabId })).toMatchObject({ on: true, tie: { jobId: "K", hasResume: true }, confirmed: null });
   await page.close();
 });
+
+// Spec: "With no strong tie, the panel asks which job." With the switch on,
+// a page tied to no saved job gets no résumé file and no past job from ANY
+// résumé (the usual one too) until the user answers in the panel.
+async function openPanel(page) {
+  const tabId = await ext.tabIdOf(page);
+  const panel = await ext.context.newPage();
+  await panel.setViewportSize({ width: 380, height: 900 });
+  await panel.goto(`chrome-extension://${ext.extensionId}/dist/panel/index.html?tab=${tabId}`);
+  return { tabId, panel };
+}
+
+test("on, no strong tie: nothing from any résumé until the panel's 'which job' is answered (usual résumé)", async () => {
+  await setup({ jobs: [] });
+  const page = await ext.context.newPage();
+  await page.goto(KELSO_APPLY);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect(page.locator("#first_name")).not.toHaveValue("");
+  expect(await fileName(page, "#resume")).toBe("");
+  await expect(page.locator("#co-1")).toHaveValue("");
+  expect(await blocks(page)).toBe(1);
+
+  const { tabId, panel } = await openPanel(page);
+  expect(await ext.bg({ type: "getWorkChoice", tabId })).toMatchObject({ on: true, tie: null, asking: true, confirmed: null });
+  const card = panel.getByTestId("work-choice");
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  // Nothing pre-selected: the user says.
+  await expect(card.getByTestId("work-choice-fill")).toBeDisabled();
+  await card.getByLabel("Job for this application").selectOption({ label: "None of these: my usual résumé" });
+  await card.getByRole("button", { name: "Fill with my usual résumé" }).click();
+
+  await expect(page.locator("#co-1")).toHaveValue("Usual Cafe", { timeout: 15_000 });
+  expect(await fileName(page, "#resume")).toBe("usual.pdf");
+  await expect(panel.getByTestId("work-choice-line")).toContainText("your usual résumé");
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("on, no strong tie: a saved job picked in the panel fills from THAT job's résumé", async () => {
+  const other = { ...job("S", "https://elsewhere.example/postings/77", "r-kelso"), title: "Data Steward", company: "Brightfold" };
+  await setup({ jobs: [other] });
+  const page = await ext.context.newPage();
+  await page.goto(KELSO_APPLY);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  expect(await fileName(page, "#resume")).toBe("");
+  await expect(page.locator("#co-1")).toHaveValue("");
+
+  const { tabId, panel } = await openPanel(page);
+  // A job id that isn't one of the user's saved jobs is refused.
+  expect(await ext.bg({ type: "confirmWorkChoice", tabId, jobId: "not-mine" })).toMatchObject({ ok: false });
+  const card = panel.getByTestId("work-choice");
+  await expect(card).toBeVisible({ timeout: 10_000 });
+  await card.getByLabel("Job for this application").selectOption({ label: "Data Steward · Brightfold" });
+  await card.getByRole("button", { name: "Fill with Data Steward's résumé" }).click();
+
+  await expect(page.locator("#co-2")).toHaveValue("Tidewell", { timeout: 15_000 });
+  await expect(page.locator("#co-1")).toHaveValue("Quillstone");
+  expect(await fileName(page, "#resume")).toBe("kelso-tailored.pdf");
+  expect(await page.evaluate(() => window.__sent())).toBe(0);
+  await expect(panel.getByTestId("work-choice-line")).toContainText("Data Steward's résumé");
+  await Promise.all([page.close(), panel.close()]);
+});
+
+test("off, no tie: today's path exactly (the usual résumé, no card)", async () => {
+  await setup({ work: null, jobs: [] });
+  const page = await ext.context.newPage();
+  await page.goto(KELSO_APPLY);
+  expect((await ext.autofill(page)).ok).toBe(true);
+  await expect(page.locator("#co-1")).toHaveValue("Usual Cafe", { timeout: 15_000 });
+  expect(await fileName(page, "#resume")).toBe("usual.pdf");
+  const { tabId, panel } = await openPanel(page);
+  expect(await ext.bg({ type: "getWorkChoice", tabId })).toMatchObject({ on: false });
+  await expect(panel.getByTestId("work-choice")).toHaveCount(0);
+  await Promise.all([page.close(), panel.close()]);
+});

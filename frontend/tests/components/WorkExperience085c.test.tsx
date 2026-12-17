@@ -67,4 +67,23 @@ describe("Work experience (085 C)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Forget, ask me again" }));
     await waitFor(() => expect(del).toHaveBeenCalledWith("/v1/autofill/work-follow-ups/w1"));
   });
+
+  it("May we contact keeps the user's own choice (N/A is never turned into No, and never blocks Save)", async () => {
+    const row = { id: "w2", job_key: "tidewell|help desk intern|2019", job_label: "Help Desk Intern at Tidewell", answers: { may_contact: "N/A" }, updated_at: null };
+    get.mockResolvedValue([row]);
+    put.mockResolvedValue({ ...row, answers: { reason_leaving: "Internship ended", may_contact: "N/A" } });
+    renderIt(<WorkFollowUpsCard />);
+    expect(await screen.findByLabelText("May we contact")).toHaveValue("N/A");
+    fireEvent.change(screen.getByLabelText("Reason for leaving"), { target: { value: "Internship ended" } });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(put).toHaveBeenCalledWith("/v1/autofill/work-follow-ups", {
+        job_key: row.job_key,
+        job_label: row.job_label,
+        answers: { reason_leaving: "Internship ended", supervisor: "", supervisor_phone: "", may_contact: "N/A" },
+      }),
+    );
+  });
 });

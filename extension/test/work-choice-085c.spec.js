@@ -31,8 +31,19 @@ describe("workStep", () => {
   it("a later step of the same application with no tie of its own keeps the confirm", () => {
     expect(workStep({ on: true, tieId: null, held: { tieId: "J", jobId: "J" } })).toEqual({ step: "job", jobId: "J" });
   });
-  it("no tie and no confirm: today's 'Which job is this?' path", () => {
-    expect(workStep({ on: true, tieId: null, held: null })).toEqual({ step: "none" });
+  // Spec: "With no strong tie, the panel asks which job." Never the usual
+  // résumé's file and past jobs with no tap while the switch is on.
+  it("no tie and no confirm: ask which job, holding every résumé", () => {
+    expect(workStep({ on: true, tieId: null, held: null })).toEqual({ step: "ask", tieId: null });
+  });
+  it("a job picked with no tie holds for this application, and for that job's own page", () => {
+    const held = { tieId: null, jobId: "J" };
+    expect(workStep({ on: true, tieId: null, held })).toEqual({ step: "job", jobId: "J" });
+    expect(workStep({ on: true, tieId: "J", held })).toEqual({ step: "job", jobId: "J" });
+    expect(workStep({ on: true, tieId: "K", held })).toEqual({ step: "ask", tieId: "K" });
+    // "My usual résumé" picked with no tie: a page tied to a job later asks again.
+    expect(workStep({ on: true, tieId: null, held: { tieId: null, jobId: null } })).toEqual({ step: "usual" });
+    expect(workStep({ on: true, tieId: "J", held: { tieId: null, jobId: null } })).toEqual({ step: "ask", tieId: "J" });
   });
 });
 
@@ -55,7 +66,7 @@ describe("heldFor", () => {
     expect(siteOf(B)).toBe(wd.site);
     expect(heldFor(wd, A, T0 + 60_000)).toBe(wd);
     expect(heldFor(wd, B, T0 + 60_000)).toBe(null);
-    expect(workStep({ on: true, tieId: null, held: heldFor(wd, B, T0 + 60_000) })).toEqual({ step: "none" });
+    expect(workStep({ on: true, tieId: null, held: heldFor(wd, B, T0 + 60_000) })).toEqual({ step: "ask", tieId: null });
     // A later step of the same application with no posting id keeps it.
     expect(heldFor(wd, "https://acme.wd5.myworkdayjobs.com/en-US/careers/apply/myExperience", T0 + 60_000)).toBe(wd);
   });
@@ -90,15 +101,23 @@ describe("createWorkChoice", () => {
     expect(await createWorkChoice({ chrome: c, now: () => T0, fetchCopy }).isOn()).toBe(true);
   });
 
-  it("a confirm needs a tie, and only that job or the usual résumé", async () => {
+  it("a page tied to a job: a confirm is only for that job or the usual résumé", async () => {
     const w = createWorkChoice({ chrome: fakeChrome({ work: { mode: "on" } }), now: () => T0 });
-    expect(await w.confirm(tab, null, "J")).toBe(false);
     expect(await w.confirm(tab, "J", "K")).toBe(false);
     expect(await w.held(tab)).toBe(null);
     expect(await w.confirm(tab, "J", "J")).toBe(true);
     expect(await w.held(tab)).toMatchObject({ tieId: "J", jobId: "J" });
     expect(await w.confirm(tab, "J", null)).toBe(true);
     expect(await w.held(tab)).toMatchObject({ tieId: "J", jobId: null });
+  });
+
+  it("no tie: the user's pick (a saved job, or the usual résumé) is kept for this application", async () => {
+    const w = createWorkChoice({ chrome: fakeChrome({ work: { mode: "on" } }), now: () => T0 });
+    expect(await w.confirm(tab, null, "J")).toBe(true);
+    expect(await w.held(tab)).toMatchObject({ tieId: null, jobId: "J" });
+    expect(await w.confirm(tab, null, null)).toBe(true);
+    expect(await w.held(tab)).toMatchObject({ tieId: null, jobId: null });
+    expect(await w.confirm({ id: 1, url: "chrome://newtab/" }, null, null)).toBe(false);
   });
 
   it("ends on another posting, a board, Submit, a closed tab; a sign-in on the way keeps it", async () => {

@@ -192,11 +192,12 @@ export function Apply({
   // letter only for a fill the user asks for by name, one at a time.
   const { suggestion, refresh } = useJobSuggestion();
   const offered = !match ? suggestion : null;
-  // Work experience (085 C, the switch on): on a page tied to a saved job,
-  // one tap says whose résumé fills this application (in place of the two
-  // per-press buttons above); nothing from any résumé goes in before it.
+  // Work experience (085 C, the switch on): one tap says whose résumé fills
+  // this application (in place of the two per-press buttons above): the tied
+  // job pre-selected, or with no strong tie which job; nothing from any
+  // résumé goes in before it.
   const work = useWorkChoice();
-  const workAsk = work.on && !!work.tie && !work.confirmed;
+  const workAsk = work.on && work.asking && !work.confirmed;
   const useJob = offered ? filesLabel(offered) : null;
   const [moved, setMoved] = React.useState(false);
   // The suggested job the user's last press here filled with (spec 040), as
@@ -392,7 +393,7 @@ export function Apply({
         )}
         <StatusLine presence={fill.presence} busy={busy} filledNow={entries.length} needNow={needYou.length} onlyYouNow={needYou.filter((n) => n.personal || n.only_you).length} alreadyNow={already.length} tabId={tab.id} />
         {/* The choice above says whose files: no second line about it. */}
-        {work.on && (work.tie || work.confirmed) ? (
+        {work.on ? (
           <WorkChoiceLine work={work} />
         ) : (
           !(offered && useJob) && <ResumeChoice match={match} asking={!match && !offered && isApplication && saved.jobs.length > 0} />

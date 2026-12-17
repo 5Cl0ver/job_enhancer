@@ -6,7 +6,7 @@
 // as a card naming the job; never a custom answer that could fill another
 // job's block. Switch off: exactly as before. Invented applicant only.
 import { describe, expect, it, vi } from "vitest";
-import { followUpAnswer, followUpKind, followUpPlaces, followUpValues, jobLabel, workKey } from "../src/autofill/classify/workFollowUps.js";
+import { followUpAnswer, followUpChoice, followUpKind, followUpPlaces, followUpValues, jobLabel, workKey } from "../src/autofill/classify/workFollowUps.js";
 import { profileValues } from "../src/autofill/classify/profileKeys.js";
 import { fillSections } from "../src/autofill/sections/index.js";
 import { createSession } from "../src/autofill/session.js";
@@ -48,13 +48,50 @@ describe("which follow-up a box asks", () => {
     expect(workKey(null)).toBe("");
     expect(jobLabel(WORK[0])).toBe("Support Analyst at Quillstone");
   });
-  it("May we contact: Yes or No only", () => {
-    expect(followUpAnswer("may_contact", "Yes, you may")).toBe("Yes");
+  it("May we contact: only an exact Yes or No becomes Yes or No; anything else is kept as the user's own words", () => {
     expect(followUpAnswer("may_contact", "no")).toBe("No");
-    expect(followUpAnswer("may_contact", "Maybe later")).toBe("");
+    expect(followUpAnswer("may_contact", " YES! ")).toBe("Yes");
+    expect(followUpAnswer("may_contact", "No.")).toBe("No");
+    // "N/A" once read as "No" (/^no?\b/): a wrong fill next time. Never again.
+    expect(followUpAnswer("may_contact", "N/A")).toBe("N/A");
+    expect(followUpAnswer("may_contact", "n/a")).toBe("n/a");
+    expect(followUpAnswer("may_contact", "Not applicable")).toBe("Not applicable");
+    expect(followUpAnswer("may_contact", "Prefer not to say")).toBe("Prefer not to say");
+    expect(followUpAnswer("may_contact", "Ask me first")).toBe("Ask me first");
+    expect(followUpAnswer("may_contact", "Nope")).toBe("Nope");
+    expect(followUpAnswer("may_contact", "Yes, you may")).toBe("Yes, you may");
+    expect(followUpAnswer("may_contact", "Maybe later")).toBe("Maybe later");
+    expect(followUpAnswer("may_contact", "x".repeat(101))).toBe("");
     expect(followUpAnswer("reason_leaving", "  Moved\nto Portland ")).toBe("Moved to Portland");
+    expect(followUpAnswer("reason_leaving", "N/A")).toBe("N/A");
+    expect(followUpAnswer("supervisor", "No")).toBe("No");
+    expect(followUpAnswer("supervisor_phone", "N/A")).toBe("N/A");
     expect(followUpValues("may_contact", "Yes")).toEqual(["Yes"]);
     expect(followUpValues("supervisor", "Dana Reyes")).toEqual(["Dana Reyes"]);
+  });
+});
+
+describe("followUpChoice: a kept answer only ever goes into the box's exact option", () => {
+  const box = (kind, labels) => ({ kind, options: labels.map((label) => ({ label })) });
+  it("May we contact: N/A only into an N/A option, No never into N/A or Not applicable", () => {
+    expect(followUpChoice(box("radio", ["Yes", "No", "N/A"]), "N/A")).toBe("N/A");
+    expect(followUpChoice(box("radio", ["Yes", "No"]), "N/A")).toBe("");
+    expect(followUpChoice(box("radio", ["Yes", "N/A"]), "No")).toBe("");
+    expect(followUpChoice(box("select", ["Select...", "Yes", "Not applicable"]), "No")).toBe("");
+    expect(followUpChoice(box("select", ["Yes.", "No."]), "No")).toBe("No.");
+    expect(followUpChoice(box("buttons", ["Yes", "No", "Prefer not to say"]), "Prefer not to say")).toBe("Prefer not to say");
+    expect(followUpChoice(box("radio", ["Yes, you may contact them", "No"]), "Yes")).toBe("");
+  });
+  it("Reason for leaving in a list: only the very same reason, never a near one", () => {
+    expect(followUpChoice(box("select", ["Laid off - position eliminated", "Resigned"]), "Laid off")).toBe("");
+    expect(followUpChoice(box("select", ["Laid off", "Resigned"]), "resigned")).toBe("Resigned");
+  });
+  it("a typed box takes the answer as kept; a list that can't be read yet is picked exactly as it opens", () => {
+    expect(followUpChoice({ kind: "text" }, "Moved to Portland")).toBe("Moved to Portland");
+    expect(followUpChoice({ kind: "textarea" }, "N/A")).toBe("N/A");
+    expect(followUpChoice({ kind: "combobox", options: [] }, "Dana Reyes")).toBe("Dana Reyes");
+    expect(followUpChoice({ kind: "combobox", options: [{ label: "Dana Reyes-Moore" }] }, "Dana Reyes")).toBe("");
+    expect(followUpChoice({ kind: "text" }, "")).toBe("");
   });
 });
 
@@ -181,6 +218,55 @@ describe("follow-ups with the switch on", () => {
     expect((await s.fix(card.id, "Moved")).ok).toBe(true);
     expect(send.mock.calls.map(([m]) => m.type)).not.toContain("saveCustomAnswers");
     expect(send.mock.calls.map(([m]) => m.type)).not.toContain("saveWorkFollowUp");
+  });
+});
+
+// A block whose "May we contact?" also offers N/A, and whose reason is a list.
+const listRow = (mc) => `<div class="job">
+  <label>Company name <input class="co"></label>
+  <label>Title <input class="ti"></label>
+  <label>Reason for leaving <select class="why"><option value="">Select...</option><option>Laid off - position eliminated</option><option>Resigned</option></select></label>
+  <fieldset><legend>May we contact this employer?</legend>${mc.map((m) => `<label><input type="radio" name="mc" value="${m}"> ${m}</label>`).join("")}</fieldset></div>`;
+const listPage = (mc) => parse(`<form><h3>Employment history</h3><div class="rows">${listRow(mc)}</div><button type="button" id="send">Submit application</button></form>`);
+
+describe("a kept answer that isn't a plain Yes or No (never a wrong fill)", () => {
+  it("N/A kept: goes into an N/A option, never into No", async () => {
+    const doc = listPage(["Yes", "No", "N/A"]);
+    await fill(doc, copyOf(WORK.slice(0, 1), "on", { [Q]: { may_contact: "N/A" } }));
+    expect(picked(doc)).toEqual(["N/A"]);
+  });
+  it("N/A kept and the box has only Yes and No: a card, nothing picked", async () => {
+    const doc = listPage(["Yes", "No"]);
+    const s = await fill(doc, copyOf(WORK.slice(0, 1), "on", { [Q]: { may_contact: "N/A" } }));
+    expect(picked(doc)).toEqual([""]);
+    const card = s.report().need_you.find((n) => n.reason === "work_follow_up" && n.work.kind === "may_contact");
+    expect(card.work.key).toBe(Q);
+  });
+  it("No kept and the box offers Yes or N/A: a card, never N/A", async () => {
+    const doc = listPage(["Yes", "N/A"]);
+    const s = await fill(doc, copyOf(WORK.slice(0, 1), "on", { [Q]: { may_contact: "No" } }));
+    expect(picked(doc)).toEqual([""]);
+    expect(s.report().need_you.some((n) => n.reason === "work_follow_up" && n.work.kind === "may_contact")).toBe(true);
+  });
+  it("a kept reason goes only into its exact option: 'Laid off' never becomes 'Laid off - position eliminated'", async () => {
+    const doc = listPage(["Yes", "No"]);
+    const s = await fill(doc, copyOf(WORK.slice(0, 1), "on", { [Q]: { reason_leaving: "Laid off", may_contact: "Yes" } }));
+    expect(doc.querySelector(".why").value).toBe("");
+    expect(picked(doc)).toEqual(["Yes"]);
+    expect(s.report().need_you.some((n) => n.reason === "work_follow_up" && n.work.kind === "reason_leaving")).toBe(true);
+    const doc2 = listPage(["Yes", "No"]);
+    await fill(doc2, copyOf(WORK.slice(0, 1), "on", { [Q]: { reason_leaving: "Resigned" } }));
+    expect(doc2.querySelector(".why").value).toBe("Resigned");
+  });
+  it("N/A picked on the card is kept as N/A for that job, never as No", async () => {
+    const doc = listPage(["Yes", "No", "N/A"]);
+    const send = sendSpy();
+    const s = await fill(doc, copyOf(WORK.slice(0, 1), "on", {}), send);
+    const card = s.report().need_you.find((n) => n.reason === "work_follow_up" && n.work.kind === "may_contact");
+    send.mockClear();
+    expect((await s.fix(card.id, "N/A")).ok).toBe(true);
+    expect(picked(doc)).toEqual(["N/A"]);
+    expect(send).toHaveBeenCalledWith({ type: "saveWorkFollowUp", key: Q, label: "Support Analyst at Quillstone", kind: "may_contact", answer: "N/A" });
   });
 });
 

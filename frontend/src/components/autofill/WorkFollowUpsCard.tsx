@@ -8,7 +8,8 @@ const ASKS: { kind: FollowUpKind; label: string; max: number }[] = [
   { kind: "reason_leaving", label: "Reason for leaving", max: 200 },
   { kind: "supervisor", label: "Supervisor", max: 200 },
   { kind: "supervisor_phone", label: "Supervisor's phone", max: 40 },
-  { kind: "may_contact", label: "May we contact (Yes or No)", max: 3 },
+  // Yes, No, or the exact choice the user picked on a form ("N/A"): kept as it is.
+  { kind: "may_contact", label: "May we contact", max: 100 },
 ];
 
 /**
@@ -38,8 +39,6 @@ function FollowUpRow({ row }: { row: WorkFollowUp }) {
   const [error, setError] = useState("");
   useEffect(() => setDraft(row.answers), [row.answers]);
   const changed = ASKS.some(({ kind }) => (draft[kind] || "") !== (row.answers[kind] || ""));
-  const mayContact = (draft.may_contact || "").trim();
-  const valid = !mayContact || mayContact === "Yes" || mayContact === "No";
   const send = () => {
     setError("");
     const answers = Object.fromEntries(ASKS.map(({ kind }) => [kind, (draft[kind] || "").trim()]));
@@ -60,13 +59,12 @@ function FollowUpRow({ row }: { row: WorkFollowUp }) {
         </label>
       ))}
       <div className="flex flex-wrap items-center gap-2">
-        <Button size="sm" disabled={!changed || !valid || save.isPending} onClick={send}>
+        <Button size="sm" disabled={!changed || save.isPending} onClick={send}>
           Save
         </Button>
         <Button size="sm" variant="outline" disabled={forget.isPending} onClick={() => forget.mutate(row.id, { onError: () => setError("Couldn't forget it. Try again.") })}>
           Forget, ask me again
         </Button>
-        {!valid && <span className="text-sm text-problem">May we contact: Yes or No.</span>}
         {error && (
           <span role="alert" className="text-sm text-problem">
             {error}

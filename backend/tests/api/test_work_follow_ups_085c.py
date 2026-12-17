@@ -68,7 +68,7 @@ async def test_answers_are_kept_and_merged_per_job(client: AsyncClient, db_sessi
         {"job_key": KEY, "answers": {"reason_leaving": "two\nlines"}},
         {"job_key": KEY, "answers": {"reason_leaving": "x" * 201}},
         {"job_key": KEY, "answers": {"supervisor_phone": "5" * 41}},
-        {"job_key": KEY, "answers": {"may_contact": "Maybe"}},
+        {"job_key": KEY, "answers": {"may_contact": "x" * 101}},
         {"job_key": KEY, "answers": {"salary": "90000"}},
         {"job_key": KEY, "answers": {}},
         {"job_key": KEY, "job_label": "x" * 301, "answers": {"supervisor": "Dana"}},
@@ -76,6 +76,15 @@ async def test_answers_are_kept_and_merged_per_job(client: AsyncClient, db_sessi
 )
 async def test_bad_input_is_refused(client: AsyncClient, body):
     assert (await client.put(URL, json=body)).status_code == 422
+
+
+async def test_may_contact_keeps_the_users_own_choice(client: AsyncClient):
+    # Only Yes or No used to be accepted, so Job Catcher read "N/A" as "No"
+    # (a wrong fill next time). The exact choice is kept as the user made it.
+    for choice in ("N/A", "Not applicable", "Prefer not to say", "No"):
+        r = await _put(client, may_contact=choice)
+        assert r.status_code == 200
+        assert r.json()["answers"] == {"may_contact": choice}
 
 
 async def test_only_my_own_rows(client: AsyncClient, db_session):

@@ -12,7 +12,7 @@ import { combine } from "./classify/combine.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
-import { followUpAnswer, followUpNote, followUpPlaces, followUpValues, jobLabel, workKey } from "./classify/workFollowUps.js";
+import { followUpAnswer, followUpChoice, followUpNote, followUpPlaces, followUpValues, jobLabel, sameChoice as sameFollowUp, workKey } from "./classify/workFollowUps.js";
 import { siteKey } from "./hosts.js";
 import { rulesHere } from "./rulesSchema.js";
 import { voteFor } from "./votes.js";
@@ -1239,10 +1239,16 @@ export function createSession(deps) {
       // edit): whose block this is can't be told, so it's asked, never kept.
       const there = fu.company ? readField(fu.company).trim() : "";
       const key = there && job && !agrees(fu.company, there, job.company) ? "" : workKey(job);
-      const values = key ? followUpValues(fu.kind, copy.work?.follow_ups?.[key]?.[fu.kind]) : [];
-      if (values.length) {
-        await putSection(field, values, { correct: false });
-        return;
+      const kept = key ? followUpValues(fu.kind, copy.work?.follow_ups?.[key]?.[fu.kind])[0] || "" : "";
+      // A box with choices: only its option saying exactly the kept answer
+      // ("N/A" never into "No"), else a card. Never a near one.
+      const value = kept ? followUpChoice(field, kept) : "";
+      if (value) {
+        const pick = field.kind === "combobox" && !field.pick;
+        if (pick) field.pick = (opts) => opts.findIndex((o) => sameFollowUp(o.label, kept));
+        const res = await putSection(field, [value], { correct: false });
+        if (pick) delete field.pick;
+        if (res?.ok || res?.skipped) return;
       }
       leave(field, "work_follow_up", undefined, undefined, followUpNote(fu.kind, key ? job : null));
       // Its answer is kept for this job only (`key` "": the block's job can't

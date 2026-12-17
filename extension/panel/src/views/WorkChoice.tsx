@@ -3,12 +3,13 @@
 // posting, or an Apply press on its listing), nothing from any résumé goes
 // in until the user says: that job's résumé is pre-selected, and ONE tap
 // ("Fill with <job>'s résumé") confirms it for this application and fills.
-// Never silent (spec 040's lesson): once confirmed, a line says whose résumé
+// With no strong tie the card asks which job (one of the saved jobs, or my
+// usual résumé), nothing pre-selected, and nothing goes in before. Never silent (spec 040's lesson): once confirmed, a line says whose résumé
 // fills, with Change. The background holds the choice
 // (src/background/workChoice.js); the panel only shows and asks.
 import * as React from "react";
 import { Zap } from "lucide-react";
-import { Button, Card, Muted } from "@/ui";
+import { Button, Card, Muted, Select } from "@/ui";
 import { send } from "@/lib/chrome";
 import { usePanel } from "@/lib/store";
 
@@ -25,11 +26,13 @@ export interface WorkState {
   on: boolean;
   /** The saved job this page is tied to, if any. */
   tie: WorkJob | null;
+  /** Nothing from any résumé until the user says (tied or not). */
+  asking: boolean;
   /** Confirmed for this application: `jobId` null = the usual résumé. */
   confirmed: { jobId: string | null; title: string } | null;
 }
 
-const OFF: WorkState = { on: false, tie: null, confirmed: null };
+const OFF: WorkState = { on: false, tie: null, asking: false, confirmed: null };
 
 /** The background's word on this tab; `refresh` after a fill or a tap. */
 export function useWorkChoice(): WorkState & { refresh: () => void } {
@@ -43,7 +46,7 @@ export function useWorkChoice(): WorkState & { refresh: () => void } {
     const load = async () => {
       if (tabId == null) return setState(OFF);
       const r = (await send({ type: "getWorkChoice", tabId })) as Partial<WorkState> | null;
-      if (live) setState(r?.on ? { on: true, tie: r.tie || null, confirmed: r.confirmed || null } : OFF);
+      if (live) setState(r?.on ? { on: true, tie: r.tie || null, asking: !!r.asking, confirmed: r.confirmed || null } : OFF);
     };
     load();
     // A tap, a press on a listing, the switch or the saved jobs changing.
@@ -61,11 +64,18 @@ export function useWorkChoice(): WorkState & { refresh: () => void } {
 
 const whose = (j: WorkJob) => (j.hasResume ? `${j.title}'s résumé` : `${j.title} (your usual résumé: it has none of its own)`);
 
+type ChoiceProps = { work: WorkState & { refresh: () => void }; onFill: () => void; filling: boolean; disabled: boolean };
+
+/** The card while nothing from any résumé has gone in: tied, the job pre-selected; else which job. */
+export function WorkChoice(props: ChoiceProps) {
+  return props.work.tie ? <TiedChoice {...props} /> : <PickChoice {...props} />;
+}
+
 /**
  * The one tap: the tied job's résumé pre-selected, or my usual résumé; the
  * button confirms it for this application and fills.
  */
-export function WorkChoice({ work, onFill, filling, disabled }: { work: WorkState & { refresh: () => void }; onFill: () => void; filling: boolean; disabled: boolean }) {
+function TiedChoice({ work, onFill, filling, disabled }: ChoiceProps) {
   const { tab } = usePanel();
   const tie = work.tie;
   const [pick, setPick] = React.useState<"job" | "usual">("job");
@@ -100,6 +110,52 @@ export function WorkChoice({ work, onFill, filling, disabled }: { work: WorkStat
       </div>
       <Muted>Its file and your past jobs go in for this application only. Nothing goes in until you press.</Muted>
       <Button onClick={go} busy={filling} disabled={filling || disabled} className="h-auto w-full whitespace-normal py-2" data-testid="work-choice-fill">
+        {!filling && <Zap />}
+        {filling ? "Filling…" : label}
+      </Button>
+      {note && <span className="text-xs text-destructive">{note}</span>}
+    </Card>
+  );
+}
+
+const USUAL = "usual";
+
+/**
+ * No strong tie (spec 085: "the panel asks which job"): one of the saved
+ * jobs or my usual résumé, nothing pre-selected; the button confirms the
+ * pick for this application and fills.
+ */
+function PickChoice({ work, onFill, filling, disabled }: ChoiceProps) {
+  const { tab, saved } = usePanel();
+  const [pick, setPick] = React.useState("");
+  const [note, setNote] = React.useState("");
+  React.useEffect(() => setPick(""), [tab.url]);
+  const chosen = pick && pick !== USUAL ? saved.jobs.find((j) => j.id === pick) || null : null;
+  const go = async () => {
+    if (tab.id == null || !pick) return;
+    setNote("");
+    const r = (await send({ type: "confirmWorkChoice", tabId: tab.id, jobId: pick === USUAL ? null : pick })) as { ok?: boolean } | null;
+    if (!r?.ok) return setNote("The page changed. Choose again.");
+    work.refresh();
+    onFill();
+  };
+  const label = pick === USUAL ? "Fill with my usual résumé" : chosen ? `Fill with ${chosen.title}'s résumé` : "Choose a job first";
+  return (
+    <Card className="flex flex-col gap-2" data-testid="work-choice">
+      <span className="text-[13px] text-quiet">Which job is this application for?</span>
+      <Select aria-label="Job for this application" value={pick} onChange={(e) => setPick(e.target.value)}>
+        <option value="" disabled>
+          Choose…
+        </option>
+        <option value={USUAL}>None of these: my usual résumé</option>
+        {saved.jobs.map((j) => (
+          <option key={j.id} value={j.id}>
+            {`${j.title}${j.company ? ` · ${j.company}` : ""}${j.resume_id ? "" : " (your usual résumé)"}`}
+          </option>
+        ))}
+      </Select>
+      <Muted>Its résumé and your past jobs go in for this application only. Nothing goes in until you press.</Muted>
+      <Button onClick={go} busy={filling} disabled={!pick || filling || disabled} className="h-auto w-full whitespace-normal py-2" data-testid="work-choice-fill">
         {!filling && <Zap />}
         {filling ? "Filling…" : label}
       </Button>

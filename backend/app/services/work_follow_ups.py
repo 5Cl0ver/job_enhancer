@@ -23,7 +23,9 @@ MAX_LEN = {
     "reason_leaving": 200,
     "supervisor": 200,
     "supervisor_phone": 40,
-    "may_contact": 3,
+    # Yes, No, or the user's own exact choice ("N/A", "Prefer not to say"):
+    # never read as Yes or No.
+    "may_contact": 100,
 }
 # One line of text: no line breaks or other control characters.
 _CONTROL = re.compile(r"[\x00-\x1f\x7f]")

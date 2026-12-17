@@ -12,7 +12,9 @@
 //   application only: the same site, a few hours at most, and it ends on
 //   another posting of that site, a board, a search or the app, Submit, or
 //   closing the tab. A page tied to ANOTHER job asks again.
-// - No tie and no confirm: today's "Which job is this?" path.
+// - No strong tie and no confirm: the panel asks which job ("With no strong
+//   tie, the panel asks which job"): a saved job, or my usual résumé.
+//   Nothing from any résumé goes in before that tap either.
 // Unit-tested in test/work-choice-085c.spec.js.
 import { isSignIn, isWebPage, onHub, postingLevelId, putEntry, siteOf } from "../tabJob.js";
 
@@ -26,9 +28,11 @@ export const WORK_MS = 3 * 60 * 60_000; // an application longer than this is as
  */
 export function workStep({ on, tieId, held }) {
   if (!on) return null;
-  if (held && (!tieId || held.tieId === tieId)) return held.jobId ? { step: "job", jobId: held.jobId } : { step: "usual" };
-  if (tieId) return { step: "ask", tieId };
-  return { step: "none" };
+  // A pick made with no tie also holds on that very job's own page.
+  const forThis = !tieId || held?.tieId === tieId || (!held?.tieId && !!held?.jobId && held.jobId === tieId);
+  if (held && forThis) return held.jobId ? { step: "job", jobId: held.jobId } : { step: "usual" };
+  // Tied: that job pre-selected. No tie: the panel asks which job.
+  return { step: "ask", tieId: tieId || null };
 }
 
 /**
@@ -80,12 +84,13 @@ export function createWorkChoice({ chrome: c = globalThis.chrome, now = () => Da
   }
 
   /**
-   * The user's tap: `jobId` (the tied job) or null (the usual résumé), for
-   * the job this page is tied to now. Refused without a tie, or for any other job.
+   * The user's tap: `jobId` (a saved job) or null (the usual résumé). On a
+   * page tied to a job only that job or the usual résumé; with no tie the
+   * job the user picked (the caller checks it is one of theirs).
    */
   async function confirm(tab, tieId, jobId) {
-    if (tab?.id == null || !isWebPage(tab.url) || !tieId || (jobId && jobId !== tieId)) return false;
-    await put(tab.id, { tieId, jobId: jobId || null, site: siteOf(tab.url), posting: postingLevelId(tab.url), at: now() });
+    if (tab?.id == null || !isWebPage(tab.url) || (tieId && jobId && jobId !== tieId)) return false;
+    await put(tab.id, { tieId: tieId || null, jobId: jobId || null, site: siteOf(tab.url), posting: postingLevelId(tab.url), at: now() });
     return true;
   }
 

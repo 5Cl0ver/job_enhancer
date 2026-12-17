@@ -47,8 +47,6 @@ class WorkFollowUpIn(BaseModel):
                 raise ValueError(f"unknown question {kind!r}")
             if len(value) > svc.MAX_LEN[kind] or not svc.one_line(value):
                 raise ValueError(f"{kind}: one short line")
-            if kind == "may_contact" and value.strip() not in ("", "Yes", "No"):
-                raise ValueError("may_contact: Yes or No")
         return v
 
 

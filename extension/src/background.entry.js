@@ -1865,7 +1865,9 @@ async function workChoiceMessage(msg) {
   const own = await linkedJob(tab).catch(() => null);
   const tieId = await workTie(tab, own);
   if (msg.type === "confirmWorkChoice") {
-    const ok = await workChoice.confirm(tab, tieId, typeof msg.jobId === "string" ? msg.jobId : null);
+    const jobId = typeof msg.jobId === "string" ? msg.jobId : null;
+    // With no tie, the job picked must be one of the user's saved jobs.
+    const ok = (tieId || !jobId || !!(await savedJobById(jobId))) && (await workChoice.confirm(tab, tieId, jobId));
     changed(tab.id);
     return { ok, on: true };
   }
@@ -1874,7 +1876,7 @@ async function workChoiceMessage(msg) {
   const brief = (j) => (j ? { jobId: j.id, title: j.title || "", company: j.company || "", hasResume: !!j.resume_id, hasLetter: !!j.cover_letter_id } : null);
   const tie = brief(tieId ? await savedJobById(tieId) : null);
   const done = step.step === "job" || step.step === "usual";
-  return { ok: true, on: true, tie, confirmed: done ? { jobId: held.jobId || null, title: held.jobId ? (await savedJobById(held.jobId))?.title || "" : "" } : null };
+  return { ok: true, on: true, tie, asking: step.step === "ask", confirmed: done ? { jobId: held.jobId || null, title: held.jobId ? (await savedJobById(held.jobId))?.title || "" : "" } : null };
 }
 
 /** A past job's follow-up answered on its card (085 C): kept for that job in the account. */
@@ -3136,7 +3138,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const runTab = runResume || runLetter !== undefined;
         // Work experience (085 C, the switch on): the job confirmed for this
         // application with one tap in the panel, else nothing from any
-        // résumé until then (never a run's tab). Off: null, today's path.
+        // résumé until then, tied to a job or not: the panel asks (never a
+        // run's tab). Off: null, today's path.
         const work = runTab ? null : await workFor(tab, own).catch(() => null);
         const workJob = work?.step === "job" && work.jobId !== own?.id ? work.jobId : null;
         const pickedId = work ? workJob : own || runTab ? null : await tabJobs.fillJob(tab, null, nonce).catch(() => null);
