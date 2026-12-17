@@ -177,7 +177,18 @@ export interface FillStatus {
   checks?: number;
   /** Keep going (spec 085 B2) stopped here, and why; `steps`: Next presses in this run. */
   going?: { stopped: GoingStop; steps: number };
+  /** One page at a time (085): the Next page button (`ready`), why not, or the review page; `frameId`: the frame it presses in. */
+  next?: NextPage;
   at: number;
+}
+/** One page at a time (085, autofill/keepGoing.js nextPageState): what the panel shows under the fill. */
+export interface NextPage {
+  ready?: boolean;
+  why?: GoingStop;
+  /** How many boxes need the user first. */
+  need?: number;
+  review?: boolean;
+  frameId?: number;
 }
 /** Why Keep going stopped (autofill/keepGoing.js decideAfterFill). */
 export type GoingStop = "user_busy" | "needs_you" | "review" | "error" | "no_change" | "sign_in" | "limit" | "unsure";

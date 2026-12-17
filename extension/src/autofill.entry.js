@@ -52,7 +52,8 @@ import { choicesOf, pageAnswers, stepName } from "./autofill/applyPage.js";
 import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
 import { whileWorking } from "./autofill/keepAlive.js";
-import { USER_EVENTS, createUserWatch, decideAfterFill, pressAndWait, snapshotBoxes, stepKeyOf, typingInFocus } from "./autofill/keepGoing.js";
+import { USER_EVENTS, createUserWatch, decideAfterFill, nextPageState, pressAndWait, snapshotBoxes, stepKeyOf, typingInFocus } from "./autofill/keepGoing.js";
+import { STEP_MODE_KEY, afterStepPlan, readStepMode, stepModeOf } from "./autofill/stepMode.js";
 
 // This copy owns the page (see orphan.js): drop what older copies drew.
 const isCurrent = claimPage("autofill");
@@ -557,6 +558,8 @@ function report({ action = false, refresh = false } = {}) {
   if (refresh && said === lastReported) return r;
   lastReported = said;
   send({ type: "sessionUpdate", session: action ? { ...r, action: true } : refresh ? { ...r, refresh: true } : r });
+  // One page at a time (085): a box answered from the panel may make the step ready.
+  if (action || refresh) pageAgainSoon();
   return r;
 }
 
@@ -1004,7 +1007,7 @@ async function superAutofill() {
 }
 
 // ---- Keep going (spec 085 B2) ----------------------------------------------
-// With the panel's Keep going switch on (off by default) and Super autofill
+// With "The whole application" chosen (085: je_step_mode "whole") and Super autofill
 // running: once a step filled and nothing on it is left for the user, the
 // page's own Next / Continue is pressed (autofill/keepGoing.js decides which,
 // never a Submit, an agreement, a sign-in or an account button), and the next
@@ -1044,22 +1047,221 @@ function userBusy() {
   }
 }
 
-/** After a fill: Keep going looks at the step once things are quiet. */
+/**
+ * After a fill, once things are quiet: the user's choice (085, stepMode.js)
+ * says what happens. "The whole application" with keep filling on: Keep
+ * going's runner. Otherwise (One page at a time, the default, or not chosen
+ * yet): the panel's Next page button, shown when the step is ready. Never
+ * pressed by itself.
+ */
 function afterFill(out) {
-  if (!out?.ok || out.stepMoved || !keepOn) return;
+  if (!out?.ok || out.stepMoved) return;
   try {
     boxesAtFill = snapshotBoxes(document, shownValue);
   } catch {
     boxesAtFill = null;
   }
   clearTimeout(goingTimer);
-  goingTimer = setTimeout(() => goOn().catch(() => {}), GOING_SETTLE_MS);
+  goingTimer = setTimeout(() => afterStep().catch(() => {}), GOING_SETTLE_MS);
+}
+
+async function afterStep() {
+  const mode = stepModeOf(await readStepMode(chrome.storage.sync));
+  if (afterStepPlan({ mode, keepOn }) === "run") return goOn();
+  return pageNext();
+}
+
+/** The step's "Done" line without what Keep going or Next page said on it before. */
+function doneBase() {
+  if (lastStatus?.phase !== "done") return { phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, auto: true };
+  const { going: _going, next: _next, ...base } = lastStatus;
+  return base;
 }
 
 /** The panel's line: the step's "Done" with why Keep going stopped there. */
 function sayGoing(stopped) {
-  const base = lastStatus?.phase === "done" ? lastStatus : { phase: "done", filled: lastReport.filled, need: lastReport.need, already: lastReport.already, auto: true };
-  status({ ...base, going: { stopped, steps: goingSteps } }, { now: true });
+  status({ ...doneBase(), going: { stopped, steps: goingSteps } }, { now: true });
+}
+
+// ---- One page at a time (spec 085, the owner's 2026-12-16 request) ----------
+// The default choice: after a step filled, the panel shows a big "Next page"
+// button once the step is ready (the same checks as Keep going), or why not
+// ("2 boxes need you first"), or "Review page reached". Nothing moves until
+// the user presses it; the press presses the page's OWN Next / Continue with
+// Keep going's safe picker (never Submit, Apply, agree, sign or certify),
+// waits for the next step, and that step fills like a press. Never on an
+// Apply for me / Apply with Claude run. What the panel gets: a state and a
+// count, never a page's words.
+
+/** The user at work on the page this recently (a key, typing, a press): not "busy" once they stop. */
+const PAGE_QUIET_MS = 1500;
+/** How soon after the user's last touch the button is looked at again. */
+const PAGE_AGAIN_MS = 1800;
+let pageWatch = null; // {step} while the panel shows this step's Next page state
+let pageSaid = "";
+let pageAgainTimer = null;
+let cameByNext = false; // this step was reached by a Next page press
+
+/** May the Next page button show in this frame now? The background's answer, or null. */
+async function pageGate() {
+  if (applyMode?.state?.active || applyMode?.state?.guard) return null;
+  // A Fill press still filling the tab (another frame): its result is written first.
+  for (let i = 0; i < 40; i++) {
+    const st = await send({ type: "keepGoing", op: "page" });
+    if (!st?.ok) return null;
+    if (!st.pressing) return st;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  return null;
+}
+
+/** The step's Next page state, as nextPageState decides it (with the element to press). */
+function pageStateNow(otherNeeds = 0) {
+  return nextPageState({
+    doc: document,
+    url: location.href,
+    report: session.report(),
+    presence: lastPresence,
+    uploading: uploading(),
+    fields: session.scan(),
+    otherNeeds,
+    scope: openModal(),
+    stepName: stepName(document),
+    userBusy: userWatch.since(Date.now() - PAGE_QUIET_MS),
+    moved: cameByNext,
+  });
+}
+
+/** Said on the panel's line; the element to press stays here. */
+function sayNext(s) {
+  const next = !s ? null : s.review ? { review: true } : s.ready ? { ready: true } : { ready: false, why: s.why, ...(s.need ? { need: s.need } : {}) };
+  const said = JSON.stringify(next);
+  if (said === pageSaid && lastStatus?.next) return;
+  pageSaid = said;
+  const base = doneBase();
+  status(next ? { ...base, next } : base, { now: true });
+}
+
+/** After a fill (One page at a time): show the Next page button, why not, or the review page. */
+async function pageNext() {
+  if (!isCurrent() || state === "busy") return;
+  // Only the frame holding the application (or a page reached by Next page) speaks for it.
+  if (!session.isApplication() && !cameByNext) return;
+  const gate = await pageGate();
+  if (!gate || state === "busy" || !isCurrent()) return;
+  let s = null;
+  try {
+    s = pageStateNow(gate.otherNeeds || 0);
+  } catch {
+    s = null;
+  }
+  pageWatch = s && !s.review ? { step: stepNow() } : null;
+  pageSaid = "";
+  if (s) sayNext(s);
+}
+
+/** The step changed under the user (answers typed, a panel card answered): the button looked at again. */
+function pageAgainSoon() {
+  if (!pageWatch) return;
+  clearTimeout(pageAgainTimer);
+  pageAgainTimer = setTimeout(async () => {
+    if (!pageWatch || state === "busy" || !isCurrent()) return;
+    if (!sameStep(pageWatch.step, stepNow())) {
+      pageWatch = null;
+      return;
+    }
+    const gate = await pageGate();
+    if (!gate || !pageWatch || state === "busy") return;
+    try {
+      const s = pageStateNow(gate.otherNeeds || 0);
+      if (s) sayNext(s);
+    } catch {
+      /* a page mid-change: looked at on the next touch */
+    }
+  }, PAGE_AGAIN_MS);
+}
+for (const type of USER_EVENTS) document.addEventListener(type, (e) => e.isTrusted && pageAgainSoon(), true);
+
+/**
+ * The panel's Next page (relayed by the background): looked at again, then
+ * the page's own Next pressed once and the next step waited for. The next
+ * step fills by itself with keep filling on (`fills`); else the background
+ * fills it like a press. A step that loads as a new page fills once loaded.
+ * @returns {Promise<{ok: boolean, moved?: boolean, fills?: boolean, why?: string}>}
+ */
+async function nextPagePress() {
+  if (!isCurrent()) return { ok: false, why: "unsure" };
+  if (state === "busy") return { ok: false, why: "busy" };
+  const gate = await pageGate();
+  if (!gate) return { ok: false, why: "run" };
+  let s;
+  try {
+    s = pageStateNow(gate.otherNeeds || 0);
+  } catch {
+    s = null;
+  }
+  if (!s?.ready || !s.press?.isConnected) {
+    if (s) sayNext(s);
+    return { ok: false, why: s?.review ? "review" : s?.why || "unsure" };
+  }
+  pageWatch = null;
+  status({ phase: "filling", done: 0, total: 0, note: "Moving to the next page…" }, { now: true });
+  const moved = await pressAndWait({
+    el: s.press,
+    press: (el) => el.click(),
+    readStep: stepNow,
+    // A fill under way means a new step was seen (check() starts it): never scanned mid-fill.
+    fingerprint: () => (state === "busy" ? "\u0000filling" : session.stepFingerprint()),
+    wait: (ms) => new Promise((r) => setTimeout(r, ms)),
+    now: () => Date.now(),
+  });
+  if (moved === "no_change") {
+    pageWatch = { step: stepNow() };
+    sayNext({ ready: false, why: "no_change" });
+    return { ok: false, why: "no_change" };
+  }
+  cameByNext = true;
+  pageLookLater();
+  return { ok: true, moved: true, fills: keepOn };
+}
+
+/** After a Next page press: a next page that never filled (the review, no form) is looked at as it is. */
+function pageLookLater() {
+  const at = Date.now();
+  clearTimeout(goingTimer);
+  goingTimer = setTimeout(() => {
+    if (!isCurrent() || state === "busy" || fillStartedAt >= at) return;
+    pageNext().catch(() => {});
+  }, GOING_LOOK_MS);
+}
+
+/** A page loaded right after a Next page press (Taleo, iCIMS): filled once, like a press. */
+async function nextAfterLoad() {
+  // Only a frame that could hold the application asks (never an ad's frame).
+  if (!TOP && !presenceNow().form) return;
+  const r = await send({ type: "keepGoing", op: "loaded" });
+  if (!r?.next) return;
+  cameByNext = true;
+  pageLookLater();
+  // Keep filling fills it by itself; else the press fills the tab (every frame with a form).
+  if (keepOn) return;
+  for (let i = 0; i < 20 && !presenceNow().form; i++) await new Promise((res) => setTimeout(res, 250));
+  send({ type: "pressAutofill" });
+}
+
+// The user changed their choice while a step is on show: "the whole
+// application" picked now goes on from here (the same gates as ever).
+try {
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== "sync" || !(STEP_MODE_KEY in changes) || !isCurrent()) return;
+    if (changes[STEP_MODE_KEY].newValue === "whole" && keepOn && usedHere && state !== "busy" && pageWatch) {
+      pageWatch = null;
+      clearTimeout(goingTimer);
+      goingTimer = setTimeout(() => goOn().catch(() => {}), 300);
+    }
+  });
+} catch {
+  /* orphaned */
 }
 
 const stepKeyNow = () => stepKeyOf(stepNow(), session.stepFingerprint());
@@ -1456,6 +1658,11 @@ try {
       // newsletter box or a payment frame); the top frame always tries.
       if (!TOP && !(msg.force ? presenceNow().form : session.isApplication())) return;
       run({ nonce: typeof msg.nonce === "string" ? msg.nonce : null, trusted: msg.trusted !== false }).then(reply, () => reply({ ok: false }));
+      return true;
+    }
+    if (msg?.type === "nextPage") {
+      // One page at a time (085): the panel's Next page, the user's own press.
+      nextPagePress().then(reply, () => reply({ ok: false, why: "unsure" }));
       return true;
     }
     if (msg?.type === "trustedRetry") {
@@ -1953,6 +2160,7 @@ function start() {
     if (keepOn) usedHere = true; // the application they're filling, next page
     if (keepOn) check();
     if (keepOn) goingAfterLoad().catch(() => {}); // Keep going's press loaded this page (085 B2)
+    nextAfterLoad().catch(() => {}); // a Next page press loaded this page (085)
   });
   watchForAdvance();
   watchFocus();

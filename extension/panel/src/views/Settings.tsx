@@ -8,6 +8,7 @@ import { openShortcuts, useShortcut } from "@/lib/shortcut";
 import { usePanel } from "@/lib/store";
 import { SignOutButton } from "@/views/Account";
 import { TypingSetting } from "@/views/Typing";
+import { StepModeSetting } from "@/views/StepMode";
 
 export function Settings({ onReport }: { onReport?: () => void }) {
   const { auth, signedOut, claudeUrl, setClaudeUrl } = usePanel();
@@ -31,6 +32,9 @@ export function Settings({ onReport }: { onReport?: () => void }) {
       </Card>
 
       <ShortcutCard />
+
+      {/* How Job Catcher moves through multi-step applications (085). */}
+      <StepModeSetting />
 
       <TypingSetting />
 
