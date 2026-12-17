@@ -117,6 +117,9 @@ class _Patterns(_File):
     here_note: str | None = None
     here_fields: tuple[str, ...]
     here_anchored: tuple[str, ...]
+    here_own: tuple[str, ...]
+    here_now: tuple[str, ...]
+    here_past: tuple[str, ...]
     here_anchors: tuple[str, ...]
     here_skip_after: dict[str, tuple[str, ...]]
     here_of: tuple[str, ...]
@@ -201,6 +204,12 @@ class MatchData:
     # words (``raw_words``), not the cleaner's tokens: "the US", "of ours".
     here_fields: frozenset[str]
     here_anchored: frozenset[str]
+    # The user's own history here (worked, applied): never filled when the
+    # question is about someone else (``subjects``). The fields about today
+    # (relatives here): never filled for a past question (``here_past``).
+    here_own: frozenset[str]
+    here_now: frozenset[str]
+    here_past: Phrases  # raw
     here_anchors: Phrases  # raw; ("{company}",) is the page's company
     here_skip_after: dict[tuple[str, ...], frozenset[str]]  # raw
     here_of: frozenset[str]  # raw
@@ -318,7 +327,17 @@ def load(path: Path = DATA_DIR) -> MatchData:
         set(pat.here_anchored) <= set(pat.here_fields),
         "patterns_en.json: here_anchored is not within here_fields",
     )
-    for w in (*pat.here_anchors, *pat.here_skip_after, *pat.elsewhere):
+    for name in ("here_own", "here_now"):
+        _need(
+            set(getattr(pat, name)) <= set(pat.here_fields),
+            f"patterns_en.json: {name} is not within here_fields",
+        )
+    for w in (
+        *pat.here_anchors,
+        *pat.here_skip_after,
+        *pat.elsewhere,
+        *pat.here_past,
+    ):
         _need(
             w == COMPANY or bool(raw_words(w)),
             f"patterns_en.json: here phrase {w!r} has no words",
@@ -414,6 +433,9 @@ def load(path: Path = DATA_DIR) -> MatchData:
         strict_fields=frozenset(pat.strict_fields),
         here_fields=frozenset(pat.here_fields),
         here_anchored=frozenset(pat.here_anchored),
+        here_own=frozenset(pat.here_own),
+        here_now=frozenset(pat.here_now),
+        here_past=tuple(sorted({raw_words(w) for w in pat.here_past})),
         here_anchors=tuple(
             (COMPANY,) if w == COMPANY else raw_words(w) for w in pat.here_anchors
         ),
@@ -684,18 +706,41 @@ def elsewhere(text: str, company: str | None, d: MatchData) -> bool:
     return any(_find(t, ph) for ph in d.elsewhere)
 
 
+def someone_else(text: str, d: MatchData) -> bool:
+    """Is the asking sentence about another person (a spouse, a family
+    member, anyone in the household; ``subjects``)? "Has your spouse ever
+    worked for Larkspur?" is; "Have you worked here? If so, who was your
+    manager?" is not (only the asking sentence counts)."""
+    return bool(d.subjects & set(tokens(_asking(text))))
+
+
+def in_the_past(text: str, d: MatchData) -> bool:
+    """Does the asking sentence look back ("previously", "ever", "before",
+    "former"...; ``here_past``)?"""
+    t = raw_words(_asking(text))
+    return any(_find(t, ph) for ph in d.here_past)
+
+
 def about_here(q: Question, field_key: str, d: MatchData) -> bool:
     """May a here field answer this question (step 8's employer drop and
-    step 11)? Any other field: yes. An anchored one (worked, applied,
-    relatives here) needs an anchor; every here field is refused when the
-    question names another employer and holds no anchor. A catalog key sent
-    as the question itself ("@worked_here_before"), a catalog example or a
-    seed wording of the field names it outright."""
+    step 11)? Any other field: yes. The user's own history here (worked,
+    applied) is refused when the question is about someone else ("Has your
+    spouse ever worked here?"), even with an anchor; relatives here (today)
+    is refused when the question looks back ("Has a family member previously
+    worked here?"). An anchored one (worked, applied, relatives here) needs
+    an anchor; every here field is refused when the question names another
+    employer and holds no anchor. A catalog key sent as the question itself
+    ("@worked_here_before"), a catalog example or a seed wording of the
+    field names it outright."""
     if field_key not in d.here_fields or _catalog_key(q.text):
         return True
     cleaned = clean_question(q.text)
     if field_key in (catalog.example_field(cleaned), d.seed.get(cleaned)):
         return True  # a wording a person read (``HERE_TRUSTED``)
+    if field_key in d.here_own and someone_else(q.text, d):
+        return False
+    if field_key in d.here_now and in_the_past(q.text, d):
+        return False
     if here_anchor(q.text, q.company, d):
         return True
     if field_key in d.here_anchored:

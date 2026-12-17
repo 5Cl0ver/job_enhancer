@@ -82,7 +82,20 @@
   "he",
   "she",
   "his",
-  "her"
+  "her",
+  "cousin",
+  "uncle",
+  "aunt",
+  "niece",
+  "nephew",
+  "grandparent",
+  "grandparents",
+  "grandfather",
+  "grandmother",
+  "fiance",
+  "fiancee",
+  "friend",
+  "friends"
  ],
  "strict_fields": [
   "auth.authorized",
@@ -95,7 +108,7 @@
   "address.based_in_country",
   "avail.relocate"
  ],
- "here_note": "Here fields are facts about THIS company (worked here, applied here, relatives here, referred by someone). They are read on the question's raw lower-case words (not the cleaner's tokens, which drop 'the', 'of' and 'in'), on the sentence that asks (the first one holding a '?', else the whole text). here_anchored fields fill from any layer but the user's own, catalog and seed wordings only when that sentence holds an anchor (here_anchors, or the page's {company} without a legal suffix such as Inc; when the page sends no company, a capitalised name of two or more letters right after a here_name_after word, not in here_not_names: 'worked for Acme'). An anchor does not count right after a word in here_skip_after ('the US', 'tell us', 'list it here'), right after 'of' unless the word before 'of' is in here_of ('employee of Larkspur' counts, 'a competitor of Larkspur' does not), or right before an elsewhere phrase or a possessive 's' ('a Larkspur competitor', \"Larkspur's clients\"). Every here field is also dropped when the question names another employer (elsewhere; the page's company name taken out first) and holds no anchor; an anchor wins over another employer named with it ('worked for Larkspur, including through a staffing agency'). The AI fallback may not answer a here field either way, and Job Catcher's local index leaves shared wordings for here fields to the server. So the user's answer about this company never lands in a question about someone else (spec 085, O3).",
+ "here_note": "Here fields are facts about THIS company (worked here, applied here, relatives here, referred by someone). They are read on the question's raw lower-case words (not the cleaner's tokens, which drop 'the', 'of' and 'in'), on the sentence that asks (the first one holding a '?', else the whole text). here_anchored fields fill from any layer but the user's own, catalog and seed wordings only when that sentence holds an anchor (here_anchors, or the page's {company} without a legal suffix such as Inc; when the page sends no company, a capitalised name of two or more letters right after a here_name_after word, not in here_not_names: 'worked for Acme'). An anchor does not count right after a word in here_skip_after ('the US', 'tell us', 'list it here'), right after 'of' unless the word before 'of' is in here_of ('employee of Larkspur' counts, 'a competitor of Larkspur' does not), or right before an elsewhere phrase or a possessive 's' ('a Larkspur competitor', \"Larkspur's clients\"). Every here field is also dropped when the question names another employer (elsewhere; the page's company name taken out first) and holds no anchor; an anchor wins over another employer named with it ('worked for Larkspur, including through a staffing agency'). The AI fallback may not answer a here field either way, and Job Catcher's local index leaves shared wordings for here fields to the server. So the user's answer about this company never lands in a question about someone else (spec 085, O3). The user's own history here (here_own: worked here, applied here) is also dropped from those layers when the asking sentence holds a word from 'subjects' (a spouse, a family member, anyone in the household): the question is about another person's work or application, never the user's ('Has your spouse ever worked for Larkspur?'). A here_now field (relatives here) is about today: it is dropped when the asking sentence holds a here_past word ('Has a family member previously worked here?'), since a relative who worked here once is not one working here now.",
  "here_fields": [
   "app.worked_here_before",
   "app.applied_before",
@@ -106,6 +119,24 @@
   "app.worked_here_before",
   "app.applied_before",
   "app.relatives_here"
+ ],
+ "here_own": [
+  "app.worked_here_before",
+  "app.applied_before"
+ ],
+ "here_now": [
+  "app.relatives_here"
+ ],
+ "here_past": [
+  "previously",
+  "previous",
+  "before",
+  "former",
+  "formerly",
+  "past",
+  "ever",
+  "once",
+  "used to"
  ],
  "here_anchors": [
   "{company}",

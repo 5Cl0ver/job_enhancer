@@ -7250,6 +7250,104 @@
     "No"
    ],
    "meaning": "worked_here_before"
+  },
+  {
+   "id": "other_person-361",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has your spouse ever worked for Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-362",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Has a family member previously worked here?",
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-363",
+   "site": "generic",
+   "kind": "select",
+   "question": "Has anyone in your household been employed by us?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-364",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Did your father work for this company?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-365",
+   "site": "greenhouse",
+   "kind": "combobox",
+   "question": "Has your partner applied here before?",
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-366",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has a relative of yours ever applied to Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-367",
+   "site": "generic",
+   "kind": "select",
+   "question": "Have any of your relatives previously worked for this company?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-368",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has your brother or sister ever worked for us?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-369",
+   "site": "generic",
+   "kind": "radio",
+   "question": "Has your spouse or partner ever been employed by Larkspur?",
+   "options": [
+    "Yes",
+    "No"
+   ],
+   "meaning": "other_person"
+  },
+  {
+   "id": "other_person-370",
+   "site": "workday",
+   "kind": "combobox",
+   "question": "Have any of your family members previously applied here?",
+   "meaning": "other_person"
   }
  ]
 }

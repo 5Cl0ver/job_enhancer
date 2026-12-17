@@ -1,12 +1,12 @@
 {
- "questions": 518,
+ "questions": 528,
  "answerable": 184,
  "right": 178,
  "left": 6,
  "wrong": 0,
  "wrong_answers": 0,
  "filled_left_boxes": 0,
- "leave": 59,
+ "leave": 69,
  "skipped": 275,
  "unjudged": 0,
  "pct_right": 96.7,
@@ -91,6 +91,14 @@
    "wrong": 0,
    "left": 0,
    "leave": 0,
+   "filled_wrongly": 0
+  },
+  "other_person": {
+   "answerable": 0,
+   "right": 0,
+   "wrong": 0,
+   "left": 0,
+   "leave": 10,
    "filled_wrongly": 0
   },
   "work_auth_status": {
@@ -300,7 +308,7 @@
    "right": 105,
    "wrong": 0,
    "left": 4,
-   "leave": 46,
+   "leave": 53,
    "filled_wrongly": 0
   },
   "workday": {
@@ -308,7 +316,7 @@
    "right": 32,
    "wrong": 0,
    "left": 1,
-   "leave": 3,
+   "leave": 5,
    "filled_wrongly": 0
   },
   "greenhouse": {
@@ -316,7 +324,7 @@
    "right": 30,
    "wrong": 0,
    "left": 1,
-   "leave": 2,
+   "leave": 3,
    "filled_wrongly": 0
   },
   "icims": {
@@ -340,22 +348,22 @@
    "wrong": 0
   },
   "B": {
-   "questions": 190,
+   "questions": 200,
    "answerable": 1,
    "right": 1,
    "left": 0,
    "either": 65,
-   "leave": 124,
+   "leave": 134,
    "missing": 0,
    "wrong": 0
   },
   "C": {
-   "questions": 84,
+   "questions": 94,
    "answerable": 0,
    "right": 0,
    "left": 0,
    "either": 2,
-   "leave": 82,
+   "leave": 92,
    "missing": 0,
    "wrong": 0
   }

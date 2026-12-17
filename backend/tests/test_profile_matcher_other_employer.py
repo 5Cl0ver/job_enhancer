@@ -331,3 +331,129 @@ def test_a_here_field_must_be_in_the_catalog(tmp_path):
     (folder / "patterns_en.json").write_text(json.dumps(raw), "utf-8")
     with pytest.raises(DataError, match="here_fields"):
         load(folder)
+
+
+# ── another person (spec 085, O3 review) ──────────────────────────────────
+
+# Questions about ANOTHER PERSON's work or application at this company: the
+# user's own "worked here before" / "applied here before" answer never lands
+# in them, even with an anchor (here, us, the page's company).
+OWN_FIELDS = {"app.worked_here_before", "app.applied_before"}
+OTHER_PERSON = [
+    "Has your spouse ever worked for Larkspur?",
+    "Has a family member previously worked here?",
+    "Has anyone in your household been employed by us?",
+    "Did your father work for this company?",
+    "Has your partner applied here before?",
+    "Has your spouse or partner ever been employed by Larkspur?",
+    "Has a relative of yours ever applied to Larkspur?",
+    "Have any of your family members previously applied here?",
+    "Has your brother or sister ever worked for us?",
+    "Has someone in your family worked here before?",
+    "Did your mother previously work at Larkspur?",
+    "Has your husband or wife ever been an employee of Larkspur?",
+    "Have any of your relatives previously worked for this company?",
+    "Has your son or daughter applied to Larkspur before?",
+    "Has anyone in your immediate family ever worked here?",
+]
+
+# A relative who worked here once is not a relative working here now: the
+# user's "relatives here" answer (about today) never fills a past question.
+RELATIVES_PAST = [
+    "Has a family member previously worked here?",
+    "Have any of your relatives previously worked for this company?",
+    "Has anyone in your immediate family ever worked here?",
+    "Have any of your family members ever been employed by Larkspur?",
+    "Do you have relatives who formerly worked for Larkspur?",
+]
+
+# Relatives working here now: still "relatives here".
+RELATIVES_NOW = [
+    "Do you have any relatives working for Larkspur?",
+    "Are any of your family members employed here?",
+    "Do you have relatives working at this company?",
+    "Do you have any relatives currently employed by Larkspur?",
+    "Do you have any relatives who work here?",
+    "Do you have family members employed by the company?",
+]
+
+
+@pytest.mark.parametrize("text", OTHER_PERSON)
+async def test_another_persons_work_here_is_never_the_users(
+    db_session, test_user, text
+):
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [_q(0, text)])
+    assert not (m.field_key in OWN_FIELDS and m.decision in ("fill", "check")), (
+        text,
+        m,
+    )
+    for field in OWN_FIELDS:
+        assert not ai_keeps(_q(0, text), field), (text, field)
+
+
+@pytest.mark.parametrize("text", OTHER_PERSON)
+async def test_another_persons_work_here_with_no_company_sent(
+    db_session, test_user, text
+):
+    q = _q(0, text, company=None)
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [q])
+    assert not (m.field_key in OWN_FIELDS and m.decision in ("fill", "check")), (
+        text,
+        m,
+    )
+    for field in OWN_FIELDS:
+        assert not ai_keeps(q, field), (text, field)
+
+
+@pytest.mark.parametrize("text", RELATIVES_PAST)
+async def test_a_relative_who_worked_here_once_is_not_relatives_here(
+    db_session, test_user, text
+):
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [_q(0, text)])
+    assert not (m.field_key in HERE_FIELDS and m.decision in ("fill", "check")), (
+        text,
+        m,
+    )
+    assert not ai_keeps(_q(0, text), "app.relatives_here"), text
+
+
+@pytest.mark.parametrize("text", RELATIVES_NOW)
+async def test_relatives_working_here_now_still_fill(db_session, test_user, text):
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [_q(0, text)])
+    assert (m.field_key, m.decision) == ("app.relatives_here", "fill"), (text, m)
+    assert ai_keeps(_q(0, text), "app.relatives_here"), text
+
+
+async def test_another_persons_shared_or_legacy_wording_never_fills(
+    db_session, test_user
+):
+    """Three people linking "Has your spouse ever worked for Larkspur?" to
+    worked here before never puts the user's answer in that box; the
+    legacy key layer is checked the same way."""
+    spouse = "Has your spouse ever worked for Larkspur?"
+    db_session.add(_shared(spouse, "app.worked_here_before"))
+    await db_session.flush()
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [_q(0, spouse)])
+    assert not (
+        m.field_key == "app.worked_here_before" and m.decision in ("fill", "check")
+    ), m
+
+
+async def test_the_users_own_question_with_a_follow_up_still_fills(
+    db_session, test_user
+):
+    """Only the asking sentence counts: a follow-up about a manager or a
+    referrer leaves the user's own question alone."""
+    text = "Have you previously worked here? If so, who was your manager?"
+    (m,) = await RulesMatcher().match(db_session, test_user.id, [_q(0, text)])
+    assert (m.field_key, m.decision) == ("app.worked_here_before", "fill"), m
+
+
+def test_an_own_here_field_must_be_a_here_field(tmp_path):
+    folder = tmp_path / "data"
+    shutil.copytree(DATA_DIR, folder)
+    raw = json.loads((folder / "patterns_en.json").read_text("utf-8"))
+    raw["here_own"] = ["address.city"]
+    (folder / "patterns_en.json").write_text(json.dumps(raw), "utf-8")
+    with pytest.raises(DataError, match="here_own"):
+        load(folder)

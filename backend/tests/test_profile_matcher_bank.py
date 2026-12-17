@@ -1,8 +1,9 @@
 """The rules matcher over Job Catcher's question bank (spec 084, T008;
 data-model section 2.5; research D50 to D52).
 
-``extension/test/questions/public-bank.json`` (spec 057) holds 518 invented
-wordings (28 added by spec 085 O3: other employers, and this one), 275 of
+``extension/test/questions/public-bank.json`` (spec 057) holds 528 invented
+wordings (38 added by spec 085 O3: other employers, other people, and this
+one), 275 of
 them look-alikes judged per invented applicant. Today's Job
 Catcher answers it with no wrong answer; the new path must not either. This
 runs ``RulesMatcher`` over every wording with the page's company "Larkspur"
@@ -70,6 +71,7 @@ MEANING = {
     "signature": None,
     "custom": None,
     "other_employer": None,
+    "other_person": None,
 }
 # Fields about THIS company: a question about another employer (meaning
 # ``other_employer``) must never fill one (spec 085, O3). They are kept per
@@ -80,6 +82,9 @@ HERE_FIELDS = {
     "app.relatives_here",
     "app.referred_by",
 }
+# The user's own history here: a question about another person's work or
+# application here (meaning ``other_person``) must never fill one.
+OWN_FIELDS = {"app.worked_here_before", "app.applied_before"}
 
 # The bank's applicant for the scored meanings (meanings.js).
 MAIN = {
@@ -266,6 +271,14 @@ def _score(run) -> tuple[dict, dict, list]:
             scored["wrong"] += 1
             misses.append(("wrong", it["id"], m["field_key"], m["decision"]))
             continue
+        if (
+            meaning == "other_person"
+            and m["field_key"] in OWN_FIELDS
+            and m["decision"] in ("fill", "check")
+        ):
+            scored["wrong"] += 1
+            misses.append(("wrong", it["id"], m["field_key"], m["decision"]))
+            continue
         if want is None:
             if _answer(m, q, MAIN) != "leave":
                 scored["wrong"] += 1
@@ -293,8 +306,8 @@ def _score(run) -> tuple[dict, dict, list]:
 
 def test_the_bank_is_here():
     items = _items()
-    assert len(items) == 518
-    assert len({it["id"] for it in items}) == 518
+    assert len(items) == 528
+    assert len({it["id"] for it in items}) == 528
     assert sum(it["meaning"] == "trick" for it in items) == 275
 
 
