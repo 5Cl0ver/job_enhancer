@@ -1136,7 +1136,7 @@ class RulesMatcher:
 
         nothing: Decision = "fallback" if cleaned and q.kind != "file" else "unknown"
         about_other = bool(d.subjects & set(words))
-        here_ok = {k: about_here(q, k, d) for k in d.here_fields}
+        here_ok: dict[str, bool] = {}  # asked only for a here field named
 
         def other_person(c: Candidate) -> bool:
             """Step 8's subject drop: a strict or sensitive field named by
@@ -1157,7 +1157,11 @@ class RulesMatcher:
             wordings when the question doesn't point at this company
             ("Have you ever worked for a competitor / a nonprofit?" is never
             "worked here before"; ``about_here``)."""
-            return c.layer not in HERE_TRUSTED and not here_ok.get(c.field_key, True)
+            if c.layer in HERE_TRUSTED or c.field_key not in d.here_fields:
+                return False
+            if c.field_key not in here_ok:
+                here_ok[c.field_key] = about_here(q, c.field_key, d)
+            return not here_ok[c.field_key]
 
         cands: list[Candidate] = []
         seen: list[Candidate] = [exact] if exact else []
