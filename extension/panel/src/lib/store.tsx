@@ -180,7 +180,7 @@ export interface FillStatus {
   at: number;
 }
 /** Why Keep going stopped (autofill/keepGoing.js decideAfterFill). */
-export type GoingStop = "needs_you" | "review" | "error" | "no_change" | "sign_in" | "limit" | "unsure";
+export type GoingStop = "user_busy" | "needs_you" | "review" | "error" | "no_change" | "sign_in" | "limit" | "unsure";
 /** Does the tab have a form (any frame), and the latest status. null: not known yet. */
 export interface Presence {
   form: boolean;

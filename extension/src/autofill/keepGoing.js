@@ -3,8 +3,12 @@
 // Continue / Save and continue, waits for the next step, and that step fills
 // by itself as before (keep filling). It stops, and the panel says why, at:
 //
+//   - the user working on the page since the fill (a key, typing, a press or
+//     a move into a box: never Job Catcher's own writes), or the focused box
+//     typed in since the fill ("Paused: you're working on this page");
 //   - a box that needs the user (a card, a "check this", a suggestion, a
-//     required box still empty, Chrome's typing waiting, an upload going);
+//     required box still empty, listed or not, Chrome's typing waiting, an
+//     upload going);
 //   - the review page, or any page showing the final Submit;
 //   - an error the page shows;
 //   - a sign-in, account or CAPTCHA page;
@@ -195,9 +199,206 @@ export function pickStepButton(doc, { scope = null } = {}) {
 // A résumé state that went fine (session.js putResume): anything else is the user's to look at.
 const RESUME_OK = new Set(["attached", "no_box"]);
 
+// ---- A required box left empty, listed or not (085 B2 review) ---------------
+// The session lists the boxes it understood; a required box it didn't (an
+// unknown widget, a box with no question) must stop the press too: pressing
+// Next over it only brings the page's error, or worse.
+const REQ_BOXES =
+  'input:not([type="hidden"]):not([type="submit"]):not([type="button"]):not([type="reset"]):not([type="image"]), select, textarea, [role="combobox"], [role="textbox"], [role="listbox"], [role="radiogroup"], [role="spinbutton"], [contenteditable="true"]';
+const NATIVE_BOX = "input, select, textarea";
+// What a custom list shows before a choice: "Select One", "Choose…", "--".
+const PLACEHOLDER = /^(?:(?:please )?(?:select|choose|pick)(?: one| an option| an answer)?(?:\.\.\.|…)?|none selected|-+|—|…|\.\.\.|)$/i;
+
+/** The page marks it required: the attribute, aria-required, or a "*" in its own label. */
+function isRequired(el) {
+  if (el.required === true || el.hasAttribute("required") || el.getAttribute("aria-required") === "true") return true;
+  const doc = el.ownerDocument;
+  const labels = [];
+  try {
+    labels.push(...(el.labels || []));
+  } catch {
+    /* no labels for this kind */
+  }
+  if (el.id && doc) labels.push(...doc.querySelectorAll(`label[for="${String(el.id).replace(/["\\]/g, "\\$&")}"]`));
+  for (const id of String(el.getAttribute("aria-labelledby") || "").split(/\s+/).filter(Boolean)) labels.push(doc?.getElementById?.(id));
+  return labels.some((l) => l && /\*/.test(l.textContent || ""));
+}
+
+/** A tick box or radio drawn as its label (the real one hidden by the page's style): its label shows. */
+function labelShown(el) {
+  if (!/^(?:checkbox|radio)$/i.test(String(el.type || ""))) return false;
+  try {
+    return [...(el.labels || [])].some((l) => shown(l));
+  } catch {
+    return false;
+  }
+}
+
+/** Is a required box still without an answer? */
+function stillEmpty(el, root) {
+  const tag = el.tagName;
+  if (tag === "INPUT") {
+    const type = String(el.type || "").toLowerCase();
+    if (type === "checkbox") return !el.checked;
+    if (type === "radio") {
+      if (!el.name) return !el.checked;
+      const group = (el.form || root).querySelectorAll(`input[type="radio"]`);
+      return ![...group].some((r) => r.name === el.name && r.checked);
+    }
+    if (type === "file") return !(el.files && el.files.length);
+    return !String(el.value ?? "").trim();
+  }
+  if (tag === "TEXTAREA") return !String(el.value ?? "").trim();
+  if (tag === "SELECT") {
+    const opt = el.selectedIndex >= 0 ? el.options[el.selectedIndex] : null;
+    return !opt || opt.disabled || el.value === "" || (PLACEHOLDER.test(String(opt.textContent || "").trim()) && !opt.value);
+  }
+  const role = el.getAttribute("role");
+  if (role === "radiogroup" || role === "listbox") {
+    return !el.querySelector('[aria-checked="true"], [aria-selected="true"], input:checked');
+  }
+  const said = el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow") || el.getAttribute("value") || el.textContent || "";
+  return PLACEHOLDER.test(String(said).replace(/\s+/g, " ").trim().replace(/\s*\*$/, ""));
+}
+
+/**
+ * The first shown, required box on the step that is still empty, whether
+ * Job Catcher listed it or not; null when every required box has an answer.
+ * Looked for in the open pop-up when one is the form, else in the
+ * application's forms (the whole page when it has none); a search form, a
+ * banner, another pop-up and Job Catcher's own UI never count.
+ * @param {Document} doc
+ * @param {{scope?: Element|null}} [opts]
+ * @returns {Element|null}
+ */
+export function emptyRequiredBox(doc, { scope = null } = {}) {
+  const forms = scope ? [] : applicationForms(doc);
+  const roots = scope ? [scope] : forms.length ? forms : [doc];
+  for (const root of roots) {
+    for (const el of root.querySelectorAll?.(REQ_BOXES) || []) {
+      if (el.disabled || el.getAttribute("aria-disabled") === "true" || el.readOnly) continue;
+      // A wrapper around a real box: the real box inside is the one looked at.
+      if (!el.matches(NATIVE_BOX) && el.querySelector(NATIVE_BOX)) continue;
+      if (!scope && el.closest(MODALS)) continue;
+      if (el.closest('[role="search"], form[role="search"], form[action*="search" i], nav, [role="navigation"]')) continue;
+      let ours = false;
+      for (let n = el; n && n.nodeType === 1; n = n.parentElement) if (/^JEC-UI-/i.test(n.tagName)) ours = true;
+      if (ours || inBanner(el)) continue;
+      if (!isRequired(el) || !(shown(el) || labelShown(el))) continue;
+      if (stillEmpty(el, root)) return el;
+    }
+  }
+  return null;
+}
+
+// ---- The user working on the page (085 B2 review) ---------------------------
+// About a second after a fill, Keep going looks at the step; the user may by
+// then be typing in a box Job Catcher left empty but didn't list. Any trusted
+// key, typing, press or move into a box since the fill started (never Job
+// Catcher's own writes or keys) means the page is the user's: nothing is
+// pressed, and the panel says so ("user_busy").
+
+/** The events a page script hands to `createUserWatch().note`. */
+export const USER_EVENTS = ["keydown", "pointerdown", "input", "change", "paste", "drop", "focusin"];
+const CONTROL = 'input, textarea, select, [role="combobox"], [role="textbox"], [role="listbox"], [role="radiogroup"], [role="radio"], [role="checkbox"], [role="option"], [role="spinbutton"], [contenteditable="true"], [contenteditable=""], button[aria-haspopup]';
+/** A focus that follows the user's own key or press this soon is theirs; any other is the page's (autofocus). */
+const LEAD_MS = 600;
+
+const controlFor = (node) => (node && node.nodeType === 1 ? node.closest?.(CONTROL) || null : null);
+/** A press on the page's bare background or scrollbar (html, body): not work on the form. */
+const bare = (node) => !node || node.nodeType !== 1 || /^(?:HTML|BODY)$/i.test(node.tagName);
+
+/**
+ * Watches what the USER does on the page.
+ * @param {{now?: () => number, ours?: (e: Event, target: any) => boolean}} [opts]
+ *   `ours`: true for an event Job Catcher caused (its writes, Chrome's keys it sent).
+ */
+export function createUserWatch({ now = () => Date.now(), ours = () => false } = {}) {
+  let lastAt = 0;
+  let leadAt = 0;
+  return {
+    /** @param {Event} e one of USER_EVENTS, as the page saw it */
+    note(e) {
+      if (!e || e.isTrusted !== true) return;
+      const target = e.composedPath?.()[0] || e.target;
+      for (let n = target; n && n.nodeType === 1; n = n.parentElement) if (/^JEC-UI-/i.test(n.tagName)) return;
+      if (ours(e, target)) return;
+      const t = now();
+      switch (e.type) {
+        case "keydown":
+          leadAt = t;
+          // A key in a box, or one that types anywhere (a widget listening on the page).
+          if (controlFor(target) || String(e.key || "").length === 1) lastAt = t;
+          return;
+        case "pointerdown":
+          leadAt = t;
+          if (!bare(target)) lastAt = t;
+          return;
+        case "focusin":
+          if (controlFor(target) && t - leadAt <= LEAD_MS) lastAt = t;
+          return;
+        default:
+          // input, change, paste, drop: the user changing something.
+          lastAt = t;
+      }
+    },
+    /** Did the user work on the page at or after `t`? */
+    since(t) {
+      return lastAt > 0 && lastAt >= t;
+    },
+  };
+}
+
+/** The box with the focus now, through shadow roots; null when it isn't a box. */
+function focusedBox(doc) {
+  let a = doc?.activeElement || null;
+  for (let i = 0; i < 20 && a?.shadowRoot?.activeElement; i++) a = a.shadowRoot.activeElement;
+  return controlFor(a);
+}
+
+/**
+ * What each box on the page holds now (at the fill's end), to tell later
+ * whether the focused one was typed in since.
+ * @param {Document} doc
+ * @param {(el: Element) => string} valueOf
+ * @returns {Map<Element, string>}
+ */
+export function snapshotBoxes(doc, valueOf) {
+  const snap = new Map();
+  for (const el of doc?.querySelectorAll?.(CONTROL) || []) {
+    try {
+      snap.set(el, valueOf(el));
+    } catch {
+      /* a box gone mid-way */
+    }
+  }
+  return snap;
+}
+
+/**
+ * Is the box with the focus one whose content changed since the fill (the
+ * user typing in it, even when no event was seen)? A box drawn since the fill
+ * counts when it holds something Job Catcher didn't write there.
+ * @param {Document} doc
+ * @param {Map<Element, string>|null} snap from snapshotBoxes at the fill's end
+ * @param {{valueOf: (el: Element) => string, written?: (el: Element) => (string|undefined)}} how
+ */
+export function typingInFocus(doc, snap, { valueOf, written = () => undefined }) {
+  const box = focusedBox(doc);
+  if (!box) return false;
+  let v;
+  try {
+    v = valueOf(box);
+  } catch {
+    return false;
+  }
+  if (snap?.has(box)) return v !== snap.get(box);
+  return String(v ?? "").trim() !== "" && v !== written(box);
+}
+
 /**
  * After a step filled: press (and which button), or stop and why.
- * Stops, in this order: sign_in, review, error, needs_you, limit, no_change, unsure.
+ * Stops, in this order: user_busy, sign_in, review, error, needs_you, limit, no_change, unsure.
  * @param {{
  *   doc: Document, url: string,
  *   report: object,            session.report(): need_you, check, suggestions, typing…
@@ -206,10 +407,13 @@ const RESUME_OK = new Set(["attached", "no_box"]);
  *   fields?: Array<{el?: Element}>, the step's boxes, for their own errors
  *   otherNeeds?: number,       what the tab's OTHER frames still have for the user
  *   stepsDone?: number, pressedThisStep?: boolean, scope?: Element|null, stepName?: string,
+ *   userBusy?: boolean,        the user worked on the page since the fill (createUserWatch / typingInFocus)
  * }} at
- * @returns {{press: Element} | {stop: "sign_in"|"review"|"error"|"needs_you"|"limit"|"no_change"|"unsure"}}
+ * @returns {{press: Element} | {stop: "user_busy"|"sign_in"|"review"|"error"|"needs_you"|"limit"|"no_change"|"unsure"}}
  */
-export function decideAfterFill({ doc, url, report = {}, presence = {}, uploading = false, fields = [], otherNeeds = 0, stepsDone = 0, pressedThisStep = false, scope = null, stepName = "" }) {
+export function decideAfterFill({ doc, url, report = {}, presence = {}, uploading = false, fields = [], otherNeeds = 0, stepsDone = 0, pressedThisStep = false, scope = null, stepName = "", userBusy = false }) {
+  // The user is at work on this page: it is theirs, nothing is pressed.
+  if (userBusy) return { stop: "user_busy" };
   if (detectCheck(doc, url) || presence?.signup || presence?.password || report?.signup) return { stop: "sign_in" };
   if (isReviewPage(doc, stepName) || finalSubmitShown(doc)) return { stop: "review" };
   let boxErr = false;
@@ -228,6 +432,8 @@ export function decideAfterFill({ doc, url, report = {}, presence = {}, uploadin
     (report.resume != null && !RESUME_OK.has(report.resume)) ||
     uploading;
   if (waiting) return { stop: "needs_you" };
+  // A required box still empty that Job Catcher didn't list (an unknown widget, a box with no question).
+  if (emptyRequiredBox(doc, { scope })) return { stop: "needs_you" };
   if (stepsDone >= MAX_STEPS) return { stop: "limit" };
   if (pressedThisStep) return { stop: "no_change" };
   const press = pickStepButton(doc, { scope });

@@ -18,7 +18,7 @@ export const HELP = {
     title: "Keep going",
     what: "After a page fills with nothing left for you, Job Catcher presses the page's own Next or Continue, fills the next page, and stops at the review page.",
     why: "Long applications move page after page without you pressing Next each time.",
-    needs: "Super autofill on. It never presses Submit, Apply or Send, never agrees, signs or certifies anything, never signs in or creates an account. It stops whenever a question needs you, the page shows an error, or Next didn't move the page.",
+    needs: "Super autofill on. It never presses Submit, Apply or Send, never agrees, signs or certifies anything, never signs in or creates an account. It stops whenever a question needs you, you start working on the page, the page shows an error, or Next didn't move the page.",
   },
   pointAtBox: {
     title: "Teach a box",

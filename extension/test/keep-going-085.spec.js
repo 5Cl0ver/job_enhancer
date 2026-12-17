@@ -13,7 +13,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Window } from "happy-dom";
 import { describe, expect, it } from "vitest";
+import * as keepGoing from "../src/autofill/keepGoing.js";
 import { MAX_STEPS, claimStep, decideAfterFill, pickStepButton, pressAndWait, stepKeyOf } from "../src/autofill/keepGoing.js";
+
+// New in the 085 B2 review (read off the module so the file loads before they exist).
+const { createUserWatch, emptyRequiredBox, snapshotBoxes, typingInFocus } = keepGoing;
 import { isReviewPage } from "../src/autofill/review.js";
 import { finalSubmitButton, stepName } from "../src/autofill/applyPage.js";
 
@@ -35,6 +39,19 @@ const label = (el) => (el ? (el.tagName === "INPUT" ? el.value : el.textContent)
 
 const CLEAN = { entries: [{ id: "a" }], need_you: [], check: [], suggestions: [], already: [] };
 const WORKDAY = "https://brightwater.wd5.myworkdayjobs.com/en-US/External/job/Patient-Access_R-1/apply/applyManually";
+
+/** A saved step as a fill leaves it: every required box answered (saved pages hold no values). */
+function answered(doc) {
+  for (let i = 0, el; i < 100 && (el = emptyRequiredBox(doc)); i++) {
+    if (el.type === "checkbox" || el.type === "radio") el.checked = true;
+    else if (el.tagName === "SELECT") el.selectedIndex = el.options.length - 1;
+    else if ("value" in el && el.tagName !== "BUTTON") el.value = "Filled";
+    else el.textContent = "Filled";
+  }
+  return doc;
+}
+/** Workday step 1 (saved) as a fill leaves it. */
+const workdayFilled = () => answered(bank("workday-3-step1", WORKDAY));
 
 describe("pickStepButton: only the page's own Next / Continue, never a final or agreeing button", () => {
   const NEVER = [
@@ -271,12 +288,16 @@ describe("decideAfterFill: press only when nothing is left for the user", () => 
   const decide = (doc, more = {}) => decideAfterFill({ doc, url: doc.location.href, report: CLEAN, presence: { form: true, app: true }, stepsDone: 0, pressedThisStep: false, stepName: stepName(doc), ...more });
 
   it("a clean Workday step: Save and Continue", () => {
-    const d = decide(bank("workday-3-step1", WORKDAY));
+    const d = decide(workdayFilled());
     expect(d.press?.getAttribute("data-automation-id")).toBe("pageFooterNextButton");
   });
 
+  it("Workday (saved, as loaded): its salary box (\"What are your salary expectations?*\") still empty stops it, even with nothing listed", () => {
+    expect(decide(bank("workday-3-step1", WORKDAY))).toEqual({ stop: "needs_you" });
+  });
+
   it("a box that needs the user, a flagged fill, a check, a suggestion, Chrome's typing waiting, an upload going: stop", () => {
-    const doc = () => bank("workday-3-step1", WORKDAY);
+    const doc = workdayFilled;
     const item = { id: "q1", label: "x" };
     expect(decide(doc(), { report: { ...CLEAN, need_you: [item] } })).toEqual({ stop: "needs_you" });
     expect(decide(doc(), { report: { ...CLEAN, need_you: [{ ...item, reason: "check", flag: "ai_guess" }] } })).toEqual({ stop: "needs_you" });
@@ -338,6 +359,162 @@ describe("decideAfterFill: press only when nothing is left for the user", () => 
   it("no step button, or more than one: unsure, nothing pressed", () => {
     expect(decide(form(`<button>Save as Draft</button>`))).toEqual({ stop: "unsure" });
     expect(decide(form(`<button>Next</button><button>Continue</button>`))).toEqual({ stop: "unsure" });
+  });
+});
+
+describe("a required box left empty that Job Catcher didn't list (085 B2 review)", () => {
+  const decide = (doc, more = {}) => decideAfterFill({ doc, url: doc.location.href, report: CLEAN, presence: { form: true, app: true }, stepName: stepName(doc), ...more });
+  const NEXT = `<button type="button">Next</button>`;
+
+  it("a required box with no question, an unknown widget, an unticked required box, an unpicked list: stop, nothing pressed", () => {
+    const EMPTY = [
+      `<input required>`,
+      `<input aria-required="true">`,
+      `<textarea required></textarea>`,
+      `<select required><option value="">Select One</option><option value="y">Yes</option></select>`,
+      `<div role="combobox" aria-required="true" tabindex="0">Select One</div>`,
+      `<button role="combobox" aria-required="true" type="button">Choose…</button>`,
+      `<div role="radiogroup" aria-required="true"><div role="radio" aria-checked="false">Yes</div><div role="radio" aria-checked="false">No</div></div>`,
+      `<input type="radio" name="q" value="y" required><input type="radio" name="q" value="n">`,
+      `<input type="checkbox" required>`,
+      `<div contenteditable="true" aria-required="true"></div>`,
+      `<label for="w">Why this job? *</label><input id="w">`,
+      `<span id="l">Start date *</span><input aria-labelledby="l">`,
+    ];
+    for (const box of EMPTY) {
+      const doc = form(NEXT, box);
+      expect(decide(doc), box).toEqual({ stop: "needs_you" });
+      expect(emptyRequiredBox(doc), box).toBeTruthy();
+    }
+  });
+
+  it("the same boxes answered: Next is pressed", () => {
+    const FULL = [
+      `<input required value="Alex">`,
+      `<textarea required>Because</textarea>`,
+      `<select required><option value="">Select One</option><option value="y" selected>Yes</option></select>`,
+      `<div role="combobox" aria-required="true" tabindex="0">Yes</div>`,
+      `<div role="radiogroup" aria-required="true"><div role="radio" aria-checked="true">Yes</div></div>`,
+      `<input type="radio" name="q" value="y" required><input type="radio" name="q" value="n" checked>`,
+      `<input type="checkbox" required checked>`,
+      `<label for="w">Why this job? *</label><input id="w" value="I like it">`,
+      `<input>`,
+    ];
+    for (const box of FULL) expect(label(decide(form(NEXT, box)).press), box).toBe("Next");
+  });
+
+  it("an empty required box that is hidden, disabled, read-only, in a search form, a banner or a closed pop-up does not stop it", () => {
+    const NOT = [`<input required hidden>`, `<div style="display:none"><input required></div>`, `<input required disabled>`, `<input required readonly>`, `<input required aria-disabled="true">`];
+    for (const box of NOT) expect(label(decide(form(NEXT, box)).press), box).toBe("Next");
+    const doc = page(
+      `<form role="search"><input required></form><div class="cookie-banner"><input type="checkbox" required></div><main><form><input value="Alex">${NEXT}</form></main><div role="dialog" hidden><input required></div>`,
+    );
+    expect(label(decide(doc).press)).toBe("Next");
+    expect(emptyRequiredBox(doc)).toBeNull();
+  });
+
+  it("a pop-up that is the form: its own empty required box stops it", () => {
+    const doc = page(`<form><input value="Alex"></form><div role="dialog"><input required>${NEXT}</div>`);
+    const dialog = doc.querySelector("[role=dialog]");
+    expect(decide(doc, { scope: dialog })).toEqual({ stop: "needs_you" });
+    dialog.querySelector("input").value = "Alex";
+    expect(label(decide(doc, { scope: dialog }).press)).toBe("Next");
+  });
+
+  it("a radio drawn as its label (the real one hidden by style) still counts", () => {
+    const doc = form(NEXT, `<input type="radio" id="r1" name="q" required style="display:none"><label for="r1">Yes</label>`);
+    expect(decide(doc)).toEqual({ stop: "needs_you" });
+  });
+});
+
+describe("the user working on the page: never pressed under them (085 B2 review)", () => {
+  /** A fake event as the page would see it. */
+  const ev = (type, target, more = {}) => ({ type, target, isTrusted: true, composedPath: () => [target], ...more });
+  /** A fake clock. */
+  const clock = () => {
+    let t = 1000;
+    return { now: () => t, go: (ms) => (t += ms) };
+  };
+
+  it("a trusted key, typing or press in a box after the fill: busy; only before the fill: not", () => {
+    const doc = form(`<button>Next</button>`, `<input id="x">`);
+    const box = doc.getElementById("x");
+    for (const e of [ev("keydown", box, { key: "a" }), ev("input", box), ev("pointerdown", box), ev("paste", box), ev("change", box)]) {
+      const c = clock();
+      const w = createUserWatch({ now: c.now });
+      w.note(e);
+      c.go(100);
+      const fillAt = c.now();
+      expect(w.since(fillAt), e.type).toBe(false);
+      c.go(300);
+      w.note(e);
+      expect(w.since(fillAt), e.type).toBe(true);
+    }
+  });
+
+  it("Job Catcher's own writes (untrusted) and its own trusted keys never count", () => {
+    const doc = form(`<button>Next</button>`, `<input id="x">`);
+    const box = doc.getElementById("x");
+    const w = createUserWatch({ now: clock().now, ours: (e) => e.ours === true });
+    w.note(ev("input", box, { isTrusted: false }));
+    w.note(ev("keydown", box, { key: "a", isTrusted: false }));
+    w.note(ev("keydown", box, { key: "a", ours: true }));
+    w.note(ev("input", box, { ours: true }));
+    expect(w.since(0)).toBe(false);
+  });
+
+  it("a focus the user brought into a box counts; the page's own autofocus does not", () => {
+    const doc = form(`<button>Next</button>`, `<input id="x">`);
+    const box = doc.getElementById("x");
+    const c = clock();
+    const w = createUserWatch({ now: c.now });
+    w.note(ev("focusin", box)); // the page focusing its first box on load
+    expect(w.since(0)).toBe(false);
+    w.note(ev("keydown", doc.body, { key: "Tab" })); // Tab on the page: a lead, not work by itself
+    expect(w.since(0)).toBe(false);
+    c.go(50);
+    w.note(ev("focusin", box));
+    expect(w.since(0)).toBe(true);
+  });
+
+  it("a press on the bare page (its scrollbar) or a scroll key is not work on the form; a typed key anywhere is", () => {
+    const doc = form(`<button>Next</button>`);
+    const w = createUserWatch({ now: clock().now });
+    w.note(ev("pointerdown", doc.documentElement));
+    w.note(ev("pointerdown", doc.body));
+    w.note(ev("keydown", doc.body, { key: "PageDown" }));
+    expect(w.since(0)).toBe(false);
+    w.note(ev("keydown", doc.body, { key: "x" }));
+    expect(w.since(0)).toBe(true);
+  });
+
+  it("the focused box typed in since the fill (no event seen): busy; untouched or Job Catcher's own value: not", () => {
+    const doc = form(`<button>Next</button>`, `<input id="x"><input id="y">`);
+    const x = doc.getElementById("x");
+    const valueOf = (el) => String(el.value ?? "");
+    const snap = snapshotBoxes(doc, valueOf);
+    x.focus();
+    expect(typingInFocus(doc, snap, { valueOf })).toBe(false);
+    x.value = "Ale";
+    expect(typingInFocus(doc, snap, { valueOf })).toBe(true);
+    // The focus on something that isn't a box: nothing to say.
+    doc.querySelector("button").focus();
+    expect(typingInFocus(doc, snap, { valueOf })).toBe(false);
+    // A box drawn since the fill: busy only with something Job Catcher didn't write there.
+    const late = doc.createElement("input");
+    doc.querySelector("form").appendChild(late);
+    late.focus();
+    expect(typingInFocus(doc, snap, { valueOf })).toBe(false);
+    late.value = "mine";
+    expect(typingInFocus(doc, snap, { valueOf, written: () => "mine" })).toBe(false);
+    expect(typingInFocus(doc, snap, { valueOf })).toBe(true);
+  });
+
+  it("decideAfterFill: the user busy stops it on a clean step (user_busy), nothing pressed", () => {
+    const doc = workdayFilled();
+    const at = { doc, url: doc.location.href, report: CLEAN, presence: { form: true, app: true }, stepName: stepName(doc) };
+    expect(decideAfterFill(at).press).toBeTruthy();
+    expect(decideAfterFill({ ...at, userBusy: true })).toEqual({ stop: "user_busy" });
   });
 });
 

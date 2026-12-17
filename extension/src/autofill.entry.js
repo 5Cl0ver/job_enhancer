@@ -52,7 +52,7 @@ import { choicesOf, pageAnswers, stepName } from "./autofill/applyPage.js";
 import { boxForFix, finalSubmitShown, stepBoxes } from "./autofill/stepSheet.js";
 import { editKey, fillSections, inWorkdaySection, isWorkdaySections } from "./autofill/sections/index.js";
 import { whileWorking } from "./autofill/keepAlive.js";
-import { decideAfterFill, pressAndWait, stepKeyOf } from "./autofill/keepGoing.js";
+import { USER_EVENTS, createUserWatch, decideAfterFill, pressAndWait, snapshotBoxes, stepKeyOf, typingInFocus } from "./autofill/keepGoing.js";
 
 // This copy owns the page (see orphan.js): drop what older copies drew.
 const isCurrent = claimPage("autofill");
@@ -1017,9 +1017,35 @@ let goingSteps = 0;
 let fillStartedAt = 0;
 let movedAt = 0;
 
+// The user at work on the page (085 B2 review): a key, typing, a press or a
+// move into a box of theirs since the fill started, or the focused box typed
+// in since it ended, and nothing is pressed under them. Job Catcher's own
+// writes are never trusted events; its own trusted keys (Chrome's, rung 3)
+// are told by trustedFor, and a focus or change while it writes is its own.
+const userWatch = createUserWatch({
+  ours: (e, target) => trustedFor(controlOf(e) || target) || (/^(?:input|change|focusin)$/.test(e.type) && writingNow()),
+});
+for (const type of USER_EVENTS) document.addEventListener(type, (e) => userWatch.note(e), true);
+let boxesAtFill = null;
+
+/** Is the user working on this page since the fill? */
+function userBusy() {
+  if (userWatch.since(fillStartedAt)) return true;
+  try {
+    return typingInFocus(document, boxesAtFill, { valueOf: shownValue, written: writtenValue });
+  } catch {
+    return false;
+  }
+}
+
 /** After a fill: Keep going looks at the step once things are quiet. */
 function afterFill(out) {
   if (!out?.ok || out.stepMoved || !keepOn) return;
+  try {
+    boxesAtFill = snapshotBoxes(document, shownValue);
+  } catch {
+    boxesAtFill = null;
+  }
   clearTimeout(goingTimer);
   goingTimer = setTimeout(() => goOn().catch(() => {}), GOING_SETTLE_MS);
 }
@@ -1068,12 +1094,16 @@ async function goOn() {
     pressedThisStep: !!st.pressed,
     scope: openModal(),
     stepName: stepName(document),
+    userBusy: userBusy(),
   });
   if (d.stop) return sayGoing(d.stop);
   if (!app) return;
   // The press is claimed first: each step once, two frames never both.
   const claim = await send({ type: "keepGoing", op: "press", step });
   if (!claim?.ok) return claim?.stop ? sayGoing(claim.stop) : undefined;
+  // The user started on the page while the claim went (their Fill press starts a new run).
+  if (userBusy()) return sayGoing("user_busy");
+  if (!d.press.isConnected) return sayGoing("unsure");
   goingSteps = claim.steps || goingSteps + 1;
   status({ phase: "filling", done: 0, total: 0, note: MOVING_NOTE }, { now: true });
   movedAt = Date.now();

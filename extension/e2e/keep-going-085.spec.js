@@ -215,3 +215,28 @@ test("on: a page that makes a login (iCIMS's Create a Login) stops it; Submit Pr
   expect(await presses(page)).toEqual([]);
   await page.close();
 });
+
+test("on: the user typing on the page after the fill (a box Job Catcher didn't list) pauses it; nothing is pressed (085 B2 review)", async () => {
+  test.setTimeout(90_000);
+  await keepGoing(true);
+  api.state.answers = TALEO_ANSWERS;
+  const page = await ext.context.newPage();
+  await page.goto(TALEO(1));
+  await ext.autofill(page);
+  // A box of the page's with no question (Job Catcher lists nothing for it): the user types in it.
+  await page.evaluate(() => {
+    const box = document.createElement("input");
+    box.id = "__extra";
+    (document.querySelector("form") || document.body).appendChild(box);
+  });
+  await page.locator("#__extra").click();
+  await page.keyboard.type("still typing");
+  await stopped(page).toBe("user_busy");
+  await page.waitForTimeout(3000);
+  expect(await presses(page)).toEqual([]);
+  expect(page.url()).toBe(TALEO(1));
+  const panel = await panelFor(page);
+  await expect(panel.getByTestId("fill-status")).toHaveText(/Paused: you're working on this page — press Fill again to keep going/);
+  await panel.close();
+  await page.close();
+});

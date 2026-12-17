@@ -628,6 +628,8 @@ function goingSays(going: NonNullable<FillStatus["going"]>): { tone: "ok" | "war
   const moved = going.steps > 0 ? `Moved through ${going.steps === 1 ? "1 page" : `${going.steps} pages`}. ` : "";
   const page = going.steps + 1;
   switch (going.stopped) {
+    case "user_busy":
+      return { tone: "warn", text: `${moved}Paused: you're working on this page — press Fill again to keep going.` };
     case "review":
       return { tone: "ok", text: `${moved}Stopped at the review page: check it, then press Submit yourself.` };
     case "needs_you":
