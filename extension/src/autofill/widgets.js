@@ -363,6 +363,11 @@ export function garbledPhone(actual, wanted) {
   if (!PHONE_LIKE.test(tidy(wanted))) return false;
   const a = digits(actual);
   const w = digits(wanted);
+  // The national number read as an international one (085-E round 3,
+  // Channable: the box put "+" before "5035550142" and read "+50…" as
+  // another country): the same digits, but a code now in front that the
+  // answer never had.
+  if (a === w && w.length <= 10 && /^\s*\+/.test(String(actual ?? "")) && !/^\s*\+/.test(String(wanted ?? ""))) return true;
   const i = w.length >= 7 ? a.lastIndexOf(w) : -1;
   if (i < 0 || a.length === w.length) return false;
   const rest = a.slice(0, i) + a.slice(i + w.length);
@@ -376,6 +381,9 @@ function textHeld(field, value) {
   // any spacing at all, so a letter pasted whole counts as taken (spec 031).
   const squash = (s) => String(s ?? "").replace(/\s+/g, "").toLowerCase();
   const kept = field.kind === "editable" && squash(value).length > 0 && squash(actual) === squash(value);
+  // A phone the box now reads as another number (085-E round 3: the same
+  // digits under a code it put in front itself): never "filled".
+  if (field.kind !== "editable" && garbledPhone(actual, cutTo(value, field.hints?.maxLength || 0))) return { ok: false, actual };
   // Filled means filled (spec 060): the box holds exactly the answer (cut to
   // the site's maximum length when it has one), never just "something".
   if (kept || holdsText(actual, value, { maxLength: field.kind === "editable" ? 0 : field.hints?.maxLength || 0 })) return { ok: true, actual };

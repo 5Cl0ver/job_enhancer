@@ -395,6 +395,16 @@ async def set_answer(
     """``value_text`` keeps the words a legacy row showed (the import and the
     legacy adapters); otherwise it is worked out from the value."""
     spec = await field_spec(db, user_id, field_key)
+    # A wording a rule takes away from this field (085-E round 3: a Yes
+    # typed on "eligible to obtain a clearance", named the clearance held
+    # by an older match) is kept as the field the rule names instead.
+    if wording:
+        from app.profile.clean import clean_question
+        from app.profile.matcher import moved_by_wording
+
+        moved = moved_by_wording(clean_question(wording), spec.key)
+        if moved is not None:
+            spec = await field_spec(db, user_id, moved)
     if spec.reuse == "never" or not spec.store:
         raise NotSaved(spec.key)
     if is_secret_answer(legacy_key, wording) or is_secret_question(spec.label):

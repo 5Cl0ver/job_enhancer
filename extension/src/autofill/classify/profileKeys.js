@@ -458,10 +458,24 @@ const NOT_LINK_BOX = new Set(["radio", "select", "buttons", "checkbox", "checkbo
 const ASKS_YES_NO = /^\W*(have|has|do|does|did|are|is|was|were|can|could|will|would|should|may|shall)\b/i;
 const ASKS_LINK = /\b(link|url|profile|share|website|site|page|handle|user ?name|address)\b/i;
 
+// A question that asks for several things, or for examples of work (085-E
+// round 3, Hugging Face: "Share 2–3 of your open-source contributions with
+// links (GitHub PRs, issues, or ...)" got only the GitHub profile link):
+// one profile link never answers it.
+const SEVERAL_THINGS = /\b(contributions|pull requests|prs|merge requests|commits)\b|\b(?:a|an|one|your best|a recent)\s+(?:open[- ]source\s+)?(?:pr|pull request|merge request|contribution|commit)\b/i;
+const SEVERAL_COUNT = /\b(\d+\s*(?:[-–—]|to|or)\s*\d+|two|three|four|five|several|multiple|a few|some of|any of|list)\b[^.?!]{0,40}\b(contributions?|projects?|prs|pull requests?|issues|examples?|samples?|links|repos|repositories|pieces|items|apps|articles|papers|publications)\b/i;
+
+/** Does this question ask for several things or examples of work, not one profile link? */
+export function asksForSeveral(question) {
+  const q = String(question || "");
+  return SEVERAL_THINGS.test(q) || SEVERAL_COUNT.test(q);
+}
+
 /** Is this box no place for a link, whatever site its words name? */
 function notLinkBox(field) {
   if (NOT_LINK_BOX.has(field.kind) || (field.kind === "combobox" && field.el?.tagName !== "INPUT")) return true;
   const q = String(field.question || "");
+  if (asksForSeveral(q)) return true;
   return ASKS_YES_NO.test(q) && !ASKS_LINK.test(q);
 }
 

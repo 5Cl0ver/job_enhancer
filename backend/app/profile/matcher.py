@@ -100,6 +100,9 @@ class PatternRule(_Strict):
     max_tokens: int | None = Field(default=None, ge=1)
     score: float = Field(ge=0.80, le=0.99)
     transform: Literal["negate"] | None = None
+    # Fields this rule takes a question away from, by every layer (085-E
+    # round 3: "eligible to OBTAIN a clearance" is never "HOLD a clearance").
+    instead_of: tuple[str, ...] = ()
 
     def items(self) -> tuple[str, ...]:
         return (*self.all, *(self.any or ()), *self.none, *(self.only or ()))
@@ -231,6 +234,8 @@ class MatchData:
     # are added per call).
     near: tuple[tuple[frozenset[str], str], ...]
     version: str  # sha256 of the six files
+    # Every field some rule's ``instead_of`` names (085-E round 3).
+    replaceable: frozenset[str] = frozenset()
 
 
 def tokens(text: str | None) -> tuple[str, ...]:
@@ -324,6 +329,9 @@ def load(path: Path = DATA_DIR) -> MatchData:
         ids.add(r.id)
         f = _field(r.field, where)
         _need(r.transform is None or f.type == "yes_no", f"{where}: negate on {f.type}")
+        for other in r.instead_of:
+            _field(other, where)
+            _need(other != r.field, f"{where}: instead_of names its own field")
     items: dict[str, Phrases] = {}
     for item in {i for r in pat.rules for i in r.items()} | set(pat.filler):
         if item == COMPANY:
@@ -482,6 +490,7 @@ def load(path: Path = DATA_DIR) -> MatchData:
         pivots=frozenset(pivots.get("pivots", ())),
         near=near,
         version=digest.hexdigest(),
+        replaceable=frozenset(f for r in pat.rules for f in r.instead_of),
     )
 
 
@@ -811,7 +820,17 @@ def pattern_hits(
     rules, and every rule for a strict field, need every token covered; for
     a strict field the ``filler`` items (the page's company among them)
     count too."""
-    out: list[Candidate] = []
+    return [
+        Candidate(r.field, r.score, "pattern", r.transform)
+        for r in _fired(t, company, d)
+    ]
+
+
+def _fired(
+    t: tuple[str, ...], company: tuple[str, ...], d: MatchData
+) -> list[PatternRule]:
+    """The pattern rules that fire on these cleaned tokens (``pattern_hits``)."""
+    out: list[PatternRule] = []
     neg = negations(t, d)
     for r in d.rules:
         cover = _items(r, t, company, d)
@@ -821,8 +840,34 @@ def pattern_hits(
             continue
         if not _whole(r, t, company, d, cover):
             continue
-        out.append(Candidate(r.field, r.score, "pattern", r.transform))
+        out.append(r)
     return out
+
+
+def replaced_fields(
+    t: tuple[str, ...], company: tuple[str, ...], d: MatchData
+) -> frozenset[str]:
+    """The fields a firing rule takes this question away from (its
+    ``instead_of``, 085-E round 3): no layer names them for it. "Are you
+    eligible to obtain a security clearance?" is never the clearance the
+    user holds, so a Yes taught there never fills "Do you currently hold
+    an active clearance?" (Lyntris, Palantir)."""
+    return frozenset(f for r in _fired(t, company, d) for f in r.instead_of)
+
+
+def moved_by_wording(
+    cleaned: str, field_key: str, d: MatchData | None = None
+) -> str | None:
+    """The field a rule moves this wording to when it takes it away from
+    ``field_key`` (``instead_of``), else None: an answer typed on
+    "eligible to obtain a clearance" is that field's, never the held
+    clearance's (``write.set_answer``)."""
+    d = d or data()
+    words = tuple(str(cleaned or "").split())
+    for r in _fired(words, (), d):
+        if field_key in r.instead_of:
+            return r.field
+    return None
 
 
 def negated(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
@@ -928,11 +973,22 @@ def _negated(cleaned: str, field_key: str) -> bool:
     return negated(cleaned, field_key, data())
 
 
+@lru_cache(maxsize=8192)
+def _moved(cleaned: str, field_key: str) -> bool:
+    return moved_by_wording(cleaned, field_key, data()) is not None
+
+
 def plain_link(cleaned: str, field_key: str, d: MatchData | None = None) -> bool:
-    """A wording link the exact layers may use (not ``negated``)."""
+    """A wording link the exact layers may use: not ``negated``, and not a
+    wording a rule takes away from that field (``instead_of``, 085-E round
+    3: an "eligible to obtain a clearance" wording never links to the
+    clearance the user holds)."""
     if d is None or d is data():
-        return not _negated(cleaned, field_key)
-    return not negated(cleaned, field_key, d)
+        return not _negated(cleaned, field_key) and not _moved(cleaned, field_key)
+    return (
+        not negated(cleaned, field_key, d)
+        and moved_by_wording(cleaned, field_key, d) is None
+    )
 
 
 def near_hits(
@@ -1047,6 +1103,10 @@ class _Tables:
     shared: dict[str, str]
     by_legacy: dict[str, str]  # legacy key → field_key
     custom: dict[str, tuple[bool, str]]  # custom field key → (sensitive, reuse)
+    # Fields whose answer was taught on a wording a rule takes away from
+    # them (085-E round 3: a Yes typed on "eligible to obtain a clearance"
+    # saved as the clearance held): never filled at once, only asked.
+    tainted: frozenset[str] = frozenset()
 
 
 class RulesMatcher:
@@ -1088,11 +1148,18 @@ class RulesMatcher:
         # (085-E, W2): one Job Catcher made from a kept fill (a rule's or the
         # AI's match) is matched again by its layer, never trusted at 1.0.
         d = self.d
+        own = await store.user_wordings(db, user_id)
         mine = {
             w.cleaned: w.field_key
-            for w in await store.user_wordings(db, user_id)
+            for w in own
             if store.trusted_link(w.linked_by) and plain_link(w.cleaned, w.field_key, d)
         }
+        tainted = frozenset(
+            w.field_key
+            for w in own
+            if w.field_key in d.replaceable
+            and moved_by_wording(w.cleaned, w.field_key, d) is not None
+        )
         shared = {
             w.cleaned: w.field_key
             for w in await store.shared_wordings(db)
@@ -1106,7 +1173,7 @@ class RulesMatcher:
             cf.key: (bool(cf.sensitive), cf.reuse)
             for cf in await store.custom_fields(db, user_id)
         }
-        return _Tables(mine, shared, by_legacy, custom)
+        return _Tables(mine, shared, by_legacy, custom, tainted)
 
     def _exact(self, q: Question, cleaned: str, t: _Tables) -> Candidate | None:
         """Step 3, in order, the first hit wins (D24). Built here, not by
@@ -1135,6 +1202,8 @@ class RulesMatcher:
         sets = option_sets(q.options, d)
         exact = self._exact(q, cleaned, t)
         patterns = pattern_hits(words, company, d)
+        # Fields a firing rule takes this question away from (``instead_of``).
+        replaced = replaced_fields(words, company, d) if d.replaceable else frozenset()
 
         # Step 0 (D50): a lone check box that certifies, confirms or agrees is
         # the user's statement to make, before anything else, unless an exact
@@ -1194,6 +1263,7 @@ class RulesMatcher:
         seen: list[Candidate] = [exact] if exact else []
         if (
             exact
+            and exact.field_key not in replaced
             and fits(exact.field_key, q.kind, sets, None, d)
             and not other_person(exact)
             and not other_employer(exact)
@@ -1212,12 +1282,18 @@ class RulesMatcher:
             cands = [
                 c
                 for c in cands
-                if fits(c.field_key, q.kind, sets, None, d)
+                if c.field_key not in replaced
+                and fits(c.field_key, q.kind, sets, None, d)
                 and not other_person(c)
                 and not other_employer(c)
                 and not list_misfit(c)
             ]
         m = decide(cands, sets, t.custom, d, qid=q.id, nothing=nothing)
+        # A field whose answer was taught on a wording a rule takes away from
+        # it (an "eligible to obtain" Yes kept as the clearance held, 085-E
+        # round 3) is only asked, never filled from that answer.
+        if m.field_key in t.tainted and m.decision in ("fill", "check"):
+            m = replace(m, decision="ask")
         # A sensitive field was named, even if dropped or beaten: the caller
         # never sends this question to the AI (data-model 2.4).
         if any(_sensitive(c.field_key, t.custom) for c in seen):
