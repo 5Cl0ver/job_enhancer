@@ -39,6 +39,15 @@ const ISO_MONTH = /^\d{4}-\d{2}$/;
 // "MM/DD/YYYY" in the box's label or placeholder.
 const US_ORDER = /\bmm\s*[/.-]\s*dd\s*[/.-]\s*yyyy\b/i;
 
+// An answer that names no choice of its own (085-E, W6): "Other" kept for an
+// education list says nothing about another page's list, so it never fills
+// a box. The box is left with a card (the concrete level is the user's pick).
+const CATCH_ALL = /^(other|others|other \(?please specify\)?|none of the above|not listed|something else|n\/?a|not applicable)$/;
+export function isCatchAll(value) {
+  if (typeof value !== "string") return false;
+  return CATCH_ALL.test(value.replace(/:/g, " ").replace(/\s+/g, " ").trim().replace(/^[\s.]+|[\s.]+$/g, "").toLowerCase());
+}
+
 export const SPONSORSHIP_NOTE = "Your answer depends on whether this employer counts sponsorship.";
 
 // ---- small readers ------------------------------------------------------------
@@ -134,7 +143,8 @@ function fill(field, entry, box, transform) {
     }
     case "choice": {
       const s = str(v);
-      if (!s) return null;
+      // A catalog field's catch-all is left (a user's own question keeps its own answer).
+      if (!s || (isCatchAll(s) && !String(field.key || "").startsWith("custom."))) return null;
       if (TEXT.has(kind) || CHOICE.has(kind) || kind === "chips") return values([s]);
       if (kind === "checkbox_list") return values(matching([s], box).slice(0, 1));
       return null;

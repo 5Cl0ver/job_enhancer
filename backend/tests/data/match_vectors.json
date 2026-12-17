@@ -1508,6 +1508,73 @@
     "field_key": null,
     "decision": "fallback"
    }
+  },
+  {
+   "id": "085e-link-1",
+   "question": "Website link",
+   "kind": "text",
+   "note": "085-E W8: 'linked in' once cleaned to 'link', so any link was read as LinkedIn",
+   "expect": {
+    "field_key": "links.portfolio",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "085e-link-2",
+   "question": "Link to your website",
+   "kind": "text",
+   "expect": {
+    "field_key": "links.portfolio",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "085e-link-3",
+   "question": "Link to your LinkedIn",
+   "kind": "text",
+   "expect": {
+    "field_key": "links.linkedin",
+    "decision": "fill",
+    "layer": "pattern"
+   }
+  },
+  {
+   "id": "085e-exp-1",
+   "question": "What experience do you have working with Zendesk, and how have you used it in your previous roles?",
+   "kind": "text",
+   "user_wordings": {
+    "What experience do you have working with Zendesk, and how have you used it in your previous roles?": "exp.skills"
+   },
+   "note": "085-E W2: a skills list never answers 'experience with X', not even from the user's own link",
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "085e-exp-2",
+   "question": "Do you have experience with Salesforce?",
+   "kind": "text",
+   "user_wordings": {
+    "Do you have experience with Salesforce?": "exp.skills"
+   },
+   "expect": {
+    "field_key": null,
+    "decision": "fallback"
+   }
+  },
+  {
+   "id": "085e-exp-3",
+   "question": "Skills",
+   "kind": "text",
+   "note": "the catalog's own wording still fills the list",
+   "expect": {
+    "field_key": "exp.skills",
+    "decision": "fill",
+    "layer": "catalog_example"
+   }
   }
  ]
 }

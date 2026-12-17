@@ -18,6 +18,7 @@ CLI: ``python -m app.profile.migrate --mode dry_run|apply|rollback [--user UUID]
 import argparse
 import asyncio
 import logging
+import re
 import uuid
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -278,6 +279,33 @@ def _norm(v: Any) -> str:
     )
 
 
+# An answer that names no choice of its own ("Other", "None of the above"):
+# it never replaces a field's concrete value, whichever is newer (085-E, W6:
+# an education list answered "Other" though the level was known).
+_CATCH_ALL = re.compile(
+    r"^(other|others|other \(?please specify\)?|none of the above|not listed"
+    r"|something else|n/?a|not applicable)$"
+)
+
+
+def catch_all(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    words = " ".join(value.replace(":", " ").split()).strip(" .").casefold()
+    return bool(_CATCH_ALL.match(words))
+
+
+def _concrete_last(members: list[Row]) -> list[Row]:
+    """The rows of one catalog field in order, with any catch-all answer
+    moved before the concrete ones, so a concrete value is the one kept and
+    the catch-all goes to its history."""
+    if not any(not catch_all(r.value) for r in members):
+        return members
+    return [r for r in members if catch_all(r.value)] + [
+        r for r in members if not catch_all(r.value)
+    ]
+
+
 def decide(rows: list[Row]) -> dict[tuple, list[Row]]:
     """Group rows by target and name each row's action (the same for a dry
     run and an apply)."""
@@ -291,8 +319,10 @@ def decide(rows: list[Row]) -> dict[tuple, list[Row]]:
             row.action = "taught_hint"
         else:
             groups.setdefault(_target(row), []).append(row)
-    for members in groups.values():
+    for target, members in groups.items():
         members.sort(key=_order)
+        if target[0] != "custom":
+            members[:] = _concrete_last(members)
         for i, row in enumerate(members):
             if row.place.custom is not None:
                 row.action = "essay" if row.place.custom.type == "essay" else "custom"

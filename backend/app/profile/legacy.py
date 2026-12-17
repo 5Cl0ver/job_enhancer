@@ -272,10 +272,8 @@ def _custom_placement(
 # ── adapters: today's shapes from the store ──────────────────────────────
 async def profile_schema(db, user):
     """``GET /users/me/application-profile`` from the store."""
-    from app.schemas.user import ApplicationProfileSchema
-
     row = await read.profile_row(db, user)
-    return ApplicationProfileSchema.model_validate(row, from_attributes=True)
+    return read.profile_model(row)  # a bad-shaped column never fails it (085-E)
 
 
 def _computed_key(a, f, question: str, custom) -> str | None:
@@ -717,8 +715,16 @@ async def _place_answer(
         return None
 
 
-async def save_custom_answers(db, user: User, items, *, source: str) -> None:
-    """PUT custom-answers (W4). ``confirmed`` items only count as seen."""
+async def save_custom_answers(
+    db, user: User, items, *, source: str, settle: bool = False
+) -> None:
+    """PUT custom-answers (W4). ``confirmed`` items only count as seen. With
+    ``settle`` (the user's matcher is on, 085-E) a question with no home of
+    its own that the rules matcher settles on a catalog field is kept as that
+    field's answer (``write.settled_field``), not under the page's wording,
+    so it fills every site's wording of it."""
+    from app.profile import write
+
     uid = user.id
     known = await keyed_answers(db, uid)
     for item in items:
@@ -745,6 +751,26 @@ async def save_custom_answers(db, user: User, items, *, source: str) -> None:
                 options=item.options,
                 host=item.host,
             )
+            if (
+                settle
+                and place.field_key is None
+                and place.custom is not None
+                and place.custom.type != "essay"
+                and not place.custom.sensitive
+                and place.scope == "everywhere"
+                and place.kind in {"plain", "site"}
+            ):
+                settled = await write.settled_field(
+                    db,
+                    uid,
+                    item.question_text,
+                    kind=getattr(item, "widget", None),
+                    options=item.options,
+                    value=item.answer,
+                    site=item.host,
+                )
+                if settled is not None:
+                    place = Placement(settled, kind="matcher", question=place.question)
         await _place_answer(
             db,
             uid,

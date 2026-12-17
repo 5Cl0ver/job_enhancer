@@ -15,7 +15,7 @@ import uuid
 
 from sqlalchemy import func, select
 
-from app.profile import catalog, matcher
+from app.profile import catalog, matcher, store
 from app.profile.models import ProfileCustomField, ProfileWording
 
 VERSION = 1
@@ -38,6 +38,7 @@ async def user_rows(db, user_id: uuid.UUID) -> UserRows:
                 ProfileWording.cleaned,
                 ProfileWording.field_key,
                 ProfileWording.updated_at,
+                ProfileWording.linked_by,
             )
             .where(ProfileWording.user_id == user_id)
             .order_by(ProfileWording.id)
@@ -146,10 +147,18 @@ async def build(db, user_id: uuid.UUID, rows: UserRows | None = None) -> dict:
         # and company for that, Job Catcher's local match can't.
         if key in d.here_fields:
             continue
+        if matcher.list_for_experience(key, cleaned.split()):
+            continue  # never a skills list for "experience with X" (085-E)
         if matcher.plain_link(cleaned, key, d):
             wordings[cleaned] = [key, "shared_wording"]
-    for _, cleaned, key, _ in words:
-        if matcher.plain_link(cleaned, key, d):
+    for _, cleaned, key, _, by in words:
+        # Only a link a person made or confirmed (085-E, W2), as the server's
+        # own exact layer reads them (``matcher._tables``).
+        if (
+            store.trusted_link(by)
+            and not matcher.list_for_experience(key, cleaned.split())
+            and matcher.plain_link(cleaned, key, d)
+        ):
             wordings[cleaned] = [key, "user_wording"]
     wordings.pop("", None)
 

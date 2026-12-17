@@ -13,19 +13,28 @@
 //   profile?" tap (D49).
 //
 // A wording is linked only once a person confirmed it (D33): kept, typed
-// into the box the matcher named, or picked. One already the user's or
+// into the box the matcher named, or picked. Kept counts only for a sure
+// fill the rules made (`fill`, or today's legacy key's): an untouched
+// "please check" fill or an AI match was
+// never confirmed by anyone, so it is never linked (085-E, W2: such a guess
+// was laundered into the user's own wording). One already the user's or
 // shared (layers 1 and 2) is never linked again, and each wording at most
 // once a day. A field never kept (`reuse: never`: agreements, signatures)
 // is never saved, and a box the matcher said `never` teaches nothing. A box
 // the page marks `personal` (a private number, a legal or health question,
 // an agreement: what today's path never remembers) is never a new question.
 import { yesNo } from "../classify/answers.js";
+import { LEGAL_KEYS } from "../classify/profileKeys.js";
 import { cleanQuestion } from "./clean.js";
 
 /** The layers whose wording is already the user's or shared (D33: only counted, never linked again). */
 const EXACT_OWN = new Set(["user_wording", "shared_wording"]);
 /** The decisions that name no one field for a box: an answer typed there is a new question's. */
 const UNNAMED = new Set(["ask", "unknown"]);
+/** A kept fill these decisions made is linked: the rules' sure fill, and today's legacy key's (never `check` or the AI's). */
+const CONFIRMABLE = new Set(["fill", "legacy"]);
+/** Boxes of ticks: their answer is the list of the ticked choices (`picked`). */
+const LIST_BOXES = new Set(["checkbox_list", "chips"]);
 /** At most this many characters of a wording or an answer leave the page. */
 const WORDING_MAX = 500;
 const VALUE_MAX = 2000;
@@ -61,6 +70,7 @@ export function flipped(value) {
  *   wording: string,              // the box's question as the page asks it
  *   kind: string, widget?: string, options?: string[],
  *   value: string,                // what the box holds now ("" when empty)
+ *   picked?: string[],            // a box of ticks: the ticked choices' labels
  *   kept: boolean,                // Job Catcher filled it and it still holds that, unchanged
  *   typed: boolean,               // the user typed or chose in it (and it isn't what Job Catcher put)
  *   same?: boolean,               // what it holds is what the profile already says
@@ -76,17 +86,21 @@ export function noticeFrom(boxes) {
     if (!wording || b.decision === "never") continue;
     const key = typeof b.field_key === "string" && b.field_key ? b.field_key : null;
     if (b.chosen && key) out.chosen.push({ field_key: key, wording });
-    else if (b.kept && key && linkedBy(b.layer)) out.kept.push({ field_key: key, wording, layer: b.layer });
+    else if (b.kept && key && CONFIRMABLE.has(b.decision) && b.layer !== "ai" && linkedBy(b.layer)) out.kept.push({ field_key: key, wording, layer: b.layer });
     const value = String(b.value ?? "").trim();
     if (!b.typed || !value || b.same) continue;
+    // A group of ticks is kept as the list of what is ticked (085-E: a
+    // languages box saved as one string broke every fill), never as text.
+    const ticks = LIST_BOXES.has(String(b.kind)) && Array.isArray(b.picked) ? b.picked.map((x) => String(x).trim().slice(0, 120)).filter(Boolean).slice(0, 40) : null;
+    if (ticks && !ticks.length) continue;
     const box = { kind: String(b.kind || "text"), ...(b.widget ? { widget: String(b.widget) } : {}), ...(b.options?.length ? { options: b.options.slice(0, 40).map((o) => String(o).slice(0, 120)) } : {}) };
     const max = b.essay ? ESSAY_MAX : VALUE_MAX;
     if (key && (b.chosen || !UNNAMED.has(b.decision))) {
       // Under `negate` the box says the field's opposite: saved the right way round, or not at all.
-      const v = b.transform === "negate" ? flipped(value) : value;
-      if (v != null) out.typed.push({ field_key: key, wording, value: v.slice(0, max), ...box });
+      const v = ticks || (b.transform === "negate" ? flipped(value) : value);
+      if (v != null) out.typed.push({ field_key: key, wording, value: ticks || v.slice(0, max), ...box });
     } else if (!b.personal) {
-      out.unknown.push({ wording, value: value.slice(0, max), ...box });
+      out.unknown.push({ wording, value: ticks || value.slice(0, max), ...box });
     }
   }
   return out;
@@ -212,3 +226,31 @@ export function pendingPicked(held, keys, owner) {
     .filter((e) => e && e.owner === owner)
     .map(({ label, owner: _, ...e }) => e);
 }
+
+/**
+ * Today's profile answers noticed on a page (background autoSaveProfile):
+ * which are saved at once (`fresh`: the profile had none) and which wait for
+ * the panel's "Update your profile?" tap (`changed`). A legal fact or the
+ * age (work authorization, sponsorship, citizenship, where the user is
+ * based, 18 or older) always waits, a first answer too (085-E: the live run
+ * saved one without the tap). With no copy of the account's profile at hand
+ * (`mine` false), everything waits.
+ * @param {Record<string, unknown>} fields  the profile keys and values noticed
+ * @param {Record<string, unknown>} profile  the account's profile as this browser holds it
+ * @param {boolean} mine  that copy is the signed-in account's
+ * @param {(a: unknown, b: unknown) => boolean} same  the profile already says it
+ */
+export function profileSplit(fields, profile, mine, same) {
+  const fresh = {};
+  const changed = {};
+  for (const [k, v] of Object.entries(fields || {})) {
+    if (mine && same(profile?.[k], v)) continue;
+    const empty = profile?.[k] == null || profile?.[k] === "";
+    if (mine && empty && !TAP_PROFILE.has(k)) fresh[k] = v;
+    else changed[k] = v;
+  }
+  return { fresh, changed };
+}
+
+/** Today's profile keys that always wait for the user's tap (085-E). */
+export const TAP_PROFILE = new Set([...LEGAL_KEYS, "over_18"]);

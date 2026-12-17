@@ -354,6 +354,18 @@ def _wording(w) -> WordingOut:
     )
 
 
+def _link_trust(asked: str | None, source: str) -> str:
+    """Who a link is said to be by. A link Job Catcher made from a kept fill
+    (``rule``, ``ai``) stays that, even when it signs in with the user's own
+    session (``source`` then reads ``you``); only the user's pick in "Which is
+    this?" is theirs. With no word from the caller, the source decides."""
+    if asked in ("rule", "ai"):
+        return asked
+    if asked == "you":
+        return "you"
+    return source
+
+
 @router.post("/wordings", response_model=OneWording)
 async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
     try:
@@ -364,8 +376,10 @@ async def link(db: DB, user: Me, source: Source, body: WordingIn) -> dict:
             body.field_key,
             site=body.site,
             from_form=source == "form",
-            # 084 D33: Job Catcher says how it matched a kept fill.
-            linked_by=(body.linked_by or source) if source == "form" else source,
+            # 084 D33: Job Catcher says how it matched a kept fill. Its
+            # own word is kept whichever token it signs in with (085-E, W2):
+            # a rule's or the AI's match is never raised to the user's.
+            linked_by=_link_trust(body.linked_by, source),
         )
     except write.ProfileError as exc:
         raise _profile_errors(exc) from exc
@@ -399,6 +413,8 @@ async def form_answers(db: DB, user: Me, source: Source, body: FormAnswersIn) ->
         saved_job_id=body.saved_job_id,
         company_key=body.company_key,
         source=source,
+        # 085-E: kept as the catalog field the rules settle on, matcher on only.
+        settle=await matcher_switch.mode_for(db, user) == "on",
     )
     await db.commit()
     return {

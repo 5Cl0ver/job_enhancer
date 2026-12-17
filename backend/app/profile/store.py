@@ -41,6 +41,17 @@ CONFIRMING = frozenset({"you", "form", "restore"})
 # Sources that may not bring back a forgotten answer (D15).
 NO_UNFORGET = frozenset({"claude", "resume", "account", "derived"})
 _KEEP_FOREVER = frozenset({"import", "import_clash"})
+# Links a person made or confirmed (085-E, W2): typed in the app, on a form,
+# or brought in by the import. Only these are the user's own wording to the
+# matcher; a link Job Catcher made from a kept fill (``rule``, ``ai``) is
+# only a note, and never moves one of these to another field.
+TRUSTED_LINKS = frozenset({"you", "form", "import"})
+
+
+def trusted_link(linked_by: str | None) -> bool:
+    return linked_by in TRUSTED_LINKS
+
+
 _CHANGED_BY = {
     "you": "you",
     "form": "form",
@@ -467,6 +478,13 @@ async def upsert_wording(
         )
         db.add(row)
     else:
+        if (
+            row.field_key != field_key
+            and trusted_link(row.linked_by)
+            and not trusted_link(linked_by)
+        ):
+            # A kept fill's guess never moves a link a person made (085-E).
+            return row
         if row.field_key != field_key:
             row.field_key = field_key
             row.linked_by = linked_by

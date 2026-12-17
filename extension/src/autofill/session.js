@@ -2549,6 +2549,9 @@ export function createSession(deps) {
       // (Typed boxes only: a choice the user changes is a choice.)
       if (field.kind === "text" && (ours || (known[key] || []).length) && !userEdited(field.el)) continue;
       if (typedOnly && !ours && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
+      // A box Job Catcher didn't fill is offered only when the user made
+      // what it holds (085-E): never a page's own default or prefill.
+      if (!ours && !userMade(field, value)) continue;
       const yn = flip ? { yes: "No", no: "Yes" }[yesNo(value)] : null;
       if (flip && !yn) continue;
       const shown = flip ? yn : value;
@@ -2850,7 +2853,9 @@ export function createSession(deps) {
       // really typed or chose it (a trusted input/change, spec 053): never a
       // page's own default or a value the browser restored on a reload. (A
       // drawn list's pick is a click the page sees no change for: as before.)
-      if (!ours && TRUSTED_KINDS.has(field.kind) && deps.userEdited && ![field.el, ...(field.options || []).map((o) => o.el)].some((el) => el && userEdited(el))) continue;
+      // A drawn list too (085-E): only a pick the user made, never the
+      // page's own default ("+1 US" in a phone's country search box).
+      if (!ours && !userMade(field, readField(field).trim())) continue;
       // Ours in a box the site re-drew (new ids, spec 036): still ours.
       const oursBefore = ours ? undefined : wroteByKey.get(byKey(field));
       if (oursBefore !== undefined && loose(readField(field)) === loose(oursBefore)) continue;
@@ -2984,6 +2989,34 @@ export function createSession(deps) {
    * @param {Array<{question_key: string, answer: string}>} bank  the answers kept already
    */
   /**
+   * Did the user make what this box holds (085-E)? A trusted change in the
+   * box or one of its choices; for a drawn list (no change the page can
+   * trust), a value that wasn't there when the box was first seen, made
+   * after the user pressed that list or one of its choices. Never a page's
+   * own default or prefill. With no way to tell (no `userEdited` given), as
+   * before: yes.
+   */
+  function userMade(field, answer) {
+    if (!deps.userEdited) return true;
+    const els = [field.el, ...(field.options || []).map((o) => o?.el)].filter(Boolean);
+    if (els.some((el) => userEdited(el))) return true;
+    if (TRUSTED_KINDS.has(field.kind)) return false;
+    const first = firstSeen.get(byKey(field));
+    if (!first || loose(first.value) === loose(answer)) return false;
+    const touch = deps.userTouchedSince;
+    return !touch || [...els, field.mark].filter(Boolean).some((el) => touch(el, first.at));
+  }
+
+  /** The labels of a box of ticks' ticked choices (a page mid-redraw: none). */
+  function ticked(field) {
+    try {
+      return (field.options || []).filter((o) => o?.el && o.label && isOn(o.el)).map((o) => String(o.label));
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * The boxes the answer matcher (084) decided, as the user leaves them
    * (profile/save.js `noticeFrom`): whether Job Catcher's fill is still
    * there as it put it (`kept`), or the user typed or chose something
@@ -3054,6 +3087,8 @@ export function createSession(deps) {
         widget: field.kind,
         options: field.kind === "checkbox" ? [] : (field.options || []).map((o) => o?.label).filter(Boolean),
         value: now,
+        // A box of ticks: what is ticked, as a list (085-E: never saved as one string).
+        ...(field.kind === "checkbox_list" ? { picked: ticked(field) } : {}),
         kept,
         typed,
         essay: field.kind === "textarea",

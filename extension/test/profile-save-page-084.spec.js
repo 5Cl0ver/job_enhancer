@@ -62,8 +62,9 @@ async function filled({ html = FORM, server = SERVER, fields = FIELDS } = {}) {
 }
 
 describe("what a page filled by the new path teaches", () => {
-  it("fills left as they were are kept: an exact or near match links its wording; nothing typed yet", async () => {
-    const { doc, notice } = await filled();
+  it("fills left as they were are kept: a near match filled for sure links its wording; nothing typed yet", async () => {
+    const sure = { ...SERVER, "Town you live in": { field_key: "address.city", layer: "near", score: 0.92, decision: "fill" } };
+    const { doc, notice } = await filled({ server: sure });
     expect(doc.querySelector("#ci").value).toBe("Harborview");
     const out = notice();
     expect(out.kept).toContainEqual({ field_key: "address.city", wording: "Town you live in", layer: "near" });
@@ -71,6 +72,12 @@ describe("what a page filled by the new path teaches", () => {
     expect(out.unknown).toEqual([]);
     // Never a value in a kept item.
     expect(JSON.stringify(out.kept)).not.toContain("Harborview");
+  });
+
+  it("a \"please check\" fill left as it was is never linked: nobody confirmed it (085-E, W2)", async () => {
+    const { doc, notice } = await filled();
+    expect(doc.querySelector("#ci").value).toBe("Harborview");
+    expect(notice().kept.some((k) => k.wording === "Town you live in")).toBe(false);
   });
 
   it("a filled box the user changed is a typed answer for its field (waiting for the tap), and a new question typed in is `unknown`", async () => {

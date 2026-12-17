@@ -41,18 +41,14 @@ const saves = (over = {}) => ({
 });
 
 describe("the page's half: which boxes teach what", () => {
-  it("a kept fill links its wording, `rule` for the rules' layers and `ai` for the AI's", () => {
+  it("a kept rules fill links its wording with `rule`; an untouched AI or \"please check\" fill is never linked (085-E, W2)", () => {
     const out = noticeFrom([
       box({ field_key: "contact.phone", layer: "pattern", wording: "Best number to reach you", kept: true }),
       box({ field_key: "avail.start_date", layer: "ai", decision: "check", wording: "Soonest you could begin?", kept: true }),
     ]);
-    expect(out.kept).toEqual([
-      { field_key: "contact.phone", wording: "Best number to reach you", layer: "pattern" },
-      { field_key: "avail.start_date", wording: "Soonest you could begin?", layer: "ai" },
-    ]);
+    expect(out.kept).toEqual([{ field_key: "contact.phone", wording: "Best number to reach you", layer: "pattern" }]);
     expect(savesFor({ ...MSG, kept: out.kept }, { copy: COPY, index: INDEX, today: TODAY }).entries.map((e) => [e.field_key, e.linked_by])).toEqual([
       ["contact.phone", "rule"],
-      ["avail.start_date", "ai"],
     ]);
   });
 
