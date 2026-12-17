@@ -168,6 +168,66 @@ def _strings(raw: Any) -> list[str]:
     return [str(v).strip() for v in items if v is not None and str(v).strip()]
 
 
+_LANGUAGE_SPLIT = re.compile(r"\s*[,;/]\s*")
+LANGUAGES_MAX = 10
+
+
+def _languages(key: str, raw: Any) -> list[dict]:
+    """Languages as the profile keeps them: a list of ``{"language": …}``
+    entries (spec 020's shape). A name, a list of names or a box's ticks
+    ("English, Spanish") become entries; anything else is BadValue, never a
+    plain string kept as it is (085-E: that one broke every fill)."""
+    from pydantic import ValidationError
+
+    from app.schemas.user import LanguageEntry
+
+    items = raw if isinstance(raw, list | tuple) else [raw]
+    out: list[dict] = []
+    for item in items:
+        if isinstance(item, dict):
+            entries = [dict(item)]
+        elif isinstance(item, str):
+            entries = [{"language": n} for n in _LANGUAGE_SPLIT.split(item.strip())]
+        else:
+            raise BadValue(key, "languages")
+        for entry in entries:
+            name = str(entry.get("language") or "").strip()
+            if not name or name == "None":
+                continue
+            entry["language"] = name
+            try:
+                LanguageEntry.model_validate(entry)
+            except ValidationError as e:
+                raise BadValue(key, "languages") from e
+            if all(o["language"].casefold() != name.casefold() for o in out):
+                out.append(entry)
+    if not out or len(out) > LANGUAGES_MAX:
+        raise BadValue(key, "languages")
+    return out
+
+
+def check_column(key: str, stored: Any) -> None:
+    """A field kept in a profile column must fit that column as the app reads
+    it back (``ApplicationProfileSchema``), or every read of the profile and
+    the autofill bundle would fail (085-E). BadValue when it doesn't."""
+    from pydantic import ValidationError
+
+    from app.schemas.user import ApplicationProfileSchema
+
+    f = catalog.field(key)
+    col = f.legacy.column if f is not None else None
+    if not col or key in _OWN_SHAPE or col not in ApplicationProfileSchema.model_fields:
+        return
+    try:
+        ApplicationProfileSchema.model_validate({col: stored})
+    except ValidationError as e:
+        raise BadValue(key, f.type) from e
+
+
+# Kept in their columns their own way (``read.row_from``).
+_OWN_SHAPE = frozenset({"pay.expected", "wants.radius"})
+
+
 def coerce(key: str, ftype: str, raw: Any) -> tuple[Any, str]:
     """(stored value, value_text) for a field type, or BadValue."""
     if raw is None:
@@ -223,12 +283,8 @@ def coerce(key: str, ftype: str, raw: Any) -> tuple[Any, str]:
         choices = _strings(raw.get("choices") or [])
         return {"on": on, "choices": choices}, ", ".join(choices) if on else ""
     if ftype == "languages":
-        items = raw if isinstance(raw, list) else [raw]
-        items = [i for i in items if i]
-        if not items:
-            raise BadValue(key, ftype)
-        names = [str(i.get("language") if isinstance(i, dict) else i) for i in items]
-        return items, ", ".join(n for n in names if n and n != "None")
+        items = _languages(key, raw)
+        return items, ", ".join(i["language"] for i in items)
     if ftype == "date":
         if isinstance(raw, date):
             raw = raw.isoformat()
@@ -343,6 +399,7 @@ async def set_answer(
     if is_secret_answer(legacy_key, wording) or is_secret_question(spec.label):
         raise SecretAnswer(spec.key)
     stored, text = coerce(spec.key, spec.type, value)
+    check_column(spec.key, stored)
     if value_text is not None and value_text.strip():
         text = value_text.strip()
     if isinstance(text, str) and has_page_break_words(text):
@@ -744,6 +801,53 @@ async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
     return None
 
 
+async def settled_field(
+    db,
+    user_id: uuid.UUID,
+    wording: str,
+    *,
+    kind: str | None,
+    options: list[str] | None,
+    value: Any,
+    site: str | None = None,
+) -> str | None:
+    """The catalog field the rules matcher settles on for a question, when
+    an answer typed under it can be kept as that field's (085-E: an answer
+    kept under the page's own wording never fills another site's wording of
+    the same question). Only a plain fill or check (no ``negate``, no AI),
+    of a non-sensitive catalog field kept for everywhere, that takes the
+    value; anything else is None and the question keeps a field of its own.
+    A sensitive field never: it waits for the user's tap."""
+    from app.profile.interfaces import Question
+    from app.profile.matcher import RulesMatcher
+
+    text = (wording or "").strip()
+    if not text:
+        return None
+    q = Question(
+        id="0",
+        text=text,
+        options=tuple(str(o) for o in options or ()),
+        site=site,
+        kind=kind,
+        attrs={},
+        system=None,
+        company=None,
+    )
+    (m,) = await RulesMatcher().match(db, user_id, [q])
+    if m.decision not in {"fill", "check"} or m.transform or not m.field_key:
+        return None
+    f = catalog.field(m.field_key)
+    if f is None or f.sensitive or not f.store or f.reuse != "everywhere":
+        return None
+    try:
+        stored, _ = coerce(f.id, f.type, value)
+        check_column(f.id, stored)
+    except BadValue:
+        return None
+    return f.id
+
+
 async def save_form_answers(
     db,
     user_id: uuid.UUID,
@@ -753,6 +857,7 @@ async def save_form_answers(
     saved_job_id: uuid.UUID | None = None,
     company_key: str | None = None,
     source: Source = "form",
+    settle: bool = False,
 ) -> list[FormAnswerResult]:
     """Answers the user typed into boxes on a form, in one batch (D40).
 
@@ -760,6 +865,9 @@ async def save_form_answers(
     linked. A question no field covers gets a custom field of its own (or
     the one it already has), its wording linked, then the answer. A secret,
     junk or a bad value is refused for that item only; the rest are saved.
+    With ``settle`` (the user's matcher is on, 085-E) a question the rules
+    matcher settles on a catalog field is kept as that field's answer
+    (``settled_field``), so it fills that field's every wording.
     """
     from app.profile import interfaces
     from app.profile.clean import clean_question
@@ -785,6 +893,16 @@ async def save_form_answers(
                 if has_page_break_words(text):
                     raise JunkAnswer("custom")
                 key = await _own_field(db, user_id, cleaned)
+                if key is None and settle:
+                    key = await settled_field(
+                        db,
+                        user_id,
+                        item.wording,
+                        kind=item.kind,
+                        options=item.options,
+                        value=item.value,
+                        site=site,
+                    )
                 if key is None:
                     # A company's own question is kept for that job when
                     # there is one, else only offered, never filled (083

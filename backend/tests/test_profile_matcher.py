@@ -86,8 +86,8 @@ async def test_vector(db_session, test_user, v):
 
 
 def test_every_vector_is_here():
-    assert len(VECTORS) == 112
-    assert len({v["id"] for v in VECTORS}) == 112
+    assert len(VECTORS) == 118
+    assert len({v["id"] for v in VECTORS}) == 118
 
 
 # --- steps 0 to 3, one by one (T005) -----------------------------------------

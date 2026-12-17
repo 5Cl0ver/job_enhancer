@@ -14,7 +14,7 @@ import { reinjectOpenTabs } from "./background/reinject.js";
 import { createAutofillCopy } from "./background/autofillCopy.js";
 import { RESOLVE_MS, createProfileMatcher } from "./background/profileMatcher.js";
 import { createProfileSaves } from "./background/profileSaves.js";
-import { dayOf, pendingPicked, savesFor } from "./autofill/profile/save.js";
+import { dayOf, pendingPicked, profileSplit, savesFor } from "./autofill/profile/save.js";
 import { RULES_ALARM, RULES_EVERY_MIN, createFillRules } from "./background/fillRules.js";
 import { createFillKnowHow } from "./background/fillKnowHow.js";
 import { SHARE_OFF_KEY, VOTES_KEY, createVoteQueue } from "./background/voteQueue.js";
@@ -1609,14 +1609,11 @@ async function autoSaveProfile(tabId, fields, asked = {}, owner = undefined, giv
   // its way): nothing is saved by itself; every field waits for a tap (074 C review).
   const mine = !!held && String(held.email || "").toLowerCase() === owner;
   const profile = held?.profile || {};
-  const fresh = {};
-  let changed = {};
-  for (const [k, v] of Object.entries(fields)) {
-    // The same as the profile already says (read with no copy at hand): nothing new.
-    if (mine && sameProfileValue(profile[k], v)) continue;
-    if (mine && (profile[k] == null || profile[k] === "")) fresh[k] = v;
-    else changed[k] = v;
-  }
+  // The same as the profile already says: nothing new. What it was missing is
+  // saved; a different value, or a legal fact or the age (085-E), waits for the tap.
+  const split = profileSplit(fields, profile, mine, sameProfileValue);
+  const fresh = split.fresh;
+  let changed = split.changed;
   if (Object.keys(fresh).length) {
     const out = await saveProfileFields(fresh, { owner });
     if (out.error === "OWNER_CHANGED") {

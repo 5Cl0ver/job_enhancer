@@ -346,7 +346,14 @@ async def test_wordings_linked_by_defaults(client, on):
         json={"text": "Town you call home", "field_key": "address.city"},
     )
     assert r.json()["wording"]["linked_by"] == "form"
-    # From the app it is always the user's own link.
+    # From the app with no word on it, it is the user's own link.
+    r = await client.post(
+        "/v1/profile/wordings",
+        json={"text": "Hamlet you call home", "field_key": "address.city"},
+    )
+    assert r.json()["wording"]["linked_by"] == "you"
+    # A kept fill's match is never raised to the user's (085-E, W2), even
+    # when Job Catcher signs in with the user's own session (no pass).
     r = await client.post(
         "/v1/profile/wordings",
         json={
@@ -355,7 +362,7 @@ async def test_wordings_linked_by_defaults(client, on):
             "linked_by": "ai",
         },
     )
-    assert r.json()["wording"]["linked_by"] == "you"
+    assert r.json()["wording"]["linked_by"] == "ai"
     r = await client.post(
         "/v1/profile/wordings",
         headers=PASS,

@@ -35,7 +35,7 @@ from app.models.stage_change import StageChange
 from app.models.taught_field import TaughtField
 from app.models.usage import UsageCounter
 from app.models.user import User
-from app.profile import legacy, switch
+from app.profile import legacy, matcher_switch, switch
 from app.profile.write import ProfileError
 from app.schemas.user import (
     ApplicationProfileSchema,
@@ -237,7 +237,12 @@ async def upsert_custom_answers(
         )
     if await switch.uses_store(db, user):  # spec 083, W4
         await legacy.save_custom_answers(
-            db, user, answers, source=switch.source_of(request)
+            db,
+            user,
+            answers,
+            source=switch.source_of(request),
+            # 085-E: kept as the catalog field the rules settle on, matcher on only.
+            settle=await matcher_switch.mode_for(db, user, store_on=True) == "on",
         )
         await db.commit()
         rows = await legacy.custom_answer_rows(db, user.id)

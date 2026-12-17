@@ -280,6 +280,9 @@ def _field(key: str, where: str) -> catalog.CatalogField:
     return f
 
 
+_RAW_WORD = re.compile(r"[a-z0-9]+", re.IGNORECASE)
+
+
 def load(path: Path = DATA_DIR) -> MatchData:
     """Read, validate and clean the six files (data-model 3). Raises
     ``DataError`` on the first problem."""
@@ -300,6 +303,20 @@ def load(path: Path = DATA_DIR) -> MatchData:
         name: tuple(t for t in (tokens(p) for p in phrases) if t)
         for name, phrases in con.concepts.items()
     }
+    # A phrase of several words that cleans down to one word the concept
+    # doesn't list itself ("linked in" → "link") makes that bare word mean
+    # the concept: "Website link" read as LinkedIn (085-E, W8). Refused, so
+    # such a word is only ever there on purpose.
+    for name, phrases in con.concepts.items():
+        own = {tokens(p) for p in phrases if len(_RAW_WORD.findall(p)) == 1}
+        for p in phrases:
+            t = tokens(p)
+            if len(t) == 1 and len(_RAW_WORD.findall(p)) > 1 and t not in own:
+                _need(
+                    False,
+                    f"concepts_en.json {name}: {p!r} cleans to the bare word "
+                    f"{t[0]!r}, which the concept doesn't list",
+                )
     ids: set[str] = set()
     for r in pat.rules:
         where = f"patterns_en.json rule {r.id}"
@@ -1067,11 +1084,14 @@ class RulesMatcher:
         # A link whose wording reads the field's opposite ("Are you under
         # 18?" linked to over 18) is left out, so the pattern layer decides
         # it with its transform; never an exact fill of the opposite.
+        # Only a link a person made or confirmed is the user's own wording
+        # (085-E, W2): one Job Catcher made from a kept fill (a rule's or the
+        # AI's match) is matched again by its layer, never trusted at 1.0.
         d = self.d
         mine = {
             w.cleaned: w.field_key
             for w in await store.user_wordings(db, user_id)
-            if plain_link(w.cleaned, w.field_key, d)
+            if store.trusted_link(w.linked_by) and plain_link(w.cleaned, w.field_key, d)
         }
         shared = {
             w.cleaned: w.field_key
@@ -1163,6 +1183,13 @@ class RulesMatcher:
                 here_ok[c.field_key] = about_here(q, c.field_key, d)
             return not here_ok[c.field_key]
 
+        def list_misfit(c: Candidate) -> bool:
+            """A skills or certifications list for an "experience with X"
+            question (085-E, W2): only the catalog's and seed's wordings."""
+            return c.layer not in _LIST_TRUSTED and list_for_experience(
+                c.field_key, words
+            )
+
         cands: list[Candidate] = []
         seen: list[Candidate] = [exact] if exact else []
         if (
@@ -1170,6 +1197,7 @@ class RulesMatcher:
             and fits(exact.field_key, q.kind, sets, None, d)
             and not other_person(exact)
             and not other_employer(exact)
+            and not list_misfit(exact)
         ):
             cands = [exact]  # final: the later layers don't run for it
         else:
@@ -1187,6 +1215,7 @@ class RulesMatcher:
                 if fits(c.field_key, q.kind, sets, None, d)
                 and not other_person(c)
                 and not other_employer(c)
+                and not list_misfit(c)
             ]
         m = decide(cands, sets, t.custom, d, qid=q.id, nothing=nothing)
         # A sensitive field was named, even if dropped or beaten: the caller
@@ -1194,6 +1223,23 @@ class RulesMatcher:
         if any(_sensitive(c.field_key, t.custom) for c in seen):
             m = replace(m, hint_sensitive=True)
         return m
+
+
+# A question about the user's experience with one thing ("What experience do
+# you have with Zendesk?") is never answered by a whole list of skills or
+# certifications (085-E, W2): the list says what the user has, not how they
+# used it. Only the catalog's and the seed's own wordings name such a field.
+_EXPERIENCE_STEMS = ("experien", "familiar", "proficien", "expertise")
+_LIST_TRUSTED = frozenset(("catalog_example", "seed_wording"))
+
+
+def list_for_experience(field_key: str, words) -> bool:
+    """A list field (skills, certifications) named for a question about
+    experience with something: never filled."""
+    f = catalog.field(field_key)
+    if f is None or f.type != "list":
+        return False
+    return any(str(w).startswith(_EXPERIENCE_STEMS) for w in words)
 
 
 def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:
@@ -1212,6 +1258,8 @@ def ai_keeps(q: Question, field_key: str, d: MatchData | None = None) -> bool:
     d = d or data()
     f = catalog.field(field_key)
     if f is None or f.sensitive or field_key in d.strict_fields:
+        return False
+    if list_for_experience(field_key, clean_question(q.text).split()):
         return False
     if not about_here(q, field_key, d):
         return False

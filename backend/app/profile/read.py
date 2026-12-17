@@ -11,6 +11,7 @@ Sensitive fields and forgotten answers never reach AI or Claude text:
 use (FR-010).
 """
 
+import logging
 import re
 import uuid
 from collections.abc import Iterable
@@ -562,6 +563,32 @@ def row_from(
     return SimpleNamespace(**row)
 
 
+def profile_model(row: SimpleNamespace, bad: set[str] | None = None):
+    """``ApplicationProfileSchema`` of a store row. A column whose kept value
+    doesn't fit its shape (an old save, 085-E: a language kept as a plain
+    string) is left out and logged by its name only, never its value; the
+    rest of the profile is still read, so one bad answer never stops every
+    fill or the profile page. ``bad`` gets the catalog keys left out."""
+    from pydantic import ValidationError
+
+    from app.schemas.user import ApplicationProfileSchema
+
+    try:
+        return ApplicationProfileSchema.model_validate(row, from_attributes=True)
+    except ValidationError as exc:
+        cols = sorted({str(e["loc"][0]) for e in exc.errors() if e.get("loc")})
+        logging.getLogger(__name__).warning(
+            "profile columns with a bad shape left out: %s", ", ".join(cols)
+        )
+        for col in cols:
+            if hasattr(row, col):
+                setattr(row, col, None)
+            f = catalog.by_column(col)
+            if bad is not None and f is not None:
+                bad.add(f.id)
+        return ApplicationProfileSchema.model_validate(row, from_attributes=True)
+
+
 async def profile_row(db, user, *, with_account: bool = False) -> SimpleNamespace:
     by_key = (await _load(db, user.id, wordings=False)).everywhere()
     return row_from(user.id, by_key, with_account=with_account)
@@ -928,12 +955,9 @@ async def autofill_bundle(
     """Today's bundle, built from the store (bundle rules 1 to 8). With
     ``matcher_on`` (084, the user's matcher mode is ``on``) it also holds the
     derived fields, ``job_fields`` and ``needs_confirm`` (data-model 5)."""
-    import logging
-
     from sqlalchemy.orm import defer
 
     from app.models.taught_field import TaughtField
-    from app.schemas.user import ApplicationProfileSchema
     from app.services.effective_settings import years_from_history
     from app.services.resume_reader import has_page_break_words
 
@@ -948,7 +972,10 @@ async def autofill_bundle(
     # Rule 2: the profile from the store, one pay figure; a sensitive value
     # the user never confirmed is left out (D14).
     row = row_from(user.id, {k: a for k, a in by_key.items() if _fill_ok(a, loaded)})
-    profile = ApplicationProfileSchema.model_validate(row, from_attributes=True)
+    # A field whose kept value has a bad shape is left out of the whole
+    # bundle, never sent as it is and never failing it (085-E).
+    bad: set[str] = set()
+    profile = profile_model(row, bad)
 
     # Rule 3: answers of fields with no profile column, newest used first,
     # at most BUNDLE_CAP entries (rule 8).
@@ -1055,7 +1082,7 @@ async def autofill_bundle(
                 "company_key": a.company_key,
             }
             for a in by_key.values()
-            if _fill_ok(a, loaded)
+            if _fill_ok(a, loaded) and a.field_key not in bad
         },
     }
     if matcher_on:
