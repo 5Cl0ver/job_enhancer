@@ -94,3 +94,7 @@ Every reused answer carries where it came from (`origin`: `profile`,
   (`backend/app/services/review_switch.py`, `GET`/`PUT /v1/review/switch`,
   admin card). Right / Not the same question are kept on the row and sent to
   the page as `meaningVerdict`; A's link to the server is A's.
+- **C review fixes:** two frames of a page (or a Right / Not the same press)
+  saying things at the same moment no longer write over each other in the
+  review log (one change at a time); a birthday box (any wording, or
+  `autocomplete="bday"`) is always kept as "••••".

@@ -28,7 +28,7 @@ export const reviewTabKey = (tabId) => `${REVIEW_TAB_PREFIX}${tabId}`;
 
 // A second look, whatever the page said: a box whose question asks for a
 // secret, or a self-ID / health / criminal answer, never keeps its value.
-const SECRET_WORDS = /\bpassword\b|\bpasscode\b|\bpin\b|social security|\bssn\b|\bsin\b|tax id|\btin\b|national (id|insurance)|passport (number|no)|driver'?s licen[cs]e (number|no)|bank|routing|account number|card number|\bcvv\b|\bcvc\b|date of birth|birth ?date|\bdob\b|verification code|one-time code/i;
+const SECRET_WORDS = /\bpassword\b|\bpasscode\b|\bpin\b|social security|\bssn\b|\bsin\b|tax id|\btin\b|national (id|insurance)|passport (number|no)|driver'?s licen[cs]e (number|no)|bank|routing|account number|card number|\bcvv\b|\bcvc\b|date of birth|birth ?date|birthday|when were you born|\bdob\b|verification code|one-time code/i;
 const SENSITIVE_WORDS = /gender|\bsex\b|\brace\b|ethnic|hispanic|latin[oax]|veteran|military status|disabilit|pronoun|sexual orientation|transgender|medical|health|pregnan|accommodation|convicted|conviction|felony|misdemeanor|criminal|arrest|background check|drug test/i;
 
 const str = (v, n = 300) => (typeof v === "string" ? v : v == null ? "" : String(v)).replace(/\s+/g, " ").trim().slice(0, n);
@@ -203,5 +203,17 @@ export function createReviewLog({ storage, now = () => Date.now() }) {
     if (keys.length) await storage.remove(keys).catch(() => {});
   }
 
-  return { note, forTab, verdict, forget, clearAll };
+  // One change at a time: every change reads the record, then writes it
+  // whole, so two frames of a page saying their boxes at the same moment (or
+  // a verdict given meanwhile) must not write over each other.
+  let chain = Promise.resolve();
+  const inTurn =
+    (fn) =>
+    (...args) => {
+      const run = chain.then(() => fn(...args));
+      chain = run.catch(() => {});
+      return run;
+    };
+
+  return { note: inTurn(note), forTab, verdict: inTurn(verdict), forget: inTurn(forget), clearAll: inTurn(clearAll) };
 }

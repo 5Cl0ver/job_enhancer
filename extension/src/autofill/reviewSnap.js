@@ -13,6 +13,9 @@ const SECRET_MASK = "••••";
 const SENSITIVE_MASK = "(your saved answer)";
 
 const clean = (v, n) => String(v ?? "").replace(/\s+/g, " ").trim().slice(0, n);
+// A date of birth is a secret here whatever the other checks said.
+const BIRTH = /date of birth|birth ?date|birthday|\bdob\b|when were you born/i;
+const birthBox = (f) => BIRTH.test(String(f.question || "")) || /\bbday\b/i.test(String(f.hints?.autocomplete || ""));
 const same = (a, b) => clean(a, 1000).toLowerCase() === clean(b, 1000).toLowerCase();
 
 /**
@@ -36,7 +39,7 @@ export function reviewBoxes(fields, deps) {
     const required = !!f.hints?.required;
     // An empty box the page doesn't require isn't part of the application.
     if (!value && !required) continue;
-    const secret = !!deps.secret(f);
+    const secret = !!deps.secret(f) || birthBox(f);
     const sensitive = !secret && !!deps.sensitive(f);
     const mask = secret ? "secret" : sensitive ? "sensitive" : null;
     // A file box shows its file's name; Job Catcher's fill of it is the entry's.

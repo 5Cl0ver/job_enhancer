@@ -277,3 +277,45 @@ describe("a page Job Catcher can only partly see (086 C, iCIMS)", () => {
     expect(hiddenFrameCount(doc)).toBe(1);
   });
 });
+
+describe("frames of one page saying their boxes at once (086 C review)", () => {
+  it("two frames noting at the same moment both stay in the review (no lost update)", async () => {
+    const { log } = logWith();
+    const url = "https://fernbrook.wd5.myworkdayjobs.com/apply";
+    await Promise.all([
+      log.note(7, { savedJobId: "job-1", url, step: "My Information", frame: 0, boxes: [PAGE1[0]] }),
+      log.note(7, { savedJobId: "job-1", url, step: "My Information", frame: 3, boxes: [PAGE1[1]] }),
+    ]);
+    const rec = await log.forTab(7);
+    expect(rec.pages).toHaveLength(1);
+    expect(rec.pages[0].boxes.map((b) => `${b.frame}:${b.id}`).sort()).toEqual(["0:first", "3:email"]);
+  });
+
+  it("a verdict given while a frame is noting is kept", async () => {
+    const { log } = logWith();
+    await log.note(7, { savedJobId: "job-1", url: WD2, step: "Questions", boxes: PAGE2 });
+    await Promise.all([
+      log.verdict(7, { page: 1, id: "pt", frame: 0 }, "not_same"),
+      log.note(7, { savedJobId: "job-1", url: WD2, step: "Questions", frame: 2, boxes: [PAGE1[0]] }),
+    ]);
+    const rec = await log.forTab(7);
+    expect(rec.pages[0].boxes.find((b) => b.id === "pt").verdict).toBe("not_same");
+  });
+});
+
+describe("a date of birth is a secret in the review (086 C)", () => {
+  it("'Birthday' and an autocomplete=bday box are never read out, whatever the page's other checks say", async () => {
+    const fields = [
+      { id: "bd", question: "Birthday", kind: "text", hints: {} },
+      { id: "bd2", question: "When were you born?", kind: "text", hints: { autocomplete: "bday" } },
+      { id: "bd3", question: "Month", kind: "select", hints: { autocomplete: "bday-month" } },
+    ];
+    const boxes = reviewBoxes(fields, { read: () => "03/14/1991-ZQX", filledEntry: () => null, secret: () => false, sensitive: () => false });
+    expect(boxes).toHaveLength(3);
+    expect(JSON.stringify(boxes)).not.toContain("ZQX");
+    for (const b of boxes) expect(b.value).toBe(SECRET_MASK);
+    const { log, storage } = logWith();
+    await log.note(7, { url: WD1, step: "About you", boxes: [{ id: "bd", question: "Birthday", kind: "text", value: "03/14/1991-ZQX", source: null }] });
+    expect(JSON.stringify(storage.data)).not.toContain("ZQX");
+  });
+});
