@@ -6,6 +6,7 @@ import { ApplicationProfileCard } from "@/components/settings/ApplicationProfile
 import { SavedAnswersCard } from "@/components/settings/SavedAnswersCard";
 import { TaughtBoxesCard } from "@/components/autofill/TaughtBoxesCard";
 import { MoreAnswersCard } from "@/components/autofill/MoreAnswersCard";
+import { MeaningPairsCard } from "@/components/autofill/MeaningPairsCard";
 import { ME_NAMES } from "@/lib/me";
 import { MeShell } from "@/routes/MeSectionPage";
 
@@ -41,6 +42,9 @@ export default function AutofillMemoryPage() {
       </PageSection>
       <PageSection id="taught" title="Boxes Job Catcher learned">
         <TaughtBoxesCard />
+      </PageSection>
+      <PageSection id="same-question" title="Questions you answered once">
+        <MeaningPairsCard />
       </PageSection>
       </SaveScope>
     </MeShell>

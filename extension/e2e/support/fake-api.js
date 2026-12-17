@@ -152,6 +152,8 @@ export async function startFakeApi() {
     // "Write it for me" (086 B): whether the person has it, and the draft the fake writes.
     essayOn: false,
     essayDraft: { status: "ok", draft: "", flags: [], used: null },
+    // Answer once (086 A): question text -> {decision, why, field_key, value, from}; off when null.
+    answerOnce: null,
     promoted: false, // one-site answers already made answers for every site (spec 020)
     // Job Catcher Connect (spec 019): the request under way, how long it lasts,
     // the newest version, the hellos received, the id the /connect page asks.
@@ -280,6 +282,30 @@ export async function startFakeApi() {
     "GET /v1/answers/essay/switch": () => ({ body: { on: state.essayOn, ai: "on" } }),
     "POST /v1/answers/essay-draft": () => ({ body: state.essayOn ? state.essayDraft : { status: "off", draft: "", flags: [] } }),
     "POST /v1/answers/essay-used": () => ({ body: { status: "saved", field_key: "custom.essay01" } }),
+    // Answer once (086 A, 087 two calls): the app's decision per box, by its
+    // question. Phase 1 answers with the rules' rows (no `source: "ai"`) and
+    // says `ai: "later"` when an AI row is waiting; phase 2 (`/ai`) answers
+    // with every row, as the state says (a test may plant an AI "fill" to
+    // prove Job Catcher never writes it). A verdict is only recorded.
+    "POST /v1/answers/answer-once": (b) => {
+      if (!state.answerOnce) return { body: { on: false, ai: "off", past: 0, boxes: [] } };
+      const rows = Object.entries(state.answerOnce).filter(([, d]) => d.source !== "ai");
+      const later = Object.values(state.answerOnce).some((d) => d.source === "ai");
+      const boxes = (b?.boxes || []).map((x) => {
+        const d = rows.find(([q]) => x.question.includes(q))?.[1];
+        return d ? { box: x.id, ...d } : { box: x.id, decision: "none", why: "no_past" };
+      });
+      return { body: { on: true, ai: later ? "later" : "none", past: Object.keys(state.answerOnce).length, boxes } };
+    },
+    "POST /v1/answers/answer-once/ai": (b) => {
+      if (!state.answerOnce) return { body: { on: false, ai: "off", past: 0, boxes: [] } };
+      const boxes = (b?.boxes || []).map((x) => {
+        const d = Object.entries(state.answerOnce).find(([q]) => x.question.includes(q))?.[1];
+        return d ? { box: x.id, ...d } : { box: x.id, decision: "none", why: "no_past" };
+      });
+      return { body: { on: true, ai: "used", past: Object.keys(state.answerOnce).length, boxes } };
+    },
+    "POST /v1/answers/answer-once/verdict": () => ({ body: { ok: true } }),
     "POST /v1/answers/suggest": (b) => {
       if (!state.smartBoost) return { body: { available: false, reason: "off", suggestions: [] } };
       const suggestions = [];

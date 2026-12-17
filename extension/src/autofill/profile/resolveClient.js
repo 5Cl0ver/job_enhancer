@@ -254,18 +254,17 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     const info = key && ready ? fieldOf(ready, key) : null;
     // `matchField` (the full key, custom ones too) and `transform` stay on the page: what the user then keeps or types teaches that field (profile/save.js).
     const tag = { fieldKey: recordKey(key), matchField: key, matchLayer: m.layer || null, transform: m.transform || null };
-    // The AI naming a whole list (skills, certifications) is only ever
-    // offered, never filled (085-E round 2: GitLab's "primary programming
-    // language" box got the whole skills list as "please check").
-    let decision = m.layer === "ai" && info?.type === "list" && (m.decision === "fill" || m.decision === "check") ? "ask" : m.decision;
+    // The AI never fills and never fills to check (spec 087 FR-14): its
+    // match is only ever offered ("ask"), whatever the server said. (085-E
+    // round 2 had GitLab's "primary programming language" box get the whole
+    // skills list as "please check".)
+    let decision = m.layer === "ai" && (m.decision === "fill" || m.decision === "check") ? "ask" : m.decision;
     // A profile link (LinkedIn, GitHub, a website) never answers a question
     // that asks for several things or examples of work (085-E round 3,
     // Hugging Face: "Share 2–3 of your open-source contributions" got the
-    // GitHub profile from the AI), by any layer; the AI's link match is at
-    // most "please check".
+    // GitHub profile from the AI), by any layer (the AI's match is only offered, above).
     const link = LINK_KEYS.has(String(info?.legacy_key || "")) || /^links\./.test(key || "");
     if (link && (decision === "fill" || decision === "check") && asksForSeveral(field.question)) return { skip: "unknown", key, ...tag };
-    if (link && m.layer === "ai" && decision === "fill") decision = "check";
     switch (decision) {
       case "never":
         return { skip: "never_fill", key, ...tag };

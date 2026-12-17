@@ -253,11 +253,50 @@ class ProfileWording(Base):
     )
     # Shared rows: how many distinct people agreed
     people: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    # Spec 086 A: the choices as that site showed them (null when none or
+    # not known). Only the words of the question, never an answer.
+    choices: Mapped[list | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = _created()
     updated_at: Mapped[datetime] = _updated()
 
     def __repr__(self) -> str:
         return f"<ProfileWording {self.cleaned!r} -> {self.field_key}>"
+
+
+class ProfileMeaningPair(Base):
+    """Spec 086 A: whether a new question means the same as one of the
+    user's past answers (``field_key``), and who said so. ``different`` by
+    ``ai`` (the user changed a meaning fill) blocks a fill only; by ``you``
+    ("Not the same question") it blocks the card too. ``same`` by ``you``
+    ("Use it") also links the wording. Never a value."""
+
+    __tablename__ = "profile_meaning_pairs"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "cleaned_question",
+            "field_key",
+            name="uq_profile_meaning_pairs",
+        ),
+        CheckConstraint(
+            "verdict in ('same','different')", name="ck_profile_meaning_pairs_verdict"
+        ),
+        CheckConstraint("by in ('ai','you')", name="ck_profile_meaning_pairs_by"),
+    )
+
+    id: Mapped[uuid.UUID] = _id()
+    user_id: Mapped[uuid.UUID] = _user(index=True)
+    cleaned_question: Mapped[str] = mapped_column(String(255), nullable=False)
+    # The question as the page asked it, for the profile page's list.
+    question: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    field_key: Mapped[str] = mapped_column(String(80), nullable=False)
+    verdict: Mapped[str] = mapped_column(String(10), nullable=False)
+    by: Mapped[str] = mapped_column(String(4), nullable=False)
+    created_at: Mapped[datetime] = _created()
+    updated_at: Mapped[datetime] = _updated()
+
+    def __repr__(self) -> str:
+        return f"<ProfileMeaningPair {self.field_key} {self.verdict} by {self.by}>"
 
 
 class ProfileImportRun(Base):

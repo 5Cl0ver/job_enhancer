@@ -50,7 +50,7 @@ from app.models.ai_cache import AiCache
 from app.models.application_profile import ApplicationProfile
 from app.models.usage import AppSetting
 from app.models.user import User
-from app.services import allowance
+from app.services import ai_bucket, allowance
 
 logger = logging.getLogger(__name__)
 
@@ -74,6 +74,10 @@ HELPERS = {
     # Not behind the person's switch (only a question's wording and choice
     # labels go out), so it calls ``post_chat`` itself, never ``ask``.
     "match": "boost_match",
+    # Answer once (spec 086 A): which past question a new one means, from
+    # the wordings only (never a value). Behind the person's Smart boost
+    # (``ask``), counted as matching help.
+    "answer_once": "boost_match",
 }
 HEALTH_KEY = "ai_model_health"
 OK, EOL, FAILING = "ok", "eol", "failing"
@@ -402,27 +406,43 @@ class _Stop(Exception):
         self.status, self.retry_after = status, retry_after
 
 
+TEMPERATURE = 0.2  # every helper's, unless it asks for its own
+
+
 async def post_chat(
-    model: str, messages: list[dict], max_tokens: int, timeout_s: float | None = None
+    model: str,
+    messages: list[dict],
+    max_tokens: int,
+    timeout_s: float | None = None,
+    *,
+    response_format: dict | None = None,
+    temperature: float | None = None,
 ) -> str:
     """One model's reply text. Raises _NextModel or _Stop. Public for the
     career profile's AI fallback (spec 084, app/profile/suggest), which
     gives each model ``timeout_s`` of its own deadline; ``TIMEOUT_S`` (and
-    a second more for the whole call) otherwise."""
+    a second more for the whole call) otherwise.
+
+    ``response_format`` (a strict ``json_schema``) and ``temperature`` are
+    sent only when a helper asks (spec 087, T104: answer once's checker asks
+    for both); every other request is byte for byte what it was."""
     limit = TIMEOUT_S if timeout_s is None else timeout_s
     whole = TIMEOUT_S + 1 if timeout_s is None else timeout_s
+    body: dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "max_tokens": max_tokens,
+        "temperature": TEMPERATURE if temperature is None else temperature,
+    }
+    if response_format is not None:
+        body["response_format"] = response_format
     try:
         async with asyncio.timeout(whole):
             async with httpx.AsyncClient(timeout=limit, transport=_transport) as client:
                 r = await client.post(
                     API_URL,
                     headers={"Authorization": f"Bearer {settings.nvidia_api_key}"},
-                    json={
-                        "model": model,
-                        "messages": messages,
-                        "max_tokens": max_tokens,
-                        "temperature": 0.2,
-                    },
+                    json=body,
                 )
     except (TimeoutError, httpx.TimeoutException):
         raise _NextModel("timeout", timed_out=True) from None
@@ -601,6 +621,30 @@ def is_on(user: User) -> bool:
     return bool(user.smart_boost) and bool(settings.nvidia_api_key.strip())
 
 
+async def take_unit(user: User, helper: str) -> str | None:
+    """One of the person's day for ``helper`` (and one of the app's), taken
+    up front by a caller that makes more than one call for one thing (answer
+    once: one a page, spec 087 FR-19); hand the period to ``ask(period=)``.
+    None: over a cap, or the database can't say. Never raises."""
+    try:
+        async with _sessions()() as db:
+            return await allowance.boost_take(db, user, HELPERS[helper])
+    except Exception as exc:  # noqa: BLE001 — never breaks the app
+        logger.warning(
+            "Smart boost %s: allowance failed: %s", helper, type(exc).__name__
+        )
+        return None
+
+
+async def refund_unit(user_id: Any, helper: str, period: str) -> None:
+    """Give ``take_unit``'s call back (nothing was answered). Never raises."""
+    try:
+        async with _sessions()() as db:
+            await allowance.boost_refund(db, user_id, HELPERS[helper], period)
+    except Exception as exc:  # noqa: BLE001 — never breaks the app
+        logger.warning("Smart boost %s: refund failed: %s", helper, type(exc).__name__)
+
+
 def _sessions() -> async_sessionmaker[AsyncSession]:
     """Smart boost's own short sessions: its counters, cache and refunds
     commit there, never in the caller's session (whose unsaved work must
@@ -622,6 +666,9 @@ async def ask(
     cache: bool = True,
     status: dict | None = None,
     retry_junk: bool = True,
+    response_format: dict | None = None,
+    temperature: float | None = None,
+    period: str | None = None,
 ) -> T | None:
     """Ask one helper. ``messages`` are chat messages ({role, content}); the
     reply must match ``schema``. Returns the validated answer, or None when
@@ -635,7 +682,15 @@ async def ask(
     ``status["why"]`` is "off", "cap", "timeout", "failed", "cache" or "ok",
     and ``status["sent"]`` the messages exactly as they went (personal
     details stripped). ``retry_junk=False``: a reply that isn't the schema
-    (cut short, say) is not asked of the next model again (paid twice)."""
+    (cut short, say) is not asked of the next model again (paid twice).
+
+    ``response_format`` / ``temperature``: sent as given (``post_chat``).
+    ``period``: the caller already took this call's allowance
+    (``take_unit``, one a page for answer once, spec 087 FR-19): nothing is
+    taken or given back here. Every model tried takes a token of the shared
+    bucket first (``ai_bucket``, at the helper's priority): none left, or
+    its breaker open, is ``status["why"] = "busy"`` with nothing sent; a
+    refused key or a rate limit opens that breaker for every helper."""
     kind = HELPERS[helper]
     why = status if status is not None else {}
     why["why"] = "off"
@@ -669,15 +724,26 @@ async def ask(
                     logger.info("Smart boost %s: cache hit", helper)
                     why["why"] = "cache"
                     return answer
-            period = await allowance.boost_take(db, me, kind)
+            paid_before = period is not None
+            if not paid_before:
+                period = await allowance.boost_take(db, me, kind)
             if period is None:
                 logger.info("Smart boost %s: over today's cap", helper)
                 why["why"] = "cap"
                 return None
+            tried: dict[str, Any] = {}
             try:
                 async with asyncio.timeout(deadline_s):
                     answer, model, timed_out = await _ask_models(
-                        db, helper, clean, schema, max_tokens, retry_junk
+                        db,
+                        helper,
+                        clean,
+                        schema,
+                        max_tokens,
+                        retry_junk,
+                        response_format=response_format,
+                        temperature=temperature,
+                        tried=tried,
                     )
             except TimeoutError:
                 # Past the deadline: a model may still have answered (and
@@ -686,9 +752,12 @@ async def ask(
                 why["why"] = "timeout"
                 return None
             if answer is None:
-                if not timed_out:  # a timeout may still have been done and paid
+                # A timeout may still have been done and paid; a call the
+                # caller paid for is the caller's to give back.
+                if not timed_out and not paid_before:
                     await allowance.boost_refund(db, me.id, kind, period)
-                why["why"] = "timeout" if timed_out else "failed"
+                busy = tried.get("busy") and not tried.get("sent")
+                why["why"] = "timeout" if timed_out else "busy" if busy else "failed"
                 return None
             if cache:
                 await _keep(db, helper, model, key, answer.model_dump(mode="json"))
@@ -700,8 +769,10 @@ async def ask(
             )
             why["why"] = "ok"
             return answer
-    except Exception:  # noqa: BLE001 — Smart boost never breaks the app
-        logger.warning("Smart boost %s failed", helper, exc_info=True)
+    except Exception as exc:  # noqa: BLE001 — Smart boost never breaks the app
+        # The type's name only (spec 087, T105): a traceback or an error's
+        # own text can carry what was being sent.
+        logger.warning("Smart boost %s failed: %s", helper, type(exc).__name__)
         why["why"] = "failed"
         return None
 
@@ -741,19 +812,40 @@ async def _ask_models(
     schema: type[T],
     max_tokens: int,
     retry_junk: bool = True,
+    *,
+    response_format: dict | None = None,
+    temperature: float | None = None,
+    tried: dict | None = None,
 ) -> tuple[T | None, str, bool]:
-    """(answer, model, any timeout): the first model with a good answer."""
+    """(answer, model, any timeout): the first model with a good answer.
+    Each model tried takes a token of the shared bucket first (none left:
+    stop, ``tried["busy"]``); a refused key or a rate limit opens the
+    shared breaker."""
     timed_out = False
+    seen = tried if tried is not None else {}
+    priority = ai_bucket.priority_of(helper)
     for model in await models_to_try(db):
+        if not ai_bucket.take(priority):
+            seen["busy"] = True
+            logger.info("Smart boost %s: the shared AI bucket is empty, stop", helper)
+            break
+        seen["sent"] = True
         t0 = time.monotonic()
         try:
-            text = await post_chat(model, messages, max_tokens)
+            text = await post_chat(
+                model,
+                messages,
+                max_tokens,
+                response_format=response_format,
+                temperature=temperature,
+            )
         except _NextModel as exc:
             timed_out = timed_out or exc.timed_out
             logger.info("Smart boost %s: model=%s %s, next", helper, model, exc.why)
             continue
         except _Stop as exc:
             logger.info("Smart boost %s: model=%s %s, stop", helper, model, exc)
+            ai_bucket.trip(exc.status, exc.retry_after)
             break
         answer = parse_reply(text, schema)
         if answer is not None:

@@ -98,3 +98,17 @@ Every reused answer carries where it came from (`origin`: `profile`,
   saying things at the same moment no longer write over each other in the
   review log (one change at a time); a birthday box (any wording, or
   `autocomplete="bday"`) is always kept as "••••".
+- **A (PR "Answer once", branch `086-answer-once`)**: backend
+  `profile/answer_once.py`, `answer_once_guard.py`, `answer_once_switch.py`,
+  `api/v1/answer_once.py` (`POST /v1/answers/answer-once`, `…/verdict`,
+  `…/pairs`, `…/switch`), `read.own_values`, `profile_wordings.choices` and
+  `profile_meaning_pairs` (one additive migration), the data export; Job
+  Catcher 0.87.0 `autofill/answerOnce.js`, `background/answerOnce.js`, the
+  session's answer-once step, the card (`AnswerOnceCard.tsx`); the app's admin
+  switch and the My answers list. Real-key check:
+  `backend/scripts/check_answer_once.py`.
+- **A review fix (same PR)**: the local check now also tells apart a degree
+  or kind of job (Bachelor's vs Master's, full-time vs part-time) and a name
+  the short lists don't know (Snowflake vs Databricks, React vs React
+  Native), so a model that wrongly calls them the same gives a card, never a
+  fill. The same tool in other words still fills.

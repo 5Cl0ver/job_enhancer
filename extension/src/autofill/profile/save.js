@@ -42,10 +42,13 @@ const ESSAY_MAX = 4000;
 /** Link memory: at most this many wordings a day (a guard on storage only). */
 export const LINKS_MAX = 1000;
 
-/** How a kept fill's wording is linked (D33): `ai` for the AI's match, `rule` for the rules' and the legacy layer's, none for a wording already the user's or shared. */
+/** Layers whose kept fill was a guess nobody confirmed: linked `ai` (untrusted), never `rule`. Spec 086 A: a meaning fill (`meaning`) is one. */
+const GUESS_LAYERS = new Set(["ai", "meaning"]);
+
+/** How a kept fill's wording is linked (D33): `ai` for the AI's match and a meaning fill (086 A), `rule` for the rules' and the legacy layer's, none for a wording already the user's or shared. */
 export function linkedBy(layer) {
   if (!layer || EXACT_OWN.has(layer) || layer === "chosen") return null;
-  return layer === "ai" ? "ai" : "rule";
+  return GUESS_LAYERS.has(layer) ? "ai" : "rule";
 }
 
 const loose = (s) => String(s ?? "").replace(/\s+/g, " ").trim().toLowerCase();
@@ -91,6 +94,11 @@ export function noticeFrom(boxes) {
     const empty = !b.chosen && KEPT_EMPTY.has(String(b.legacy_key || ""));
     const key = typeof b.field_key === "string" && b.field_key && !empty ? b.field_key : null;
     if (b.chosen && key) out.chosen.push({ field_key: key, wording });
+    // Spec 086 A: the user said a reused answer's question is this one
+    // ("Use it" on its card, "Right" in the review): their own link.
+    else if (b.meaning_confirmed && key) (out.meaning_confirmed ||= []).push({ field_key: key, wording });
+    // A meaning fill left as it was: only noted, linked untrusted (`ai`), never the user's.
+    else if (b.kept && key && b.layer === "meaning") out.kept.push({ field_key: key, wording, layer: "meaning" });
     else if (b.kept && key && CONFIRMABLE.has(b.decision) && b.layer !== "ai" && linkedBy(b.layer)) out.kept.push({ field_key: key, wording, layer: b.layer });
     const value = String(b.value ?? "").trim();
     if (!b.typed || !value || b.same) continue;
@@ -174,6 +182,7 @@ export function savesFor(msg, { copy = null, index = null, links = null, today, 
   };
   for (const k of list(msg?.kept)) link(k, linkedBy(k?.layer));
   for (const c of list(msg?.chosen)) link(c, "you");
+  for (const c of list(msg?.meaning_confirmed)) link(c, "you");
 
   for (const t of list(msg?.typed)) {
     const key = String(t?.field_key || "");

@@ -455,6 +455,7 @@ async def set_answer(
             linked_by="form" if source == "form" else source,
             site=site,
             from_form=source == "form" or bool(site),
+            choices=options,
         )
     if spec.key == "age.birth_date" and change.answer.value is not None:
         await _derive_age(db, user_id, change.answer)
@@ -799,7 +800,10 @@ async def _own_field(db, user_id: uuid.UUID, cleaned: str) -> str | None:
     from app.profile.models import ProfileCustomField
 
     w = await store.wording_for(db, user_id, cleaned)
-    if w is not None and plain_link(cleaned, w.field_key):
+    # A link the AI made (spec 086 A: an answer-once fill kept without a
+    # look) is no answer's home: a changed answer there is the new
+    # question's own, never written over the past answer it was matched to.
+    if w is not None and w.linked_by != "ai" and plain_link(cleaned, w.field_key):
         return w.field_key
     rows = await db.scalars(
         select(ProfileCustomField)

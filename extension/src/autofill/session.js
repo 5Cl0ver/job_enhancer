@@ -9,6 +9,7 @@ import { withKeptLocations } from "./classify/jobPlaces.js";
 import { secretField } from "./classify/secrets.js";
 import { PACKET_MAX, aiAskable, askRow, realOptions } from "./classify/aiPacket.js";
 import { combine } from "./classify/combine.js";
+import { LAYER as ONCE_LAYER, cardOf, decideBox, onceVerdicts, originOf, rowFor as onceRow } from "./answerOnce.js";
 import { fingerprintOf, matchTaught } from "./fingerprint.js";
 import { factFor, isHealthQuestion, isLegalQuestion, meaningAnswer, meaningKeyFor } from "./classify/learnMeaning.js";
 import { PERSONAL, classifySections, createJobBlocks, eduPart, eduValues, jobPart, jobValues } from "./classify/jobHistory.js";
@@ -1991,6 +1992,121 @@ export function createSession(deps) {
    * app really answered (never after "no résumé", a timeout, a cap, offline
    * or an error: the next press asks again). Returns {asked, filled, reason}.
    */
+  // ── Answer once (spec 086 A) ────────────────────────────────────────────
+  // The boxes the rules left go to the app once (background answerOnce.js)
+  // BEFORE the sealed AI pass: a box the user answered before, in any
+  // wording on any site, is filled with that answer when the app is sure
+  // and it fits the box closed-world (autofill/answerOnce.js), else gets a
+  // card ("On <site> (<date>) you answered …: … Use it here?"). A box filled
+  // or carded here is never sent to the AI pass (`onceTaken`).
+  // Two calls (spec 087 FR-18): the rules' answer comes at once; when the
+  // app says the AI may add cards (`ai: "later"`), a second call is made
+  // without holding up the fill, and its cards (never a fill) are put on the
+  // rows still open when they arrive (`later`, a promise of how many).
+  const onceTaken = new Set();
+  let onceRun = 0;
+  /** id → {field, question, field_key, value}: the meaning fills of the last press. */
+  const onceFilled = new Map();
+  /** Verdicts already sent for this page (question + field). */
+  const onceSaid = new Set();
+
+  async function answerOnce(leftovers, about = {}, { busy = null } = {}) {
+    onceTaken.clear();
+    onceFilled.clear();
+    const run = ++onceRun;
+    const rows = [];
+    for (const f of leftovers || []) {
+      if (rows.length >= 50) break;
+      if (filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
+      // Never a personal, legal, health, pay or secret box (the app checks
+      // again). A question about this company is the app's to keep to its
+      // own company (086 A, R4), so it isn't left out here.
+      const q = String(f.question || "");
+      if (secretField(f) || fieldGuard(f) || ownQuestionKey(f) || LEGAL_KEYS.has(profileKeyFor(f)) || isMoneyBox(f) || PRIVATE.test(q) || LEGAL_QUESTION.test(q) || isLegalQuestion(q, f.kind) || isHealthQuestion(q)) continue;
+      const row = onceRow(f, realOptions(f));
+      if (row) rows.push({ f, row });
+    }
+    if (!rows.length) return { asked: 0, filled: 0, carded: 0 };
+    const res = await send({ type: "answerOnce", rows: rows.map((x) => x.row), saved_job_id: about.saved_job_id || null, company: about.company || null }).catch(() => null);
+    if (!res?.ok || !res.on) return { asked: rows.length, filled: 0, carded: 0, reason: res?.reason || "unavailable" };
+    let n = 0;
+    let cards = 0;
+    const filledNow = new Set();
+    for (const { f, row } of rows) {
+      const d = res.decisions?.[row.id];
+      const act = decideBox(row, d);
+      if (act.action === "none") continue;
+      onceTaken.add(f.id);
+      if (act.action === "fill" && onPage(f) && !hasValue(f) && !userEdited(f.el) && !busy?.has(String(f.id))) {
+        busy?.add(String(f.id));
+        let r;
+        try {
+          r = await fillOne(f, [act.value], "learned");
+        } finally {
+          busy?.delete(String(f.id));
+        }
+        if (r?.ok) {
+          n++;
+          f.matchLayer = ONCE_LAYER;
+          const e = filled.get(f.id)?.entry;
+          if (e) Object.assign(e, { origin: originOf(d), once: cardOf(d) });
+          onceFilled.set(f.id, { field: f, question: row.question, field_key: d.field_key, value: act.value });
+          filledNow.add(f.id);
+          continue;
+        }
+      }
+      // A card on the box's row: the user's own answer, shown with where and when.
+      const left = needYou.get(f.id);
+      if (left) {
+        Object.assign(left.item, { once: { ...cardOf(d), question: row.question } });
+        cards++;
+      }
+    }
+    const rest = rows.filter((x) => !filledNow.has(x.f.id));
+    const later = res.ai === "later" && rest.length ? onceAiCards(run, rest, about) : null;
+    return { asked: rows.length, filled: n, carded: cards, ...(later ? { later } : {}) };
+  }
+
+  /** Phase 2 (087): the AI's cards, put on the rows still open. Never fills. */
+  async function onceAiCards(run, rest, about) {
+    const res = await send({ type: "answerOnceAi", rows: rest.map((x) => x.row), saved_job_id: about.saved_job_id || null, company: about.company || null }).catch(() => null);
+    if (run !== onceRun || !res?.ok || !res.on) return 0;
+    let cards = 0;
+    for (const { f, row } of rest) {
+      const d = res.decisions?.[row.id];
+      if (!d || d.decision !== "card") continue;
+      // Still open: not filled since, nothing typed, not the user's.
+      if (filled.has(f.id) || hasValue(f) || userEdited(f.el)) continue;
+      const left = needYou.get(f.id);
+      if (!left) continue;
+      onceTaken.add(f.id);
+      Object.assign(left.item, { once: { ...cardOf(d), question: row.question, ...(d.source === "ai" ? { source: "ai" } : {}) } });
+      cards++;
+    }
+    return cards;
+  }
+
+  /** When the user moves on (086 A): each meaning fill kept as it was (`same` by `ai`) or changed (`different` by `ai`), once a page. */
+  function onceNotice() {
+    const boxes = [];
+    for (const x of onceFilled.values()) {
+      if (!x.field?.el?.isConnected) continue;
+      let now = "";
+      try {
+        now = String(readField(x.field) ?? "").trim();
+      } catch {
+        continue;
+      }
+      boxes.push({ question: x.question, field_key: x.field_key, filled: x.value, now });
+    }
+    return onceVerdicts(boxes).filter((v) => {
+      const id = `${v.question}${v.field_key}${v.verdict}`;
+      if (onceSaid.has(id)) return false;
+      onceSaid.add(id);
+      return true;
+    });
+  }
+
   async function assist(leftovers, about = {}, { onAsking, busy = null } = {}) {
     if (!about.resume_id) return { asked: 0, filled: 0, reason: "no_resume" };
     const ask = [];
@@ -1998,6 +2114,7 @@ export function createSession(deps) {
     for (const f of leftovers || []) {
       if (ask.length >= PACKET_MAX) break;
       if (aiAsked.has(f.id) || filled.has(f.id) || hasValue(f) || !onPage(f) || userEdited(f.el) || busy?.has(String(f.id))) continue;
+      if (onceTaken.has(f.id)) continue; // the user's own answer (086 A) beats an AI guess
       // A drawn list shows its choices only when opened: a look at a few.
       let field = f;
       if (f.kind === "combobox" && !realOptions(f).length && peeked < 12) {
@@ -3186,6 +3303,8 @@ export function createSession(deps) {
     seedTried,
     fillKnown,
     sameConfirmEmail,
+    answerOnce,
+    onceNotice,
     assist,
     verifySettled,
     allowTrusted,

@@ -54,7 +54,6 @@ from typing import Literal
 from pydantic import BaseModel
 from sqlalchemy import func, select
 
-from app.config import settings
 from app.models.usage import AppSetting, UsageCounter
 from app.profile import catalog, matcher, store
 from app.profile.clean import clean_question
@@ -68,7 +67,7 @@ from app.profile.interfaces import (
     may_suggest,
     sensitive_words,
 )
-from app.services import ai_boost, allowance
+from app.services import ai_boost, ai_bucket, allowance
 from app.services.ai_boost import strip_pii
 
 logger = logging.getLogger(__name__)
@@ -299,33 +298,22 @@ def _clock() -> float:
 
 
 class _Bucket:
-    """``settings.ai_match_rpm`` requests a minute, refilled smoothly, full
-    at the start. The setting is read on every take."""
-
-    def __init__(self) -> None:
-        self.reset()
+    """This helper's door to the one server-wide bucket every AI helper
+    shares (``app.services.ai_bucket``, spec 087 FR-19): the matcher's
+    fallback takes at ``suggest`` priority, under ``settings.ai_match_rpm``
+    a minute (never 40). Its own breaker row stays its own (it is read
+    before any take), so here the shared breaker is not consulted; a 401,
+    403 or 429 seen here opens it for the other helpers too."""
 
     def reset(self) -> None:
-        self._tokens: float | None = None
-        self._at = 0.0
+        ai_bucket.reset()
 
     def take(self) -> bool:
-        rate = float(settings.ai_match_rpm)
-        now = _clock()
-        if self._tokens is None:
-            self._tokens = rate
-        else:
-            self._tokens = min(rate, self._tokens + (now - self._at) * rate / 60)
-        self._at = now
-        if self._tokens >= 1:
-            self._tokens -= 1
-            return True
-        return False
+        return ai_bucket.bucket.take("suggest", _clock(), breaker=False)
 
     def give_back(self) -> None:
         """A token taken for a request that was never sent."""
-        if self._tokens is not None:
-            self._tokens = min(float(settings.ai_match_rpm), self._tokens + 1)
+        ai_bucket.give_back()
 
 
 _bucket = _Bucket()
@@ -443,6 +431,7 @@ async def reset_breaker(db) -> None:
     stays ``noticed`` (not marked back up yet: the new key may be refused
     too, and that is the same outage), so the next good answer marks it
     back up. Flushes; the caller commits."""
+    ai_bucket.bucket.close()
     row, b = await _row(db)
     if row is None:
         return
@@ -793,6 +782,7 @@ class NvidiaSuggester:
                 logger.info("AI matching: model=%s %s, stop", model, stop)
                 await refund()
                 status, retry = stop.status, stop.retry_after
+                ai_bucket.trip(status, retry)  # the other helpers stop too
                 if status in (401, 403):
                     await _own(lambda db: trip(db, "auth"))
                     raise _Done("off", everything=True) from None
@@ -826,7 +816,7 @@ class NvidiaSuggester:
 # Step 11 in resolve (data-model 2.3)
 # --------------------------------------------------------------------------- #
 
-SURE_SCORE = 0.80  # a sure AI answer: check
+SURE_SCORE = 0.80  # a sure AI answer: still only ask (087 FR-14)
 UNSURE_SCORE = 0.60  # an unsure one: ask
 # The call's own state when its questions came back differently: a reason
 # a question was left wins over an answer, so the reply says why.
@@ -858,9 +848,11 @@ def refused(q: Question, m: Match, labels: frozenset[str] = frozenset()) -> bool
 
 
 def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
-    """The AI's answer as a match: ``check`` when sure, ``ask`` when not
-    (a list field for a question that asks for no list too), never ``fill``
-    (D32). An answer the matcher's checks refuse
+    """The AI's answer as a match: always ``ask`` (a one-tap card), never
+    ``fill`` and never ``check`` (spec 087 FR-14, D2: the AI said "sure,
+    same" on 26% of hard negatives, so no AI answer fills or is filled to
+    check, however sure). A sure answer keeps the higher score, so it is
+    offered first. An answer the matcher's checks refuse
     (``matcher.ai_keeps``) leaves the question at ``fallback``. A field
     kept for no one (``reuse: never``, a statement the user makes) is
     ``never`` as step 10 makes it, and an unsure guess at one names no
@@ -872,14 +864,14 @@ def _ai_match(q: Question, m: Match, s: Suggestion) -> Match:
             return replace(m, ai=s.status)
         return Match(m.id, s.field_key, "ai", SURE_SCORE, decision="never", ai=s.status)
     # A whole list (skills, certifications) for a question that doesn't ask
-    # for one is only offered, never filled to check (085-E round 2).
+    # for one is only an unsure offer (085-E round 2).
     sure = s.sure and matcher.list_asked(s.field_key, clean_question(q.text).split())
     return Match(
         m.id,
         s.field_key,
         "ai",
         SURE_SCORE if sure else UNSURE_SCORE,
-        decision="check" if sure else "ask",
+        decision="ask",
         ai=s.status,
     )
 

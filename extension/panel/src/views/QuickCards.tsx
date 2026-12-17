@@ -26,6 +26,7 @@ import { cn } from "@/lib/utils";
 import { UPDATE_TO_FILL } from "@/lib/update";
 import { PROFILE_LABELS, aiLine, buildCards, deckReducer, hintLine, keepValue, keyAction, sureCards, toAsk, viaOf, type AiSuggestion, type Card as QuickCard } from "@/lib/quickCards";
 import { AiSeenLink } from "@/views/AiSeen";
+import { AnswerOnceCard } from "@/components/AnswerOnceCard";
 import { usePanel, type FillNeed } from "@/lib/store";
 import { addAnswered, sayAnswered, useJustAnswered, type JustAnswered } from "@/lib/justAnswered";
 
@@ -363,6 +364,8 @@ export function QuickCards({ needs, filling }: { needs: FillNeed[]; filling: boo
                 <ClampText text={label} long={110} className="text-xl font-semibold leading-snug" />
                 {card.mode === "profile" && <p className="mt-1 text-xs text-muted-foreground">Not in your profile yet: answered here, it's saved to your profile ({PROFILE_LABELS[card.need.key || ""]}).</p>}
                 {card.mode !== "profile" && card.need.required && <p className="mt-1 text-xs text-muted-foreground">The page requires this one.</p>}
+                {/* 086 A: the user's own answer to this question, asked elsewhere in other words. */}
+                <AnswerOnceCard key={card.key} need={card.need} tabId={tab.id} />
               </div>
               <Button variant="ghost" size="icon-sm" className="-mr-2 -mt-2 text-quiet" aria-label={`Show ${label} on the page`} title="Show on the page" onClick={() => show(card.need.frameId, card.need.id)}>
                 <LocateFixed />
