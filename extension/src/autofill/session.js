@@ -155,7 +155,7 @@ function profileSays(field, key, copy) {
   return values.length ? values : null;
 }
 
-import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, emptyLocked, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
+import { TYPED_KINDS, trustedKind, asWriter, writtenValue, resetTrusted, trustedReach, trustedStopped, writeTrusted, canRestore, emptyLocked, fileListed, listedFileSizes, sameFileSize, fire, hasValue, holdsText, isOn, peekOptions, readField, restore, same, sameChoice, siteInvalid, snapshot, typeLikePerson, writeField } from "./widgets.js";
 import { leftOutcome, meaningId, panelSource, sourceOf, systemOf, widgetOf } from "./fillRecord.js";
 import { driverFor } from "./drivers/index.js";
 
@@ -290,7 +290,7 @@ function sectionDecision(field, section, part, entry, copy) {
     if (guard && !(guard === "essay" && part === "description")) return { skip: guard };
     // "I currently work here" ticked by the page for a job that ended: untick
     // it (a correction: a press only); left unticked otherwise, quietly.
-    if (part === "current" && entry && !entry.current) return field.el.checked ? { values: ["No"], source: "profile", key: "job_current" } : { skip: "fine" };
+    if (part === "current" && entry && !entry.current) return isOn(field.el) ? { values: ["No"], source: "profile", key: "job_current" } : { skip: "fine" };
     const values = section === "education" ? eduValues(part, entry, field) : jobValues(part, entry, field);
     if (values.length) return { values, source: "profile", key: `${section === "education" ? "edu" : "job"}_${part}` };
     // The current job's end on a site with no "Present" (iCIMS, spec 054):
@@ -459,7 +459,7 @@ const UPLOADED_AT = "je-resume-uploaded-at";
 const UPLOADED_MS = 3 * 60_000;
 const sameEmail = (a, b) => String(a ?? "").trim().toLowerCase() === String(b ?? "").trim().toLowerCase();
 
-const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries"]);
+const LEFT_FOR_YOU = new Set(["secret", "sensitive", "marketing","pay_range", "consent", "job_history", "not_on_resume", "essay", "unknown", "no_data", "no_option", "no_option_match", "rejected", "didnt_stick", "other_person", "too_long", "not_added", "choose_files", "check_entry", "required", "add_entries", "unknown_widget"]);
 // A typed answer's exact match ("Type it", spec 050): case and spaces aside only.
 const CHOICE_KINDS_EXACT = new Set(["select", "radio", "buttons", "combobox", "checkbox_list"]);
 const exactKey = (s) => String(s ?? "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -647,7 +647,7 @@ export function createSession(deps) {
   /** Every box from the latest scan, the section fillers' own included (for "is there a form"). */
   let everything = [];
   const scan = () => {
-    everything = collectFields(doc, { getShadow: deps.getShadow, visible: deps.visible });
+    everything = collectFields(doc, { getShadow: deps.getShadow, visible: deps.visible, universal: !!deps.universal?.() });
     const all = everything.filter((f) => !skipField(f));
     // An open pop-up with a form of its own is filled alone; one whose fields
     // aren't really showing (a hidden drawer, a date picker) doesn't count.
@@ -1229,6 +1229,13 @@ export function createSession(deps) {
     async function fillBox(field) {
       const { section, part, block } = places.get(field.id) || { section: "", part: "", block: 0 };
       if (declined.has(field.id)) return;
+      // A box no driver can work (085 B1): never decided, asked of the AI or
+      // written — listed for the user (a secret's or a self-ID's own reason
+      // first), unless it already holds something.
+      if (field.kind === "unknown") {
+        if (!hasValue(field)) leave(field, ["secret", "sensitive", "consent"].find((g) => g === fieldGuard(field)) || "unknown_widget");
+        return;
+      }
       // Filled by Job Catcher before: left — except a past job's or school's
       // part on a press, still as we left it, which follows the résumé now
       // chosen (another résumé picked since the last press).
@@ -1463,7 +1470,7 @@ export function createSession(deps) {
     // it answers (a box the user typed in meanwhile is theirs: fillBox's own
     // checks), the focus left where the user put it.
     const matcherStart = (boxes) =>
-      decider?.start(boxes.filter((f) => !taught.has(f.id) && !places.get(f.id)?.section && f.kind !== "file" && !declined.has(f.id) && !filled.has(f.id) && !hasValue(f)));
+      decider?.start(boxes.filter((f) => !taught.has(f.id) && !places.get(f.id)?.section && f.kind !== "file" && f.kind !== "unknown" && !declined.has(f.id) && !filled.has(f.id) && !hasValue(f)));
     async function fillLater(boxes) {
       if (!boxes.length) return;
       await decider.wait();
@@ -2118,7 +2125,8 @@ export function createSession(deps) {
     // `method`: which rung of the write ladder took (071 A) — only for a box that holds what was written.
     // `driver`: the widget driver a list is (072 D2), when one knows it.
     const add = (field, source, outcome, reason, method = null) => {
-      const driver = driverFor(field)?.id;
+      // (085 B1: a typed or split date's own driver, a box no driver works by its shape code.)
+      const driver = driverFor(field)?.id || field.driverId;
       // The answer matcher's field and layer (084), only for a box it decided.
       const match = field.matchLayer ? { match_layer: field.matchLayer, ...(field.matchKey ? { field_key: field.matchKey } : {}) } : {};
       out.push({ meaning: meaningId(field), widget: widgetOf(field.kind), source: sourceOf(source, field.kind), outcome, reason_code: reason || null, method, ...(driver ? { driver } : {}), ...match });
@@ -2214,7 +2222,7 @@ export function createSession(deps) {
     const woke = dormant.filter((el) => el.isConnected && !el.disabled && el.getAttribute?.("aria-disabled") !== "true");
     if (!woke.length) return [];
     const els = new Set(woke);
-    return collectFields(doc, { getShadow: deps.getShadow, visible: deps.visible })
+    return collectFields(doc, { getShadow: deps.getShadow, visible: deps.visible, universal: !!deps.universal?.() })
       .filter((f) => els.has(f.el) && f.hints?.required && !taken.has(f.id) && !said(f.id) && shown(f) && !hasValue(f));
   }
 
@@ -2722,6 +2730,8 @@ export function createSession(deps) {
       // checkbox that isn't an agreement is a yes/no answer (spec 034).
       // A code the site sent, a password, a PIN… (spec 055): never, by any path below.
       if (secretField(field) || PRIVATE.test(field.question) || keyCount.get(field.key) > 1) continue;
+      // A box no driver works (085 B1): what it shows is never an answer to keep.
+      if (field.kind === "unknown") continue;
       // 074 C: a box left out by the caller (one the user is still typing in).
       if (skip?.(field.el)) continue;
       if (field.kind === "checkbox" && fieldGuard(field)) continue;
@@ -2744,7 +2754,7 @@ export function createSession(deps) {
       if (field.kind === "checkbox") {
         // Ticked by the user ("Yes"), or a box Job Catcher ticked that the
         // user unticked ("No"); an untouched unticked box says nothing new.
-        const ticked = !!field.el.checked;
+        const ticked = isOn(field.el);
         if (ours ? (ours.entry.value === "Yes") === ticked : !ticked) continue;
         if (!field.key || field.key.length < 3 || sections.has(field.id)) continue;
         const one = { question_key: normalizeQuestion(field.question), question_text: field.question.slice(0, 500), answer: ticked ? "Yes" : "No" };
@@ -2944,7 +2954,7 @@ export function createSession(deps) {
         isHealthQuestion(q);
       let now = "";
       try {
-        now = field.kind === "checkbox" ? (field.el.checked ? "Yes" : "No") : String(readField(field) ?? "").trim();
+        now = field.kind === "checkbox" ? (isOn(field.el) ? "Yes" : "No") : String(readField(field) ?? "").trim();
       } catch {
         continue; // a page mid-redraw: the next moment reads it
       }

@@ -9,7 +9,7 @@
 import { isPlaceholderOption, matchOption } from "./classify/answers.js";
 import { countryForms, stateForms, untouchableChoice } from "./classify/profileKeys.js";
 import { PROMPT_BOX, allElements, comboBox, isListTrigger, textOf } from "./scan.js";
-import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, pickerFormat, pickerText, reactDatepicker, reactSelect, searchBoxOpen, select2Chosen, select2Source, swappable } from "./drivers/index.js";
+import { CHIP, CHIP_LIST, CHOSEN, EMPTY_LIST, OPTION, monthOf, pickerFormat, pickerText, reactDatepicker, reactSelect, searchBoxOpen, select2Chosen, select2Source, swappable, typedDate } from "./drivers/index.js";
 import { CLOSING as RC_CLOSING, DISABLED as RC_DISABLED, OPTION as RC_OPTION, POPUP as RC_POPUP, SEARCH as RC_SEARCH, CHOSEN as RC_CHOSEN } from "./drivers/rcSelect.js";
 import { LEAF, OPTION_BODY, POPUPS, workdayList } from "./drivers/workdayList.js";
 import { secretField } from "./classify/secrets.js";
@@ -50,6 +50,8 @@ export function shownValue(el) {
     return (comboBox(el).querySelector?.(RC_CHOSEN)?.textContent || "").trim();
   }
   if (el.type === "checkbox" || el.type === "radio") return el.checked ? "Yes" : "No";
+  // A drawn tick box or choice (085 B1: role=checkbox / switch / option, a radio not drawn as a button).
+  if (drawnChoice(el)) return isOn(el) ? "Yes" : "No";
   if (el.tagName === "BUTTON" || el.isContentEditable) return (el.textContent || "").trim();
   return String(el.value ?? "").trim();
 }
@@ -843,7 +845,7 @@ async function writeTrustedNow(field, values) {
   if (stopped || !(await trustedType(el, text))) return { ok: false, reason: "rejected" };
   // Its calendar closed, as a person does: Escape.
   // (Only while its calendar shows: an Escape with none open could close a pop-up window.)
-  if (picker && calendarOpen(el.ownerDocument) && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
+  if (picker && calendarOpen(el, field) && focusOn(el)) await drive([{ op: "key", key: "Escape" }]);
   // Left, as a person moving on: the page keeps (or drops) it on leaving.
   try {
     if (focused(el.ownerDocument) === el) el.blur?.();
@@ -1031,6 +1033,208 @@ function writeDate(field, [value]) {
   return { ok: actual === v, actual };
 }
 
+// ---- Any box, never seen before (085 B1) ----------------------------------
+// With the answer matcher's switch on (scan.js `universal`). Each writer reads
+// back what the page holds; one that doesn't hold returns not ok, and fillOne
+// puts the box back (snapshot / restore below) and lists it for the user.
+
+const TYPED_IN = "input:not([type=hidden]):not([type=checkbox]):not([type=radio]), select, textarea";
+
+/**
+ * An input's own suggestion list (never a <datalist>): the one it points at
+ * (aria-controls / aria-owns), or an empty one drawn in the wrapper that
+ * holds this box alone. Never a list that already shows choices before
+ * anything is typed (an always-open list elsewhere in the form).
+ */
+function ownSuggestions(el) {
+  if (el?.tagName !== "INPUT" || el.hasAttribute("list")) return null;
+  const root = el.getRootNode?.() || el.ownerDocument;
+  const ids = [el.getAttribute("aria-controls"), el.getAttribute("aria-owns")].flatMap((v) => String(v || "").split(/\s+/)).filter(Boolean);
+  for (const id of ids) {
+    const n = root.getElementById?.(id) || el.ownerDocument.getElementById(id);
+    if (n && (n.matches(SUGGEST_BOX) || n.querySelector(SUGGEST_BOX))) return n;
+  }
+  let n = el.parentElement;
+  for (let i = 0; n && i < 2; i++, n = n.parentElement) {
+    if (n.matches("form, fieldset, body") || n.querySelectorAll(TYPED_IN).length > 1) break;
+    const box = n.querySelector(SUGGEST_BOX);
+    if (box && !box.contains(el) && !suggestionsIn(box).length) return box;
+  }
+  return null;
+}
+
+/**
+ * A box that searches as you type and shows suggestions (a school, a
+ * company, a skill: not only places). The answer is typed, and only a
+ * suggestion that IS the answer (its words, case and spaces aside; else the
+ * strict option match) is picked, then read back. Suggestions that show and
+ * none of them the answer: what was typed is taken out, the box is the
+ * user's ("no_option"). No suggestions at all: a plain box after all, its
+ * typed answer read back like any other and marked to check.
+ */
+async function writeSuggestPick(field, candidates) {
+  const el = field.el;
+  const box = ownSuggestions(el);
+  const value = String(candidates[0] ?? "");
+  const before = new Set(suggestionsIn(box));
+  try {
+    el.focus?.({ preventScroll: true });
+  } catch {
+    /* fine */
+  }
+  setNativeValue(el, value, { blur: false });
+  // Its search may run only when a key goes down (Lever's, 071 B): the last character's key.
+  const last = value.slice(-1);
+  if (last) {
+    const code = /[a-z]/i.test(last) ? last.toUpperCase().charCodeAt(0) : /\d/.test(last) ? last.charCodeAt(0) : 0;
+    const opts = { key: last, ...(code ? { keyCode: code, which: code } : {}) };
+    fire(el, "KeyboardEvent", "keydown", opts);
+    fire(el, "KeyboardEvent", "keyup", opts);
+  }
+  // Only suggestions this typing brought: never a choice that showed before.
+  const fresh = () => suggestionsIn(box).filter((o) => !before.has(o));
+  let options = [];
+  const end = Date.now() + SUGGEST_WAITS.ms;
+  while (!options.length && Date.now() < end) {
+    await sleep(SUGGEST_WAITS.stepMs);
+    options = fresh();
+  }
+  const leave = () => {
+    fire(el, "FocusEvent", "blur", { bubbles: false });
+    fire(el, "FocusEvent", "focusout");
+  };
+  if (!options.length) {
+    leave();
+    const held = textHeld(field, value);
+    return held.ok ? { ...held, unsure: true } : held;
+  }
+  // The list as it settles (a search answers in steps): read once more.
+  await sleep(SUGGEST_WAITS.stepMs);
+  options = fresh().length ? fresh() : options;
+  const labels = options.map((o) => textOf(o));
+  const said = candidates.map((c) => String(c ?? "")).filter(Boolean);
+  let i = labels.findIndex((l) => said.some((c) => sameChoice(l, c)));
+  if (i < 0) i = firstMatch(said, labels.map((label) => ({ label })), { strictOnly: true });
+  if (i < 0) {
+    // None is the answer: what was typed is taken out, never left as if chosen.
+    key(el, "Escape");
+    setNativeValue(el, "");
+    return { ok: false, reason: "no_option", actual: readField(field) };
+  }
+  pointerClick(options[i]);
+  await sleep(SUGGEST_WAITS.stepMs);
+  leave();
+  const actual = readField(field);
+  if (sameChoice(actual, labels[i]) || said.some((c) => holdsText(actual, c))) return { ok: true, actual };
+  // Picked, and the box doesn't show it: never typed again (that would skip the pick).
+  return { ok: false, reason: "didnt_stick", actual };
+}
+
+/** What a piece of a box no driver works shows, only to tell it's not empty. */
+function pieceValue(el) {
+  if (el.tagName === "INPUT") return el.value || "";
+  const role = el.getAttribute("role") || "";
+  // A slider always has a value: it never says the user set it.
+  if (role === "slider") return "";
+  if (role === "spinbutton") return el.hasAttribute("aria-valuenow") ? el.getAttribute("aria-valuetext") || el.getAttribute("aria-valuenow") || "" : "";
+  return (el.textContent || "").trim();
+}
+
+// ---- A date asked in parts (085 B1: drivers/splitDate.js) ------------------
+// Month, day and year boxes (lists or typed) written one by one, each by
+// its own words: a list's choice by its label exactly ("March", "Mar", "03",
+// "3"), a typed box in its width ("03", "2026" or "26"). Then every part is
+// read back; one that doesn't hold fails the date, and fillOne puts every
+// part back (snapshot / restore). A part the answer doesn't have (a day for
+// "2024-03") is never made up: the date is left for the user.
+
+const MONTH_NAMES = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const pad2 = (n) => String(n).padStart(2, "0");
+
+/** The number a date part shows (0 when none): a month by its name or number, a day, a year (2 digits: this century). */
+function partNumber(part, name) {
+  const el = part.el;
+  let t = "";
+  if (el.tagName === "SELECT") {
+    const o = el.options[el.selectedIndex];
+    t = o ? tidy(o.textContent) : "";
+  } else t = tidy(el.value);
+  if (name === "month") return monthOf(t);
+  if (name === "day") return /^\d{1,2}$/.test(t) && +t >= 1 && +t <= 31 ? +t : 0;
+  if (/^\d{4}$/.test(t)) return +t;
+  return /^\d{2}$/.test(t) ? 2000 + +t : 0;
+}
+
+/** Write one part; true when it then shows that number. */
+function putPart(part, name, n) {
+  const el = part.el;
+  if (el.tagName === "SELECT") {
+    const forms = (name === "month" ? [MONTH_NAMES[n - 1], MONTH_NAMES[n - 1].slice(0, 3), pad2(n), String(n)] : name === "day" ? [String(n), pad2(n)] : [String(n)]).map((f) => f.toLowerCase());
+    const options = [...el.options];
+    const i = options.findIndex((o) => forms.includes(tidy(o.textContent).toLowerCase().replace(/\.$/, "")));
+    if (i < 0) return false;
+    const setter = nativeSetter(el);
+    if (setter) setter.call(el, options[i].value);
+    el.selectedIndex = i;
+    fire(el, "Event", "input");
+    fire(el, "Event", "change");
+    fire(el, "FocusEvent", "focusout");
+  } else {
+    const short = part.maxLength === 2 || /^\W*yy\W*$/i.test(part.placeholder || "");
+    const text = name === "year" ? (short ? pad2(n % 100) : String(n)) : part.maxLength === 1 ? String(n) : pad2(n);
+    setNativeValue(el, text);
+    if (tidy(el.value) !== text) typeInto(el, text);
+  }
+  return partNumber(part, name) === n;
+}
+
+/** What a date in parts holds, as one date ("2026-12-08", "2026-12"), a partial one with gaps, or "". */
+function partsDate(field) {
+  const parts = field.parts;
+  const n = Object.fromEntries(Object.entries(parts).map(([k, p]) => [k, partNumber(p, k)]));
+  const raw = Object.values(parts).some((p) => (p.el.tagName === "SELECT" ? !!p.el.value && !isPlaceholderOption(tidy(p.el.options[p.el.selectedIndex]?.textContent)) : !!tidy(p.el.value)));
+  if (!n.month && !n.day && !n.year) return raw ? "?" : "";
+  const y = n.year ? String(n.year) : "YYYY";
+  const m = parts.month ? (n.month ? pad2(n.month) : "MM") : "";
+  const d = parts.day ? (n.day ? pad2(n.day) : "DD") : "";
+  return [y, m, d].filter(Boolean).join("-");
+}
+
+function restoreParts(field, snap) {
+  for (const [k, was] of Object.entries(snap.parts)) {
+    const el = field.parts[k]?.el;
+    if (!el) continue;
+    if (el.tagName === "SELECT") {
+      const setter = nativeSetter(el);
+      if (setter) setter.call(el, el.options[was.index]?.value ?? "");
+      el.selectedIndex = was.index;
+      fire(el, "Event", "input");
+      fire(el, "Event", "change");
+    } else setNativeValue(el, was.value || "");
+  }
+  return true;
+}
+
+async function writeSplitDate(field, [value]) {
+  const v = String(value ?? "").trim();
+  // A month and year ("2024-03") or a year alone: the parts it doesn't say are never made up.
+  const ym = /^(\d{4})-(\d{2})$/.exec(v);
+  const yOnly = /^(\d{4})$/.exec(v);
+  const d = ym ? new Date(+ym[1], +ym[2] - 1, 1) : yOnly ? new Date(+yOnly[1], 0, 1) : toDate(v);
+  if (!d) return { ok: false, reason: "no_data" };
+  const parts = field.parts;
+  if ((parts.day && (ym || yOnly)) || (parts.month && yOnly)) return { ok: false, reason: "no_data" };
+  const want = { year: d.getFullYear(), month: d.getMonth() + 1, day: d.getDate() };
+  for (const [name, part] of Object.entries(parts)) {
+    if (!putPart(part, name, want[name])) return { ok: false, reason: "rejected", actual: readField(field) };
+  }
+  // Read once the page has drawn it: every part must still say it.
+  await sleep(40);
+  if (!Object.entries(parts).every(([name, part]) => partNumber(part, name) === want[name])) return { ok: false, reason: "rejected", actual: readField(field) };
+  const fromNotice = NOTICE.test(v);
+  return { ok: true, actual: readField(field), ...(fromNotice ? { note: `Worked out from your notice period (${v}): check it.` } : {}) };
+}
+
 // ---- Date pickers (072 D2b): react-datepicker ------------------------------
 // A text box that takes a date typed in its own format (read from its
 // placeholder, drivers/reactDatepicker.js) and opens a calendar. Set as a
@@ -1040,9 +1244,9 @@ function writeDate(field, [value]) {
 // and a date that reads both ways (4 March / April 3) is left for the user.
 // Rung 3 types it with Chrome's own keys when neither took (`writeTrustedNow`).
 
-/** Is this a date picker box typed into (react-datepicker)? */
+/** Is this a date picker box typed into (react-datepicker; any box that says its format, 085 B1)? */
 export function pickerDate(field) {
-  return field?.kind === "date" && reactDatepicker.detect(field.el);
+  return field?.kind === "date" && (reactDatepicker.detect(field.el) || (!!field.typedDate && typedDate.detect(field.el)));
 }
 
 const NOTICE = /^(immediately|asap|now|right away)$|^\d+\s*(day|week|month)s?\b/i;
@@ -1070,8 +1274,33 @@ function pickerHeld(field, answer) {
   return tidy(actual) === answer.text ? { ok: true, actual, ...(answer.note ? { note: answer.note } : {}) } : { ok: false, reason: "rejected", actual };
 }
 
-/** A picker's calendar showing on the page. */
-const calendarOpen = (doc) => [...doc.querySelectorAll(reactDatepicker.popup)].some(shown);
+/** The pop-ups a box names as its own (aria-controls / aria-owns ids). */
+function ownPopups(el) {
+  const doc = el.ownerDocument;
+  const ids = ["aria-controls", "aria-owns"].flatMap((a) => (el.getAttribute?.(a) || "").split(/\s+/)).filter(Boolean);
+  return ids.map((id) => doc.getElementById(id)).filter(Boolean);
+}
+
+// A grid matched only by where it sits (a dialog's, a popper's) is a calendar
+// only when that dialog / popper is not the one holding the box itself.
+const GRID_HOST = "[role=dialog], [role=alertdialog], .MuiPopper-root";
+
+/**
+ * This box's calendar showing on the page (react-datepicker's; any library's
+ * for a typed date box, 085 B1). Only a calendar that belongs to this box:
+ * one it names (aria-controls / aria-owns), or one beside it — never the
+ * dialog the form itself sits in, nor any grid in it (an Escape sent for that
+ * would close the modal and lose the user's form).
+ */
+const calendarOpen = (el, field = null) => {
+  const own = ownPopups(el);
+  return [...el.ownerDocument.querySelectorAll(field?.typedDate ? typedDate.popup : reactDatepicker.popup)].some((p) => {
+    if (!shown(p)) return false;
+    if (own.some((o) => o === p || o.contains(p) || p.contains(o))) return true;
+    const host = p.getAttribute?.("role") === "grid" ? p.closest(GRID_HOST) || p : p;
+    return !host.contains(el);
+  });
+};
 
 async function writePickerDate(field, [value]) {
   const el = field.el;
@@ -1082,9 +1311,9 @@ async function writePickerDate(field, [value]) {
   setNativeValue(el, text, { blur: false });
   if (tidy(el.value) !== text) await typeLikePersonNow({ ...field, kind: "text" }, text);
   // Its calendar closed, as a person does: Escape (then away from the box).
-  if (calendarOpen(el.ownerDocument)) {
+  if (calendarOpen(el, field)) {
     key(el, "Escape");
-    await until(() => !calendarOpen(el.ownerDocument), 300);
+    await until(() => !calendarOpen(el, field), 300);
   }
   fire(el, "FocusEvent", "blur", { bubbles: false });
   fire(el, "FocusEvent", "focusout");
@@ -1386,14 +1615,17 @@ async function writeChoice(field, candidates) {
     const want = candidates[0].split(/\s*[,;]\s*/).filter(Boolean);
     const picks = want.map((w) => matchOption(w, options)).filter((i) => i >= 0 && (field.sensitiveOk || !untouchableChoice(options[i].label, "checkbox_list", field.question)));
     if (!picks.length) return { ok: false, reason: "no_option" };
-    for (const i of picks) if (!options[i].el.checked) clickChoice(options[i].el);
+    for (const i of picks) if (!isOn(options[i].el)) clickChoice(options[i].el);
+    // A drawn one marks itself a moment after its click (085 B1).
+    if (picks.some((i) => options[i].el.tagName !== "INPUT")) await until(() => picks.every((i) => isOn(options[i].el)), CHOICE_SETTLE_MS);
     const actual = readField(field);
-    return { ok: picks.every((i) => options[i].el.checked), actual };
+    return { ok: picks.every((i) => isOn(options[i].el)), actual };
   }
   if (field.kind === "checkbox") {
     const yes = /^(yes|true|checked|1)$/i.test(String(candidates[0]).trim());
-    if (field.el.checked !== yes) clickChoice(field.el);
-    return { ok: field.el.checked === yes, actual: field.el.checked ? "Yes" : "No" };
+    if (isOn(field.el) !== yes) clickChoice(field.el);
+    if (field.el.tagName !== "INPUT") await until(() => isOn(field.el) === yes, CHOICE_SETTLE_MS);
+    return { ok: isOn(field.el) === yes, actual: isOn(field.el) ? "Yes" : "No" };
   }
   const i = firstMatch(candidates, options);
   if (i < 0) return { ok: false, reason: "no_option" };
@@ -1405,12 +1637,35 @@ async function writeChoice(field, candidates) {
     // already chosen, it's never pressed again — a second press un-chooses
     // it. The page may mark it chosen a moment after the click (Ashby: a
     // microtask later), so it's waited for before it's read.
-    if (!pressed(pick)) clickChoice(pick);
-    await until(() => pressed(pick), CHOICE_SETTLE_MS);
+    if (!isOn(pick)) clickChoice(pick);
+    await until(() => isOn(pick), CHOICE_SETTLE_MS);
   }
   const actual = readField(field);
   // The chosen one is this very choice (spec 060): never one that only says its words.
   return { ok: sameChoice(actual, options[i].label), actual };
+}
+
+/**
+ * Is this choice on? A native one by `checked`; a tick box, switch, radio or
+ * list choice drawn by a library (085 B1) by what it tells a screen reader
+ * (aria-checked, aria-selected) alone: never by a class, which Tailwind's
+ * "data-[checked]:bg-…" would make say "on" for every box. A pressable
+ * button by its pressed marks, as before.
+ */
+export function isOn(el) {
+  if (!el) return false;
+  if (el.tagName === "INPUT") return !!el.checked;
+  if (drawnChoice(el)) {
+    const said = el.getAttribute("aria-checked") ?? (el.getAttribute("role") === "option" ? el.getAttribute("aria-selected") : null);
+    if (said != null) return said === "true";
+  }
+  return pressed(el);
+}
+
+/** A tick box or choice drawn by a library (085 B1), not a native one or a pressable button. */
+function drawnChoice(el) {
+  const role = el.getAttribute?.("role") || "";
+  return el.tagName !== "INPUT" && (/^(checkbox|switch|option)$/.test(role) || (role === "radio" && el.tagName !== "BUTTON"));
 }
 
 function pressed(el) {
@@ -2411,11 +2666,17 @@ function chosenText(el) {
 export function readField(field) {
   const el = field.el;
   switch (field.kind) {
+    case "date":
+      // A date asked in parts (085 B1): what every part holds, as one date.
+      if (field.parts) return partsDate(field);
+      return el.value || "";
     case "text":
     case "textarea":
-    case "date":
     case "month":
       return el.value || "";
+    case "unknown":
+      // A box no driver works (085 B1): what it shows, only to tell it's not empty.
+      return (field.pieces || [el]).map(pieceValue).filter(Boolean).join(" ");
     case "spin":
       return el.value || "";
     case "chips":
@@ -2432,11 +2693,11 @@ export function readField(field) {
     case "radio":
     case "buttons":
     case "checkbox_list": {
-      const on = (field.options || []).filter((o) => (o.el.tagName === "INPUT" ? o.el.checked : pressed(o.el)));
+      const on = (field.options || []).filter((o) => isOn(o.el));
       return on.map((o) => o.label).join(", ");
     }
     case "checkbox":
-      return el.checked ? "Yes" : "";
+      return isOn(el) ? "Yes" : "";
     case "file":
       return el.files?.[0]?.name || "";
     case "combobox": {
@@ -2504,9 +2765,12 @@ export function snapshot(field) {
     case "radio":
     case "checkbox_list":
     case "checkbox":
-      return { checked: (field.options || [{ el }]).map((o) => o.el.checked) };
+      return { checked: (field.options || [{ el }]).map((o) => isOn(o.el)) };
+    case "date":
+      if (field.parts) return { parts: Object.fromEntries(Object.entries(field.parts).map(([k, p]) => [k, p.el.tagName === "SELECT" ? { index: p.el.selectedIndex } : { value: p.el.value }])) };
+      return { value: el.value };
     case "buttons":
-      return { pressed: (field.options || []).map((o) => pressed(o.el)) };
+      return { pressed: (field.options || []).map((o) => isOn(o.el)) };
     case "select":
       return { index: el.selectedIndex };
     case "file":
@@ -2586,15 +2850,22 @@ async function restoreNow(field, snap) {
       const i = snap.checked.findIndex(Boolean);
       if (i < 0) return false;
       clickChoice(field.options[i].el);
-      return !!field.options[i].el.checked;
+      if (field.options[i].el.tagName !== "INPUT") await until(() => isOn(field.options[i].el), CHOICE_SETTLE_MS);
+      return isOn(field.options[i].el);
     }
     case "checkbox_list":
     case "checkbox": {
-      (field.options || [{ el }]).forEach((o, i) => {
-        if (o.el.checked !== snap.checked[i]) clickChoice(o.el);
+      const opts = field.options || [{ el }];
+      opts.forEach((o, i) => {
+        if (isOn(o.el) !== snap.checked[i]) clickChoice(o.el);
       });
+      if (opts.some((o) => o.el.tagName !== "INPUT")) await until(() => opts.every((o, i) => isOn(o.el) === snap.checked[i]), CHOICE_SETTLE_MS);
       return true;
     }
+    case "date":
+      if (snap.parts) return restoreParts(field, snap);
+      setNativeValue(el, snap.value || "");
+      return true;
     case "buttons": {
       const i = snap.pressed.findIndex(Boolean);
       if (i < 0) return false;
@@ -2661,11 +2932,15 @@ async function writeFieldNow(field, candidates) {
   try {
     switch (field.kind) {
       case "text":
-        return field.place && suggestBoxOf(field.el) ? await writeTypeahead(field, candidates) : writeText(field, candidates);
+        if (field.place && suggestBoxOf(field.el)) return await writeTypeahead(field, candidates);
+        // Any other box that shows suggestions to pick from (085 B1): only a suggestion that is the answer.
+        if (field.universal && ownSuggestions(field.el)) return await writeSuggestPick(field, candidates);
+        return writeText(field, candidates);
       case "textarea":
       case "editable":
         return writeText(field, candidates);
       case "date":
+        if (field.parts) return await writeSplitDate(field, candidates);
         return pickerDate(field) ? await writePickerDate(field, candidates) : writeDate(field, candidates);
       case "month":
         return writeDate(field, candidates);
@@ -2684,6 +2959,9 @@ async function writeFieldNow(field, candidates) {
         return await writeChips(field, candidates);
       case "file":
         return await writeFile(field, candidates);
+      case "unknown":
+        // A box no driver works (085 B1): never written, the user's.
+        return { ok: false, reason: "unknown_widget" };
       default:
         return { ok: false, reason: "no_data" };
     }

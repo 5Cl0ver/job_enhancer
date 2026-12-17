@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Yard Jockey at Larkspur Logistics</title>
+</head>
+<body>
+<!-- 085 B1: flatpickr markup as the library renders it.
+     - The default: the box is made read-only (class "flatpickr-input",
+       readonly) and a date is only ever picked in its calendar. Job Catcher
+       never clicks through a calendar: the box is listed for the user
+       ("unknown_widget").
+     - With allowInput: the box can be typed in, in the format its
+       placeholder says (DD.MM.YYYY here); the script keeps only a date in
+       that format, as flatpickr's parser does.
+     Invented company and questions. -->
+<h1>Yard Jockey</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <label for="avail">Date available</label>
+  <input id="avail" name="avail" type="text" class="flatpickr-input" readonly="readonly" placeholder="Select a date">
+
+  <label for="interview">Preferred interview date</label>
+  <input id="interview" name="interview" type="text" class="flatpickr-input" placeholder="DD.MM.YYYY">
+
+  <div class="flatpickr-calendar animate arrowTop" tabindex="-1" style="display:none"><div class="flatpickr-innerContainer"><div class="flatpickr-rContainer"><div class="flatpickr-days" tabindex="-1"></div></div></div></div>
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  var box = document.getElementById("interview");
+  box.addEventListener("blur", function () {
+    if (box.value && !/^(0[1-9]|[12]\d|3[01])\.(0[1-9]|1[0-2])\.\d{4}$/.test(box.value)) box.value = "";
+  });
+</script>
+</body>
+</html>

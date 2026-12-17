@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Dispatch Clerk at Harborview Transit</title>
+</head>
+<body>
+<!-- 085 B1: dates asked in separate boxes, as hand-made and older
+     applicant systems draw them: a fieldset of Month / Day / Year lists, a
+     row of MM / DD / YYYY boxes under one label, a date of birth (only the
+     user's), and a past job's start in its Employment History section (the
+     résumé sections fill those part by part, as before). Invented company
+     and questions. -->
+<h1>Dispatch Clerk</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <fieldset id="avail">
+    <legend>Date available to start</legend>
+    <label for="avail_m">Month</label>
+    <select id="avail_m" name="avail_month">
+      <option value="">Month</option>
+      <option value="1">January</option><option value="2">February</option><option value="3">March</option><option value="4">April</option>
+      <option value="5">May</option><option value="6">June</option><option value="7">July</option><option value="8">August</option>
+      <option value="9">September</option><option value="10">October</option><option value="11">November</option><option value="12">December</option>
+    </select>
+    <label for="avail_d">Day</label>
+    <select id="avail_d" name="avail_day"><option value="">Day</option></select>
+    <label for="avail_y">Year</label>
+    <select id="avail_y" name="avail_year"><option value="">Year</option><option>2026</option><option>2027</option><option>2028</option></select>
+  </fieldset>
+
+  <div class="question">
+    <p class="question-label">Earliest interview date</p>
+    <div class="date-row">
+      <input type="text" name="iv_mm" placeholder="MM" maxlength="2" size="2"> /
+      <input type="text" name="iv_dd" placeholder="DD" maxlength="2" size="2"> /
+      <input type="text" name="iv_yyyy" placeholder="YYYY" maxlength="4" size="4">
+    </div>
+  </div>
+
+  <fieldset id="dob">
+    <legend>Date of birth</legend>
+    <select name="dob_month" aria-label="Month"><option value="">Month</option><option>January</option><option>February</option><option>March</option><option>April</option><option>May</option><option>June</option><option>July</option><option>August</option><option>September</option><option>October</option><option>November</option><option>December</option></select>
+    <select name="dob_day" aria-label="Day"><option value="">Day</option></select>
+    <select name="dob_year" aria-label="Year"><option value="">Year</option><option>1990</option><option>1991</option><option>1992</option></select>
+  </fieldset>
+
+  <h2>Employment History</h2>
+  <label for="emp1">Employer</label><input id="emp1" name="employer_1" type="text">
+  <label for="title1">Job title</label><input id="title1" name="title_1" type="text">
+  <fieldset>
+    <legend>Start date</legend>
+    <select name="job1_start_month" aria-label="Month"><option value="">Month</option><option>January</option><option>February</option><option>March</option><option>April</option><option>May</option><option>June</option><option>July</option><option>August</option><option>September</option><option>October</option><option>November</option><option>December</option></select>
+    <select name="job1_start_year" aria-label="Year"><option value="">Year</option><option>2019</option><option>2020</option><option>2021</option></select>
+  </fieldset>
+
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // The day lists: 1 to 31, as these pages build them.
+  ["avail_d"].forEach(function (id) { var s = document.getElementById(id); for (var d = 1; d <= 31; d++) { var o = document.createElement("option"); o.value = String(d); o.textContent = String(d); s.appendChild(o); } });
+  var dob = document.querySelector('select[name="dob_day"]');
+  for (var d = 1; d <= 31; d++) { var o = document.createElement("option"); o.textContent = String(d); dob.appendChild(o); }
+</script>
+</body>
+</html>

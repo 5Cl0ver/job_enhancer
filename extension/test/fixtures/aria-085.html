@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Fleet Coordinator at Fernwick Freight</title>
+</head>
+<body>
+<!-- 085 B1: boxes drawn with ARIA roles alone, as hand-made widgets and
+     smaller libraries draw them:
+     - an always-open list (role=listbox, role=option, aria-selected);
+     - a search box that shows suggestions as you type (a plain input
+       pointing at its list with aria-controls; no role=combobox): only a
+       suggestion that is the answer is picked;
+     - a slider and a drawn text box that is not editable: no driver works
+       them, so they are listed for the user ("unknown_widget").
+     The script does what such widgets do. Invented company and questions. -->
+<h1>Fleet Coordinator</h1>
+<form id="application">
+  <label for="fn">First name</label><input id="fn" name="fn" type="text">
+  <label for="em">Email</label><input id="em" name="em" type="email">
+
+  <p id="where-label">Where would you like to work?</p>
+  <ul role="listbox" aria-labelledby="where-label" tabindex="0" class="choices">
+    <li role="option" aria-selected="false" id="opt-remote">Remote</li>
+    <li role="option" aria-selected="false" id="opt-hybrid">Hybrid</li>
+    <li role="option" aria-selected="false" id="opt-onsite">On-site</li>
+  </ul>
+
+  <label for="school">School</label>
+  <div class="search-box">
+    <input id="school" name="school" type="text" autocomplete="off" aria-controls="school-list">
+    <ul id="school-list" role="listbox" class="suggestions" hidden></ul>
+  </div>
+
+  <label for="cert">Certification</label>
+  <div class="search-box">
+    <input id="cert" name="cert" type="text" autocomplete="off" aria-controls="cert-list">
+    <ul id="cert-list" role="listbox" class="suggestions" hidden></ul>
+  </div>
+
+  <p id="travel-label">How much travel are you open to?</p>
+  <div role="slider" aria-labelledby="travel-label" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" tabindex="0" class="slider"><span class="thumb"></span></div>
+
+  <p id="notes-label">Anything else we should know?</p>
+  <div role="textbox" aria-labelledby="notes-label" aria-multiline="true" tabindex="0" class="drawn-notes"></div>
+
+  <button type="submit">Submit application</button>
+</form>
+<script>
+  // The always-open list: the clicked choice is the one selected.
+  document.body.addEventListener("click", function (e) {
+    var opt = e.target.closest && e.target.closest('[role="option"]');
+    if (!opt) return;
+    var list = opt.closest('[role="listbox"]');
+    list.querySelectorAll('[role="option"]').forEach(function (o) { o.setAttribute("aria-selected", String(o === opt)); });
+    // A search box's suggestion: it puts the choice in its box and closes.
+    var box = list.id && document.querySelector('[aria-controls="' + list.id + '"]');
+    if (box) { box.value = opt.textContent; list.hidden = true; list.innerHTML = ""; }
+  });
+  // The search boxes: suggestions that start with what's typed.
+  var NAMES = {
+    "school-list": ["Fernwick Community College", "Fernwick State University", "Harborview Technical Institute"],
+    "cert-list": ["Certified Logistics Associate", "Certified Supply Chain Professional"],
+  };
+  document.querySelectorAll("input[aria-controls]").forEach(function (box) {
+    box.addEventListener("input", function () {
+      var list = document.getElementById(box.getAttribute("aria-controls"));
+      var q = box.value.toLowerCase().slice(0, 4);
+      list.innerHTML = "";
+      (NAMES[list.id] || []).filter(function (n) { return q && n.toLowerCase().indexOf(q) === 0; }).forEach(function (n) {
+        var li = document.createElement("li");
+        li.setAttribute("role", "option");
+        li.textContent = n;
+        list.appendChild(li);
+      });
+      list.hidden = !list.children.length;
+    });
+  });
+</script>
+</body>
+</html>

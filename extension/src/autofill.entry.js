@@ -333,6 +333,15 @@ const session = createSession({
   // The user pressed or typed in this box at some point (any box, not only lists).
   userStartedOn: (el) => beforeUser.has(el),
   scope: openModal,
+  // Any box, never seen before (085 B1): read and written only with the
+  // answer matcher's switch on (off: every box as before).
+  universal: () => {
+    try {
+      return matcherMode(lastCopy) === "on";
+    } catch {
+      return false; // (before the profile's copy is first read)
+    }
+  },
   // Each file box tried, kept for the tab (spec 037): never attached twice.
   onFileTried: (key, state) => send({ type: "fileTried", key, state }),
 });

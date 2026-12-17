@@ -29,6 +29,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".css": "text/cs
 export async function startLabServer() {
   buildReactForm("react-form");
   buildReactForm("dayforce-form");
+  buildReactForm("any-box-085"); // 085 B1: Ant Design's own switches, date pickers and slider
   const submissions = []; // forms the TEST submitted (the extension never does)
   const hanging = new Set(); // pages that never finish, ended at close
   const server = createServer(async (req, res) => {

@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Apply: Dock Lead at Quillmere Freight</title>
+</head>
+<body>
+<!-- 085 B1 review repro: the application form itself sits in a modal
+     (role=dialog) that closes on Escape, as many "Apply" pop-ups do. The
+     modal also holds a role=grid that is NOT a calendar (a shift table).
+     - "When can you start?" says its format (MM/DD/YYYY): typing a date in
+       it must never send Escape (that would close the modal and lose the
+       form).
+     - "Preferred interview date" is a flatpickr box (allowInput) whose own
+       calendar opens beside it: that calendar is closed with Escape.
+     - "Date of your last day" points at its own calendar grid
+       (aria-controls), drawn inside the modal: that calendar is closed with
+       Escape too.
+     - "Date you can interview on site" is a react-datepicker box: its popper
+       is drawn beside it while open, and closed with Escape.
+     - "Earliest shift date" opens a calendar in its own small dialog
+       (role=dialog, outside the form): closed with Escape.
+     Each calendar is drawn while it shows (as react-datepicker's and
+     MUI's are) and closes on an Escape heard by its box, as the libraries'
+     do. Invented company and questions. -->
+<div id="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+  <h1 id="modal-title">Dock Lead</h1>
+  <form id="application">
+    <label for="fn">First name</label><input id="fn" name="fn" type="text">
+
+    <label for="start">When can you start?</label>
+    <input id="start" name="start" type="text" placeholder="MM/DD/YYYY">
+
+    <label for="interview">Preferred interview date</label>
+    <input id="interview" name="interview" type="text" class="flatpickr-input" placeholder="DD.MM.YYYY">
+    <div id="fp-cal" class="flatpickr-calendar animate arrowTop" tabindex="-1"><div class="flatpickr-days" tabindex="-1"></div></div>
+
+    <label for="lastday">Date of your last day</label>
+    <input id="lastday" name="lastday" type="text" placeholder="YYYY-MM-DD" aria-controls="lastday-cal">
+    <div id="lastday-pop"></div>
+
+    <label for="onsite">Date you can interview on site</label>
+    <div class="react-datepicker-wrapper"><div class="react-datepicker__input-container"><input id="onsite" name="onsite" type="text" placeholder="MM/DD/YYYY"></div></div>
+    <div id="rdp-pop"></div>
+
+    <label for="shift">Earliest shift date</label>
+    <input id="shift" name="shift" type="text" placeholder="MM/DD/YYYY">
+
+    <h2>Shifts this week</h2>
+    <div role="grid" aria-label="Shift table"><div role="row"><div role="gridcell">Mon 6am</div><div role="gridcell">Tue 6am</div></div></div>
+
+    <button type="submit">Submit application</button>
+  </form>
+</div>
+<script>
+  window.__escapes = [];
+  var modal = document.getElementById("modal");
+  // The modal closes on Escape, as a modal does.
+  modal.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    window.__escapes.push(e.target.id);
+    if (!e.defaultPrevented) modal.remove();
+  });
+  // Each calendar opens when its box is typed in and closes on Escape at its box (stopping it there).
+  function drawn(id, parent, html) {
+    return function (open) {
+      var old = document.getElementById(id);
+      if (old) old.remove();
+      if (!open) return;
+      var wrap = document.createElement("div");
+      wrap.innerHTML = html;
+      parent().appendChild(wrap.firstChild);
+    };
+  }
+  [["interview", function (open) { document.getElementById("fp-cal").classList.toggle("open", open); }],
+   ["lastday", drawn("lastday-cal", function () { return document.getElementById("lastday-pop"); }, '<div id="lastday-cal" role="grid" aria-label="Calendar"></div>')],
+   ["onsite", drawn("onsite-cal", function () { return document.getElementById("rdp-pop"); }, '<div id="onsite-cal" class="react-datepicker-popper"><div class="react-datepicker" role="dialog" aria-label="Choose Date"><div class="react-datepicker__month" role="listbox"></div></div></div>')],
+   ["shift", drawn("shift-cal", function () { return document.body; }, '<div id="shift-cal" role="dialog" aria-label="Choose a date"><div role="grid" aria-label="December 2026"></div></div>')]].forEach(function (pair) {
+    var box = document.getElementById(pair[0]);
+    box.addEventListener("input", function () { pair[1](true); });
+    box.addEventListener("focus", function () { pair[1](true); });
+    box.addEventListener("keydown", function (e) {
+      if (e.key !== "Escape") return;
+      window.__escapes.push(box.id);
+      pair[1](false);
+      e.preventDefault();
+      e.stopPropagation();
+    });
+  });
+</script>
+</body>
+</html>
