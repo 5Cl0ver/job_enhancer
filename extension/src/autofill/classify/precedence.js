@@ -18,7 +18,7 @@ import { isPlaceholderOption, yesNo } from "./answers.js";
 import { countriesIn, otherCountry } from "./choiceSafety.js";
 import { cleanQuestion } from "./question.js";
 import { payDecision } from "./pay.js";
-import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension } from "./profileKeys.js";
+import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension, signatureNamed } from "./profileKeys.js";
 
 // ---- Money ------------------------------------------------------------------
 
@@ -183,12 +183,42 @@ export const NAME_KEYS = new Set(["first_name", "last_name", "full_name", "middl
 
 const SIGNATURE = /\bsignature\b|\bsign (here|your name|below)\b|\b(type|enter) your (full )?(legal )?name\b[^?]{0,40}\b(sign|signature|agree)|\belectronic(ally)? sign/i;
 
-/** A box where the name is a signature ("Signature", "Type your name to sign"). */
+/**
+ * A box where the name is a signature ("Signature", "Type your name to
+ * sign"), by its words or by its own name or id (085 E W3: JazzHR's "Name"
+ * named resumator-eeoc_disability_signature-value).
+ */
 export function isSignatureBox(field) {
-  return field?.kind === "text" && SIGNATURE.test(String(field.question || ""));
+  return field?.kind === "text" && (SIGNATURE.test(String(field.question || "")) || signatureNamed(field));
 }
 
 export const SIGNATURE_NOTE = "A signature: only you sign.";
+
+// ---- A phone box with a country-code picker (085 E W5) ---------------------------
+
+/** The profile's own calling code ("1"), from its phone-country answers, or "". */
+export function homeDial(values) {
+  const list = (values?.phone_country || []).map((v) => String(v ?? ""));
+  for (const v of list) {
+    const m = /\+\s*(\d{1,3})\b/.exec(v);
+    if (m) return m[1];
+  }
+  return list.some((v) => /^\s*(united states|usa?)\b/i.test(v)) ? "1" : "";
+}
+
+/** The number without the profile's own code in front ("+1 503 555 0142" → "503 555 0142"). */
+function nationalOf(value, code) {
+  const s = String(value ?? "").trim();
+  const m = new RegExp(`^\\+\\s?${code}(?=[\\s.(-])[\\s.-]*`).exec(s);
+  if (m) return s.slice(m[0].length);
+  const digits = s.replace(/\D/g, "");
+  if (s.startsWith("+") && code === "1" && digits.length === 11 && digits.startsWith("1")) return digits.slice(1);
+  return s;
+}
+
+/** Why a phone box with another code shown is left. */
+export const pickCodeNote = (home) =>
+  home ? `This phone box shows another country's code. Pick +${home} in its list first, then fill again.` : "Pick your phone's country code in its list first, then fill again.";
 
 // ---- The gate ---------------------------------------------------------------------
 
@@ -219,6 +249,14 @@ export function gate(field, copy, d) {
   if (/_url$/.test(d.key || "") && ((CHOICE_KINDS.has(field.kind) && !typed) || field.kind === "checkbox")) return { skip: "unknown", key: d.key };
   // A signature: never typed for the user (an agreement in all but name).
   if (isSignatureBox(field)) return { skip: "consent", key: d.key, note: SIGNATURE_NOTE };
+  // A phone box with intl-tel-input's code picker (085 E W5): the national
+  // number only while the picker shows the profile's own code; another code
+  // ("+46") or one it can't read is the user's to pick first.
+  if (d.key === "phone" && typeof field.hints?.itiDial === "string") {
+    const home = homeDial(values);
+    if (!home || field.hints.itiDial !== home) return { skip: "unknown", key: "phone", note: pickCodeNote(home) };
+    return { ...d, values: (d.values || []).map((v) => nationalOf(v, home)) };
+  }
   // A phone extension (spec 054): only the profile's own, and the profile
   // keeps none, so a remembered or taught one ("1234") never goes in.
   if (isPhoneExtension(field) && d.source !== "profile") return { skip: "unknown", quiet: !field.hints?.required };

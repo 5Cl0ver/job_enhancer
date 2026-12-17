@@ -198,6 +198,38 @@
     "answer": null
    }
   },
+  "1ef9dfb5ba9a9a511d80c49c86dead6d8b37bb42": {
+   "question": {
+    "text": "What is your current U.S. work authorization status?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "U.S. Citizen",
+     "Permanent Resident",
+     "H-4 EAD",
+     "New H-1B (Employer Sponsored)",
+     "No right to work in the U.S.",
+     "OPT",
+     "H1B Transfer"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3099397]",
+     "id": "resumator-questionnaire-q3099397"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.status",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "20e0c7c64fd215e2f8a801753937df0cdaef8f87": {
    "question": {
     "text": "Where can we find your publications, papers or research?",
@@ -846,6 +878,33 @@
     "answer": null
    }
   },
+  "55c14d4fcf994309ff8ae5119a9de417d1694419": {
+   "question": {
+    "text": "Do you have machine learning or AI experience in production?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094623]",
+     "id": "resumator-questionnaire-q3094623"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "5973981d1de8e4a91b7434ff76a7466e51ab0f16": {
    "question": {
     "text": "Do you live within 50 miles of Austin, TX?",
@@ -1168,6 +1227,60 @@
     "answer": null
    }
   },
+  "760fc9bf48ae87236d8166224c90eda4ff4d9f84": {
+   "question": {
+    "text": "Do you have professional, internship or project experience building software in Python, Go or Java?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094608]",
+     "id": "resumator-questionnaire-q3094608"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "77ea3ec65d774abd88a7adef53130b6c220af882": {
+   "question": {
+    "text": "Are you comfortable working day to day in a Linux environment?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094616]",
+     "id": "resumator-questionnaire-q3094616"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "7831d5aaaf39d7b2d544d6e4079fbbd5c463a9a6": {
    "question": {
     "text": "What has been your favorite project or proudest accomplishment? Why?",
@@ -1337,6 +1450,60 @@
     "answer": null
    }
   },
+  "9395ebb0c583cff6f5fb9ee82099643e624dd664": {
+   "question": {
+    "text": "Have you built or maintained CI/CD pipelines (e.g. GitHub Actions, Jenkins)?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094614]",
+     "id": "resumator-questionnaire-q3094614"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "93e9f91d94138ae8dac0d05616aae53f70c1f4a3": {
+   "question": {
+    "text": "Have you deployed or run applications using Docker and Kubernetes?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094613]",
+     "id": "resumator-questionnaire-q3094613"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "93fe033655fd0f9411f93b9fe857a802e03eda9d": {
    "question": {
     "text": "2-5 years",
@@ -1357,6 +1524,33 @@
     "layer": null,
     "score": 0,
     "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "965be967ac95aec9d045635851012fd51bb8a967": {
+   "question": {
+    "text": "Do you hold an active U.S. government Public Trust or security clearance?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094620]",
+     "id": "resumator-questionnaire-q3094620"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": "auth.clearance",
+    "layer": "pattern",
+    "score": 0.93,
+    "decision": "fill",
     "transform": null,
     "runner_up": null,
     "ai": null,
@@ -1457,6 +1651,33 @@
     "answer": null
    }
   },
+  "9d7ffd5501ac29022c80aefc0d81a184d34f459c": {
+   "question": {
+    "text": "Have you built web applications with React and TypeScript, or a similar frontend framework?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094612]",
+     "id": "resumator-questionnaire-q3094612"
+    },
+    "system": "jazzhr"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
   "9dc07452eafa5aa668f95710c41c414401917259": {
    "question": {
     "text": "Jopwell",
@@ -1522,6 +1743,33 @@
      "id": "2caa5be9-3c98-4f6d-919c-d6d6ddd25389_question_10174616004[]-labeled-checkbox-13"
     },
     "system": "ashby"
+   },
+   "company": null,
+   "match": {
+    "field_key": null,
+    "layer": null,
+    "score": 0,
+    "decision": "fallback",
+    "transform": null,
+    "runner_up": null,
+    "ai": null,
+    "answer": null
+   }
+  },
+  "a0683464fda95e49880b610abc01ef3ec4c3f360": {
+   "question": {
+    "text": "Have you worked in regulated or air-gapped environments (FedRAMP, SOC 2, ISO 27001)?",
+    "kind": "select",
+    "options": [
+     "-- No answer --",
+     "Yes",
+     "No"
+    ],
+    "attrs": {
+     "name": "resumator-questionnaire[3094622]",
+     "id": "resumator-questionnaire-q3094622"
+    },
+    "system": "jazzhr"
    },
    "company": null,
    "match": {

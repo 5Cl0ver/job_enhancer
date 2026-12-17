@@ -5,7 +5,7 @@ import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isUsersOwn, matc
 import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
-import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
+import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, dateForBox, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
 import { questionKind } from "./classify/kinds.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
@@ -721,7 +721,9 @@ function decide(field, copy) {
   if (learned && learned.tier !== "close" && learned.tier !== "offer") return use(learned);
   if (key) {
     let values = key === "address_line1" ? streetLine(copy) : copy.values[key] || [];
-    if (key === "phone" && field.hints?.dialCode) values = values.map(nationalNumber);
+    if (key === "phone" && field.hints?.dialCode) values = [].concat(values).map(nationalNumber);
+    // Today, in the box's own layout (085 E W3: "MM/DD/YYYY" on a US picker).
+    if (key === "today_date") values = [...new Set([].concat(values).map((v) => dateForBox(field, v) || v))];
     // The phone's kind (spec 054): the one mobile choice ("Home Cellular",
     // never "Work Cellular"), picked by meaning; none or several: the user's.
     // The profile's own kind (spec 056): a home or work phone picks its line.

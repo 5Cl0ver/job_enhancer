@@ -1,0 +1,64 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply - Example Role</title></head>
+<body>
+<!-- Spec 085 part E: the structure of a recorded JazzHR application page
+     (applytojob.com): its contact boxes, its default "No answer" lists and
+     the CC-305 self-identification form with its "Name" and "Date"
+     signature boxes. Every value and the company's words are replaced. -->
+<form id="resumator-application-form" method="post">
+  <div class="resumator-field-wrapper" id="resumator-firstname">
+    <label for="resumator-firstname-value" class="resumator-label">First Name<i class="asterisk">*</i></label>
+    <div class="resumator-input"><input type="text" name="resumator-firstname-value" id="resumator-firstname-value" class="resumator-field" value=""></div>
+  </div>
+  <div class="resumator-field-wrapper" id="resumator-lastname">
+    <label for="resumator-lastname-value" class="resumator-label">Last Name<i class="asterisk">*</i></label>
+    <div class="resumator-input"><input type="text" name="resumator-lastname-value" id="resumator-lastname-value" class="resumator-field" value=""></div>
+  </div>
+  <div class="resumator-field-wrapper" id="resumator-email">
+    <label for="resumator-email-value" class="resumator-label">Email Address<i class="asterisk">*</i></label>
+    <div class="resumator-input"><input type="email" name="resumator-email-value" id="resumator-email-value" class="resumator-field" value=""></div>
+  </div>
+  <div class="resumator-field-wrapper" id="resumator-citizen">
+    <label for="resumator-citizen-value" class="resumator-label">What's your citizenship / employment eligibility?<i class="asterisk">*</i></label>
+    <div class="resumator-input"><select id="resumator-citizen-value" name="resumator-citizen-value" class="form-control"><option value="0" selected="">No answer</option><option value="1">U.S. Citizen or U.S. National</option><option value="2">Permanent Resident</option><option value="5">Other</option></select></div>
+  </div>
+  <div class="resumator-field-wrapper" id="resumator-education">
+    <label for="resumator-education-value" class="resumator-label">What's your highest level of education completed?<i class="asterisk">*</i></label>
+    <div class="resumator-input"><select id="resumator-education-value" name="resumator-education-value" class="form-control"><option value="0" selected="">No answer</option><option value="10">GED or Equivalent</option><option value="20">High School</option><option value="40">Bachelors Degree</option><option value="50">Masters Degree</option></select></div>
+  </div>
+  <div class="resumator-field-wrapper" id="resumator-questionnaire-2506540">
+    <label for="resumator-questionnaire-q2506540" class="resumator-label">What is your current ACTIVE security clearance level?<i class="asterisk">*</i></label>
+    <div class="resumator-input"><select id="resumator-questionnaire-q2506540" name="resumator-questionnaire[2506540]" class="form-control resumator-select-field"><option value="resumator_no_selection">-- No answer --</option><option value="Confidential">Confidential</option><option value="Secret">Secret</option><option value="None">None</option></select></div>
+  </div>
+  <div class="form-group"><label>The following questions are entirely optional.</label></div>
+  <div id="eeoc-fields">
+    <hr>
+    <div id="resumator-new-disability-message">
+      <div class="text-center"><strong>Voluntary Self-Identification of Disability</strong></div>
+      <div class="text-right">Voluntary Self-Identification of Disability Form CC-305<br>OMB Control Number 1250-0005</div>
+      <div id="disability-content">
+        <div class="box-message" style="text-align:center;">Why are you being asked to complete this form?</div>
+        <div class="resumator-input"><p>Completing this form is voluntary. Your answer is confidential.</p></div>
+        <div id="disability-input-area">
+          <div class="centered-message box-message"><div class="resumator-label" style="text-align:center;">Please check one of the boxes below:</div></div>
+          <div class="resumator-input">
+            <div class="form-group">
+              <label><input type="radio" name="resumator-eeoc_disability-value" id="resumator-eeoc_disability-value-1" value="1"> YES, I HAVE A DISABILITY, OR HAVE HAD ONE IN THE PAST</label>
+              <label><input type="radio" name="resumator-eeoc_disability-value" id="resumator-eeoc_disability-value-2" value="2"> NO, I DO NOT HAVE A DISABILITY AND HAVE NOT HAD ONE IN THE PAST</label>
+              <label><input type="radio" name="resumator-eeoc_disability-value" id="resumator-eeoc_disability-value-0" value="0"> I DO NOT WANT TO ANSWER</label>
+            </div>
+            <p>PUBLIC BURDEN STATEMENT: This survey should take about 5 minutes to complete.</p>
+            <table id="disability-signature-area" class="form-group">
+              <tbody><tr><td colspan="2"><div class="resumator-error">You must enter your name and date</div></td></tr>
+              <tr>
+                <td><label for="resumator-eeoc_disability_signature-value">Name<input type="text" name="resumator-eeoc_disability_signature-value" id="resumator-eeoc_disability_signature-value" maxlength="255" class="resumator-field w200" value=""></label></td>
+                <td><label for="resumator-eeoc_disability_date-value">Date<input type="text" name="resumator-eeoc_disability_date-value" id="resumator-eeoc_disability_date-value" maxlength="10" class="resumator-field resumator-datepicker w150 hasDatepicker" value=""></label></td>
+              </tr></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</form>
+</body></html>

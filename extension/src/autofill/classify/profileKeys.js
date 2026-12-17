@@ -107,11 +107,40 @@ export function fieldGuard(field) {
   if (secretField(field)) return "secret";
   const guard = guardReason(field?.question || "", field?.kind, (field?.options || []).map((o) => o?.label || ""));
   if (guard === "sensitive" || guard === "consent") return guard;
+  // The box's own name or id says what its label doesn't (085 E, JazzHR's
+  // CC-305 form: "Name" and "Date" named resumator-eeoc_disability_signature
+  // and _date): a self-ID form's box, or a signature.
+  const named = namedGuard(field);
+  if (named) return named;
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");
   if (around && SELF_ID.test(around)) return "sensitive";
   // A box in a marketing sign-up form of its own (scan.js marks it, 073).
   if ((!guard || guard === "noise") && field?.hints?.signup) return "marketing";
   return guard;
+}
+
+// A self-ID form's box, by its name or id: "eeoc", "ofccp", "self_id",
+// "selfIdentified…", "disability", "voluntary" (as a word part, so
+// "resumator-eeoc_disability_date-value" counts and "disabled" never does).
+const SELF_ID_NAME = /(^|[^a-z])(eeoc?|ofccp|vevraa|voluntary)(?=$|[^a-z])|self[\s_-]?id(?![a-z])|self[\s_-]?identif|selfidentif|disabilit/i;
+// A signature box, by its name or id ("…_signature-value", "esignature").
+const SIGNATURE_NAME = /signature/i;
+
+/** Its name and id, as one text ("" when the box has neither). */
+const ownNames = (field) => [field?.hints?.name, field?.hints?.id].filter(Boolean).join(" ");
+
+/** Is this box named as a signature ("eeoc_disability_signature")? */
+export function signatureNamed(field) {
+  return SIGNATURE_NAME.test(ownNames(field));
+}
+
+/** "sensitive" for a box named as a self-ID form's, "consent" for one named as a signature, else null. */
+function namedGuard(field) {
+  const names = ownNames(field);
+  if (!names) return null;
+  if (SELF_ID_NAME.test(names)) return "sensitive";
+  if (field?.kind !== "checkbox_list" && SIGNATURE_NAME.test(names)) return "consent";
+  return null;
 }
 
 /**
@@ -178,6 +207,10 @@ const RULES = [
   // has neither, so it stays empty — never "for you" when it's optional.
   { key: "name_prefix", re: /^\W*(name\s*)?(prefix|salutation)\W*$/i },
   { key: "name_suffix", re: /^\W*(name\s*)?suffix\W*$/i },
+  // How the name is said ("Name Pronunciation", "How do you pronounce your
+  // name?", Lever, 085 E W7): the profile keeps none, so it's the user's —
+  // never the full name.
+  { key: "name_pronunciation", re: /pronounc|pronunciation|phonetic/i },
   { key: "email_confirm", re: /(confirm|re-?enter|re-?type|verify|repeat)\s*(your\s*)?e-?mail/i },
   { key: "preferred_last_name", re: /preferred[\s_-]*(last|family|sur)[\s_-]*name/i },
   // "What's the name you'd prefer us to use?" (Greenhouse, spec 044).
@@ -185,7 +218,9 @@ const RULES = [
   { key: "middle_name", re: /middle[\s_-]*(name|initial)/i },
   { key: "first_name", re: /first[\s_-]*name|given[\s_-]*name|forename/i },
   { key: "last_name", re: /last[\s_-]*name|surname|family[\s_-]*name/i },
-  { key: "full_name", re: /full[\s_-]*(legal[\s_-]*)?name|legal[\s_-]*name|your[\s_-]*name|^\W*name\W*$/i },
+  // "Your name" only as the whole label ("Your Name", "What is your name?"):
+  // never a question that merely mentions it (085 E W7).
+  { key: "full_name", re: /full[\s_-]*(legal[\s_-]*)?name|legal[\s_-]*name|^\W*((what is|what's|enter|type|please enter) )?your[\s_-]*(full[\s_-]*)?name\W*$|^\W*name\W*$/i },
   { key: "email", re: /e-?mail/i },
   // "Preferred Contact Method" (Dayforce, spec 040): Email.
   { key: "contact_method", re: /(preferred|best)[\s_-]*(method|way|mode|means)[\s_-]*(of[\s_-]*)?contact|contact[\s_-]*(method|preference)|how (should|would you like|do you prefer) (we|us|to be) (to )?contact/i },
@@ -697,6 +732,36 @@ export function linkedinUrl(raw) {
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
+/** Today on the user's own clock: ["MM/DD/YYYY", "YYYY-MM-DD"] (never toISOString's UTC day). */
+export function localDay(date = new Date()) {
+  const y = String(date.getFullYear());
+  const mo = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return [`${mo}/${d}/${y}`, `${y}-${mo}-${d}`];
+}
+
+/**
+ * A day ("MM/DD/YYYY" or "YYYY-MM-DD") in the layout a box asks for (085 E
+ * W3): a date box (type=date) takes "YYYY-MM-DD"; a box whose label,
+ * placeholder or help shows a layout ("DD/MM/YYYY", "yyyy-mm-dd") takes that
+ * one; anything else takes the US "MM/DD/YYYY". Null for a value that isn't a day.
+ */
+export function dateForBox(field, value) {
+  const s = String(value ?? "").trim();
+  let m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(s);
+  const parts = m ? { mo: m[1], d: m[2], y: m[3] } : (m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)) ? { y: m[1], mo: m[2], d: m[3] } : null;
+  if (!parts) return null;
+  const { y, mo, d } = parts;
+  if (field?.hints?.type === "date") return `${y}-${mo}-${d}`;
+  const shown = [field?.question, field?.hints?.placeholder, field?.hints?.help].filter(Boolean).join(" ");
+  const fmt = /\b(yyyy|mm|dd)\s*([/.-])\s*(mm|dd|yyyy)\s*\2\s*(yyyy|mm|dd)\b/i.exec(shown);
+  if (fmt) {
+    const order = [fmt[1], fmt[3], fmt[4]].map((x) => x.toLowerCase());
+    if (new Set(order).size === 3) return order.map((x) => (x === "yyyy" ? y : x === "mm" ? mo : d)).join(fmt[2]);
+  }
+  return `${mo}/${d}/${y}`;
+}
+
 /** A start date as boxes take it: "12/15/2026" (and the ISO date), its parts. */
 function startDate(raw) {
   const s = String(raw ?? "").trim();
@@ -738,6 +803,8 @@ export function profileValues(profile, email, today = new Date(), history = null
     middle_name: list(p.middle_name),
     name_prefix: [],
     name_suffix: [],
+    // How the name is said: the profile keeps none (085 E W7).
+    name_pronunciation: [],
     full_name: list([p.first_name, p.last_name].filter(Boolean).join(" ")),
     email: list(mail),
     email_confirm: list(mail),
@@ -800,7 +867,9 @@ export function profileValues(profile, email, today = new Date(), history = null
     willing_to_relocate: list(yn(p.willing_to_relocate)),
     desired_salary: list(p.desired_salary),
     notice_period: list(p.notice_period),
-    today_date: list(today.toISOString().slice(0, 10)),
+    // The user's own day (never the UTC one), as US forms take it first
+    // (085 E W3); resolve.js puts it in the box's own layout (dateForBox).
+    today_date: list(...localDay(today)),
     // The chosen résumé's skills, as a comma list (spec 020).
     skills: list((history?.skills || []).slice(0, 30).join(", ")),
     school: list(edu.school),

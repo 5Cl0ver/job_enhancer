@@ -229,6 +229,11 @@ const MAX_PEEKS = 4;
 const ONCE_KEYS = new Set(["school", "degree", "field_of_study", "graduation_year", "current_company", "current_title", "resume_file", "cover_letter_file", "cover_letter", "resume_text"]);
 // Questions about a business, a recipient or someone's work line, not the user.
 const NOT_MINE = /company|employer|business|office|work (phone|address)|recipient|shipping|billing|gift|delivery/i;
+// The user's own job, though it names a company (085 E: "Current company"
+// could never be learned): the whole label is "Current / Most recent company".
+const OWN_JOB = /^\W*(your )?(current|most recent|present|latest)( or (most recent|previous|last|past))? (company|employer|organi[sz]ation)( name)?\W*$/i;
+/** A question about a business, a recipient or a delivery, not the user's own details. */
+const notMineQuestion = (q) => NOT_MINE.test(String(q || "")) && !OWN_JOB.test(String(q || ""));
 
 /**
  * A typed value as the profile stores it, or null when it can't be one
@@ -2533,7 +2538,7 @@ export function createSession(deps) {
       if (sections.has(field.id)) continue; // a past job's, a school's or a reference's — not the user's
       // Two fields asking the same (yours and a company's, a shipping address)
       // or a question about a business: not clearly the user's own.
-      if (seen.get(flip ? "no_sponsorship_needed" : key) > 1 || NOT_MINE.test(field.question)) continue;
+      if (seen.get(flip ? "no_sponsorship_needed" : key) > 1 || notMineQuestion(field.question)) continue;
       const ours = filled.get(field.id);
       const value = readField(field).trim();
       if (!value || value.length > 200) continue;
@@ -3035,7 +3040,7 @@ export function createSession(deps) {
       // Two boxes asking the same field (yours and an emergency contact's) or
       // a company's, shipping or billing box: not clearly the user's own, so
       // never a typed answer for that field (as typedProfile, never learned).
-      const notMine = !!m.fieldKey && (fieldCount.get(m.fieldKey) > 1 || NOT_MINE.test(q));
+      const notMine = !!m.fieldKey && (fieldCount.get(m.fieldKey) > 1 || notMineQuestion(q));
       const typed = !asPut && !notMine && (byUser || !!ours?.panel) && !!now && !(field.kind === "checkbox" && !byUser);
       out.push({
         field,

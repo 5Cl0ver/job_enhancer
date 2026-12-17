@@ -1,0 +1,29 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Apply - Example Role</title></head>
+<body>
+<!-- Spec 085 part E: the structure of a recorded Teamtailor application
+     page's phone box, inside intl-tel-input's wrapper (.iti) with its country
+     list (cut to three). The picker shows Sweden (+46), as recorded; a test
+     switches it. Every value is replaced. -->
+<form>
+  <label for="candidate_email">Email</label>
+  <input type="email" name="candidate[email]" id="candidate_email">
+  <div id="phone-row">
+    <label for="candidate_phone">Phone<sup aria-hidden="true">*</sup><span class="sr-only">Required</span></label>
+    <div class="iti iti--allow-dropdown iti--show-flags iti--inline-dropdown w-full">
+      <div class="iti__country-container" style="left: 0px;">
+        <button type="button" class="iti__selected-country" aria-expanded="false" aria-label="Change country, selected Sweden (+46)" aria-haspopup="dialog" aria-controls="iti-0__dropdown-content" title="Sweden"><div class="iti__selected-country-primary"><div class="iti__flag iti__se"></div><div class="iti__arrow" aria-hidden="true"></div></div></button>
+        <div id="iti-0__dropdown-content" class="iti__dropdown-content iti__hide" role="dialog" aria-modal="true">
+          <div class="iti__search-input-wrapper"><input id="iti-0__search-input" type="search" class="iti__search-input" placeholder="Search" role="combobox" aria-expanded="true" aria-label="Search" autocomplete="off"><button type="button" class="iti__search-clear iti__hide" aria-label="Clear search" tabindex="-1"></button></div>
+          <ul class="iti__country-list" id="iti-0__country-listbox" role="listbox" aria-label="List of countries">
+            <li id="iti-0__item-se" class="iti__country" tabindex="-1" role="option" data-dial-code="46" data-country-code="se" aria-selected="false"><div class="iti__flag iti__se"></div><span class="iti__country-name">Sweden</span><span class="iti__dial-code" dir="ltr">+46</span></li>
+            <li id="iti-0__item-gb" class="iti__country" tabindex="-1" role="option" data-dial-code="44" data-country-code="gb" aria-selected="false"><div class="iti__flag iti__gb"></div><span class="iti__country-name">United Kingdom</span><span class="iti__dial-code" dir="ltr">+44</span></li>
+            <li id="iti-0__item-us" class="iti__country" tabindex="-1" role="option" data-dial-code="1" data-country-code="us" aria-selected="false"><div class="iti__flag iti__us"></div><span class="iti__country-name">United States</span><span class="iti__dial-code" dir="ltr">+1</span></li>
+          </ul>
+        </div>
+      </div>
+      <input autocomplete="tel" aria-label="Phone number with country code" class="iti__tel-input" type="tel" name="candidate[phone]" id="candidate_phone" dir="ltr" data-intl-tel-input-id="0" style="padding-left: 66px;" placeholder="+46 70 123 45 67">
+    </div>
+  </div>
+</form>
+</body></html>
