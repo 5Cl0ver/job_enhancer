@@ -34,6 +34,7 @@ import { SavePage } from "@/views/SavePage";
 import { TypingCard } from "@/views/Typing";
 import { NextPage, StepModeAsk, StepModeChoice } from "@/views/StepMode";
 import { startPointing } from "@/views/Point";
+import { AnswerOnceCard, OnceFrom } from "@/components/AnswerOnceCard";
 import { usePanel, type FillAlready, type FillCheck, type FillEntry, type FillNeed, type FillStatus, type FillSuggestion, type Focus, type Presence, type SavedAnswer } from "@/lib/store";
 
 const SOURCE: Record<string, { label: string; tone: string }> = {
@@ -1329,6 +1330,7 @@ function EntryRow({ entry }: { entry: FillEntry }) {
         </p>
       )}
       {entry.stale && <StaleAnswer stale={entry.stale} />}
+      <OnceFrom entry={entry} />
       {editing && entry.source !== "ai" && (
         <button
           type="button"
@@ -1632,6 +1634,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
         </>
       )}
       {unsure && choosing && tab.id != null && <WhichIsThis need={need} tabId={tab.id} onDone={() => setChoosing(false)} />}
+      <AnswerOnceCard need={need} tabId={tab.id} />
       {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}
       {editing && !tap && (
         <Editor

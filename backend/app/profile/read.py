@@ -384,6 +384,55 @@ async def values(
     return out
 
 
+def own_answer(a: ProfileAnswer) -> bool:
+    """Spec 086 A (R6): an answer that is the user's own word — a value they
+    typed, picked or confirmed — and nothing worked out or waiting: not
+    derived, not forgotten, not waiting for a look, not an unconfirmed guess
+    (Claude's, the résumé's, the account's or an import's)."""
+    return (
+        a.value is not None
+        and a.forgotten_at is None
+        and a.needs_look is None
+        and a.confirmed_at is not None
+        and a.source != "derived"
+    )
+
+
+async def own_values(
+    db,
+    user_id: uuid.UUID,
+    keys: Iterable[str],
+    *,
+    company_key: str | None = None,
+    saved_job_id: uuid.UUID | None = None,
+) -> dict[str, Answer]:
+    """Spec 086 A: like ``values`` but only the user's own answers
+    (``own_answer``): nothing derived (no skills from the résumé, no age
+    from a birth date) and no other job's answer. A job answer counts only
+    for its own job (``saved_job_id``) or company (``company_key``)."""
+    keys = list(dict.fromkeys(keys))
+    loaded = await _load(db, user_id, wordings=False)
+    out: dict[str, Answer] = {}
+    company = (company_key or "").strip().lower() or None
+    for k in keys:
+        rows = [a for a in loaded.answers if a.field_key == k and own_answer(a)]
+        job = [
+            a
+            for a in rows
+            if a.scope == "job"
+            and (
+                (saved_job_id is not None and a.saved_job_id == saved_job_id)
+                or (company is not None and a.company_key == company)
+            )
+        ]
+        job.sort(key=lambda a: a.saved_job_id != saved_job_id)  # its own job first
+        everywhere = [a for a in rows if a.scope == "everywhere"]
+        pick = (job or everywhere or [None])[0]
+        if pick is not None:
+            out[k] = _view(pick, loaded)
+    return out
+
+
 async def get_profile(db, user, *, include_sensitive: bool) -> ProfileView:
     loaded = await _load(db, user.id)
     words_by_field: dict[str, list[ProfileWording]] = {}

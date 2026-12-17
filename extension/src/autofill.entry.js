@@ -930,6 +930,16 @@ async function fill(auto, nonce = null) {
   // marked to check. Off, a timeout or a failure: those stay for the user.
   // (A run the user isn't at fills the same way, by the same rules; Chrome's
   // own typing stays off there, 071 B.)
+  // Answer once (spec 086 A): what the user answered before, in any wording
+  // on any site, before the AI pass — the app's sure match that fits the box
+  // fills, anything less is a card; neither is ever sent to the AI pass.
+  if (leftovers.length) {
+    const once = await stillFilling(() => session.answerOnce(leftovers, { saved_job_id: copy.savedJobId || null, company: copy.company || null }, { busy: writingBoxes })).catch(() => null);
+    if (once?.filled || once?.carded) {
+      if (once.filled) await settled();
+      report();
+    }
+  }
   if (copy.smartBoost && leftovers.length) {
     const out = await stillFilling(() =>
       session.assist(
@@ -1464,7 +1474,7 @@ function careerNow() {
   if (!decider || matcherMode(lastCopy) !== "on") return null;
   const boxes = session.matcherBoxes().map((b) => ({ ...b, same: b.typed && !!b.field_key && decider.saysAlready(b.field, b.field_key, b.transform, b.value, lastCopy) }));
   const out = noticeFrom(boxes);
-  return out.kept.length || out.typed.length || out.chosen.length || out.unknown.length ? out : null;
+  return out.kept.length || out.typed.length || out.chosen.length || out.unknown.length || out.meaning_confirmed?.length ? out : null;
 }
 
 // The sends of the last learning moment (074 C): a sign-in waits for them.
@@ -1528,6 +1538,9 @@ function notice(reason = "") {
   const answers = step ? typedSnap || [] : session.typedAnswers(lastCopy?.values || null, { skip: matcherOwns() });
   const profileNow = (step ? profileSnap : typedProfileNow()) || { fields: {}, asked: {} };
   const career = step ? careerSnap : careerNow();
+  // Answer once (086 A): each meaning fill kept or changed (never a value).
+  const onceSaid = session.onceNotice();
+  if (onceSaid.length) sends.push(send({ type: "answerOnceNoticed", verdicts: onceSaid, site: siteKey(location.href) }));
   typedSnap = null;
   profileSnap = null;
   careerSnap = null;

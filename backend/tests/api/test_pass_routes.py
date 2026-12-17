@@ -93,6 +93,9 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/suggest"),
     # One sealed AI pass per page (071 C).
     ("POST", "/v1/answers/fill-assist"),
+    # Answer once (spec 086 A): a page's open boxes, and what a pair means.
+    ("POST", "/v1/answers/answer-once"),
+    ("POST", "/v1/answers/answer-once/verdict"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),

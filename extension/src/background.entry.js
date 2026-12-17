@@ -25,6 +25,7 @@ import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
 import { SEEN_PREFIX, createFillAssist } from "./background/fillAssist.js";
+import { createAnswerOnce } from "./background/answerOnce.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -1075,11 +1076,32 @@ const fillAssist = createFillAssist({
   },
 });
 chrome.tabs.onRemoved.addListener((tabId) => fillAssist.forget(tabId));
+// Answer once (spec 086 A, background/answerOnce.js): a page's open boxes →
+// the user's own past answers by meaning; and what a pair means.
+async function postApp(path, body, signal) {
+  const token = await getValidToken();
+  if (!token) return null;
+  const res = await fetch(`${cfg.API_BASE}${path}`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    signal,
+  });
+  return res.ok ? await res.json().catch(() => null) : null;
+}
+const answerOnce = createAnswerOnce({ post: (body, signal) => postApp("/v1/answers/answer-once", body, signal) });
+/** One pair's verdict (086 A): never a value. */
+function sendOnceVerdict(v, site) {
+  if (!v?.question || !v.field_key || !["same", "different"].includes(v.verdict) || !["ai", "you"].includes(v.by)) return Promise.resolve(null);
+  const body = { question: String(v.question).slice(0, 500), field_key: String(v.field_key).slice(0, 80), verdict: v.verdict, by: v.by, ...(site ? { site: String(site).split("/")[0].slice(0, 255) } : {}) };
+  return postApp("/v1/answers/answer-once/verdict", body).catch(() => null);
+}
 chrome.storage.onChanged.addListener((changes, area) => {
   // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
   if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
     suggester.forget(null);
     fillAssist.forget(null);
+    answerOnce.forget();
   }
 });
 
@@ -4046,6 +4068,22 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { ats: String(msg.ats || "other"), resume_id: msg.resume_id || null, saved_job_id: job?.saved_job_id || null, posting_text: msg.posting_text || null };
         sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about, { frameId: sender.frameId ?? 0, url: sender.url || "" })) });
+      } else if (msg.type === "answerOnce") {
+        // Answer once (086 A): the job this fill was for, never a guess.
+        const tabId = sender.tab?.id;
+        const job = tabId != null ? fillJobs.get(tabId) : null;
+        const about = { saved_job_id: job?.saved_job_id || msg.saved_job_id || null, company: msg.company || null };
+        sendResponse({ ok: true, ...(await answerOnce.ask(Array.isArray(msg.rows) ? msg.rows : [], about)) });
+      } else if (msg.type === "answerOnceNoticed") {
+        // Meaning fills kept or changed as the user moved on: `ai` only.
+        const list = (Array.isArray(msg.verdicts) ? msg.verdicts : []).filter((v) => v?.by === "ai").slice(0, 50);
+        for (const v of list) await sendOnceVerdict(v, msg.site);
+        answerOnce.forget();
+        sendResponse({ ok: true });
+      } else if (msg.type === "answerOnceVerdict") {
+        // The card's own buttons ("Use it", "Not the same question"): the user's word.
+        const r = await sendOnceVerdict({ ...msg, by: "you" }, msg.site);
+        sendResponse({ ok: !!r?.ok });
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });
       } else if (msg.type === "getClaudeProjectUrl") {

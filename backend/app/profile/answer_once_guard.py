@@ -1,0 +1,544 @@
+"""Answer once's own guard (spec 086 A, R1 to R4, R9): what the other
+detectors may miss, and what tells two alike-looking questions apart.
+
+Pure: no database, no I/O. Every check reads the question's own words.
+
+- ``sensitive``: pay, work rights, checks and records, age and birth,
+  self-ID and health. A hit on either side keeps a pair out of answer once
+  entirely (the catalog and today's rules handle those, with their taps).
+- ``job_relative``: a question about this company, this job or how the user
+  heard of it ("Have you worked here before?"). Such a past answer is only
+  ever offered for the same company or job.
+- ``negated``: a wording with a negation word ("unwilling", "not").
+- ``subject``: who is asked about when it isn't the user (spouse, a
+  relative, a friend).
+- ``discriminators``: the differences that make two alike wordings two
+  questions (numbers, currency, time zone, place, skills, a few verbs).
+- ``stale``: an answer that goes out of date (a start date, "currently").
+
+Skills come from the field data's own terms (``field_data.lookup``,
+read-only) plus a short list of tools of the trade.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+from datetime import UTC, datetime
+from functools import lru_cache
+
+# ── sensitive (R1) ────────────────────────────────────────────────────────
+_SENSITIVE = re.compile(
+    r"salar|compensat|\bpay\b|\bpaid\b|\bwages?\b|\brate\b|\bote\b|\bctc\b|"
+    r"\bbonus|\bequity\b|[$€£¥₹]|\busd\b|\beur\b|\bgbp\b|"
+    r"\bvisa\b|h-?1b|green card|right to work|eligib\w* to work|authori[sz]\w*|"
+    r"\bsponsor|citizen|immigra|"
+    r"clearance|background check|drug (?:test|screen)|convict|felon|"
+    r"misdemeanou?r|criminal|arrest|\boffen[cs]e|"
+    r"\bage\b|\b(?:18|21)\b|\bbirth|\bdob\b|how old|"
+    r"gender|\bsex\b|\brace\b|racial|ethnic|pronoun|sexual orientation|"
+    r"lgbt|transgender|disab|veteran|military|medical|health|pregnan|"
+    r"religio|marital|social security|\bssn\b|passport",
+    re.I,
+)
+
+
+def sensitive(text: str | None) -> bool:
+    """Pay, work rights, checks and records, age and birth, self-ID, health."""
+    return bool(text) and bool(_SENSITIVE.search(str(text)))
+
+
+# ── job-relative (R4) ─────────────────────────────────────────────────────
+_HERE = re.compile(
+    r"\bhere\b|\bour\b|\bthis (?:company|role|position|job|team|office|location|"
+    r"opportunity|organi[sz]ation|employer|posting|vacancy)\b|"
+    r"\brefer(?:red|ral|rer)?\b|how did you (?:hear|find|learn)|hear about",
+    re.I,
+)
+# "us" as the company ("applied to us", "worked with us"), never "Tell us
+# about…" and never "US citizen" (a country).
+_US = re.compile(
+    r"\b(?:with|for|to|join(?:ed)?|at|by|contact(?:ed)?|from)\s+us\b(?!\.)", re.I
+)
+_PLACEHOLDER = "<company>"
+
+
+def job_relative(text: str | None, company_names: Iterable[str] = ()) -> bool:
+    """Is the question about this company, this job, or how the user heard?"""
+    t = str(text or "")
+    if not t:
+        return False
+    if _HERE.search(t) or _US.search(t) or _PLACEHOLDER in t.lower():
+        return True
+    low = t.lower()
+    for name in company_names:
+        n = " ".join(str(name or "").lower().split())
+        if len(n) >= 3 and re.search(
+            rf"\b(?:with|at|for|to|by|of)\s+{re.escape(n)}\b", low
+        ):
+            return True
+    return False
+
+
+def names_company(text: str | None, company_names: Iterable[str] = ()) -> bool:
+    """Does the text name one of these companies (or job titles) at all?"""
+    low = " ".join(str(text or "").lower().split())
+    return any(
+        len(n) >= 3 and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", low)
+        for n in (" ".join(str(x or "").lower().split()) for x in company_names)
+    )
+
+
+# ── negation (R2) ─────────────────────────────────────────────────────────
+_NEGATION = re.compile(
+    r"\b(?:not|never|no|without|unable|unwilling|neither|nor)\b|n't\b|n’t\b|"
+    r"\bun(?:willing|able|available|comfortable|authori[sz]ed|employed|"
+    r"interested|qualified|restricted|limited|licensed|certified)\b|"
+    r"\bnon[- ]?\w{3,}",
+    re.I,
+)
+
+
+def negated(text: str | None) -> bool:
+    return bool(text) and bool(_NEGATION.search(str(text)))
+
+
+# ── who is asked about (R3) ───────────────────────────────────────────────
+_OTHERS = {
+    "spouse": "spouse",
+    "husband": "spouse",
+    "wife": "spouse",
+    "partner": "partner",
+    "relative": "relative",
+    "relatives": "relative",
+    "family": "relative",
+    "related": "relative",
+    "friend": "friend",
+    "friends": "friend",
+    "parent": "parent",
+    "parents": "parent",
+    "mother": "parent",
+    "father": "parent",
+    "sibling": "relative",
+    "brother": "relative",
+    "sister": "relative",
+    "child": "relative",
+    "children": "relative",
+    "household": "relative",
+    "acquaintance": "friend",
+}
+_WORD = re.compile(r"[a-z]+")
+
+
+def subject(text: str | None) -> frozenset[str]:
+    """Who else the question is about (empty: the user)."""
+    return frozenset(
+        _OTHERS[w] for w in _WORD.findall(str(text or "").lower()) if w in _OTHERS
+    )
+
+
+# ── what tells two alike wordings apart (R3) ──────────────────────────────
+_NUMBER_WORDS = {
+    "one": "1",
+    "two": "2",
+    "three": "3",
+    "four": "4",
+    "five": "5",
+    "six": "6",
+    "seven": "7",
+    "eight": "8",
+    "nine": "9",
+    "ten": "10",
+}
+_NUMBER = re.compile(r"\d+(?:\.\d+)?")
+_CURRENCY = re.compile(
+    r"[$€£¥₹]|\b(?:usd|eur|gbp|cad|aud|inr|jpy|chf|mxn|dollars?|euros?|pounds?|rupees?)\b",
+    re.I,
+)
+_ZONES = {
+    "pacific": "pacific",
+    "pst": "pacific",
+    "pdt": "pacific",
+    "pt": "pacific",
+    "eastern": "eastern",
+    "est": "eastern",
+    "edt": "eastern",
+    "et": "eastern",
+    "central": "central",
+    "cst": "central",
+    "cdt": "central",
+    "ct": "central",
+    "mountain": "mountain",
+    "mst": "mountain",
+    "mdt": "mountain",
+    "mt": "mountain",
+    "utc": "utc",
+    "gmt": "utc",
+    "bst": "uk",
+    "cet": "cet",
+    "cest": "cet",
+    "ist": "ist",
+    "aest": "aest",
+    "hst": "hawaii",
+    "akst": "alaska",
+}
+_STATES = [
+    "alabama",
+    "alaska",
+    "arizona",
+    "arkansas",
+    "california",
+    "colorado",
+    "connecticut",
+    "delaware",
+    "florida",
+    "georgia",
+    "hawaii",
+    "idaho",
+    "illinois",
+    "indiana",
+    "iowa",
+    "kansas",
+    "kentucky",
+    "louisiana",
+    "maine",
+    "maryland",
+    "massachusetts",
+    "michigan",
+    "minnesota",
+    "mississippi",
+    "missouri",
+    "montana",
+    "nebraska",
+    "nevada",
+    "ohio",
+    "oklahoma",
+    "oregon",
+    "pennsylvania",
+    "tennessee",
+    "texas",
+    "utah",
+    "vermont",
+    "virginia",
+    "washington",
+    "wisconsin",
+    "wyoming",
+] + [
+    "new hampshire",
+    "new jersey",
+    "new mexico",
+    "new york",
+    "north carolina",
+    "north dakota",
+    "rhode island",
+    "south carolina",
+    "south dakota",
+    "west virginia",
+    "district of columbia",
+]
+_COUNTRIES = [
+    "canada",
+    "mexico",
+    "brazil",
+    "argentina",
+    "chile",
+    "colombia",
+    "peru",
+    "germany",
+    "france",
+    "spain",
+    "italy",
+    "portugal",
+    "ireland",
+    "netherlands",
+    "belgium",
+    "switzerland",
+    "austria",
+    "sweden",
+    "norway",
+    "denmark",
+    "finland",
+    "poland",
+    "india",
+    "china",
+    "japan",
+    "korea",
+    "singapore",
+    "philippines",
+    "vietnam",
+    "thailand",
+    "indonesia",
+    "malaysia",
+    "australia",
+    "zealand",
+    "israel",
+    "egypt",
+    "nigeria",
+    "kenya",
+    "africa",
+    "uk",
+    "britain",
+    "england",
+    "scotland",
+    "wales",
+    "usa",
+    "america",
+    "europe",
+    "asia",
+    "emea",
+    "apac",
+    "latam",
+]
+_CITIES = [
+    "new york city",
+    "nyc",
+    "san francisco",
+    "bay area",
+    "los angeles",
+    "seattle",
+    "portland",
+    "boston",
+    "chicago",
+    "austin",
+    "dallas",
+    "houston",
+    "denver",
+    "atlanta",
+    "miami",
+    "phoenix",
+    "san diego",
+    "san jose",
+    "philadelphia",
+    "toronto",
+    "vancouver",
+    "montreal",
+    "london",
+    "berlin",
+    "paris",
+    "dublin",
+    "amsterdam",
+    "sydney",
+    "melbourne",
+    "bangalore",
+    "tokyo",
+    "remote us",
+]
+_VERBS = {
+    "relocate": "relocate",
+    "relocation": "relocate",
+    "relocating": "relocate",
+    "move": "relocate",
+    "moving": "relocate",
+    "travel": "travel",
+    "traveling": "travel",
+    "travelling": "travel",
+    "commute": "commute",
+    "commuting": "commute",
+    "onsite": "onsite",
+    "on-site": "onsite",
+    "on site": "onsite",
+    "in office": "onsite",
+    "in-office": "onsite",
+    "in person": "onsite",
+    "in-person": "onsite",
+    "remote": "remote",
+    "remotely": "remote",
+    "hybrid": "hybrid",
+    "lift": "lift",
+    "lifting": "lift",
+    "drive": "drive",
+    "driving": "drive",
+    "driver": "drive",
+    "overtime": "overtime",
+    "night": "nights",
+    "nights": "nights",
+    "overnight": "nights",
+    "weekend": "weekends",
+    "weekends": "weekends",
+    "saturday": "weekends",
+    "sunday": "weekends",
+    "saturdays": "weekends",
+    "sundays": "weekends",
+}
+_TOOLS = [
+    "python",
+    "java",
+    "javascript",
+    "typescript",
+    "c++",
+    "c#",
+    "go",
+    "golang",
+    "rust",
+    "ruby",
+    "php",
+    "swift",
+    "kotlin",
+    "scala",
+    "sql",
+    "nosql",
+    "excel",
+    "word",
+    "powerpoint",
+    "outlook",
+    "tableau",
+    "looker",
+    "salesforce",
+    "hubspot",
+    "sap",
+    "oracle",
+    "workday",
+    "quickbooks",
+    "netsuite",
+    "aws",
+    "azure",
+    "gcp",
+    "docker",
+    "kubernetes",
+    "terraform",
+    "linux",
+    "windows",
+    "macos",
+    "react",
+    "angular",
+    "vue",
+    "node",
+    "django",
+    "flask",
+    "spring",
+    "figma",
+    "photoshop",
+    "illustrator",
+    "autocad",
+    "solidworks",
+    "jira",
+    "git",
+    "spanish",
+    "french",
+    "german",
+    "mandarin",
+    "chinese",
+    "japanese",
+    "portuguese",
+    "arabic",
+    "hindi",
+    "korean",
+    "italian",
+    "russian",
+    "cpa",
+    "cfa",
+    "pmp",
+    "cdl",
+    "cna",
+    "rn",
+    "lpn",
+    "forklift",
+    "osha",
+    "hipaa",
+    "series",
+]
+
+
+_NOT_TERM = re.compile(r"[^a-z0-9+#.\- ]")
+
+
+def _phrases(text: str, vocab: Iterable[str]) -> frozenset[str]:
+    words = " ".join(_NOT_TERM.sub(" ", text.lower()).split())
+    # A full stop ends a sentence, not a term ("Python." is "python").
+    low = " " + re.sub(r"\.(?=\s|$)", "", words) + " "
+    return frozenset(v for v in vocab if f" {v} " in low)
+
+
+@lru_cache(maxsize=1)
+def _skills() -> tuple[str, ...]:
+    terms: set[str] = set(_TOOLS)
+    try:
+        from app.services.field_data import lookup
+
+        terms.update(t for t in lookup.all_terms() if t and len(t) >= 2)
+    except Exception:  # noqa: BLE001 — the field data is optional here
+        pass
+    return tuple(sorted(terms))
+
+
+def numbers(text: str | None) -> frozenset[str]:
+    t = str(text or "").lower()
+    found = set(_NUMBER.findall(t))
+    found.update(_NUMBER_WORDS[w] for w in _WORD.findall(t) if w in _NUMBER_WORDS)
+    return frozenset(found)
+
+
+def zones(text: str | None) -> frozenset[str]:
+    return frozenset(
+        _ZONES[w] for w in _WORD.findall(str(text or "").lower()) if w in _ZONES
+    )
+
+
+def places(text: str | None) -> frozenset[str]:
+    return _phrases(str(text or ""), [*_STATES, *_COUNTRIES, *_CITIES])
+
+
+def skills(text: str | None) -> frozenset[str]:
+    return _phrases(str(text or ""), _skills())
+
+
+def verbs(text: str | None) -> frozenset[str]:
+    t = str(text or "")
+    return frozenset(_VERBS[v] for v in _phrases(t, _VERBS))
+
+
+def currency(text: str | None) -> frozenset[str]:
+    return frozenset(m.lower() for m in _CURRENCY.findall(str(text or "")))
+
+
+def discriminators(a: str | None, b: str | None) -> list[str]:
+    """Why two wordings may be two questions (empty: nothing tells them
+    apart). ``subject`` is in the list too; the caller drops such a pair
+    entirely."""
+    out = []
+    for name, read in (
+        ("number", numbers),
+        ("currency", currency),
+        ("time_zone", zones),
+        ("place", places),
+        ("skill", skills),
+        ("subject", subject),
+        ("verb", verbs),
+    ):
+        if read(a) != read(b):
+            out.append(name)
+    return out
+
+
+# ── answers that go stale (R9) ────────────────────────────────────────────
+_STALE = re.compile(
+    r"\bstart|\bavailab|\bnotice\b|\bcurrent(?:ly)?\b|right now|\byears?\b|"
+    r"\bpresently\b|\bstill\b",
+    re.I,
+)
+STALE_DAYS = 60
+
+
+def stale_topic(text: str | None) -> bool:
+    return bool(text) and bool(_STALE.search(str(text)))
+
+
+def stale(
+    texts: Iterable[str | None],
+    answered_at: datetime | None,
+    now: datetime | None = None,
+) -> bool:
+    """A time-bound question (start date, notice, "currently", years of)
+    answered more than 60 days ago."""
+    if answered_at is None or not any(stale_topic(t) for t in texts):
+        return False
+    at = answered_at if answered_at.tzinfo else answered_at.replace(tzinfo=UTC)
+    return ((now or datetime.now(UTC)) - at).days > STALE_DAYS
+
+
+# ── a lone tick box that states something about the person (R14) ─────────
+def statement(text: str | None) -> bool:
+    """A label that says something rather than asks it ("I am a U.S.
+    citizen"): the answer is in the wording itself."""
+    t = " ".join(str(text or "").split())
+    return bool(t) and not t.rstrip().endswith("?")

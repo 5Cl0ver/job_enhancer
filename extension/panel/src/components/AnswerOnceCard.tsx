@@ -1,0 +1,98 @@
+// Answer once (spec 086 A): the user's own past answer to the same question,
+// asked in other words on another site, offered on the box's row. "Use it"
+// puts it in and tells the app it is the same question (the user's own
+// link: an exact fill from then on); "Not the same question" makes sure it
+// is never offered for this question again; "Dismiss" only hides it.
+//
+// `OnceFrom`: on a filled row, where a reused answer came from and when.
+import * as React from "react";
+import { Button } from "@/ui";
+import { send } from "@/lib/chrome";
+import { cardText, shortDate } from "../../../src/autofill/answerOnce.js";
+
+/** A past answer as the page's row carries it (session.js `answerOnce`). */
+export interface OnceCard {
+  field_key: string;
+  value: string;
+  site: string | null;
+  wording: string | null;
+  answered_at: string | null;
+  question?: string;
+}
+/** Where a reused answer came from (`origin`, kind `your_answer`). */
+export interface OnceOrigin {
+  kind: string;
+  site?: string;
+  answered_at?: string;
+}
+
+type Row = { id: string; frameId: number; label: string };
+
+/** The card under a box left for the user, when it has a past answer. */
+export function AnswerOnceCard({ need, tabId }: { need: Row & { once?: OnceCard }; tabId?: number | null }) {
+  const card = need.once;
+  const [gone, setGone] = React.useState<false | "used" | "not_same" | "dismissed">(false);
+  const [busy, setBusy] = React.useState(false);
+  const [error, setError] = React.useState("");
+  if (!card || gone === "dismissed") return null;
+  if (gone) {
+    return (
+      <p className="mt-1 text-[11px] text-muted-foreground" data-testid="once-said">
+        {gone === "used" ? "Used. Next time this question fills by itself." : "Got it: never offered for this question again."}
+      </p>
+    );
+  }
+  const question = card.question || need.label;
+  const verdict = (v: "same" | "different") => send({ type: "answerOnceVerdict", question, field_key: card.field_key, verdict: v, site: card.site || "" });
+  async function use() {
+    if (tabId == null) return;
+    setBusy(true);
+    setError("");
+    const r = await send({ type: "fillAction", tabId, frameId: need.frameId, action: "useText", id: need.id, value: card!.value });
+    setBusy(false);
+    if (!r?.ok) {
+      setError("The page didn't take it. Answer it on the page.");
+      return;
+    }
+    await verdict("same");
+    setGone("used");
+  }
+  return (
+    <div className="mt-1.5 rounded-md bg-info-soft px-2.5 py-2" data-testid="once-card">
+      <p className="break-words text-xs text-foreground">{cardText(card)}</p>
+      <div className="mt-1.5 flex flex-wrap gap-1.5">
+        <Button size="sm" variant="outline" disabled={busy} onClick={use}>
+          Use it
+        </Button>
+        <Button
+          size="sm"
+          variant="ghost"
+          disabled={busy}
+          onClick={async () => {
+            await verdict("different");
+            setGone("not_same");
+          }}
+        >
+          Not the same question
+        </Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => setGone("dismissed")}>
+          Dismiss
+        </Button>
+      </div>
+      {error && <p className="mt-1 text-[11px] text-destructive">{error}</p>}
+    </div>
+  );
+}
+
+/** On a filled row: "Your answer on <site> (<date>)". Nothing for any other fill. */
+export function OnceFrom({ entry }: { entry: object }) {
+  const o = (entry as { origin?: OnceOrigin }).origin;
+  if (!o || o.kind !== "your_answer") return null;
+  const when = shortDate(o.answered_at);
+  return (
+    <p className="mt-1 text-[11px] text-muted-foreground" data-testid="once-from">
+      Your answer{o.site ? ` on ${o.site}` : ""}
+      {when ? ` (${when})` : ""}
+    </p>
+  );
+}

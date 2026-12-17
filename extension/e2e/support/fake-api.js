@@ -149,6 +149,8 @@ export async function startFakeApi() {
     // the earlier question the fake matches a page question to: {from_ref, from_question}.
     smartBoost: false,
     suggestions: {},
+    // Answer once (086 A): question text -> {decision, why, field_key, value, from}; off when null.
+    answerOnce: null,
     promoted: false, // one-site answers already made answers for every site (spec 020)
     // Job Catcher Connect (spec 019): the request under way, how long it lasts,
     // the newest version, the hellos received, the id the /connect page asks.
@@ -273,6 +275,16 @@ export async function startFakeApi() {
       }
       return { body: { available: true, reason: null, answers, skipped: [], seen: { ...seen, prompt: (b?.questions || []).map((q) => q.text).join(" / ") } } };
     },
+    // Answer once (086 A): the app's decision per box, by its question; a verdict is only recorded.
+    "POST /v1/answers/answer-once": (b) => {
+      if (!state.answerOnce) return { body: { on: false, ai: "off", past: 0, boxes: [] } };
+      const boxes = (b?.boxes || []).map((x) => {
+        const d = Object.entries(state.answerOnce).find(([q]) => x.question.includes(q))?.[1];
+        return d ? { box: x.id, ...d } : { box: x.id, decision: "none", why: "no_past" };
+      });
+      return { body: { on: true, ai: "used", past: Object.keys(state.answerOnce).length, boxes } };
+    },
+    "POST /v1/answers/answer-once/verdict": () => ({ body: { ok: true } }),
     "POST /v1/answers/suggest": (b) => {
       if (!state.smartBoost) return { body: { available: false, reason: "off", suggestions: [] } };
       const suggestions = [];
