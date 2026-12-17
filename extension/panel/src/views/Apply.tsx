@@ -26,7 +26,8 @@ import { pressSays } from "@/lib/press";
 import { filesLabel, type SavedJob } from "@/lib/context";
 import { useJobSuggestion } from "@/lib/suggestion";
 import { openShortcuts, useShortcut } from "@/lib/shortcut";
-import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards } from "@/lib/quickCards";
+import { BOOL_PROFILE, CHOICE_KINDS, PROFILE_LABELS, buildCards, draftAction } from "@/lib/quickCards";
+import { EssayDraft, useEssayOn } from "@/components/EssayDraft";
 import { QuickCards } from "@/views/QuickCards";
 import { WorkChoice, WorkChoiceLine, useWorkChoice } from "@/views/WorkChoice";
 import { Trouble } from "@/views/Trouble";
@@ -1520,6 +1521,9 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
   const [addError, setAddError] = React.useState("");
   // "Which is this?" (084): an unsure row's choices, one tap away.
   const [choosing, setChoosing] = React.useState(false);
+  // "Write it for me" (086 B): an essay box's AI draft, put in only by the user's "Use it".
+  const essayOn = useEssayOn();
+  const drafting = essayOn && draftAction(need) && tab.id != null;
   const unsure = need.reason === "unsure_match" && !!need.choices?.length;
   // An answer given here is kept for next time unless switched off (spec 044).
   const [keep, setKeep] = React.useState(true);
@@ -1631,6 +1635,7 @@ function NeedRow({ need, letterJob, again = "Fill again", onLetter }: { need: Fi
           {addError && <p className="text-xs text-destructive">{addError}</p>}
         </>
       )}
+      {drafting && <EssayDraft need={need} tabId={tab.id!} />}
       {unsure && choosing && tab.id != null && <WhichIsThis need={need} tabId={tab.id} onDone={() => setChoosing(false)} />}
       {tap && <ChoicePicker options={choices} label={need.label} onPick={answer} />}
       {editing && !tap && (

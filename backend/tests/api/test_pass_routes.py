@@ -93,6 +93,10 @@ PASS_ROUTES = {
     ("POST", "/v1/answers/suggest"),
     # One sealed AI pass per page (071 C).
     ("POST", "/v1/answers/fill-assist"),
+    # "Write it for me" (spec 086 B): a draft, the text used, and the switch.
+    ("POST", "/v1/answers/essay-draft"),
+    ("POST", "/v1/answers/essay-used"),
+    ("GET", "/v1/answers/essay/switch"),
     # What happened to every box on a Fill press: ids and counts, never a
     # value (spec 060).
     ("POST", "/v1/extension/fill-records"),

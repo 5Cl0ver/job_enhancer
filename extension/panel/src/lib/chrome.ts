@@ -56,6 +56,8 @@ export const WAIT_MS: Record<string, number> = {
   typeLikeYou: 75_000,
   // One page at a time (085): the page's own Next pressed, and the next step waited for (the background gives it 20 s).
   nextPage: 30_000,
+  // "Write it for me" (086 B): the background gives the app 30 s.
+  essayDraft: 40_000,
 };
 
 /** The browser tests (an app on this computer) may shorten the waits; users' copies never do. */

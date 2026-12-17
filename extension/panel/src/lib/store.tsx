@@ -41,6 +41,8 @@ export interface FillEntry {
   check_note?: string;
   /** Read again once the page settled (spec 060): the site changed it, or flags it as not valid. Never "Filled". */
   verify?: "changed" | "invalid";
+  /** Where the answer came from, when the fill says (086: "ai_draft", "ai_draft_edited", "your_answer"…). */
+  origin?: { kind: string; site?: string; answered_at?: string; detail?: string };
 }
 /** A field left for the user, and why. */
 export interface FillNeed {
@@ -78,6 +80,8 @@ export interface FillNeed {
   value?: string;
   /** What the card's typing box starts with (074 A2: a date with only the résumé's year, "MM/2023"). */
   prefill?: string;
+  /** An essay box's own character limit (086 B, "Write it for me"). */
+  max?: number;
 }
 /**
  * The AI's reading of a box (071 C): `pick` is one of the page's own
