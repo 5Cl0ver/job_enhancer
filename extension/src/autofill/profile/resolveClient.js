@@ -31,12 +31,39 @@
 // 1.2). Never a value, a label or the question in either. `matchField` (the
 // full key) and `transform` stay on the page, for what it learns (save.js).
 import { gate } from "../classify/precedence.js";
-import { fieldGuard } from "../classify/profileKeys.js";
+import { KEPT_EMPTY, fieldGuard, profileKeyFor } from "../classify/profileKeys.js";
 import { isCompoundQuestion } from "../classify/learnMeaning.js";
 import { isCoverLetterText, isCoverLetterUpload, isResumeText, isResumeUpload } from "../resolve.js";
 import { matchLocal } from "./match.js";
 import { CUSTOM_PREFIX, fieldOf, readIndex } from "./matchIndex.js";
 import { profileDecision, valueFor } from "./values.js";
+
+export { KEPT_EMPTY };
+/** Today's name keys: a box read as one of them is another name's only by mistake. */
+const NAME_KEYS = new Set(["first_name", "last_name", "middle_name", "full_name", "preferred_name", "preferred_last_name", "name_prefix", "name_suffix", "name_pronunciation"]);
+
+/**
+ * Does today's reading of a box (`legacyKey`, profileKeys.js) say the
+ * match's field is the wrong one? A key the profile keeps empty, or a name
+ * other than the one the match names (a "Name Pronunciation" box linked to
+ * the full name). Then today's path decides, never the match.
+ * @param {string|null} legacyKey  today's profile key for the box
+ * @param {string|null} matchLegacyKey  the match's field's legacy key
+ */
+export function legacyContradicts(legacyKey, matchLegacyKey) {
+  if (!legacyKey) return false;
+  if (KEPT_EMPTY.has(legacyKey)) return legacyKey !== matchLegacyKey;
+  return NAME_KEYS.has(legacyKey) && !!matchLegacyKey && NAME_KEYS.has(matchLegacyKey) && legacyKey !== matchLegacyKey;
+}
+
+/** Today's profile key for a box, or null (never throws: a box mid-redraw has none). */
+export function legacyKeyOf(field) {
+  try {
+    return profileKeyFor(field) || null;
+  } catch {
+    return null;
+  }
+}
 
 /** The decision a box gets while the server hasn't answered for it yet. */
 export const PENDING = Object.freeze({ pending: true });
@@ -193,6 +220,9 @@ export function createResolveClient({ send, index, site = "", system = "", compa
   function kept(field, info) {
     const guard = fieldGuard(field);
     if (guard === "consent" || guard === "secret" || guard === "marketing") return true;
+    // Page furniture (a site's job search box, 085-E round 2: Hyland's iCIMS
+    // "Start your job search here" got an imported answer): today's path leaves it.
+    if (guard === "noise") return true;
     // An essay, a cover letter or a résumé to paste, and the cover-letter or
     // résumé upload: today's path only (085 E W1: a Breezy "Cover Letter" box
     // got a saved dropdown phrase from a match). The letter or résumé is the
@@ -221,7 +251,11 @@ export function createResolveClient({ send, index, site = "", system = "", compa
     const info = key && ready ? fieldOf(ready, key) : null;
     // `matchField` (the full key, custom ones too) and `transform` stay on the page: what the user then keeps or types teaches that field (profile/save.js).
     const tag = { fieldKey: recordKey(key), matchField: key, matchLayer: m.layer || null, transform: m.transform || null };
-    switch (m.decision) {
+    // The AI naming a whole list (skills, certifications) is only ever
+    // offered, never filled (085-E round 2: GitLab's "primary programming
+    // language" box got the whole skills list as "please check").
+    const decision = m.layer === "ai" && info?.type === "list" && (m.decision === "fill" || m.decision === "check") ? "ask" : m.decision;
+    switch (decision) {
       case "never":
         return { skip: "never_fill", key, ...tag };
       case "unknown":
@@ -237,6 +271,10 @@ export function createResolveClient({ send, index, site = "", system = "", compa
         // A field this index doesn't describe can't be formatted, and a box
         // today's guard keeps for the user is never filled by a match: today's path.
         if (!info || kept(field, info)) return legacyLayer(legacy);
+        // Today's reading names a key the profile keeps empty, or another
+        // name (085-E round 2: "Name Pronunciation" linked to the full name):
+        // today's path, never the match.
+        if (legacyContradicts(legacyKeyOf(field), info.legacy_key || null)) return legacyLayer(legacy);
         const d = valueDecision(field, copy, m, info, m.answer || null);
         // No answer in the profile is no safety reason: today's path may have
         // worked one out itself (the first name as the preferred name, a

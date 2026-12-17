@@ -1,12 +1,13 @@
 // Decide what goes in a field: the profile, then a remembered answer, or a
 // reason to leave it. PURE: unit-tested in test/fill-engine.spec.js and
 // test/trust-044.spec.js (one ordered source per key: the profile first).
-import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
+import { answerKey, closestAnswer, isCompanySpecific, isOwnKey, isPlaceholderOption, isUsersOwn, matchOption, ownKey, ownSensitiveKey, sameWords, yesNo } from "./classify/answers.js";
 import { keptPick, mapKeptAnswer, noMatchNote } from "./classify/optionMatch.js";
 import { disabilityMeaning, veteranMeaning } from "./classify/sensitiveMeaning.js";
 import { formerEmployerAnswer, formerEmployerQuestion } from "./classify/formerEmployer.js";
 import { BOOL_KEYS, DECLINE, DECLINE_FORMS, HEARD_ABOUT, LEGAL_KEYS, OTHER_PERSON, dateForBox, fieldGuard, fitsKey, isPhoneExtension, profileKeyFor, sensitiveKind, untouchableChoice, valueForms } from "./classify/profileKeys.js";
-import { questionKind } from "./classify/kinds.js";
+import { STANDING_KINDS, questionKind } from "./classify/kinds.js";
+import { isCatchAll } from "./profile/values.js";
 import { SECRET_NOTE, secretAnswer, secretField, withoutSecrets } from "./classify/secrets.js";
 import { isTiesQuestion, otherCountry } from "./classify/choiceSafety.js";
 import { HEARD_NOTE, OTHER_COUNTRY, followUpAnswer, gate } from "./classify/precedence.js";
@@ -321,6 +322,24 @@ export function nationalNumber(phone) {
   }
   if (digits.length === 11 && /^1/.test(s)) return s.replace(/^1[\s.-]*/, "");
   return s;
+}
+
+export const CATCH_ALL_NOTE = "Your saved answer here was “Other”. Pick the level that fits you.";
+
+/**
+ * A remembered catch-all answer ("Other", "N/A") for a question of a
+ * standing kind (highest education, years, languages) or a profile key, in
+ * a list with concrete choices: a card (never filled). This site's own
+ * answer to the question is the user's and stays as it is. Null otherwise.
+ */
+export function vagueKept(field, learned, key = null) {
+  if (!learned || learned.tier === "site" || !isCatchAll(String(learned.answer ?? ""))) return null;
+  if (!CHOICE_KINDS.has(field.kind) || typedBox(field)) return null;
+  const standing = !!key || STANDING_KINDS.includes(questionKind(field.question, field.kind));
+  if (!standing) return null;
+  const concrete = (field.options || []).some((o) => o?.label && !isPlaceholderOption(o.label) && !isCatchAll(String(o.label)));
+  if (!concrete) return null;
+  return { skip: "unknown", note: CATCH_ALL_NOTE, ...(key ? { key } : {}) };
 }
 
 /** A box you type in (a typeahead too): where a link box takes only a link. */
@@ -705,6 +724,12 @@ function decide(field, copy) {
   // A learned answer, with its OWN other wordings ("Washington" → "WA") so a
   // dropdown still finds it — never the profile's old value (spec 020 review).
   const use = (l) => {
+    // A remembered catch-all ("Other") for a list the profile reads by its
+    // kind (highest education): it names no level of its own, so it never
+    // picks a list that has concrete ones (085-E round 2, W6 again). Left
+    // with a card; only this site's own "Other" is kept.
+    const vague = vagueKept(field, l, key);
+    if (vague) return vague;
     // A question the profile has no box for, answered from a list before
     // (spec 060): the one choice here that means the same, never a near guess.
     // The user's own answer to a personal question too (a legal fact's box): strictly.

@@ -550,6 +550,12 @@ function searchDropdown(el) {
   return !!el.closest("form") && !!el.id && !!root.querySelector?.(`label[for="${esc(el.id)}"]`);
 }
 
+/** Is a choice's name only its own label ("LinkedIn" named "LinkedIn")? */
+function nameIsLabel(el, name) {
+  const fold = (t) => String(t || "").replace(/\s+/g, " ").trim().toLowerCase();
+  return !!fold(name) && fold(name) === fold(labelForOption(el));
+}
+
 function labelForOption(el) {
   return textOf(el.closest?.("label") || el) || questionFor(el) || clean(el.value);
 }
@@ -872,8 +878,11 @@ export function collectFields(root, opts = {}) {
         const name = el.getAttribute("name") || "";
         // Workday's checkboxes often have no shared name: the ones in one
         // question's box are one list (spec 034), never separate lone boxes.
-        const box = !name && type === "checkbox" ? choiceBox(el) : null;
-        const key = `${type}|${name || (box ? `box:${fieldId(box)}` : fieldId(el))}`;
+        // Ashby's "select all that apply" lists (085-E round 2): each box
+        // named by its own choice ("LinkedIn", "Glassdoor"), so no shared
+        // name either: the question's box makes them one list too.
+        const box = type === "checkbox" && (!name || nameIsLabel(el, name)) ? choiceBox(el) : null;
+        const key = `${type}|${box ? `box:${fieldId(box)}` : name || fieldId(el)}`;
         if (!groups.has(key)) groups.set(key, { type, members: [], root: el.getRootNode() });
         groups.get(key).members.push(el);
         continue;

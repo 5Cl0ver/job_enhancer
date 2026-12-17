@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- Lever application, structure of the live run's recorded page (085-E round 2:
+     Palantir's "Name Pronunciation", Wealthfront's "Highest Education Completed?").
+     Every value, id and name replaced with neutral placeholders. -->
+<html><body>
+<form id="application-form">
+<div class="section page-centered application-form">
+<ul>
+<li class="application-question"><label><div class="application-label">Full name<span class="required">✱</span></div>
+<div class="application-field"><input type="text" name="name" required></div></label></li>
+<li class="application-question"><label><div class="application-label">Email<span class="required">✱</span></div>
+<div class="application-field"><input type="email" name="email" required></div></label></li>
+</ul>
+</div>
+<div class="section page-centered application-form" data-qa="additional-cards"><h4 data-qa="card-name">About you</h4>
+<input type="hidden" value="{}" name="cards[00000000-0000-0000-0000-00000000aaaa][baseTemplate]">
+<ul>
+<li class="application-question custom-question"><div><div class="application-label full-width text"><div class="text">Preferred Name | What would you like us to call you?</div></div><div class="application-field full-width"><input class="card-field-input" type="text" placeholder="Type your response" value="" name="cards[00000000-0000-0000-0000-00000000aaaa][field1]"></div></div></li>
+<li class="application-question custom-question"><div><div class="application-label full-width text"><div class="text">Name Pronunciation | How do you pronounce your name?</div></div><div class="application-field full-width"><input class="card-field-input" type="text" placeholder="Type your response" value="" name="cards[00000000-0000-0000-0000-00000000aaaa][field2]"></div></div></li>
+</ul>
+</div>
+<div class="section page-centered application-form" data-qa="additional-cards"><h4 data-qa="card-name">Education</h4>
+<input type="hidden" value="{}" name="cards[00000000-0000-0000-0000-00000000bbbb][baseTemplate]">
+<ul>
+<li class="application-question custom-question"><div><div class="application-label full-width dropdown"><div class="text">Highest Education Completed?<span class="required">✱</span></div></div><div class="application-field full-width required-field"><div class="application-dropdown"><select name="cards[00000000-0000-0000-0000-00000000bbbb][field3]" required=""><option value="">Select...</option><option value="High School Diploma">High School Diploma</option><option value="Bachelor's Degree">Bachelor's Degree</option><option value="Master's Degree">Master's Degree</option><option value="PhD">PhD</option><option value="Other">Other</option></select></div></div></div></li>
+</ul>
+</div>
+</form>
+</body></html>

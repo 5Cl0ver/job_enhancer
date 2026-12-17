@@ -112,6 +112,10 @@ export function fieldGuard(field) {
   // and _date): a self-ID form's box, or a signature.
   const named = namedGuard(field);
   if (named) return named;
+  // A site's own job search ("Start your job search here", iCIMS's
+  // searchKeyword, 085-E round 2): page furniture, never an application
+  // question, so never filled, learned or carded.
+  if (siteSearchBox(field)) return "noise";
   const around = [field?.hints?.group, field?.hints?.section].filter(Boolean).join(" ");
   if (around && SELF_ID.test(around)) return "sensitive";
   // A box in a marketing sign-up form of its own (scan.js marks it, 073).
@@ -132,6 +136,30 @@ const ownNames = (field) => [field?.hints?.name, field?.hints?.id].filter(Boolea
 /** Is this box named as a signature ("eeoc_disability_signature")? */
 export function signatureNamed(field) {
   return SIGNATURE_NAME.test(ownNames(field));
+}
+
+// A site search box, by its name or id ("searchKeyword", "search_location",
+// "jsb_f_keywords_i") or its whole words ("Start your job search here",
+// "Search jobs", "Keywords"); "How long is your job search?" is a question.
+// Never a list's own search box (a combobox, Workday's prompt).
+const SEARCH_NAME_CI = /(^|[^a-z])(search|keywords?)(?![a-z])/i;
+const SEARCH_NAME_CAMEL = /(^|[^a-zA-Z])(search|keywords?)(?=[A-Z])/;
+const SEARCH_WORDS = /\b(start|begin) your (job )?search\b|^\W*search (all |our |open )?(jobs|openings|positions|roles|careers|vacancies)\b|^\W*(job )?(search|keywords?)\W*$/i;
+
+/** Is this box a site's own search (type=search, a form with role=search, a search name or wording)? */
+export function siteSearchBox(field) {
+  if (field?.kind === "combobox" || field?.kind === "chips" || field?.kind === "file") return false;
+  const el = field?.el;
+  if (el && typeof el.getAttribute === "function" && el.getAttribute("role") === "combobox") return false;
+  if (field?.hints?.type === "search") return true;
+  try {
+    if (el?.closest?.("[role=search]")) return true;
+  } catch {
+    /* a box mid-redraw */
+  }
+  const names = ownNames(field);
+  if (names && (SEARCH_NAME_CI.test(names) || SEARCH_NAME_CAMEL.test(names))) return true;
+  return SEARCH_WORDS.test(String(field?.question || ""));
 }
 
 /** "sensitive" for a box named as a self-ID form's, "consent" for one named as a signature, else null. */
@@ -295,6 +323,15 @@ export const BOOL_KEYS = new Set([
  * 036), and answered only by a choice that surely says them, about the
  * profile's own country (precedence.js gate). Citizenship and where the user
  * lives too (spec 057). */
+/**
+ * Today's keys the profile keeps EMPTY on purpose (085-E round 2, W7 again):
+ * how a name is said, a name's prefix or suffix, a work line, a second
+ * number or address. A box read as one of these is never filled from a
+ * match, and its wording is never linked to a field: a "Name Pronunciation"
+ * wording linked to the full name (laundered by an earlier wrong fill)
+ * says nothing true.
+ */
+export const KEPT_EMPTY = new Set(["name_pronunciation", "name_prefix", "name_suffix", "work_phone", "other_phone", "other_email"]);
 export const LEGAL_KEYS = new Set([
   "authorized_to_work", "requires_sponsorship", "no_sponsorship_needed", "not_authorized_to_work",
   "citizen", "not_citizen", "citizen_or_resident", "based_in_country", "not_based_in_country", "work_unrestricted",

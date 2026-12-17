@@ -18,6 +18,7 @@ import { isPlaceholderOption, yesNo } from "./answers.js";
 import { countriesIn, otherCountry } from "./choiceSafety.js";
 import { cleanQuestion } from "./question.js";
 import { payDecision } from "./pay.js";
+import { pickerDial } from "./dial.js";
 import { HEARD_ABOUT, LEGAL_KEYS, LEGAL_QUESTION, isPhoneExtension, signatureNamed } from "./profileKeys.js";
 
 // ---- Money ------------------------------------------------------------------
@@ -217,6 +218,15 @@ function nationalOf(value, code) {
 }
 
 /** Why a phone box with another code shown is left. */
+/** The code a phone box's own picker shows now (classify/dial.js), or null (none, or no page). */
+function livePickerDial(field) {
+  try {
+    return pickerDial(field?.el);
+  } catch {
+    return null;
+  }
+}
+
 export const pickCodeNote = (home) =>
   home ? `This phone box shows another country's code. Pick +${home} in its list first, then fill again.` : "Pick your phone's country code in its list first, then fill again.";
 
@@ -252,9 +262,12 @@ export function gate(field, copy, d) {
   // A phone box with intl-tel-input's code picker (085 E W5): the national
   // number only while the picker shows the profile's own code; another code
   // ("+46") or one it can't read is the user's to pick first.
-  if (d.key === "phone" && typeof field.hints?.itiDial === "string") {
+  // A separate code picker beside it (085-E round 2, bunq's Recruitee
+  // "Country code: Netherlands +31"), read as it is NOW: the same rule.
+  const dial = d.key === "phone" ? (typeof field.hints?.itiDial === "string" ? field.hints.itiDial : livePickerDial(field)) : null;
+  if (typeof dial === "string") {
     const home = homeDial(values);
-    if (!home || field.hints.itiDial !== home) return { skip: "unknown", key: "phone", note: pickCodeNote(home) };
+    if (!home || dial !== home) return { skip: "unknown", key: "phone", note: pickCodeNote(home) };
     return { ...d, values: (d.values || []).map((v) => nationalOf(v, home)) };
   }
   // A phone extension (spec 054): only the profile's own, and the profile
