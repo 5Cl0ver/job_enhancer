@@ -1,0 +1,45 @@
+<!doctype html>
+<!-- Lab page (invented company), shaped like SmartRecruiters' one-click form
+     (085 E, recorded 2026-12-17): every box lives in a design-system
+     component's OPEN shadow root (<label for> and <input> side by side in a
+     wrapper), and the components draw their insides late — the library loads
+     after the page, so nothing in the page's own document changes when the
+     boxes appear. -->
+<html lang="en">
+  <head><meta charset="utf-8" /><title>Easy apply - Lab Technician - Tidewell Labs</title></head>
+  <body>
+    <h1>Lab Technician</h1>
+    <oc-personal-information>
+      <spl-input data-id="first-name-input" data-label="First name" data-ac="given-name"></spl-input>
+      <spl-input data-id="last-name-input" data-label="Last name" data-ac="family-name"></spl-input>
+      <spl-input data-id="email-input" data-label="Email" data-ac="email" data-type="email"></spl-input>
+      <spl-input data-id="confirm-email-input" data-label="Confirm your email" data-ac="email" data-type="email"></spl-input>
+    </oc-personal-information>
+    <script>
+      // The component library arrives late: the hosts above are upgraded (and
+      // draw their shadow insides) well after the page loaded.
+      setTimeout(() => {
+        customElements.define("spl-input", class extends HTMLElement {
+          constructor() {
+            super();
+            this.attachShadow({ mode: "open" });
+          }
+          connectedCallback() {
+            const d = this.dataset;
+            // Drawn a moment later still, like a lit/Stencil render.
+            setTimeout(() => {
+              this.shadowRoot.innerHTML =
+                `<div class="c-spl-form-field"><label for="${d.id}">${d.label}<span aria-hidden="true">*</span></label>` +
+                `<div class="c-spl-input-wrapper"><slot name="inner-prefix"></slot>` +
+                `<input autocomplete="${d.ac}" class="c-spl-input" id="${d.id}" type="${d.type || "text"}" aria-required="true"></div></div>`;
+            }, 300);
+          }
+        });
+      }, 2500);
+      window.__formData = () => {
+        const v = (id) => document.querySelector(`spl-input[data-id="${id}"]`)?.shadowRoot?.getElementById(id)?.value ?? null;
+        return { first: v("first-name-input"), last: v("last-name-input"), email: v("email-input"), confirm: v("confirm-email-input") };
+      };
+    </script>
+  </body>
+</html>

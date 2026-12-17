@@ -30,7 +30,7 @@ export function hiddenReason(el) {
     // is judged by its label instead, in scan.js).
     // A react-select that holds a choice draws it beside its see-through
     // search box: an answered question, still on screen (spec 057).
-    if (typed && !el.checkVisibility({ opacityProperty: true }) && !answeredSelect(el)) return "see_through";
+    if (typed && !el.checkVisibility({ opacityProperty: true }) && !answeredSelect(el) && !listOnlyInput(el)) return "see_through";
   } else if (el.closest?.("[hidden]") && !el.getClientRects?.().length) {
     return "not_rendered";
   }
@@ -48,13 +48,47 @@ export function hiddenReason(el) {
     const y = view?.scrollY || 0;
     const width = Math.max(el.ownerDocument?.documentElement?.scrollWidth || 0, view?.innerWidth || 0);
     if (r.right + x < -500 || r.left + x > width + 500 || r.bottom + y < -5000) return "off_page";
-    if (typed && r.width > 0 && r.height > 0 && r.width <= 2 && r.height <= 2) return "speck";
+    if (typed && r.width > 0 && r.height > 0 && r.width <= 2 && r.height <= 2 && !listOnlyInput(el)) return "speck";
   }
-  if (typed && el.getAttribute?.("tabindex") === "-1") return "trap";
+  if (typed && el.getAttribute?.("tabindex") === "-1" && !lockedForm(el)) return "trap";
   return "";
 }
 
+// A form that took every box out of the tab order at once is locked, not
+// trapped (085 E: Teamtailor's form waits, dimmed and tabindex=-1, until its
+// "qualifying" Yes/No questions are answered — 11 real boxes were dropped as
+// spam traps). A spam trap is one box; three or more out of the tab order are
+// the form's own state. (Counted once a second per form.)
+const LOCKED_MIN = 3;
+const lockedSeen = new WeakMap();
+const UNTABBED = 'input[tabindex="-1"]:not([type=hidden]):not([type=radio]):not([type=checkbox]):not([type=file]):not([type=submit]):not([type=button]), textarea[tabindex="-1"]';
+function lockedForm(el) {
+  const scope = el.form || el.closest?.("form");
+  if (!scope?.querySelectorAll) return false;
+  const now = Date.now();
+  const seen = lockedSeen.get(scope);
+  if (seen && now - seen.at < 1000) return seen.locked;
+  const locked = scope.querySelectorAll(UNTABBED).length >= LOCKED_MIN;
+  lockedSeen.set(scope, { at: now, locked });
+  return locked;
+}
+
 export const isOnScreen = (el) => hiddenReason(el) === "";
+
+/**
+ * A react-select you can't type in (isSearchable off: Pinpoint's self-ID
+ * lists, 085 E): its focus box is a see-through speck by design
+ * (inputmode=none, a "dummyInput"), but the list's own control is right
+ * there on screen — the box a person presses.
+ */
+export function listOnlyInput(el) {
+  if (el?.getAttribute?.("role") !== "combobox" || el.getAttribute("inputmode") !== "none") return false;
+  const control = el.closest?.('[class*="select__control"], [class*="-control"]');
+  if (!control || control === el) return false;
+  if (typeof control.checkVisibility === "function" && !control.checkVisibility({ opacityProperty: true, visibilityProperty: true })) return false;
+  const r = control.getBoundingClientRect?.();
+  return !r || (r.width > 4 && r.height > 4);
+}
 
 /**
  * A react-select's search box (role=combobox) whose control shows a chosen

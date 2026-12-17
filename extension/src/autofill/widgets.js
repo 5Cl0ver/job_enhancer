@@ -1649,6 +1649,9 @@ async function writeChoice(field, candidates) {
   }
   if (field.kind === "checkbox") {
     const yes = /^(yes|true|checked|1)$/i.test(String(candidates[0]).trim());
+    // A box whose own words say "No" (a Yes / No pair of tick boxes, 085 E
+    // review): ticking it for a Yes would answer No.
+    if (yes && /^\W*(no|false|off|0)\W*$/i.test(field.options?.[0]?.label || "")) return { ok: false, reason: "no_option" };
     if (isOn(field.el) !== yes) clickChoice(field.el);
     if (field.el.tagName !== "INPUT") await until(() => isOn(field.el) === yes, CHOICE_SETTLE_MS);
     return { ok: isOn(field.el) === yes, actual: isOn(field.el) ? "Yes" : "No" };
@@ -2115,7 +2118,8 @@ async function writeComboNow(field, candidates, { wait = 2500, io = SCRIPT_IO } 
   }
   // A box you search in shows only a few of its options at first: only an
   // exact match counts there ("+1" is never the first "+1" in view, spec 041).
-  const search = typed && !field.pick && !el.readOnly;
+  // (A list you can't type in, inputmode=none, shows every choice: 085 E.)
+  const search = typed && !field.pick && !el.readOnly && el.getAttribute("inputmode") !== "none";
   let i = place ? pick(opts) : search ? firstMatch(candidates, opts, { strictOnly: true }) : pick(opts);
   // 2) A typeahead: type each candidate until a matching option shows.
   if (i < 0 && search) {
@@ -2715,6 +2719,12 @@ export function readField(field) {
       const o = el.options[el.selectedIndex];
       const label = o ? o.textContent.trim() : "";
       if (isPlaceholderOption(label) && !o?.value) return "";
+      // A date part's own caption on top ("Day", "Month", "Year" with no
+      // value, Pinpoint 085 E): nothing chosen yet, never an answer.
+      if (o && !o.value && el.selectedIndex === 0 && DATE_CAPTION.test(label)) return "";
+      // …or a prompt in so many words ("Select your location of residence and
+      // language", Jobvite's gate, 085 E): nothing chosen yet.
+      if (o && !o.value && el.selectedIndex === 0 && SELECT_PROMPT.test(label)) return "";
       // Taleo's first "Not Specified" (value -1000) is no choice (spec 044).
       // A list's first entry that says nothing is chosen (085 E: JazzHR's
       // "No answer" and "-- No answer --", "Select...", "--"), or an entry
@@ -2784,6 +2794,11 @@ export function shownAttached(field) {
 }
 
 /** Does the field already hold something (the user's or the page's)? */
+// A date part list's caption option (readField): "Day", "Month", "Year", "DD"…
+const DATE_CAPTION = /^\W*(day|month|year|dd|mm|yyyy|yy)\W*$/i;
+// A list's first, valueless prompt: "Select your…", "-- Please choose --", "Pick one".
+const SELECT_PROMPT = /^\W*(please\s+)?(select|choose|pick)\b/i;
+
 export function hasValue(field) {
   if (field?.kind === "file" && !field.el?.files?.length && shownAttached(field)) return true;
   const v = readField(field).trim();

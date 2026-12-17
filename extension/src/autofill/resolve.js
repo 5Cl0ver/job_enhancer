@@ -337,6 +337,9 @@ const CHOICE_KINDS = new Set(["radio", "select", "combobox", "buttons"]);
  * answer); otherwise left unticked — unticked already says no — and listed
  * for the user only when the page requires it (`quiet` = not listed).
  */
+/** A lone tick box whose own label is a "No" (one half of a Yes / No pair). */
+const NO_BOX = /^\W*(no|false|off|0)\W*$/i;
+
 function yesNoBox(field, copy) {
   const learned = learnedFor(field, copy, null);
   const yes = (l) => yesNo(l.answer) === "yes" || /^(true|checked|1)$/i.test(String(l.answer).trim());
@@ -664,6 +667,10 @@ function decide(field, copy) {
   // above (only the user ticks those). Any other is a yes/no question
   // ("I currently have secondary employment", spec 034).
   // One that states a profile fact ("I am at least 18") is the profile's (spec 057).
+  // A box whose own words say "No" (JazzHR's Yes / No pair, both named by
+  // the question, 085 E review): a tick there answers No, so a Yes never
+  // ticks it — and a No is the "Yes" box left unticked, never a guess.
+  if (field.kind === "checkbox" && NO_BOX.test(field.options?.[0]?.label || "")) return field.hints?.required ? { skip: "unknown" } : { skip: "unknown", quiet: true };
   if (field.kind === "checkbox") return preferredNameBox(field, copy) || factBox(field, copy) || yesNoBox(field, copy);
   // Relatives, a board seat, past work or applications here (spec 052).
   if (CHOICE_KINDS.has(field.kind) && isTiesQuestion(field.question)) return tiesAnswer(field, copy);

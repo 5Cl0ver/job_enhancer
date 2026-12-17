@@ -250,6 +250,14 @@ export function readsAsKind(kind, answer, question = "") {
 
 function mapByMeaning(kind, kept, labels, usable, pageQuestion) {
   const read = usable.map((i) => meaningOf(kind, labels[i], pageQuestion));
+  // A kept decline needs no other choice read (085 E: "Decline to Self
+  // Identify" and Rippling's "Choose not to disclose" beside "Middle Eastern
+  // or North African", a choice the table doesn't know): the list's ONE
+  // declining choice, never a guess between two.
+  if (isDecline(kept.answer, { sensitive: true })) {
+    const declining = usable.filter((_, k) => read[k] === "decline");
+    return declining.length === 1 ? declining[0] : -1;
+  }
   // One choice the mapper can't read: the whole question is the user's.
   if (read.some((m) => !m)) return -1;
   const mine = meaningOf(kind, kept.answer, kept.question || "");
