@@ -1102,6 +1102,8 @@ export function createSession(deps) {
         // Required ones are listed first in the panel (spec 044).
         ...(field.hints?.required ? { required: true } : {}),
         ...(saved ? { saved } : {}),
+        // An essay box's own limit, for "Write it for me" (086 B).
+        ...(reason === "essay" && field.hints?.maxLength > 0 ? { max: field.hints.maxLength } : {}),
         ...(key && reason === "no_data" ? { key } : {}),
         ...(note ? { note: String(note).slice(0, 200) } : {}),
         // A self-identification box (spec 060): answered on the page, never from the panel's list.
@@ -2442,13 +2444,19 @@ export function createSession(deps) {
     return { ok: false, reason: "date", say: `The page didn't show ${text}. Type it on the page: month first, then year.` };
   }
 
-  /** Put text in a box from the panel ("Use saved answer"): filled, not remembered again. */
-  async function useText(id, value) {
+  /**
+   * Put text in a box from the panel ("Use saved answer"; "Write it for me"'s
+   * "Use it", 086 B): filled, not remembered again. `origin` ("ai_draft",
+   * "ai_draft_edited") says on its entry where the text came from.
+   */
+  async function useText(id, value, origin) {
     const field = find(id);
     if (!field || !value) return { ok: false };
     if (workdayDateOf(field.el)) return writeDateParts(field, value, "learned");
     const res = await fillOne(field, [value], "learned");
     if (res.ok) viaPanel(field.id, "left_no_answer", "answered_in_panel");
+    const x = res.ok && (origin === "ai_draft" || origin === "ai_draft_edited") ? filled.get(field.id) : null;
+    if (x) x.entry.origin = { kind: origin };
     return res;
   }
 

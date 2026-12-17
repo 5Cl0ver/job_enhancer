@@ -149,6 +149,9 @@ export async function startFakeApi() {
     // the earlier question the fake matches a page question to: {from_ref, from_question}.
     smartBoost: false,
     suggestions: {},
+    // "Write it for me" (086 B): whether the person has it, and the draft the fake writes.
+    essayOn: false,
+    essayDraft: { status: "ok", draft: "", flags: [], used: null },
     promoted: false, // one-site answers already made answers for every site (spec 020)
     // Job Catcher Connect (spec 019): the request under way, how long it lasts,
     // the newest version, the hellos received, the id the /connect page asks.
@@ -273,6 +276,10 @@ export async function startFakeApi() {
       }
       return { body: { available: true, reason: null, answers, skipped: [], seen: { ...seen, prompt: (b?.questions || []).map((q) => q.text).join(" / ") } } };
     },
+    // "Write it for me" (086 B): the switch, a draft for the job asked about, the text kept.
+    "GET /v1/answers/essay/switch": () => ({ body: { on: state.essayOn, ai: "on" } }),
+    "POST /v1/answers/essay-draft": () => ({ body: state.essayOn ? state.essayDraft : { status: "off", draft: "", flags: [] } }),
+    "POST /v1/answers/essay-used": () => ({ body: { status: "saved", field_key: "custom.essay01" } }),
     "POST /v1/answers/suggest": (b) => {
       if (!state.smartBoost) return { body: { available: false, reason: "off", suggestions: [] } };
       const suggestions = [];

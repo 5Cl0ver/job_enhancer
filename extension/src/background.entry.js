@@ -25,6 +25,7 @@ import { createTrusted } from "./background/trusted.js";
 import { QUEUE_KEY as FILL_RECORDS_KEY, createFillRecords } from "./background/fillRecords.js";
 import { createSuggester } from "./background/suggest.js";
 import { SEEN_PREFIX, createFillAssist } from "./background/fillAssist.js";
+import { createEssayDraft } from "./background/essayDraft.js";
 import { hintsFor } from "./autofill/classify/suggestHint.js";
 import { createConnect } from "./background/connect.js";
 import { APPLY_ALARM, createApplyRun } from "./background/applyRun.js";
@@ -1075,6 +1076,27 @@ const fillAssist = createFillAssist({
   },
 });
 chrome.tabs.onRemoved.addListener((tabId) => fillAssist.forget(tabId));
+// "Write it for me" (spec 086 B, background/essayDraft.js): an essay box's
+// draft from the job this tab's fill was for; never put in a box by itself.
+const essayDraft = createEssayDraft({
+  post: async (path, body, signal) => {
+    const token = await getValidToken();
+    if (!token) return null;
+    const res = await fetch(`${cfg.API_BASE}${path}`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+      signal,
+    });
+    return res.ok ? await res.json().catch(() => null) : null;
+  },
+  get: async (path) => {
+    const token = await getValidToken();
+    if (!token) return null;
+    const res = await fetch(`${cfg.API_BASE}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    return res.ok ? await res.json().catch(() => null) : null;
+  },
+});
 chrome.storage.onChanged.addListener((changes, area) => {
   // Signed out, or another account: nothing asked before is kept, nor what the AI saw.
   if (area === "local" && "je_autofill" in changes && changes.je_autofill.newValue?.email !== changes.je_autofill.oldValue?.email) {
@@ -4001,7 +4023,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return;
         }
         const opts = msg.frameId != null ? { frameId: msg.frameId } : undefined;
-        const out = await toFrame(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}) }, opts);
+        const out = await toFrame(msg.tabId, { type: "fillAction", action: msg.action, id: msg.id, value: msg.value, ...(msg.remember === false ? { remember: false } : {}), ...(msg.exact === true ? { exact: true } : {}), ...(msg.own === true ? { own: true } : {}), ...(msg.via === "ai" || msg.via === "hint" ? { via: msg.via } : {}), ...(msg.origin === "ai_draft" || msg.origin === "ai_draft_edited" ? { origin: msg.origin } : {}) }, opts);
         sendResponse({ ok: !!out, ...(out || {}) });
       } else if (msg.type === "fillChosen") {
         // "Which is this?" (084 contracts section 4): the panel's pick, to the
@@ -4046,6 +4068,17 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         const job = tabId != null ? fillJobs.get(tabId) : null;
         const about = { ats: String(msg.ats || "other"), resume_id: msg.resume_id || null, saved_job_id: job?.saved_job_id || null, posting_text: msg.posting_text || null };
         sendResponse({ ok: true, ...(await fillAssist.assist(tabId ?? -1, Array.isArray(msg.rows) ? msg.rows : [], about, { frameId: sender.frameId ?? 0, url: sender.url || "" })) });
+      } else if (msg.type === "essaySwitch") {
+        // "Write it for me" (086 B): does this person have it?
+        sendResponse({ ok: true, on: await essayDraft.isOn() });
+      } else if (msg.type === "essayDraft" || msg.type === "essayUsed") {
+        // Only the panel asks (a user's press); the job is the one this tab's
+        // fill was for (never the panel's guess).
+        const fromPanel = String(sender.url || "").startsWith(chrome.runtime.getURL(""));
+        const job = fromPanel && msg.tabId != null ? fillJobs.get(msg.tabId) : null;
+        if (!fromPanel) sendResponse({ ok: false, error: "unknown message" });
+        else if (msg.type === "essayDraft") sendResponse({ ok: true, ...(await essayDraft.draft(job, { question: msg.question, max: msg.max, resume_id: msg.resume_id, resume_tapped: msg.resume_tapped === true, again: msg.again === true })) });
+        else sendResponse(await essayDraft.used(job, { question: msg.question, text: msg.text, edited: msg.edited === true }));
       } else if (msg.type === "getWorkHistory") {
         sendResponse({ ok: true, ...(await getWorkHistory(msg.resumeId || null)) });
       } else if (msg.type === "getClaudeProjectUrl") {

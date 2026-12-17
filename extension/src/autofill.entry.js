@@ -1733,7 +1733,7 @@ try {
         if (msg.action === "use") return { ok: (await session.useSuggestion(msg.id)).ok };
         // (A date the page didn't take says why, 074 A1.)
         const said = (r) => ({ ok: r.ok, ...(r.say ? { reason: r.reason, say: r.say } : {}) });
-        if (msg.action === "useText") return said(await session.useText(msg.id, msg.value));
+        if (msg.action === "useText") return said(await session.useText(msg.id, msg.value, msg.origin));
         // Add to profile (spec 034): the value just saved to the profile.
         if (msg.action === "useProfile") return said(await session.useProfile(msg.id, Array.isArray(msg.value) ? msg.value : [msg.value]));
         // "Which is this?" (084): the box filled from the profile's answer for the field picked.

@@ -63,6 +63,8 @@ HELPERS = {
     "titles": "boost_titles",
     "look": "boost_look",
     "answer": "boost_answer",
+    # "Write it for me" (spec 086 B): an essay draft, counted as an answer draft.
+    "essay": "boost_answer",
     "reword": "boost_reword",
     # A first cover letter draft (spec 061, US9): api/v1/cover_letters.
     "letter": "boost_letter",

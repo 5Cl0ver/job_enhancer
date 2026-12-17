@@ -7,6 +7,7 @@
 // or a suggestion only ever marks a choice: nothing is filled without a tap.
 import { tapChoices } from "./choices";
 import type { CardAi, FillNeed } from "./store";
+import { refusedQuestion } from "../../../src/background/essayDraft.js";
 
 export type { CardAi };
 
@@ -108,6 +109,16 @@ const fold = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
 // Never answered from a card: only on the page (a code, an agreement, an
 // essay, a file, the site's own reading, rows to add there).
 const NO_CARD = new Set(["secret", "consent", "essay", "check_entry", "add_entries", "choose_files", "not_added"]);
+
+/**
+ * "Write it for me" (086 B): an essay box gets a draft action on its row
+ * (still no card: a draft is never put in by itself). Never on a box whose
+ * words say pay, work rights, checks, age, self-ID, health, a gap or a
+ * conviction to explain, or a signature (the app refuses them too).
+ */
+export function draftAction(need: FillNeed): boolean {
+  return need.reason === "essay" && need.kind !== "file" && !refusedQuestion(need.label);
+}
 
 /** How this question is answered from a card, or null: no card (it's answered on the page). */
 export function cardMode(need: FillNeed): CardMode | null {

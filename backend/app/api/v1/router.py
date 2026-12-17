@@ -20,6 +20,7 @@ from app.api.v1 import (
     cover_letters,
     email,
     email_forward,
+    essay,
     extension,
     fill_records,
     fill_rules,
@@ -123,3 +124,5 @@ api_router.include_router(
 )
 # Answers kept per past job (spec 085 part C).
 api_router.include_router(work_follow_ups.router, prefix="/autofill", tags=["Autofill"])
+# "Write it for me": essay drafts (spec 086 B).
+api_router.include_router(essay.router, prefix="/answers", tags=["Smart boost"])

@@ -1,0 +1,23 @@
+<!doctype html>
+<!-- 086 B, "Write it for me": cut from a real recorded Greenhouse application
+     (Figma, Customer Support Specialist, live-085 batch-figma11, step 1).
+     The First Name box and the two essay boxes are the page's own markup;
+     every value and personal detail was taken out (the recorded name, the
+     marks Job Catcher left). The last box (pay) is INVENTED: no draft is
+     ever offered on it. -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Job Application for Customer Support Specialist at Figma</title>
+  </head>
+  <body>
+    <h1>Customer Support Specialist</h1>
+    <form onsubmit="return false">
+      <div class="field-wrapper"><div class="text-input-wrapper"><div class="input-wrapper"><label id="first_name-label" for="first_name" class="label label">First Name<span aria-hidden="true">*</span></label><input id="first_name" class="input input__single-line" aria-label="First Name" aria-describedby="first_name-description first_name-error first_name-help" aria-invalid="false" aria-errormessage="first_name-error" aria-required="true" type="text" maxlength="255" autocomplete="given-name" value=""></div></div></div>
+      <div class="field-wrapper field-wrapper--multiline"><div class="text-input-wrapper"><div class="input-wrapper input-wrapper__multi-line"><label id="question_20895265004-label" for="question_20895265004" class="label label">Why do you want to join Figma?<span aria-hidden="true">*</span></label><textarea id="question_20895265004" class="input input__multi-line" aria-label="Why do you want to join Figma?" aria-describedby="question_20895265004-description question_20895265004-error question_20895265004-help" aria-invalid="false" aria-errormessage="question_20895265004-error" aria-required="true" rows="4"></textarea></div></div><div class="body body__secondary"><div id="question_20895265004-description" class="question-description"><p>Please share 3-4 sentences on why you want to join Figma</p></div></div></div>
+      <div class="field-wrapper field-wrapper--multiline"><div class="text-input-wrapper"><div class="input-wrapper input-wrapper__multi-line"><label id="question_20895266004-label" for="question_20895266004" class="label label">Additional Information</label><textarea id="question_20895266004" class="input input__multi-line" aria-label="Additional Information" aria-describedby="question_20895266004-description question_20895266004-error question_20895266004-help" aria-invalid="false" aria-errormessage="question_20895266004-error" aria-required="false" rows="4"></textarea></div></div><div class="body body__secondary"><div id="question_20895266004-description" class="question-description"><p>Add a cover letter or anything else you'd like to share</p></div></div></div>
+      <div class="field-wrapper field-wrapper--multiline"><div class="text-input-wrapper"><div class="input-wrapper input-wrapper__multi-line"><label id="pay-label" for="pay" class="label label">Describe your salary expectations for this role</label><textarea id="pay" class="input input__multi-line" aria-label="Describe your salary expectations for this role" rows="2"></textarea></div></div></div>
+      <button type="button" id="submit">Submit application</button>
+    </form>
+  </body>
+</html>
